@@ -21,6 +21,9 @@ async function findings(code: string): Promise<string[]> {
     .map((message) => message.message);
 }
 
+/** The first lint of the file pays the type-aware program's cold build on a loaded CI runner. */
+const COLD_LINT_TIMEOUT = 300_000;
+
 describe("#630: no synchronous child process in packages/agboss's tests", () => {
   it.each([
     ['import { spawnSync } from "node:child_process";\nspawnSync("node");\n'],
@@ -36,19 +39,27 @@ describe("#630: no synchronous child process in packages/agboss's tests", () => 
       expect(found[0]).toContain("tests/helpers/process.ts");
       expect(found[0]).toContain("#630");
     },
-    180_000,
+    COLD_LINT_TIMEOUT,
   );
 
-  it("the awaited spawn, and the names in a string, pass", async () => {
-    const code =
-      'import { spawn } from "node:child_process";\nspawn("node");\nexport const s = "spawnSync(\\"npm\\")";\n';
+  it(
+    "the awaited spawn, and the names in a string, pass",
+    async () => {
+      const code =
+        'import { spawn } from "node:child_process";\nspawn("node");\nexport const s = "spawnSync(\\"npm\\")";\n';
 
-    expect(await findings(code)).toEqual([]);
-  }, 180_000);
+      expect(await findings(code)).toEqual([]);
+    },
+    COLD_LINT_TIMEOUT,
+  );
 
-  it("a faked interrupt is still refused there (the rule's list kept, #180)", async () => {
-    expect(await findings('const e = new Error("x");\ne.name = "GraphInterrupt";\n')).toHaveLength(
-      1,
-    );
-  }, 180_000);
+  it(
+    "a faked interrupt is still refused there (the rule's list kept, #180)",
+    async () => {
+      expect(
+        await findings('const e = new Error("x");\ne.name = "GraphInterrupt";\n'),
+      ).toHaveLength(1);
+    },
+    COLD_LINT_TIMEOUT,
+  );
 });

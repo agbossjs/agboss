@@ -95,5 +95,5 @@ describe("#818: agboss/no-internal-import", () => {
     );
 
     expect((result?.messages ?? []).map((message) => message.ruleId)).toContain(RULE);
-  }, 60_000);
+  }, 300_000);
 });

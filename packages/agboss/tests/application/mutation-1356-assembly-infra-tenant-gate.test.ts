@@ -19,8 +19,13 @@ const NAMES = [
   "reassignPause",
   "getExecution",
   "getStatusHistory",
+  "recordFeedback",
   "listExecutions",
   "listPauses",
+  "listHeld",
+  "liftHold",
+  "cancelHeld",
+  "eraseData",
   "auditLogOf",
   "outboundCallsOf",
   "pendingOutboundCallsOf",
@@ -56,8 +61,13 @@ const POINT_WITH_REQUEST = new Set<string>([
   "resume",
   "setPauseTimeout",
   "reassignPause",
+  "recordFeedback",
   "listExecutions",
   "listPauses",
+  "listHeld",
+  "liftHold",
+  "cancelHeld",
+  "eraseData",
   "pendingOutboundCallsOf",
 ]);
 const TREE_READS = new Set<string>(["auditLogOf", "outboundCallsOf"]);
@@ -122,35 +132,47 @@ describe("#1356: a gated app refuses each call that names no tenant", () => {
       );
   });
 
-  it("a listing across tenants needs none, and anything but `true` does", async () => {
+  it("a listing or hold operation across tenants needs none, and anything but `true` does", async () => {
     const { app, calls } = recordingApp();
     const gated = tenantGated(true, app);
+    const crossTenantOps = [
+      "listExecutions",
+      "listPauses",
+      "listHeld",
+      "liftHold",
+      "cancelHeld",
+    ] as const;
 
-    expect(await gated.listExecutions({ allTenants: true } as never)).toBe("listExecutions-answer");
-    expect(await gated.listPauses({ allTenants: true } as never)).toBe("listPauses-answer");
-    expect(calls.map((call) => call.name)).toEqual(["listExecutions", "listPauses"]);
-    for (const allTenants of [false, "true", 1])
-      expect(await rejection(gated.listExecutions({ allTenants } as never))).toBeInstanceOf(
+    for (const op of crossTenantOps) {
+      expect(await callOf(gated, op)({ allTenants: true })).toBe(`${op}-answer`);
+      for (const allTenants of [false, "true", 1])
+        expect(await rejection(callOf(gated, op)({ allTenants }))).toBeInstanceOf(
+          ValidationError.TenantRequired,
+        );
+      expect(await rejection(callOf(gated, op)(undefined))).toBeInstanceOf(
         ValidationError.TenantRequired,
       );
-    expect(await rejection(gated.listPauses(undefined as never))).toBeInstanceOf(
-      ValidationError.TenantRequired,
-    );
+    }
+    expect(calls.map((call) => call.name)).toEqual([...crossTenantOps]);
   });
 
   it("passes every argument on as given and keeps what it does not gate", async () => {
     const { app, calls } = recordingApp();
     const gated = tenantGated(true, app);
     const options = { tenantId: "acme", more: 1 };
+    const selection = { tenantId: "acme", subjectId: "u-1" };
+    const eraseOptions = { reason: "erasure" };
 
     await gated.stop("t-1", options);
     await gated.pause("t-2", options);
     await gated.unpause("t-3", options);
+    await callOf(gated, "eraseData")(selection, eraseOptions);
 
     expect(calls).toEqual([
       { name: "stop", args: ["t-1", options] },
       { name: "pause", args: ["t-2", options] },
       { name: "unpause", args: ["t-3", options] },
+      { name: "eraseData", args: [selection, eraseOptions] },
     ]);
     expect(Reflect.get(gated, "untouched") as unknown).toBe("kept");
   });

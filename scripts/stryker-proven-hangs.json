@@ -646,5 +646,14 @@
     "anchor": "export const HISTORY_ACTORS: ActorTable = {",
     "kind": "runtime-error",
     "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(HISTORY_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
+  },
+  {
+    "shard": "cli-trust-policy",
+    "file": "src/eval/ssh-sign.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "\"pipe\", \"pipe\",",
+    "kind": "wall-clock",
+    "reason": "mutating stdio[0] from \"pipe\" to \"\" makes spawnSync inherit the Vitest worker's open stdin fd instead of piping and closing options.input, so ssh-keygen -Y sign (and the test stand-in's cat) blocks synchronously reading fd 0 forever while holding the worker thread, preventing any JS timer from firing; reproduced alone (--concurrency 1 --force --mutate src/eval/ssh-sign.ts:79-79) as a wall-clock Timeout"
   }
 ]

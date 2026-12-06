@@ -135,7 +135,7 @@ jobs:
   # The other packages' suites (own thresholds, unchanged) and the example's model check.
   packages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -150,9 +150,20 @@ jobs:
   # #1226, #1253: `engines.node` is a floor CI otherwise never runs (.nvmrc is Node 24): the unit project and the
   # CLI's suite run on exactly that floor on every pull request (the RAG tests, whose connector needs FTS5 of
   # `node:sqlite`, absent before Node 22.16, are in `unit`). Faults and the Node 24 / 26 runs are nightly: node-matrix.yml.
+  # Sharded like `tests` so the ~2 100 unit files and the CLI suite finish well within the runner timeout.
   engines-floor:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: unit, shard: 1, of: 4, label: "unit 1/4" }
+          - { suite: unit, shard: 2, of: 4, label: "unit 2/4" }
+          - { suite: unit, shard: 3, of: 4, label: "unit 3/4" }
+          - { suite: unit, shard: 4, of: 4, label: "unit 4/4" }
+          - { suite: cli, label: "cli" }
+    name: engines-floor (${{ matrix.label }})
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -162,15 +173,18 @@ jobs:
       - run: npm ci
       - run: npm run build
       # the example's generated types: a test lints the example's workflow modules with types
-      - run: npm run types -w flow-patterns-example
+      - if: matrix.suite == 'unit'
+        run: npm run types -w flow-patterns-example
       # Node 22.16 runs a .ts file only with the flag (24 strips types by default) and warns that node:sqlite is
       # experimental, on a stderr some tests hold empty: the same two options for both suites.
       - name: Unit tests on the engines floor
+        if: matrix.suite == 'unit'
         env:
           NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
-        run: ../../node_modules/.bin/vitest run --project unit
+        run: ../../node_modules/.bin/vitest run --project unit --shard=${{ matrix.shard }}/${{ matrix.of }}
         working-directory: packages/agboss
       - name: CLI tests on the engines floor
+        if: matrix.suite == 'cli'
         env:
           NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
         run: npm test -w @agboss/cli

@@ -15,6 +15,15 @@ const vitest = join(pkg, "../../node_modules/vitest/vitest.mjs");
 const packageDir = (sab: { readonly package?: "agboss-cli" }): string =>
   sab.package === undefined ? pkg : join(pkg, "..", sab.package);
 
+/** Environment without outer Vitest / V8 coverage vars so nested runs do not profile or pollute shard coverage. */
+const cleanEnv = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !key.startsWith("VITEST") && key !== "NODE_V8_COVERAGE" && key !== "AGBOSS_COVERAGE_SHARD",
+    ),
+  );
+
 const ATTACKED: readonly Attacked[] = [
   "S1",
   "S2",
@@ -67,6 +76,7 @@ describe("#1457 AC2: every sabotage of the language's claims is caught", () => {
             "run",
             "--config",
             "vitest.sabotage.config.ts",
+            "--bail=1",
             "--maxWorkers=1",
             "--no-file-parallelism",
             ...sab.witnesses,
@@ -74,7 +84,7 @@ describe("#1457 AC2: every sabotage of the language's claims is caught", () => {
           {
             cwd: packageDir(sab),
             env: {
-              ...process.env,
+              ...cleanEnv(),
               NO_COLOR: "1",
               FORCE_COLOR: "0",
               SABOTAGE_FILE: join(packageDir(sab), sab.file),

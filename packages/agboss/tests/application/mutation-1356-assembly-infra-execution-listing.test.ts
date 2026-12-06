@@ -159,6 +159,22 @@ describe("#1356: what the store is asked", () => {
     expect(calls[0]?.query.tenantId).toBe("acme");
   });
 
+  it("checks tenantId as a key's text unless allTenants is true", async () => {
+    const { history, calls } = historyOf();
+
+    expect(await refusal(list(history, { tenantId: "" }))).toMatch(
+      /^invalid TenantContext: tenantId:/,
+    );
+    expect(await refusal(list(history, { allTenants: false, tenantId: "" }))).toMatch(
+      /^invalid TenantContext: tenantId:/,
+    );
+    expect(calls).toEqual([]);
+
+    await list(history, { allTenants: true, tenantId: "" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.query).not.toHaveProperty("tenantId");
+  });
+
   it("the window, the cursor and the limit as given", async () => {
     const { history, calls } = historyOf();
     const hash = queryHashOf({
