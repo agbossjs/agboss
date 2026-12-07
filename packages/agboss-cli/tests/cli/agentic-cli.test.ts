@@ -112,7 +112,7 @@ describe("AC2: --quiet", () => {
     expect(quiet.stderr).toBe("");
     expect(quiet.code).toBe(loud.code);
     expect(envelope(quiet).ok).toBe(true);
-  });
+  }, 120_000); // two full `agboss check` runs in child processes: slow on a loaded CI runner
 
   it("an error is still said on stderr", async () => {
     const call = await agboss(["nope", "--quiet"], project());
