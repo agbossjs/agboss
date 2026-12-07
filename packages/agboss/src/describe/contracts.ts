@@ -37,7 +37,7 @@ export type * from "./contracts-types.js";
  * finishes' outputs) and each `@McpEndpoint` tool listed in `@Application({ endpoints })` — and what
  * it **consumes** — each `@A2AAgent` (its target, input, output, price and the tools that use it)
  * and each `@McpServer` tool (its target, or `null` for a third-party server). Every DTO is named
- * with its `schemaHash`; `schemas` holds the JSON Schema of each, what `check --federation`
+ * with its `schemaHash`; `schemas` holds the JSON Schema of each, what `check --against`
  * compares structurally. Read from the declarations: no model call, no project code.
  */
 

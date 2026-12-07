@@ -117,6 +117,7 @@ export class RefundDeskChannel extends RefundChannelBase {}
 @Tool({
   name: "expiring-refund-tool",
   description: "Refunds an order once a manager approved it",
+  effect: "read-only",
   approval: RefundApprovalToolApproval,
   input: AgentRefundDto,
   output: AgentRefundDoneDto,
@@ -167,6 +168,7 @@ export class QuickRefundChannel extends RefundChannelBase {}
 @Tool({
   name: "urgent-refund-tool",
   description: "Refunds an order, the manager has 4 hours",
+  effect: "read-only",
   approval: UrgentRefundToolApproval,
   input: AgentRefundDto,
   output: AgentRefundDoneDto,
@@ -181,6 +183,7 @@ export class UrgentRefundTool {
 @Tool({
   name: "quick-refund-tool",
   description: "Refunds an order, the manager has 5 seconds",
+  effect: "read-only",
   approval: QuickRefundToolApproval,
   input: AgentRefundDto,
   output: AgentRefundDoneDto,
@@ -219,8 +222,10 @@ export class ExpiryRefundAgent {}
 
 /** The escalation: a person takes the order over. */
 @Action({
+  timeout: seconds(30),
   name: "escalate-refund-action",
   description: "Hands the refund to a person",
+  effect: "read-only",
   input: { request: AgentRefundDto },
   output: AgentRefundDoneDto,
 })
@@ -232,6 +237,7 @@ export class EscalateRefundAction implements ActionHandler<EscalateRefundAction>
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -257,6 +263,7 @@ export class AgentBareWorkflowStart {}
 
 /** Nothing catches the failure: the run fails with it. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-bare-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -294,8 +301,10 @@ export class AgentBatchSummaryDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "agent-batch-action",
   description: "What was refunded",
+  effect: "read-only",
   input: { refunds: listOf(AgentRefundDoneDto) },
   output: AgentBatchSummaryDto,
 })
@@ -316,6 +325,7 @@ export class AgentBatchAction {
 export class AgentBatchWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -341,6 +351,7 @@ export class GateDto {
 @Tool({
   name: "gate-tool",
   description: "Waits for the gate",
+  effect: "read-only",
   input: GateDto,
   output: GateDto,
 })
@@ -370,8 +381,10 @@ export class ExpiryHoldAgent {}
 export class AgentGatedWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "agent-gated-action",
   description: "Both done",
+  effect: "read-only",
   input: { refund: AgentRefundDoneDto, hold: GateDto },
   output: AgentRefundDoneDto,
 })
@@ -391,6 +404,7 @@ export class AgentGatedAction {
 export class AgentGatedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-gated-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

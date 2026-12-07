@@ -6,6 +6,8 @@ import { RecruiterInbox } from "../services/recruiter-inbox.service.js";
 @Action({
   name: "notify-recruiter-action",
   description: "Tells the recruiter the offer failed",
+  effect: "at-least-once",
+  reason: "a duplicate notice to the recruiter is acceptable",
   input: {
     draft: OfferDraftDto,
   },

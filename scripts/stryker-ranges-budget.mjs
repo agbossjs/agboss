@@ -100,7 +100,7 @@ export function assemblyRulesShard() {
 
 /**
  * The `assembly-flow` shard (#1356): a flow's step and concurrency limits at build time — the steps a run takes and
- * their default, the recursion and limit-handler rules, the history's ttl and the strongly connected parts the
+ * their default, the recursion and limit-handler rules (a side path's actions and what their `deps` spend, #1455 S7), the history's ttl and the strongly connected parts the
  * limits are held against.
  */
 export function assemblyFlowShard() {
@@ -108,6 +108,7 @@ export function assemblyFlowShard() {
     configFile: "vitest.mutation-assembly-flow.config.ts",
     mutate: [
       "src/flow/analyse/rules/limit-handlers.ts",
+      "src/flow/analyse/rules/limit-handler-spend.ts",
       "src/flow/analyse/rules/recursion.ts",
       "src/flow/analyse/steps.ts",
       "src/flow/analyse/steps-default.ts",
@@ -163,5 +164,32 @@ export function assemblyOptionListsShard() {
   return {
     configFile: "vitest.mutation-assembly-option-lists.config.ts",
     mutate: ["src/components/option-lists/*.ts"],
+  };
+}
+
+/**
+ * The `assembly-bounds` shard (#1462): what bounds an execution in time and tokens — the timeout of an action and of
+ * the code of a read-only component (the cascade, the rule, the run-time cut), a call's `maxTokens`, reasoning and
+ * `maxModelCalls` (the rules and the bound that throws), what one model call can take at most (provider timeout,
+ * stream ceiling, attempts, fallbacks, tokens) and the worst case of a start in seconds, output tokens and rollback.
+ * Every file is mutated whole.
+ */
+export function assemblyBoundsShard() {
+  return {
+    configFile: "vitest.mutation-assembly-bounds.config.ts",
+    mutate: [
+      "src/flow/analyse/rules/action-timeout.ts",
+      "src/components/code-timeout-rules.ts",
+      "src/components/model-calls-rules.ts",
+      "src/components/model-call-bound.ts",
+      "src/models/token-bound-rules.ts",
+      "src/models/call-bound.ts",
+      "src/flow/analyse/most-steps.ts",
+      "src/flow/analyse/worst-bounds.ts",
+      "src/describe/worst-bounds.ts",
+      "src/infrastructure/code-timeout.ts",
+      "src/components/pause-code.ts",
+      "src/graph/agent-loop/judge-failure.ts",
+    ],
   };
 }

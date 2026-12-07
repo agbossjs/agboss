@@ -5,7 +5,12 @@ import { componentOf } from "../../../components/metadata.js";
 import { PlainTextDto, WorkflowFinishTextDto } from "../../../dto/standard/framework.js";
 import type { DtoClass } from "../../../dto/types.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
-import { Wrapper, type OneOfWrapper, type OutputShape } from "../../dto-wrappers.js";
+import {
+  Wrapper,
+  type ListWrapper,
+  type OneOfWrapper,
+  type OutputShape,
+} from "../../dto-wrappers.js";
 import { EdgeKind, isTextAgent, type FlowNode } from "../flow-graph.js";
 import { classLabel, dtoLabel, shapeLabel } from "../labels.js";
 import type { AnalysisContext } from "./context.js";
@@ -58,11 +63,13 @@ const classesOfValue = (shape: DtoClass | OneOfWrapper): readonly DtoClass[] =>
 /** What a judge's `output` judges, and what an `output` answers (`PlainTextDto` for a text agent). */
 export function judgedShapeOf(shape: JudgeOutputShape | OutputShape | undefined): JudgedShape {
   if (shape === undefined) return { isList: false, classes: [PlainTextDto] };
-  if (typeof shape !== "function" && shape.kind === Wrapper.List) {
-    return { isList: true, classes: classesOfValue(shape.element) };
-  }
+  if (isListShape(shape)) return { isList: true, classes: classesOfValue(shape.element) };
   return { isList: false, classes: classesOfValue(shape) };
 }
+
+/** A list: a class reads no `kind`, so no test of its own is needed. */
+const isListShape = (shape: object): shape is ListWrapper =>
+  Reflect.get(shape, "kind") === Wrapper.List;
 
 /** Whether a value of `answer` is a value of `judged`: the class itself or a subclass. */
 export const isJudgedBy = (answer: DtoClass, judged: DtoClass): boolean =>
@@ -100,7 +107,8 @@ export function judgeOutputRules(context: AnalysisContext): readonly RuleViolati
   return [...context.graph.nodes.values()].flatMap((node) => {
     const { declaration } = node;
     if (declaration.kind !== ComponentKind.Agent) return [];
-    const { judges = [], output } = declaration.options;
+    const { judges, output } = declaration.options;
+    if (judges === undefined) return [];
     return judges.flatMap((judge) => wrongOutput(node, judge, output));
   });
 }

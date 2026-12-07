@@ -73,6 +73,7 @@ describe("scripts/stryker-disables.mjs", () => {
 
   it.each([
     ["disable all", "// Stryker disable all: not a mutant is looked at"],
+    ["next-line all, over one mutant", "// Stryker disable next-line all: names no mutator"],
     ["a range", "// Stryker disable StringLiteral: the whole file below"],
     ["a restore", "// Stryker restore StringLiteral"],
     ["two mutators", "// Stryker disable next-line StringLiteral,BooleanLiteral: two at once"],
@@ -109,5 +110,28 @@ describe("scripts/stryker-disables.mjs", () => {
 
     expect(run.said).toContain("a.ts:1");
     expect(run.said).toContain("b.ts:1");
+  });
+
+  it("audits the source of every package by default, the CLI's included (#1485)", async () => {
+    const run = await runProcess(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        "const { defaultDirs } = await import(process.argv[2]);console.log(JSON.stringify(defaultDirs(process.argv[3])));",
+        "inline", // argv[1] is not the script: importing it must not run its own check
+        script,
+        repo,
+      ],
+      { cwd: repo },
+    );
+    const dirs = JSON.parse(run.stdout) as string[];
+
+    expect(dirs).toEqual(
+      expect.arrayContaining([
+        join(repo, "packages/agboss/src"),
+        join(repo, "packages/agboss-cli/src"),
+      ]),
+    );
   });
 });

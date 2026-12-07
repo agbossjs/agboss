@@ -1,0 +1,142 @@
+import { AGBossError } from "../core/errors.js";
+import type { Clock } from "../infrastructure/clock.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
+import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
+import type { HeldTree } from "../infrastructure/execution-hold.js";
+import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
+import { type HeldExecution, type HeldSelection, type ListHeldQuery } from "./hold-types.js";
+import type { Page } from "./page.js";
+
+/**
+ * The commands over the executions the framework holds (#1458, ADR-0040): `app.listHeld`, `app.liftHold` and
+ * `app.cancelHeld`. They work on the stores (the lease store's fence rows, the pause store, the records), not on
+ * a running tree: a lift clears the hold slot only, and the tree's own holder — the recovery sweep, the
+ * answered-pause wake — continues it from the step it was held at, once. Crash-safe: a lift first latches
+ * `lift_at` on the tree's hold row (a retry reuses it), shifts every open pause's deadlines once per hold epoch,
+ * and only then clears the hold — a lift that died anywhere is finished by calling it again.
+ */
+
+/** The build that lifts: its rank, and the rank of the build that took an execution last (#1465). */
+export interface LiftBuild {
+  readonly rank: () => Promise<number>;
+  readonly latestRank: (tenantId: string, rootExecutionId: string) => Promise<number | undefined>;
+}
+
+/** What the commands read and write. */
+export interface HoldSurface {
+  /** The instance's build: a hold raised because no build could continue an execution is lifted only by a build that can take it (ADR-0043). */
+  readonly build?: LiftBuild | undefined;
+  readonly leases: Pick<
+    ExecutionLeaseRepository,
+    "listFrameworkHolds" | "latchHoldLift" | "clearFrameworkHold" | "pauseOf"
+  >;
+  readonly pauses: Pick<
+    PausedExecutionRepository,
+    "findAllByTenantIdAndRootExecutionId" | "shiftForHoldByTenantIdAndPauseId"
+  >;
+  readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId" | "lastTurns">;
+  readonly clock: Pick<Clock, "now">;
+}
+
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 1000;
+
+/** A lift refused: the build lifting could not take what it lifts. */
+export class HoldLiftRefused extends AGBossError {
+  static override readonly code: string = "hold.lift-refused";
+}
+
+/** Why a call is refused: the call's own words, no value of a run. */
+class HeldArgumentError extends AGBossError {
+  static override readonly code: string = "hold.invalid-argument";
+}
+
+/** The limit a call asks for: 1 to 1000, default 100. */
+export function limitOf(limit: number | undefined): number {
+  if (limit === undefined) return DEFAULT_LIMIT;
+  if (Number.isInteger(limit) && limit >= 1 && limit <= MAX_LIMIT) return limit;
+  throw new HeldArgumentError(`limit is a whole number from 1 to ${String(MAX_LIMIT)}`);
+}
+
+/** A held tree as a caller sees it, its thread read from the root's record. */
+export async function shownOf(surface: HoldSurface, held: HeldTree): Promise<HeldExecution> {
+  const record = await surface.records.findByTenantIdAndRunId(held.tenantId, held.rootExecutionId);
+  const { hold } = held;
+  return {
+    executionId: held.rootExecutionId,
+    tenantId: held.tenantId,
+    ...(record === undefined ? {} : { threadId: record.threadId }),
+    reason: hold.reason,
+    ...(hold.heldByBuildId === undefined ? {} : { heldByBuildId: hold.heldByBuildId }),
+    heldAt: new Date(hold.heldAt),
+    ...(hold.liftAt === null ? {} : { liftAt: new Date(hold.liftAt) }),
+    holdEpoch: hold.holdEpoch,
+  };
+}
+
+/** The held tree of one root, by `pauseOf`; none when it is not held. */
+async function heldOf(
+  surface: HoldSurface,
+  tenantId: string,
+  rootExecutionId: string,
+): Promise<HeldTree | undefined> {
+  const { hold } = await surface.leases.pauseOf({ tenantId, rootExecutionId });
+  return hold === undefined ? undefined : { tenantId, rootExecutionId, hold };
+}
+
+/** The held trees one thread has: the roots of its last runs that are held. */
+async function heldOfThread(
+  surface: HoldSurface,
+  tenantId: string,
+  threadId: string,
+): Promise<readonly HeldTree[]> {
+  const turns = await surface.records.lastTurns(tenantId, threadId, 20);
+  const roots = [...new Set(turns.flatMap((turn) => (turn.runId === null ? [] : [turn.runId])))];
+  const found = await Promise.all(roots.map((root) => heldOf(surface, tenantId, root)));
+  return found.flatMap((one) => (one === undefined ? [] : [one]));
+}
+
+/** The tenant a call names, else the default's; `allTenants` names none. */
+const tenantOf = (
+  selection: HeldSelection & { readonly tenantId?: string; readonly allTenants?: true },
+) => (selection.allTenants === true ? undefined : (selection.tenantId ?? "default"));
+
+/** One page of the held trees the selection matches. */
+export async function selectedPage(
+  surface: HoldSurface,
+  selection: ListHeldQuery & { readonly tenantId?: string; readonly allTenants?: true },
+  limit: number,
+): Promise<{ readonly trees: readonly HeldTree[]; readonly next?: string | undefined }> {
+  const tenantId = tenantOf(selection);
+  if (selection.executionId !== undefined && tenantId !== undefined) {
+    const one = await heldOf(surface, tenantId, selection.executionId);
+    return { trees: one === undefined ? [] : [one] };
+  }
+  if (selection.threadId !== undefined && tenantId !== undefined)
+    return { trees: await heldOfThread(surface, tenantId, selection.threadId) };
+  // a selection by thread needs the tenant its records are in; one by execution is a filter of the listing
+  if (selection.threadId !== undefined)
+    throw new HeldArgumentError("a thread is selected within one tenant, not with allTenants");
+  const page = await surface.leases.listFrameworkHolds({
+    limit,
+    after: selection.cursor,
+    ...(tenantId === undefined ? {} : { tenantId }),
+    ...(selection.reason === undefined ? {} : { reason: selection.reason }),
+    ...(selection.heldByBuildId === undefined ? {} : { heldByBuildId: selection.heldByBuildId }),
+  });
+  const trees = page.items.filter(
+    (one) => selection.executionId === undefined || one.rootExecutionId === selection.executionId,
+  );
+  return { trees, next: page.next };
+}
+
+/** `app.listHeld`: the held executions a page at a time, by reason and build. */
+export async function listHeldIn(
+  surface: HoldSurface,
+  query: ListHeldQuery & { readonly tenantId?: string; readonly allTenants?: true } = {},
+): Promise<Page<HeldExecution>> {
+  const limit = limitOf(query.limit);
+  const { trees, next } = await selectedPage(surface, query, limit);
+  const items = await Promise.all(trees.map((tree) => shownOf(surface, tree)));
+  return { items, ...(next === undefined ? {} : { nextCursor: next }) };
+}

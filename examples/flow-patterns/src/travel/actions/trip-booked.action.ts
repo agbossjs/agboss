@@ -5,6 +5,7 @@ import { TripBookedDto, TripFlightDto, TripHotelDto } from "../dto/trip.dto.js";
 @Action({
   name: "trip-booked-action",
   description: "The flight and the hotel, booked",
+  effect: "read-only",
   input: { flight: TripFlightDto, hotel: TripHotelDto },
   output: TripBookedDto,
 })

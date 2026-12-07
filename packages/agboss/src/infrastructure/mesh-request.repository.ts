@@ -1,3 +1,6 @@
+import { erasing, erasedMeshRequests } from "./in-memory-erase.js";
+import type { DataMap } from "./data-map.js";
+import { MESH_REQUEST_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
@@ -88,6 +91,9 @@ export const meshRequestKeyOf = (key: MeshRequestKey): string =>
 /** The built-in default: the requests in this instance's memory, a copy of each answer. */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryMeshRequestRepository extends MeshRequestRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = MESH_REQUEST_DATA_MAP;
+
   constructor(private readonly database: InMemoryDatabase) {
     super();
   }
@@ -161,4 +167,7 @@ export class InMemoryMeshRequestRepository extends MeshRequestRepository {
       }
     return Promise.resolve(removed);
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedMeshRequests);
 }

@@ -14,11 +14,13 @@ import {
 import { onStart, toAction, toFinish } from "../fixtures/paths.js";
 import { supportPaths } from "../fixtures/support.fixture.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** `maxSteps` bounds at assembly (#261 AC17): agent, router, action and external-task visits, only a hand-set value. */
 
 const supportWith = (maxSteps?: number): abstract new () => unknown => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "support-steps-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -31,6 +33,7 @@ const supportWith = (maxSteps?: number): abstract new () => unknown => {
 
 const actionsOnlyWith = (maxSteps: number): abstract new () => unknown => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "send-offer-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -42,6 +45,7 @@ const actionsOnlyWith = (maxSteps: number): abstract new () => unknown => {
 };
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "steps-handler-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -101,6 +105,7 @@ describe("#261 AC17: maxSteps bounds", () => {
 
   it("maxSteps on a flow with no step at all is unused", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "empty-steps-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,
@@ -121,21 +126,36 @@ describe("#261 AC17: maxSteps bounds", () => {
 
 class ReactionError extends Error {}
 
-@Action({ name: "extra-1-action", description: "A reaction" })
+@Action({
+  timeout: seconds(30),
+  name: "extra-1-action",
+  description: "A reaction",
+  effect: "read-only",
+})
 class Extra1Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "extra-2-action", description: "A reaction to the reaction" })
+@Action({
+  timeout: seconds(30),
+  name: "extra-2-action",
+  description: "A reaction to the reaction",
+  effect: "read-only",
+})
 class Extra2Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "extra-3-action", description: "A reaction to that" })
+@Action({
+  timeout: seconds(30),
+  name: "extra-3-action",
+  description: "A reaction to that",
+  effect: "read-only",
+})
 class Extra3Action {
   async execute(): Promise<void> {
     await Promise.resolve();
@@ -145,6 +165,7 @@ class Extra3Action {
 /** One agent (0.1.0 allowed 3 steps) and three actions of nested reactions: 4 steps at worst. */
 const reactingWith = (maxSteps?: number): abstract new () => unknown => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "reacting-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -182,10 +203,11 @@ describe("#1278b: [limits.max-steps-above-0.1.0-default]", () => {
     ]);
   });
 
-  it("is an error under --strict", () => {
-    expect(
-      checkWorkflow(reactingWith(), { strict: true }).errors.map((found) => found.code),
-    ).toContain("limits.max-steps-above-0.1.0-default");
+  it("is a warning of the language, not an error (#1464)", () => {
+    const { errors, warnings } = checkWorkflow(reactingWith());
+
+    expect(errors).toEqual([]);
+    expect(warnings.map((found) => found.code)).toContain("limits.max-steps-above-0.1.0-default");
   });
 
   it("a hand-set maxSteps chooses the bound: no warning", () => {
@@ -194,6 +216,7 @@ describe("#1278b: [limits.max-steps-above-0.1.0-default]", () => {
 
   it("a flow with no agent or router had no steps in 0.1.0: nothing to tell", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "only-actions-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

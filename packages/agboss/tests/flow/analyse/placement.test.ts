@@ -43,6 +43,7 @@ const reviewSwitch = () =>
   ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "inline-shared-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -56,6 +57,7 @@ const reviewSwitch = () =>
 class InlineSharedWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "own-path-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -67,6 +69,7 @@ class InlineSharedWorkflow {}
 class OwnPathWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "single-entry-own-path-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -78,6 +81,7 @@ class OwnPathWorkflow {}
 class SingleEntryOwnPathWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "continued-twice-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -145,6 +149,7 @@ describe("#263 AC4: child inline / own path", () => {
   const linked = () => onStart(LinkOfferWorkflowStart);
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "child-single-own-path-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -156,6 +161,7 @@ describe("#263 AC4: child inline / own path", () => {
   class ChildSingleOwnPathWorkflow {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "child-shared-inline-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -183,5 +189,45 @@ describe("#263 AC4: child inline / own path", () => {
         "child-shared-inline-workflow: company-review-workflow is reached from 2 paths — continue it in its own path onWorkflow(CompanyReviewWorkflow)…",
     });
     expect(errorsOf(LinkOfferWorkflow)).toEqual([]);
+  });
+});
+
+describe("#1457 the nodes a placement rule names", () => {
+  it("each workflow's violations and the nodes they name", () => {
+    const named = [InlineSharedWorkflow, SingleEntryOwnPathWorkflow, ContinuedTwiceWorkflow].map(
+      (workflow) =>
+        checkWorkflow(workflow)
+          .errors.filter(({ code }) => code.startsWith("flow."))
+          .map(({ code, nodes }) => ({ code, nodes })),
+    );
+
+    expect(named).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "code": "flow.shared-node-inline",
+            "nodes": [
+              "review-kit-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "flow.single-entry-own-path",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "flow.continuation-twice",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+        ],
+      ]
+    `);
   });
 });

@@ -90,7 +90,7 @@ export interface DatabaseTime {
 const DATABASE_TIME: StoreClock = new StoreClock(StoreTimeSource.Database, systemClock);
 
 /** The instance context of `instanceId`, on the case's clock (or, in database time, on its skewed real clock). */
-const instanceContextOf = (
+export const instanceContextOf = (
   clock: VirtualClock,
   instanceId: string,
   time?: DatabaseTime,

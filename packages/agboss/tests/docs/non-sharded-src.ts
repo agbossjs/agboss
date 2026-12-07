@@ -10,7 +10,43 @@
 const reviewed = (reason: string, names: readonly string[]): [string, string][] =>
   names.map((name) => [name, reason]);
 
+/** `dir/{a,b}.ts` as `dir/a.ts`, `dir/b.ts`: the reviewed set names files, never a pattern. */
+const expandBraces = (glob: string): string[] => {
+  const open = glob.indexOf("{");
+  if (open === -1) return [glob];
+  const close = glob.indexOf("}", open);
+  return glob
+    .slice(open + 1, close)
+    .split(",")
+    .map((part) => `${glob.slice(0, open)}${part}${glob.slice(close + 1)}`);
+};
+
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
+  ...reviewed(
+    "the rescore of a run artifact by the judges that changed (#871, decisions 96 and 107): `rescore-report.ts` replaces a changed judge's checks and recomputes the run, the case and the summary with the existing `caseReportOf` / `summaryOf` (all or nothing: a run without `judged` or a verdict nobody could give leaves no report), `rescorer.ts` takes each verdict from the replay session (`judgeThroughReplay`, mutated by the shard `replay`) or, only when allowed, from the judge's model through `runJudgeCheck`, metered by the run's own `SpendMeter`; `judged-snapshot.ts` is the masked, JSON-plain record of what a judge was shown and its reader. No agent runs, no lease, fence or cancel is touched; every path is pinned by tests/eval/rescore-report.test.ts and the `#871` block of tests/eval/eval-run.test.ts. A mutation shard `rescore` is a follow-up",
+    [
+      "src/eval/rescore/rescore-report.ts",
+      "src/eval/rescore/rescorer.ts",
+      "src/eval/rescore/rescore-spend.ts",
+      "src/eval/run/judged-snapshot.ts",
+    ],
+  ),
+  ...reviewed(
+    "the builders of a replay's manifests (#863 PR B): they read the assembled application, a source digest the caller hands in, the runtime's fields and the providers' endpoints and put each into a named part, or into `unpinned` when it cannot be established; no spend, lease, fence or cancel decision is made here — whether a value is replayed is decided by the shard `replay` (the entry's lookup and the session) over the manifest these build; every part and every way of being unpinned is pinned by tests/eval/replay/world.test.ts",
+    ["src/eval/replay/world.ts", "src/eval/replay/world-parts.ts", "src/eval/replay/world-rag.ts"],
+  ),
+  ...reviewed(
+    "the types a code judge that injects its own model records and a judge instance carries (#1462): declarations of optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
+    ["src/components/judge-model-fields.ts", "src/components/judge-instance.ts"],
+  ),
+  ...reviewed(
+    "an arbiter's answer as its method reads it, moved out of `arbiters.ts` as it was (#1462): tracked by the agent that created it, a text agent's reply as its DTO class; no spend, limit, lease, fence or cancel decision, and nothing is written; covered by tests/flow/runtime/metadata.test.ts and the arbiter tests",
+    ["src/flow/runtime/launch/arbiter-answers.ts"],
+  ),
+  ...reviewed(
+    "the zod schemas of a stored file's metadata and completion record (#1230): a declaration read back by the file stores, a value of the wrong type or depth is StoreError.UnreadableRecord there; no spend, lease, fence or cancel decision, and nothing is written",
+    ["src/infrastructure/stored-file-schemas.ts"],
+  ),
   ...reviewed(
     "the observer events of an arbiter's judging, a reranking, an interpreter's reading and an operator's change of a pause (#1343): each tells an observer what already happened — names, counts, an outcome and the spend the call already carries, never a value of a run — and a hook that throws is only a warning, so none decides a spend, a limit, a lease or a fence; covered by tests/core/observers/arbiter-hooks.test.ts, tests/core/observers/rerank-hooks.test.ts, tests/core/observers/interpreter-hooks.test.ts, tests/core/observers/pause-change-hooks.test.ts",
     [
@@ -30,11 +66,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the facts a visit's frame and a node's reads carry, and the hydration of a read value (#1274, #1288, #1316f): where a value came from, the failure an `.onError` side path took in, a value read back from a checkpoint or given by a test made an instance of its DTO class; no spend, limit, lease, fence or cancel decision, and nothing is written; covered by tests/flow/context/handled-error-1316f.test.ts, tests/flow/runtime/metadata.test.ts and tests/flow/variadic-list-of-1288.test.ts",
-    [
-      "src/flow/runtime/handled-error-frame.ts",
-      "src/flow/runtime/scope-metadata.ts",
-      "src/flow/runtime/shape-hydration.ts",
-    ],
+    ["src/flow/runtime/handled-error-frame.ts"],
   ),
   ...reviewed(
     "the mesh facts of a step's frame, moved out of `step-frame.ts` as they were (#1343) to keep it under the line limit: the origin and deadline an execution's contexts keep and a root's call chain; covered by tests/mesh/mesh-envelope.test.ts",
@@ -77,6 +109,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/storage/storage-fields.ts",
       "src/infrastructure/sqlite/sqlite-settings.ts",
     ],
+  ),
+  ...reviewed(
+    "a type alias (#1458): the marks of a tree's fence row as the app asks them of the lease store (the stop, the pause, the framework's hold) — no value and no decision of money, a limit, a deadline, a step, a fence or a cancel",
+    ["src/app/hold-marks.ts"],
+  ),
+  ...reviewed(
+    "the assembly rule `[pii.secret-required]` for a durable database (#1401): which PII surfaces an application has and whether its storage names `piiSecret` — a build-time check of declarations, nothing a run's guarantees rest on; covered by tests/application/pii-secret-durable.test.ts",
+    ["src/application/pii-secret-rule.ts"],
   ),
   ...reviewed(
     "the build-time list of the application's extra rule codes (#1321) and the instance sources' wiring: declarations; covered by tests/storage/storage-application.test.ts",
@@ -224,6 +264,18 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the cluster's in-memory double (#1321e): a test double of a Redis-like cluster (liveness by a clock, counters per tree, pushed marks) with an outage switch, used by the core's unit tests and as a store package's first contract run — no store of the application; covered by tests/infrastructure/cluster-lease.test.ts",
     ["src/infrastructure/in-memory-cluster-lease.ts"],
+  ),
+  ...reviewed(
+    "the data map of the stores (#1470, ADR-0037): the declaration types and their one validator, the per-contract constants every store class names as its `static dataMap`, and the lines `describe` prints of them — declarations of where personal data lies, no decision of money, a limit, a lease or a fence (the maps read erasure, #1471, which decides); covered by tests/infrastructure/data-map.test.ts, which pins every map against the SQLite schema",
+    [
+      "src/infrastructure/data-map.ts",
+      "src/infrastructure/data-map-builders.ts",
+      "src/infrastructure/store-data-maps.ts",
+      "src/infrastructure/service-data-maps.ts",
+      "src/describe/data-map.ts",
+      "src/rag/rag-data-map.ts",
+      "src/rag/sqlite-fts-data-map.ts",
+    ],
   ),
   ...reviewed(
     "`agboss migrate db`'s runner (#1321f): hands the resolved settings of the database driver to its own migration and passes its refusal; the migration and its live-lease refusal are the store packages'; covered by tests/storage/storage-migrate.test.ts",
@@ -435,6 +487,19 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the effect statement of a tool and an action and its check (#1459): a language rule reads each declaration against what the class reaches through `deps`, and describe prints it — no spend, limit, lease, fence or cancel decision, nothing is written; covered by tests/components/effect-rules.test.ts, tests/components/service-effects.test.ts, tests/describe/allowances.test.ts, tests/components/effect-options.test-d.ts, tests/components/service-effect-options.test-d.ts and tests/describe/effects.test.ts",
+    [
+      "src/components/allowances.ts",
+      "src/components/effect-rules.ts",
+      "src/components/port.ts",
+      "src/components/service-effect.ts",
+      "src/components/service-rules.ts",
+      "src/components/step-effect.ts",
+      "src/describe/allowances.ts",
+      "src/describe/effects.ts",
+    ],
+  ),
+  ...reviewed(
     "runs a code reply interpreter and wraps its answer; code interpreters report no usage",
     ["src/channels/reply-code.ts"],
   ),
@@ -591,83 +656,40 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("renders the described application (providers, budgets, listeners) as text lines", [
     "src/describe/application.ts",
   ]),
-  ...reviewed("the DTOs: validation of shapes", ["src/dto/**"]),
   ...reviewed(
     "a declarative judge's verdict (#1290): reads its model's answer as pass or fail or as a score against a threshold; no spend, limit, fencing or cancel is decided there — the budget check before each of its calls is judge-node's, in the budget-loop shard; covered by tests/judges/declarative-judges.test.ts",
     ["src/judges/**", "src/components/judge-declaration.ts"],
   ),
   ...reviewed("the environments of a run: configuration", ["src/environments/**"]),
   ...reviewed("re-exports the error classes of the public API", ["src/errors.ts"]),
+  ...reviewed(
+    "the holdout's two barrels (#1468): re-exports of the sharded `holdout` files, to the CLI through `@agboss/core/internal`; no code of their own",
+    ["src/eval/holdout/index.ts", "src/internal-holdout.ts"],
+  ),
   ...reviewed("the ESLint plugin: tooling", ["src/eslint/**"]),
   ...reviewed(
-    "the evaluation harness (0.1.2): no spend, fencing or cancel decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests",
-    ["src/eval/**"],
+    "the evaluation harness (0.1.2): no spend, fencing or cancel decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests; the protected surface in src/eval/surface is sharded (trust)",
+    [
+      "src/eval/case-from-execution.ts",
+      "src/eval/case-surrogates.ts",
+      "src/eval/eval-types.ts",
+      "src/eval/index.ts",
+      "src/eval/eval.ts",
+      "src/eval/internal-eval.ts",
+      "src/eval/percentile.ts",
+      "src/eval/calibrate/**",
+      "src/eval/chaos/**",
+      "src/eval/judge-gate/**",
+      "src/eval/mine/**",
+      "src/eval/score/**",
+      "src/eval/run/**",
+      "src/eval/seed/**",
+      "src/eval/suite/**",
+    ],
   ),
   ...reviewed("the federation of applications: wiring beside the sharded A2A and mesh", [
     "src/federation/**",
   ]),
-  ...reviewed(
-    "the static analysis of a flow's source at build time: its rules on a limit, a price or a deadline are sharded (assembly-rules), the rest checks names, types and shapes",
-    [
-      "src/flow/analyse/analyse.ts",
-      "src/flow/analyse/child-placements.ts",
-      "src/flow/analyse/child-workflow.ts",
-      "src/flow/analyse/children.ts",
-      "src/flow/analyse/compensation-walk.ts",
-      "src/flow/analyse/compensation.ts",
-      "src/flow/analyse/dataflow.ts",
-      "src/flow/analyse/derived-writes.ts",
-      "src/flow/analyse/fields.ts",
-      "src/flow/analyse/flow-graph.ts",
-      "src/flow/analyse/join-groups.ts",
-      "src/flow/analyse/labels.ts",
-      "src/flow/analyse/launches.ts",
-      "src/flow/analyse/nodes.ts",
-      "src/flow/analyse/one-of.ts",
-      "src/flow/analyse/outdating.ts",
-      "src/flow/analyse/projection.ts",
-      "src/flow/analyse/quorum-joins.ts",
-      "src/flow/analyse/recursion.ts",
-      "src/flow/analyse/remind-before.ts",
-    ],
-  ),
-  ...reviewed(
-    "the static analysis of a flow's source at build time: its rules on a limit, a price or a deadline are sharded (assembly-rules), the rest checks names, types and shapes",
-    [
-      "src/flow/analyse/rules/arbiters.ts",
-      "src/flow/analyse/rules/branch-outdating.ts",
-      "src/flow/analyse/rules/child-failure.ts",
-      "src/flow/analyse/rules/children.ts",
-      "src/flow/analyse/rules/compensation.ts",
-      "src/flow/analyse/rules/context.ts",
-      "src/flow/analyse/rules/cycles.ts",
-      "src/flow/analyse/rules/data-outputs.ts",
-      "src/flow/analyse/rules/dto-cycles.ts",
-      "src/flow/analyse/rules/dto-one-of.ts",
-      "src/flow/analyse/rules/errors.ts",
-      "src/flow/analyse/rules/graph.ts",
-      "src/flow/analyse/rules/judge-family.ts",
-      "src/flow/analyse/rules/launches.ts",
-      "src/flow/analyse/rules/models.ts",
-      "src/flow/analyse/rules/names.ts",
-      "src/flow/analyse/rules/one-of.ts",
-      "src/flow/analyse/rules/outdated.ts",
-      "src/flow/analyse/rules/placement.ts",
-      "src/flow/analyse/rules/quorum-inputs.ts",
-      "src/flow/analyse/rules/quorum.ts",
-      "src/flow/analyse/rules/routers.ts",
-      "src/flow/analyse/rules/text-agents.ts",
-      "src/flow/analyse/scope.ts",
-      "src/flow/analyse/slices.ts",
-      "src/flow/analyse/walk-cursor.ts",
-      "src/flow/analyse/walk-launch.ts",
-      "src/flow/analyse/walk-one-of.ts",
-      "src/flow/analyse/walk-parallel.ts",
-      "src/flow/analyse/walk-quorum.ts",
-      "src/flow/analyse/walk.ts",
-      "src/flow/analyse/walked-flow.ts",
-    ],
-  ),
   ...reviewed("the flow DSL's builder, syntax and types: build-time declarations", [
     "src/flow/ast.ts",
     "src/flow/branch-step.ts",
@@ -686,7 +708,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/flow/parallel-step.ts",
     "src/flow/path-builder.ts",
     "src/flow/path-sources.ts",
-    "src/flow/metadata.ts",
     "src/flow/path-start.ts",
     "src/flow/print-quorum.ts",
     "src/flow/print.ts",
@@ -749,13 +770,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/flow/runtime/model-component-keys.ts",
       "src/flow/runtime/node-deps.ts",
       "src/flow/runtime/outdating-report.ts",
-      "src/flow/runtime/outdating.ts",
       "src/flow/runtime/pause-chain.ts",
       "src/flow/runtime/provenance.ts",
       "src/flow/runtime/records.ts",
       "src/flow/runtime/recursive-child.ts",
       "src/flow/runtime/routers.ts",
-      "src/flow/runtime/scope.ts",
       "src/flow/runtime/seam-approval.ts",
       "src/flow/runtime/start-input-issues.ts",
       "src/flow/runtime/start-input.ts",
@@ -886,8 +905,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/a2a/server/a2a-file-admission.ts"],
   ),
   ...reviewed(
-    "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 221 mutants, 209 killed in the final run; the 32 that had lived in the first run each got a test (22), an equivalence reason (6) or was classed message text (4); covered by tests/sweep-1366h/flow/analyse/data-inputs-1366h.test.ts, tests/flow/analyse/scope.test.ts, tests/flow/analyse/quorum.test.ts; survivors listed in the #1366 round-8 notes",
-    ["src/flow/analyse/rules/data-inputs.ts"],
+    "the feedback and the listing of the execution history (#1030): `app.recordFeedback` validates a request and masks its free text by the workflow's policies before the store's atomic append, the listing's query types and the history's error family are declarations; no spend, lease, fence or cancel state; covered by tests/application/execution-feedback.test.ts, tests/application/mutation-1356-assembly-infra-execution-listing.test.ts and the history contract's feedback and query cases (src/testing/contracts/execution-history-feedback.cases.ts)",
+    [
+      "src/app/executions-query.ts",
+      "src/app/feedback-request.ts",
+      "src/application/execution-feedback.ts",
+      "src/core/error-families/history-errors.ts",
+    ],
   ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
@@ -895,7 +919,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/infrastructure/effect-key.ts",
       "src/infrastructure/execution-history-export.ts",
+      "src/infrastructure/execution-history-search.ts",
+      "src/infrastructure/running-headers.ts",
       "src/infrastructure/execution-history.repository.ts",
+      "src/infrastructure/execution-history-types.ts",
+      "src/infrastructure/execution-history-compaction.ts",
       "src/infrastructure/execution-record-status-page.ts",
       "src/infrastructure/execution-record-status.ts",
       "src/infrastructure/execution-id-store.ts",
@@ -904,6 +932,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/listing-window.ts",
       "src/infrastructure/local-disk-completions.ts",
       "src/infrastructure/local-disk-file.repository.ts",
+      "src/infrastructure/local-disk-metadata.ts",
       "src/infrastructure/logger.ts",
       "src/infrastructure/orphan-pauses.ts",
       "src/infrastructure/recovery.ts",
@@ -985,7 +1014,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the SQLite stores of history, ids and the queue, and the schema version: no spend, lease or cancel state",
     [
       "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
-      "src/infrastructure/sqlite/sqlite-execution-ids.ts",
+      "src/infrastructure/sqlite/sqlite-history-columns.ts",
+      "src/infrastructure/sqlite/sqlite-history-compaction.ts",
       "src/infrastructure/sqlite/sqlite-schema-version.ts",
     ],
   ),
@@ -1182,6 +1212,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
+    "src/public/build-store-types.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
     "src/public/dsl-types.ts",
@@ -1200,6 +1231,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("re-exports the public infrastructure types and stores", [
     "src/public/infrastructure.ts",
   ]),
+  ...reviewed(
+    "the virtual worker of an eval attempt (#884): a second claimer over the attempt's in-memory child queue, so a child bound for another worker runs inside the attempt; no store of a real deployment, so no spend, lease, fence or cancel decision of a run in production (the queue's claim and the child's own end are mutated where they live); covered by tests/eval/eval-virtual-worker.test.ts",
+    ["src/app/remote/virtual-worker.ts"],
+  ),
+  ...reviewed(
+    "the verdict of a retrieval against a RetrievalExpectation (#996, #887): a pure function of the results read and the expectation, shared by a test's toMatchRetrieval and an eval case; no spend, lease, fence or cancel decision, and nothing is written; covered by tests/testing/units/test-rag-documents.test.ts and tests/eval/eval-retrieval.test.ts",
+    ["src/rag/retrieval-evaluation.ts"],
+  ),
   ...reviewed("retrieval: no money decision", [
     "src/rag/dto.ts",
     "src/rag/index.ts",
@@ -1208,6 +1247,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/rag/rerank-checks.ts",
     "src/rag/reranker.decorator.ts",
     "src/rag/sqlite-fts-schema.ts",
+    "src/rag/sqlite-fts-fingerprint.ts",
     "src/rag/sqlite-fts-write.ts",
     "src/rag/sqlite-fts-key.ts",
     "src/rag/sqlite-fts.ts",
@@ -1275,7 +1315,32 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed("tracing: read-only", ["src/tracing/**"]),
-  ...reviewed("the turns' store: no money decision", ["src/turns/**"]),
+  ...reviewed(
+    "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
+    [
+      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
+    ].flatMap((glob) => expandBraces(glob)),
+  ),
+  ...reviewed(
+    "the types of the build store (#1465): declarations, no code; its rules are mutated in `builds*.ts` by the shard `resume`",
+    ["src/turns/build-types.ts"],
+  ),
+  ...reviewed(
+    "the types of the operator's calls over the builds (`app.exportLiveSnapshots`, `app.activateBuild`, #1465): declarations, no code; their code is `build-calls.ts`, mutated by the shard `resume`",
+    ["src/app/build-types.ts"],
+  ),
+  ...reviewed(
+    "an interface an execution's start asks of the instance's build (#1465): a declaration, no code; the stamp itself is `own-build.ts`, mutated by the shard `resume`",
+    ["src/run/build-stamp.ts"],
+  ),
+  ...reviewed(
+    "the build store's tables in the records' data map (#1465): a declaration of what is kept and what is erased; checked by the data-map tests, no rule of its own",
+    ["src/infrastructure/build-data-map.ts"],
+  ),
+  ...reviewed(
+    "wires the instance's own build and its health report to the parts that decide (#1465): `own-build.ts` and `build-look.ts` are mutated by the shard `resume`",
+    ["src/application/instance-own-build.ts", "src/application/instance-health.ts"],
+  ),
   ...reviewed("the branded and defined types: declarations, no runtime guarantee", [
     "src/types/**",
   ]),
@@ -1330,8 +1395,24 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "holds spend, rate-limit or deadline sites (reassign due <) - not mutated: covered by tests/app/pause-reassignment.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/app/pause-reassignment.ts", "src/app/reassign-request.ts"],
+    "the new send of a replacement, split from `pause-reassignment.ts` as it was (#1492) to keep it under the line limit: the channel asked in the pause's frame under its timeout, the replacement marked sent (and its first poll scheduled by `firstPollAt`, mutated by the shard `pause-poll`), or answered when its channel decides at once; no spend, limit, lease, fence or cancel decision beyond the timeout `DEFAULT_CHANNEL_TIMEOUT`; covered by tests/app/pause-reassignment.test.ts and tests/application/pause-resend-look-paging.test.ts",
+    ["src/app/pause-resend.ts"],
+  ),
+  ...reviewed(
+    "declarations of the poll of a pause (#1492): the fields a pause records of its channel's poll (`PausePollFields`, an interface), the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
+    [
+      "src/infrastructure/pause-poll-fields.ts",
+      "src/infrastructure/pause-poll.repository.ts",
+      "src/infrastructure/sqlite/sqlite-poll-delegates.ts",
+    ],
+  ),
+  ...reviewed(
+    "holds spend, rate-limit or deadline sites (reassign due <) - not mutated: covered by tests/app/pause-reassignment.test.ts and tests/app/erase-reassign.test.ts (an erasure's own reassignment), each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
+    [
+      "src/app/pause-reassign-erasure.ts",
+      "src/app/pause-reassignment.ts",
+      "src/app/reassign-request.ts",
+    ],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (paused-runs due <; paused-runs total 0) - not mutated: covered by tests/app/mark-answered-cost.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
@@ -1378,18 +1459,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/components/accounted-router.ts"],
   ),
   ...reviewed(
-    "holds spend, rate-limit or deadline sites (eval compare judge spend not recorded; eval compare cost not summed) - not mutated: covered by tests/eval/compare.test.ts, tests/eval/eval-cost-sums.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/eval/compare.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (eval judge spend not recorded; eval judge cost not summed) - not mutated: covered by tests/eval/eval.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/eval/eval.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (eval replay cost not summed) - not mutated: covered by tests/eval/eval-cost-sums.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/eval/replay.ts"],
-  ),
-  ...reviewed(
     "holds spend, rate-limit or deadline sites (case-run judged dropped; case-run turns dropped; case-run check spent 0) - not mutated: covered by tests/eval/eval-run-spend.test.ts, tests/eval/eval-run.test.ts, each sabotage of it (3 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/eval/run/case-run.ts"],
   ),
@@ -1412,14 +1481,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (trace-of spentUsd 0; trace validationAttempts min) - not mutated: covered by tests/eval/eval-trace.test.ts, tests/eval/eval-trace-attempts.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/eval/run/trace-of.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (depth rule >=) - not mutated: covered by tests/flow/analyse/depth.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/flow/analyse/rules/depth.ts"],
-  ),
-  ...reviewed(
-    "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 148 mutants, 144 killed in the final run; the 25 that had lived in the first run each got a test (24), an equivalence reason (1) or was classed message text (0); covered by tests/sweep-1366h/flow/analyse/worst-case-1366h.test.ts, tests/describe-report.test.ts, tests/models/streaming/http-streaming-failures.test.ts, tests/flow/analyse/launches.test.ts; survivors listed in the #1366 round-8 notes",
-    ["src/flow/analyse/worst-case.ts"],
   ),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 206 mutants, 193 killed in the final run; the 43 that had lived in the first run each got a test (32), an equivalence reason (9) or was classed message text (2); covered by tests/sweep-1366h/flow/quorum-step-1366h.test.ts, tests/flow/builder-quorum.test.ts, tests/flow/quorum-step-limits.test.ts, tests/flow/analyse/quorum.test.ts; survivors listed in the #1366 round-8 notes",
@@ -1557,6 +1618,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (the sweep's cutoff and ttl comparisons in isFileExpired) - not mutated: covered by tests/a2a/files/file-ttl-1316b.test.ts and the file contract (src/testing/contracts/file-sweep.cases.ts), the strict and non-strict edges of the cutoff and of a file's own ttl each fail one of them; listed for the reviewer (#1316)",
     ["src/infrastructure/file.repository.ts"],
+  ),
+  ...reviewed(
+    "the declarations of what the child queue answers besides its rows (#485, #777, #1465): how a claimed child ended its pass, the queue's depth and an open watch; interfaces only, no code: nothing is decided or written here",
+    ["src/infrastructure/child-queue-results.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (oldest queued max) - not mutated: covered by tests/infrastructure/store-conformance.in-memory.test.ts, tests/testing/contracts/conformance-sabotage.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
@@ -1764,5 +1829,54 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the workflow's runtime graph with the levels its defaults came from remembered, moved out of `assemble.ts` as it was (#1318c) to keep it under the line limit: it reads where child workflows run through the carrier of the components' options; no decision of spend, lease, fence or cancel; covered by tests/config/placement-shelf.test.ts and tests/flow/runtime/remote-children-rules.test.ts",
     ["src/components/assemble-graph.ts"],
+  ),
+  ...reviewed(
+    "split out of `assemble.ts` and `internal.ts` as they were (train keeper, #1401, #862) to keep them under the line limit: the application's listed fields and the PII-policy test, and the CLI entry's model exports; they decide no spend, limit, lease or fence; covered by tests/application/mutation-1356-assembly-rules-listed.test.ts and tests/public-api/entries.test.ts",
+    [
+      "src/application/assemble-fields.ts",
+      "src/internal-models.ts",
+      "src/internal-eval-reports.ts",
+      "src/public/retrieval.ts",
+    ],
+  ),
+  ...reviewed(
+    "added by lanes of the 0.1.2 train with no shard decision yet (train keeper, to be reviewed by the owner: #1459 recorded-state, #887 retrieval records and call events, the start of the listed workflows): data shapes, observer reports and the build order of the workflows; none decides a spend, a limit, a lease or a fence of its own",
+    [
+      "src/app/recorded-state.ts",
+      "src/application/start-workflows.ts",
+      "src/flow/runtime/rag-calls.ts",
+      "src/graph/agent-loop/call-end-events.ts",
+      "src/graph/agent-loop/call-searches.ts",
+    ],
+  ),
+  ...reviewed(
+    "format-valid PII surrogates for eval cases drafted from masked history (#885): added by a lane of the 0.1.2 train with no shard decision yet (train keeper: to be decided by the owner); an eval-drafting tool, never on a run's money, limit, lease or fence path",
+    [
+      "src/pii/surrogate/engine.ts",
+      "src/pii/surrogate/field-types.ts",
+      "src/pii/surrogate/fields.ts",
+      "src/pii/surrogate/index.ts",
+      "src/pii/surrogate/kept.ts",
+      "src/pii/surrogate/kind-surrogates.ts",
+      "src/pii/surrogate/pattern-reader.ts",
+      "src/pii/surrogate/pattern-tree.ts",
+      "src/pii/surrogate/pattern.ts",
+      "src/pii/surrogate/salt.ts",
+      "src/pii/surrogate/scalars.ts",
+      "src/pii/surrogate/stream.ts",
+      "src/pii/surrogate/trace.ts",
+    ],
+  ),
+  ...reviewed(
+    "the shapes of the held executions' commands (#1458): interfaces and one enum of outcomes, no logic; the commands that use them are sharded (fence-checkpoint); covered by tests/app/lift-hold.test.ts",
+    ["src/app/hold-types.ts"],
+  ),
+  ...reviewed(
+    "the wiring of `app.listHeld`, `app.liftHold` and `app.cancelHeld` to the instance's stores (#1458): one call each to the sharded commands (src/app/hold-commands.ts, hold-changes.ts), routing a cancel to the thread's workflow; covered by tests/app/lift-hold.test.ts",
+    ["src/application/held-calls.ts"],
+  ),
+  ...reviewed(
+    "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",
+    ["src/app/workflow-app.ts"],
   ),
 ]);

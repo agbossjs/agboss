@@ -1,5 +1,5 @@
 /**
- * #305 AC4: `agboss check` syncs the project skills before the assembly — `result.skills` in
+ * #305 AC4: `agboss check --sync-only` syncs the project skills — `result.skills` in
  * `--json`, the `skills: …` line when it wrote, warnings that never change the exit code, and
  * `"agboss": { "skills": false }` to turn it off.
  */
@@ -7,7 +7,10 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { cliSkillsSource } from "../../src/skills/source.js";
 import { agboss, envelope, fixture } from "./agboss.js";
+
+const BUNDLE_NAMES = cliSkillsSource()?.skills.map((skill) => skill.name) ?? [];
 
 const WORKFLOW = fixture("test-workflow/test.workflow.ts");
 
@@ -24,11 +27,11 @@ beforeAll(() => {
   process.env.USERPROFILE = process.env.HOME;
 });
 
-describe("#305 AC4: agboss check syncs the project skills", () => {
+describe("#305 AC4, #1464: agboss check --sync-only syncs the project skills", () => {
   it("installs them before the report; --json carries result.skills", async () => {
     const root = projectWith({});
 
-    const call = await agboss(["check", "--application", WORKFLOW, "--json"], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW, "--json"], root);
 
     expect(call.code).toBe(0);
     expect(call.stderr).toMatch(
@@ -37,23 +40,21 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
     expect((envelope(call).result as { skills: unknown }).skills).toMatchObject({
       status: "synced",
       folder: ".agents/skills",
-      skills: [
-        {
-          name: "agboss",
-          status: "installed",
-          folder: ".agents/skills/agboss",
-          removed: [],
-          link: { path: ".claude/skills/agboss", status: "linked" },
-        },
-      ],
+      skills: BUNDLE_NAMES.map((name) => ({
+        name,
+        status: "installed",
+        folder: `.agents/skills/${name}`,
+        removed: [],
+        link: { path: `.claude/skills/${name}`, status: "linked" },
+      })),
     });
   });
 
   it("current skills print nothing", async () => {
     const root = projectWith({});
-    await agboss(["check", "--application", WORKFLOW], root);
+    await agboss(["check", "--sync-only", "--application", WORKFLOW], root);
 
-    const call = await agboss(["check", "--application", WORKFLOW], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW], root);
 
     expect(call.code).toBe(0);
     expect(call.stdout).not.toContain("skills:");
@@ -62,7 +63,7 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
   it('"skills": false — off: nothing printed, nothing written', async () => {
     const root = projectWith({ skills: false });
 
-    const call = await agboss(["check", "--application", WORKFLOW, "--json"], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW, "--json"], root);
 
     expect(call.code).toBe(0);
     expect(call.stderr).not.toContain("skills");
@@ -73,7 +74,7 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
     const root = projectWith({});
     writeFileSync(join(root, ".agents"), "not a folder");
 
-    const call = await agboss(["check", "--application", WORKFLOW, "--json"], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW, "--json"], root);
 
     expect(call.code).toBe(0);
     expect(envelope(call).warnings).toEqual(
@@ -85,7 +86,7 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
     const root = projectWith({});
     writeFileSync(join(root, ".claude"), "a file where the folder goes");
 
-    const call = await agboss(["check", "--application", WORKFLOW, "--json"], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW, "--json"], root);
 
     expect(call.code).toBe(0);
     expect(envelope(call).warnings).toEqual(
@@ -97,7 +98,7 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
   it('#983 AC4: "skills": false writes, moves and links nothing', async () => {
     const root = projectWith({ skills: false });
 
-    await agboss(["check", "--application", WORKFLOW], root);
+    await agboss(["check", "--sync-only", "--application", WORKFLOW], root);
 
     expect(existsSync(join(root, ".agents"))).toBe(false);
     expect(existsSync(join(root, ".claude"))).toBe(false);
@@ -106,7 +107,7 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
   it('"skills" that is not a boolean is the project\'s to fix (exit 3)', async () => {
     const root = projectWith({ skills: "no" });
 
-    const call = await agboss(["check", "--application", WORKFLOW], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW], root);
 
     expect(call.code).toBe(3);
     expect(call.stderr).toContain('"agboss": { "skills" } must be true or false');
@@ -116,7 +117,7 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
     const root = mkdtempSync(join(tmpdir(), "agboss-check-skills-"));
     writeFileSync(join(root, "package.json"), '{ "name": "plain" }');
 
-    const call = await agboss(["check", "--application", WORKFLOW, "--json"], root);
+    const call = await agboss(["check", "--sync-only", "--application", WORKFLOW, "--json"], root);
 
     expect(call.code).toBe(0);
     expect(envelope(call).result).not.toHaveProperty("skills");

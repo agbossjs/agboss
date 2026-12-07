@@ -17,7 +17,7 @@ const settings = {
   model: "test/redactor",
   temperature: 0,
   maxTokens: 100,
-  thinking: "default" as const,
+  thinking: "none" as const,
   cache: true,
   timeout: seconds(1),
   maxRetries: 0,

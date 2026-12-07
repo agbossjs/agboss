@@ -1,3 +1,8 @@
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { stepOf } from "./in-memory-step.js";
+import { erasing, erasedExecutionTrees } from "./in-memory-erase.js";
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_TREE_DATA_MAP } from "./store-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
@@ -58,6 +63,9 @@ export abstract class ExecutionTreeRepository {
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_TREE_DATA_MAP;
+
   constructor(private readonly database: InMemoryDatabase) {
     super();
   }
@@ -71,12 +79,16 @@ export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
     key: string,
     value: ExecutionTreeValue,
   ): Promise<boolean> {
-    const treeKey = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-    const keys = this.database.executionTrees.get(treeKey) ?? new Map<string, ExecutionTreeValue>();
-    if (keys.has(key)) return Promise.resolve(false);
-    keys.set(key, structuredClone(value));
-    this.database.executionTrees.set(treeKey, keys);
-    return Promise.resolve(true);
+    return stepOf(() => {
+      refusedIfErasedInMemory(this.database, tree, "saveInTree");
+      const treeKey = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+      const keys =
+        this.database.executionTrees.get(treeKey) ?? new Map<string, ExecutionTreeValue>();
+      if (keys.has(key)) return false;
+      keys.set(key, structuredClone(value));
+      this.database.executionTrees.set(treeKey, keys);
+      return true;
+    });
   }
 
   findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined> {
@@ -89,4 +101,7 @@ export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
     this.database.executionTrees.delete(treeKeyOf(tree.tenantId, tree.rootExecutionId));
     return Promise.resolve();
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedExecutionTrees);
 }

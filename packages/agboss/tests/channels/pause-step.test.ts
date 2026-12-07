@@ -148,7 +148,7 @@ describe("#267 S35: the pause step", () => {
 
     const answer = await pauseStep(siteOf(pauses, channel), question);
 
-    expect(answer).toEqual({ decision: { approved: true }, by: "manager-17", usage: [] });
+    expect(answer).toEqual({ decision: { approved: true }, by: "an approver", usage: [] });
   });
 
   it("a withdrawn pause answers nothing: its step stops (its branch was cancelled)", async () => {

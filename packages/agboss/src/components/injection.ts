@@ -1,9 +1,43 @@
+import { ConfigError } from "../core/error-families/config-errors.js";
 import type { EnvContract, InferEnv } from "../environments/env-ref.js";
+import {
+  assertStatement,
+  type RecordedServiceEffect,
+  type ServiceEffectOptions,
+} from "./service-effect.js";
 
 /** A named value to inject (config objects, functions); classes are their own tokens. */
 export class InjectionToken<T> {
   declare readonly __type: T;
-  constructor(readonly description: string) {}
+  /**
+   * What the value does to the outside world (#1459): a token holds pure immutable data (no
+   * statement), or a client and says what it does — `new InjectionToken<Mailer>("mailer", { effect:
+   * "writes-external" })`. `provide(TOKEN, value)` refuses a method-bearing value for a token that says nothing.
+   */
+  readonly statement: RecordedServiceEffect | undefined;
+  constructor(
+    readonly description: string,
+    options?: ServiceEffectOptions,
+  ) {
+    if (options !== undefined) assertStatement(`InjectionToken "${description}"`, options);
+    this.statement = options;
+  }
+}
+
+/** Whether a value is a client: an object with a method of its own or of its class (a function value stays a value). */
+function isMethodBearing(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  for (
+    let at: object | null = value;
+    at !== null && at !== Object.prototype;
+    at = Object.getPrototypeOf(at) as object | null
+  )
+    for (const key of Reflect.ownKeys(at)) {
+      if (key === "constructor") continue;
+      const descriptor = Object.getOwnPropertyDescriptor(at, key);
+      if (typeof descriptor?.value === "function") return true;
+    }
+  return false;
 }
 
 /** Any class. `never[]` parameters: we only need the instance type. */
@@ -80,6 +114,14 @@ export function provide<T>(
 ): ValueProvider<T> | ClassProvider<T> {
   if (token instanceof InjectionToken && isClassValue(value))
     return { provide: token, useClass: value, [classProviderBrand]: true };
+  if (
+    token instanceof InjectionToken &&
+    token.statement?.effect === undefined &&
+    isMethodBearing(value)
+  )
+    throw new ConfigError.Option({
+      message: `provide(${token.description}): the value has behaviour (a method or a function) but its token says nothing of what it does — declare new InjectionToken(description, { effect }), or give pure data`,
+    });
   return { provide: token, useValue: value as T, [valueProviderBrand]: true };
 }
 
@@ -126,7 +168,13 @@ export function recordInjectAs(cls: Class, injectAs: InjectAs | undefined): void
 }
 
 /** The ports `cls` names with `injectAs`; none for a class that names none. */
-export const injectAsOf = (cls: Class): readonly Class[] => injected.get(cls) ?? [];
+export const injectAsOf = (cls: Class): readonly Class[] => {
+  const ports: Class[] = [];
+  // a subclass serves what its parent serves: a test's `extends` of a service stands for it
+  for (let at: unknown = cls; typeof at === "function"; at = Object.getPrototypeOf(at))
+    for (const port of injected.get(at as Class) ?? []) if (!ports.includes(port)) ports.push(port);
+  return ports;
+};
 
 /** The instance type a class bound with `injectAs` must have: every port's, together. */
 export type PortInstances<TPorts> = TPorts extends abstract new (

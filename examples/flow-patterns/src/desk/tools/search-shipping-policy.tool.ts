@@ -6,9 +6,9 @@ import { ShippingPolicyRag } from "../rag/shipping-policy.rag.js";
 @Tool({
   name: "search-shipping-policy-tool",
   description: "Searches the shipping and refund articles",
+  effect: "read-only",
   input: RagQueryDto,
   output: RagSearchResultsDto,
-  readOnly: true,
   deps: [ShippingPolicyRag],
 })
 export class SearchShippingPolicyTool {

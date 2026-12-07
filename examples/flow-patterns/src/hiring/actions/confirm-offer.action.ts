@@ -12,6 +12,8 @@ import { AtsClientService } from "../services/ats-client.service.js";
 @Action({
   name: "confirm-offer-action",
   description: "Confirms the offer in the ATS once the letter is sent",
+  effect: "at-least-once",
+  reason: "the ATS confirms by the step's idempotency key, so a repeat confirms the offer once",
   input: { offer: RegisteredOfferDto, sent: OfferLetterSentDto },
   output: OfferConfirmedDto,
   deps: [AtsClientService, ExecutionContext],

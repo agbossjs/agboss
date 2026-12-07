@@ -220,6 +220,33 @@ describe("#1341c: the wake of a parked root", () => {
     expect(none.tryHold).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      name: "an operator's pause",
+      last: { toStatus: ThreadStatus.ExternallyPaused },
+      isWoken: true,
+    },
+    { name: "a hold of the framework", last: { toStatus: ThreadStatus.Held }, isWoken: true },
+    {
+      name: "the lift of an operator's pause",
+      last: { trigger: StatusTrigger.Unpause },
+      isWoken: true,
+    },
+    { name: "the lift of a hold", last: { trigger: StatusTrigger.LiftHold }, isWoken: true },
+    {
+      name: "a resume, which is none of them",
+      last: { toStatus: ThreadStatus.Running, trigger: StatusTrigger.Resume },
+      isWoken: false,
+    },
+  ])("a thread whose last change is $name is woken: $isWoken", async ({ last, isWoken }) => {
+    const { parts, records, completeIfStatus } = partsOf({ history: [last] });
+
+    expect(await wakeParkedOf(parts, records)(recordOf(ExecutionRecordStatus.Paused))).toBe(
+      isWoken,
+    );
+    expect(completeIfStatus).toHaveBeenCalledTimes(isWoken ? 1 : 0);
+  });
+
   it("is taken as a takeover for the recovery, of the tree the record's run names", async () => {
     const { parts, records, tryHold, takes, byIds, statusHistory } = partsOf({ isGone: true });
 

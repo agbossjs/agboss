@@ -147,13 +147,17 @@ async function resumedAcross(before: readonly Class[], after: readonly Class[]) 
   const book = scripted();
   const options = () => ({ processEnv: {}, gateway: createScriptedGateway(book) });
   const first = await createTestAppWith(deployment(before), options());
-  const paused = await execute(first, Start, { text: "Email the boss" });
-  await first.close();
-  const next = await createTestAppWith(deployment(after), options());
   try {
-    return await next.resume(answerOf(paused, { approved: true }));
+    const paused = await execute(first, Start, { text: "Email the boss" });
+    // `first` stays alive until the resume is answered: a rolling deployment, where the old build is the compatible one
+    const next = await createTestAppWith(deployment(after), options());
+    try {
+      return await next.resume(answerOf(paused, { approved: true }));
+    } finally {
+      await next.close();
+    }
   } finally {
-    await next.close();
+    await first.close();
   }
 }
 

@@ -1,0 +1,155 @@
+import type { DatabaseSync } from "node:sqlite";
+import { DataKind, ErasureAction, type DataMap, type DataMapCollection } from "../data-map.js";
+import {
+  ErasureKind,
+  type ErasureScope,
+  type ErasureTarget,
+  type StoreErasure,
+} from "../execution-erasure.js";
+import {
+  CHILDREN,
+  childWhereOf,
+  selectionOf,
+  whereOf,
+  type ScopeKeys,
+  type Selection,
+  type Where,
+} from "./sqlite-erase-select.js";
+
+export type { ScopeKeys } from "./sqlite-erase-select.js";
+
+/**
+ * A SQLite store's erasure (#1471, ADR-0037), driven by its own data map: each collection is
+ * selected by the finest key the scope reaches and treated as its `ErasureAction` says — rows deleted,
+ * payload columns nulled (and `erased` set) for a tombstone, free-text columns nulled for a clear.
+ * The trees and threads of an owner or a thread are the keys of the tree-fence rows, which an
+ * erasure keeps: a crashed erasure finds the same rows again. Runs in the caller's transaction.
+ */
+
+/**
+ * What a payload tombstone sets (#1471): the key, the mark and the row stay, every payload goes and `erased`
+ * is raised, so a replay of the key is refused (`EffectErasedError`) before anything is compared. An
+ * outbound call's record is one JSON object whose other fields (its status, attempt and owner) are what its
+ * readers and the double-charge protection need: its request, result and failure text are cleared in it.
+ */
+const TOMBSTONES: Readonly<Record<string, string>> = {
+  fenced_effect_results: "result = NULL, erased = 1",
+  fenced_effect_business_results: "result = NULL, facts = NULL, erased = 1",
+  outbound_calls: `erased = 1, record = CASE WHEN json_type(record, '$.failure') IS NULL
+    THEN json_set(json_remove(record, '$.result'), '$.request', '')
+    ELSE json_set(json_remove(record, '$.result'), '$.request', '', '$.failure.message', '') END`,
+};
+
+/**
+ * Collections of a tenant that an owner's or a thread's erasure leaves alone without saying it cannot select them: the actor
+ * index goes with the rows it indexes (its `AFTER DELETE` triggers), the rewrites keep protecting an anonymised actor.
+ */
+const TENANT_WIDE: ReadonlySet<string> = new Set(["agboss_actor_index", "agboss_actor_rewrites"]);
+
+const payloadsOf = (collection: DataMapCollection): readonly string[] =>
+  Object.entries(collection.columns).flatMap(([name, kind]) =>
+    kind === DataKind.Payload ? [name] : [],
+  );
+
+/** The assignments of an update: a tombstone's own, else every payload column nulled. */
+const setOf = (name: string, collection: DataMapCollection): string =>
+  collection.erasure === ErasureAction.PayloadTombstone
+    ? (TOMBSTONES[name] ?? "erased = 1")
+    : payloadsOf(collection)
+        .map((column) => `${column} = NULL`)
+        .join(", ");
+
+/** Applies one collection's action to the rows `where` selects; the number of rows it touched. */
+function applied(
+  database: DatabaseSync,
+  name: string,
+  collection: DataMapCollection,
+  where: Where,
+): number {
+  const sql =
+    collection.erasure === ErasureAction.Delete
+      ? `DELETE FROM ${name} WHERE ${where.sql}`
+      : `UPDATE ${name} SET ${setOf(name, collection)} WHERE ${where.sql}`;
+  return Number(database.prepare(sql).run(...where.values).changes);
+}
+
+/**
+ * Every way the scope reaches the collection: by the keys it has, and — below a tenant — through the parent row it hangs
+ * on (a message of an erased task, a notice of an erased pause), whichever the owner of the child is. None: it cannot.
+ */
+function whereAll(
+  name: string,
+  map: DataMap,
+  collection: DataMapCollection,
+  scope: ErasureScope,
+  selection: Selection | undefined,
+): readonly Where[] | undefined {
+  const direct = whereOf(collection, scope, selection);
+  const viaParent = childWhereOf(name, map, scope, selection);
+  return direct === undefined && viaParent === undefined
+    ? undefined
+    : [...(direct ?? []), ...(viaParent ?? [])];
+}
+
+/** Executes the map's actions for the scope on `database`. */
+export function erasedByMap(
+  database: DatabaseSync,
+  map: DataMap,
+  scope: ErasureScope,
+  lists?: ScopeKeys,
+): StoreErasure {
+  const erased: Record<string, number> = {};
+  const tombstoned: Record<string, number> = {};
+  const cleared: Record<string, number> = {};
+  const notSelected: string[] = [];
+  // the rows that hang on others go first (a child before its parent, the turns before their thread)
+  const rank = (name: string): number => (name in CHILDREN ? 0 : name === "threads" ? 2 : 1);
+  const selection =
+    scope.kind === ErasureKind.Tenant ? undefined : selectionOf(database, map, scope, lists);
+  const ordered = Object.entries(map.collections).sort(([a], [b]) => rank(a) - rank(b));
+  for (const [name, collection] of ordered) {
+    if (collection.erasure === ErasureAction.Keep) continue;
+    if (TENANT_WIDE.has(name) && scope.kind !== ErasureKind.Tenant) continue;
+    const wheres = whereAll(name, map, collection, scope, selection);
+    if (wheres === undefined) {
+      notSelected.push(name);
+      continue;
+    }
+    const count = wheres.reduce(
+      (sum, where) => sum + applied(database, name, collection, where),
+      0,
+    );
+    const into =
+      collection.erasure === ErasureAction.Delete
+        ? erased
+        : collection.erasure === ErasureAction.PayloadTombstone
+          ? tombstoned
+          : cleared;
+    into[name] = count;
+  }
+  return { erased, tombstoned, cleared, notSelected };
+}
+
+/**
+ * A store's `eraseData` on its connection: the map's actions for the target's scope, in one transaction, served by
+ * the connection like every operation of the file — another process's lock is waited for asynchronously and the
+ * erasure then runs once, or `StoreError.LockTimeout` (never `database is locked`).
+ */
+export const erasedOnSqlite = (
+  connection: {
+    readonly database: DatabaseSync;
+    transaction<T>(work: () => T): T;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+  },
+  map: DataMap,
+  target: ErasureTarget,
+): Promise<StoreErasure> =>
+  connection.serve(() =>
+    connection.transaction(() => erasedByMap(connection.database, map, target.scope)),
+  );
+
+/** A store's `eraseData`, over the connection it is given when asked. */
+export const erasingOn =
+  (connection: () => Parameters<typeof erasedOnSqlite>[0], map: DataMap) =>
+  (target: ErasureTarget): Promise<StoreErasure> =>
+    erasedOnSqlite(connection(), map, target);

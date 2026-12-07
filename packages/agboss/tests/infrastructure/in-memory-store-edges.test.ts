@@ -6,7 +6,12 @@
  * cutoff is kept; `ping()` resolves.
  */
 import { describe, expect, it } from "vitest";
+import { EffectErasedError } from "../../src/core/erasure-errors.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
+import { effectKeyIdentityOf } from "../../src/infrastructure/fenced-effect-key.js";
+import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import {
   InMemoryExecutionLeaseRepository,
   takenOverFromOf,
@@ -72,6 +77,19 @@ describe("#533: the in-memory lease store", () => {
   it("ping() resolves", async () => {
     await expect(storesOn().leases.ping()).resolves.toBeUndefined();
   });
+
+  it("claimExecutionId rejects with ExecutionError.Erased for an erased tree", async () => {
+    const stores = storesOn();
+    await stores.leases.markErased({ tenantId: "default", rootExecutionId: "erased-root" });
+
+    await expect(
+      stores.leases.claimExecutionId({
+        tenantId: "default",
+        executionId: "child-1",
+        rootExecutionId: "erased-root",
+      }),
+    ).rejects.toBeInstanceOf(ExecutionError.Erased);
+  });
 });
 
 describe("#533: the in-memory outbound-call store", () => {
@@ -132,5 +150,50 @@ describe("#533: the in-memory outbound-call store", () => {
 
   it("ping() resolves", async () => {
     await expect(storesOn().calls.ping()).resolves.toBeUndefined();
+  });
+
+  it("saveIfAbsent records ownerId and threadId in outboundCallScopes only when present", async () => {
+    const stores = storesOn();
+    const lease = await heldIn(stores);
+    const keyed = effectKeyForTesting(keyOf(lease, "with-keys"), {
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    });
+    const bare = keyOf(lease, "without-keys");
+
+    await stores.calls.saveIfAbsent(keyed, intentOf(keyed));
+    await stores.calls.saveIfAbsent(bare, intentOf(bare));
+
+    expect(stores.database.outboundCallScopes.get(effectKeyIdentityOf(keyed))).toStrictEqual({
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    });
+    expect(stores.database.outboundCallScopes.get(effectKeyIdentityOf(bare))).toStrictEqual({});
+  });
+
+  it("eraseData tombstones matching intents and refuses reads, inserts and updates with EffectErasedError", async () => {
+    const stores = storesOn();
+    const lease = await heldIn(stores);
+    const key = effectKeyForTesting(keyOf(lease, "charge"), {
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    });
+    const missing = keyOf(lease, "missing");
+    await stores.calls.saveIfAbsent(key, intentOf(key));
+    await expect(stores.calls.findByKey(missing)).resolves.toBeUndefined();
+
+    const report = await stores.calls.eraseData({
+      scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-1" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+
+    expect(report.tombstoned).toEqual({ outbound_calls: 1 });
+    await expect(stores.calls.findByKey(key)).rejects.toBeInstanceOf(EffectErasedError);
+    await expect(stores.calls.saveIfAbsent(key, intentOf(key))).rejects.toBeInstanceOf(
+      EffectErasedError,
+    );
+    await expect(stores.calls.markCompleted(key, "owner-1", "{}", null)).rejects.toBeInstanceOf(
+      EffectErasedError,
+    );
   });
 });

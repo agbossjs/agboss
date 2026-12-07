@@ -8,6 +8,7 @@ import type { InputOf, Route } from "../../../src/flow/generated-types.js";
 import type { RouterHandler } from "../../../src/flow/handlers.js";
 import { SupportIntentDto, TopicAnswerDto } from "./credit-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #280 — a code router with flat routes, continued with one `.onRoute(…)` per route. */
 
@@ -77,6 +78,7 @@ export class TopicsRouter implements RouterHandler<TopicsRouter> {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "topics-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

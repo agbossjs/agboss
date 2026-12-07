@@ -1,5 +1,6 @@
 import { RunnableLambda, type RunnableConfig } from "@langchain/core/runnables";
 import type { UsageRecord } from "../../finops/usage.js";
+import type { RagSearchReport } from "../../flow/runtime/rag-calls.js";
 import { CITE_INSTRUCTION, knowledgeBlock } from "../../prompts/rag.js";
 import { RERANK_FAILED_CODE, type KnowledgeSource } from "../../rag/types.js";
 import { retrievalRecordsOf } from "../../rag/retrieval-spend.js";
@@ -36,8 +37,13 @@ export async function gatherKnowledge(
   config: RunnableConfig | undefined,
   observer?: ExecutionObserverManager,
   maxResultSize: Bytes = DEFAULT_MAX_RESULT_SIZE,
-): Promise<{ readonly block: string; readonly records: UsageRecord[] }> {
+): Promise<{
+  readonly block: string;
+  readonly records: UsageRecord[];
+  readonly searches: readonly RagSearchReport[];
+}> {
   const records: UsageRecord[] = [];
+  const searches: RagSearchReport[] = [];
   const blocks: string[] = [];
   const signal = config?.signal ?? new AbortController().signal;
   for (const source of sources) {
@@ -48,6 +54,7 @@ export async function gatherKnowledge(
     ).invoke(query, { ...config, runName: `rag:${source.name}` });
     await reportNodeEvent((base) => observer?.onRagEnd({ ...base, name, output: retrieval }));
     records.push(...retrievalRecordsOf(source.name, retrieval));
+    searches.push({ rag: source.name, query, results: retrieval.results });
     if (retrieval.results.length > 0)
       blocks.push(
         await boundedBlock(knowledgeBlock(source.name, retrieval.results), maxResultSize),
@@ -56,5 +63,6 @@ export async function gatherKnowledge(
   return {
     block: blocks.length === 0 ? "" : `${blocks.join("\n\n")}\n\n${CITE_INSTRUCTION}\n\n`,
     records,
+    searches,
   };
 }

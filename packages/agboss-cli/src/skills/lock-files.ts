@@ -14,15 +14,42 @@ import {
 export const SEEN_MARKER = "seen-future";
 
 /**
+ * Whole-millisecond mtime, rounded (matching `Date.now()` and the `new Date(wholeMsOf(ms))` writers).
+ * `Stats.mtimeMs` carries sub-millisecond fractions — and on Node 22 `futimesSync` with `new Date(ms)`
+ * truncates ~half of timestamps to `ms - 0.001` — which would otherwise shift whole-ms age and skew bounds.
+ */
+export function wholeMsOf(mtimeMs: number): number {
+  return Math.round(mtimeMs);
+}
+
+/** Whole-millisecond mtime of `path` (`lstat`, never following a link). */
+export function mtimeOf(path: string): number {
+  return wholeMsOf(lstatSync(path).mtimeMs);
+}
+
+/** Whole-millisecond mtime of `path`, or `undefined` when it cannot be stat'ed. */
+export function tryMtimeOf(path: string): number | undefined {
+  let mtime: number | undefined;
+  try {
+    mtime = mtimeOf(path);
+  } catch {
+    // missing or unreadable entry: no mtime
+  }
+  return mtime;
+}
+
+/** Signed whole-millisecond age of `mtimeMs` at `now` (negative when `mtimeMs` lies ahead of `now`). */
+export function mtimeAgeOf(mtimeMs: number, now: number): number {
+  return now - wholeMsOf(mtimeMs);
+}
+
+/**
  * How long ago `path` was last written, signed (negative: the time lies ahead); undefined when it
  * cannot be stat'ed. What to make of a time far ahead is the caller's (`readHolder`, `observed`).
  */
 export function ageOf(path: string, now: number = Date.now()): number | undefined {
-  try {
-    return now - lstatSync(path).mtimeMs;
-  } catch {
-    return undefined;
-  }
+  const mtime = tryMtimeOf(path);
+  return mtime === undefined ? undefined : now - mtime;
 }
 
 /**
@@ -54,7 +81,8 @@ export function writeBeside(path: string, text: string, at: number = Date.now())
     const fd = openSync(temp, "wx");
     try {
       writeSync(fd, text);
-      futimesSync(fd, new Date(at), new Date(at));
+      const stamp = new Date(wholeMsOf(at));
+      futimesSync(fd, stamp, stamp);
     } finally {
       closeSync(fd);
     }

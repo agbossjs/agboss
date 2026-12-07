@@ -27,7 +27,7 @@ import {
   sentBy,
   THREAD_OWNER,
 } from "../../src/flow/runtime/pause.js";
-import { hours, seconds } from "../../src/units/index.js";
+import { hours, minutes, seconds, type Milliseconds } from "../../src/units/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { testFrame } from "../helpers/frame.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
@@ -51,14 +51,20 @@ const frame = testFrame();
 const { tenantId } = frame.execution.tenant;
 
 function setup(
-  options: { send?: () => Promise<unknown>; signal?: AbortSignal; expiresIn?: number } = {},
+  options: {
+    send?: () => Promise<unknown>;
+    signal?: AbortSignal;
+    expiresIn?: number;
+    pollInterval?: Milliseconds;
+  } = {},
 ) {
   const pauses = new InMemoryPausedExecutionRepository();
   const send = vi.fn(options.send ?? (() => Promise.resolve(ChannelOutcome.awaitReply())));
   const channel: FlatChannel = {
     name: "refund-approval-channel",
     respondent: PauseRespondent.Delegate,
-    sender: { send },
+    sender: options.pollInterval === undefined ? { send } : { send, poll: vi.fn() },
+    pollInterval: options.pollInterval,
     ...(options.expiresIn === undefined ? {} : { expiresIn: options.expiresIn as never }),
   };
   const savePauseAnswer = vi.fn(() => Promise.resolve());
@@ -183,6 +189,26 @@ describe("#1366: a step that waits", () => {
     expect(mocks.interrupt).toHaveBeenCalledWith({ pauseId: pause?.pauseId });
   });
 
+  it("a channel that polls has its first poll scheduled where its outcome says, else the interval after the send returned; a bad hint is told and the interval is used; a channel that does not poll has none (#1492)", async () => {
+    const hinted = setup({
+      pollInterval: minutes(2),
+      send: () => Promise.resolve(ChannelOutcome.awaitReply({ nextPollIn: minutes(1) })),
+    });
+    const plain = setup({ pollInterval: minutes(2) });
+    const silent = setup();
+
+    for (const one of [hinted, plain, silent])
+      await expect(pauseStep(one.site, question)).rejects.toThrow(/was resumed without/);
+
+    const next = async (one: typeof hinted) =>
+      (
+        await one.pauses.findAllByTenantIdAndRootExecutionId(tenantId, frame.execution.executionId)
+      )[0]?.nextPollAt;
+    expect(await next(hinted)).toEqual(new Date(clock.now().getTime() + minutes(1)));
+    expect(await next(plain)).toEqual(new Date(clock.now().getTime() + minutes(2)));
+    expect(await next(silent)).toBeUndefined();
+  });
+
   it("a re-entry of a sent pause asks nobody and goes straight to interrupt()", async () => {
     const { site, pauses, send, delivered, onSend } = setup();
     await stored(pauses, { isSent: true });
@@ -236,7 +262,7 @@ describe("#1366: a step that waits", () => {
 
     expect(await pauseStep(site, question)).toEqual({
       decision: { approved: true },
-      by: "manager-17",
+      by: "an approver",
       usage: [],
     });
     expect(mocks.interrupt).not.toHaveBeenCalled();
@@ -301,7 +327,7 @@ describe("#1366: a pause that is no longer pending", () => {
 
   it("an answer no step took yet: marked taken, durably, before the step acts; who answered, or the thread's owner, and what reading it cost", async () => {
     for (const [answer, by] of [
-      [{ ...answered, usage: [{ costUsd: usd(1) }] }, "manager-17"],
+      [{ ...answered, usage: [{ costUsd: usd(1) }] }, "an approver"],
       [{ decision: { approved: true }, actor: undefined }, THREAD_OWNER],
     ] as const) {
       const { site, pauses } = setup();
@@ -362,13 +388,17 @@ describe("#1366: a pause that is no longer pending", () => {
 
     expect(await pauseStep(site, question)).toEqual({
       decision: { approved: true },
-      by: "manager-17",
+      by: "an approver",
       usage: [],
     });
     expect(mark).not.toHaveBeenCalled();
   });
 
-  it.each([PauseResolution.Decided, PauseResolution.DecidedOnExpiry])(
+  it.each([
+    PauseResolution.Decided,
+    PauseResolution.DecidedOnExpiry,
+    PauseResolution.DecidedOnPoll,
+  ])(
     "the channel decided (%s): its decision, the channel its respondent, its spend counted already",
     async (resolution) => {
       const { site, pauses } = setup();
@@ -638,7 +668,7 @@ describe("#1356: a pause that is not this step's target's to send", () => {
 
     expect(await pauseStep(site, question)).toEqual({
       decision: { approved: false },
-      by: "ann",
+      by: "an approver",
       usage: [],
     });
   });

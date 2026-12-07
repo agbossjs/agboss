@@ -1,0 +1,5 @@
+{
+  "name": "holdout-cassette-fixture",
+  "private": true,
+  "type": "module"
+}

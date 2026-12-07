@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { RE_RECORD_STALE, type CassetteChange } from "./errors.js";
 import { cassetteHashesOf, staleComponentsOf, type CassetteHashSource } from "./vcr-hashes.js";
-import { readCassette, v1HintOf } from "./vcr-file.js";
+import { readCassette } from "./vcr-file.js";
 
 /**
- * `agboss check --cassettes` (#395 PR 4): every cassette of a project compared with the
+ * `agboss gate check` (#395 PR 4): every cassette of a project compared with the
  * application's components, without running a test — the same verdict a replay gives.
  */
 
@@ -41,9 +41,7 @@ export interface StaleCassette {
 /** What the cassettes of a project hold against the application. */
 export interface CassetteCheck {
   readonly stale: readonly StaleCassette[];
-  /** Version 1 cassettes: they replay, but nothing in them can be found stale — each one's hint. */
-  readonly hints: readonly string[];
-  /** Files named like a cassette that are not one, with why. */
+  /** Files named like a cassette that are not one (a version 1 one among them), with why. */
   readonly unreadable: readonly { readonly file: string; readonly message: string }[];
 }
 
@@ -54,15 +52,10 @@ export function checkCassettes(
 ): CassetteCheck {
   const hashes = cassetteHashesOf(workflows);
   const stale: StaleCassette[] = [];
-  const hints: string[] = [];
   const unreadable: { file: string; message: string }[] = [];
   for (const file of files) {
     try {
       const content = readCassette(file);
-      if (content.version === 1) {
-        hints.push(v1HintOf(file));
-        continue;
-      }
       for (const { component, changes } of staleComponentsOf(content.interactions, hashes)) {
         const message = `${component} changed since it was recorded (${changes.join(", ")}) — ${RE_RECORD_STALE}`;
         stale.push({ file, component, changes, message });
@@ -71,5 +64,5 @@ export function checkCassettes(
       unreadable.push({ file, message: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { stale, hints, unreadable };
+  return { stale, unreadable };
 }

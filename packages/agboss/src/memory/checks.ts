@@ -1,5 +1,4 @@
 import type { Class } from "../components/injection.js";
-import { TokenLimit } from "../config/types.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { Ttl } from "../units/index.js";
 import { isUncompactedTurns } from "./levels.js";
@@ -13,8 +12,7 @@ import {
 /**
  * The assembly checks of a `@Memory` class (#1303): its name ends with `-memory`; `ttl` is a duration
  * or `Ttl.Forever`; `uncompactedTurns` a whole number from 0 or `TurnLimit.All`; `turnsBetweenCompactions`,
- * `summaryQueueLength` and `summaryMaxTokens` whole numbers from 1 (`summaryMaxTokens` may be
- * `TokenLimit.ModelMax`); a summarising model is a chat model; a class has `compaction` or a `compact`
+ * `summaryQueueLength` and `summaryMaxTokens` whole numbers from 1; a summarising model is a chat model; a class has `compaction` or a `compact`
  * method, never both. The decorator's overloads say most of it; these hold for a class the compiler did not check.
  */
 
@@ -67,8 +65,8 @@ function compactionViolations(cls: Class, meta: MemoryMeta, compaction: MemoryCo
       ),
     );
   const { summaryMaxTokens: max, summaryQueueLength: length } = compaction;
-  if (max !== undefined && max !== TokenLimit.ModelMax && !isCount(max))
-    found.push(bad("summaryMaxTokens", max, "a whole number from 1, or TokenLimit.ModelMax"));
+  if (max !== undefined && !isCount(max))
+    found.push(bad("summaryMaxTokens", max, "a whole number from 1"));
   if (length !== undefined && !isCount(length))
     found.push(bad("summaryQueueLength", length, "a whole number from 1"));
   return found;

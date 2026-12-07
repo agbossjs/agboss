@@ -39,12 +39,22 @@ export class ScriptBook {
     this.#labels.set(key, label);
   }
 
+  /** How the test names the component behind a key; the key when it named none. */
+  labelOf(key: string): string {
+    return this.#labels.get(key) ?? key;
+  }
+
   scriptOf(key: string): ComponentScript {
     const existing = this.#scripts.get(key);
     if (existing !== undefined) return existing;
     const created = new ComponentScript(this.#labels.get(key) ?? key, bindsInput(key));
     this.#scripts.set(key, created);
     return created;
+  }
+
+  /** Whether a test scripted the component behind a key (a turn, a `when`, a handler). */
+  isScripted(key: string): boolean {
+    return this.#scripts.get(key)?.isScripted ?? false;
   }
 
   /** Another script whose leftovers fail the test (`mockTool(…).thenFail(…)`). */

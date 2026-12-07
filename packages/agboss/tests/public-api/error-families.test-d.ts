@@ -66,6 +66,7 @@ describe("#1325a: a family is a discriminated union", () => {
   it("the code is the variant's literal: `switch (error.code)` narrows", () => {
     expectTypeOf<LimitError.Budget["code"]>().toEqualTypeOf<"limit.budget">();
     expectTypeOf<ExecutionError.Fenced["code"]>().toEqualTypeOf<"execution.lease-lost.fenced">();
+    expectTypeOf<ExecutionError.Erased["code"]>().toEqualTypeOf<"execution.erased">();
     expectTypeOf<DecisionError["code"]>().toEqualTypeOf<
       "model.decision.invalid-request" | "model.decision.invalid-response"
     >();

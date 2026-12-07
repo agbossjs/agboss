@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../../units/index.js";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { Class } from "../../components/injection.js";
@@ -42,6 +43,10 @@ function launchDepsOf(
       instanceOf: (arbiter: Class): unknown => deps.container.get(arbiter),
       ...(deps.arbiterModelFor === undefined ? {} : { modelOf: deps.arbiterModelFor }),
       ...(deps.pii === undefined ? {} : { readingOf: arbiterReadingOf(deps.pii) }),
+      codeBound: {
+        timeout: deps.config.defaults.actions?.timeout as Milliseconds | undefined,
+        clock: deps.clock,
+      },
     },
     ...(checkpointer === undefined ? {} : { checkpointer }),
     ...(deps.pause === undefined ? {} : { pauses: deps.pause }),

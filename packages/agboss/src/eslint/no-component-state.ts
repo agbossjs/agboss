@@ -1,7 +1,8 @@
 // Lint rule `agboss/no-component-state` (#261, #388): a component is one instance for the whole
 // application instance, and one execution is not tied to one instance (after a pause another
 // instance may continue it), so a component keeps no state. Flags `this.x = …` (and `this.x++`,
-// `this.x += …`) outside the constructor and the lifecycle hooks (`onInit`, `onReady`, `onBeforeDestroy`, `onDestroy`) of a class decorated with a framework component decorator.
+// `this.x += …`) outside the constructor and the lifecycle hooks (`onInit`, `onReady`, `onBeforeDestroy`, `onDestroy`) of a class decorated with a framework component decorator
+// — unless the class carries `@AllowInProcessState({ reason })` (#1460).
 // A component reads the execution from the live `ExecutionContext`; data that outlive a step live
 // in the graph state; caches and deduplication are the project's own service over external storage.
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from "@typescript-eslint/utils";
@@ -33,6 +34,20 @@ function componentDecorator(cls: ClassNode): string | undefined {
     if (name !== undefined && COMPONENT_DECORATOR_NAMES.has(name)) return name;
   }
   return undefined;
+}
+
+/** Whether the class carries `@AllowInProcessState({ reason })`: the framework's own way to keep state on purpose (#1460, Decision 90). */
+function allowsInProcessState(cls: ClassNode): boolean {
+  return cls.decorators.some((decorator) => {
+    const call = decorator.expression;
+    const name =
+      call.type === AST_NODE_TYPES.CallExpression
+        ? nameOf(call.callee)
+        : call.type === AST_NODE_TYPES.Identifier
+          ? call.name
+          : undefined;
+    return name === "AllowInProcessState";
+  });
 }
 
 /** The container's lifecycle hooks: a field set only there is wired once, before or after the work (#1324). */
@@ -130,7 +145,9 @@ export const noComponentState: TSESLint.RuleModule<ComponentStateMessageId> = {
       )
         return;
       const cls = ownerOutsideConstructor(context.sourceCode.getAncestors(node));
-      const decorator = cls === undefined ? undefined : componentDecorator(cls);
+      // the reviewed escape hatch: a class that says why it keeps state is not reported (and needs no `eslint-disable`)
+      if (cls === undefined || allowsInProcessState(cls)) return;
+      const decorator = componentDecorator(cls);
       if (decorator === undefined) return;
       const { property } = target;
       const field =

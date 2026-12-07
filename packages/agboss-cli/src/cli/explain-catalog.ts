@@ -16,6 +16,9 @@ import { A2AError } from "@agboss/core/a2a";
 import { explainedRuleCodes, ruleExplanationOf } from "@agboss/core/internal";
 import { McpError } from "@agboss/core/mcp";
 import { StoreError } from "@agboss/core/stores";
+import { statementLines, withStatement } from "./explain-statement.js";
+import { CLI_CODES, type CliCode } from "./cli-codes.js";
+import { EXIT_CODE_OF_LAYER, LAYER_OF_KIND, ruleLayerOf, type CodeLayer } from "./code-layers.js";
 
 /**
  * What `agboss explain <code>` knows (#1325c): every assembly rule and check code of the skills'
@@ -25,15 +28,30 @@ import { StoreError } from "@agboss/core/stores";
 /** One code, explained. */
 export interface Explanation {
   readonly code: string;
-  /** `rule`: reported by `agboss check` before a run; `error`: thrown while it runs. */
-  readonly kind: "rule" | "error";
+  /** `rule`: reported by `agboss check` before a run; `error`: thrown while it runs; `command`: what a command ends with (#1494). */
+  readonly kind: "rule" | "error" | "command";
   /** What it means, one or two sentences. */
   readonly means: string;
   /** How to fix it: `before → after`, when the catalog gives one. */
   readonly fix?: string;
   /** The error class that carries the code: `LimitError.Budget`. */
   readonly thrownAs?: string;
+  /** The guarantee a rule serves, its grade and the release it appeared in (#1455); absent for an error code. */
+  readonly statement?: import("@agboss/core/internal").RuleStatement;
+  /** The one layer that reports the code (#1464): `language`, `compatibility`, `project-gate` or `runtime`. */
+  readonly layer: CodeLayer;
+  /** The exit code a command ends with when it fails on the code; absent for a `runtime` error. */
+  readonly exitCode?: number;
 }
+
+/** A code, with the layer that reports it and the exit code of that layer. */
+const layered = (
+  explanation: Omit<Explanation, "layer" | "exitCode">,
+  layer: CodeLayer,
+): Explanation => {
+  const exitCode = EXIT_CODE_OF_LAYER[layer];
+  return { ...explanation, layer, ...(exitCode === undefined ? {} : { exitCode }) };
+};
 
 /** The error families, by name; each carries a constructor per variant, each with its `code`. */
 const FAMILIES: Readonly<Record<string, object>> = {
@@ -70,12 +88,15 @@ function variantsOf(): readonly Explanation[] {
     Object.entries(constructor).flatMap(([name, variant]): Explanation[] =>
       isVariant(variant)
         ? [
-            {
-              code: variant.code,
-              kind: "error",
-              means: sentenceOf(variant),
-              thrownAs: `${family}.${name}`,
-            },
+            layered(
+              {
+                code: variant.code,
+                kind: "error",
+                means: sentenceOf(variant),
+                thrownAs: `${family}.${name}`,
+              },
+              "runtime",
+            ),
           ]
         : [],
     ),
@@ -88,30 +109,58 @@ export function explanationsOf(): ReadonlyMap<string, Explanation> {
   for (const code of explainedRuleCodes()) {
     const row = ruleExplanationOf(code);
     if (row === undefined) continue;
-    known.set(code, { code, kind: "rule", ...row });
+    known.set(code, layered({ code, kind: "rule", ...row }, ruleLayerOf(code)));
   }
   for (const variant of variantsOf()) {
     const row = known.get(variant.code);
     // the catalog's words win where it has the code; the class that throws it is added
+    // and so does its layer: a rule that is also thrown is reported by the layer of the rule
     known.set(
       variant.code,
       row === undefined ? variant : { ...row, kind: "error", thrownAs: variant.thrownAs },
     );
   }
-  return known;
+  for (const cli of CLI_CODES) known.set(cli.code, withCommand(cli, known.get(cli.code)));
+  return new Map([...known].map(([code, explanation]) => [code, withStatement(explanation)]));
+}
+
+/**
+ * A command's failure code: the layer is the one its kind gives (the exit code a command ends with), the
+ * words the catalog already has where it has the code, else the CLI's own.
+ */
+function withCommand(cli: CliCode, row: Explanation | undefined): Explanation {
+  const layer = LAYER_OF_KIND[cli.kind];
+  const base = row ?? {
+    code: cli.code,
+    kind: "command" as const,
+    means: cli.means,
+    ...(cli.fix === undefined ? {} : { fix: cli.fix }),
+  };
+  return layered({ ...base, ...(row === undefined ? {} : { kind: row.kind }) }, layer);
+}
+
+/** Who reports the code, in one phrase. */
+function whereOf({ kind, layer }: Explanation): string {
+  if (kind === "error") return "an error: the framework throws it while a workflow runs";
+  if (kind === "command") return "a command failure: agboss ends the command with it";
+  if (layer === "compatibility")
+    return "a compatibility rule: `agboss check --against` reports it, against the snapshots of other builds";
+  if (layer === "project-gate")
+    return "a project-gate rule: `agboss gate check` and `agboss gate run` report it, from the repository and the process";
+  return "an assembly rule: `agboss check`, `createApp` and `testWith` report it before any model call";
 }
 
 /** The lines `agboss explain <code>` prints. */
 export function explanationLines(explanation: Explanation): readonly string[] {
-  const { code, kind, means, fix, thrownAs } = explanation;
-  const where =
-    kind === "rule"
-      ? "an assembly rule: `agboss check`, `createApp` and `testWith` report it before any model call"
-      : "an error: the framework throws it while a workflow runs";
+  const { code, means, fix, thrownAs, layer, exitCode, statement } = explanation;
+  const where = whereOf(explanation);
   return [
     `${code} — ${where}`,
     "",
     means,
+    ...statementLines(statement),
+    "",
+    `Layer: ${layer}${exitCode === undefined ? "" : ` (a command that fails on it exits ${String(exitCode)})`}.`,
     ...(thrownAs === undefined
       ? []
       : [

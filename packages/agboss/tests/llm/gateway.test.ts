@@ -153,7 +153,7 @@ describe("AC12: model clients are asked for through the gateway", () => {
 
     expect(decideFn.mock.calls[0]?.[0].model).toMatchObject({
       kind: "llm",
-      settings: { model: "test/router", maxTokens: "max" },
+      settings: { model: "test/router", maxTokens: 1000 },
     });
   });
 });

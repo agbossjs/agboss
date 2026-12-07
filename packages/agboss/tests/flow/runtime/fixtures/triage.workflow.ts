@@ -13,6 +13,7 @@ import { onAction, onStart, toAction } from "../../../helpers/flow.js";
 import { Metadata } from "../../../../src/flow/metadata.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
+import { seconds } from "../../../../src/units/index.js";
 
 export class TicketDto {
   @Text({ prompt: "the ticket" })
@@ -39,8 +40,10 @@ export class ReportDto {
 
 /** A `oneOf` output is a plain value of one of the classes (or `value`); "unmarked" fits none. */
 @Action({
+  timeout: seconds(30),
   name: "classify-action",
   description: "Classifies the ticket",
+  effect: "read-only",
   input: { ticket: TicketDto },
   output: oneOf(BugDto, QuestionDto),
 })
@@ -58,8 +61,10 @@ export const reported: { producer: string; bug: boolean }[] = [];
 
 /** Reads whichever variant reached it: each class of a `oneOf` has its own slot. */
 @Action({
+  timeout: seconds(30),
   name: "report-action",
   description: "The report",
+  effect: "read-only",
   input: { bug: optional(BugDto), question: optional(QuestionDto) },
   output: ReportDto,
 })
@@ -79,8 +84,10 @@ export class ReportFinishAction {
 
 /** The bug branch of the triage: it reads the bug, which tells the branch apart. */
 @Action({
+  timeout: seconds(30),
   name: "take-bug-action",
   description: "Takes the bug",
+  effect: "read-only",
   input: { bug: BugDto },
 })
 export class TakeBugAction {
@@ -91,8 +98,10 @@ export class TakeBugAction {
 
 /** The question branch: it reads the question. */
 @Action({
+  timeout: seconds(30),
   name: "take-question-action",
   description: "Takes the question",
+  effect: "read-only",
   input: { question: QuestionDto },
 })
 export class TakeQuestionAction {

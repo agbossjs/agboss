@@ -1,3 +1,4 @@
+import { definedOf } from "../../../infrastructure/clock.js";
 import { ComponentKind } from "../../runtime/records.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { ComponentName } from "../../registry.js";
@@ -32,33 +33,39 @@ function outdatingSite(
   steps: readonly WitnessStep[],
   field: ResolvedField,
 ): OutdatingSite | undefined {
-  for (let index = steps.length - 1; index > 0; index -= 1) {
-    const before = steps[index - 1];
-    const after = steps[index];
-    if (before === undefined || after === undefined) return undefined;
-    if (isOutdated(after.state, field) && !isOutdated(before.state, field))
-      return { before, after };
-  }
-  return undefined;
+  const sites = steps.slice(1).map((after, index): OutdatingSite => ({
+    before: definedOf(
+      steps[index],
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a witness step before another exists",
+    ),
+    after,
+  }));
+  return sites
+    .reverse()
+    .find(
+      ({ before, after }) => isOutdated(after.state, field) && !isOutdated(before.state, field),
+    );
 }
 
 /** The outdating of one witness step, replayed: the edge taken and the cascade it ran. */
 function replay(context: AnalysisContext, site: OutdatingSite): OutdatingStep | undefined {
   const { provenance } = context.dataflow;
   const { before, after } = site;
+  // an edge of another node writes its own producers into the scope: only the edge taken gives the state found
   return context.graph.edges
-    .filter((edge) => edge.from === before.node && edge.to === after.node)
     .flatMap((edge) => stepOf(edge, before.state.scope, provenance))
     .find((step) => scopeKey(step.scope) === after.state.key);
 }
 
-/** The cascade from a slot back to the replaced value it started at. */
+/**
+ * The cascade from a slot back to the replaced value it started at. Every slot is outdated once, by one cause, and a
+ * replaced or written slot is never outdated: the causes form a forest, and the chain ends at its root.
+ */
 function causeChain(step: OutdatingStep, slot: SlotKey): readonly SlotKey[] {
   const chain: SlotKey[] = [];
-  for (let cause = step.causes.get(slot); cause !== undefined; cause = step.causes.get(cause)) {
+  for (let cause = step.causes.get(slot); cause !== undefined; cause = step.causes.get(cause))
     chain.push(cause);
-    if (step.replaced.has(cause) || chain.length > step.causes.size) break;
-  }
   return chain;
 }
 
@@ -68,12 +75,25 @@ function reasonOf(
   steps: readonly WitnessStep[],
   field: ResolvedField,
 ): string {
-  const site = outdatingSite(steps, field);
-  const step = site === undefined ? undefined : replay(context, site);
-  const chain = step === undefined ? [] : causeChain(step, field.slot);
-  const [direct] = chain;
-  const root = chain[chain.length - 1];
-  if (site === undefined || direct === undefined || root === undefined) return "outdated";
+  // the state found is outdated and every path starts at an empty scope: a step of the witness outdated the value, and
+  // replaying the edge taken gives the state and the cascade that did it
+  const site = definedOf(
+    outdatingSite(steps, field),
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "an outdated value was outdated by a step of the path",
+  );
+  const step = definedOf(
+    replay(context, site),
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "the edge a witness step took gives its state",
+  );
+  const [first, ...later] = causeChain(step, field.slot);
+  const direct = definedOf(
+    first,
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "an outdated value has the cause that outdated it",
+  );
+  const root = later[later.length - 1] ?? direct;
   const how = `built from ${slotLabel(direct)}`;
   const writer = site.before.node;
   return direct === root

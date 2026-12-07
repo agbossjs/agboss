@@ -87,6 +87,9 @@ One word, "build", named three things; it now has three tiers, each with its own
 - A prompt or code edit gives a new `buildId` and a higher `buildSequence` even when `snapshotHash` is the
   same, so a rollback and a deployment always order.
 - `buildSequence` is monotonic and belongs to a `buildId`, not to a `snapshotHash`.
+- A rollback is `agboss snapshots activate --build <buildId>`: that build's `buildSequence` becomes the highest. What
+  the store holds — each snapshot with its builds and the executions resting at each point — is
+  `agboss snapshots export`, the file `agboss check --against` reads (#1465, ADR-0043).
 - **`modelSnapshot`** is a different thing: the version of a model a provider pins or reports (#1461,
   decision 63). The word "snapshot" alone means the compatibility snapshot (tier 2).
 
@@ -132,6 +135,13 @@ nothing from it (#870 AC4).
   A missing or `null` value maps to `<dimension>:_unset`; a slice that matches no approved case fails
   with `[eval.slice-empty]`; an intent change (#1449) is checked against the cohorts of the **base**
   branch, so a cohort cannot be redefined to launder a change.
+- **Intent change** (#1449) — one shift of what the task means for some cohorts: a statement, a scope of cohorts
+  and nodes, evidence, what it supersedes. One YAML file per change; it has no status — a draft until an
+  approver signs it, and never edited once signed. A change of what is right (`expected`, `tools`, `pauses`,
+  `retrieval`, `judges`, cohorts, a suite's bar, a retirement) is signed under one that covers the case's cohorts
+  as the base branch signed them, never over an invariant.
+- **`intentDriftSuspected`** — a note on a failed approved case whose cohort carries a draft intent change: the
+  next step may be an intent change rather than a fix. It never makes a failure pass and is never in a baseline.
 - **Slice tolerance** — `sliceTolerance`: how far a slice's pass rate may fall; `0` for an `invariant`.
 
 ```text
@@ -189,7 +199,11 @@ Written in full in [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-
 
 - **Protected surface** — everything that can change the gate's verdict, in four kinds of item: a case, a
   suite policy, a judge, and the project's own policy (`gates.yaml`). Each has a **surface hash** of its
-  meaning, not of its file's bytes (#1466).
+  meaning, not of its file's bytes (#1466). A case, a suite policy and a judge also have a **source digest**
+  (`sourceDigest`): the digest of their TypeScript source read as text, with the closure of what it refers to
+  and the data files it names — components (`@Agent`, `@Tool`, …) are opaque markers there — so the gate of a pull
+  request can check them with none of the pull request's code run (#1467, [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)).
+  A signature of those three kinds binds both hashes.
 - **Approval ledger** — `eval/approvals.jsonl`: append-only, one **batch record** per line, one signature
   per touch of the key. Written *ledger* in this sense; the cost ledger is another thing.
 - **Chain** — per item: an entry names the entries it replaces (`previousRecordIds`); only the **head**
@@ -198,7 +212,7 @@ Written in full in [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-
   registry already holds. Roles: **approver**, **custodian** (holdout, #1468), **attester** (CI's own key,
   only for build attestations and protected-branch eval caches).
 - **`registryGenesisHash`** — the fingerprint of the registry's first record; pinned outside the
-  repository. Optional `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` blocks a rollback of the registry.
+  repository. `AGBOSS_SIGNERS_CHECKPOINT=<seq>:<recordHash>` (a sequence and the hash of its record) blocks a rollback or a fork of the registry.
 - **`retire` and `revoke`** (of a *signer*) — retire is a normal rotation: earlier approvals and
   attestations stay valid, later lines signed by the key are refused (`ledgerCutoffDigest`). Revoke is for a
   compromised key: its active approvals turn stale, its attestations are rejected, and the entry must
@@ -221,7 +235,7 @@ Written in full in [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-
 ```json
 { "batchId": "…", "registryGenesisHash": "…", "signer": "…", "timestamp": "…",
   "entries": [ { "recordId": "…", "itemId": "…", "itemKind": "case", "surfaceHash": "…",
-                 "previousRecordIds": ["…"], "changeKind": "structural" } ] }
+                 "sourceDigest": "…", "previousRecordIds": ["…"], "changeKind": "structural" } ] }
 ```
 
 The SSHSIG namespaces keep one key's signatures from being used in another role:

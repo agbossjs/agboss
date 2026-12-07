@@ -24,6 +24,7 @@ import {
 } from "../pause-notices.js";
 import type { PauseRecord } from "../pause-record.js";
 import { assertValidInstant } from "../instants.js";
+import { guardedMailbox, indexedNotices } from "./sqlite-pause-notice-actors.js";
 
 /**
  * The mailboxes of `SqlitePausedExecutionRepository` (#935): one row per (tenant, pause, recipient)
@@ -72,8 +73,9 @@ export class SqlitePauseNoticeRows {
       .map(toMailbox);
   }
 
-  /** Writes the mailbox whole: a new row, or over its own. */
-  put(box: StoredMailbox): void {
+  /** Writes the mailbox whole: a new row, or over its own (the actors of its tenant's rewrites never come back under their ids in its notices). */
+  put(written: StoredMailbox): void {
+    const box = guardedMailbox(this.database, written);
     this.database
       .prepare(
         `INSERT INTO pause_notices (tenant_id, pause_id, recipient, notices, delivered, attempts,
@@ -99,6 +101,7 @@ export class SqlitePauseNoticeRows {
         box.claim?.token ?? null,
         box.claim?.until.toISOString() ?? null,
       );
+    indexedNotices(this.database, box.tenantId, box.pauseId);
   }
 
   /** The planned notices appended to their mailboxes (created when absent). */

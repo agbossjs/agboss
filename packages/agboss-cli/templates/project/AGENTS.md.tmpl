@@ -23,6 +23,8 @@ framework's own guide for the installed `agboss` version and routes each task to
 
 The loop after every change: `npx agboss generate …` → `npx agboss check` → `npx agboss describe` → `npm test`.
 
+For procedural verification, eval seeding, Judge Gate, approval handoffs, and 4-tier CI setup, follow `.agents/skills/agboss-pipeline/SKILL.md`. For post-deploy trace mining, Judge-First recalibration, rolling-deploy graph refactoring, dataset migrations, model upgrades, and GDPR erasure, follow `.agents/skills/agboss-evolve/SKILL.md`.
+
 Every `.agents/skills/agboss*/` folder is managed by `agboss skills sync` (`npm install` runs it) and
 replaced on every `agboss` upgrade — put this project's own rules below, never there. Agents that
 support Agent Skills discover `.agents/skills/` on their own; Claude Code reads each skill through its

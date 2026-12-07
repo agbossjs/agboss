@@ -22,6 +22,8 @@ export const built: string[] = [];
 @Tool({
   name: "ping-tool",
   description: "Pings the upstream",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: WorkflowStartTextDto,
   output: WorkflowFinishTextDto,
   deps: [profileEnv],
@@ -40,6 +42,8 @@ export class PingTool {
 @Tool({
   name: "second-tool",
   description: "Reads the upstream without a default",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: WorkflowStartTextDto,
   output: WorkflowFinishTextDto,
   deps: [otherEnv],
@@ -72,6 +76,7 @@ class PingStart {}
 class PingFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "ping-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

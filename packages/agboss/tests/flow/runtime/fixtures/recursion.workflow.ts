@@ -29,6 +29,7 @@ import {
 } from "../../../helpers/flow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #264 — recursion at run time. `topic-research-workflow` (the issue's example, `maxDepth: 3`): a
@@ -99,8 +100,10 @@ export class TopicResearchWorkflowStart {}
 export class ResearcherAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "subtopics-action",
   description: "Splits a topic that is too broad into subtopics",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { topic: TopicDto, tooBroad: TopicTooBroadDto },
   output: listOf(TopicDto),
   deps: [ExecutionContext],
@@ -135,8 +138,10 @@ export class SubtopicsAction {
 export class MergeAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "mark-topic-failed-action",
   description: "Records that a topic could not be researched",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { topic: TopicDto },
   output: TopicFailedDto,
   deps: [ExecutionContext],
@@ -167,6 +172,7 @@ export class TopicReportWorkflowFinish {}
 export class TopicFailedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "topic-research-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -212,8 +218,10 @@ export class CountStoppedDto {
 export class CountdownWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "countdown-action",
   description: "Goes one level deeper while the count lasts",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: oneOf(CountDto, CountDoneDto),
   deps: [ExecutionContext],
@@ -230,8 +238,10 @@ export class CountdownAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "depth-stopped-action",
   description: "Records where the count was stopped",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: CountStoppedDto,
   deps: [ExecutionContext],
@@ -267,6 +277,7 @@ const countdownPath = (from: typeof CountdownWorkflowStart, self: () => Class) =
     ]);
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "countdown-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -280,6 +291,7 @@ export class ShallowWorkflowStart {}
 
 /** The countdown with one level only: the root's own launch is refused. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "shallow-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -292,8 +304,10 @@ export class ShallowWorkflow {}
 export class SplitWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "split-action",
   description: "Splits a count in two while it lasts",
+  effect: "read-only",
   input: { count: CountDto },
   output: listOf(CountDto),
 })
@@ -305,8 +319,10 @@ export class SplitAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "split-stopped-action",
   description: "Records where the split was stopped",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: CountStoppedDto,
   deps: [ExecutionContext],
@@ -320,8 +336,10 @@ export class SplitStoppedAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "sum-action",
   description: "Sums up the halves",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { halves: listOf(CountDoneDto, CountStoppedDto) },
   output: CountDoneDto,
   deps: [ExecutionContext],
@@ -335,6 +353,7 @@ export class SumAction {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "split-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -398,6 +417,7 @@ export class LinkRouter {}
 export class ChainDoneWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "chain-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -432,6 +452,7 @@ export class DeeperRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "code-chain-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

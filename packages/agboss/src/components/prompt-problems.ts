@@ -17,7 +17,7 @@ export interface PromptProblem {
   readonly message: string;
 }
 
-/** One `{{var}}` / `[code] message` line per problem, as `agboss check --prompts` prints them. */
+/** One `{{var}}` / `[code] message` line per problem, as `agboss check` prints them. */
 export const promptProblemLine = (problem: PromptProblem): string =>
   `[${problem.code}] ${problem.message}`;
 

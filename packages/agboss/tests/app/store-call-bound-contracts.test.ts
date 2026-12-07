@@ -102,9 +102,9 @@ describe("#928 AC2: a pause resolve from the answer API", () => {
 
 const fence = testWith(CancelFenceApplication, { instances: 2 });
 
-/** The cancel marks on the lease rows of `app`'s database (#1117), when each was stamped. */
+/** The cancel marks on the tree-fence rows of `app`'s database (#1336), when each was stamped. */
 const cancelMarksOf = (app: Parameters<typeof databaseOf>[0]): readonly number[] =>
-  [...databaseOf(app).executionLeases.values()].flatMap((row) =>
+  [...databaseOf(app).treeFences.values()].flatMap((row) =>
     row.cancelRequestedAt === undefined ? [] : [row.cancelRequestedAt],
   );
 

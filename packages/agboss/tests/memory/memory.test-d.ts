@@ -11,7 +11,6 @@ import {
   Router,
   DecidedBy,
   StepError,
-  TokenLimit,
   Ttl,
   TurnLimit,
   Workflow,
@@ -43,7 +42,6 @@ describe("#1303 types", () => {
     expectTypeOf<Summary>().toHaveProperty("workflow");
     expectTypeOf<StepError.Memory["memory"]>().toEqualTypeOf<string>();
     expectTypeOf(TurnLimit.All).toEqualTypeOf<TurnLimit.All>();
-    expectTypeOf(TokenLimit.ModelMax).toEqualTypeOf<TokenLimit.ModelMax>();
   });
 
   it("a code compaction: a compact method, sync or async, with deps", () => {
@@ -66,8 +64,8 @@ describe("#1303 types", () => {
   it("removed forms", () => {
     // @ts-expect-error -- the SCREAMING_CAPS members are gone
     expectTypeOf(TurnLimit.ALL).toBeString();
-    // @ts-expect-error -- the SCREAMING_CAPS members are gone
-    expectTypeOf(TokenLimit.MODEL_MAX).toBeString();
+    // the "model's maximum" is gone (#1462): an output ceiling is a whole number, set through the cascade
+    expectTypeOf<typeof import("../../src/index.js")>().not.toHaveProperty("TokenLimit");
     // @ts-expect-error -- CompactionStrategy.None is gone: no compaction is a memory without one
     expectTypeOf(CompactionStrategy.None).toBeString();
     // @ts-expect-error -- CompactionStrategy.Custom is gone: a compact() method is detected

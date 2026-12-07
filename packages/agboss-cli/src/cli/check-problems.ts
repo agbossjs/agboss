@@ -21,7 +21,7 @@ export interface CheckProblem {
    * as a `rustc`-style snippet by `agboss check`; never part of the `--json` problem.
    */
   readonly diagnostic?: Diagnostic;
-  /** `--federation` (#398 PR 4): the consumer's workflows a contract problem touches. */
+  /** `--against` (#398 PR 4): the consumer's workflows a contract problem touches. */
   readonly blastRadius?: readonly {
     readonly application: string;
     readonly workflow: string;
@@ -31,6 +31,9 @@ export interface CheckProblem {
 
 export const problemText = (problem: CheckProblem): string =>
   `${problem.file}${problem.line === undefined ? "" : `:${String(problem.line)}`} ${problem.code} ${problem.message}`;
+
+/** A warning as a line: `warning: file:line code message`. */
+export const warningText = (warning: CheckProblem): string => `warning: ${problemText(warning)}`;
 
 /**
  * The problem as `agboss check` prints it: a `rustc`-style snippet when the rule's place in the

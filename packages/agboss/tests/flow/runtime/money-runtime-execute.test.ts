@@ -6,6 +6,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ApplicationStoppingError, ExecutionCancelledError } from "../../../src/core/errors.js";
+import { CheckpointUnsealError, UnsealReason } from "../../../src/app/sealed-checkpointer.js";
+import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
 import { outcomeError, recordFailure } from "../../../src/run/execute.js";
 
 const stopping = () => new ApplicationStoppingError({ message: "stopping" });
@@ -92,5 +94,24 @@ describe("#1366: the record of a run that failed", () => {
     expect(ended).toBe(handedOver);
     expect(write).not.toHaveBeenCalled();
     expect(unwind).not.toHaveBeenCalled();
+  });
+
+  it("a tree the framework holds (#1458) writes nothing and undoes nothing, however the hold's cause is wrapped: the record stays `running` for the drain to park, so a lift continues it", async () => {
+    const causes = [
+      new RequiredInputMissingError({ node: "n", field: "f", producers: [] }),
+      new CheckpointUnsealError({ reason: UnsealReason.KeyLost }),
+      new Error("graph", { cause: new CheckpointUnsealError({ reason: UnsealReason.KeyLost }) }),
+    ];
+
+    for (const held of causes) {
+      const write = vi.fn(() => Promise.resolve());
+      const unwind = vi.fn(() => Promise.resolve(new Error("x")));
+
+      const ended = await recordFailure(held, write, unwind);
+
+      expect(ended).toBe(held);
+      expect(write).not.toHaveBeenCalled();
+      expect(unwind).not.toHaveBeenCalled();
+    }
   });
 });

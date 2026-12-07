@@ -29,7 +29,10 @@ const neverAnswers: typeof fetch = (_url, init) =>
 describe("model calls: the provider's timeout and retries (#95, now on the provider #151)", () => {
   it("AC1: a request that gets no replyWith fails at the provider's timeout on its clock instead of hanging", async () => {
     const clock = new VirtualClock();
-    const send = resilientFetch({ provider: "p", timeout: milliseconds(50), clock }, neverAnswers);
+    const send = resilientFetch(
+      { provider: "p", timeout: milliseconds(50), maxStreamDuration: minutes(5), clock },
+      neverAnswers,
+    );
 
     const sent = send("http://p.test/chat/completions");
     const outcome = settledFlag(sent);
@@ -51,6 +54,7 @@ describe("model calls: the provider's timeout and retries (#95, now on the provi
         provider: "p",
 
         timeout: milliseconds(20),
+        maxStreamDuration: minutes(5),
         retryPolicy: RetryPolicy.fixed({
           maxAttempts: 3,
           delay: milliseconds(0),

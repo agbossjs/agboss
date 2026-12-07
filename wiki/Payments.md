@@ -123,8 +123,10 @@ declare class GatewayValidationError extends Error {}
 
 ```ts
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Charges an order once, whoever asks and whatever fails",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: OrderChargeDto },
   output: PaymentReceiptDto,
   deps: [Idempotency],

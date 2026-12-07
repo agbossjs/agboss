@@ -15,7 +15,24 @@ import { ResumeDecision, type IncompatibleResume } from "../../src/run/resume-gu
 import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { Turn } from "../../src/turns/index.js";
 
-const mocks = vi.hoisted(() => ({ treeResumeNow: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  treeResumeNow: vi.fn(),
+  restingPointOfRoot: vi.fn(),
+  requests: [] as { readonly point: () => unknown }[],
+}));
+
+// the gate as it is, but for the requests it was asked, which carry the resting point to read
+vi.mock("../../src/app/resume-gate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/app/resume-gate.js")>();
+  return {
+    ...actual,
+    decideResume: (...args: Parameters<typeof actual.decideResume>) => {
+      mocks.requests.push(args[1]);
+      return actual.decideResume(...args);
+    },
+  };
+});
+vi.mock("../../src/app/resting-point.js", () => ({ restingPointOfRoot: mocks.restingPointOfRoot }));
 
 vi.mock("../../src/app/tree-origin.js", () => ({
   withTreeOrigin: (_deps: unknown, state: unknown) => Promise.resolve(state),
@@ -156,6 +173,27 @@ describe("#633: recoverRootOf", () => {
       { workflowVersion: "", configHash: "hash-1" },
     ]);
     expect(moves.recovered).toHaveBeenCalledTimes(2);
+  });
+
+  it("the decision reads the resting point of the root's own workflow, by its tenant and run", async () => {
+    const { moves, deps } = partsOf();
+    mocks.requests.length = 0;
+    mocks.restingPointOfRoot.mockResolvedValue({ node: "n" });
+
+    await recoverRootOf({
+      deps,
+      moves: moves as never,
+      current: { workflowVersion: "1.0.0", configHash: "hash-1" },
+      policy: undefined,
+    })(recordOf(), signal);
+
+    const [request] = mocks.requests;
+    await expect(request?.point()).resolves.toEqual({ node: "n" });
+    expect(mocks.restingPointOfRoot).toHaveBeenCalledExactlyOnceWith(deps, {
+      tenantId: "acme",
+      runId: "root-1",
+      workflow: "desk-workflow",
+    });
   });
 
   it("recovered under the sweep's signal, with the thread's owner — none for an unowned thread", async () => {

@@ -46,6 +46,7 @@ import {
   ConnectionlessOutboundApplication,
 } from "../infrastructure/sqlite/fixtures/sqlite-connectionless.application.js";
 import { storeClockOf } from "../helpers/store-clock.js";
+import { seconds } from "../../src/units/index.js";
 
 sqliteFilePerTest();
 
@@ -170,8 +171,11 @@ class LeaseReadWorkflowFinish {}
 /** A workflow whose action reads `store` (a lease store of a project) or a service. */
 function workflowReading(dependency: object): object {
   @Action({
+    timeout: seconds(30),
     name: "reading-action",
     description: "Reads what it is given",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
     input: { message: WorkflowStartTextDto },
     deps: [dependency as typeof OrderLedger],
   })

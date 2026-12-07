@@ -146,6 +146,18 @@ async function observedCall(
   return { response, records: [...earlier, usageRecord] };
 }
 
+/** A reply from another snapshot than the attested one (#1461): its streamed text retracted, the visit held. */
+function heldOnMismatch(
+  deps: AgentLoopDeps,
+  response: AIMessageChunk,
+  attempt: AttemptStream | undefined,
+): void {
+  const mismatch = deps.snapshotGuard?.(response);
+  if (mismatch === undefined) return;
+  attempt?.discard(StreamDiscardReason.ModelSnapshotMismatch);
+  throw mismatch;
+}
+
 /** The agent's `maxModelCalls` per visit: the call about to start is over it. */
 function checkModelCalls(state: AgentLoopStateType, deps: AgentLoopDeps, turn: number): void {
   const { name, limits } = deps.agent;
@@ -184,6 +196,8 @@ export function makeModelNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
     // counted at once (#338) and in the ledger (#727): the branches running beside this one, and
     // the tree's steps on other instances, see it at their next check
     const spent = deps.budgets.tally([...request.usage, ...records], state.flowPath);
+    // #1461: a reply from another snapshot than the attested one is retracted and held, its spend already counted
+    heldOnMismatch(deps, response, attempt);
     const outgoing = await outgoingMove(withCallIds(response, state), request, state, deps, spent);
     const pii = { piiTokens: request.tokens, piiMasked: request.cache };
     if (outgoing.kind === "invalid") {

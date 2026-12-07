@@ -1,0 +1,23 @@
+import { EvalSuite, evalCase, toolCall, turn } from "@agboss/core/eval";
+import { AskWorkflowStart, LookupTool } from "@agboss/fixtures/evals.fixture.js";
+
+@EvalSuite({
+  name: "intent-eval-suite",
+  description: "Order lookups: one for the EU, one that guards an invariant",
+  start: AskWorkflowStart,
+  cases: [
+    evalCase({
+      name: "looks-up",
+      turns: [turn({ text: "Where is order 7?" })],
+      tools: { required: [toolCall(LookupTool, { orderId: "7" })] },
+      tags: ["region:eu"],
+    }),
+    evalCase({
+      name: "guard",
+      turns: [turn({ text: "What about order 7?" })],
+      tools: { required: [toolCall(LookupTool, { orderId: "7" })] },
+      isInvariant: true,
+    }),
+  ],
+})
+export class IntentEvalSuite {}

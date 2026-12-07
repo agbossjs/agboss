@@ -1,7 +1,7 @@
 import { usd, type Milliseconds, type Usd } from "../../units/index.js";
 import type { Class } from "../../components/injection.js";
 import type { ProfileSelection } from "../../config/profile-names.js";
-import { percentile } from "../compare-report.js";
+import { percentile } from "../percentile.js";
 import { compareEvalRuns } from "./compare-runs.js";
 import type { EvalRunComparison } from "./comparison.js";
 import { runEvalSuiteWith, type RunEvalSuiteOptions } from "./public-run.js";

@@ -7,6 +7,7 @@ import {
 } from "@agboss/core";
 import { DATABASE_SETTINGS } from "@agboss/core/stores";
 import { testUnit } from "@agboss/core/testing";
+import { PaymentLedgerRepository } from "../../../src/credit/repositories/payment-ledger.repository.js";
 import { ChargeCardAction } from "../../../src/credit/actions/charge-card.action.js";
 
 /**
@@ -24,6 +25,7 @@ const order = (customerId: string, total: number, applicationId = `app-${custome
 const onFile = {
   services: [
     SqliteFencedEffectRepository,
+    PaymentLedgerRepository,
     provide(DATABASE_SETTINGS, { kind: "sqlite", path: ":memory:" }),
   ],
 };

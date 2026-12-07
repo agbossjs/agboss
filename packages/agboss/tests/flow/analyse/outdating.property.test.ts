@@ -159,7 +159,13 @@ function graphOf(spec: GraphSpec): FlowGraph {
 }
 
 const workflowOptions = (() => {
-  @Workflow({ name: "property-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+  @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
+    name: "property-workflow",
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow: [],
+  })
   class PropertyWorkflow {}
   const declaration = declarationOf(PropertyWorkflow);
   if (declaration?.kind !== ComponentKind.Workflow) throw new TypeError("no workflow");
@@ -174,7 +180,7 @@ interface Analysed {
 }
 
 function analyse(graph: FlowGraph): Analysed {
-  const fields = resolveFields(graph);
+  const fields = resolveFields(graph, []);
   const dataflow = runDataflow(graph, fields);
   const walked = {
     graph,

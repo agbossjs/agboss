@@ -43,9 +43,8 @@ function declaredFields(node: FlowNode): InputFields | undefined {
     case ComponentKind.Router:
     case ComponentKind.ExternalTask:
       return declaration.options.input;
-    default:
-      return undefined;
   }
+  return undefined;
 }
 
 function resolveField(node: FlowNode, name: string, shape: InputFieldShape): ResolvedField {
@@ -75,7 +74,7 @@ function passThroughField(node: FlowNode): ResolvedField | undefined {
 /** The resolved fields of every node that reads the path scope. */
 export function resolveFields(
   graph: FlowGraph,
-  children: readonly ChildEntry[] = [],
+  children: readonly ChildEntry[],
 ): ReadonlyMap<ComponentName, readonly ResolvedField[]> {
   const byNode = new Map<ComponentName, readonly ResolvedField[]>();
   for (const node of graph.nodes.values()) {

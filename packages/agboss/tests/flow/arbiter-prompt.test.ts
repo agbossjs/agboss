@@ -29,6 +29,7 @@ import { unitArbiterUsesOf } from "../../src/flow/runtime/launch/arbiter-prompts
 import { fakeDeps, testDefaults } from "../helpers.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 class AnsDto {
   @Text({ prompt: "a" }) a!: string;
@@ -64,8 +65,10 @@ function workflowWith(prompt: PromptSource) {
   class AnsStart {}
 
   @Action({
+    timeout: seconds(30),
     name: "ans-finish-action",
     description: "f",
+    effect: "read-only",
     input: { answers: listOf(AnsDto) },
     output: OutDto,
   })

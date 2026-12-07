@@ -84,6 +84,7 @@ describe("#1373: a workflow's concurrency and depth caps that are no counts fail
   const workflowWith = (options: Partial<WorkflowOptions>): new () => unknown => {
     count += 1;
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: `limit-values-${String(count)}-workflow`,
       version: "1.0.0",
       historyTtl: Ttl.Forever,

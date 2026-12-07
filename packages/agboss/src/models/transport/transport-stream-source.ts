@@ -1,5 +1,6 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ModelProviderStream, ModelProviderStreamResult } from "./transport.js";
+import { assertReportedCost, holdsUsage } from "./usage-shape.js";
 
 const isAsyncIterable = (value: unknown): value is AsyncIterable<string> =>
   typeof value === "object" && value !== null && Symbol.asyncIterator in value;
@@ -29,23 +30,20 @@ export function sourceOf(stream: unknown, provider: string): ModelProviderStream
 
 /**
  * Whether the stream's `result` settled to its shape (the project's code): an object whose `usage`
- * counts input and output tokens. Any other value is the project's bug, never a call of zero
- * tokens: the ledger and the budgets would be told less than was spent.
+ * counts input and output tokens as whole, non-negative numbers and whose `cost`, when given, is a finite
+ * non-negative amount (#1298). Any other value is the project's bug, never a call of zero tokens: the ledger
+ * and the budgets would be told less, or something that is no amount, than was spent.
  */
 function isResult(settled: unknown): settled is ModelProviderStreamResult {
-  const usage: unknown =
-    typeof settled === "object" && settled !== null ? Reflect.get(settled, "usage") : undefined;
-  return (
-    typeof usage === "object" &&
-    usage !== null &&
-    typeof Reflect.get(usage, "inputTokens") === "number" &&
-    typeof Reflect.get(usage, "outputTokens") === "number"
-  );
+  return typeof settled === "object" && settled !== null && holdsUsage(settled);
 }
 
 /** The settled `result`, checked: a malformed one fails the call, loudly. */
 function resultOf(settled: unknown, provider: string): ModelProviderStreamResult {
-  if (isResult(settled)) return settled;
+  if (isResult(settled)) {
+    assertReportedCost(settled, provider, "stream(request).result");
+    return settled;
+  }
   throw new ConfigError.ModelProvider({
     message: `${provider}: stream(request).result must settle to ${RESULT_SHAPE}`,
   });

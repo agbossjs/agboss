@@ -5,7 +5,7 @@ import {
   type InParallelStep,
   type ParallelBranchStep,
 } from "../ast.js";
-import { Wrapper, type ListWrapper } from "../dto-wrappers.js";
+import { isListWrapper, type ListWrapper } from "../dto-wrappers.js";
 import type { ComponentName } from "../registry.js";
 import type { FlowLaunch, FlowNode, LaunchBranch, ValueWrite } from "./flow-graph.js";
 import type { NodeTable } from "./nodes.js";
@@ -18,9 +18,7 @@ import type { NodeTable } from "./nodes.js";
 /** The list a per-item launch runs over: the one the step before it gives, last. */
 export function itemsOf(writes: readonly ValueWrite[]): ListWrapper | undefined {
   const last = writes[writes.length - 1]?.shape;
-  return last !== undefined && typeof last !== "function" && last.kind === Wrapper.List
-    ? last
-    : undefined;
+  return isListWrapper(last) ? last : undefined;
 }
 
 const sameSkips = (found: LaunchBranch, branch: ParallelBranchStep): boolean =>

@@ -66,8 +66,8 @@ function valueOf(edge: FlowEdge): ChildEntry["value"] {
     const element = edge.launch?.items?.element;
     return typeof element === "function" ? element : undefined;
   }
-  const writes = edge.kind === EdgeKind.Join ? (edge.join?.values ?? []) : edge.writes;
-  const last = writes[writes.length - 1];
+  const writes = edge.kind === EdgeKind.Join ? edge.join?.values : edge.writes;
+  const last = writes?.at(-1);
   return last === undefined ? undefined : writtenValue(last.shape).value;
 }
 
@@ -153,7 +153,7 @@ function choiceOf(entry: ChildEntry, arriving: readonly ArrivingScope[]): ChildC
   const [chosen, other] = fitting;
   if (chosen !== undefined && other === undefined)
     return { entry, choice: StartChoice.Chosen, starts: [chosen], arriving };
-  const starts = fitting.length > 1 ? fitting : candidates;
+  const starts = fitting.length === 0 ? candidates : fitting;
   return { entry, choice: StartChoice.Ambiguous, starts, arriving };
 }
 

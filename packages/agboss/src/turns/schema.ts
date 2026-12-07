@@ -4,7 +4,9 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { parsedStoredJson } from "../core/stored-json.js";
+import { idsOfColumns, parsedStoredJson, readStoredRow } from "../core/stored-json.js";
+import { BUILD_TABLES } from "./builds.js";
+import { ACTOR_TABLES_SCHEMA, TURN_ACTOR_TRIGGERS } from "../core/actors/sqlite-actors.js";
 import { TURN_STATUSES, type Turn } from "./types.js";
 
 /**
@@ -32,8 +34,6 @@ const MIGRATIONS: readonly string[] = [
    CREATE INDEX IF NOT EXISTS terns_version ON terns(bundle, prompt_version);
    CREATE INDEX IF NOT EXISTS terns_status ON terns(status);
    CREATE INDEX IF NOT EXISTS terns_run ON terns(tenant_id, run_id);
-   CREATE TABLE IF NOT EXISTS scores (tern_id TEXT NOT NULL REFERENCES terns(id), judge TEXT NOT NULL,
-     score REAL NOT NULL, created_at TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS summaries (
      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'default', thread_id TEXT NOT NULL,
      bundle TEXT NOT NULL, from_tern TEXT NOT NULL, to_tern TEXT NOT NULL,
@@ -42,13 +42,15 @@ const MIGRATIONS: readonly string[] = [
      FOREIGN KEY (tenant_id, thread_id) REFERENCES threads(tenant_id, id));
    CREATE INDEX IF NOT EXISTS summaries_thread ON summaries(tenant_id, thread_id, to_seq);
    CREATE INDEX IF NOT EXISTS summaries_compaction ON summaries(tenant_id, thread_id, compaction, to_seq);
-   CREATE TABLE IF NOT EXISTS config_versions (bundle TEXT NOT NULL, version TEXT NOT NULL, hash TEXT NOT NULL,
-     snapshot TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (bundle, version, hash));
    CREATE TABLE IF NOT EXISTS pause_answers (tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL,
      step_key TEXT NOT NULL, asked_at TEXT NOT NULL, record TEXT NOT NULL,
      PRIMARY KEY (tenant_id, root_execution_id, step_key));
    CREATE INDEX IF NOT EXISTS pause_answers_by_root ON pause_answers(tenant_id, root_execution_id);
    ${STATUS_TRANSITIONS_SCHEMA}`,
+  // #1465: the build store — snapshots, builds with their rank, liveness, the identity each root rests under
+  BUILD_TABLES,
+  // #1471: the actor index of the two tables above that name actors, and the triggers that keep it
+  `${ACTOR_TABLES_SCHEMA}\n${TURN_ACTOR_TRIGGERS}`,
 ];
 
 const TurnRow = z.object({
@@ -86,11 +88,16 @@ type StoredIds = Readonly<Record<string, string | undefined>>;
 
 /** The free text a column keeps (`storedTextOf`). */
 export const textOf = (stored: string, what: string, ids: StoredIds): string =>
-  z.string().parse(parsedStoredJson({ what, text: stored, ids }));
+  parsedStoredJson({ what, text: stored, ids, schema: z.string() });
 
 /** A database row → a typed Turn; rows are validated, never trusted. */
 export function toTurn(row: unknown): Turn {
-  const r = TurnRow.parse(row);
+  const r = readStoredRow({
+    what: "turn",
+    row,
+    schema: TurnRow,
+    ids: (columns) => idsOfColumns(columns, { turnId: "id", runId: "run_id" }),
+  });
   const ids = { turnId: r.id, runId: r.run_id ?? undefined };
   return {
     id: r.id,
@@ -103,8 +110,8 @@ export function toTurn(row: unknown): Turn {
     replyWith: textOf(r.replyWith, "turn answer", ids),
     status: r.status,
     stopReason: textOf(r.stop_reason, "turn stop reason", ids),
-    route: Route.parse(parsedStoredJson({ what: "turn route", text: r.route, ids })),
-    steps: Steps.parse(parsedStoredJson({ what: "turn steps", text: r.steps, ids })),
+    route: parsedStoredJson({ what: "turn route", text: r.route, ids, schema: Route }),
+    steps: parsedStoredJson({ what: "turn steps", text: r.steps, ids, schema: Steps }),
     costUsd: usd(r.cost_usd),
     promptVersion: r.prompt_version,
     modelVersion: r.model_version,

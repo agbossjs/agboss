@@ -154,6 +154,7 @@ model router (#280).
 import { optional } from "@agboss/core";
 import { inline, Action, Agent, Injectable, WorkflowFinish, WorkflowStart, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { Bool, Integer, Text } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 const model = "moonshotai/kimi-k2.6";
 export class OrderDto {
   @Text({ prompt: "the customer who orders" })
@@ -180,7 +181,7 @@ export class CreditService {
 export class OrderWorkflowStart {}
 @Agent({ name: "approval-agent", description: "Approves a large order", prompt: inline("Approve it or not."), model, input: { order: OrderDto }, output: ApprovalDto })
 export class ApprovalAgent {}
-@Action({ name: "charge-card-action", description: "Charges the card", input: { order: OrderDto, approval: optional(ApprovalDto) }, output: ChargeResultDto })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { order: OrderDto, approval: optional(ApprovalDto) }, output: ChargeResultDto, timeout: seconds(30) })
 export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
   execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {
     return Promise.resolve({ chargeId: `charge-${input.order.customerId}` });
@@ -199,11 +200,13 @@ import { ApprovalAgent, ChargeCardAction, CreditService, OrderDto } from "./cred
 
 ```ts file=credit-limit.router.ts
 import { DecidedBy, ExecutionContext, Router, type InputOf, type Route, type RouterHandler } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 @Router({
   name: "credit-limit-router",
   description: "Sends large orders for approval, charges the rest",
   decidedBy: DecidedBy.Code, // no model, no prompt: route() decides
+  timeout: seconds(30), // a code router has no built-in timeout: route() is cut after it (StepError.CodeTimeout)
   input: { order: OrderDto }, // a type only — taken from the path scope
   routes: [ApprovalAgent, ChargeCardAction],
   deps: [ExecutionContext, CreditService], // checked against the constructor
@@ -256,7 +259,7 @@ export class CreditWorkflow {}
 ```
 
 - **One decorator, options by `decidedBy`.** `DecidedBy.Model` takes `model`, `modelProvider`, `prompt`,
-  `promptVariables` and a `prompt` on each route (`routes: [{ prompt, target }]`); `DecidedBy.Code` takes `deps` and
+  `promptVariables` and a `prompt` on each route (`routes: [{ prompt, target }]`); `DecidedBy.Code` takes `deps`, a `timeout` and
   none of those — `model`, `prompt` or a route `prompt` on a code router does not compile. The
   decorator checks the class too: a code router without `route()`, or a model router with one, does
   not compile.
@@ -268,6 +271,10 @@ export class CreditWorkflow {}
 - **`Route<Self>`** is the union of the router's targets, generated into `.agboss/types.d.ts` by
   `agboss check` — returning a class outside `routes` does not compile. A cast that gets one past
   the compiler fails the step at run time with `StepError.RouterDecision`.
+- **A code router has a timeout** (#1462): `timeout: seconds(30)` on the router, or `defaults.actions.timeout` on the
+  `@Workflow` / `@Application` — there is no built-in default, and none of the three is
+  `[limits.timeout-required]`. `route()` that runs past it fails the step with `StepError.CodeTimeout`
+  (a router changes nothing, so a retry is safe); the framework stops waiting, it cannot stop the code.
 - **Dependencies through the constructor**, like an action: services in `deps`, the execution as
   `deps: [ExecutionContext]` (`executionContext.step.nodeId` is `credit-limit-router`, its
   `idempotencyKey` `${executionId}:credit-limit-router:${visitNumber}`). Unit-test it without the
@@ -325,7 +332,7 @@ import { Injectable } from "@agboss/core";
 import { DecisionsDriver, ModelProvider } from "@agboss/core/models";
 import { secret } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
-@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30) })
+@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30)})
 export class DecisionsModelProvider {}
 const FIT_QUESTION = "Does the job fit what the candidate wants?";
 -->

@@ -18,7 +18,7 @@ import {
   Ttl,
 } from "../../../../src/index.js";
 import { SqliteCheckpointSaver } from "../../../../src/internal.js";
-import { hours } from "../../../../src/units/index.js";
+import { hours, seconds } from "../../../../src/units/index.js";
 import { SqliteConnection } from "../../../../src/infrastructure/sqlite/sqlite-connection.js";
 import type { SqliteTransactionHandle } from "../../../../src/infrastructure/sqlite/sqlite-transaction.js";
 import { Application } from "../../../../src/application/application.js";
@@ -68,8 +68,10 @@ export function chargesIn(database: DatabaseSync): readonly string[] {
 }
 
 @Action({
+  timeout: hours(1),
   name: "sqlite-charge-order-action",
   description: "Charges the order once, through the SQLite fenced effect",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   // #890 AC2: the service, never the store — its transaction is the listed SQLite store's

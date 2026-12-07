@@ -9,6 +9,7 @@ import {
 } from "../../../../src/index.js";
 import { onStart, toWorkflow } from "../../../helpers/flow.js";
 import { GroupDoneDto, TaskDoneDto, TaskDto, TaskWorkflow } from "./tree-task.workflow.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /** #264 PR 2 — trees of tasks under a cap of 2, a cap of 1, and a launch stricter than the cap. */
 
@@ -20,8 +21,10 @@ import { GroupDoneDto, TaskDoneDto, TaskDto, TaskWorkflow } from "./tree-task.wo
 export class BatchWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "batch-done-action",
   description: "Every task done",
+  effect: "read-only",
   input: { done: listOf(TaskDoneDto) },
   output: GroupDoneDto,
 })

@@ -33,7 +33,7 @@ const KINDS: Readonly<Record<keyof typeof ComponentKind, string>> = {
   Injectable: "injectable",
   PiiPolicy: "pii-policy",
   FilePolicy: "file-policy",
-  FileMasker: "file-masker",
+  FileRedactor: "file-redactor",
   FileTranscriber: "file-transcriber",
   Judge: "judge",
   EvalSuite: "eval-suite",

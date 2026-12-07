@@ -17,6 +17,7 @@ import {
 import { CritiqueDto, ResearchDto } from "../fixtures/review-dtos.js";
 import { onStart, toAction, toFinish, toAgent } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #945 V3.6 — the settled answers on the error path: the `EdgeKind.JoinError` edge makes each branch
@@ -27,8 +28,10 @@ import { Ttl } from "../../../src/index.js";
 type Flow = WorkflowOptions["flow"];
 
 @Action({
+  timeout: seconds(30),
   name: "settled-optional-action",
   description: "Reads the research if its branch answered",
+  effect: "read-only",
   input: { research: optional(ResearchDto), critiques: listOf(CritiqueDto) },
   output: ScreeningFailedDto,
 })
@@ -40,8 +43,10 @@ class SettledOptionalAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "settled-required-action",
   description: "Reads the research as if it always came",
+  effect: "read-only",
   input: { research: ResearchDto },
   output: ScreeningFailedDto,
 })
@@ -66,6 +71,7 @@ function codesOf(sidePath: ReturnType<typeof toAction>): readonly string[] {
       .toFinish(ArticleDraftWorkflowFinish),
   ];
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `settled-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

@@ -121,7 +121,7 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
     expect(calls.transcribed).toEqual([content]);
     expect(result.made?.entry).toBe("what the image says");
     expect(result.made?.key).toBe(transcriptKeyOf(runtime, content, ""));
-    expect(result.made?.key).toBe(`${content.sha256}:tk:4096:`);
+    expect(result.made?.key).toBe(`${content.sha256}:tk:inherited:`);
     expect(result.usage).toEqual([usageOf("files:transcriber")]);
     expect(result.tokens).toEqual({});
   });
@@ -153,7 +153,7 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
   });
 
   it("the text's bytes are UTF-8", async () => {
-    const { batch } = setup({ cache: { [`${image().sha256}:tk:4096:`]: "héllo ✓" } });
+    const { batch } = setup({ cache: { [`${image().sha256}:tk:inherited:`]: "héllo ✓" } });
 
     const result = await viewOf(batch, image(), FileView.Transcription, "H", {});
 
@@ -165,7 +165,9 @@ describe("a transcription view: what the transcriber's call costs and leaves", (
 describe("a transcription view: what is already known is not made again", () => {
   it("a cached transcription is shown as it is: nothing asked, nothing newly kept, no spend", async () => {
     const content = image();
-    const { batch, calls } = setup({ cache: { [`${content.sha256}:tk:4096:`]: "cached text" } });
+    const { batch, calls } = setup({
+      cache: { [`${content.sha256}:tk:inherited:`]: "cached text" },
+    });
 
     const result = await viewOf(batch, content, FileView.Transcription, "H", {});
 
@@ -212,7 +214,7 @@ describe("a transcription view under masking", () => {
     const result = await viewOf(batch, image(), FileView.Transcription, "H", {});
 
     expect(result.made?.entry).toBe("a [X]");
-    expect(result.made?.key).toBe(`${image().sha256}:tk:4096:ph`);
+    expect(result.made?.key).toBe(`${image().sha256}:tk:inherited:ph`);
     expect(result.tokens).toEqual({ "[X]": "secret" });
     expect(result.usage).toEqual([usageOf("files:transcriber"), usageOf("pii")]);
     expect(result.pieces).toEqual([

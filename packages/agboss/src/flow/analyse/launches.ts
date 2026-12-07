@@ -37,7 +37,7 @@ function groupWrites(join: JoinEdge): readonly GroupWrites[] {
   const byProducers = new Map<string, GroupWrites>();
   for (const write of join.values) {
     const producers = producersOfSlot(join.launch, join.groups, slotOfWrite(write));
-    const key = producers.join(",");
+    const key = JSON.stringify(producers);
     const found = byProducers.get(key);
     byProducers.set(key, { producers, writes: [...(found?.writes ?? []), write] });
   }
@@ -49,12 +49,10 @@ function groupWrites(join: JoinEdge): readonly GroupWrites[] {
  * class then reads `[input.several-on-path]`, not a missing value.
  */
 function countSeveral(scope: AbstractScope, join: JoinEdge): AbstractScope {
-  const several = join.groups.filter((group) => group.isSeveral && scope.has(group.slot));
-  if (several.length === 0) return scope;
   const next = new Map(scope);
-  for (const { slot } of several) {
-    const state = next.get(slot);
-    if (state !== undefined) next.set(slot, { ...state, count: SEVERAL });
+  for (const group of join.groups) {
+    const state = scope.get(group.slot);
+    if (group.isSeveral && state !== undefined) next.set(group.slot, { ...state, count: SEVERAL });
   }
   return next;
 }
@@ -83,10 +81,8 @@ function builtFromOf(
   group: GroupWrites,
   provenance: Provenance,
 ): readonly SlotKey[] {
-  const read = group.producers.flatMap((branch) =>
-    branchReads(atLaunch, launch, branch, provenance),
-  );
-  return [...new Set(read)].sort();
+  // the write makes the list a set, in order
+  return group.producers.flatMap((branch) => branchReads(atLaunch, launch, branch, provenance));
 }
 
 interface Written {
@@ -161,6 +157,8 @@ export function stepOf(
 /** Every value a join writes, with the branches that give it (`[flow.unused-output]`). */
 export interface JoinValueWrite {
   readonly edge: FlowEdge;
+  /** The launch the join closes. */
+  readonly launch: FlowLaunch;
   readonly write: ValueWrite;
   readonly producers: readonly ComponentName[];
 }
@@ -171,6 +169,7 @@ export function joinValueWrites(edges: readonly FlowEdge[]): readonly JoinValueW
     if (edge.kind !== EdgeKind.Join || join === undefined) return [];
     return join.values.map((write) => ({
       edge,
+      launch: join.launch,
       write,
       producers: producersOfSlot(join.launch, join.groups, slotOfWrite(write)),
     }));

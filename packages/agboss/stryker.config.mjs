@@ -3,6 +3,8 @@ import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
+import * as language from "../../scripts/stryker-ranges-language.mjs";
+import * as replay from "../../scripts/stryker-ranges-replay.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -42,6 +44,8 @@ export const SHARDS = {
   pauses: ranges.pausesShard(),
   "pauses-sqlite": ranges.pausesSqliteShard(),
   "pause-notices": ranges.pauseNoticesShard(),
+  // #1492: a channel's poll of a pause it sent: the claim, the outcomes, the look, the pace, the guard
+  "pause-poll": ranges.pausePollShard(),
   "rate-limits": ranges.rateLimitsShard(),
   "a2a-tasks": a2a.a2aTasksShard(),
   "a2a-server": a2a.a2aServerShard(),
@@ -58,6 +62,19 @@ export const SHARDS = {
   // regions, answer and tool files, the start rules — and the PII key hierarchy: tokens, the policy set's
   // hash, the redaction and mask cache keys
   "files-pii": ranges.filesPiiShard(),
+  // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
+  trust: ranges.trustShard(),
+  // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
+  manifest: ranges.manifestShard(),
+  // #1465: the relation between two resume snapshots, the build store, who may continue an execution, the hold of what no live build can continue
+  resume: ranges.resumeShard(),
+  // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
+  "effect-guard": ranges.effectGuardShard(),
+  // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
+  // hydration), the DTOs, the flow's worst-case bounds
+  "scope-runtime": language.scopeRuntimeShard(),
+  dto: language.dtoShard(),
+  "flow-bounds": language.flowBoundsShard(),
   // the money, fence and cancel rules the completeness test of #1356 found in no shard (#1356)
   "money-runtime": ranges.moneyRuntimeShard(),
   "cancel-stores": ranges.cancelStoresShard(),
@@ -93,6 +110,19 @@ export const SHARDS = {
   "assembly-infra": ranges.assemblyInfraShard(),
   "assembly-options": ranges.assemblyOptionsShard(),
   "assembly-option-lists": ranges.assemblyOptionListsShard(),
+  // #1457: the analyser's claims S6: the compensation analysis
+  "flow-compensation": language.flowCompensationShard(),
+  "flow-data": language.flowDataShard(),
+  "flow-shape": language.flowShapeShard(),
+  "flow-launch": language.flowLaunchShard(),
+  // the bounds of time and tokens (#1462): the timeouts, `maxTokens`, `maxModelCalls`, what a call and a start can take at most
+  "assembly-bounds": ranges.assemblyBoundsShard(),
+  // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
+  erasure: ranges.erasureShard(),
+  // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
+  holdout: ranges.holdoutShard(),
+  // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
+  replay: replay.replayShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";
@@ -108,6 +138,8 @@ export default {
   coverageAnalysis: "perTest",
   concurrency: 3,
   incremental: true,
+  // FORCE=1 is `--force`: every mutant runs again, a reused incremental file cannot report a false 100 %
+  force: process.env.FORCE === "1",
   incrementalFile: `reports/stryker-incremental-${shard}.json`,
   reporters: ["clear-text", "progress", "json"],
   jsonReporter: { fileName: `reports/mutation/${shard}.json` },

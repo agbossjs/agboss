@@ -109,9 +109,9 @@ class OldBinding {}
 @Tool({
   name: "search-docs",
   description: "d",
+  effect: "read-only",
   input: RagQueryDto,
   output: RagSearchResultsDto,
-  readOnly: true,
   deps: [Reranked],
 })
 class SearchDocs {

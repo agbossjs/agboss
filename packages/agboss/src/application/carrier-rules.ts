@@ -3,6 +3,7 @@ import { contractRuleViolations } from "../a2a/a2a-rules.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import type { ApplicationOptions } from "./application.js";
+import type { ApplicationAssembly } from "./assembly-options.js";
 import { isolatedWorkerViolations } from "./isolated-worker-rules.js";
 
 /**
@@ -14,8 +15,12 @@ import { isolatedWorkerViolations } from "./isolated-worker-rules.js";
 export const carrierRuleViolations = (
   options: ApplicationOptions,
   carrier: ComponentOptions,
+  assembly: Pick<ApplicationAssembly, "hasVirtualWorker"> = {},
 ): RuleViolation[] => [
   ...contractRuleViolations(options, carrier),
   ...a2aFileStoreViolations(options, carrier),
-  ...isolatedWorkerViolations(options, carrier.placements),
+  // an eval attempt's virtual worker runs an isolated child in place: no entry, no shared queue (#884)
+  ...(assembly.hasVirtualWorker === true
+    ? []
+    : isolatedWorkerViolations(options, carrier.placements)),
 ];

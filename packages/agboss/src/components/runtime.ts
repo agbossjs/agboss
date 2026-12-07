@@ -12,12 +12,11 @@ import type { RouterEngine } from "../routers/index.js";
 import { z } from "zod";
 import { schemaOf } from "../dto/schema.js";
 import { defineTool, type AnyTool, type Tool } from "../tools/index.js";
+import { withModelCalls } from "./model-call-bound.js";
 import { DecisionModel } from "./decision-model.js";
-import { liveCoreValuesOf } from "./live-core-values.js";
+import { liveCoreValuesOf, MODEL_TOKENS } from "./live-core-values.js";
 import { accountedRouters } from "./accounted-router.js";
-import { ArbiterModel } from "../flow/decorators/arbiter.js";
 import { SpendRecorder } from "./spend-recorder.js";
-import { JudgeModel } from "./judge-decorators.js";
 import { deferredEnvOf } from "../environments/define-env.js";
 import { contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { CONTEXT_TOKENS, contextValuesOf } from "./context-tokens.js";
@@ -32,6 +31,7 @@ import { buildRagRuntime } from "./rag-retrieval.js";
 import { externalTaskOf } from "../channels/discovery.js";
 import { targetNameOf, type ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
+import { inComponent } from "../app/effect-guard.js";
 import { IDEMPOTENCY_OUTSIDE_APPLICATION, Idempotency } from "../app/idempotency.js";
 import { standaloneStorageEntriesOf } from "../storage/standalone-storage.js";
 
@@ -42,8 +42,7 @@ export const ROUTER_FACTORY = new InjectionToken<(name: string) => RouterEngine>
 export const CORE_TOKENS = [
   ROUTER_FACTORY,
   ...CONTEXT_TOKENS,
-  JudgeModel,
-  ArbiterModel,
+  ...MODEL_TOKENS,
   SpendRecorder,
   DecisionModel,
   ComponentOptions,
@@ -80,10 +79,11 @@ export const adapt = (handler: ToolHandler<any, any>, meta: ToolMeta): AnyTool =
     ...(meta.approval === undefined ? {} : { approval: targetNameOf(meta.approval) }),
     ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
     ...(meta.maxResultSize === undefined ? {} : { maxResultSize: meta.maxResultSize }),
-    run: async (input): Promise<unknown> => {
-      const output: unknown = await handler.execute(input);
-      return output;
-    },
+    // one tool call counts its own decisions (#1462): `maxModelCalls`, declared by a tool with `DecisionModel`
+    run: async (input): Promise<unknown> =>
+      withModelCalls(meta.name, meta.maxModelCalls, (): unknown =>
+        inComponent(meta.name, meta.effect, (): unknown => handler.execute(input)),
+      ),
   });
 
 /** Each workflow's MCP server instances (with their connected tools): injected like any dependency. */

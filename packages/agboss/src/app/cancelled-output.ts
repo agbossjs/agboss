@@ -77,6 +77,7 @@ export async function cancelledOutputOf(
     handledErrors: values.handledErrors,
     compensations: end.compensations ?? compensationRecordsOf(values.compensations),
     toolCalls: values.toolCalls,
+    retrievals: values.retrievals,
     pending: [],
     ...traceUrlFieldOf(deps.tracing, {
       workflow: deps.config.name,

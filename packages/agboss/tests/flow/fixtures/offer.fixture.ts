@@ -16,6 +16,7 @@ import {
   UnrelatedDto,
 } from "./dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #272 example 2a — a review loop: a node reached from two places has its own path. */
 
@@ -81,8 +82,10 @@ export class EditorAgent {}
 export class BrokenAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "notify-recruiter-action",
   description: "Tells the recruiter the offer failed",
+  effect: "read-only",
   input: {
     draft: OfferDraftDto,
   },
@@ -94,8 +97,10 @@ export class NotifyRecruiterAction implements ActionHandler<NotifyRecruiterActio
 }
 
 @Action({
+  timeout: seconds(30),
   name: "send-offer-action",
   description: "Sends the approved offer",
+  effect: "read-only",
   input: {
     draft: OfferDraftDto,
   },
@@ -141,6 +146,7 @@ export const offerPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "offer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

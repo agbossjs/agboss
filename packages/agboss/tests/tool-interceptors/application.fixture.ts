@@ -64,7 +64,7 @@ export class ScoutAgent {}
   historyTtl: Ttl.Forever,
   flow: [onStart(ScoutStart).toAgent(ScoutAgent).toFinish(ScoutAnswer)],
   toolInterceptors: [TenantScopeToolInterceptor],
-  defaults: { tools: { maxResultSize: kilobytes(1) } },
+  defaults: { models: { maxTokens: 1000 }, tools: { maxResultSize: kilobytes(1) } },
 })
 export class ScoutWorkflow {}
 
@@ -90,6 +90,7 @@ export class QuietAnswer {}
 export class QuietAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "quiet-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

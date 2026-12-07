@@ -7,6 +7,8 @@ import { OfferMailer } from "../services/offer-mailer.service.js";
 @Action({
   name: "send-offer-action",
   description: "Sends the approved offer",
+  effect: "at-least-once",
+  reason: "a repeated offer mail is a duplicate the candidate can ignore",
   input: {
     draft: OfferDraftDto,
   },

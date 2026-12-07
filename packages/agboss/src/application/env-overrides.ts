@@ -18,7 +18,7 @@ export function rememberProfileEnv(
 
 /**
  * The `configureEnv` values of the profiles a workflow was assembled with: a command that builds
- * the workflow on its own (studio, replay, golden, eval score, compare, rag index) resolves its
+ * the workflow on its own (studio, rag index) resolves its
  * `defineEnv` references with them, as `createApp` does.
  */
 export const profileEnvOf = (workflow: object): AssembledApplication["envOverrides"] =>

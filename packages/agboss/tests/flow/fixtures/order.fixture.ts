@@ -7,6 +7,7 @@ import type { InputOf, OutputOf } from "../../../src/flow/generated-types.js";
 import type { ActionHandler } from "../../../src/flow/handlers.js";
 import { OrderRequestDto, OrderShippedDto, StockReservationDto } from "./dtos.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #272 example 3 — errors and an explicit rollback, with a branch for a failed rollback. */
 
@@ -21,8 +22,10 @@ export class PaymentProviderError extends Error {}
 export class OrderWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-stock-action",
   description: "Reserves the stock",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -35,8 +38,10 @@ export class ReserveStockAction implements ActionHandler<ReserveStockAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "ship-order-action",
   description: "Hands the order to the carrier",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -49,8 +54,10 @@ export class ShipOrderAction implements ActionHandler<ShipOrderAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "refund-card-action",
   description: "Refunds the card",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -62,8 +69,10 @@ export class RefundCardAction implements ActionHandler<RefundCardAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "notify-finance-team-action",
   description: "Tells finance a refund failed",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -75,8 +84,10 @@ export class NotifyFinanceTeamAction implements ActionHandler<NotifyFinanceTeamA
 }
 
 @Action({
+  timeout: seconds(30),
   name: "release-stock-action",
   description: "Releases the reserved stock",
+  effect: "read-only",
   input: {
     reservation: StockReservationDto,
   },
@@ -95,8 +106,10 @@ export class ReleaseStockAction implements ActionHandler<ReleaseStockAction> {
 export class OrderFailedWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "order-action",
   description: "The shipped order",
+  effect: "read-only",
   input: {
     shipped: OrderShippedDto,
   },

@@ -79,9 +79,6 @@ function deleteRowsOf(
   const { tenantId, threadId } = thread;
   // the status history goes with the thread (#1341d): none stays orphaned
   log.forgotten(thread);
-  db.prepare(
-    `DELETE FROM scores WHERE tern_id IN (SELECT id FROM terns WHERE tenant_id = ? AND thread_id = ?)`,
-  ).run(tenantId, threadId);
   if (runs.length > 0)
     db.prepare(
       `DELETE FROM pause_answers WHERE tenant_id = ? AND root_execution_id IN (${placeholders(runs.length)})`,

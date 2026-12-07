@@ -1,0 +1,6 @@
+---
+section: Breaking
+issue: 1461
+---
+
+**A build has a manifest, and start verifies it** (#1461, ADR-0042): `agboss build` writes `agboss.manifest.json` into the output directory — per-component source digests, the lockfile and runtime compiler-option digests, the executable files with their sha256, and per profile each workflow's `configHash`, a `runtimeConfigHash` of what `configHash` strips, each model slot's identity and each prompt's rendered digest. Its hash is the build's `buildId`: a framework hold's `heldByBuildId` is the manifest hash for an attested build (the workflow's `configHash` otherwise). At start, where `AGBOSS_SIGNERS_ROOT` is set a missing manifest or an unattested active profile fails closed with `[build.*]` naming what differs (files, workflows, slots — never a value); `AGBOSS_UNATTESTED_START_REASON=<reason>` starts an unattested build on purpose, recorded in the start log and the health report (`build` component, `Degraded`). A provider that serves another `modelSnapshot` than the attested manifest sealed has its reply discarded and the tree held (`HoldReason.ModelSnapshotMismatch`, `[model.snapshot-mismatch]`). New: `HealthComponentKind.Build`, `HoldReason.ModelSnapshotMismatch`, `StreamDiscardReason.ModelSnapshotMismatch`, the CLI command `agboss build`. No migration: a project with no manifest starts as before.

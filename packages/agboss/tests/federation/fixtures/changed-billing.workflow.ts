@@ -40,6 +40,7 @@ export class ChangedBillingDeskAgent {}
 export class ChangedBillingWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "billing-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",

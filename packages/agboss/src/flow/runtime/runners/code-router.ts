@@ -13,7 +13,10 @@ import { visitNumberOf } from "../step-frame.js";
 import { codeRouterLaunch } from "../launch/router-decision.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { unreadyRoutesOf } from "../soft-stop.js";
+import { isCodeRouter as isCodeRouterOptions } from "../../decorators/router.js";
 import { RecursionDecider } from "../../analyse/recursion.js";
+import { boundedCode } from "../../../infrastructure/code-timeout.js";
+import type { Milliseconds } from "../../../units/index.js";
 
 /** What a code router's class is: `route(input)` (`implements RouterHandler<Self>`). */
 interface CodeRouterInstance {
@@ -65,7 +68,9 @@ function chosenRoute(
 
 /** What `route()` throws fails the step as `StepError.Router` (its cause); a limit, cancel, pause pass. */
 const failure = (step: RouterVisit, error: unknown): unknown =>
-  passesThrough(error) ? error : new StepError.Router({ ...step, cause: error });
+  passesThrough(error) || error instanceof StepError.CodeTimeout
+    ? error
+    : new StepError.Router({ ...step, cause: error });
 
 /**
  * A code router (`DecidedBy.Code`, #280): its instance from the container runs `route(input)` with
@@ -73,8 +78,9 @@ const failure = (step: RouterVisit, error: unknown): unknown =>
  * `deps: [ExecutionContext]` (the visit's frame). Its answer is checked against its routes (S19).
  */
 export function codeRouterRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRunner {
-  if (node.declaration.kind !== ComponentKind.Router)
-    throw new TypeError(`${node.id} is not a router`);
+  const { declaration } = node;
+  if (declaration.kind !== ComponentKind.Router) throw new TypeError(`${node.id} is not a router`);
+  const own = isCodeRouterOptions(declaration.options) ? declaration.options.timeout : undefined;
   return async (state) => {
     const step = { nodeId: node.id, visitNumber: visitNumberOf(node, state) };
     const instance: unknown = deps.container.get(node.component);
@@ -90,11 +96,18 @@ export function codeRouterRunner(node: RuntimeNode, deps: GraphDeps<string>): No
     await reportNodeEvent((base) =>
       deps.observer?.onRouterStart({ ...base, name, input: message }),
     );
-    const answer: unknown = await Promise.resolve()
-      .then(() => instance.route(input.fields))
-      .catch((error: unknown) => {
-        throw failure(step, error);
-      });
+    // #1462: its own cascade's timeout; past it the step fails as `StepError.CodeTimeout`, nothing is unknown
+    const site = {
+      name: node.id,
+      kind: "router",
+      timeout: (own ?? deps.config.defaults.actions?.timeout) as Milliseconds | undefined,
+      clock: deps.clock,
+    } as const;
+    const answer: unknown = await boundedCode(site, ComponentKind.Router, () =>
+      instance.route(input.fields),
+    ).catch((error: unknown) => {
+      throw failure(step, error);
+    });
     if (node.exits.launches.size > 0) {
       const launch = codeRouterLaunch(node, step, answer);
       const update = { route: launch.join(", "), reason: "decided by code" };

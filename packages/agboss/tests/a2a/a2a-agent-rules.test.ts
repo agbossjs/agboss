@@ -33,7 +33,7 @@ describe("#1366: the providers the A2A agent rules read", () => {
   it("an @A2AAgent needs no class-name suffix (#1343a)", () => {
     vi.mocked(componentOf).mockReturnValue({
       kind: "a2a-agent",
-      meta: { name: "peer", target: {} },
+      meta: { name: "peer", target: {}, costPerCall: 0 },
     } as never);
 
     const found = contractRuleViolations(options(Peer), ComponentOptions.none);
@@ -44,7 +44,7 @@ describe("#1366: the providers the A2A agent rules read", () => {
   it("a name that is not kebab-case is told on its decorator", () => {
     vi.mocked(componentOf).mockReturnValue({
       kind: "a2a-agent",
-      meta: { name: "Peer_X", target: {} },
+      meta: { name: "Peer_X", target: {}, costPerCall: 0 },
     } as never);
 
     const found = contractRuleViolations(options(Peer), ComponentOptions.none);

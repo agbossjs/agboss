@@ -30,6 +30,7 @@ const deskModule = async (): Promise<TestModule> =>
     tenantContext: DeskTenantContext,
     executionContext: DeskExecutionContext,
     tenant: { tenantId: "acme", plan: "pro" },
+    execution: { userId: "u-1" },
     budgets: TEST_BUDGETS,
   }));
 
@@ -74,6 +75,7 @@ describe("#1328b: testAgent", () => {
       tenantContext: DeskTenantContext,
       executionContext: DeskExecutionContext,
       tenant: { tenantId: "acme", plan: "pro" },
+      execution: { userId: "u-1" },
       budgets: TEST_BUDGETS,
     });
     agent.mockModel().thenReturn(replyWith(DeskAnswerDto, { text: "Order 9 shipped." }));

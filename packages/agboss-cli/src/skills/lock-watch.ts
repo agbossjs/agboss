@@ -8,16 +8,21 @@ import {
   readFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { isRegular, SEEN_MARKER, unlinkEntry, writeBeside } from "./lock-files.js";
+import {
+  isRegular,
+  mtimeAgeOf,
+  mtimeOf,
+  SEEN_MARKER,
+  unlinkEntry,
+  writeBeside,
+} from "./lock-files.js";
 import { OWNER_PREFIX, SKEW_MS } from "./lock-owner.js";
 import { realClock, type LockClock } from "./lock-clock.js";
 
 /** What a holder's refresh changes: the owner file's mtime (none: the folder holds no owner file). */
 export function fingerprintOf(lock: string, token: string | undefined): string {
   try {
-    return token === undefined
-      ? "none"
-      : String(lstatSync(join(lock, `${OWNER_PREFIX}${token}`)).mtimeMs);
+    return token === undefined ? "none" : String(mtimeOf(join(lock, `${OWNER_PREFIX}${token}`)));
   } catch {
     return "none";
   }
@@ -25,6 +30,29 @@ export function fingerprintOf(lock: string, token: string | undefined): string {
 
 /** This waiter's own first sight of a lock, on the monotonic clock (immune to a stepped wall clock). */
 const firstSeen = new Map<string, { readonly first: number; readonly print: string }>();
+
+/** Inputs to `trustedMarkerAge`: what the marker file holds, its stat mtime, and the current clocks. */
+export interface MarkerSample {
+  readonly content: string;
+  readonly mtimeMs: number;
+  readonly print: string;
+  readonly wallNow: number;
+  readonly monoNow: number;
+}
+
+/**
+ * How old the `seen-future` marker proves the lock is when its fingerprint matches `print`, its
+ * whole-ms wall mtime lies within `SKEW_MS` of `wallNow`, and its monotonic stamp is not ahead of
+ * `monoNow`; undefined when the marker cannot be trusted and must be replaced.
+ */
+export function trustedMarkerAge(sample: MarkerSample): number | undefined {
+  const [text, written] = sample.content.split("\n");
+  if (text !== sample.print || written === undefined) return undefined;
+  const wallAge = mtimeAgeOf(sample.mtimeMs, sample.wallNow);
+  const monoAge = sample.monoNow - Number(written);
+  if (wallAge < -SKEW_MS || monoAge < 0) return undefined;
+  return Math.max(0, Math.min(wallAge, monoAge));
+}
 
 /**
  * How old the marker is, on a clock that cannot be stepped. It holds `print` (what the holder's
@@ -39,14 +67,19 @@ const firstSeen = new Map<string, { readonly first: number; readonly print: stri
 function markerAge(marker: string, print: string, clock: LockClock): number {
   try {
     const seen = lstatSync(marker, { throwIfNoEntry: false });
+    const wallNow = clock.wall();
+    const monoNow = clock.mono();
     if (seen?.isFile() === true) {
-      const [text, written] = readFileSync(marker, "utf8").split("\n");
-      const wallAge = clock.wall() - seen.mtimeMs;
-      const monoAge = written === undefined ? NaN : clock.mono() - Number(written);
-      if (text === print && wallAge >= -SKEW_MS && monoAge >= 0)
-        return Math.max(0, Math.min(wallAge, monoAge));
+      const trusted = trustedMarkerAge({
+        content: readFileSync(marker, "utf8"),
+        mtimeMs: seen.mtimeMs,
+        print,
+        wallNow,
+        monoNow,
+      });
+      if (trusted !== undefined) return trusted;
     } else if (seen !== undefined) unlinkEntry(marker);
-    writeBeside(marker, `${print}\n${String(clock.mono())}`, clock.wall());
+    writeBeside(marker, `${print}\n${String(monoNow)}`, wallNow);
   } catch {
     // another waiter's write, or the lock is gone: the next poll reads it
   }

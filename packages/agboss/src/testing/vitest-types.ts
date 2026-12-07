@@ -6,6 +6,7 @@ import type { ModelScript } from "./model-script.js";
 import type { DeepPartial, InputMatcherOf, ReturnedCheckOf } from "./script-types.js";
 import type { ChildMatchers } from "./child-matchers.js";
 import type { CompensationMatchers } from "./compensation-matchers.js";
+import type { RetrievalMatchers } from "./retrieval-matchers.js";
 import type { ToolCallMatchers } from "./tool-call-matchers.js";
 
 /**
@@ -49,6 +50,7 @@ declare module "vitest" {
     toHaveChildExecutions: ChildMatchers<T>["toHaveChildExecutions"];
     toHaveHandledError: ChildMatchers<T>["toHaveHandledError"];
     toHaveCompensated: CompensationMatchers<T>["toHaveCompensated"];
+    toMatchRetrieval: RetrievalMatchers<T>["toMatchRetrieval"];
   }
 
   interface ExpectStatic {

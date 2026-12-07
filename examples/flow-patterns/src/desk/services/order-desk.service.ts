@@ -4,7 +4,7 @@ import { Injectable } from "@agboss/core";
  * The orders the desk looks up — in memory here, a real system in production. Each status carries an
  * internal note after `|`, which `desk-audit-tool-interceptor` cuts before a model reads it.
  */
-@Injectable()
+@Injectable({ effect: "reads" })
 export class OrderDeskService {
   statusOf(orderId: string): Promise<string> {
     return Promise.resolve(

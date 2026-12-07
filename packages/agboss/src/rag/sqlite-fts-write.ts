@@ -1,5 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import {
+  isBusy,
+  startupLockTimeout,
+  whileBusy,
+} from "../infrastructure/sqlite/sqlite-lock-wait.js";
+import { BUSY_TIMEOUT } from "../infrastructure/sqlite/sqlite-open.js";
+import { keyOf } from "./sqlite-fts-key.js";
 
 /** One document the write puts in its scope's index: its chunks are made when its turn comes. */
 export interface DocumentPut {
@@ -58,12 +65,14 @@ function* stepsOf(db: DatabaseSync, change: ScopeChange): Generator<() => number
     );
     return stale.length;
   };
-  const insert = db.prepare("INSERT INTO chunks (scope_id, source, text) VALUES (?, ?, ?)");
+  const insert = db.prepare("INSERT INTO chunks (scope_id, id, source, text) VALUES (?, ?, ?, ?)");
   const mark2 = db.prepare("INSERT INTO files VALUES (?, ?, ?)");
   for (const { source, hash, chunks } of change.put)
     yield () => {
       const made = chunks();
-      for (const chunk of made) insert.run(scopeId, source, chunk);
+      made.forEach((chunk, index) =>
+        insert.run(scopeId, `${source}#${String(index)}`, source, chunk),
+      );
       mark2.run(scopeId, source, hash);
       return made.length + 1;
     };
@@ -102,15 +111,18 @@ async function writeNow(
   signal.throwIfAborted();
   const db = new DatabaseSync(sqlitePath);
   try {
-    // another process may hold the file: SQLite waits for it here (the wait blocks this process,
-    // which is why this process's own writers queue instead: none of them could go on meanwhile)
-    db.exec("PRAGMA busy_timeout = 5000");
+    // another process may hold the file: the lock is waited for asynchronously, never by SQLite's own
+    // blocking wait (`whileBusy`: tried again with a jittered pause up to the lock deadline, then
+    // `StoreError.LockTimeout`; nothing ran before the lock was taken, so the write runs once)
+    db.exec("PRAGMA busy_timeout = 0");
     try {
       db.exec("PRAGMA journal_mode = WAL"); // readers keep the committed index meanwhile
     } catch {
       // the file is held just now: the index stays in its journal mode, which works too
     }
-    db.exec("BEGIN IMMEDIATE");
+    await whileBusy(db, () => {
+      db.exec("BEGIN IMMEDIATE");
+    });
     try {
       const held = db.prepare("SELECT COUNT(*) AS n FROM files WHERE scope_id = ?");
       if (change.onlyIfEmpty === true && Count.parse(held.get(change.scopeId)).n > 0) {
@@ -133,5 +145,32 @@ async function writeNow(
     }
   } finally {
     db.close();
+  }
+}
+
+/** The passages and files of one scope (or of every scope of a tenant) deleted in one transaction (#1471); how many passages went. */
+export function deletedScope(
+  db: DatabaseSync,
+  { tenantId, scopeId }: { readonly tenantId: string; readonly scopeId?: string | undefined },
+): number {
+  const where =
+    scopeId === undefined
+      ? "scope_id <> '' AND json_valid(scope_id) AND json_extract(scope_id, '$[0]') = ?"
+      : "scope_id = ?";
+  const key = scopeId === undefined ? tenantId : keyOf({ tenantId, scopeId });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+  } catch (error) {
+    // the open's wait (`busy_timeout`) is over: a typed refusal, nothing was deleted
+    throw isBusy(error) ? startupLockTimeout(BUSY_TIMEOUT, error) : error;
+  }
+  try {
+    const { changes } = db.prepare(`DELETE FROM chunks WHERE ${where}`).run(key);
+    db.prepare(`DELETE FROM files WHERE ${where}`).run(key);
+    db.exec("COMMIT");
+    return Number(changes);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }

@@ -46,7 +46,7 @@ function agbossFieldOf(file: string): AgbossField | undefined {
     return parsed.agboss;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new CliError("project", "application.package-json", `${file}: ${reason}`);
+    throw new CliError("language", "application.package-json", `${file}: ${reason}`);
   }
 }
 
@@ -58,14 +58,14 @@ function fromPackageJson(cwd: string): ApplicationPath | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.trim() === "")
     throw new CliError(
-      "project",
+      "language",
       "application.path-invalid",
       `${packageJson}: "agboss": { "application" } must be the path of the application module, e.g. "src/<name>.application.ts"`,
     );
   const file = resolve(dirname(packageJson), value);
   if (!existsSync(file))
     throw new CliError(
-      "project",
+      "language",
       "application.not-found",
       `Application file not found: ${file} (set in ${packageJson} as "agboss": { "application": "${value}" })`,
     );
@@ -95,7 +95,7 @@ export function applicationPathOf(context: CommandContext): ApplicationPath {
   }
   const configured = fromPackageJson(context.io.cwd);
   if (configured !== undefined) return configured;
-  throw new CliError("project", "application.path-not-set", `No application: ${SET_IT_HERE}`);
+  throw new CliError("language", "application.path-not-set", `No application: ${SET_IT_HERE}`);
 }
 
 /**
@@ -110,7 +110,7 @@ export function skillsProjectOf(cwd: string): SkillsProject | undefined {
   if (field === undefined) return undefined;
   if (field.skills !== undefined && typeof field.skills !== "boolean")
     throw new CliError(
-      "project",
+      "language",
       "skills.setting-invalid",
       `${packageJson}: "agboss": { "skills" } must be true or false`,
     );

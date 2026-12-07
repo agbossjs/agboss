@@ -2,6 +2,7 @@ import { usd } from "../units/index.js";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { SQLITE_FTS_DATA_MAP } from "./sqlite-fts-data-map.js";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { documentsIn, hashOf, keyOf, scopeOf } from "./sqlite-fts-key.js";
@@ -9,10 +10,12 @@ import { OncePerScope } from "./once-per-scope.js";
 import { RagSource } from "./rag-source.js";
 import { chunkMarkdown, ftsQuery } from "./sqlite-fts-chunks.js";
 import { openSchema, requireFts5 } from "./sqlite-fts-schema.js";
+import { indexFingerprintOf } from "./sqlite-fts-fingerprint.js";
 import { folderOf, type SqliteFtsDirectory } from "./sqlite-fts-directory.js";
-import { writeScope } from "./sqlite-fts-write.js";
+import { deletedScope, writeScope } from "./sqlite-fts-write.js";
 import {
   type RagScope,
+  type RagDeleteOptions,
   type RagIndexOptions,
   type RagIndexReport,
   type RagRetrieval,
@@ -50,7 +53,7 @@ interface ReadDocument {
   readonly hash: string;
 }
 
-const Hit = z.object({ source: z.string(), text: z.string(), rank: z.number() });
+const Hit = z.object({ id: z.string(), source: z.string(), text: z.string(), rank: z.number() });
 const Count = z.object({ n: z.number() });
 const FileRow = z.object({ source: z.string(), hash: z.string() });
 
@@ -66,6 +69,9 @@ const FileRow = z.object({ source: z.string(), hash: z.string() });
  * too (#891): an interrupted run leaves the index it found.
  */
 export class SqliteFtsRagSource extends RagSource {
+  /** What the index file keeps (#1470, ADR-0037). */
+  static readonly dataMap = SQLITE_FTS_DATA_MAP;
+
   private db: DatabaseSync | undefined;
   /** The declared scope of each key seen on a retrieval: a lazy first build asks its folder with it. */
   private readonly declared = new Map<string, RagScope>();
@@ -129,6 +135,18 @@ export class SqliteFtsRagSource extends RagSource {
     };
   }
 
+  /** The identity of what the index serves (#863): the digest of every indexed document, the chunk length and the schema version. */
+  override fingerprint(): Promise<string> {
+    return Promise.resolve(
+      indexFingerprintOf(this.open(), this.options.maxChunkLength ?? DEFAULT_CHUNK_LENGTH),
+    );
+  }
+
+  /** Deletes the scope's passages and files, or every scope of the tenant's (#1471): one transaction; how many passages went. */
+  protected override deleteScope(options: RagDeleteOptions): number {
+    return deletedScope(this.open(), options);
+  }
+
   protected override async retrieve(
     query: string,
     options: RagRetrieveOptions,
@@ -147,12 +165,17 @@ export class SqliteFtsRagSource extends RagSource {
     if (match === undefined) return { results: [], costUsd: usd(0) };
     const hits = db
       .prepare(
-        "SELECT source, text, bm25(chunks) AS rank FROM chunks WHERE chunks MATCH ? AND scope_id = ? ORDER BY rank LIMIT ?",
+        "SELECT id, source, text, bm25(chunks) AS rank FROM chunks WHERE chunks MATCH ? AND scope_id = ? ORDER BY rank LIMIT ?",
       )
       .all(match, key, options.topK)
       .map((row) => Hit.parse(row));
     return {
-      results: hits.map((hit) => ({ source: hit.source, text: hit.text, score: -hit.rank })),
+      results: hits.map((hit) => ({
+        id: hit.id,
+        source: hit.source,
+        text: hit.text,
+        score: -hit.rank,
+      })),
       costUsd: usd(0),
     };
   }

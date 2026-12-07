@@ -15,7 +15,7 @@ import type { ToolClass } from "../../../../src/testing/index.js";
 import type { Class } from "../../../../src/components/injection.js";
 import { callTool, replyWith } from "../../../../src/testing/index.js";
 import { ScriptBook } from "../../../../src/testing/script-book.js";
-import type { Milliseconds, Usd } from "../../../../src/units/index.js";
+import { usd, type Milliseconds, type Usd } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { execute, onStart } from "../../../helpers/flow.js";
 import { meshEnvOf, meshOf, type MeshKeyPair } from "../../fixtures/mesh-keys.js";
@@ -76,7 +76,12 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
     ...(spec.target === undefined ? {} : { target: spec.target }),
     input: WorkflowStartTextDto,
     output: ReplyDto,
-    ...(spec.price === undefined ? {} : { costPerCall: spec.price }),
+    // a foreign peer says what it costs (#1455); an AGBoss peer's spend reaches the budgets in its run report
+    ...(spec.price === undefined
+      ? spec.target?.application === undefined
+        ? { costPerCall: usd(0) }
+        : {}
+      : { costPerCall: spec.price }),
     ...(spec.mesh === undefined ? {} : { mesh: spec.mesh }),
   })
   class PeerA2AAgent extends A2AClient<WorkflowStartTextDto, ReplyDto> {
@@ -88,6 +93,8 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
   @Tool({
     name: `${name}-ask-tool`,
     description: "Asks the agent",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
     input: AskDto,
     output: ReplyDto,
     deps: [PeerA2AAgent],
@@ -139,7 +146,7 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(Desk).toFinish(Answer)],
-    defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+    defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
     providers: [PeerA2AAgent],
   })
   class CallerWorkflow {}

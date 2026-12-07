@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { COMMANDS } from "../../src/cli/commands.js";
+import { specOf } from "./spec-of.js";
 import type { CliIo, CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { parseCommand } from "../../src/cli/parse.js";
 
-const RUN = COMMANDS.run ?? { summary: "", usage: "", options: [] };
+const RUN = specOf("run");
 const io: CliIo = { stdout: process.stdout, stderr: process.stderr, env: {}, cwd: process.cwd() };
 
 const runContext = (argv: readonly string[]): CommandContext => ({
@@ -42,6 +42,45 @@ describe('#268: agboss run --start <name> "task" | --input <json>', () => {
         "usage",
         "usage.unknown-option",
         "unknown option --workflow — see agboss help run",
+      ),
+    );
+  });
+});
+
+describe("#864: an option with an optional value (--save-baseline [<file.json>])", () => {
+  const EVAL = specOf("eval").subcommands?.run;
+  if (EVAL === undefined) throw new Error("no eval run");
+
+  it("holds the file when one follows, the empty text when none does", () => {
+    expect(
+      parseCommand("eval run", EVAL, ["--save-baseline", "b.json"]).values["save-baseline"],
+    ).toBe("b.json");
+    expect(parseCommand("eval run", EVAL, ["--save-baseline"]).values["save-baseline"]).toBe("");
+    const before = parseCommand("eval run", EVAL, ["--save-baseline", "--no-baseline"]).values;
+    expect(before["save-baseline"]).toBe("");
+    expect(before["no-baseline"]).toBe(true);
+    expect(parseCommand("eval run", EVAL, []).values["save-baseline"]).toBeUndefined();
+  });
+});
+
+describe("#1464: --against is a repeatable string option (multiple: true)", () => {
+  const CHECK = specOf("check");
+
+  it("collects each value in order; none given is no list at all", () => {
+    expect(
+      parseCommand("check", CHECK, ["--against", "a.json", "--against", "dir/"]).values,
+    ).toEqual({
+      against: ["a.json", "dir/"],
+    });
+    expect(parseCommand("check", CHECK, []).values.against).toBeUndefined();
+  });
+
+  it("a path after the value is a stray argument, never a second snapshot", () => {
+    expect(() => parseCommand("check", CHECK, ["--against", "a.json", "dir/"])).toThrow(
+      new CliError(
+        "usage",
+        "usage.unexpected-argument",
+        'unexpected argument "dir/" — see agboss help check',
       ),
     );
   });

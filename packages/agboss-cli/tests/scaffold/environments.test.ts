@@ -36,7 +36,9 @@ describe("#239: the environment and the test profile, read through deps: [appEnv
     for (const file of ["src/config/app.env.ts", "src/config/test.config.ts"])
       expect(existsSync(join(project, file)), file).toBe(true);
     expect(existsSync(join(project, "src/environments"))).toBe(false);
-    expect(read("src/services/api.service.ts")).toContain("@Injectable({ deps: [appEnv] })");
+    expect(read("src/services/api.service.ts")).toContain(
+      '@Injectable({ deps: [appEnv], effect: "pure" })',
+    );
     expect(read("src/shop.application.ts")).not.toContain("environment:");
     // #891: the service's test runs on the application as testWith builds it, on its test profile
     expect(read("tests/services/api.service.test.ts")).toContain("testWith(ShopApplication)");

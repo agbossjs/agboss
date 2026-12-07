@@ -70,8 +70,11 @@ import { usd } from "@agboss/core/units";
 export class EchoWorkflowStart {}
 
 @Action({
+  timeout: 30000,
   name: "echo-action",
   description: "Answers the message with itself",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })

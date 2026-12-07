@@ -6,7 +6,7 @@
  * built with such a contract refuses to call.
  */
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
-import { hours, minutes, Ttl } from "../../../src/units/index.js";
+import { hours, minutes, Ttl, usd } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
 import { A2AAgent } from "../../../src/a2a/a2a-decorator.js";
 import { A2AEndpoint } from "../../../src/a2a/a2a-endpoint.decorator.js";
@@ -181,6 +181,7 @@ describe("#859 AC3: FileDto only at the top level of an A2A DTO", () => {
       url: "http://agent.test/a2a",
       input: WorkflowStartTextDto,
       output: ItemsRequestDto,
+      costPerCall: usd(0),
     })
     class NestedA2AAgent extends A2AClient<WorkflowStartTextDto, ItemsRequestDto> {}
 

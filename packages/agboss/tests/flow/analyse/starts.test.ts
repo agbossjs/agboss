@@ -43,6 +43,7 @@ class RankDraftsAgent {}
 class RankedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "list-start-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -77,6 +78,7 @@ const readerOf = (
   class RedraftAgent {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "map-start-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

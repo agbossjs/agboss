@@ -28,6 +28,7 @@ import { EditorAgent, NotifyRecruiterAction, OfferWorkflow } from "./fixtures/of
 import { OrderWorkflowFinish, OrderWorkflowStart } from "./fixtures/order.fixture.js";
 import { reviewerAgentOptions } from "./fixtures/reviewer-agent.options.js";
 import { inline, Ttl } from "../../src/index.js";
+import { seconds } from "../../src/units/index.js";
 
 /** What the v2 decorators record (#272 → Decorators v2, #270 → typed input / output). */
 
@@ -122,7 +123,7 @@ describe("@Workflow records the flow as plain paths", () => {
       flow: [onStart(OrderWorkflowStart)],
       executionLimits: { maxSteps: 12, maxDepth: 2, maxConcurrency: 4 },
       defaults: {
-        models: { temperature: 0, reasoning: Reasoning.off() },
+        models: { maxTokens: 1000, temperature: 0, reasoning: Reasoning.off() },
         router: { model: "typesafe/jev-1.13" },
       },
       memory: Window5Memory,
@@ -144,6 +145,7 @@ describe("#261: @Workflow keeps its own services", () => {
     const limit = provide(OFFER_LIMIT, 3);
 
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "serviced-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,
@@ -173,8 +175,10 @@ describe("#270 AC3: input declares types only", () => {
 
   it("an action declares optional and list fields and a oneOf output", () => {
     @Action({
+      timeout: seconds(30),
       name: "summarize-action",
       description: "Summarizes the reviews",
+      effect: "read-only",
       input: {
         drafts: listOf(OfferDraftDto),
         approved: optional(DraftApprovedDto),
@@ -233,7 +237,7 @@ describe("#269 AC1 / AC2: enums and the one reasoning form", () => {
       description: "Researches",
       prompt: inline("Research."),
       model: "moonshotai/kimi-k2.6",
-      reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+      reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2000 } }),
       rag: [EditorAgent],
     })
     class ResearcherAgent {}
@@ -285,8 +289,11 @@ describe("@WorkflowFinish is a pure boundary port (#1271)", () => {
     class Formatter {}
 
     @Action({
+      timeout: seconds(30),
       name: "formatted-action",
       description: "Formats the draft",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
       input: { draft: OfferDraftDto },
       output: OfferDraftDto,
       deps: [Formatter],

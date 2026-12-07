@@ -19,7 +19,7 @@ import { effectKeyOf } from "../../../src/stores/index.js";
 import { effectKeyForTesting } from "../../../src/testing/contracts/effect-key.js";
 import { onEffectCommit } from "../../../src/infrastructure/in-memory-effect-writes.js";
 import { Application } from "../../../src/application/application.js";
-import { usd, type Bytes, type Usd } from "../../../src/units/index.js";
+import { usd, type Bytes, type Usd, seconds, hours } from "../../../src/units/index.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "../../flow/fixtures/budgets.js";
 import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
@@ -104,8 +104,11 @@ interface Receipt {
 }
 
 @Action({
+  timeout: hours(1),
   name: "charge-order-action",
   description: "Charges the order once, through the fenced effect",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [ExecutionContext, InMemoryFencedEffectRepository], // the store the application lists
@@ -148,8 +151,11 @@ export class ChargeOrderAction {
  * contract — whatever store the application lists.
  */
 @Action({
+  timeout: hours(1),
   name: "double-charge-action",
   description: "Charges the order from two places of one step at once",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [ExecutionContext, FencedEffectRepository],

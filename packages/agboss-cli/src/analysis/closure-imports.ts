@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { present } from "./present.js";
 import { importTargetOf } from "./module-graph.js";
 import type { SourceProject } from "./source-project.js";
 
@@ -16,23 +17,17 @@ interface ImportedName {
   readonly name: string;
 }
 
-const textOfName = (node: ts.Node | undefined): string | undefined =>
-  node !== undefined && (ts.isIdentifier(node) || ts.isStringLiteral(node)) ? node.text : undefined;
-
 const specifierOf = (node: ts.Node | undefined): string | undefined =>
   node !== undefined && ts.isStringLiteral(node) ? node.text : undefined;
 
 /** The module and the name one import alias takes; undefined for a declaration that is no import of a module. */
 export function importedNameOf(alias: ts.Declaration): ImportedName | undefined {
-  const made = (
-    specifier: string | undefined,
-    name: string | undefined,
-  ): ImportedName | undefined =>
-    specifier === undefined || name === undefined ? undefined : { specifier, name };
+  const made = (specifier: string | undefined, name: string): ImportedName | undefined =>
+    specifier === undefined ? undefined : { specifier, name };
   if (ts.isImportSpecifier(alias))
     return made(
       specifierOf(alias.parent.parent.parent.moduleSpecifier),
-      textOfName(alias.propertyName ?? alias.name),
+      (alias.propertyName ?? alias.name).text,
     );
   if (ts.isImportClause(alias)) return made(specifierOf(alias.parent.moduleSpecifier), "default");
   if (ts.isNamespaceImport(alias))
@@ -40,7 +35,7 @@ export function importedNameOf(alias: ts.Declaration): ImportedName | undefined 
   if (ts.isExportSpecifier(alias))
     return made(
       specifierOf(alias.parent.parent.moduleSpecifier),
-      textOfName(alias.propertyName ?? alias.name),
+      (alias.propertyName ?? alias.name).text,
     );
   if (ts.isNamespaceExport(alias)) return made(specifierOf(alias.parent.moduleSpecifier), "*");
   if (ts.isImportEqualsDeclaration(alias) && ts.isExternalModuleReference(alias.moduleReference))
@@ -64,6 +59,11 @@ export function externalLine(
   return `${module}#${name}`;
 }
 
+/** The declaration that made an alias: an import, an export specifier, an `export =`. */
+export function aliasDeclarationOf(alias: ts.Symbol): ts.Declaration {
+  return present(present(alias.declarations)[0]);
+}
+
 /**
  * The external import lines of every alias on the way from `symbol` to what it finally names:
  * `import { fmt } from "./barrel.js"` where the barrel re-exports `{ fmt } from "pkg"` reaches `pkg`.
@@ -75,9 +75,9 @@ export function externalLinesOf(project: SourceProject, symbol: ts.Symbol): stri
   while (current !== undefined && (current.flags & ts.SymbolFlags.Alias) !== 0) {
     if (seen.has(current)) break;
     seen.add(current);
-    const declaration = current.declarations?.[0];
-    const imported = declaration === undefined ? undefined : importedNameOf(declaration);
-    if (declaration !== undefined && imported !== undefined) {
+    const declaration = aliasDeclarationOf(current);
+    const imported = importedNameOf(declaration);
+    if (imported !== undefined) {
       const line = externalLine(
         project,
         declaration.getSourceFile(),

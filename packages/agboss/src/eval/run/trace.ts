@@ -1,3 +1,4 @@
+import type { EvalRetrievalData } from "../suite/retrieval-expectations.js";
 import { type Usd } from "../../units/index.js";
 import type { ComponentKind } from "../../flow/runtime/records.js";
 import type { ToolCallStatus } from "../../flow/runtime/tool-calls.js";
@@ -94,6 +95,8 @@ export interface EvalStepTrace {
   readonly endedAt: Date;
   /** The failure an `.onError` side path took. */
   readonly error?: EvalTraceError;
+  /** A replay of `.agboss/eval-cache/` satisfied the visit (#863): it ran no model; absent or `false` means it ran live. */
+  readonly isReplayed?: boolean;
 }
 
 /** A failure a side path took: where, and the side path's first node. */
@@ -168,6 +171,8 @@ export interface EvalCaseExpectation {
   readonly forbiddenTools: readonly string[];
   /** Tools with an invariant every call must hold (the code itself is not kept). */
   readonly invariantTools: readonly string[];
+  /** What the case expects its knowledge bases to have found (#887); absent when it expects nothing. */
+  readonly retrieval?: EvalRetrievalData;
   /** The checks, in order: `trajectory` and the judges, the case's own after the suite's. */
   readonly checks: readonly string[];
 }

@@ -35,6 +35,7 @@ import type { WorkflowDefaults } from "../../src/flow/decorators/workflow.js";
 import { onStart } from "../helpers/flow.js";
 import { BundleDto, readerApplication } from "./reader.factory.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
+import { seconds } from "../../src/units/index.js";
 
 class OwnTranscriber extends FileTranscriber {
   transcribe(): Promise<never> {
@@ -119,6 +120,7 @@ function miniWorkflow(files?: ModelFiles, defaults?: WorkflowDefaults, filePolic
   class MiniFinish {}
 
   @Workflow({
+    defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
     name: `mini-${suffix}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -168,6 +170,48 @@ describe("an agent's files of its sources", () => {
     expect(files?.maxFiles).toBe(5);
     expect(files?.views).toEqual([FileView.Original]);
     expect(files?.answerFiles).toBe(AnswerFiles.SeenInVisit);
+  });
+
+  it("a workflow declared with no defaults object at all still resolves the built-ins", () => {
+    @Agent({
+      name: "bare-defaults-agent",
+      description: "Reads",
+      prompt: inline("Read."),
+      model: "local/reader",
+      input: { bundle: BundleDto },
+      files: ModelFiles.of({}),
+    })
+    class BareDefaultsAgent {}
+
+    @WorkflowStart({ name: "bare-defaults-start", description: "A bundle", input: BundleDto })
+    class BareDefaultsStart {}
+
+    @WorkflowFinish({
+      name: "bare-defaults-finish",
+      description: "Done",
+      output: WorkflowFinishTextDto,
+    })
+    class BareDefaultsFinish {}
+
+    @Workflow({
+      name: "bare-defaults-workflow",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [onStart(BareDefaultsStart).toAgent(BareDefaultsAgent).toFinish(BareDefaultsFinish)],
+    })
+    class BareDefaultsWorkflow {}
+
+    const agent = agentMetaOf(BareDefaultsAgent);
+    const files = agentFilesOf(agent, {
+      owner: undefined,
+      workflow: BareDefaultsWorkflow,
+      agents: [agent],
+      pii: { byElement: new Map() },
+      options: ComponentOptions.none,
+    });
+
+    expect(files?.maxFiles).toBe(5);
+    expect(files?.views).toEqual([FileView.Original]);
   });
 
   it("the workflow's declared defaults over the owner's, the agent's own over both", () => {

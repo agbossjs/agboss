@@ -48,6 +48,14 @@ const canServe = (provider: RegisteredModelProvider, purpose: ModelKind): boolea
 };
 
 /** The provider's driver, when it is a driver provider (#1313). */
+const kindOf = (provider: RegisteredModelProvider): ModelKind => {
+  const { driver } = driverOf(provider);
+  if (driver !== undefined) return driver.kind;
+  return hasProviderMethod(provider.type, "decide") && !hasProviderMethod(provider.type, "complete")
+    ? ModelKind.Decisions
+    : ModelKind.Chat;
+};
+
 const driverOf = (
   provider: RegisteredModelProvider,
 ): { readonly driver: ModelDriver | undefined } => ({
@@ -128,7 +136,7 @@ export class ModelProviderDirectory {
     if (!canServe(provider, query.purpose))
       return problem(
         "model.incompatible-provider",
-        `${name} does not serve ${query.purpose} models`,
+        `${name} does not serve ${query.purpose} models (it is a ${kindOf(provider)} provider)`,
       );
     return { kind: "resolved", provider };
   }

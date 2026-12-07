@@ -2,6 +2,7 @@ import { nameOf } from "../../components/name-of.js";
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { EvalCase } from "../suite/cases.js";
 import { checksOf, toolsOf } from "../suite/checks.js";
+import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { checkNameOf } from "./case-run.js";
 import type { EvalCaseExpectation } from "./trace.js";
@@ -44,6 +45,9 @@ export async function caseExpectationOf(
     requiredTools: required,
     forbiddenTools: (tools.forbidden ?? []).map((tool) => nameOf(tool)),
     invariantTools: (tools.invariants ?? []).map((invariant) => nameOf(invariant.tool)),
+    ...(hasRetrievalExpectations(written.retrieval)
+      ? { retrieval: retrievalDataOf(written.retrieval) }
+      : {}),
     checks: checkNamesOf(written, suite, isMetamorphic),
   };
 }

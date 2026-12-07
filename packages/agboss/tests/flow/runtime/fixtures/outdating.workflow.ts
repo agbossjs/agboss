@@ -62,6 +62,7 @@ export class EditorQuestion {
 @Tool({
   name: "ask-editor-tool",
   description: "Asks the editor about the draft",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: EditorQuestion,
   output: EditorQuestion,
@@ -127,6 +128,7 @@ export class LoopWorkflowFinish {}
 
 /** The review loop: research → write ⇄ review → publish. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -245,6 +247,7 @@ export class JobsRouter {}
 
 /** profile → search → score → advice → pick → router: back to the profile, or the pick. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "jobs-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -16,11 +16,19 @@ export default defineConfig({
     include: [
       // #1166: a stored text that is no JSON is the coded unreadable refusal, at every site
       "tests/infrastructure/sqlite/stored-not-json-sites.test.ts",
+      "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",
       "tests/infrastructure/{fence-fingerprint,store-conformance.sqlite,live-lease-sqlite,repeated-execution-id.sqlite,in-memory-fenced-effect-edges,execution-lease-*-bites}.test.ts",
       "tests/infrastructure/sqlite/{sqlite-fencing-edges,sqlite-fenced-effect,sqlite-run-once-hold,sqlite-lock-wait,sqlite-clean-retry,sqlite-finished-leases,sqlite-instances,sqlite-tenants,sqlite-persistence,sqlite-remote-children,subclass,sqlite-schema-version}.test.ts",
       // #1356: the behavioral tests that kill the mutants of the four sqlite shards
       "tests/infrastructure/sqlite/mutation-1356-sqlite-*.test.ts",
       "tests/infrastructure/pause-fence-units.test.ts",
+      // #1471: the outbound-call tombstone and the erasure surface of the call stores
+      "tests/infrastructure/erase-tombstones.test.ts",
+      // #1471 D25: each store names its writer in the refusal of a write after an erasure
+      "tests/infrastructure/erasure-late-writes.test.ts",
+      "tests/infrastructure/sqlite/mutation-1471-calls-erasure.test.ts",
+      // #1336: the tree-fence row, apart from the lease row, on both stores
+      "tests/infrastructure/tree-fence-stores.test.ts",
       // the open of a database: its path, its pragmas in order, the busy timeout last
       "tests/infrastructure/sqlite/sqlite-connection-units.test.ts",
       // #1321e: the cluster lease mirror, on the in-memory pair and on SQLite

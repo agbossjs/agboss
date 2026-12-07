@@ -13,6 +13,7 @@ import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { CompensationEntry } from "../compensation.js";
 import type { NodeValue } from "./scope.js";
 import type { ToolCallRecord } from "./tool-calls.js";
+import type { RagCallRecord } from "./rag-calls.js";
 import type { GuardrailDecisionRecord, JudgeVerdictRecord } from "./step-records.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 
@@ -39,11 +40,18 @@ export interface NodeOutcome {
   readonly fileTranscripts?: Readonly<Record<string, string>>;
   /** An agent's tool calls in call order (#395). */
   readonly toolCalls?: readonly ToolCallRecord[];
+  /** An agent's searches of knowledge bases in the order they ran (#887). */
+  readonly retrievals?: readonly RagCallRecord[];
   /** An agent's judges' verdicts; an agent's or a model router's guardrails' decisions (#395 C3). */
   readonly judgeVerdicts?: readonly JudgeVerdictRecord[];
   readonly guardrailDecisions?: readonly GuardrailDecisionRecord[];
   /** A child workflow's open undoable entries its finish moved up to this step (#1281b). */
   readonly compensations?: readonly CompensationEntry[];
+  /**
+   * An eval's replay (#863) answered the step from `.agboss/eval-cache/`: no model was called, its `usage` is empty.
+   * Only the replay hook sets it; a recorded outcome never carries it.
+   */
+  readonly isReplayed?: true;
 }
 
 /** Runs one node: an agent's loop, a router's decision, an action's or a finish's handler, … */
@@ -64,6 +72,7 @@ export interface VisitRecords {
   readonly approvals: ApprovalRecord[];
   readonly piiTokens: PiiTokenMap;
   readonly toolCalls: ToolCallRecord[];
+  readonly retrievals: RagCallRecord[];
 }
 
 export const recordsOf = (outcome: NodeOutcome): VisitRecords => ({
@@ -71,6 +80,7 @@ export const recordsOf = (outcome: NodeOutcome): VisitRecords => ({
   approvals: [...(outcome.approvals ?? [])],
   piiTokens: outcome.piiTokens ?? {},
   toolCalls: [...(outcome.toolCalls ?? [])],
+  retrievals: [...(outcome.retrievals ?? [])],
 });
 
 /** Spend a failure carries that the execution's state does not hold yet. */

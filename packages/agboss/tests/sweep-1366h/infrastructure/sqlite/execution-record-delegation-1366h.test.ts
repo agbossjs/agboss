@@ -1,7 +1,7 @@
 import { usd } from "../../../../src/units/index.js";
 /**
- * #1366: the SQLite execution-record repository answers every read and score method with the Turn store's rows
- * (cost, status, version, scores, summaries, config snapshots), pings its connection, and is marked a SQLite
+ * #1366: the SQLite execution-record repository answers every read method with the Turn store's rows
+ * (cost, status, version, summaries), pings its connection, and is marked a SQLite
  * implementation (a test never reuses it across apps).
  */
 import { describe, expect, it } from "vitest";
@@ -52,44 +52,12 @@ describe("#1366: SqliteExecutionRecordRepository", () => {
     await expect(r.ping()).resolves.toBeUndefined();
   });
 
-  it("reads versions, scores, originals, history, summaries and config snapshots from the Turn store", async () => {
+  it("reads history and summaries from the Turn store", async () => {
     const r = repo();
     const thread = await r.createThread({ workflow: "wf", tenantId: "t" });
     const a = await r.append(turnOf(thread, { costUsd: usd(0.25) }));
     const b = await r.append(turnOf(thread, { costUsd: usd(0.5), promptVersion: "v2" }));
     const c = await r.append(turnOf(thread, { costUsd: usd(1), promptVersion: "v1" }));
-
-    expect((await r.byVersion("wf", "v1", 10)).map((t) => t.id).sort()).toEqual(
-      [a.id, c.id].sort(),
-    );
-    expect((await r.unscored("wf", "v1", 10)).map((t) => t.id).sort()).toEqual([a.id, c.id].sort());
-    expect((await r.unscored("wf", undefined, 10)).map((t) => t.id).sort()).toEqual(
-      [a.id, b.id, c.id].sort(),
-    );
-
-    await r.saveScore(a.id, "judge", 0.5);
-    await r.saveScore(c.id, "judge", 1);
-    expect((await r.unscored("wf", "v1", 10)).map((t) => t.id)).toEqual([]);
-    expect(await r.meanScore([a.id, c.id])).toBe(0.75);
-    expect(await r.meanScore([b.id])).toBeNull();
-    const summary = await r.summary("wf");
-    expect(summary).toContainEqual({
-      promptVersion: "v1",
-      turns: 2,
-      scored: 2,
-      meanScore: 0.75,
-      costUsd: usd(1.25),
-    });
-    expect(summary).toContainEqual({
-      promptVersion: "v2",
-      turns: 1,
-      scored: 0,
-      meanScore: null,
-      costUsd: usd(0.5),
-    });
-
-    expect((await r.recentOriginals("wf", 10)).map((t) => t.id)).toEqual([a.id, b.id, c.id]);
-    expect((await r.recentOriginals("wf", 2)).map((t) => t.id)).toEqual([b.id, c.id]);
 
     expect((await r.uncovered("t", thread, "k")).map((t) => t.id)).toEqual([a.id, b.id, c.id]);
     expect((await r.before("t", thread, c.id, 10)).map((t) => t.id)).toEqual([a.id, b.id]);
@@ -109,9 +77,17 @@ describe("#1366: SqliteExecutionRecordRepository", () => {
     expect(await r.summaryCount("t", thread, "k")).toBe(1);
     expect((await r.uncovered("t", thread, "k")).map((t) => t.id)).toEqual([c.id]);
 
-    expect(await r.rememberConfig("wf", "1", "h1", "{}")).toEqual({ drift: false });
     expect(
-      (await r.configSnapshots("wf", "1")).map((s) => [s.version, s.hash, s.snapshot]),
-    ).toEqual([["1", "h1", "{}"]]);
+      (
+        await r.builds.registerBuild({
+          application: "app",
+          buildId: "b",
+          snapshotHash: "h1",
+          snapshotFormatVersion: 2,
+          payload: "{}",
+          workflowConfigs: { wf: { version: "1", configHash: "h1" } },
+        })
+      ).drift,
+    ).toEqual([]);
   });
 });

@@ -110,7 +110,7 @@ describe("#267 AC3 / AC4: a Channel pause is answered through its channel", () =
     });
     expect(seen.resumes).toMatchObject([{ actor: { id: "manager-17" } }]);
     expect(JSON.stringify(mockModel(DeskClerkAgent).requests[1])).toContain(
-      "the call was rejected by manager-17: too late",
+      "the call was rejected by an approver: too late",
     );
     expect(seen.refunds).toEqual([]);
   });

@@ -21,7 +21,7 @@ function partsAnswering(args: Record<string, unknown>) {
     modelOf: () => ({ kind: "llm" as const, model: "m" }),
     deciderDeps: {
       gateway: { chatModel: () => chat, routeTo: () => Promise.reject(new Error("unused")) },
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     },
   };
 }

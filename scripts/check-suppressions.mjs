@@ -22,10 +22,12 @@ const DIRS = [
   "examples/flow-patterns/tests",
 ];
 const SKIP = new Set(["node_modules", "dist", "coverage"]);
+/** Per-shard Stryker sandboxes (`.stryker-tmp*`, #1508) hold copies of the sources, never code of the repo. */
+const isSandbox = (name) => name.startsWith(".stryker-tmp");
 
 function* files(dir) {
   for (const name of readdirSync(dir)) {
-    if (SKIP.has(name)) continue;
+    if (SKIP.has(name) || isSandbox(name)) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) yield* files(path);
     else if (/\.(ts|tsx|mts|cts)$/.test(name)) yield path;

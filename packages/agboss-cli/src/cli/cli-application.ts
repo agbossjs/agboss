@@ -8,9 +8,17 @@ import {
   type AssembledApplication,
 } from "@agboss/core/internal";
 import { applicationPathOf, type ApplicationPath } from "./application-path.js";
-import { loadOptions, type CommandContext } from "./context.js";
+import { loadOptions, trustedEnvOf, type CommandContext } from "./context.js";
+import { isCiEnvironment } from "../eval/judge-gate-trust.js";
 import { loadProjectEnv } from "./project-env.js";
 import { startOf } from "./start-choice.js";
+
+/**
+ * Whether a command may read the project's `.env`: not `agboss gate …`, and not any command run by a CI system
+ * (judged by the process's own environment, never the file's) — a day-0 convenience of a person's machine.
+ */
+export const readsProjectEnv = (context: Pick<CommandContext, "command" | "io">): boolean =>
+  context.command.split(" ")[0] !== "gate" && !isCiEnvironment(trustedEnvOf(context.io));
 
 /**
  * The application a command works on (#268): the module of its path loaded, its starts read from
@@ -24,9 +32,15 @@ export interface CliApplication {
 }
 
 /** The `@Application` of `--application` / `package.json`, and its starts. */
-export async function loadCliApplication(context: CommandContext): Promise<CliApplication> {
+export async function loadCliApplication(
+  context: CommandContext,
+  { projectEnv = true }: { readonly projectEnv?: boolean } = {},
+): Promise<CliApplication> {
   const path = applicationPathOf(context);
-  loadProjectEnv(context.io.env, path.file);
+  // the language layer reads the source alone: no `.env` of the machine (#1464); nor does a gate or a CI run,
+  // whose whole environment is the runner's: the `.env` is written by the change under review (#863)
+  if (projectEnv && readsProjectEnv(context))
+    loadProjectEnv(context.io.env, path.file, context.warn);
   const application = await loadApplicationClass(path.file, loadOptions(context));
   return {
     path,
@@ -45,15 +59,25 @@ export async function loadChosenStart(context: CommandContext): Promise<ChosenSt
   return { ...loaded, start: startOf(context, loaded.starts) };
 }
 
-/** The whole application assembled as `createApp` assembles it (no instance, nothing started). */
+/**
+ * The whole application assembled as `createApp` assembles it (no instance, nothing started).
+ * `withoutSecrets`: for a command that reads what the application is and never runs it (`eval surfaces`,
+ * `eval review`, `gate check`; #1466 decision 97) — the idempotency and PII secrets, which only a running
+ * instance needs, are not asked for, so the command works with no provider key and no `defineEnv` secret.
+ */
 export const assembleApplication = (
   context: CommandContext,
   loaded: CliApplication,
   profile?: string | readonly string[],
+  { withoutSecrets = false }: { readonly withoutSecrets?: boolean } = {},
 ): Promise<AssembledApplication> =>
   applicationOf(
     loaded.application,
-    { profile, processEnv: context.io.env },
+    {
+      profile,
+      processEnv: context.io.env,
+      ...(withoutSecrets ? { withoutIdempotencyKeys: true as const } : {}),
+    },
     `agboss ${context.command}`,
   );
 

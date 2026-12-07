@@ -25,7 +25,13 @@ class RefundDone {
 }
 
 /** A tool no agent of the application has: never in a trajectory. */
-@Tool({ name: "refund-order-tool", description: "Refunds", input: RefundQuery, output: RefundDone })
+@Tool({
+  name: "refund-order-tool",
+  description: "Refunds",
+  effect: "read-only",
+  input: RefundQuery,
+  output: RefundDone,
+})
 class RefundOrderTool {
   execute(): Promise<RefundDone> {
     return Promise.resolve({ status: "refunded" });

@@ -37,6 +37,7 @@ export class EchoLog {
   name: "echo-model-provider",
   description: "Answers by the request, offline",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "echo/first": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
     "echo/second": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
@@ -96,6 +97,7 @@ function echoWorkflowOn(
   class EchoAgent {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${prefix}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

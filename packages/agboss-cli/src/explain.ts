@@ -11,8 +11,18 @@ import { usageError } from "./cli/errors.js";
 export const handle: CommandHandler = (context) => {
   const known = explanationsOf();
   if (flagOption(context.values, "list")) {
-    const codes = [...known.keys()].sort();
-    if (!context.json) codes.forEach(context.say);
+    const codes = [...known.values()]
+      .sort((a, b) => a.code.localeCompare(b.code))
+      .map(({ code, kind, layer, exitCode }) => ({
+        code,
+        kind,
+        layer,
+        ...(exitCode === undefined ? {} : { exitCode }),
+      }));
+    if (!context.json)
+      codes.forEach(({ code, layer }) => {
+        context.say(`${code}  ${layer}`);
+      });
     return Promise.resolve({ result: { codes } });
   }
   const [given, ...extra] = context.positionals;

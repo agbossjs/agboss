@@ -13,6 +13,9 @@ import {
   T,
   type Case,
   type Instances,
+  claimedUntil,
+  lastPolled,
+  nextPoll,
 } from "./paused-execution-instants-data.js";
 import { INSTANT_CAS_CASES } from "./paused-execution-instants-cas.cases.js";
 import { INSTANT_COPY_CASES } from "./paused-execution-instants-copy.cases.js";
@@ -41,6 +44,9 @@ const READ_CASES: readonly Case[] = [
       expectInstant(read.remindAt, reminder(), "remindAt");
       expectInstant(read.maxExpiresAt, cap(), "maxExpiresAt");
       expectInstant(read.boundAt, T(900), "boundAt");
+      expectInstant(read.nextPollAt, nextPoll(), "nextPollAt");
+      expectInstant(read.pollClaimedUntil, claimedUntil(), "pollClaimedUntil");
+      expectInstant(read.lastPolledAt, lastPolled(), "lastPolledAt");
       expectInstant(read.trail[0]?.at, asked(), "trail[0].at");
       expectInstant(read.trail[0]?.expiresAt, deadline(), "trail[0].expiresAt");
     },

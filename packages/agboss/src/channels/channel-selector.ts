@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../units/index.js";
 import { recordOptionKeys } from "../components/option-keys.js";
 import { CHANNEL_SELECTOR_KEYS } from "../components/decorator-options.js";
 import type { Class, ResolvedAll, Token } from "../components/injection.js";
@@ -20,6 +21,12 @@ export interface ChannelSelectorOptions<TDeps extends readonly Token[] = readonl
   readonly target: Class;
   /** Constructor dependencies, in order; checked against the constructor by the compiler. */
   readonly deps?: TDeps;
+  /**
+   * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
+   * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
+   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   */
+  readonly timeout?: Milliseconds;
 }
 
 /** What `@ChannelSelector` records about a class. */
@@ -28,6 +35,7 @@ export interface ChannelSelectorMeta {
   readonly description?: string;
   readonly target: Class;
   readonly deps: readonly Token[];
+  readonly timeout?: Milliseconds;
 }
 
 /** What a selector class declares: `selectChannel`, typed on its target's context. */
@@ -46,8 +54,13 @@ export function ChannelSelector<const TDeps extends readonly Token[] = []>(
     value: TClass,
   ): TClass => {
     recordOptionKeys(value, "ChannelSelector", options, CHANNEL_SELECTOR_KEYS);
-    const { description, target } = options;
-    const meta = { name: resolvedName(options.name, value), target, deps: options.deps ?? [] };
+    const { description, target, timeout } = options;
+    const meta = {
+      name: resolvedName(options.name, value),
+      target,
+      deps: options.deps ?? [],
+      ...(timeout === undefined ? {} : { timeout }),
+    };
     recordComponent(value, {
       kind: "channel-selector",
       meta: description === undefined ? meta : { ...meta, description },

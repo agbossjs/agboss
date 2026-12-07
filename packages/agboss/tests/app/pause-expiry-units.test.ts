@@ -180,7 +180,7 @@ describe("#941: the pass an expiry starts (expiredPassOf)", () => {
       threadId: "t-1",
       tenantId: "acme",
       turnId: "turn-1",
-      data: { scope: {}, outdatedValues: [], lastError: null },
+      data: { scope: {}, outdatedValues: [], lastError: null, retrievals: [] },
       runId: "root-1",
       pending: [],
     },

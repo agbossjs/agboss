@@ -68,6 +68,7 @@ class ClerkWorkflowStart {}
 class ClerkWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "clerk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -252,6 +253,7 @@ class OwnNoteWorkflowStart {}
 class OwnNoteWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "own-note-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",

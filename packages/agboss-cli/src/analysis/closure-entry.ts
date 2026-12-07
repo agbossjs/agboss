@@ -67,3 +67,15 @@ export function declarationNamed(
         !ts.isImportDeclaration(statement) && nameOf(statement).split(",").includes(name),
     );
 }
+
+/**
+ * Whether a node is a type that is erased and runs nothing. `ExpressionWithTypeArguments` is a type only in a heritage clause
+ * that is not a class's `extends`: anywhere else it is an instantiation expression (`Function<string>`), a value.
+ */
+export const isErasedTypeNode = (node: ts.Node): boolean =>
+  ts.isTypeNode(node) &&
+  !(
+    ts.isExpressionWithTypeArguments(node) &&
+    (!ts.isHeritageClause(node.parent) ||
+      (node.parent.token === ts.SyntaxKind.ExtendsKeyword && ts.isClassLike(node.parent.parent)))
+  );

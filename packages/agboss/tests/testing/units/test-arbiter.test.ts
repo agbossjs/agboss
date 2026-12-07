@@ -90,7 +90,7 @@ describe("testUnit", () => {
     ]);
   });
 
-  it("the injected ArbiterModel outside an @Arbitrate method names the mistake", () => {
+  it("the injected ArbiterChatModel outside an @Arbitrate method names the mistake", () => {
     const outside = new LiveArbiterModel("a-arbiter");
 
     expect(() => outside.model).toThrow("[arbiter.model-outside-arbiter]");

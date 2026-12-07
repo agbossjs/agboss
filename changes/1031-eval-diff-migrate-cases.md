@@ -1,0 +1,6 @@
+---
+section: Added
+issue: 1031
+---
+
+**`agboss eval migrate-cases` and `agboss eval diff`** (#1031, #888, #1465, #1466, #1467). `eval migrate-cases (--suite | --workflow | --all) --transform <script.ts> [--dry-run]` runs a script over every record of the chosen suites' `casesFrom` datasets (the one reader the gate uses) and rewrites them; it never signs and never keeps an approval over changed content: the ledger, the registry and `gates.yaml` are sealed for the run (a script that touches one is undone and the run refused), every case whose surface changed is stale until a person signs the batch, a renamed case is a new draft beside an orphan, a dropped one is orphaned until retired, a semantic move (#1449) is reported so the signature is taken under an intent change, and the report names cases and fields, never a value. Cases written in a suite's source are listed, not rewritten (`eval extract-cases` first). `eval diff <base.json> <candidate.json>` compares two runs or baselines at the workflow's boundary (exit 5 on a regression) and, given `--base-snapshot` / `--candidate-snapshot`, lists which resting points of the base build the candidate can continue. New codes: `eval.migration-invalid`, `eval.migration-touched-approvals`, `eval.snapshot-invalid`.

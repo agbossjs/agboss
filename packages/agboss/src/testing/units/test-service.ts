@@ -5,7 +5,7 @@ import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
 import { TestSetupError } from "../errors.js";
 import { mockInstanceOf } from "../mocks.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitOptions, UnitRun } from "./unit-types.js";
 
 /** One service on its own: its instance, its lifecycle, and what it does in the frame of a step. */
@@ -66,7 +66,7 @@ export function testService<
       const frame = {
         component: service,
         caller: `service:${service.name}`,
-        ...callTimeoutOf(call.timeout),
+        ...callFrameOf(call),
       };
       return siteOf().run(frame, async () => work(self));
     },

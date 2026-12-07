@@ -1,3 +1,4 @@
+import { definedOf } from "../../../infrastructure/clock.js";
 import { ComponentKind } from "../../runtime/records.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { InputFieldShape } from "../../decorators/declaration.js";
@@ -45,7 +46,7 @@ function severalJoined(field: ResolvedField, state: ScopeState): SlotState | und
   const inner = innerShape(field.shape);
   if (field.isList || field.history !== undefined || typeof inner !== "function") return undefined;
   const list = slotOf(state.scope, slotOfValue(listOf(inner)));
-  return list.status !== SlotStatus.Absent && list.count > 1 ? list : undefined;
+  return list.count > 1 ? list : undefined;
 }
 
 function pathTo(context: AnalysisContext, node: ComponentName, state: ScopeState): string {
@@ -128,14 +129,22 @@ function ambiguousFields(
   fields: readonly ResolvedField[],
 ): readonly RuleViolation[] {
   const bySlot = new Map<string, ResolvedField[]>();
-  for (const field of fields.filter((candidate) => !candidate.isPassThrough)) {
+  for (const field of fields) {
     bySlot.set(field.slot, [...(bySlot.get(field.slot) ?? []), field]);
   }
   return [...bySlot]
     .filter(([, group]) => group.length > 1)
     .map(([, group]) => {
       const [first] = group;
-      const shape = first === undefined ? "" : shapeLabel(innerShape(first.shape));
+      const shape = shapeLabel(
+        innerShape(
+          definedOf(
+            first,
+            // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+            "a group of fields has a field",
+          ).shape,
+        ),
+      );
       const count = group.length === 2 ? "two" : String(group.length);
       const message =
         `${node} has ${count} ${shape} fields (${group.map((field) => field.name).join(", ")}) — ` +
@@ -162,7 +171,11 @@ function historyMaxPrevious(
 function multiplyingSlots(scopes: NodeScopes): readonly string[] {
   const all = [
     ...[...scopes.states.values()].map((state) => state.scope),
-    ...(scopes.rejected === undefined ? [] : [scopes.rejected]),
+    definedOf(
+      scopes.rejected,
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a node past the limit has the scope that went past it",
+    ),
   ];
   const slots = new Set(all.flatMap((scope) => [...scope.keys()]));
   return [...slots]

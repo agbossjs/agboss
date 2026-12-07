@@ -116,19 +116,28 @@ async function keyedInterruptOf(
 }
 
 /**
- * The request the tree's lease row holds (#1117, #1341b): the durable marks, read when the keys
- * hold none — a cancel or a stop that died between its mark and its key. A store error reads as none.
+ * The request the tree's marks hold (#1117, #1341b), a store error rethrown: the read of a lease
+ * take (#1238), where a mark that cannot be read must never count as none.
  */
-export async function markedInterruptOf(
+export async function markedInterruptStrictOf(
   leases: Pick<ExecutionLeases, "markedOf">,
   tree: ExecutionTree,
 ): Promise<InterruptRequest | undefined> {
-  const marked = await leases.markedOf(tree).catch(() => undefined);
-  if (marked === undefined) return undefined;
-  const { isCancelRequested, stop } = marked;
+  const { isCancelRequested, stop } = await leases.markedOf(tree);
   if (isCancelRequested) return { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate };
   return stop === undefined ? undefined : { kind: InterruptKind.Stop, mode: stop.mode };
 }
+
+/**
+ * The request the tree's lease row holds (#1117, #1341b): the durable marks, read when the keys
+ * hold none — a cancel or a stop that died between its mark and its key. A store error reads as
+ * none: a look of a sweep or a pass, asked again later (a take reads strictly, #1238).
+ */
+export const markedInterruptOf = (
+  leases: Pick<ExecutionLeases, "markedOf">,
+  tree: ExecutionTree,
+): Promise<InterruptRequest | undefined> =>
+  markedInterruptStrictOf(leases, tree).catch(() => undefined);
 
 /** The operator's reason as an error keeps it: in `details`, which no report ever prints. */
 const detailsOf = (

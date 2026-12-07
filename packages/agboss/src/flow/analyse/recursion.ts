@@ -60,7 +60,7 @@ const FOLLOWED: ReadonlySet<EdgeKind> = new Set([
 /** The variant a case edge (or a launch inside a case) writes, by its DTO class name. */
 const variantOf = (edge: FlowEdge): string | undefined => {
   const write = edge.writes.find((candidate) => candidate.isCase);
-  return write !== undefined && typeof write.shape === "function" ? write.shape.name : undefined;
+  return typeof write?.shape === "function" ? write.shape.name : undefined;
 };
 
 /** The option an edge leaving a branch takes, if it is one: its variant, or its route's target. */
@@ -80,9 +80,11 @@ function recurses(
   const seen = new Set<ComponentName>();
   const queue: ComponentName[] = [start];
   for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
+    // Stryker disable next-line OptionalChaining: an edge leads to a node of the graph, always
     if (graph.nodes.get(node)?.recursionOf !== undefined) return true;
     if (seen.has(node)) continue;
     seen.add(node);
+    // Stryker disable next-line ArrayDeclaration: a node with no edge leaving it: a stray element has no kind, so it is followed nowhere
     const edges = leaving.get(node) ?? [];
     if (isBranch(edges)) continue;
     for (const edge of edges) if (FOLLOWED.has(edge.kind)) queue.push(edge.to);
@@ -106,9 +108,13 @@ function branchOf(
   leaving: ReadonlyMap<ComponentName, readonly FlowEdge[]>,
 ): RecursiveBranch | undefined {
   const byOption = new Map<string, FlowEdge[]>();
+  // Stryker disable next-line ArrayDeclaration: a node with no edge leaving it: a stray element has no kind, so it gives no option
   for (const edge of leaving.get(node.name) ?? []) {
     const option = FOLLOWED.has(edge.kind) ? optionOf(edge) : undefined;
-    if (option !== undefined) byOption.set(option, [...(byOption.get(option) ?? []), edge]);
+    if (option === undefined) continue;
+    const same = byOption.get(option);
+    if (same === undefined) byOption.set(option, [edge]);
+    else same.push(edge);
   }
   const recursive = [...byOption]
     .filter(([, edges]) => edges.some((edge) => recurses(edge.to, graph, leaving)))

@@ -65,7 +65,10 @@ vi.mock("../../../src/flow/runtime/launch/launch-exit.js", () => ({
   nextOfLaunch: vi.fn(),
 }));
 vi.mock("../../../src/flow/runtime/launch/launch-report.js", () => ({ reportTruncation: vi.fn() }));
-vi.mock("../../../src/flow/runtime/scope.js", () => ({ readInput: vi.fn(() => ({ fields: {} })) }));
+vi.mock("../../../src/flow/runtime/scope.js", () => ({
+  readInput: vi.fn(() => ({ fields: {} })),
+  assertInputPresent: vi.fn(),
+}));
 vi.mock("../../../src/flow/runtime/lost-pass-records.js", () => ({ recordLostPasses: vi.fn() }));
 vi.mock("../../../src/flow/context/frame.js", () => ({
   currentFrame: vi.fn(),
@@ -109,6 +112,13 @@ import {
   nextOfLaunch,
 } from "../../../src/flow/runtime/launch/launch-exit.js";
 import { reportTruncation } from "../../../src/flow/runtime/launch/launch-report.js";
+import { assertInputPresent } from "../../../src/flow/runtime/scope.js";
+import { HeldStepError } from "../../../src/flow/runtime/hold-errors.js";
+import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
+import type { RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
+import type { NodeRunner } from "../../../src/flow/runtime/node-runner.js";
+import type { VisitDeps } from "../../../src/flow/runtime/visit.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 /** A list an update gives: a plain one or an overwrite of one. */
 const listOf = <T>(value: readonly T[] | object | undefined): T[] =>
@@ -205,6 +215,71 @@ describe("#1366: the limits of a visit", () => {
 
     expect(vi.mocked(caught).mock.calls[0]?.[3]).toMatchObject({ ranAsStep: true });
   });
+});
+
+describe("#1458: a node whose required input has no value", () => {
+  const held = new HeldStepError(HoldReason.RequiredInputMissing, "held");
+  const visitOf = (runner: ReturnType<typeof vi.fn>, deps: ReturnType<typeof setup>["deps"]) =>
+    visitNode(
+      asFixture<RuntimeNode>(node),
+      asFixture<NodeRunner>(runner),
+      asFixture<VisitDeps>(deps),
+    );
+
+  it("is asserted after the limits passed and before the node runs, against the graph, the node and the state", async () => {
+    const { deps } = setup();
+    const order: string[] = [];
+    vi.mocked(checkVisit).mockImplementation(() => {
+      order.push("limits");
+      return Promise.resolve(true);
+    });
+    vi.mocked(assertInputPresent).mockImplementation(() => {
+      order.push("input");
+    });
+    const runner = vi.fn(() => {
+      order.push("node");
+      return Promise.resolve({ read: [] });
+    });
+    const state = stateOf();
+
+    await visitOf(runner, deps)(state, undefined);
+
+    expect(order).toEqual(["limits", "input", "node"]);
+    expect(assertInputPresent).toHaveBeenCalledExactlyOnceWith(deps.graph, node, state);
+  });
+
+  it.each([
+    {
+      name: "the input check",
+      runner: () => Promise.resolve({ read: [] }),
+      isInputHeld: true,
+      isRunnerCalled: false,
+    },
+    {
+      name: "the node's own code",
+      runner: () => Promise.reject(held),
+      isInputHeld: false,
+      isRunnerCalled: true,
+    },
+  ])(
+    "a step the runtime did not run, held by $name, rises as it is: no failure is handled, no spend is made of it",
+    async ({ runner: run, isInputHeld, isRunnerCalled }) => {
+      const runner = vi.fn(run);
+      const { deps } = setup();
+      vi.mocked(checkVisit).mockResolvedValue(true);
+      vi.mocked(caught).mockReturnValue({ usage: [] });
+      if (isInputHeld)
+        vi.mocked(assertInputPresent).mockImplementation(() => {
+          throw held;
+        });
+
+      const failure = await visitOf(runner, deps)(stateOf(), undefined).catch((e: unknown) => e);
+
+      expect(failure).toBe(held);
+      expect(caught).not.toHaveBeenCalled();
+      expect(runner.mock.calls.length > 0).toBe(isRunnerCalled);
+    },
+  );
 });
 
 describe("#1366: the spend of a visit", () => {

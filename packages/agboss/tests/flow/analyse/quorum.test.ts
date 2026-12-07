@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { checkWorkflow } from "../../../src/flow/analyse/analyse.js";
+import { Action } from "../../../src/flow/decorators/action.js";
 import { Agent } from "../../../src/flow/decorators/agent.js";
-import { Arbiter, ArbiterModel, Arbitrate } from "../../../src/flow/decorators/arbiter.js";
+import {
+  Arbiter,
+  ArbiterChatModel,
+  ArbiterDecisionModel,
+  Arbitrate,
+} from "../../../src/flow/decorators/arbiter.js";
 import { DecidedBy } from "../../../src/flow/decorators/router.js";
 import { Workflow, type WorkflowOptions } from "../../../src/flow/decorators/workflow.js";
 import { listOf, optional } from "../../../src/flow/dto-wrappers.js";
@@ -31,6 +37,7 @@ import {
   OpenDealRoomAction,
 } from "../fixtures/quorum-agents.js";
 import {
+  CandidateDto,
   CultureScoreDto,
   DealCritiqueDto,
   FitSummaryDto,
@@ -64,6 +71,7 @@ let count = 0;
 function workflowWith(flow: Flow): abstract new () => unknown {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `quorum-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -307,7 +315,7 @@ class OneMethodArbiter {
 })
 class BadlyNamedArbiter {}
 
-// `model` without `ArbiterModel` in `deps` (plain JS reaches it past the types)
+// `model` without `ArbiterChatModel` in `deps` (plain JS reaches it past the types)
 const modelWithoutArbiterModel = (options: Record<string, unknown>) => {
   @Arbiter(options as never)
   class UntypedArbiter {
@@ -425,15 +433,15 @@ describe("#279 AC6: a code arbiter has one @Arbitrate(Agent) method per agent", 
   });
 });
 
-describe("#1283b: a code arbiter has a model only when it injects ArbiterModel", () => {
-  it("model or modelProvider without ArbiterModel in deps is refused; with it, it passes", () => {
+describe("#1283b: a code arbiter has a model only when it injects an arbiter model", () => {
+  it("model or modelProvider without ArbiterChatModel in deps is refused; with it, it passes", () => {
     expect(
       arbiterErrorsOf(modelWithoutArbiterModel({ name: "no-model-arbiter", model: "fast" })),
     ).toEqual([
       {
         code: "arbiter.model-without-arbiter-model",
         message:
-          "no-model-arbiter names model but does not inject ArbiterModel — add ArbiterModel to deps (a hybrid arbiter), or drop model (a code arbiter has no model)",
+          "no-model-arbiter names model but does not inject ArbiterChatModel or ArbiterDecisionModel — add one to deps (a hybrid arbiter), or drop model (a code arbiter has no model)",
       },
     ]);
     expect(
@@ -444,11 +452,20 @@ describe("#1283b: a code arbiter has a model only when it injects ArbiterModel",
           modelProvider: Object,
           deps: [],
         }),
-      ).map(({ code }) => code),
-    ).toEqual(["arbiter.model-without-arbiter-model"]);
+      ).map(({ code, message }) => [code, message]),
+    ).toEqual([
+      [
+        "arbiter.model-without-arbiter-model",
+        "provider-arbiter names model and modelProvider but does not inject ArbiterChatModel or ArbiterDecisionModel — add one to deps (a hybrid arbiter), or drop model and modelProvider (a code arbiter has no model)",
+      ],
+    ]);
     expect(
       arbiterErrorsOf(
-        modelWithoutArbiterModel({ name: "hybrid-arbiter", model: "fast", deps: [ArbiterModel] }),
+        modelWithoutArbiterModel({
+          name: "hybrid-arbiter",
+          model: "fast",
+          deps: [ArbiterChatModel],
+        }),
       ).map(({ code }) => code),
     ).not.toContain("arbiter.model-without-arbiter-model");
   });
@@ -548,5 +565,139 @@ describe("#1306: [calendar.required-for-working-duration]", () => {
       "calendar.required-for-working-duration",
     ]);
     expect(calendarCodes({ deadline: workHours(4), calendar: QuorumOfficeCalendar })).toEqual([]);
+  });
+});
+
+describe("#1457 an arbiter's violations name the arbiter and say what is wrong", () => {
+  const violationsOf = (arbiter: unknown) =>
+    checkWorkflow(workflowWith(scored(arbiter)))
+      .errors.filter(
+        ({ code }) =>
+          code.startsWith("arbiter.") ||
+          code.startsWith("limits.max-model-calls") ||
+          code === "name.not-kebab-case",
+      )
+      .map(({ code, message, nodes }) => ({
+        code,
+        nodes,
+        message: message.replace(/^[a-z0-9-]+-workflow: /u, ""),
+      }));
+
+  it("coverage, duplicates and a misnamed arbiter name the arbiter; a missing decorator names none", () => {
+    expect(violationsOf(PartialScoreArbiter).map(({ code, nodes }) => ({ code, nodes }))).toEqual([
+      { code: "arbiter.duplicate-target", nodes: ["partial-score-arbiter"] },
+      { code: "arbiter.unhandled-target", nodes: ["partial-score-arbiter"] },
+      { code: "arbiter.unknown-target", nodes: ["partial-score-arbiter"] },
+    ]);
+    expect(violationsOf(TwoMethodsArbiter).map(({ code, nodes }) => ({ code, nodes }))).toEqual([
+      { code: "arbiter.duplicate-target", nodes: ["two-methods-arbiter"] },
+      { code: "arbiter.unhandled-target", nodes: ["two-methods-arbiter"] },
+    ]);
+    expect(violationsOf(BadlyNamedArbiter).map(({ code, nodes }) => ({ code, nodes }))).toEqual([
+      { code: "name.not-kebab-case", nodes: ["Badly_Named"] },
+    ]);
+    expect(violationsOf(UndecoratedArbiter).map(({ code, nodes }) => ({ code, nodes }))).toEqual([
+      { code: "arbiter.not-an-arbiter", nodes: [] },
+    ]);
+  });
+
+  it("names what the code arbiter names without a model to call", () => {
+    const messageOf = (options: Record<string, unknown>) =>
+      violationsOf(modelWithoutArbiterModel({ name: "no-model-arbiter", ...options }));
+
+    expect(messageOf({ modelProvider: Object })).toEqual([
+      {
+        code: "arbiter.model-without-arbiter-model",
+        nodes: ["no-model-arbiter"],
+        message:
+          "no-model-arbiter names modelProvider but does not inject ArbiterChatModel or ArbiterDecisionModel — add one to deps (a hybrid arbiter), or drop modelProvider (a code arbiter has no model)",
+      },
+    ]);
+    expect(messageOf({ model: "fast", modelProvider: Object })[0]?.message).toContain(
+      "names model and modelProvider but",
+    );
+  });
+
+  it("a code arbiter that injects both kinds of model is refused, one that injects one is held to maxModelCalls", () => {
+    const hybrid = (options: Record<string, unknown>) =>
+      violationsOf(modelWithoutArbiterModel({ name: "hybrid-arbiter", ...options }));
+
+    expect(hybrid({ deps: [ArbiterChatModel, ArbiterDecisionModel], maxModelCalls: 2 })).toEqual([
+      {
+        code: "arbiter.both-model-kinds",
+        nodes: ["hybrid-arbiter"],
+        message:
+          "hybrid-arbiter injects ArbiterChatModel and ArbiterDecisionModel — an arbiter calls one model of one kind: keep the token of the kind its @Arbitrate methods call",
+      },
+    ]);
+    expect(hybrid({ deps: [ArbiterChatModel], maxModelCalls: 2 })).toEqual([]);
+    expect(hybrid({ deps: [ArbiterDecisionModel], maxModelCalls: 2 })).toEqual([]);
+    expect(hybrid({ deps: [ArbiterChatModel] })).toMatchInlineSnapshot(`
+      [
+        {
+          "code": "limits.max-model-calls-required",
+          "message": "hybrid-arbiter (code @Arbiter): it asks its own model, so it needs maxModelCalls — a whole number from 1: the model calls one run of its code may make",
+          "nodes": [
+            "hybrid-arbiter",
+          ],
+        },
+      ]
+    `);
+    expect(hybrid({ deps: [ArbiterChatModel], maxModelCalls: 0 })).toMatchInlineSnapshot(`
+      [
+        {
+          "code": "limits.max-model-calls-invalid",
+          "message": "hybrid-arbiter (code @Arbiter): maxModelCalls is 0, not a whole number from 1",
+          "nodes": [
+            "hybrid-arbiter",
+          ],
+        },
+      ]
+    `);
+    expect(modelWithoutArbiterModel({ name: "plain-code-arbiter" })).toBeDefined();
+    expect(violationsOf(modelWithoutArbiterModel({ name: "plain-code-arbiter" }))).toEqual([]);
+  });
+
+  it("an @Action without an output among the branches names the arbiter; a text agent among them is no violation", () => {
+    @Agent({
+      name: "plain-text-agent",
+      description: "Answers text",
+      prompt: inline("Answer."),
+      model: "moonshotai/kimi-k2.6",
+    })
+    class PlainTextAgent {}
+
+    const launched = (branch: ReturnType<typeof toAgent>) => [
+      onStart(FitReviewWorkflowStart)
+        .inParallel([toAgent(ScoreAAgent), toAgent(ScoreBAgent), branch])
+        .arbitratedBy(ValidScoreArbiter)
+        .joinQuorum({ min: 2 })
+        .toAgent(FitSummaryAgent)
+        .toFinish(FitSummaryWorkflowFinish),
+    ];
+    const voids = (flow: ReturnType<typeof launched>) =>
+      checkWorkflow(workflowWith(flow))
+        .errors.filter(({ code }) => code === "arbiter.branch-has-no-output")
+        .map(({ nodes }) => nodes);
+
+    @Action({
+      timeout: seconds(30),
+      name: "scoring-action",
+      description: "Scores a candidate by code",
+      effect: "read-only",
+      input: { candidate: CandidateDto },
+      output: ScoreDto,
+    })
+    class ScoringAction {
+      async execute(): Promise<ScoreDto> {
+        await Promise.resolve();
+        return { score: 1 };
+      }
+    }
+
+    expect(voids(launched(toAction(OpenDealRoomAction)))).toEqual([["valid-score-arbiter"]]);
+    expect(voids(launched(toAgent(PlainTextAgent)))).toEqual([]);
+    // an @Action that gives an answer is judged like an agent
+    expect(voids(launched(toAction(ScoringAction)))).toEqual([]);
   });
 });

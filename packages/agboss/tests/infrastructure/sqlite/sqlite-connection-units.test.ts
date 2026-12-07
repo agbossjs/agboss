@@ -112,6 +112,7 @@ describe("#1366: the open of a database", () => {
     expect(database.options).toEqual({ timeout: 0 });
     expect(database.statements).toEqual([
       "PRAGMA foreign_keys = ON",
+      "PRAGMA secure_delete = ON",
       "PRAGMA journal_mode = WAL",
       `PRAGMA busy_timeout = ${String(BUSY_TIMEOUT)}`,
     ]);

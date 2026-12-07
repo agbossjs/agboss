@@ -15,6 +15,7 @@ import { FaultChargeAction, FaultReserveAction } from "./order.actions.js";
 import { FaultBatchDto, FaultOrderDto, FaultPaymentDto } from "./order.dto.js";
 import { FaultPayAction } from "./pay.action.js";
 import { Ttl } from "../../../index.js";
+import { seconds } from "../../../units/index.js";
 
 /**
  * The fault fixture's workflows (#484): one order — reserve (undoable), charge (a fenced business
@@ -70,8 +71,10 @@ export class FaultOrderWorkflow {}
 export class FaultBatchWorkflowStart {}
 
 @Action({
+  timeout: seconds(3600),
   name: "fault-batch-action",
   description: "Every order, paid",
+  effect: "read-only",
   input: { payments: listOf(FaultPaymentDto) },
   output: FaultBatchDto,
 })

@@ -295,8 +295,10 @@ export class ExtensionLog {
 export class ExtensionWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-extension-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -320,6 +322,7 @@ export class ExtendManagerWorkflowStart {}
 
 /** The manager has 24 hours and is reminded 2 hours before. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "extend-manager-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -341,6 +344,7 @@ export class ExtendOwnerWorkflowStart {}
 
 /** The thread's owner has 24 hours. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "extend-owner-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -362,6 +366,7 @@ export class ExtendOpenWorkflowStart {}
 
 /** No deadline of its own. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "extend-open-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

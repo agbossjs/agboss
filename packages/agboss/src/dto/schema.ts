@@ -82,7 +82,7 @@ function fieldSchema(field: FieldSpec): z.ZodType {
     ...(settings.prompt === undefined ? {} : { description: settings.prompt }),
     ...(settings.example === undefined ? {} : { examples: [settings.example] }),
   };
-  return Object.keys(meta).length === 0 ? shaped : shaped.meta(meta);
+  return shaped.meta(meta);
 }
 
 /** An object of these fields, each checked by its decorator (internal: DTOs and contexts). */

@@ -5,12 +5,15 @@ import type { BuiltApplication } from "../application/create-app.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
 import { definedOf } from "../infrastructure/clock.js";
 import type { TestEnvironment } from "./environment.js";
+import { withBlockedNetwork } from "./network-guard.js";
+import { agentSlice } from "./agent-run.js";
+import { arbiterSlice, isArbiterOf } from "./arbiter-slice.js";
 import { TestSetupError } from "./errors.js";
 import { toolNameOf } from "./script.js";
 import { TenantOperation } from "../app/tenant-gate.js";
+import type { TenantContext } from "../flow/context/tenant-context.js";
 import {
   actionSlice,
-  agentSlice,
   routerSlice,
   sliceTenantOf,
   toolSlice,
@@ -40,7 +43,7 @@ export function forwardedControlOf(readyApp: () => AnyTenantApp): ExecutionContr
 export async function checked<T>(environment: TestEnvironment, work: () => Promise<T>): Promise<T> {
   let value: T;
   try {
-    value = await work();
+    value = await withBlockedNetwork(environment.networkPolicy, work);
   } catch (error) {
     throw environment.book.takeFailure() ?? error;
   }
@@ -78,38 +81,70 @@ export function workflowWithTool(built: BuiltApplication, tool: Class): BuiltApp
   );
 }
 
+/** The tenant check of a component's call (the call's, else the suite's). */
+type TenantCall = [BuiltApp, TenantOperation, TestRunOptions | undefined];
+type TenantCheck = (...call: TenantCall) => TenantContext;
+
+/** The agent on its own: its reply to an input, and its prompt. */
+const agentRunsOf = (
+  environment: TestEnvironment,
+  built: () => Promise<BuiltApplication>,
+  tenantFor: TenantCheck,
+): Pick<TestApp, "runAgent" | "renderAgentPrompt"> => {
+  const agentOf = async (agent: Class, options: TestRunOptions | undefined) => {
+    const app = workflowWith(await built(), agent);
+    tenantFor(app, TenantOperation.RunAgent, options);
+    return agentSlice(app, agent, (key) => environment.book.isScripted(key));
+  };
+  return {
+    runAgent: (agent, task, options) =>
+      checked(environment, async () =>
+        (await agentOf(agent, options)).replyWith(task, options?.tenant ?? environment.tenant, {
+          ...options,
+          execution: options?.execution ?? environment.execution,
+        }),
+      ),
+    renderAgentPrompt: (agent, input, options) =>
+      checked(environment, async () =>
+        (await agentOf(agent, options)).renderPrompt(input, options?.tenant ?? environment.tenant),
+      ),
+  };
+};
+
 /** One component on its own (`app.runAgent(X, …)`, `app.runRouter(R, …)`, `app.runTool(T, …)`). */
 export const slicesOf = (
   environment: TestEnvironment,
   built: () => Promise<BuiltApplication>,
-): Pick<TestApp, "runAction" | "runAgent" | "runRouter" | "runTool"> => {
-  const tenantFor = (
-    app: BuiltApp,
-    operation: TenantOperation,
-    options: TestRunOptions | undefined,
-  ) =>
+): Pick<
+  TestApp,
+  "runAction" | "runAgent" | "renderAgentPrompt" | "runRouter" | "runTool" | "runArbiter"
+> => {
+  const tenantFor: TenantCheck = (app, operation, options) =>
     sliceTenantOf(app, environment.assembled.hasTenantContext, operation, {
       call: options?.tenant,
       suite: environment.tenant,
     });
   return {
+    ...agentRunsOf(environment, built, tenantFor),
     runAction: (action, input, options) =>
       checked(environment, async () => {
         const app = workflowWith(await built(), action);
         const tenant = tenantFor(app, TenantOperation.RunAction, options);
         return actionSlice(app, action).run(input, tenant);
       }),
-    runAgent: (agent, task, options) =>
-      checked(environment, async () => {
-        const app = workflowWith(await built(), agent);
-        tenantFor(app, TenantOperation.RunAgent, options);
-        return agentSlice(app, agent).replyWith(task);
-      }),
     runRouter: (router, input, options) =>
       checked(environment, async () => {
         const app = workflowWith(await built(), router);
         tenantFor(app, TenantOperation.RunRouter, options);
         return routerSlice(app, router).routeTo(input);
+      }),
+    runArbiter: (arbiter, target, answer, options) =>
+      checked(environment, async () => {
+        const all = await built();
+        const app =
+          all.workflows.find((w) => isArbiterOf(w, arbiter)) ?? workflowWith(all, arbiter);
+        const tenant = tenantFor(app, TenantOperation.RunArbiter, options);
+        return arbiterSlice(app, arbiter).judge(target, answer, tenant);
       }),
     runTool: (tool, input, options) =>
       checked(environment, async () => {
@@ -136,8 +171,18 @@ export const probesOf = (
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
+  | "listHeld"
+  | "liftHold"
+  | "cancelHeld"
   | "getStatusHistory"
+  | "recordFeedback"
 > => ({
+  recordFeedback: (request) =>
+    checked(environment, async () => (await probed()).app.recordFeedback(request)),
+  listHeld: (query) => checked(environment, async () => (await probed()).app.listHeld(query)),
+  liftHold: (command) => checked(environment, async () => (await probed()).app.liftHold(command)),
+  cancelHeld: (command) =>
+    checked(environment, async () => (await probed()).app.cancelHeld(command)),
   getStatusHistory: (threadId, options) =>
     checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
   checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),
@@ -166,13 +211,20 @@ export const runsOf = (
     ),
 });
 
-/** The call's options with the test's tenant (`testWith(App, { tenant })`) where the call names none. */
+/**
+ * The call's options with the test's tenant and execution values (`testWith(App, { tenant, execution })`)
+ * where the call names none.
+ */
 function withSuiteTenant<TOptions extends readonly unknown[]>(
   environment: TestEnvironment,
   options: TOptions,
 ): TOptions {
-  const { tenant } = environment;
+  const { tenant, execution } = environment;
   const [first] = options as readonly (Readonly<Record<string, unknown>> | undefined)[];
-  if (tenant === undefined || first?.tenant !== undefined) return options;
-  return [{ ...first, tenant }] as unknown as TOptions;
+  const defaults = {
+    ...(tenant === undefined || first?.tenant !== undefined ? {} : { tenant }),
+    ...(execution === undefined || first?.execution !== undefined ? {} : { execution }),
+  };
+  if (Object.keys(defaults).length === 0) return options;
+  return [{ ...first, ...defaults }] as unknown as TOptions;
 }

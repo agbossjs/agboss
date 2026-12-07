@@ -32,7 +32,7 @@ const conversation = {
 const planFor = (caching: PromptCaching, model = "anthropic/claude-sonnet-4.5") =>
   handlerOf(TestOpenRouterProvider).wirePlanOf({
     settings: { model, modelProvider: "openrouter-model-provider", temperature: 0, maxTokens: 10 },
-    reasoning: Reasoning.modelDecides(),
+    reasoning: Reasoning.off(),
     promptCaching: caching,
   });
 

@@ -154,7 +154,7 @@ fail assembly with `[model.missing-provider]`. A provider's own `model` / `model
 gets. What a provider serves is its driver's kind: a chat driver answers agents and chat routers,
 `DecisionsDriver` the decision models (Jev and the others) — a component of that kind names it
 (`modelProvider: DecisionsModelProvider`), and `[model.incompatible-provider]` says when a kind does
-not fit. `agboss describe` prints `model: … → <provider>` for each, `agboss check --models` checks
+not fit. `agboss describe` prints `model: … → <provider>` for each, `agboss gate check --models` checks
 every model of every workflow of the application against its provider:
 
 A provider's **policies** are app-wide too: `retryPolicy` retries one call (attempts, exponential
@@ -197,9 +197,10 @@ import { minutes, seconds } from "@agboss/core/units";
     routing: { ignore: ["Inceptron"] }, // the request fields OpenRouter reads
   }),
   model: "moonshotai/kimi-k2.6", // a component with no model of its own
-  timeout: minutes(2), // per attempt, from the moment it has room
+  timeout: minutes(2),                                  // per attempt, from the moment it has room
+  maxStreamDuration: minutes(5),                      // the whole streamed answer, from the request, however many chunks come
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,
@@ -226,6 +227,7 @@ export class OpenRouterModelProvider {}
     baseUrl: env("OPENROUTER_BASE_URL", { default: "https://openrouter.ai/api/v1" }),
   }),
   timeout: seconds(30),
+  maxStreamDuration: seconds(300),
   cost: ModelCost.fromResponse(),
 })
 export class DecisionsModelProvider {}
@@ -281,7 +283,7 @@ every atomic operation in `BEGIN IMMEDIATE`, time from the framework's clock. Th
 an assembly warning. The two secrets of the application — the PII key and the idempotency key — are fields
 of the storage (`piiSecret`, `idempotencySecret`, read as `secret(…)`; rotation by `previous…`), and
 `auditLogTtl` / `ledgerEntriesTtl` are required, like a workflow's `historyTtl`. With a file storage
-`--thread`, `agboss eval score` / `replay` / `golden` see what earlier processes wrote, a pause survives a
+`--thread` sees what earlier processes wrote, a pause survives a
 restart, and another instance on the file recovers a run whose process died; tests run on
 `SqliteDriver.inMemory()`. One file serves one machine (Wiki → Several-instances):
 
@@ -384,7 +386,7 @@ Not every answer is always needed: a **quorum** (#279) counts them — `.joinQuo
 deadline: seconds(30) })` goes on with the counted answers, `.joinQuorumGroups({ deadline }).onGroup([LegalAgent,
 CriticAgent], { priority: 1 }, toAgent(…)…)` with the first complete group (by priority),
 each group on its own path. `@Arbiter` classes decide which answers count, attached with
-`.arbitratedBy(X)` before the quorum (one arbiter per launch): by model, a criterion per target; by code, `@Arbitrate(A, B)` methods (with `ArbiterModel` injected, code that asks its own model only where it must). A single
+`.arbitratedBy(X)` before the quorum (one arbiter per launch): by model, a criterion per target; by code, `@Arbitrate(A, B)` methods (with `ArbiterChatModel` injected, code that asks its own model only where it must). A single
 answer a quorum may leave out is `optional(XDto)` — a step that requires it fails `agboss check` with
 `[input.missing-on-path]`. At run time the quorum is decided as answers arrive: once `max` answers are
 counted (or a group has won, or the quorum can no longer be reached) the other branches are
@@ -493,9 +495,7 @@ for agents:
 `AGENTS.md` and `CLAUDE.md` are written once and never rewritten. The skills folder is the
 framework's: `npx agboss skills sync` (and the project's `postinstall`, `npx agboss check`, `npx agboss dev` and
 `npx agboss generate …`) makes it match the `@agboss/core` the project resolves — `skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files)` after an upgrade, `linked .claude/skills/agboss` on a fresh clone (the committed copy is current, only the link is made; `installed` when the folder is missing), `repaired` with
-`[skills.local-edit]` when a file was edited by hand. A newer compatible revision of the same version on disk (`0.1.2+r3`, hash-verified) is kept, not rewritten (`[skills.unverified]` without hashes, `[skills.corrupt-revision]` when a file no longer matches, `[skills.newer-than-core]` for a newer core); `npx agboss skills status` reads it all without writing and `npx agboss --version` prints `{ cliVersion, coreVersion, skills }`. A 0.1.x project's `.claude/skills/agboss/` folder is
-moved to `.agents/skills/agboss/` once (`[skills.moved]`: commit the folder, and in `.gitignore` replace
-`.claude/skills/agboss/` with `.claude/skills/agboss`, no trailing slash); the link is checked on every run
+`[skills.local-edit]` when a file was edited by hand. A newer compatible revision of the same version on disk (`0.1.2+r3`, hash-verified) is kept, not rewritten (`[skills.corrupt-revision]` when a file no longer matches, `[skills.newer-than-core]` for a newer core); `npx agboss skills status` reads it all without writing and `npx agboss --version` prints `{ cliVersion, coreVersion, skills }`. A manifest with no `revision` or `files` is `needs-sync` and rewritten; the link `.claude/skills/agboss` is checked on every run
 (`[skills.link-blocked]`, `[skills.link-failed]` say what to do), and a personal `~/.claude/skills/agboss`
 of another version, which Claude Code prefers, is `[skills.shadowed]`. A problem is a warning
 (`[skills.sync-failed]`, `[skills.no-framework]`) and never changes the exit code; `--json` carries
@@ -513,8 +513,8 @@ of another version, which Claude Code prefers, is `[skills.shadowed]`. A problem
 3. **[`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk)** — Support & refund desk proving reversible `@PiiPolicy` (`tokenize()`, `revealPii: true`, `PiiError.Refused`), `@ToolInterceptor` (`reply`, `block`), `@InputGuardrail` (`DecidedBy.Code`), `@OutputGuardrail`, in-memory BM25/TF-IDF `@Rag` (`InMemoryKnowledgeIndexService` + `RefundPolicyRetriever`), `PolicyAwareCompaction`, and a 5-loop `@EvalSuite` with compact git-tracked `eval/baseline/main-baseline.json` and `agboss eval calibrate` (Cohen's $\kappa$).
 4. **[`04-travel-booking-saga`](https://github.com/agbossjs/agboss-examples/tree/main/04-travel-booking-saga)** — Transactional multi-step saga (`compensateWith` / `committedBy`) across `payment-saga`, `budget-saga`, `quorum-saga` (`.inParallel([…]).arbitratedBy(…).joinQuorum({ min: 2, max: 2 })`), and `hitl-hold-saga` (`onPauseClosed()`, `PauseError.Closed`, SQLite WAL crash recovery, and HTTP `202 Accepted` pause adapter).
 5. **[`05-cluster-work-stealing`](https://github.com/agbossjs/agboss-examples/tree/main/05-cluster-work-stealing)** — Multi-instance horizontal scaling with `ChildPlacement.AnyWorker`, `SqliteDriver`, recursive a thunk of its own class (`() => Self`) (`maxDepth: 2`), 30s SQLite leases & fencing (`ExecutionLeaseLostError`), `maxConcurrentSteps: 2` backpressure (`HealthComponentKind.StepSlots`), `@HealthCheck`, and `ExecutionError.IncompatibleResume`.
-6. **[`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh)** — 3-service mesh (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`) over `@A2AAgent` / `@A2AEndpoint` and `@McpServer` / `@McpEndpoint`, Ed25519 mesh envelope (A2A message metadata / MCP `_meta`), the billing Agent Card tested and called by the official SDK client, `LimitError.MeshLoop` & `LimitError.Hops`, MCP `_meta.callId` deduplication via `SqliteMeshRequestRepository`, and `agboss check --federation` Blast Radius.
-7. **[`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration)** — Side-by-side comparison of raw `@langchain/langgraph` (`before-langgraph/support.graph.ts` with 15-field `Annotation.Root` God State, string-keyed `addConditionalEdges`, unbounded `Send()`, dynamic prompt interpolation) vs AGBoss (`after-agboss/src/` + `after-agboss/tests/` with 10 narrow `@Dto`s, `@Router`, bounded `.toParallelAgents()`, `@Action`, `@Channel`, and `agboss check --strict`).
+6. **[`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh)** — 3-service mesh (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`) over `@A2AAgent` / `@A2AEndpoint` and `@McpServer` / `@McpEndpoint`, Ed25519 mesh envelope (A2A message metadata / MCP `_meta`), the billing Agent Card tested and called by the official SDK client, `LimitError.MeshLoop` & `LimitError.Hops`, MCP `_meta.callId` deduplication via `SqliteMeshRequestRepository`, and `agboss check --against` Blast Radius.
+7. **[`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration)** — Side-by-side comparison of raw `@langchain/langgraph` (`before-langgraph/support.graph.ts` with 15-field `Annotation.Root` God State, string-keyed `addConditionalEdges`, unbounded `Send()`, dynamic prompt interpolation) vs AGBoss (`after-agboss/src/` + `after-agboss/tests/` with 10 narrow `@Dto`s, `@Router`, bounded `.toParallelAgents()`, `@Action`, `@Channel`, and `agboss check`).
 8. **[`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout)** — the job scout the snippets above come from (in this repository until #489): resume → proposed search brief → Greenhouse jobs ranked by Jev — typed child workflows, per-item launches, a quorum and a budget on a real multi-step agent; its `check`, `test` and `demo` scripts run offline at $0 against the published `@agboss/core`, `demo:live` with `OPENROUTER_API_KEY`.
 9. **[`09-review-loop-and-routing`](https://github.com/agbossjs/agboss-examples/tree/main/09-review-loop-and-routing)** — one credit application routed by a `DecidedBy.Code` router (0 calls, $0) and a `DecidedBy.Model` router onto the same routes, `[router.routes-mismatch]` on a missing route, and a critique ↔ editor loop bounded by `maxVisits` and `historyOf(CreditMemoDto, { maxPrevious: 2 })`.
 10. **[`10-quorum-groups-and-replies`](https://github.com/agbossjs/agboss-examples/tree/main/10-quorum-groups-and-replies)** — four parallel reviews in two `.joinQuorumGroups(…)` groups behind arbiter chains (`.acceptedBy(code)`, `anyOf(code, model)`) with recorded `BranchVerdict`s, `StepError.QuorumNotReached` on a deadline, and a free-text approval read by a `@ChannelInterpreter`.
@@ -698,8 +698,8 @@ export default defineConfig({
 - `agboss check` validates the application without running anything, creating every component the
   start creates on placeholders for the variables nothing sets (it needs no variable and no key), and
   lists the process variables the `defineEnv` references need — names only, each `value` or `secret`,
-  `optional` or `has a default` when unset is fine, `not set` where the process lacks one, never a
-  value (the list for `--set-env-vars` / `--set-secrets` at deploy, #268). `--strict` fails on a
+  `optional` or `has a default` when unset is fine, never a value and never whether the process
+  sets it (the list for `--set-env-vars` / `--set-secrets` at deploy, #268). `agboss gate check` fails on a
   required one that is unset (a secret's only together with `--models`).
 - Dev / prod parity (12-factor): the same `providers` — the same implementations and code — in
   every profile; only values differ.
@@ -707,7 +707,7 @@ export default defineConfig({
   `OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL",
 { default: "https://openrouter.ai/api/v1" }) })` — from the process when the application starts. A
   missing key fails the start of an app that calls the provider, naming the variable, never a value;
-  `agboss check` reads the shape and writes the types without one (`--strict --models` demands it). The same holds
+  `agboss check` reads the shape and writes the types without one (`agboss gate check --models` demands it). The same holds
   for the storage's keys (`piiSecret`, `idempotencySecret`) and its driver's connection. A test app
   scripts or replays its models and needs none.
 - `env.optional("X")` (`env.integer.optional`, `env.boolean.optional`) reads a variable that may be
@@ -718,7 +718,7 @@ export default defineConfig({
 
 `@Agent({ judges: [AnswerGroundedJudge], executionLimits: { maxRetries: 1 } })` runs every judge on the agent's reply. A
 judge is a `@Judge({ output, deps })` class with a `judge(input)` method (sync or async); the
-container creates it with its `deps`. One that injects `JudgeModel` (`deps: [JudgeModel]`) calls its
+container creates it with its `deps`. One that injects `JudgeChatModel` (`deps: [JudgeChatModel]`) calls its
 **own** model through the model gateway, so its spend is in the run's cost report (`judge:<name>`,
 category `review`); one that does not is decided by code, at `$0`. A judge sees the agent's
 answer **as its DTO** (#262 S115): `output` names what it judges, in every shape an agent's `output`
@@ -744,7 +744,7 @@ one structured verdict — `{ passed, reason }`, or with a `threshold` `{ score,
 `score >= threshold` — and an answer that is no verdict fails the agent closed. The budgets are checked before
 each of its model calls, and in tests it passes unless scripted.
 
-A judge's model comes through the constructor (`deps: [JudgeModel]`): a chat model
+A judge's model comes through the constructor (`deps: [JudgeChatModel]`): a chat model
 (`judgeModel.invoke(...)`) or a **decision model** (`judgeModel.decide({ state, questions })`) —
 every model of OpenRouter's Decisions API:
 `typesafe/jev-1.13`, `openai/gpt-6-luna-decisions`, `perplexity/pplx-decider-v1(.1)-27b`,
@@ -783,21 +783,22 @@ const JOB_SEARCH = new InjectionToken<JobSearch>("JOB_SEARCH");
 import {
   Decision,
   Judge,
-  JudgeModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
 } from "@agboss/core";
 
 @Judge({
+  maxModelCalls: 4,
   name: "answer-grounded-judge",
   model: "openai/gpt-6-luna-decisions",
   output: JobReportDto, // what it judges: the agent's output, as its DTO
-  deps: [JudgeModel, JOB_SEARCH],
+  deps: [JudgeDecisionModel, JOB_SEARCH],
 })
 export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
   constructor(
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeDecisionModel,
     private readonly jobSearch: JobSearch,
   ) {}
 
@@ -845,10 +846,10 @@ export class RefusalDto {
 -->
 
 ```ts
-import { Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { oneOf } from "@agboss/core";
 
-@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeModel] })
+@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel], maxModelCalls: 4 })
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (input.output instanceof OfferDto) {
@@ -1215,7 +1216,7 @@ import { Text } from "@agboss/core/dto";
 import { DecisionsDriver, ModelProvider } from "@agboss/core/models";
 import { secret } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
-@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30) })
+@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30)})
 export class DecisionsModelProvider {}
 export class DepositReturnDto {
   @Text() leaseId!: string;
@@ -1508,7 +1509,7 @@ is `IdempotencyError.NestedTransaction`):
 <!-- snippet-context
 import { Action, Idempotency } from "@agboss/core";
 import { SqliteConnection } from "@agboss/core/stores";
-import { hours } from "@agboss/core/units";
+import { hours, seconds } from "@agboss/core/units";
 import { Text } from "@agboss/core/dto";
 export class OrderDto {
   @Text() orderId!: string;
@@ -1520,8 +1521,10 @@ export class ChargeReceiptDto {
 
 ```ts
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Charges the order once per step",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: OrderDto },
   output: ChargeReceiptDto,
   deps: [Idempotency, SqliteConnection], // the store is the application's: SQLite's here
@@ -1723,7 +1726,7 @@ event. The startup warnings (`app.warnings`) include the **assembly warnings**: 
 application budgets on the built-in in-memory cost ledger (`[application.in-memory-cost-ledger]`:
 each instance counts on its own, the counters reset on restart) and pauses possible with the
 built-in in-memory paused executions or checkpoints (`[application.in-memory-pauses]`) — errors
-under `agboss check --strict`, silent in tests (`testWith` logs no start and no warning; an unlisted
+under `language: { warnings: error }` in `gates.yaml`, silent in tests (`testWith` logs no start and no warning; an unlisted
 logger is silent there).
 
 ## FinOps
@@ -1832,6 +1835,7 @@ import { usd } from "@agboss/core/units";
 @Tool({
   name: "web-search-tool",
   description: "Searches the web (a paid API)",
+  effect: "read-only",
   input: SearchQueryDto,
   output: SearchResultsDto,
   deps: [SpendRecorder],
@@ -2027,7 +2031,7 @@ without `memory` is stateless). `ttl` says how long an idle thread is kept (a du
 sees no earlier turn:
 
 <!-- snippet-context
-import { CompactionStrategy, Memory, NoMemory, Ttl, TokenLimit, TurnLimit, inline } from "@agboss/core";
+import { CompactionStrategy, Memory, NoMemory, Ttl, TurnLimit, inline } from "@agboss/core";
 import { days } from "@agboss/core/units";
 -->
 
@@ -2058,7 +2062,7 @@ export class ConversationMemory {}
   compaction: {
     strategy: CompactionStrategy.SingleSummary,
     model: "moonshotai/kimi-k2.6",
-    summaryMaxTokens: TokenLimit.ModelMax,
+    summaryMaxTokens: 1024,
   },
 })
 export class CodeContextMemory {}

@@ -15,6 +15,7 @@ import type { Clock } from "./clock.js";
 import type { FrameworkLog } from "./logger.js";
 import { pauseKeyOf } from "./pause-record.js";
 import { endedOrSweptTreeOf, endedTreeOf } from "./ended-tree.js";
+import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
 
@@ -192,6 +193,7 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
       remove: executionHistory && ((cutoff) => executionHistory.deleteExpired(cutoff)),
       retention: sources.executionRecordRetention,
     },
+    runningHeadersExpiry(sources),
     {
       what: "the idempotent effects' expired results",
       remove: fencedEffects && ((now) => fencedEffects.deleteExpired(now)),

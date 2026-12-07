@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Message } from "@a2a-js/sdk";
 import { executeWithoutInputCheck } from "../../app/execute-without-input-check.js";
 import { DurableExecutionStatus } from "../../app/execution-control.js";
+import { claimedUnstarted } from "../tasks/a2a-task-claim.js";
 import { failedStatusOf, rejectedStatusOf } from "../tasks/task-status.js";
 import type { MeshLimitError } from "../../mesh/mesh-errors.js";
 import { withInboundMesh } from "../../mesh/inbound-mesh.js";
@@ -109,7 +110,7 @@ async function refusedStart(
 ): Promise<void> {
   if (error instanceof ExecutionError.DuplicateExecutionId) return;
   const tree = { tenantId: task.tenantId, rootExecutionId: task.taskId, threadId: task.contextId };
-  await parts.control.claimExecutionId({ executionId: task.taskId, tenantId: task.tenantId });
+  await claimedUnstarted(parts.control, task);
   const state = await parts.control.executionStateOf(tree);
   if (state.status !== DurableExecutionStatus.NotStarted) return;
   const refusal = error instanceof Error ? error : new A2AInternalError();

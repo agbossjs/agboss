@@ -1,9 +1,11 @@
+import type { DataMap } from "../data-map.js";
+import { RATE_LIMIT_DATA_MAP } from "../service-data-maps.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import type { Milliseconds } from "../../units/index.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
-import { Clock } from "../clock.js";
+import { Clock, RUNTIME_CLOCK } from "../clock.js";
 import { RateLimitRepository, type RateLimitLease } from "../rate-limit.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 
@@ -18,8 +20,11 @@ const Pause = z.object({ paused_until: z.number() });
  * only a slot still valid. Times are the framework clock's milliseconds. Listed in
  * the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`.
  */
-@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext] })
+@Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
 export class SqliteRateLimitRepository extends RateLimitRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = RATE_LIMIT_DATA_MAP;
+
   constructor(
     private readonly connection: SqliteConnection,
     private readonly clock: Clock,

@@ -7,7 +7,7 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelledPaused } from "../../src/app/cancel-paused.js";
 import { cancelTransitionOf, isCancelMarked, isMarkedAlive } from "../../src/app/cancel-marks.js";
-import { CANCEL_REQUEST_KEY } from "../../src/app/cancel-requests.js";
+import { CANCEL_REQUEST_KEY, endedAtTake, endIfCancelled } from "../../src/app/cancel-requests.js";
 import { InterruptKind } from "../../src/app/interrupt-requests.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { endRestingCancelled, RESTING } from "../../src/app/cancel-resting.js";
@@ -23,7 +23,15 @@ vi.mock("../../src/app/ended-tree.js", async (importOriginal) => ({
   endedWithoutPass: (...args: unknown[]) => ended.end(...args) as unknown,
 }));
 
+const readable = vi.hoisted(() => ({ isUnreadable: vi.fn() }));
+vi.mock("../../src/app/checkpoint-readable.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/checkpoint-readable.js")>()),
+  isCheckpointUnreadable: (...args: unknown[]) => readable.isUnreadable(...args) as unknown,
+}));
+
 beforeEach(() => {
+  readable.isUnreadable.mockReset();
+  readable.isUnreadable.mockResolvedValue(false);
   ended.end.mockReset();
   ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true });
 });
@@ -146,8 +154,41 @@ describe("#1356: the cancel mark of a tree's lease", () => {
     ).toBe(false);
   });
 
-  it("a root whose record cannot be read is not alive for it", async () => {
-    expect(await isMarkedAlive(partsOf({ marked: true, recordFails: true }).parts, STATE)).toBe(
+  it("#1238: a take fails closed — a mark that cannot be read, or a marked root whose record cannot be, rejects instead of reading as no cancel", async () => {
+    await expect(
+      isMarkedAlive(partsOf({ marked: new Error("down") }).parts, STATE),
+    ).rejects.toThrow("down");
+    await expect(
+      isMarkedAlive(partsOf({ marked: true, recordFails: true }).parts, STATE),
+    ).rejects.toThrow("store down");
+  });
+});
+
+describe("#1238: a lease taken while the cancel mark cannot be read", () => {
+  it("is released and rejects: the answer that brought the take is not taken", async () => {
+    const markFails = partsOf({ marked: new Error("down") });
+    await expect(endedAtTake(markFails.parts, STATE, markFails.lease as never)).rejects.toThrow(
+      "down",
+    );
+    expect(markFails.lease.release).toHaveBeenCalledTimes(1);
+    const recordFails = partsOf({ marked: true, recordFails: true });
+    await expect(endedAtTake(recordFails.parts, STATE, recordFails.lease as never)).rejects.toThrow(
+      "store down",
+    );
+    expect(recordFails.lease.release).toHaveBeenCalledTimes(1);
+    expect(ended.end).not.toHaveBeenCalled();
+  });
+
+  it("still lets a take of a tree with no mark go on, its lease kept", async () => {
+    const { parts, lease } = partsOf({ marked: false });
+    expect(await endedAtTake(parts, STATE, lease as never)).toBeUndefined();
+    expect(lease.release).not.toHaveBeenCalled();
+  });
+
+  it("the recovery sweep's look stays resilient: a read that fails is a later look", async () => {
+    const swept = { ...STATE, turnId: "turn-1" };
+    expect(await endIfCancelled(partsOf({ marked: new Error("down") }).parts, swept)).toBe(false);
+    expect(await endIfCancelled(partsOf({ marked: true, recordFails: true }).parts, swept)).toBe(
       false,
     );
   });
@@ -255,6 +296,35 @@ describe("#1356: the cancel of a thread resting paused", () => {
     expect(end.signal).toBe(lease.signal);
     expect(end.lease).toBe(lease);
     expect(lease.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the checkpoint of the run it cancels, as the run's own version: its tenant, thread, id and version", async () => {
+    const { parts, deps } = partsOf({ found: [pausedRun("run-9"), pausedRun("run-9")] });
+
+    await cancelledPaused(parts, THREAD, "run-9");
+
+    expect(readable.isUnreadable).toHaveBeenCalledWith(deps, {
+      tenantId: "acme",
+      threadId: "thread-1",
+      runId: "run-9",
+      startedVersion: "5",
+    });
+  });
+
+  it("a checkpoint no key opens refuses the cancel before anything is written, naming the run: HoldUndoBlocked", async () => {
+    readable.isUnreadable.mockResolvedValue(true);
+    const { parts, leases, trees } = partsOf({ found: [pausedRun("run-9"), pausedRun("run-9")] });
+
+    await expect(cancelledPaused(parts, THREAD, "run-9")).rejects.toBeInstanceOf(
+      ExecutionError.HoldUndoBlocked,
+    );
+    await expect(cancelledPaused(parts, THREAD, "run-9")).rejects.toThrow(
+      "execution run-9 cannot be cancelled",
+    );
+
+    expect(leases.requestCancel).not.toHaveBeenCalled();
+    expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
+    expect(leases.hold).not.toHaveBeenCalled();
   });
 
   it("a run with no version of its own is ended as the application's", async () => {

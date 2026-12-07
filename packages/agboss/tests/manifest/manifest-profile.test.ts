@@ -1,0 +1,295 @@
+/**
+ * #1461 — what a profile resolves to, slot by slot: which model and which prompt each component of a workflow
+ * reads, what is a generation parameter and what is the model's own account, what the runtime digest holds.
+ */
+import { describe, expect, it } from "vitest";
+import type { AssembledApplication } from "../../src/application/assemble.js";
+import { describedApplicationOf } from "../../src/describe/application.js";
+import {
+  canonicalProfileKeyOf,
+  modelOf,
+  modelSlotsOf,
+  operationalOf,
+  profileKeyOf,
+  promptSlotsOf,
+  providersOf,
+  runtimeConfigHashOf,
+  snapshotKindOf,
+} from "../../src/manifest/manifest-profile.js";
+import { SnapshotKind } from "../../src/manifest/manifest-types.js";
+import { plainDataOf } from "../../src/manifest/plain-data.js";
+import { ModelProvider } from "../../src/models/index.js";
+import { modelProviderOf } from "../../src/models/model-provider.decorator.js";
+import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { canonicalDigest, sha256Hex, withoutKey } from "../../src/trust/canonical.js";
+import { modelIdentityDigest } from "../../src/trust/digests.js";
+import { minutes, seconds } from "../../src/units/index.js";
+import type { AssembledWorkflow } from "../../src/workflow.js";
+import { assembledHelp } from "./fixture.js";
+import { asFixture } from "../helpers/as-fixture.js";
+
+describe("the keys of a profile selection", () => {
+  it("joins the names with a comma, whichever way the selection joins them", () => {
+    expect(canonicalProfileKeyOf("prod+economy")).toBe("prod,economy");
+    expect(canonicalProfileKeyOf("prod,economy")).toBe("prod,economy");
+    expect(profileKeyOf({ profileSelection: "a,b,c" })).toBe("a,b,c");
+    expect(profileKeyOf({ profileSelection: undefined })).toBe("dev");
+  });
+});
+
+describe("how firmly a model is named", () => {
+  it("pins a snapshot, a dated or numbered name and a digest, and leaves the rest an alias", () => {
+    expect(snapshotKindOf("m", "snap")).toBe(SnapshotKind.Pinned);
+    for (const name of ["m-2025-01-31", "m-20250131", "m-001", "m@sha256:ab12"])
+      expect(snapshotKindOf(name, undefined), name).toBe(SnapshotKind.Pinned);
+    for (const name of ["m", "gpt-4", "m-12", "m-abc", "m-2025-01-31-beta", "m-0011x", "m-1234"])
+      expect(snapshotKindOf(name, undefined), name).toBe(SnapshotKind.UnversionedAlias);
+  });
+});
+
+describe("a model's identity", () => {
+  it("names the provider, `default` when none, and a snapshot only when there is one", () => {
+    const bare = modelOf({ model: "m", parameters: {} });
+    expect(bare.provider).toBe("default");
+    expect("modelSnapshot" in bare).toBe(false);
+    expect(bare.fallbackChain).toEqual([]);
+    expect(bare.generationParameters).toEqual({});
+    expect(bare.modelIdentityDigest).toBe(
+      modelIdentityDigest({ provider: "default", model: "m", generationParameters: {} }),
+    );
+
+    const full = modelOf({
+      model: "m-2025-01-31",
+      modelProvider: "prov",
+      modelSnapshot: "snap",
+      parameters: { temperature: 0.5, nested: { b: 1, a: undefined } },
+    });
+    expect(full.provider).toBe("prov");
+    expect(full.modelSnapshot).toBe("snap");
+    expect(full.snapshotKind).toBe(SnapshotKind.Pinned);
+    expect(full.generationParameters).toEqual({ temperature: 0.5, nested: { b: 1 } });
+    expect(full.modelIdentityDigest).toBe(
+      modelIdentityDigest({
+        provider: "prov",
+        model: "m-2025-01-31",
+        modelSnapshot: "snap",
+        generationParameters: { temperature: 0.5, nested: { b: 1 } },
+      }),
+    );
+    expect(full.modelIdentityDigest).not.toBe(
+      modelOf({
+        model: "m-2025-01-31",
+        modelProvider: "prov",
+        parameters: full.generationParameters,
+      }).modelIdentityDigest,
+    );
+  });
+});
+
+/** A workflow as far as the slots read it. */
+const fakeWorkflow = (extra: object = {}): AssembledWorkflow =>
+  asFixture<AssembledWorkflow>({
+    config: {
+      name: "w",
+      defaults: { models: { temperature: 0.2, maxTokens: 100 }, tools: { maxToolCalls: 3 } },
+      agents: {},
+      ...extra,
+    },
+    routers: [],
+    prompts: {},
+    ...{},
+  });
+
+describe("the model slots of a workflow", () => {
+  it("lists agents, judges, memories that name a model, routers, arbiters and rerankers, each under its key", () => {
+    const workflow = asFixture<AssembledWorkflow>({
+      ...fakeWorkflow({
+        agents: {
+          a: {
+            model: "m-1",
+            modelProvider: "prov",
+            modelSnapshot: "snap",
+            temperature: 0.5,
+            price: { input: 1 },
+            unpriced: false,
+          },
+        },
+        judges: { j: { model: "jm" } },
+        memories: { kept: { model: { model: "mm" } }, bare: {} },
+      }),
+      routers: [{ name: "r", model: "rm", modelProvider: "rp" }],
+      arbiters: [{ name: "ar", model: "am" }],
+      rerankers: [{ name: "rr", model: "rrm", modelProvider: "rrp" }],
+    });
+    const slots = modelSlotsOf(workflow);
+    expect(slots.map(([key]) => key)).toEqual([
+      "w/agent:a",
+      "w/judge:j",
+      "w/memory:kept",
+      "w/router:r",
+      "w/arbiter:ar",
+      "w/reranker:rr",
+    ]);
+    const use = Object.fromEntries(slots);
+    expect(use["w/agent:a"]).toStrictEqual({
+      model: "m-1",
+      modelProvider: "prov",
+      modelSnapshot: "snap",
+      parameters: { temperature: 0.5, maxTokens: 100 },
+    });
+    expect(use["w/judge:j"]?.model).toBe("jm");
+    expect(use["w/memory:kept"]?.model).toBe("mm");
+    expect(use["w/router:r"]).toStrictEqual({
+      model: "rm",
+      modelProvider: "rp",
+      modelSnapshot: undefined,
+      parameters: { temperature: 0.2, maxTokens: 100 },
+    });
+    expect(use["w/arbiter:ar"]?.model).toBe("am");
+    expect(use["w/reranker:rr"]?.modelProvider).toBe("rrp");
+  });
+
+  it("holds nothing of a workflow that has no judges, memories, arbiters or rerankers", () => {
+    expect(modelSlotsOf(fakeWorkflow())).toEqual([]);
+  });
+
+  it("leaves the model's own account out of the generation parameters, and keeps the rest", () => {
+    const [[, use]] = asFixture<[[string, { parameters: object }]]>(
+      modelSlotsOf(
+        fakeWorkflow({
+          agents: { a: { model: "m", modelProvider: "p", price: { in: 1 }, unpriced: true } },
+        }),
+      ),
+    );
+    expect(use.parameters).toStrictEqual({ temperature: 0.2, maxTokens: 100 });
+  });
+});
+
+describe("the prompt slots of a workflow", () => {
+  it("digests the text of each agent's prompt, and the empty text for one that is not text", () => {
+    const workflow = asFixture<AssembledWorkflow>({
+      ...fakeWorkflow(),
+      prompts: { a: "Help.", b: { not: "text" } },
+    });
+    expect(promptSlotsOf(workflow)).toStrictEqual([
+      ["w/agent:a", { renderedPromptDigest: sha256Hex("Help.") }],
+      ["w/agent:b", { renderedPromptDigest: sha256Hex("") }],
+    ]);
+  });
+
+  it("digests a router's instructions with each route's option and condition, and an arbiter's prompt", () => {
+    const workflow = asFixture<AssembledWorkflow>({
+      ...fakeWorkflow(),
+      routers: [
+        {
+          name: "r",
+          instructions: "Pick.",
+          routes: [
+            { option: "o1", condition: "when one" },
+            { option: "o2", condition: undefined },
+          ],
+        },
+      ],
+      arbiters: [{ name: "ar", prompt: "Count it." }],
+    });
+    expect(promptSlotsOf(workflow)).toStrictEqual([
+      [
+        "w/router:r",
+        {
+          renderedPromptDigest: canonicalDigest({
+            instructions: "Pick.",
+            routes: [
+              { option: "o1", condition: "when one" },
+              { option: "o2", condition: "" },
+            ],
+          }),
+        },
+      ],
+      ["w/arbiter:ar", { renderedPromptDigest: sha256Hex("Count it.") }],
+    ]);
+  });
+
+  it("has no slot for a workflow with no prompt, router or arbiter", () => {
+    expect(promptSlotsOf(fakeWorkflow())).toEqual([]);
+  });
+});
+
+describe("what configHash leaves out, as data", () => {
+  it("is the workflow's name, its limits less what the graph derives, its tool defaults and each agent's own limits", async () => {
+    const [workflow] = (await assembledHelp()).workflows;
+    const real = operationalOf(asFixture<AssembledWorkflow>(workflow)) as {
+      name: string;
+      limits: Record<string, unknown>;
+      tools: unknown;
+      agents: Record<string, unknown>;
+    };
+    expect(real.name).toBe("help-workflow");
+    expect(Object.keys(real.limits)).toEqual(
+      expect.arrayContaining(["maxSteps", "maxVisits", "maxConcurrency"]),
+    );
+    for (const derived of ["worstCases", "bounds", "steps"])
+      expect(derived in real.limits).toBe(false);
+    expect(real.tools).toBeNull();
+    expect(real.agents).toStrictEqual({
+      "support-agent": { maxToolCalls: null, maxRetries: null },
+    });
+
+    const tuned = asFixture<AssembledWorkflow>({
+      ...workflow,
+      config: {
+        ...workflow?.config,
+        defaults: { ...workflow?.config.defaults, tools: { maxToolCalls: 3 } },
+        agents: { a: { maxToolCalls: 2, maxRetries: 1 }, b: { maxToolCalls: 0, maxRetries: 0 } },
+      },
+    });
+    const own = operationalOf(tuned) as { tools: unknown; agents: unknown };
+    expect(own.tools).toStrictEqual({ maxToolCalls: 3 });
+    expect(own.agents).toStrictEqual({
+      a: { maxToolCalls: 2, maxRetries: 1 },
+      b: { maxToolCalls: 0, maxRetries: 0 },
+    });
+  });
+});
+
+@ModelProvider({
+  name: "second-provider",
+  description: "Another provider of a test",
+  timeout: seconds(3),
+  maxStreamDuration: minutes(1),
+  model: "second/model",
+})
+class SecondProvider {
+  complete(): Promise<never> {
+    return Promise.reject(new Error("no"));
+  }
+}
+
+class NotAProvider {
+  readonly marker = "not-a-provider";
+}
+
+describe("the runtime configuration", () => {
+  it("lists each model provider once, those the application lists and those its workflows name, by name", () => {
+    const assembled = asFixture<AssembledApplication>({
+      providers: [TestModelProvider, NotAProvider],
+      workflows: [{ modelProviders: [TestModelProvider, SecondProvider] }],
+    });
+    const result = providersOf(assembled);
+    expect(Object.keys(result)).toEqual(["test-model-provider", "second-provider"]);
+    expect(result["second-provider"]).toStrictEqual(plainDataOf(modelProviderOf(SecondProvider)));
+    expect(result["test-model-provider"]).toStrictEqual(
+      plainDataOf(modelProviderOf(TestModelProvider)),
+    );
+  });
+
+  it("is the digest of the application without its warnings, its providers and each workflow's operational data", async () => {
+    const assembled = await assembledHelp();
+    expect(runtimeConfigHashOf(assembled)).toBe(
+      canonicalDigest({
+        application: plainDataOf(withoutKey(describedApplicationOf(assembled), "warnings")),
+        providers: providersOf(assembled),
+        workflows: assembled.workflows.map(operationalOf),
+      }),
+    );
+  });
+});

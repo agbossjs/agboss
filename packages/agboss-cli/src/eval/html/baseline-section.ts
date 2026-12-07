@@ -31,7 +31,9 @@ const VERDICTS: Readonly<Record<CaseComparison, { readonly text: string; readonl
   };
 
 const passesText = (passes: EvalCasePasses | undefined): string =>
-  passes === undefined ? "—" : `${String(passes.passed)}/${String(passes.runs)}`;
+  passes === undefined
+    ? "—"
+    : `${String(passes.passed)}/${String(passes.executed)}${passes.executed < passes.planned ? ` of ${String(passes.planned)}` : ""}`;
 
 /** The case's name, linked to its entry when this run has it. */
 function caseLink(report: EvalRunReport, name: string): HtmlElement {
@@ -65,7 +67,7 @@ function baselineOf(report: EvalRunReport, comparison: EvalRunComparison): HtmlE
     factsOf([
       ["Baseline", comparison.file],
       ["Its config", comparison.configHash],
-      ["Its start", comparison.startedAt.toISOString()],
+      ["Its start", comparison.startedAt?.toISOString() ?? "not kept"],
       ["Its runs per case", k],
       ["Regressed", comparison.regressed.join(", ") || "none"],
     ]),

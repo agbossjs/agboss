@@ -124,7 +124,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 
 | Contract                        | What it keeps                                                                                                                                                                                                                                                                                                                                                                                                                                 | Built-in default |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `ExecutionRecordRepository`     | threads and their owners, one record per execution (`completeIfStatus`: a compare-and-set status write), scores, config snapshots, who answered each pause (`savePauseAnswer`, #267 S107)                                                                                                                                                                                                                                                     | in memory        |
+| `ExecutionRecordRepository`     | threads and their owners, one record per execution (`completeIfStatus`: a compare-and-set status write), who answered each pause (`savePauseAnswer`, #267 S107)                                                                                                                                                                                                                                                     | in memory        |
 | `CostLedgerRepository`          | the budgets' counters per budget, scope key and period, and each budget's last `maxSpend()` (`findSpentByCounter`, `saveAll`, `findMaxSpendByAccount`, `saveMaxSpend`)                                                                                                                                                                                                                                                                        | in memory        |
 | `PausedExecutionRepository`     | the paused execution of each thread (`findByTenantIdAndThreadId`, `save`, `deleteByTenantIdAndThreadId`) and every pause by its id (`findOrCreateByStepKey` — by tenant, tree and step key, #663 —, `resolveByTenantIdAndPauseId` — `Pending → Resolved` with its answer, atomic —, `decideByTenantIdAndPauseId`, `cancelByTenantIdAndPauseId`, `markTakenByTenantIdAndPauseId`, `deleteByResolvedAtBefore` — [Pauses](Pauses#a-pauses-life)) | in memory        |
 | `BaseCheckpointSaver`           | LangGraph's checkpoints, taken as is (ecosystem savers plug in)                                                                                                                                                                                                                                                                                                                                                                               | `MemorySaver`    |
@@ -225,7 +225,7 @@ ledger, pauses, leases, trees, rate limits, checkpoints, the child queue, histor
 driver over one connection; `{ database, cluster?, objects? }` adds a `@ClusterStorage` (Redis) and an
 `@ObjectStorage` (files) beside it ([Several instances → SQLite](Several-instances#sqlite--several-instances-on-one-machine)).
 A store of your own `extends` its contract and is a driver's store, written with `defineStorageDriver`
-([Your own store](Your-own-store)). A workflow run on its own (`agboss eval` / `replay` / `golden`,
+([Your own store](Your-own-store)). A workflow run on its own (`agboss eval`,
 `createAppDeps`) uses the infrastructure of the one application that lists it.
 Running more than one instance: [Several instances](Several-instances). Every store contract has a
 fast `ping()` (#300) — `app.checkReadiness()` calls it; a project's own implementation adds it
@@ -238,7 +238,7 @@ log](Observability#the-frameworks-log)): what started (application, version, pro
 process) and the worst case of one call of each start in counts — then the startup warnings,
 `app.warnings`: a config changed without a version bump, and the assembly warnings
 (`[application.in-memory-cost-ledger]`, `[application.in-memory-pauses]`; errors under
-`agboss check --strict`). No `maxSpend()` is called and nothing per tenant is logged; `testWith`
+`language: { warnings: error }`). No `maxSpend()` is called and nothing per tenant is logged; `testWith`
 logs none of it. Observers are listed in `@Application({ observers })` only
 ([Observability](Observability)).
 
@@ -313,10 +313,13 @@ recorded (`ValidationError.DtoInvalid`; the pause keeps waiting). The execution 
 it started with ([Context and Authorization](Context-And-Authorization#the-values-per-execution)),
 as the thread's owner; the result has the same shape — `threadId` and `executionId` included — and, when
 other pauses remain, `status: Paused` with the rest in `pending`. A pause that is closed (taken,
-withdrawn, expired, …) → `PauseError.Closed` with its `reason`. A run paused under another workflow version or config is checked by
-the workflow's `onIncompatibleResume` policy (`ExecutionError.IncompatibleResume`, `execution.incompatible-resume`, an
-`AGBossError`); the config hash covers the root's child workflows, recursively (#336), so a paused
-run whose child changed is incompatible too, its pause inside the child or not. The whole model:
+withdrawn, expired, …) → `PauseError.Closed` with its `reason`. A run paused under another build is continued when its state is provably compatible
+([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots), #1465): the same snapshot — a prompt edit
+keeps it — or no problem in the relation between the two builds' `describe --json` snapshots at the node it rests at, and a
+`buildSequence` not below the build that took it last. Otherwise the answer is refused with
+`ExecutionError.IncompatibleResume` (`execution.incompatible-resume`, an `AGBossError`, its message the `[resume.*]` problems
+by node and field, never a value), the pause stays pending, and the workflow's `onIncompatibleResume` policy decides what
+the relation refuses. A child's pause is checked against the root's tree as well. The whole model:
 [Pauses](Pauses).
 
 A resume has two phases (#265, Q58): it records the decision — the pause goes `Pending → Resolved`

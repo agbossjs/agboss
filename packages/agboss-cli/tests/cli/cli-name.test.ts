@@ -11,7 +11,7 @@ import { planProject } from "../../src/scaffold/project.js";
 
 /** A command line in a text: `agboss <command>`, `npx agboss <command>` — not `npm run <script>`. */
 const COMMAND_LINE =
-  /(?:^|\s|`|")(?:npx )?(?<!npm )([a-z][\w-]*) (chat|describe|check|generate|create|rag|dev|studio|eval|golden|compare)\b/gm;
+  /(?:^|\s|`|")(?:npx )?(?<!npm )([a-z][\w-]*) (chat|describe|check|generate|create|rag|dev|studio|eval)\b/gm;
 
 const project = planProject(specFromFlags("desk", { yes: true }) as WorkflowSpec);
 

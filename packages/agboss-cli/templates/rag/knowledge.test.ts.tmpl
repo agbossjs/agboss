@@ -1,0 +1,17 @@
+import { testUnit } from "@agboss/core/testing";
+import { describe, expect, it } from "vitest";
+import { {{pascal}}Rag } from "./{{kebab}}.rag.js";
+
+describe("{{kebab}}-rag", () => {
+  it("finds the passage a query asks for", async () => {
+    // the knowledge base over inline documents: no index on disk, no model
+    const search = testUnit({{pascal}}Rag, {
+      documents: [{ id: "note", source: "note.md", text: "TODO: a passage the notes should answer" }],
+    });
+
+    const { output } = await search("passage");
+
+    expect(output).toHaveLength(1);
+    expect(output[0]).toMatchObject({ id: "note", source: "note.md" });
+  });
+});

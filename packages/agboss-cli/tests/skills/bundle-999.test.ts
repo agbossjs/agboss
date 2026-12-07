@@ -1,7 +1,7 @@
 /**
  * #999: the sync is the whole bundle — every skill folder `@agboss/core` ships (`agboss`,
  * `agboss-pipeline`, `agboss-evolve`) — and it compares versions and revisions: a hash-verified newer
- * compatible revision is kept, an unhashed complete one is kept with `[skills.unverified]`, a newer
+ * compatible revision is kept, a manifest without `revision` or `files` is `needs-sync` and rewritten, a newer
  * revision whose files no longer match its hashes is kept with `[skills.corrupt-revision]`, skills of a
  * newer core are kept with `[skills.newer-than-core]`, an upgrade of core upgrades the skills.
  * #1258: temporary folders dated far in the future are swept.
@@ -30,6 +30,7 @@ import {
   SkillsWarningCode,
   type SkillSyncResult,
 } from "../../src/skills/status.js";
+import { statusSkills } from "../../src/skills/report.js";
 import { skillsLines, syncSkills } from "../../src/skills/sync.js";
 import { apiLineOf, compareVersions, withRevision } from "../../src/skills/versions.js";
 
@@ -63,13 +64,7 @@ const sync = (root: string, replace?: ReplaceOps) =>
 const folder = (root: string, name: string): string => join(root, ".agents/skills", name);
 
 /** What an out-of-band update (#1000) leaves: a revision of this version, with its own hashes. */
-function installRevision(
-  root: string,
-  name: string,
-  version: string,
-  revision: number,
-  hashed = true,
-): void {
+function installRevision(root: string, name: string, version: string, revision: number): void {
   const files = {
     "SKILL.md": `newer ${name} rev ${String(revision)}\n`,
     "references/01.md": "x\n",
@@ -85,7 +80,7 @@ function installRevision(
       version,
       apiLine: apiLineOf(version),
       revision,
-      ...(hashed ? { files: hashes } : {}),
+      files: hashes,
     }),
   );
 }
@@ -196,7 +191,7 @@ describe("#999 AC1: every skill of the bundle", () => {
 
     const done = sync(root);
 
-    expect(done.result.skills[0]?.status).toBe(SkillsSyncStatus.Installed);
+    expect(done.result.skills[0]?.status).toBe(SkillsSyncStatus.Updated);
     expect(readManifest(folder(root, "agboss"))?.version).toBe("0.1.2");
   });
 });
@@ -254,35 +249,33 @@ describe("#999 AC2: revisions", () => {
     expect(sync(root).result.skills[0]?.status).toBe(SkillsSyncStatus.Updated);
   });
 
-  it("an unhashed complete install is kept with [skills.unverified]", () => {
+  it("#999: a manifest without revision or files is needs-sync in status, and a sync rewrites it", () => {
     const root = project("0.1.2");
     sync(root);
-    installRevision(root, "agboss", "0.1.2", 2, false);
+    const manifestFile = join(folder(root, "agboss"), MANIFEST_FILE);
+    writeFileSync(manifestFile, JSON.stringify({ version: "0.1.2" }));
 
-    const done = sync(root);
+    const status = statusSkills({ root, isEnabled: true }, undefined, noHome);
+    const rewritten = sync(root);
 
-    expect(done.result.skills[0]?.status).toBe(SkillsSyncStatus.Preserved);
-    expect(readFileSync(join(folder(root, "agboss"), "SKILL.md"), "utf8")).toBe(
-      "newer agboss rev 2\n",
-    );
-    expect(done.warnings).toEqual([
-      expect.objectContaining({
-        code: SkillsWarningCode.Unverified,
-        message: expect.stringContaining("0.1.2+r2"),
-      }),
-    ]);
+    expect(status.result.skills[0]).toMatchObject({ name: "agboss", status: "needs-sync" });
+    expect(rewritten.result.skills[0]?.status).toBe(SkillsSyncStatus.Updated);
+    expect(readManifest(folder(root, "agboss"))).toMatchObject({ version: "0.1.2", revision: 0 });
+    expect(sync(root).result.skills[0]?.status).toBe(SkillsSyncStatus.Current);
   });
 
-  it("an unhashed install that lacks a file of the bundle is replaced", () => {
+  it("#999: a manifest that is not JSON is needs-sync too; the project's own files stay", () => {
     const root = project("0.1.2");
     sync(root);
-    installRevision(root, "agboss", "0.1.2", 2, false);
-    rmSync(join(folder(root, "agboss"), "references/01.md"));
+    writeFileSync(join(folder(root, "agboss"), MANIFEST_FILE), "{ not json");
+    mkdirSync(join(folder(root, "agboss"), "team"));
+    writeFileSync(join(folder(root, "agboss"), "team/mine.md"), "mine");
 
     const done = sync(root);
 
     expect(done.result.skills[0]?.status).toBe(SkillsSyncStatus.Updated);
-    expect(done.warnings).toEqual([]);
+    expect(readFileSync(join(folder(root, "agboss"), "team/mine.md"), "utf8")).toBe("mine");
+    expect(readManifest(folder(root, "agboss"))?.files).toBeDefined();
   });
 
   it("a newer revision whose file no longer matches its hash is kept, flagged with the recovery", () => {

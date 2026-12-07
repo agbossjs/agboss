@@ -25,6 +25,12 @@ export enum PiiKeyPurpose {
   MaskCache = "agboss/pii/mask-cache/v2",
   /** Which token key a policy set makes tokens with, inside its hash (never shown). */
   KeyId = "agboss/pii/key-id/v2",
+  /** What seals the values a checkpoint holds (#1401): AES-256-GCM, never a digest or a token key. */
+  CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
+  /** What an actor's lookup hash, pseudonym and organisation pseudonym are made with (#1471, `anonymisationSecret`). */
+  ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
+  /** What seals an actor id in the erasure job that anonymises it, for as long as the job runs (#1471): AES-256-GCM. */
+  ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
 }
 
 /** The HKDF salt: fixed, the hierarchy's own name (RFC 5869 §3.1 — a salt is optional; a fixed one separates it from other uses of the root). */

@@ -19,6 +19,7 @@ import {
 } from "./paid-steps.actions.js";
 import { OrderDeclinedError, OrderDto, OrderNoteDto } from "./paid-steps.dto.js";
 import { toFinish } from "../../helpers/flow.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #634 — after an overspend, the next step of each kind on a path: an action (behind an undoable
@@ -39,6 +40,7 @@ export class PaidActionWorkflowFinish {}
 
 /** Booked (undoable), charged past the budgets, then noted. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-action-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -71,6 +73,7 @@ export class PaidRouterWorkflowStart {}
 export class PaidRouterWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-router-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -100,6 +103,7 @@ export class PaidAgentWorkflowStart {}
 export class PaidAgentWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-agent-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -120,6 +124,7 @@ export class PaidOrderWorkflowFinish {}
 
 /** Charged past the budgets, then finished: a finish spends nothing, so nothing holds it back. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-finish-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -140,6 +145,7 @@ export class DeclinedNotedWorkflowFinish {}
 
 /** A paid check past the budgets that declines: its side path's action is held back too. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-declined-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -166,6 +172,7 @@ export class OverBudgetWorkflowFinish {}
 
 /** The note held back by the budget: the budget's own side path tells the team, and finishes. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-limit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

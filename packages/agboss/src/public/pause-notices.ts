@@ -21,3 +21,8 @@ export type {
   ChannelPauseJoinFailedEvent,
   PauseDeliveredEvent,
 } from "../pause/notice-events.js";
+// the poll of a pause its channel sent (#1492): what a store of your own implements, beside `PausedExecutionRepository`
+export { PausePollRepository } from "../infrastructure/pause-poll.repository.js";
+export { SqlitePollDelegates } from "../infrastructure/sqlite/sqlite-poll-delegates.js";
+export type { PausePollFields } from "../infrastructure/pause-poll-fields.js";
+export type { PollClaim, PollSchedule } from "../infrastructure/pause-poll-transitions.js";

@@ -1,36 +1,65 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { stepOf } from "../in-memory-step.js";
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_HISTORY_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
   ExecutionHistoryRepository,
-  type ExecutionHistoryQuery,
-  type TenantExecutionHistoryQuery,
+  type ExecutionAnomalyMark,
+  type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
 } from "../execution-history.repository.js";
+import {
+  historyLimitOf,
+  historyPositionOf,
+  historyCursorOf,
+  positionOfRecord,
+  type ExecutionHistorySearch,
+} from "../execution-history-search.js";
 import type { Page } from "../../app/page.js";
-import { listingWindowOf, pageOfWindow } from "../listing-window.js";
+import { markedRecordOf } from "../execution-history-compaction.js";
 import { executionHistoryRecordOfJson } from "../stored-history.js";
 import { parsedStoredJson } from "../stored-step.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { compactRows } from "./sqlite-history-compaction.js";
+import { columnsOf, whereOf } from "./sqlite-history-columns.js";
+import { ActorShape, actorIdsOf } from "../../core/actors/actor-shapes.js";
+import { HISTORY_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
+import { anonymisingHistory, bindingKeyring } from "./sqlite-actor-stores.js";
 
 const Row = z.object({ execution_id: z.string().optional(), record: z.string() });
 
-const ORDER = "ORDER BY started_at, execution_id";
+const ORDER = "ORDER BY started_ms, tenant_id, execution_id";
 
-/** A row's record (written by `save`: the record as JSON, or 0.1.0's: its pauses read with the new names, #934). */
+/** A row's record (written by `save`: the record as JSON). */
 const recordOf = (row: unknown): ExecutionHistoryRecord => {
-  const { execution_id: executionId, record } = Row.parse(row);
+  const { execution_id: executionId, record } = readStoredRow({
+    what: "execution history record",
+    row,
+    schema: Row,
+    ids: (columns) => idsOfColumns(columns, { executionId: "execution_id" }),
+  });
   return executionHistoryRecordOfJson(
     parsedStoredJson({ what: "execution history record", text: record, ids: { executionId } }),
   );
 };
 
 /**
- * `ExecutionHistoryRepository` on the application's SQLite file (#401 PR 1): one row per root
- * execution — its record as JSON beside the columns it is found by. A save replaces the row of its
- * tenant and execution. On the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`.
+ * `ExecutionHistoryRepository` on the application's SQLite file (#401 PR 1, #1030): one row per root
+ * execution — its record as JSON beside the indexed columns it is found and paged by. A save and
+ * an `appendFeedback` each run in one `BEGIN IMMEDIATE` transaction, so feedback and a finishing
+ * save of one execution, in either order, both land. On the application's
+ * `@DatabaseStorage({ driver: SqliteDriver({ path }) })`.
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }
@@ -40,29 +69,75 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
   }
 
   save(record: ExecutionHistoryRecord): Promise<void> {
-    this.connection.database
-      .prepare("INSERT OR REPLACE INTO execution_history VALUES (?, ?, ?, ?, ?, ?)")
-      .run(
-        record.tenantId,
-        record.executionId,
-        record.threadId,
-        record.startedAt,
-        record.endedAt ?? null,
-        JSON.stringify(record),
-      );
-    return Promise.resolve();
+    return stepOf(() => {
+      this.connection.transaction(() => {
+        refusedIfErased(this.connection.database, record, "saveExecutionHistory");
+        const stored = this.#find(record.tenantId, record.executionId);
+        const kept: ExecutionHistoryRecord =
+          stored === undefined
+            ? record
+            : {
+                ...record,
+                startedAt: stored.startedAt,
+                feedback: stored.feedback,
+                anomalies: stored.anomalies,
+              };
+        this.#write(kept);
+      });
+    });
+  }
+
+  appendFeedback(
+    tenantId: string,
+    executionId: string,
+    entry: ExecutionFeedbackEntry,
+  ): Promise<boolean> {
+    return Promise.resolve(
+      this.connection.transaction(() => {
+        const stored = this.#find(tenantId, executionId);
+        if (stored === undefined) return false;
+        this.#write({ ...stored, feedback: [...stored.feedback, entry] });
+        return true;
+      }),
+    );
+  }
+
+  markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean> {
+    return Promise.resolve(
+      this.connection.transaction(() => {
+        const stored = this.#find(tenantId, executionId);
+        if (stored !== undefined) this.#write(markedRecordOf(stored, mark));
+        return stored !== undefined;
+      }),
+    );
+  }
+
+  compactPayloadsBefore(cutoff: Date): Promise<number> {
+    // one transaction: each row's check and its write are one step, so a concurrent `appendFeedback` or `markAnomaly`
+    // comes before it (the row is skipped) or after it (it adds to the compacted row)
+    return Promise.resolve(
+      this.connection.transaction(() =>
+        compactRows(this.connection.database, cutoff, recordOf, (record) => {
+          this.#write(record);
+        }),
+      ),
+    );
+  }
+
+  deleteRunning(tenantId: string, executionId: string): Promise<boolean> {
+    const { changes } = this.connection.database
+      .prepare(
+        "DELETE FROM execution_history WHERE tenant_id = ? AND execution_id = ? AND status = 'running'",
+      )
+      .run(tenantId, executionId);
+    return Promise.resolve(Number(changes) > 0);
   }
 
   findByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
   ): Promise<ExecutionHistoryRecord | undefined> {
-    const row = this.connection.database
-      .prepare(
-        "SELECT execution_id, record FROM execution_history WHERE tenant_id = ? AND execution_id = ?",
-      )
-      .get(tenantId, executionId);
-    return Promise.resolve(row === undefined ? undefined : recordOf(row));
+    return Promise.resolve(this.#find(tenantId, executionId));
   }
 
   findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]> {
@@ -84,32 +159,13 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     return Promise.resolve(rows.map(recordOf));
   }
 
-  findAllByTenantIdAndStartedAtBetween(
-    query: TenantExecutionHistoryQuery,
-  ): Promise<Page<ExecutionHistoryRecord>> {
-    const window = listingWindowOf(query);
-    const rows = this.connection.database
-      .prepare(
-        `SELECT execution_id, record FROM execution_history WHERE tenant_id = ? AND started_at >= ? AND started_at < ? ${ORDER} LIMIT ? OFFSET ?`,
-      )
-      .all(
-        query.tenantId,
-        query.from.toISOString(),
-        query.to.toISOString(),
-        window.limit + 1,
-        window.offset,
-      );
-    return Promise.resolve(pageOfWindow(rows.map(recordOf), window));
-  }
-
-  findAllByStartedAtBetween(query: ExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>> {
-    const window = listingWindowOf(query);
-    const rows = this.connection.database
-      .prepare(
-        `SELECT execution_id, record FROM execution_history WHERE started_at >= ? AND started_at < ? ${ORDER} LIMIT ? OFFSET ?`,
-      )
-      .all(query.from.toISOString(), query.to.toISOString(), window.limit + 1, window.offset);
-    return Promise.resolve(pageOfWindow(rows.map(recordOf), window));
+  query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>> {
+    // a cursor or a limit no page gave rejects the promise (a `RangeError`), it is never thrown at the call
+    try {
+      return Promise.resolve(this.#page(search));
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   deleteExpired(cutoff: Date): Promise<number> {
@@ -118,6 +174,63 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
       .run(cutoff.toISOString());
     return Promise.resolve(Number(changes));
   }
+
+  #page(search: ExecutionHistorySearch): Page<ExecutionHistoryRecord> {
+    const limit = historyLimitOf(search);
+    const { clauses, parameters } = whereOf(search);
+    if (search.cursor !== undefined) {
+      const after = historyPositionOf(search.cursor);
+      clauses.push("(started_ms, tenant_id, execution_id) > (?, ?, ?)");
+      parameters.push(after.startedMilliseconds, after.tenantId, after.executionId);
+    }
+    const rows = this.connection.database
+      .prepare(
+        `SELECT execution_id, record FROM execution_history WHERE ${clauses.join(" AND ")} ${ORDER} LIMIT ?`,
+      )
+      .all(...parameters, limit + 1)
+      .map(recordOf);
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return rows.length > limit && last !== undefined
+      ? { items, nextCursor: historyCursorOf(positionOfRecord(last)) }
+      : { items };
+  }
+
+  #find(tenantId: string, executionId: string): ExecutionHistoryRecord | undefined {
+    const row = this.connection.database
+      .prepare(
+        "SELECT execution_id, record FROM execution_history WHERE tenant_id = ? AND execution_id = ?",
+      )
+      .get(tenantId, executionId);
+    return row === undefined ? undefined : recordOf(row);
+  }
+
+  #write(requested: ExecutionHistoryRecord): void {
+    const { database } = this.connection;
+    const actors = actorsOf(database);
+    // an anonymised actor never comes back under its id (#1471)
+    const record = actors.guard.value(requested.tenantId, ActorShape.History, requested);
+    database
+      .prepare(
+        "INSERT OR REPLACE INTO execution_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(...columnsOf(record));
+    actors.index(
+      HISTORY_ACTORS,
+      record.tenantId,
+      [record.executionId],
+      actorIdsOf(ActorShape.History, record),
+    );
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
+
+  readonly bindActorKeyring = bindingKeyring(() => this.connection);
+  readonly anonymiseActor = anonymisingHistory(() => this.connection);
 }
 
 sqliteImplementation(SqliteExecutionHistoryRepository);

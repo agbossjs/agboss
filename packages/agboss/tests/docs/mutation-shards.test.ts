@@ -52,7 +52,11 @@ async function plan(
 }
 
 describe("#1186: the mutation workflows run the shards stryker.config.mjs defines", () => {
-  const defined = shardsOfStryker(read("packages/agboss/stryker.config.mjs"));
+  // the CLI's shards (packages/agboss-cli/stryker-shards.mjs) run as `cli-<shard>` beside the core's (#1485)
+  const defined = [
+    ...shardsOfStryker(read("packages/agboss/stryker.config.mjs")),
+    ...shardsOfStryker(read("packages/agboss-cli/stryker-shards.mjs")).map((name) => `cli-${name}`),
+  ];
 
   it("`--shards all` (the nightly) is every shard the config defines, once", async () => {
     const run = await plan("--shards", "all", "--github-output");
@@ -87,6 +91,23 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(read(".github/workflows/mutation-shards.yml")).toContain(
       "shard: ${{ fromJSON(inputs.shards) }}",
     );
+  });
+
+  it("the reusable job runs, reports and reruns a shard `cli-<shard>` in the CLI's package, as one of the core in the core's (#1485)", () => {
+    const job = read(".github/workflows/mutation-shards.yml");
+
+    expect(job).toContain("startsWith(matrix.shard, 'cli-') && 'packages/agboss-cli'");
+    expect(job).toContain("startsWith(matrix.shard, 'cli-') && '@agboss/cli'");
+    expect(job).toContain('npm run test:mutation -w "$WORKSPACE" -- $FORCE');
+    expect(job).toContain(
+      "path: ${{ env.PACKAGE_DIR }}/reports/stryker-incremental-${{ matrix.shard }}.json",
+    );
+    expect(job).toContain(
+      "--rerun --rerun-dir ${{ env.PACKAGE_DIR }} ${{ env.PACKAGE_DIR }}/reports/mutation/${{ matrix.shard }}.json",
+    );
+    expect(job).toContain("packages/agboss-cli/vitest.mutation*.config.ts");
+    // the CLI's stream path is a shard of its own now, never a step of the core's `stream` shard
+    expect(job).not.toContain("matrix.shard == 'stream'");
   });
 
   it("a pull request's `check` waits for the shards, and they block it only when MUTATION_BLOCKING is true", () => {

@@ -21,6 +21,7 @@ import { PNG_BYTES } from "./reader.factory.js";
 import { onStart } from "../helpers/flow.js";
 import { WorkflowFinishTextDto } from "../../src/dto/index.js";
 import { batchOf, maskOf, png, runtimeOf } from "./mutation-b-redacted-view.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 vi.mock("../../src/flow/runtime/workflow-keys.js", async (original) => ({
   ...(await original<typeof import("../../src/flow/runtime/workflow-keys.js")>()),
@@ -122,6 +123,7 @@ describe("#1356: where a workflow's policy and start are read", () => {
   @WorkflowFinish({ name: "pol-finish", description: "f", output: WorkflowFinishTextDto })
   class PolFinish {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "pol-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

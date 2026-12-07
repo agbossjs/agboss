@@ -9,6 +9,7 @@ import type { AgentLoopStateType } from "./state.js";
 import type { SensitiveValue } from "../../pii/policy-set.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type {
   GuardrailDecisionRecord,
   JudgeVerdictRecord,
@@ -72,6 +73,7 @@ export function loopInputOf(
     questionAnswers: {},
     callRecords: {},
     trajectory: [],
+    retrievals: [],
     judgeVerdicts: [],
     guardrailDecisions: [],
     modelCalls: 0,
@@ -99,6 +101,8 @@ export interface LoopResult {
   readonly piiTokens: PiiTokenMap;
   /** Its tool calls in call order (#395). */
   readonly toolCalls: readonly ToolCallRecord[];
+  /** Its knowledge bases' searches in the order they ran (#887). */
+  readonly retrievals: readonly RagCallRecord[];
   /** Its judges' verdicts and its input guardrails' decisions (#395 C3). */
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
@@ -117,6 +121,7 @@ export const loopResultOf = (after: AgentLoopStateType): LoopResult => ({
   approvals: after.approvals.slice(after.from.approvals),
   piiTokens: after.piiTokens,
   toolCalls: after.trajectory,
+  retrievals: after.retrievals,
   judgeVerdicts: after.judgeVerdicts,
   guardrailDecisions: after.guardrailDecisions,
   fileTranscripts: after.fileTranscripts,

@@ -27,10 +27,12 @@ import type { DtoClass } from "../../../src/dto/types.js";
 import { Text } from "../../../src/dto/index.js";
 import { DiamondDto, PingDto, SelfDto, TreeDto } from "../../dto/fixtures-cycles.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 const workflowDefaults = {
   defaults: {
-    models: { temperature: 0, reasoning: Reasoning.modelDecides(), cache: true },
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0, reasoning: Reasoning.off(), cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 2 },
   },
@@ -128,7 +130,13 @@ describe("#1080: an input that holds itself", () => {
   it("an action's input DTO", () => {
     @WorkflowStart({ name: "keep-workflow-start", description: "d", input: SelfDto })
     class KeepStart {}
-    @Action({ name: "keep-action", description: "d", input: { tree: SelfDto } })
+    @Action({
+      timeout: seconds(30),
+      name: "keep-action",
+      description: "d",
+      effect: "read-only",
+      input: { tree: SelfDto },
+    })
     class Keep {
       execute(): Promise<void> {
         return Promise.resolve();
@@ -162,7 +170,7 @@ describe("#1080: a tool's DTOs", () => {
   }
 
   const toolOf = (input: DtoClass, output: DtoClass) => {
-    @Tool({ name: "cyc-tool", description: "d", input, output })
+    @Tool({ name: "cyc-tool", description: "d", effect: "read-only", input, output })
     class CycTool {
       execute(): Promise<never> {
         return Promise.reject(new Error("unused"));

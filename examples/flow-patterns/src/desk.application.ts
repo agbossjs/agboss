@@ -1,5 +1,5 @@
 import { Application } from "@agboss/core";
-import { hours } from "@agboss/core/units";
+import { hours, seconds } from "@agboss/core/units";
 import {
   ApplicationDailyBudget,
   ExecutionBudget,
@@ -18,7 +18,7 @@ import { HarnessModelProvider } from "./model-providers/harness.model-provider.j
  * `HarnessModelProvider` (#385), so `npx agboss run --application src/desk.application.ts`
  * and its eval suites run with no key and no network. `FlowPatternsApplication` lists the same
  * workflow beside OpenRouter. It serves the desk over A2A (`DeskA2AExpose`): the helpline of
- * `FlowPatternsApplication` is its consumer, checked by `agboss check --federation`. It keeps each
+ * `FlowPatternsApplication` is its consumer, checked by `agboss check --against`. It keeps each
  * execution for 30 days (#401): `agboss executions export` writes them, `agboss generate eval-case
  * --from-execution` and `agboss eval ui`'s "Save as golden case" (#397 PR 5) draft a case from one.
  */
@@ -28,6 +28,10 @@ import { HarnessModelProvider } from "./model-providers/harness.model-provider.j
   version: "1.0.0",
   workflows: [DeskWorkflow],
   endpoints: [DeskA2AExpose], // served over A2A: `helpline-workflow` calls it
+  defaults: {
+    models: { maxTokens: 8192 }, // an output ceiling of every chat model that names none (#1462): no built-in value
+    actions: { timeout: seconds(30) }, // every action and code step: its own, its workflow's, else this (#1462)
+  },
   observers: [DeskMetricsObserver],
   healthChecks: [OrderDeskHealthCheck],
   executionLimits: { maxConcurrentSteps: 16 }, // agent, router and action steps of one instance at once (#332)

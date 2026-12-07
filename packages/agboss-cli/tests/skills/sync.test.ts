@@ -22,7 +22,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
-import { cliSkillsSource } from "../../src/skills/source.js";
+import { cliSkillsSource, skillFilesOf } from "../../src/skills/source.js";
+import { apiLineOf } from "../../src/skills/versions.js";
 import { REAL_REPLACE_OPS, type ReplaceOps } from "../../src/skills/replace.js";
 import { LinkStatus, SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
 import { skillsLines } from "../../src/skills/sync.js";
@@ -31,6 +32,10 @@ import { agbossFiles, SKILLS_FOLDER, syncAgboss as syncSkills } from "./agboss-s
 const REFERENCE = "references/02-flow-dsl-all-combinations.md";
 const source = cliSkillsSource();
 const version = source?.version ?? "";
+const bundleNames = source?.skills.map((skill) => skill.name) ?? [];
+const bundleCounts = new Map(
+  (source?.skills ?? []).map((skill) => [skill.name, skillFilesOf(skill).length]),
+);
 const fileCount = agbossFiles().length;
 
 const projectRoot = (): string => mkdtempSync(join(tmpdir(), "agboss-skills-"));
@@ -47,7 +52,12 @@ function downgrade(root: string, to: string): void {
   const manifest = readManifest(folderOf(root));
   writeFileSync(
     join(folderOf(root), MANIFEST_FILE),
-    JSON.stringify({ version: to, files: manifest?.files ?? {} }),
+    JSON.stringify({
+      version: to,
+      apiLine: apiLineOf(to) ?? to,
+      revision: 0,
+      files: manifest?.files ?? {},
+    }),
   );
 }
 
@@ -64,9 +74,12 @@ describe("#305 AC4: the skills sync", () => {
       new RegExp(`^---\\nname: agboss\\n[^]*?---\\n\\n<!-- agboss-skills-version: ${version} — `),
     );
     expect(readManifest(folderOf(root))?.version).toBe(version);
-    expect(skillsLines(done)).toEqual([
-      `skills: .agents/skills/agboss installed for agboss ${version} (14 files) · linked .claude/skills/agboss`,
-    ]);
+    expect(skillsLines(done)).toEqual(
+      bundleNames.map(
+        (name) =>
+          `skills: .agents/skills/${name} installed for agboss ${version} (${String(bundleCounts.get(name))} files) · linked .claude/skills/${name}`,
+      ),
+    );
   });
 
   it("current skills: nothing written, nothing printed", () => {
@@ -118,6 +131,8 @@ describe("#305 AC4: the skills sync", () => {
       join(folderOf(root), MANIFEST_FILE),
       JSON.stringify({
         version: "0.0.1",
+        apiLine: "0.0",
+        revision: 0,
         files: { ...manifest?.files, "references/99-gone.md": "sha256-x" },
       }),
     );
@@ -206,7 +221,7 @@ describe("#983: one committed copy and a local link", () => {
     expect(done.result.link?.status).toBe(LinkStatus.Current);
     expect(realpathSync(linkOf(root))).toBe(realpathSync(folderOf(root)));
     expect(readFileSync(join(linkOf(root), "SKILL.md"), "utf8")).toBe(read(root, "SKILL.md"));
-    expect(readdirSync(join(root, ".agents/skills"))).toEqual(["agboss"]);
+    expect(readdirSync(join(root, ".agents/skills")).sort()).toEqual(bundleNames);
     expect(readdirSync(join(root, ".agents"))).toEqual(["skills"]);
   });
 
@@ -255,7 +270,7 @@ describe("#983: one committed copy and a local link", () => {
       "mine",
       "skills",
     ]);
-    expect(readdirSync(join(root, ".claude/skills"))).toEqual(["agboss"]);
+    expect(readdirSync(join(root, ".claude/skills")).sort()).toEqual(bundleNames);
     expect(done.result.status).toBe(SkillsSyncStatus.Current);
   });
 
@@ -300,7 +315,9 @@ describe("#983: one committed copy and a local link", () => {
       status: SkillsSyncStatus.Installed,
       link: { status: LinkStatus.Failed },
     });
-    expect(done.warnings.map((warning) => warning.code)).toEqual([SkillsWarningCode.LinkFailed]);
+    expect(done.warnings.map((warning) => warning.code)).toEqual(
+      bundleNames.map(() => SkillsWarningCode.LinkFailed),
+    );
     expect(existsSync(join(folderOf(root), "SKILL.md"))).toBe(true);
   });
 

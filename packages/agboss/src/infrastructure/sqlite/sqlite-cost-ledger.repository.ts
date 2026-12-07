@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { COST_LEDGER_DATA_MAP } from "../store-data-maps.js";
 import { StoreError } from "../../core/error-families/store-errors.js";
 import { z } from "zod";
 import { BudgetScope } from "../../budgets/budget.js";
@@ -40,6 +42,9 @@ const scopeOf = (account: BudgetAccount): string => z.enum(BudgetScope).parse(ac
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteCostLedgerRepository extends CostLedgerRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }

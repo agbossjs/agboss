@@ -106,6 +106,7 @@ export function meshAppOf(spec: MeshAppSpec): MeshAppParts {
   @Tool({
     name: `${name}-call-peer-tool`,
     description: "Asks the peer application",
+    effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
     input: PeerQuestion,
     output: PeerReply,
     deps: [PeerA2AAgent],
@@ -170,7 +171,7 @@ export function meshAppOf(spec: MeshAppSpec): MeshAppParts {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [flow],
-    defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+    defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
     providers: [PeerA2AAgent, Authenticator, ...(spec.providers ?? [])],
   })
   class MeshWorkflow {}

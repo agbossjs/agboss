@@ -29,6 +29,7 @@ import { ExecutionStatus } from "../../src/app/types.js";
 import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 const offline = () => ({
   gateway: createScriptedGateway(new ScriptBook()),
@@ -58,7 +59,8 @@ class TicketWriter {}
   historyTtl: Ttl.Forever,
   flow: [onStart(TicketStart).toAgent(TicketWriter).toFinish(Reply)],
   defaults: {
-    models: { temperature: 0, cache: true },
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0, cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 1 },
   },
@@ -99,7 +101,7 @@ describe("AC12: the app's parts", () => {
       runId: "r",
       finish: "task-finish",
       output: { text: "done" },
-      data: { scope: {}, outdatedValues: [], lastError: null },
+      data: { scope: {}, outdatedValues: [], lastError: null, retrievals: [] },
       compacted: [
         {
           memory: "conversation-memory",
@@ -129,6 +131,7 @@ describe("AC12: the app's parts", () => {
       pauses: [],
       compensations: [],
       toolCalls: [],
+      retrievals: [],
       steps: [],
     });
   });

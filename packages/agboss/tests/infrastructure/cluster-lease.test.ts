@@ -10,10 +10,13 @@ import {
   ClusterLeaseSyncOutcome,
   MirroredLeaseState,
 } from "../../src/infrastructure/cluster-lease.js";
+import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { InMemoryCluster } from "../../src/infrastructure/in-memory-cluster-lease.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
+import { memoryStatusLog, StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { seconds } from "../../src/units/index.js";
 import {
   executionLeaseClusterContract,
@@ -153,6 +156,187 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     expect(await two.database.isCancelRequested(TREE)).toBe(true);
     expect(await two.leases.isCancelRequested(TREE)).toBe(true);
     expect((await two.leases.markedOf(TREE)).stop).toEqual({ mode: InterruptMode.Immediate });
+  });
+
+  it("framework holds are written to the database row with their transitions, pushed to the cluster, listed, latched and cleared", async () => {
+    const { one, two, cluster, clock, database } = world();
+    const holdTransition = {
+      tenantId: "default",
+      threadId: "t-1",
+      toStatus: ThreadStatus.Held,
+      trigger: StatusTrigger.Hold,
+    };
+
+    const hold = await one.leases.raiseFrameworkHold(
+      TREE,
+      { reason: HoldReason.CheckpointUnreadable, heldByBuildId: "build-1" },
+      holdTransition,
+    );
+    expect(hold).toEqual({
+      reason: HoldReason.CheckpointUnreadable,
+      heldByBuildId: "build-1",
+      heldAt: now.getTime(),
+      liftAt: null,
+      holdEpoch: 1,
+    });
+    expect(cluster.pushedMarksOf(TREE)?.hold).toEqual(hold);
+
+    expect(
+      await two.leases.listFrameworkHolds({ limit: 10, reason: HoldReason.CheckpointUnreadable }),
+    ).toEqual({ items: [{ tenantId: "default", rootExecutionId: "root-1", hold }] });
+    expect(
+      await two.leases.listFrameworkHolds({ limit: 10, reason: HoldReason.NoCompatibleBuild }),
+    ).toEqual({ items: [] });
+
+    clock.value = new Date(now.getTime() + seconds(5));
+    const latched = await two.leases.latchHoldLift(TREE);
+    expect(latched).toEqual({ ...hold, liftAt: clock.value.getTime() });
+
+    await one.leases.clearFrameworkHold(TREE, {
+      tenantId: "default",
+      threadId: "t-1",
+      toStatus: ThreadStatus.Running,
+      trigger: StatusTrigger.LiftHold,
+    });
+    expect((await two.leases.markedOf(TREE)).hold).toBeUndefined();
+    expect(cluster.pushedMarksOf(TREE)?.hold).toBeUndefined();
+    expect(
+      memoryStatusLog(database.statusTransitions)
+        .historyOf({ tenantId: "default", threadId: "t-1" })
+        .map((row) => row.toStatus),
+    ).toEqual([ThreadStatus.Held, ThreadStatus.Running]);
+
+    cluster.isDown = true;
+    const otherTree = { tenantId: "default", rootExecutionId: "root-2" };
+    await expect(
+      one.leases.raiseFrameworkHold(otherTree, { reason: HoldReason.RequiredInputMissing }),
+    ).rejects.toThrow("cluster is down");
+    expect((await one.database.markedOf(otherTree)).hold?.reason).toBe(
+      HoldReason.RequiredInputMissing,
+    );
+    await expect(one.leases.clearFrameworkHold(otherTree)).rejects.toThrow("cluster is down");
+    expect((await one.database.markedOf(otherTree)).hold).toBeUndefined();
+  });
+
+  it("erasure jobs, actor rewrites, scoped trees and erased marks run against the database row", async () => {
+    const { one, two, clock } = world();
+    await one.leases.claimExecutionId({
+      executionId: "root-1",
+      tenantId: "default",
+      ownerId: "u-1",
+      threadId: "t-1",
+    });
+    await one.leases.claimExecutionId({
+      executionId: "root-2",
+      tenantId: "default",
+      ownerId: "u-1",
+      threadId: "t-2",
+    });
+
+    const firstPage = await two.leases.treesOfScope(
+      { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" },
+      { limit: 1 },
+    );
+    expect(firstPage.items.map((item) => item.rootExecutionId)).toEqual(["root-1"]);
+    expect(firstPage.next).toBe("root-1");
+    const secondPage = await two.leases.treesOfScope(
+      { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" },
+      { after: firstPage.next, limit: 10 },
+    );
+    expect(secondPage.items.map((item) => item.rootExecutionId)).toEqual(["root-2"]);
+
+    const actorJob = await one.leases.openErasure({
+      jobId: "job-actor",
+      selector: { kind: ErasureKind.Actor, tenantId: "default", lookupHash: "hash-a" },
+      options: "{}",
+      actor: {
+        sealedActorId: "sealed-a",
+        rewrites: [
+          {
+            lookupHash: "hash-a",
+            pseudonym: "anon-a",
+            anonymiseOrgId: true,
+            keyChecks: ["kc-a"],
+          },
+        ],
+      },
+    });
+    expect(actorJob.jobId).toBe("job-actor");
+    expect(await two.leases.actorRewriteOf("default", ["hash-a"])).toEqual({
+      lookupHash: "hash-a",
+      pseudonym: "anon-a",
+      anonymiseOrgId: true,
+      keyChecks: ["kc-a"],
+    });
+    expect(await two.leases.actorRewriteOf("other", ["hash-a"])).toBeUndefined();
+    expect(await two.leases.actorRewriteOf("default", ["other"])).toBeUndefined();
+
+    const opened = await one.leases.openErasure({
+      jobId: "job-1",
+      selector: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" },
+      options: '{"mode":"full"}',
+    });
+    await one.leases.openErasure({
+      jobId: "job-2",
+      selector: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-2" },
+      options: "{}",
+    });
+    expect(await two.leases.erasureJobOf("job-1")).toEqual(opened);
+    expect(await two.leases.erasureJobOf("missing")).toBeUndefined();
+    expect(await two.leases.unfinishedErasures(1)).toHaveLength(1);
+    expect((await two.leases.unfinishedErasures(10)).map((job) => job.jobId)).toEqual([
+      "job-1",
+      "job-2",
+      "job-actor",
+    ]);
+
+    expect(await two.leases.cancelErasure("job-2")).toMatchObject({
+      kind: "cancelled",
+      job: { jobId: "job-2", status: ErasureStatus.Cancelled },
+    });
+
+    const claimed = await one.leases.claimErasure("job-1", seconds(10));
+    if (claimed === undefined) throw new Error("job-1 should be claimed");
+    expect(claimed.epoch).toBe(1);
+    expect(await two.leases.claimErasure("job-1", seconds(10))).toBeUndefined();
+
+    clock.value = new Date(now.getTime() + seconds(8));
+    expect(
+      await one.leases.saveErasureState(
+        claimed,
+        { status: ErasureStatus.Erasing, state: '{"step":1}' },
+        seconds(30),
+      ),
+    ).toBe(true);
+    clock.value = new Date(clock.value.getTime() + seconds(10));
+    expect(
+      await one.leases.saveErasureState(
+        claimed,
+        { status: ErasureStatus.Erasing, state: '{"step":2}' },
+        seconds(30),
+      ),
+    ).toBe(true);
+    expect(await two.leases.erasureJobOf("job-1")).toMatchObject({
+      status: ErasureStatus.Erasing,
+      state: '{"step":2}',
+    });
+
+    expect(await one.leases.markErased({ ...TREE, ownerId: "u-1", threadId: "t-1" })).toBe(true);
+    expect(await two.leases.markErased({ ...TREE, ownerId: "u-1", threadId: "t-1" })).toBe(false);
+    expect(
+      (
+        await two.leases.treesOfScope(
+          { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" },
+          { limit: 1 },
+        )
+      ).items[0]?.isErased,
+    ).toBe(true);
+
+    expect(await one.leases.finishErasure(claimed, '{"erased":1}')).toBe(true);
+    expect(await two.leases.erasureJobOf("job-1")).toMatchObject({
+      status: ErasureStatus.Completed,
+      state: '{"erased":1}',
+    });
   });
 });
 

@@ -6,7 +6,7 @@ import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { ExecutionEvent } from "../flow/observers/execution-event.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
-import { ExecutionStatus, type ExecutionOutput } from "./types.js";
+import { ExecutionStatus, type ExecutionOutput, type PausedExecutionOutput } from "./types.js";
 import { isHandedOver } from "./handed-over.js";
 import type { GraphDeps } from "../graph/deps.js";
 import { joinKeysOf } from "../flow/runtime/workflow-keys.js";
@@ -102,6 +102,12 @@ interface ShownResult {
   readonly output: (result: ExecutionOutput) => unknown;
 }
 
+/** What a paused result says of the framework's hold (#1458): `isHeld` and why, none for a tree that is not held. */
+const heldPartsOf = (result: PausedExecutionOutput) => ({
+  ...(result.isHeld === true ? { isHeld: true as const } : {}),
+  ...(result.holdReason === undefined ? {} : { holdReason: result.holdReason }),
+});
+
 /** The event of a leg's result: paused, finished, stopped or cancelled. */
 async function announcedResult(
   observer: ExecutionObserverManager,
@@ -113,12 +119,13 @@ async function announcedResult(
   switch (result.status) {
     case ExecutionStatus.Paused:
       // frozen from outside (#1341c): told even with no business pause open (a parked tree)
-      if (result.pending.length > 0 || result.isExternallyPaused)
+      if (result.pending.length > 0 || result.isExternallyPaused || result.isHeld === true)
         await observer.onExecutionPause({
           ...event,
           pending: await shown.pending(result.pending),
           isExternallyPaused: result.isExternallyPaused,
           ...(result.reason === undefined ? {} : { reason: result.reason }),
+          ...heldPartsOf(result),
         });
       break;
     case ExecutionStatus.Finished:

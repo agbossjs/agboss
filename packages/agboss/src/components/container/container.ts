@@ -1,3 +1,4 @@
+import { guarded, statementOfToken } from "../../app/effect-guard.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { InjectionToken, tokenName, type Class, type Token } from "../injection.js";
 import { isEnvContract, resolveEnv } from "../../environments/define-env.js";
@@ -226,6 +227,13 @@ export function createContainer(
       return envValues.get(token);
     }
     const registration = registrationOf(registrations, token, dependant, isInApplication);
+    const resolved = valueOfRegistration(registration, dependant);
+    // what a class is given of a service that says what it does is the service behind its guard
+    // (#1459, ADR-0041): the port's statement for a port, the class's own for a class; a caller
+    // outside the container (`app.resolve`, `mockService`) gets the instance itself
+    return dependant === "the app" ? resolved : guarded(resolved, token, statementOfToken(token));
+  };
+  const valueOfRegistration = (registration: Registration, dependant: string): unknown => {
     if (registration.kind === "class") return instanceOf(registration.cls);
     const { value } = registration;
     return value instanceof DependantValue ? value.valueFor(dependant) : value;

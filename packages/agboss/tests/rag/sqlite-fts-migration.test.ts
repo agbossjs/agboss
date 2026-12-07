@@ -47,7 +47,7 @@ describe("SqliteFtsRagSource rebuilds an index of an older version", () => {
     expect(first.results.map((r) => r.text)).toEqual(["Leave is twenty five days a year."]);
     expect(report).toMatchObject({ documents: 1, skipped: 1 });
     const db = new DatabaseSync(path);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
     db.close();
   });
 

@@ -68,7 +68,7 @@ const nodeOf = (changes: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(gatherKnowledge).mockResolvedValue({ block: "", records: [] });
+  vi.mocked(gatherKnowledge).mockResolvedValue({ block: "", records: [], searches: [] });
   vi.mocked(loopPoliciesOf).mockReturnValue(undefined);
 });
 

@@ -21,6 +21,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { HttpAuthResult, HttpAuthenticator } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * Declared contracts (#398 PR 3): a shop that exports two starts over A2A and one over MCP, and
@@ -53,15 +54,17 @@ export class BillingDeskA2AAgent extends A2AClient<InvoiceQuestionDto, InvoiceAn
   url: "http://weather.invalid",
   input: InvoiceQuestionDto,
   output: InvoiceAnswerDto,
+  costPerCall: usd(0),
 })
 export class WeatherA2AAgent extends A2AClient<InvoiceQuestionDto, InvoiceAnswerDto> {}
 
-@A2AAgent({ name: "oracle-a2a-agent", url: "http://oracle.invalid" })
+@A2AAgent({ name: "oracle-a2a-agent", url: "http://oracle.invalid", costPerCall: usd(0) })
 export class OracleA2AAgent extends A2AClient {}
 
 @Tool({
   name: "ask-billing-tool",
   description: "Asks the billing desk",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: InvoiceQuestionDto,
   output: InvoiceAnswerDto,
   deps: [BillingDeskA2AAgent],
@@ -98,6 +101,7 @@ export class KbServer extends McpServerClient<typeof kbTools> {}
 @Tool({
   name: "search-kb-tool",
   description: "Searches the knowledge base",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: SearchQueryDto,
   output: SearchHitDto,
   deps: [KbServer],
@@ -178,12 +182,17 @@ export class OpenAuthenticator {
   flow: [onStart(QuoteWorkflowStart)
     .toAgent(QuoteDeskAgent)
     .toFinish(QuoteWorkflowFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
   providers: [BillingDeskA2AAgent, WeatherA2AAgent, OracleA2AAgent, OpenAuthenticator],
 })
 export class QuoteWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "refund-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -199,7 +208,11 @@ export class RefundWorkflow {}
   flow: [onStart(KbWorkflowStart)
     .toAgent(KbDeskAgent)
     .toFinish(KbWorkflowFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
 })
 export class KbWorkflow {}
 

@@ -118,7 +118,9 @@ function pausesOf(pauses: readonly PauseAnswerRecord[]): readonly DraftPause[] {
     return made;
   };
   return pauses.flatMap((pause) =>
-    pause.resolution === PauseResolution.Replied && pause.decision !== undefined
+    (pause.resolution === PauseResolution.Replied ||
+      pause.resolution === PauseResolution.DecidedOnPoll) &&
+    pause.decision !== undefined
       ? [
           {
             target: pause.target,

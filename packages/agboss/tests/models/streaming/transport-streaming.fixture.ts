@@ -151,6 +151,7 @@ export const abortedAfter =
   name: "stream-1011-model-provider",
   description: "A transport that streams",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "stream-t/model": { inputPerMillion: usd(1), outputPerMillion: usd(2) },
   }),

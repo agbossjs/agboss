@@ -19,16 +19,23 @@ async function findings(code: string, path: string = FRAMEWORK_FILE): Promise<st
     .map((message) => message.message);
 }
 
+/** The first lint of the file pays the type-aware program's cold build: 113 s on a loaded CI runner. */
+const COLD_LINT_TIMEOUT = 300_000;
+
 const body = (lines: string): string => `export function planted(): unknown {\n${lines}\n}\n`;
 
 describe("#262 AC12: no direct time in framework code (agboss/no-direct-time)", () => {
-  it("flags a planted Date.now(), naming it and the Clock to use instead", async () => {
-    const found = await findings(body("  return Date.now();"));
+  it(
+    "flags a planted Date.now(), naming it and the Clock to use instead",
+    async () => {
+      const found = await findings(body("  return Date.now();"));
 
-    expect(found).toHaveLength(1);
-    expect(found[0]).toContain("`Date.now` reads the time directly");
-    expect(found[0]).toContain("application's Clock");
-  }, 60_000);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain("`Date.now` reads the time directly");
+      expect(found[0]).toContain("application's Clock");
+    },
+    COLD_LINT_TIMEOUT,
+  );
 
   it("flags every direct way to read the time or start a timer", async () => {
     const found = await findings(

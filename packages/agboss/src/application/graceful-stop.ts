@@ -19,12 +19,9 @@ import { retentionSourcesOf } from "./retention-sources.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf } from "./instance-timers.js";
-import {
-  childWorkersOf,
-  idleLooks,
-  isolatedSupervisorOf,
-  type IsolatedParts,
-} from "./instance-workers.js";
+import type { OwnBuild } from "../app/own-build.js";
+import type { ErasureResume } from "../infrastructure/execution-erasure.js";
+import { continuesNothing, workersOf, idleLooks, type IsolatedParts } from "./instance-workers.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
  * its own recovery sweep stopped, `onStop` once, the running executions awaited up to the shutdown
@@ -166,6 +163,8 @@ export interface InstanceParts {
   readonly log: FrameworkLog;
   /** The instance's step slots (#332): its sweep recovers only into free ones. */
   readonly stepSlots?: StepHolds | undefined;
+  /** The instance's build (#1465): its liveness and the executions no live build can continue. */
+  readonly ownBuild?: OwnBuild | undefined;
   /** What an isolated worker's fork and its supervisor need (#1286b). */
   readonly isolated?: IsolatedParts | undefined;
   /** The instance's running step bodies at its stop (#367). */
@@ -178,11 +177,24 @@ export interface InstanceParts {
   readonly observer?: ExecutionObserverManager | undefined;
 }
 
+/** The timers' stop: the notices settled, then no beat — the build is dead the moment its last instance is (#1465). */
+const stoppedTimersOf =
+  (
+    timers: PauseTimers,
+    parts: Pick<InstanceParts, "ownBuild"> & { readonly notices: PauseNoticeHub },
+  ) =>
+  async (): Promise<void> => {
+    await timers.stop();
+    await parts.notices.settled();
+    await parts.ownBuild?.retire();
+  };
+
 /** The instance's recovery sweep and graceful stop. */
 export interface InstanceStop {
   readonly stop: GracefulStop;
   readonly sweep: RecoverySweep;
   readonly timers: PauseTimers;
+  readonly erasures: { resume: ErasureResume };
 }
 
 /** What the sweep's orphan look wakes, by workflow: a root beside an untaken answer (#1187), a parked root an unpause died on (#1341c). */
@@ -199,7 +211,9 @@ export function stopOf(
 ): InstanceStop {
   const { clock } = parts.infrastructure;
   const interruption = new AbortController();
-  const idle = parts.isolated?.child === undefined ? undefined : idleLooks(clock);
+  /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
+  const erasures: { resume: ErasureResume } = { resume: () => Promise.resolve(0) };
+  const idle = continuesNothing(parts) ? idleLooks(clock) : undefined;
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
@@ -212,17 +226,12 @@ export function stopOf(
       orphans: new Map(workflows.map((one) => [one.deps.config.name, one.closeOrphan])),
       ...wakesOf(workflows),
       ...retentionSourcesOf(parts.infrastructure, assembled),
-      ...{ capacity: parts.stepSlots, observer: parts.observer },
+      ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
-  const { shutdownTimeout } = assembled;
-  const workers = childWorkersOf(workflows, parts, interruption.signal);
-  const supervisor = isolatedSupervisorOf(assembled, parts);
+  const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
   const timers = idle?.timers ?? instanceTimersOf(parts, workflows, interruption.signal);
-  const stopTimers = async (): Promise<void> => {
-    await timers.stop();
-    await parts.notices.settled();
-  };
+  const stopTimers = stoppedTimersOf(timers, parts);
   const stopping: RecoverySweep = {
     stop: () =>
       parts.stepsAtStop.within(
@@ -237,8 +246,8 @@ export function stopOf(
     sweep: stopping,
     clock,
     interruption,
-    shutdownTimeout,
+    shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
   });
-  return { stop, sweep, timers };
+  return { stop, sweep, timers, erasures };
 }

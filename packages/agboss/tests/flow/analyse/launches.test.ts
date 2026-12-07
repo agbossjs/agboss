@@ -54,6 +54,7 @@ import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { onAgent, onStart, skip, toAction, toAgent, toRouter } from "../fixtures/paths.js";
 import { CritiqueDto, PlanDto, ResearchDto } from "../fixtures/review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #273 PR 1 — launches in the analyser: scopes, joins, policies, widths, steps. */
 
@@ -67,6 +68,7 @@ function workflowWith(
 ): abstract new () => unknown {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `launch-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -344,8 +346,13 @@ describe("#273: steps and the worst case count the launch", () => {
   });
 
   it("OnDemand and Skip branches and per-item runs count 0 for the fewest steps", () => {
-    expect(codesOf(flowOf(HelpDeskWorkflow), { executionLimits: { maxSteps: 3 } })).toEqual([]);
-    expect(codesOf(flowOf(ScreeningWorkflow), { executionLimits: { maxSteps: 2 } })).toEqual([]);
+    // no `limits.max-steps-too-low`: the fewest steps fit; the worst case does not (an error since #1455)
+    expect(codesOf(flowOf(HelpDeskWorkflow), { executionLimits: { maxSteps: 3 } })).not.toContain(
+      "limits.max-steps-too-low",
+    );
+    expect(codesOf(flowOf(ScreeningWorkflow), { executionLimits: { maxSteps: 2 } })).not.toContain(
+      "limits.max-steps-too-low",
+    );
   });
 
   it("the worst case of one call: a per-item launch at maxItems, capped by maxSteps", () => {

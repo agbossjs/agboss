@@ -23,6 +23,7 @@ import {
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 type Loose = Record<string, unknown>;
 
@@ -396,8 +397,10 @@ describe("what a workflow's analysis reads: the arbiters of its launches", () =>
     })
     class AnsStart {}
     @Action({
+      timeout: seconds(30),
       name: "o-ans-finish-action",
       description: "f",
+      effect: "read-only",
       input: { answers: listOf(AnswerDto) },
       output: WorkflowFinishTextDto,
     })
@@ -413,6 +416,7 @@ describe("what a workflow's analysis reads: the arbiters of its launches", () =>
     })
     class AnsFinish {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "o-ans-workflow",
       modelProvider: LocalModelProvider,
       version: "1.0.0",

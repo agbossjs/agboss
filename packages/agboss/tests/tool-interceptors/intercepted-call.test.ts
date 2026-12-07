@@ -30,7 +30,7 @@ class Status {
   status!: string;
 }
 
-@Tool({ name: "order-status", description: "d", input: Query, output: Status })
+@Tool({ name: "order-status", description: "d", effect: "read-only", input: Query, output: Status })
 class OrderStatusTool {
   execute({ orderId }: Query): Status {
     return { status: `status of ${orderId} | internal note` };

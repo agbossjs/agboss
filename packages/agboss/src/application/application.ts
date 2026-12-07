@@ -11,6 +11,7 @@ import type { ApplicationDefaults } from "../flow/decorators/workflow.js";
 import type { ExecutionContextClass, TenantContextClass } from "../flow/context/context-values.js";
 import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
+import type { ApplicationDeploymentOptions } from "./deployment.js";
 import type { RetentionOptions } from "./retention.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
 
@@ -162,6 +163,11 @@ export interface ApplicationOptions {
    * own `instanceId` that claims only that child. See `IsolatedWorkerOptions`.
    */
   readonly isolatedWorker?: IsolatedWorkerOptions;
+  /**
+   * How the instances of this application tell a deployment what builds are alive (#1465, ADR-0043): the liveness row's
+   * interval and time to live, and the rules for an application that scales to zero. See `ApplicationDeploymentOptions`.
+   */
+  readonly deployment?: ApplicationDeploymentOptions;
   /**
    * How long each kind of row the application keeps stays (#834): pause records, execution
    * records, the audit log, cost ledger entries, idempotent effects, outbound calls, mesh answers and

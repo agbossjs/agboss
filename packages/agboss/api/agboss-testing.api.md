@@ -58,18 +58,65 @@ export interface ActionSlice {
 }
 
 // @public
-export interface AgentRunner extends Pick<TestModule, "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get"> {
+export interface AgentCallOf<TAgent extends Class> extends AgentCallOptions {
+    readonly model?: UnitModelScript<InstanceType<TAgent>>;
+}
+
+// @public
+export interface AgentCallOptions extends TestRunOptions {
+    readonly execution?: Readonly<Record<string, unknown>> | undefined;
+    readonly history?: readonly AgentHistoryTurn[];
+    readonly onStream?: (event: ExecutionStreamEvent) => void;
+    readonly ownerId?: string | undefined;
+}
+
+// @public
+export interface AgentHistoryTurn {
     // (undocumented)
-    (input: string): Promise<string>;
+    readonly input: string;
+    // (undocumented)
+    readonly reply: string;
+}
+
+// @public
+export type AgentInput = string | Readonly<Record<string, unknown>>;
+
+// @public
+export type AgentInputOf<TAgent extends Class> = string | Untracked<RecordedInputOf<InstanceType<TAgent>>>;
+
+// @public
+export interface AgentRun extends UnitRun<string> {
+    readonly answer: unknown;
+    readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
+    readonly judgeVerdicts: readonly JudgeVerdictRecord[];
+    readonly retrievals: readonly RagCallRecord[];
+    readonly toolCalls: readonly ToolCallRecord[];
+    readonly variant: string | undefined;
+}
+
+// @public
+export interface AgentRunner<TAgent extends Class = Class> extends Pick<TestModule, "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get" | "ready"> {
+    // (undocumented)
+    (input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<string>;
     mockModel(component?: Class): ModelScript;
     // (undocumented)
-    run(input: string): Promise<string>;
+    renderPrompt(input: AgentInputOf<TAgent>, options?: Pick<AgentCallOptions, "tenant">): Promise<RenderedPrompt>;
+    // (undocumented)
+    run(input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<AgentRun>;
+    // (undocumented)
+    stream(input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): AgentStreamRun;
 }
 
 // @public
 export interface AgentSlice {
+    renderPrompt(input: AgentInput, tenant: TenantValues | undefined): RenderedPrompt;
     // (undocumented)
-    replyWith(input: string): Promise<UnitRun<string>>;
+    replyWith(input: AgentInput, tenant: TenantValues | undefined, options: AgentCallOptions): Promise<AgentRun>;
+}
+
+// @public
+export interface AgentStreamRun extends AsyncIterable<ExecutionStreamEvent> {
+    readonly result: Promise<AgentRun>;
 }
 
 // @public
@@ -272,6 +319,9 @@ export interface CompensationMatchers<R = unknown> {
 }
 
 // @public
+export type ComponentRunner<TInstance> = ServiceRunner<TInstance>;
+
+// @public
 export type ConcurrencyMode = "sequential" | "real" | "in-order";
 
 // @public
@@ -312,6 +362,9 @@ export interface DtoTestHarness<TDto extends object> {
     mask(value: TDto): Record<string, unknown>;
     validate(raw: unknown): TDto;
 }
+
+// @public
+export function evaluateRetrieval(results: readonly RagSearchResultDto[], expected: RetrievalExpectation): RetrievalEvaluation;
 
 // @public
 export interface ExpectedChildExecution {
@@ -594,6 +647,33 @@ export interface InvalidToolCallTurn<TName extends string = string> {
 }
 
 // @public
+export type IsComponentUnit<TInstance> = TInstance extends {
+    send(ask: never): unknown;
+} | {
+    selectChannel(ctx: never): unknown;
+} | {
+    addWorkingTime(request: never): unknown;
+} | {
+    authenticate(request: never): unknown;
+} | {
+    rerank(...args: never[]): unknown;
+} | {
+    maxSpend(): unknown;
+} | {
+    limit(): unknown;
+} | {
+    check(ctx: never): HealthCheckResult | Promise<HealthCheckResult>;
+} | {
+    complete(request: never): unknown;
+} | {
+    redact(file: never, options: never): unknown;
+} | {
+    transcribe(file: never, options: never): unknown;
+} | {
+    decide(request: never): unknown;
+} ? true : false;
+
+// @public
 export type IsFlowNode<TInstance, TKind extends keyof KindLabels> = [KindOf<TInstance>] extends [
 never
 ] ? false : [KindOf<TInstance>] extends [TKind] ? true : false;
@@ -608,8 +688,10 @@ export interface JudgeRunner<TOutput> extends UnitClock {
 }
 
 // @public
-export type JudgeRunnerInput<TOutput> = JudgedOutput<TOutput> extends infer TInput ? TInput extends unknown ? Omit<TInput, "toolCalls" | "files"> & {
+export type JudgeRunnerInput<TOutput> = JudgedOutput<TOutput> extends infer TInput ? TInput extends unknown ? Omit<TInput, "toolCalls" | "retrievals" | "history" | "files"> & {
     readonly toolCalls?: readonly ToolCallRecord[];
+    readonly retrievals?: readonly RagCallRecord[];
+    readonly history?: readonly HistoryTurn[];
     readonly files?: readonly FileContent[];
 } : never : never;
 
@@ -773,6 +855,21 @@ export interface RagCallOptions extends UnitCallOptions {
 }
 
 // @public
+export interface RagFixtureDocument {
+    readonly id?: string;
+    // (undocumented)
+    readonly metadata?: Readonly<Record<string, JsonPrimitive>>;
+    readonly scopeId?: string;
+    readonly source: string;
+    readonly tenantId?: string;
+    readonly text: string;
+    // (undocumented)
+    readonly title?: string;
+    // (undocumented)
+    readonly url?: string;
+}
+
+// @public
 export interface RagRunner extends UnitClock {
     // (undocumented)
     (query: string, options?: RagCallOptions): Promise<UnitRun<readonly RagSearchResultDto[]>>;
@@ -782,7 +879,18 @@ export interface RagRunner extends UnitClock {
 export type RagStub = BoundaryStub<string, RagRetrieval>;
 
 // @public
+export interface RagUnitOptions<TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext> extends UnitModelOptions<unknown, TExecution, TTenant> {
+    readonly documents?: readonly RagFixtureDocument[];
+}
+
+// @public
 export type RecordedInputOf<TSelf> = IsKnown<TSelf> extends true ? InputOf<TSelf> : Readonly<Record<string, unknown>>;
+
+// @public
+export interface RenderedPrompt {
+    readonly instructions: string;
+    readonly message: string;
+}
 
 // @public
 export type ReplyInterpreterReading<TRole> = {
@@ -834,6 +942,33 @@ export function replyWithInvalidAnswer<TDto extends DtoClass>(dto: TDto, value: 
 
 // @public (undocumented)
 export function replyWithInvalidAnswer<TDto extends DtoClass>(dto: TDto, values: readonly InvalidFields[], details?: AnswerDetails): InvalidAnswerTurn<InstanceType<TDto>, true>;
+
+// @public
+export interface RetrievalEvaluation {
+    readonly considered: number;
+    readonly forbiddenFound: readonly string[];
+    // (undocumented)
+    readonly missingDocIds: readonly string[];
+    // (undocumented)
+    readonly missingSources: readonly string[];
+    // (undocumented)
+    readonly pass: boolean;
+    readonly recall?: number;
+}
+
+// @public
+export interface RetrievalExpectation {
+    readonly forbiddenDocIds?: readonly string[];
+    readonly k?: number;
+    readonly minRecallAtK?: number;
+    readonly requiredDocIds?: readonly string[];
+    readonly requiredSources?: readonly string[];
+}
+
+// @public
+export interface RetrievalMatchers<R = unknown> {
+    toMatchRetrieval(expected: RetrievalExpectation): R;
+}
 
 // @public
 export type ReturnedCheckOf<TSelf, TDto extends DtoClass> = IsKnown<TSelf> extends false ? unknown : InstanceType<TDto> extends ReturnedValueOf<ReturnedOf<TSelf>> ? unknown : {
@@ -1012,22 +1147,25 @@ export interface StudioOptions {
 }
 
 // @public
-export function testAgent(agent: Class, options: TestAgentOptions): Promise<AgentRunner>;
+export function testAgent<TAgent extends Class>(agent: TAgent, options?: TestAgentOptions): Promise<AgentRunner<TAgent>>;
 
 // @public
 export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> {
     readonly components?: readonly Class[];
-    readonly workflow: Class;
+    readonly workflow?: Class;
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "auditLogOf" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "auditLogOf" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
     ready(): Promise<void>;
+    renderAgentPrompt(agent: Class, input: AgentInput, options?: TestRunOptions): Promise<RenderedPrompt>;
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
-    runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+    // (undocumented)
+    runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+    runArbiter<TTarget extends Class>(arbiter: Class, target: TTarget, answer: ArbiterAnswerOf<TTarget>, options?: TestRunOptions): Promise<UnitRun<boolean>>;
     runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
     runTool<TInput, TOutput>(tool: ToolClassOf<TInput, TOutput>, input: TInput, options?: TestRunOptions): Promise<UnitRun<ToolOutput<TOutput>>>;
     readonly settings: Readonly<Record<string, AgentsConfigOf<string>>>;
@@ -1184,8 +1322,11 @@ export interface TestModule {
     mockService<T>(service: Class<T>): Mocked<T>;
     // (undocumented)
     mockTool(tool: Class): ToolScript;
+    ready(): Promise<void>;
+    renderAgentPrompt(agent: Class, input: AgentInput, options?: TestRunOptions): Promise<RenderedPrompt>;
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
-    runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+    runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+    runArbiter<TTarget extends Class>(arbiter: Class, target: TTarget, answer: ArbiterAnswerOf<TTarget>, options?: TestRunOptions): Promise<UnitRun<boolean>>;
     runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
     runTool<TInput, TOutput>(tool: ToolClassOf<TInput, TOutput>, input: TInput, options?: TestRunOptions): Promise<UnitRun<ToolOutput<TOutput>>>;
 }
@@ -1234,7 +1375,7 @@ export interface TestStepOptions {
 }
 
 // @public
-export function testUnit<TTarget extends Class | readonly Class[], TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(component: TTarget, options?: UnitModelOptions<TTarget extends Class ? InstanceType<TTarget> : unknown, TExecution, TTenant>): TTarget extends readonly Class[] ? PiiRunner : TTarget extends Class ? UnitRunnerOf<TTarget> : never;
+export function testUnit<TTarget extends Class | readonly Class[], TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(component: TTarget, options?: UnitModelOptions<TTarget extends Class ? InstanceType<TTarget> : unknown, TExecution, TTenant> & (TTarget extends Class<RagSource> ? Pick<RagUnitOptions, "documents"> : unknown)): TTarget extends readonly Class[] ? PiiRunner : TTarget extends Class ? UnitRunnerOf<TTarget> : never;
 
 // @public
 export function testWith<TApplication extends Class>(application: ApplicationClass<TApplication>, options?: TestWithOptions): TestAPI<WorkflowFixtures>;
@@ -1244,6 +1385,7 @@ export interface TestWithOptions extends TestWithSeams {
     readonly allowNetwork?: readonly string[];
     readonly concurrency?: TestConcurrency;
     readonly env?: TestEnvOverrides | undefined;
+    readonly execution?: Readonly<Record<string, unknown>>;
     readonly instances?: number | readonly TestInstanceOptions[];
     readonly only?: readonly Class[];
     readonly profile?: ProfileSelection | undefined;
@@ -1368,6 +1510,10 @@ export type TurnFor<TSelf> = IsKnown<TSelf> extends false ? ScriptedTurn : [Kind
 
 // @public
 export interface UnitCallOptions {
+    readonly execution?: Readonly<Record<string, unknown>> | undefined;
+    readonly model?: UnitModelScript | undefined;
+    readonly ownerId?: string | undefined;
+    readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
     readonly timeout?: Milliseconds;
 }
 
@@ -1386,6 +1532,7 @@ export type UnitModelScript<TSelf = unknown> = TurnFor<TSelf> | readonly TurnFor
 
 // @public
 export interface UnitOptions<TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext> extends Omit<TestContextOptions<TExecution, TTenant>, "application"> {
+    readonly allowNetwork?: readonly string[];
     readonly env?: TestEnvOverrides;
     readonly ownerId?: string;
     readonly services?: readonly ServiceEntry[];
@@ -1405,7 +1552,7 @@ export type UnitRunnerOf<TClass extends Class> = IsFlowNode<InstanceType<TClass>
     route(input: never): unknown;
 } ? FailClosed<RouterRunner<RecordedInputOf<InstanceType<TClass>>, RouterAnswerOf<InstanceType<TClass>>>, RouterAnswerOf<InstanceType<TClass>>> : InstanceType<TClass> extends {
     judge(input: never): unknown;
-} ? TClass extends Class<object> ? FailClosed<JudgeRunner<JudgeOutputOf<TClass>>, JudgeOutputOf<TClass>> : never : InstanceType<TClass> extends RagSource ? RagRunner : OtherUnitRunners<InstanceType<TClass>>;
+} ? TClass extends Class<object> ? FailClosed<JudgeRunner<JudgeOutputOf<TClass>>, JudgeOutputOf<TClass>> : never : InstanceType<TClass> extends RagSource ? RagRunner : IsComponentUnit<InstanceType<TClass>> extends true ? ComponentRunner<InstanceType<TClass>> : OtherUnitRunners<InstanceType<TClass>>;
 
 // @public
 export const UNSCRIPTED_SUMMARY = "(summary of the earlier turns)";
@@ -1533,6 +1680,12 @@ export interface WorkflowMatchers<R = unknown> {
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "RateLimited".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "ServerError".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "NetworkError".
+// src/rag/retrieval-evaluation.ts - (ae-undocumented) Missing documentation for "pass".
+// src/rag/retrieval-evaluation.ts - (ae-undocumented) Missing documentation for "missingDocIds".
+// src/rag/retrieval-evaluation.ts - (ae-undocumented) Missing documentation for "missingSources".
+// src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "input".
+// src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "reply".
+// src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "now".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "monotonicNow".
 // src/testing/compensation-matchers.ts - (ae-undocumented) Missing documentation for "reason".
@@ -1649,11 +1802,13 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "failure".
 // src/testing/slices.ts - (ae-undocumented) Missing documentation for "invoke".
 // src/testing/slices.ts - (ae-undocumented) Missing documentation for "routeTo".
-// src/testing/slices.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/slices.ts - (ae-undocumented) Missing documentation for "run".
 // src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "__call".
 // src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "run".
+// src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "stream".
+// src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "renderPrompt".
 // src/testing/test-app.ts - (ae-undocumented) Missing documentation for "clock".
+// src/testing/test-app.ts - (ae-undocumented) Missing documentation for "runAgent".
 // src/testing/test-model-provider.ts - (ae-undocumented) Missing documentation for "complete".
 // src/testing/test-model-provider.ts - (ae-undocumented) Missing documentation for "decide".
 // src/testing/test-module.ts - (ae-undocumented) Missing documentation for "mockTool".
@@ -1716,6 +1871,9 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/units/test-tool-interceptor.ts - (ae-undocumented) Missing documentation for "afterToolCall".
 // src/testing/units/test-tool.ts - (ae-undocumented) Missing documentation for "execute".
 // src/testing/units/test-tool.ts - (ae-undocumented) Missing documentation for "__call".
+// src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "title".
+// src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "url".
+// src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/testing/units/unit-types.ts - (ae-undocumented) Missing documentation for "output".
 
 // (No @packageDocumentation comment for this package)

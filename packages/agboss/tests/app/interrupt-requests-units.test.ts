@@ -12,6 +12,7 @@ import {
   interruptOf,
   isStop,
   markedInterruptOf,
+  markedInterruptStrictOf,
   maskedOperatorReason,
   reasonOfError,
   requestValueOf,
@@ -200,6 +201,30 @@ describe("markedInterruptOf", () => {
     expect(
       await markedInterruptOf({ markedOf: () => Promise.reject(new Error("down")) }, TREE),
     ).toBeUndefined();
+  });
+});
+
+describe("markedInterruptStrictOf (#1238)", () => {
+  it("reads the marks as markedInterruptOf does", async () => {
+    const row = (marks: object) => ({ markedOf: () => Promise.resolve(marks) });
+    expect(
+      await markedInterruptStrictOf(row({ isCancelRequested: true }) as never, TREE),
+    ).toStrictEqual({ kind: "cancel", mode: "immediate" });
+    expect(
+      await markedInterruptStrictOf(
+        row({ isCancelRequested: false, stop: { mode: InterruptMode.AfterStep } }) as never,
+        TREE,
+      ),
+    ).toStrictEqual({ kind: "stop", mode: "after-step" });
+    expect(
+      await markedInterruptStrictOf(row({ isCancelRequested: false }) as never, TREE),
+    ).toBeUndefined();
+  });
+
+  it("rethrows a store error: a lease take never reads it as no cancel", async () => {
+    await expect(
+      markedInterruptStrictOf({ markedOf: () => Promise.reject(new Error("down")) }, TREE),
+    ).rejects.toThrow("down");
   });
 });
 

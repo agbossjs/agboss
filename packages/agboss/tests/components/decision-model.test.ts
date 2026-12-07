@@ -8,6 +8,8 @@ import { testExecutionContext } from "../../src/testing/index.js";
 import { usageRecord } from "../helpers.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { inRunOnce } from "../../src/app/idempotency-scope.js";
+import { LimitError } from "../../src/core/error-families/limit-errors.js";
+import { withModelCalls } from "../../src/components/model-call-bound.js";
 
 const request = {
   state: { text: "3 results" },
@@ -172,6 +174,26 @@ describe("DecisionModel (#1313)", () => {
     expect(bare).toBeInstanceOf(SpendOutsideStepError);
     expect(closed).toBeInstanceOf(SpendOutsideStepError);
     expect(service).not.toHaveBeenCalled();
+  });
+
+  it("a tool's `maxModelCalls` refuses the decision past it before any request, and spends nothing for it", async () => {
+    const reportUsage = vi.fn();
+    const service = vi.fn(answering);
+    const model = new LiveDecisionModel("tool:x", service);
+
+    const failure = await withModelCalls("tools.x", 1, () =>
+      runInFrame(frameOf(), () =>
+        inToolCallFrame("call_1", { reportUsage }, async () => {
+          await model.decide(request);
+          return model.decide(request);
+        }),
+      ),
+    ).catch((thrown: unknown) => thrown);
+
+    expect(failure).toBeInstanceOf(LimitError.Agent);
+    expect(failure).toMatchObject({ key: "tools.x.maxModelCalls", limit: 1, actual: 2 });
+    expect(service).toHaveBeenCalledOnce();
+    expect(reportUsage).toHaveBeenCalledOnce();
   });
 
   it("a failure that billed nothing reports nothing: no empty entry in the spend", async () => {

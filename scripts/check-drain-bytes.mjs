@@ -63,7 +63,7 @@ function* sources(dir) {
     return;
   }
   for (const name of names) {
-    if (SKIP.has(name) || name.startsWith(".git")) continue;
+    if (SKIP.has(name) || name.startsWith(".git") || name.startsWith(".stryker-tmp")) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) yield* sources(path);
     else if (SOURCE.test(name)) yield path;

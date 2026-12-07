@@ -26,13 +26,34 @@ describe("the include lists of the mutation shards", () => {
        import { readShards, includeOf } from ${JSON.stringify(join(scripts, "mutation-shards.mjs"))};
        const shards = await readShards();
        const stale = [];
+       const repo = ${JSON.stringify(join(scripts, ".."))};
        for (const [name, shard] of Object.entries(shards))
-         for (const pattern of includeOf(shard.configFile))
-           if (globSync(pattern, { cwd: process.cwd() }).length === 0) stale.push(name + ": " + pattern);
+         for (const pattern of includeOf(shard.configFile, repo, shard.package))
+           if (globSync(pattern, { cwd: repo + "/" + shard.package }).length === 0) stale.push(name + ": " + pattern);
        console.log(JSON.stringify(stale));`,
     );
 
     expect(stale).toEqual([]);
+  });
+
+  it("the shards of the CLI are read beside the core's, named cli-<shard>, each in its own package (#1485)", async () => {
+    const read = await evaluate<Record<string, { package: string; workspace: string }>>(
+      `import { readShards } from ${JSON.stringify(join(scripts, "mutation-shards.mjs"))};
+       const shards = await readShards();
+       console.log(JSON.stringify(Object.fromEntries(Object.entries(shards).map(([name, shard]) => [name, { package: shard.package, workspace: shard.workspace }]))));`,
+    );
+
+    expect(read["cli-supply-chain"]).toEqual({
+      package: "packages/agboss-cli",
+      workspace: "@agboss/cli",
+    });
+    expect(read["cli-stream"]?.package).toBe("packages/agboss-cli");
+    expect(read.stream).toEqual({ package: "packages/agboss", workspace: "@agboss/core" });
+    expect(
+      Object.entries(read)
+        .filter(([name]) => name.startsWith("cli-"))
+        .every(([, shard]) => shard.package === "packages/agboss-cli"),
+    ).toBe(true);
   });
 
   it("every shard runs at least one test and mutates at least one file", async () => {

@@ -6,6 +6,7 @@
  * the sweep removes what was admitted before its cutoff and not at it, and a store keeps a copy.
  */
 import { describe, expect, it } from "vitest";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import {
   InMemoryMeshRequestRepository,
@@ -230,5 +231,64 @@ describe("#1374: the SQLite mesh request store on its own", () => {
     expect(String(error)).toContain("mesh request response");
     expect(String(error)).toContain("peer peer-1, idempotencyKey key-1");
     expect(String(error)).not.toContain("ssn-078-05-1166");
+  });
+
+  it("checkpoints and truncates its write-ahead log through scrubStorage after an erasure", async () => {
+    const path = temporarySqlitePath();
+    const store = new SqliteMeshRequestRepository(connectionTo(path));
+    await store.saveIfAbsent(at(NINE));
+    await store.eraseData({
+      scope: { kind: ErasureKind.Tenant, tenantId: "acme" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+
+    await expect(store.scrubStorage()).resolves.toEqual({ file: path, isClean: true });
+  });
+});
+
+const erasableStores: readonly (readonly [
+  string,
+  () => InMemoryMeshRequestRepository | SqliteMeshRequestRepository,
+])[] = [
+  ["in memory", () => new InMemoryMeshRequestRepository(new InMemoryDatabase())],
+  ["SQLite", () => new SqliteMeshRequestRepository(connectionTo(temporarySqlitePath()))],
+];
+
+describe.each(erasableStores)("#1471: the mesh request store %s eraseData", (_kind, make) => {
+  it("reports mesh_requests as notSelected below tenant scope and erases only the requested tenant", async () => {
+    const store = make();
+    const second = { ...KEY, idempotencyKey: "call_2" };
+    const otherTenant = { ...KEY, tenantId: "other" };
+    await store.saveIfAbsent(at(NINE));
+    await store.saveIfAbsent(at(NINE, second));
+    await store.saveIfAbsent(at(NINE, otherTenant));
+
+    const ownerReport = await store.eraseData({
+      scope: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "alice" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+
+    expect(ownerReport).toEqual({
+      erased: {},
+      tombstoned: {},
+      cleared: {},
+      notSelected: ["mesh_requests"],
+    });
+    expect(await store.findByKey(KEY)).toBeDefined();
+
+    const tenantReport = await store.eraseData({
+      scope: { kind: ErasureKind.Tenant, tenantId: "acme" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
+    });
+
+    expect(tenantReport).toEqual({
+      erased: { mesh_requests: 2 },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    });
+    expect(await store.findByKey(KEY)).toBeUndefined();
+    expect(await store.findByKey(second)).toBeUndefined();
+    expect(await store.findByKey(otherTenant)).toBeDefined();
   });
 });

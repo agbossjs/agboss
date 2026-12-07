@@ -4,6 +4,7 @@
  */
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { ProfileError } from "../../src/config/profile-error.js";
+import { SurfaceError } from "../../src/trust/canonical.js";
 import { ModelFailure } from "../../src/models/model-failure.js";
 import {
   AppCloseTimeoutError,
@@ -26,11 +27,20 @@ import {
   FakeGatewayErrorKind,
 } from "../../src/testing/gateway/fake-payment-gateway.js";
 import { ModelCallFailedError } from "../../src/testing/script.js";
+import { RescoreBudgetExceeded } from "../../src/eval/rescore/rescorer.js";
+import { EvalDraftNameTakenError } from "../../src/eval/seed/draft-of-run.js";
+import { HoldoutRefusal, HoldoutUnavailableError } from "../../src/eval/holdout/refusal.js";
+import { HoldoutStoreError } from "../../src/eval/holdout/store.js";
 import { fx } from "./error-options.fx.js";
 
 const message = "it went wrong";
 export const plainFixtures: Readonly<Record<string, object>> = Object.fromEntries([
   fx(ProfileError, { message }),
+  fx(EvalDraftNameTakenError, { message }),
+  fx(RescoreBudgetExceeded, { message }),
+  fx(HoldoutStoreError, { reason: "conflict" }),
+  fx(HoldoutUnavailableError, { reason: HoldoutRefusal.NoStore }),
+  fx(SurfaceError, { path: "judge:a", reason: "a value with no canonical form" }),
   fx(TestFailure, { code: "test.app-closed", message }),
   fx(LiveCallBlockedError, { message }),
   fx(CassetteMissingError, { message }),

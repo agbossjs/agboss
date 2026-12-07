@@ -22,7 +22,7 @@ const tmp = new URL("../../.scaffold-tmp", import.meta.url).pathname;
 const project = join(tmp, `desk-${String(process.pid)}`);
 
 /** tsc, the framework's ESLint rules, prettier, the project's own tests, `agboss describe` of its application. */
-function check(): string {
+function check(withGate = true): string {
   // `agboss check` writes the generated types the project compiles against (#272 S7); the
   // application is package.json's (#268 AC1)
   const checked = agbossIn(project, ["check"]);
@@ -33,6 +33,11 @@ function check(): string {
   expect(lint.ok, lint.out).toBe(true);
   const tests = vitestOf(project);
   expect(tests.ok, tests.out).toBe(true);
+  // #997: the project gate — every component has a test that asserts something, and `npm test` passes
+  if (withGate) {
+    const gate = agbossIn(project, ["gate", "run", "pull-request"]);
+    expect(gate.ok, gate.out).toBe(true);
+  }
   const describeOut = agbossIn(project, ["describe"]);
   expect(describeOut.ok, describeOut.out).toBe(true);
   return describeOut.out;
@@ -75,18 +80,27 @@ describe("agboss create / agboss generate end to end", () => {
     const out = check();
 
     // #305 AC3: the coding agents' files; the skills create wrote are current for agboss check
-    for (const file of ["AGENTS.md", "CLAUDE.md", ".agents/skills/agboss/SKILL.md"])
+    for (const file of [
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".agents/skills/agboss/SKILL.md",
+      ".agents/skills/agboss-evolve/SKILL.md",
+      ".agents/skills/agboss-pipeline/SKILL.md",
+    ])
       expect(existsSync(join(project, file)), file).toBe(true);
     // #983 AC1: fresh project: one copy, the Claude link resolves to it
     expect(linkWarnings).toEqual([]);
-    expect(lstatSync(join(project, ".claude/skills/agboss")).isSymbolicLink()).toBe(true);
-    expect(
-      new Set(
-        [".agents/skills/agboss/SKILL.md", ".claude/skills/agboss/SKILL.md"].map((file) =>
-          realpathSync(join(project, file)),
-        ),
-      ).size,
-    ).toBe(1);
+    for (const skill of ["agboss", "agboss-evolve", "agboss-pipeline"]) {
+      expect(lstatSync(join(project, ".claude/skills", skill)).isSymbolicLink(), skill).toBe(true);
+      expect(
+        new Set(
+          [`.agents/skills/${skill}/SKILL.md`, `.claude/skills/${skill}/SKILL.md`].map((file) =>
+            realpathSync(join(project, file)),
+          ),
+        ).size,
+        skill,
+      ).toBe(1);
+    }
     expect(agbossIn(project, ["check"]).out).not.toContain("skills:");
     expect(out).toContain("desk-workflow 0.1.0");
     // #272: the generated workflow is one path — start → main router → an agent → the finish
@@ -191,11 +205,33 @@ describe("agboss create / agboss generate end to end", () => {
         ),
       () => planGenerate("router", "escalation-router", { workflow }, project),
       () => planGenerate("workflow", "onboarding-workflow", {}, project),
+      // #998: the components written beside a workflow, each with its draft test
+      () => planGenerate("action", "close-order-action", { workflow }, project),
+      () => planGenerate("service", "order-book-service", { workflow }, project),
+      () => planGenerate("guardrail", "no-promises-guardrail", { workflow }, project),
+      () => planGenerate("pii-policy", "order-id-pii-policy", { workflow }, project),
+      () => planGenerate("judge", "polite-judge", { workflow }, project),
+      () => planGenerate("eval-suite", "desk-eval-suite", { workflow }, project),
     ]) {
       await applyChanges(project, await plan());
     }
 
-    const out = check();
+    // #998: what `generate` writes is compiled, linted and run — and drafted: its tests are todos, which
+    // the project gate counts as no test until they assert something (#997)
+    const out = check(false);
+    const gate = agbossIn(project, ["gate", "check", "pull-request"]);
+    expect(gate.ok, gate.out).toBe(false);
+    expect(gate.out).toContain("test.incomplete BillingAgent");
+    expect(gate.out).toContain("test.incomplete TicketsSearchTool");
+    // the components generated beside the workflow are not in its flow, so the application does not reach them yet
+    expect(gate.out).not.toContain("CloseOrderAction");
+    // an eval suite is a declaration: no unit test is asked for it
+    expect(gate.out).not.toContain("DeskEvalSuite");
+    expect(gate.out).not.toContain("test.missing");
+    // `generate test --missing` has nothing to add: every draft is written
+    const missing = agbossIn(project, ["generate", "test", "--missing", "--json"]);
+    expect(missing.ok, missing.out).toBe(true);
+    expect((JSON.parse(missing.stdout) as { created?: string[] }).created ?? []).toEqual([]);
 
     expect(out).toMatch(/billing-agent .*\n\s+Handles invoices/);
     // a new agent joins the router's choice — a route in the main router and an .onRoute(…) in the flow
@@ -243,6 +279,6 @@ describe("agboss create / agboss generate end to end", () => {
 
     expect([module, "src/routers/main/main.router.ts"].map(read)).toEqual(before);
     expect(read("src/routers/escalation/escalation.router.ts")).toContain(FINISH_ROUTE_TEXT);
-    check();
+    check(false);
   }, 240_000);
 });

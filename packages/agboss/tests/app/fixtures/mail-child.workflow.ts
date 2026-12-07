@@ -22,6 +22,7 @@ import {
 } from "../../helpers/shared-infrastructure.js";
 import { asked, MailLog, SendEmail } from "./mail.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /**
  * #336 AC2 — a rolling deploy of a child workflow: the parent `mail-parent-workflow` stays 1.0.0,
@@ -42,6 +43,8 @@ export class HoldQuery {
 @Tool({
   name: "mail-hold-tool",
   description: "Waits",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: HoldQuery,
   output: HoldQuery,
   deps: [ExecutionContext],
@@ -108,7 +111,14 @@ export class MailParentStart {}
 })
 export class MailParentFinish {}
 
-const child = { name: "mail-child-workflow", defaults: { tools: { maxToolCalls: 3 } } };
+const child = {
+  name: "mail-child-workflow",
+  defaults: {
+    models: { maxTokens: 1000 },
+    actions: { timeout: hours(1) },
+    tools: { maxToolCalls: 3 },
+  },
+};
 
 @Workflow({
   ...child,

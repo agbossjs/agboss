@@ -20,6 +20,8 @@ import type { ProviderGate } from "./provider-gate.js";
 export interface ResilienceOptions {
   readonly provider: string;
   readonly timeout: Milliseconds;
+  /** A streamed answer's total wall-clock ceiling per attempt, whatever data keeps coming (#1462). */
+  readonly maxStreamDuration: Milliseconds;
   /** What it retries and how long it waits; absent: a failed call is not tried again. */
   readonly retryPolicy?: RetryPolicy | undefined;
   /** The provider's breaker (its state in the application's `RateLimitRepository`); none = never open. */
@@ -123,7 +125,12 @@ export async function runModelCall<T>(
   caller: AbortSignal | null | undefined,
 ): Promise<T> {
   const clock = options.clock ?? systemClock;
-  const limits = { gate: options.gate, timeout: options.timeout, clock };
+  const limits = {
+    gate: options.gate,
+    timeout: options.timeout,
+    maxStreamDuration: options.maxStreamDuration,
+    clock,
+  };
   // open, or half-open with every probe taken: the call is refused
   if ((await options.breaker?.admit()) === "refused") throw circuitOpenError(options.provider);
   for (let tries = 1; ; tries++) {

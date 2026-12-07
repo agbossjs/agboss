@@ -2,8 +2,8 @@ import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import { ExecutionObserverManager } from "../core/observer-manager.js";
 import { executionIdsOf, type Clock } from "../infrastructure/clock.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
-import { frameworkLogOf, type FrameworkLog, type Logger } from "../infrastructure/logger.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
+import { frameworkLogOf, type FrameworkLog } from "../infrastructure/logger.js";
 import {
   connectMcpServers,
   type McpConnections,
@@ -15,8 +15,7 @@ import type { ExecutionTracing } from "../tracing/index.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { GraphDeps } from "../graph/deps.js";
 import type { AgentExecutionDeps } from "../run/types.js";
-import { configSnapshot, executionVersions } from "../run/versions.js";
-import { shortVersion, stableJson } from "../turns/index.js";
+import { shortVersion, type BuildDrift } from "../turns/index.js";
 import type { StepSlots } from "./step-slots.js";
 import type { StepEntries } from "../flow/runtime/step-entries.js";
 import type { CompensationParts } from "../flow/runtime/compensation/registry.js";
@@ -54,12 +53,25 @@ export function containerDepsOf(
  */
 export const observedBy = (
   observer: ExecutionObserverManager | undefined,
-  logger: Logger,
-  clock: Clock,
+  infrastructure: Pick<Infrastructure, "logger" | "clock" | "businessClock">,
   mask: ObservabilityMask,
 ): { readonly observer: ExecutionObserverManager; readonly log: FrameworkLog } => ({
   observer: (observer ?? new ExecutionObserverManager([])).masked((event) => mask.value(event)),
-  log: frameworkLogOf(logger, clock, (message) => mask.text(message)),
+  // stamped by the business time (#884)
+  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure), (message) =>
+    mask.text(message),
+  ),
+});
+
+/** The clocks a workflow's deps keep: the runtime's, and the business one when it is another (#884). */
+export const clockPartsOf = (
+  infrastructure: Pick<Infrastructure, "clock" | "businessClock">,
+): { readonly clock: Clock; readonly businessClock?: Clock } => ({
+  clock: infrastructure.clock,
+  ...(infrastructure.businessClock === undefined ||
+  infrastructure.businessClock === infrastructure.clock
+    ? {}
+    : { businessClock: infrastructure.businessClock }),
 });
 
 /** Closes what the app opened besides its components: MCP connections, tracing. */
@@ -127,32 +139,20 @@ export const treeDepsOf = (
   ...(fingerprintKeys === undefined ? {} : { fingerprintKeys }),
 });
 
-/** Stores the config snapshot of this version; warns when the version already had other content. */
-export async function versionWarnings(deps: AgentExecutionDeps<string>): Promise<string[]> {
-  const { configVersion, configHash } = executionVersions(deps);
-  const { drift } = await deps.turns.rememberConfig(
-    deps.config.name,
-    configVersion,
-    configHash,
-    stableJson(configSnapshot(deps)),
-  );
-  return drift
-    ? [
-        `config "${deps.config.name}" ${configVersion} changed without a version bump (hash ${shortVersion(configHash)})`,
-      ]
-    : [];
-}
+/** The warning of a workflow whose version another build registered with another config hash (#1465). */
+const driftWarning = (drift: BuildDrift): string =>
+  `config "${drift.workflow}" ${drift.version} changed without a version bump (hash ${shortVersion(drift.configHash)})`;
 
-/** The config snapshot's write and the warnings it adds (#747): written once the stores started. */
-export function configKeeperOf(deps: AgentExecutionDeps<string>): {
+/** The drift warnings of a workflow (#747, #1465): added once its application's build registered. */
+export function configKeeperOf(deps: Pick<AgentExecutionDeps<string>, "config">): {
   readonly warnings: readonly string[];
-  readonly rememberConfig: () => Promise<void>;
+  readonly warnDrift: (drift: readonly BuildDrift[]) => void;
 } {
   const warnings: string[] = [];
-  const rememberConfig = async (): Promise<void> => {
-    warnings.push(...(await versionWarnings(deps)));
+  const warnDrift = (drift: readonly BuildDrift[]): void => {
+    warnings.push(...drift.filter((one) => one.workflow === deps.config.name).map(driftWarning));
   };
-  return { warnings, rememberConfig };
+  return { warnings, warnDrift };
 }
 
 /** What a workflow saves its roots' history with: the store and what a record is made of. */
@@ -196,6 +196,7 @@ export interface HistorySources {
   readonly infrastructure: {
     readonly auditLog?: AuditLogReader | undefined;
     readonly outboundCalls?: OutboundCallsReader | undefined;
+    readonly businessClock?: Clock | undefined;
   };
 }
 
@@ -209,7 +210,8 @@ export const historyKeeperOf = (
     : {
         executionHistory: {
           repository: sources.executionHistory,
-          clock: parts.clock,
+          // the history's times are the business time (#884)
+          clock: sources.infrastructure.businessClock ?? parts.clock,
           application: parts.contexts.application,
           mask: parts.pii.observability,
           answers: parts.answers,

@@ -6,7 +6,8 @@ import {
   applicationsListing,
   type ApplicationDeclaration,
 } from "./application.js";
-import { applicationModule, declaredContextsOf, workflowModules } from "./assemble.js";
+import { applicationModule, workflowModules } from "./assemble.js";
+import { declaredContextsOf } from "./assemble-fields.js";
 import { contextTokensOf } from "../components/context-tokens.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import { applicationsNear } from "../loader/application-files.js";

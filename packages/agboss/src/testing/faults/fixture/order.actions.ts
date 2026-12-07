@@ -6,10 +6,11 @@ import {
   type Tracked,
 } from "../../../index.js";
 import { FAULT_BUSINESS_ROWS, type FaultBusinessRows } from "../fault-stores.js";
-import { hours } from "../../../units/index.js";
+import { hours, seconds } from "../../../units/index.js";
 import { fenceOf } from "../../../flow/context/execution-fence.js";
 import { FaultChargeDto, FaultReservationDto, FaultOrderDto } from "./order.dto.js";
 import { FaultPodLink, FaultStepPoint } from "./pod-link.js";
+import { FencedEffectRepository } from "../../../infrastructure/fenced-effect.repository.js";
 
 /**
  * The fault fixture's undoable reservation and its fenced charge (#484): the reservation is undone
@@ -36,10 +37,12 @@ export const whereOf = (
 });
 
 @Action({
+  timeout: seconds(3600),
   name: "fault-release-action",
   description: "Undoes the order's reservation",
+  effect: "idempotent",
   input: { reservation: FaultReservationDto },
-  deps: [ApplicationContext, ExecutionContext, FaultPodLink],
+  deps: [ApplicationContext, ExecutionContext, FaultPodLink, FencedEffectRepository],
 })
 export class FaultReleaseAction {
   constructor(
@@ -61,8 +64,11 @@ export class FaultReleaseAction {
 }
 
 @Action({
+  timeout: seconds(3600),
   name: "fault-reserve-action",
   description: "Reserves the order",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: FaultOrderDto },
   output: FaultReservationDto,
   compensateWith: FaultReleaseAction,
@@ -98,8 +104,10 @@ const chargeIdOf = (result: unknown, receipt: { readonly chargeId: string }): st
     : receipt.chargeId;
 
 @Action({
+  timeout: seconds(3600),
   name: "fault-charge-action",
   description: "Charges the order: one business row, in the fenced effect's transaction",
+  effect: "idempotent",
   input: { reservation: FaultReservationDto },
   output: FaultChargeDto,
   deps: [ApplicationContext, ExecutionContext, Idempotency, FAULT_BUSINESS_ROWS, FaultPodLink],

@@ -14,6 +14,7 @@ import { ambiguousPairOf } from "../../src/dto/ambiguity.js";
 import { onStart } from "./fixtures/paths.js";
 import { KitWorkflowStart } from "./fixtures/kit.fixture.js";
 import { Ttl } from "../../src/index.js";
+import { seconds } from "../../src/units/index.js";
 
 class ScoreDto {
   @Text() vendor!: string;
@@ -107,7 +108,13 @@ describe("#1288a: [dto.ambiguous-one-of]", () => {
   });
 
   const check = (output: unknown, name: string) => {
-    @Action({ name: `${name}-action`, description: "d", output: output as never })
+    @Action({
+      timeout: seconds(30),
+      name: `${name}-action`,
+      description: "d",
+      effect: "read-only",
+      output: output as never,
+    })
     class Vendor {
       execute(): unknown {
         return undefined;
@@ -128,6 +135,15 @@ describe("#1288a: [dto.ambiguous-one-of]", () => {
 
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toContain("ScoreDto and LooseScoreDto");
+    expect(found[0]?.nodes).toEqual(["ambiguous-one-action"]);
+    expect(found[0]?.message).toBe(
+      "ambiguous-one-workflow: ambiguous-one-action: ScoreDto and LooseScoreDto are not distinguishable by their fields — one plain value could be either; give them a field the other lacks (a kind field), or return one class",
+    );
+  });
+
+  it("an action whose output is one class, or none, has nothing to tell apart", () => {
+    expect(check(ScoreDto, "single-class")).toEqual([]);
+    expect(check(undefined, "no-output")).toEqual([]);
   });
 
   it("so does a polymorphic list", () => {

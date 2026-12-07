@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { QueuedChildExecution } from "../../../infrastructure/child-execution-queue.repository.js";
 
 /**
@@ -6,12 +7,11 @@ import type { QueuedChildExecution } from "../../../infrastructure/child-executi
  * reclaim it once its lease in `ExecutionLeaseRepository` is free, and an ended or paused child
  * wakes the parent waiting for it. Only hints: a woken claimer still has to claim the row, a
  * reclaimer still has to take the child's lease, a woken parent still reads the row.
+ *
+ * The hints are the process's — except inside an eval attempt (#884, `inOwnChildSignals`): every attempt
+ * has hints of its own, so with `--concurrency` above 1 a child queued in one attempt never wakes the
+ * claimers of another.
  */
-
-const claimers = new Set<() => void>();
-const reclaimers = new Set<(row: QueuedChildExecution) => void>();
-const claiming = new Set<string>();
-const waiting = new Map<string, Set<AbortController>>();
 
 /** A parent's watch on one child, opened before it reads the row so no end is missed. */
 export interface ChildEndWatch {
@@ -20,64 +20,115 @@ export interface ChildEndWatch {
   close(): void;
 }
 
-export const remoteChildSignals = {
-  /** Calls `claim` whenever a child is queued in this process; returns how to stop. */
+/** One set of hints: the claimers, the reclaimers, the children being claimed and the parents waiting. */
+class ChildSignals {
+  readonly #claimers = new Set<() => void>();
+  readonly #reclaimers = new Set<(row: QueuedChildExecution) => void>();
+  readonly #claiming = new Set<string>();
+  readonly #waiting = new Map<string, Set<AbortController>>();
+
   onQueued(claim: () => void): () => void {
-    claimers.add(claim);
+    this.#claimers.add(claim);
     return () => {
-      claimers.delete(claim);
+      this.#claimers.delete(claim);
     };
-  },
+  }
 
-  /** A child was queued: every claimer of this process (except `exclude`, if given) looks now. */
   queued(exclude?: () => void): void {
-    for (const claim of [...claimers]) if (claim !== exclude) claim();
-  },
+    for (const claim of [...this.#claimers]) if (claim !== exclude) claim();
+  }
 
-  /** Calls `reclaim` when a waiting parent sees a `Running` child row (#333 PR 4). */
   onRunning(reclaim: (row: QueuedChildExecution) => void): () => void {
-    reclaimers.add(reclaim);
+    this.#reclaimers.add(reclaim);
     return () => {
-      reclaimers.delete(reclaim);
+      this.#reclaimers.delete(reclaim);
     };
-  },
+  }
 
-  /** A waiting parent saw `row` `Running`: a live worker reclaims it if its lease is free. */
   running(row: QueuedChildExecution): void {
-    for (const reclaim of [...reclaimers]) reclaim(row);
-  },
+    for (const reclaim of [...this.#reclaimers]) reclaim(row);
+  }
 
-  /** Marks `key` while its claimer acquires its initial lease; returns how to unmark. */
   enterClaim(key: string): () => void {
-    claiming.add(key);
+    this.#claiming.add(key);
     return () => {
-      claiming.delete(key);
+      this.#claiming.delete(key);
     };
-  },
+  }
 
-  /** Whether a claimer in this process is acquiring `key`'s initial lease right now. */
   isClaiming(key: string): boolean {
-    return claiming.has(key);
-  },
+    return this.#claiming.has(key);
+  }
 
   watchEnd(key: string): ChildEndWatch {
     const woken = new AbortController();
-    const forKey = waiting.get(key) ?? new Set<AbortController>();
+    const forKey = this.#waiting.get(key) ?? new Set<AbortController>();
     forKey.add(woken);
-    waiting.set(key, forKey);
+    this.#waiting.set(key, forKey);
     return {
       signal: woken.signal,
       close: () => {
         forKey.delete(woken);
-        if (forKey.size === 0 && waiting.get(key) === forKey) waiting.delete(key);
+        if (forKey.size === 0 && this.#waiting.get(key) === forKey) this.#waiting.delete(key);
       },
     };
+  }
+
+  ended(key: string): void {
+    this.#waiting.get(key)?.forEach((watcher) => {
+      watcher.abort();
+    });
+  }
+}
+
+const processSignals = new ChildSignals();
+const scoped = new AsyncLocalStorage<ChildSignals>();
+
+/** The hints of the code that is running: its attempt's, else the process's. */
+const current = (): ChildSignals => scoped.getStore() ?? processSignals;
+
+/** Runs `body` — and everything it starts — on hints of its own (an eval attempt, #884). */
+export function inOwnChildSignals<T>(body: () => Promise<T>): Promise<T> {
+  return scoped.run(new ChildSignals(), body);
+}
+
+export const remoteChildSignals = {
+  /** Calls `claim` whenever a child is queued in this process; returns how to stop. */
+  onQueued(claim: () => void): () => void {
+    return current().onQueued(claim);
+  },
+
+  /** A child was queued: every claimer of this process (except `exclude`, if given) looks now. */
+  queued(exclude?: () => void): void {
+    current().queued(exclude);
+  },
+
+  /** Calls `reclaim` when a waiting parent sees a `Running` child row (#333 PR 4). */
+  onRunning(reclaim: (row: QueuedChildExecution) => void): () => void {
+    return current().onRunning(reclaim);
+  },
+
+  /** A waiting parent saw `row` `Running`: a live worker reclaims it if its lease is free. */
+  running(row: QueuedChildExecution): void {
+    current().running(row);
+  },
+
+  /** Marks `key` while its claimer acquires its initial lease; returns how to unmark. */
+  enterClaim(key: string): () => void {
+    return current().enterClaim(key);
+  },
+
+  /** Whether a claimer in this process is acquiring `key`'s initial lease right now. */
+  isClaiming(key: string): boolean {
+    return current().isClaiming(key);
+  },
+
+  watchEnd(key: string): ChildEndWatch {
+    return current().watchEnd(key);
   },
 
   /** The child `key` ended (or paused / released its lease): its parent reads its row now. */
   ended(key: string): void {
-    waiting.get(key)?.forEach((watcher) => {
-      watcher.abort();
-    });
+    current().ended(key);
   },
 };

@@ -20,6 +20,8 @@ import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import { requireComponent } from "../../components/metadata.js";
 import { TestSetupError } from "../errors.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
+import type { HistoryTurn } from "../../flow/runtime/history.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
 import { ModelKind } from "../../llm/decision-errors.js";
@@ -27,17 +29,22 @@ import type { JudgeBinding } from "../../llm/registry.js";
 import { providerKindsOf } from "../../models/resolution.js";
 import { isModelProviderClass, modelProviderOf } from "../../models/model-provider.decorator.js";
 import { judgeKeyOf } from "../scripted-gateway.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import { unitChatSettings } from "./unit-models.js";
 import type { FileContent } from "../../files/file-bytes.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
-/** A judge's input with `toolCalls` (#395) and `files` (#899) optional: `[]` when not given. */
+/**
+ * A judge's input with `toolCalls` (#395), `retrievals` and `history` (#887) and `files` (#899)
+ * optional: `[]` when not given, so a unit test written before them needs no edit.
+ */
 export type JudgeRunnerInput<TOutput> =
   JudgedOutput<TOutput> extends infer TInput
     ? TInput extends unknown
-      ? Omit<TInput, "toolCalls" | "files"> & {
+      ? Omit<TInput, "toolCalls" | "retrievals" | "history" | "files"> & {
           readonly toolCalls?: readonly ToolCallRecord[];
+          readonly retrievals?: readonly RagCallRecord[];
+          readonly history?: readonly HistoryTurn[];
           readonly files?: readonly FileContent[];
         }
       : never
@@ -107,10 +114,10 @@ function bindingOf(
 
 /**
  * A `@Judge` on its own (#262 S55, S62): created by its own container (its `deps`, `overrides`,
- * the `environment`); its injected `JudgeModel` is its own `@Judge({ model })` answering from
+ * the `environment`); its injected judge model is its own `@Judge({ model })` answering from
  * `model` — `decideWith(…)` on a decision model, `replyWith(…)` on a chat model (`ConfigError.ModelKind`
  * for the wrong call, as at run time). Each call runs `judge(input)` in a step's frame; the
- * verdict is `output`, the model calls `spend` (`judge:<name>`). A declarative judge (#1290) has its model answer the verdict: script it with `replyWith('{"passed":true,"reason":""}')`, or `decideWith({ verdict: 0.9 })` on a decision model; unscripted it passes. A code judge (no `JudgeModel` in its `deps`)
+ * verdict is `output`, the model calls `spend` (`judge:<name>`). A declarative judge (#1290) has its model answer the verdict: script it with `replyWith('{"passed":true,"reason":""}')`, or `decideWith({ verdict: 0.9 })` on a decision model; unscripted it passes. A code judge (no judge model in its `deps`)
  * runs its `judge(input)` alone — no `model` script (one is a `TestSetupError`), no spend.
  */
 export function judgeUnit<
@@ -125,7 +132,7 @@ export function judgeUnit<
   const { meta } = checkedJudgeOf(`testUnit(${judge.name})`, judge);
   if (isCodeJudge(meta) && options.model !== undefined)
     throw new TestSetupError({
-      message: `testUnit(${judge.name}): ${meta.name} injects no JudgeModel (it is decided by code) — it calls no model; leave out model`,
+      message: `testUnit(${judge.name}): ${meta.name} injects no JudgeChatModel or JudgeDecisionModel (it is decided by code) — it calls no model; leave out model`,
     });
   const site = new UnitSite(options);
   site.scriptModel(judgeKeyOf(meta.name), judge.name, options.model);
@@ -144,20 +151,22 @@ export function judgeUnit<
         given as { readonly variant?: unknown; readonly output?: unknown },
       ),
       toolCalls: given.toolCalls ?? [],
+      retrievals: given.retrievals ?? [],
+      history: given.history ?? [],
       files: given.files ?? [],
     } as never;
     // the container creates the class itself: an instance of the judge, `judge` included
     const handler = site.instanceOf(judge) as RunnableJudge;
-    const frame = {
-      component: judge,
-      caller: judgeKeyOf(meta.name),
-      ...callTimeoutOf(call.timeout),
-    };
+    const frame = { component: judge, caller: judgeKeyOf(meta.name), ...callFrameOf(call) };
     // a declarative judge's criterion, read as at assembly (#1290)
     const declared = await loadedCriterionOf(meta);
     return site.run(frame, ({ spent }: { readonly spent: UsageRecord[] }) => {
       const model = meteredModel({ name: meta.name, binding }, spent);
-      return verdictOfJudge({ name: meta.name, handler, declared, binding }, input, model);
+      return verdictOfJudge(
+        { name: meta.name, handler, declared, binding, maxModelCalls: meta.maxModelCalls },
+        input,
+        model,
+      );
     });
   };
   return Object.assign(run, { clock: site.clock });

@@ -5,7 +5,7 @@
 import {
   Agent,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -13,9 +13,15 @@ import {
 } from "../../src/index.js";
 import { PlainTextDto, Text } from "../../src/dto/index.js";
 
-@Judge({ name: "flow-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "flow-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class FlowJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(`Is this fine? ${output.text}`);
@@ -62,9 +68,15 @@ export class ColorDto {
   color!: string;
 }
 
-@Judge({ name: "shape-judge", model: "local/judge", output: ShapeDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "shape-judge",
+  model: "local/judge",
+  output: ShapeDto,
+  deps: [JudgeChatModel],
+})
 export class ShapeJudge implements JudgeHandler<ShapeDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<ShapeDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(`Is this shape fine? ${output.shape}`);

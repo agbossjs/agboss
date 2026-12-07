@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { assertPausedRunInstants } from "../paused-run-instants.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { decodePausedRun, encodePausedRun, type PausedExecution } from "../../app/paused-runs.js";
+import { ActorShape, actorIdsOf } from "../../core/actors/actor-shapes.js";
+import { PAUSED_RUNS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 
 const PausedRow = z.object({
   // the row's own key columns: they name a run whose text cannot be parsed
@@ -13,7 +16,12 @@ const PausedRow = z.object({
 });
 
 function toPausedExecution(row: unknown): PausedExecution {
-  const r = PausedRow.parse(row);
+  const r = readStoredRow({
+    what: "paused run",
+    row,
+    schema: PausedRow,
+    ids: (columns) => idsOfColumns(columns, { threadId: "thread_id", runId: "run_id" }),
+  });
   const run = decodePausedRun(r.run, { threadId: r.thread_id, runId: r.run_id });
   const tenantId: unknown = Reflect.get(run, "tenantId");
   return {
@@ -36,7 +44,8 @@ export class SqlitePausedRunRows {
 
   save(paused: PausedExecution, at: Date): void {
     assertPausedRunInstants(paused);
-    const { run } = paused;
+    const actors = actorsOf(this.database);
+    const run = actors.guard.value(paused.run.tenantId, ActorShape.PausedRun, paused.run);
     this.database
       .prepare("INSERT OR REPLACE INTO paused_executions VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(
@@ -48,6 +57,12 @@ export class SqlitePausedRunRows {
         paused.configHash,
         at.toISOString(),
       );
+    actors.index(
+      PAUSED_RUNS_ACTORS,
+      run.tenantId,
+      [run.threadId],
+      actorIdsOf(ActorShape.PausedRun, run),
+    );
   }
 
   delete(tenantId: string, threadId: string): void {

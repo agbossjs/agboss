@@ -4,6 +4,7 @@ import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
 import type { CliIo, CommandContext, CommandHandler, CommandOutcome } from "./context.js";
 import { envelopeOf, envelopeText, failedEnvelope, oneLine } from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
+import { closestName } from "./did-you-mean.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
 import { printVersion, versionsAt } from "./version.js";
@@ -14,17 +15,21 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   run: async () => (await import("../cli.js")).handle,
   describe: async () => (await import("../describe.js")).handle,
   check: async () => (await import("../check.js")).handle,
+  gate: async () => (await import("../gate.js")).handle,
+  build: async () => (await import("../build.js")).handle,
   explain: async () => (await import("../explain.js")).handle,
   skills: async () => (await import("../skills/cli.js")).handle,
   rag: async () => (await import("../rag-index.js")).handle,
   executions: async () => (await import("../executions.js")).handle,
   hub: async () => (await import("../hub/hub-cli.js")).handle,
+  holds: async () => (await import("../holds.js")).handle,
+  snapshots: async () => (await import("../snapshots.js")).handle,
+  erase: async () => (await import("../erase.js")).handle,
+  signers: async () => (await import("../eval/signers-handle.js")).handle,
+  holdout: async () => (await import("../eval/holdout-handle.js")).handle,
   dev: async () => (await import("../dev.js")).handle,
   studio: async () => (await import("../studio.js")).handle,
   eval: async () => (await import("../eval/cli.js")).handle,
-  replay: async () => (await import("../eval/cli.js")).handle,
-  golden: async () => (await import("../eval/cli.js")).handle,
-  compare: async () => (await import("../eval/cli.js")).handle,
   create: async () => (await import("./create.js")).handle,
   generate: async () => (await import("./generate.js")).handle,
   migrate: async () => (await import("./migrate.js")).handle,
@@ -34,11 +39,20 @@ interface Call {
   readonly command: string;
   readonly json: boolean;
   readonly debug: boolean;
+  /** `--quiet`: no progress or diagnostic line on stderr; the result and an error stay. */
+  readonly quiet: boolean;
   readonly io: CliIo;
 }
 
-const unknownCommand = (given: string): CliError =>
-  new CliError("usage", "usage.unknown-command", `unknown command "${given}" — see agboss help`);
+const unknownCommand = (given: string): CliError => {
+  const closest = closestName(given, Object.keys(COMMANDS));
+  return new CliError(
+    "usage",
+    "usage.unknown-command",
+    `unknown command "${given}" — see agboss help${closest === undefined ? "" : `. Did you mean "${closest}"?`}`,
+    closest === undefined ? {} : { hint: `use ${closest}`, details: { closest } },
+  );
+};
 
 /** `agboss help [<command> [<subcommand>]] [--json]`, `agboss <command> [<subcommand>] --help`. */
 function help(call: Call, topic: string | undefined, subtopic?: string): number {
@@ -74,16 +88,18 @@ function subcommandOf(
   if (spec?.subcommands === undefined) return undefined;
   const found = spec.subcommands[given];
   if (found !== undefined) return found;
-  const known = Object.keys(spec.subcommands).join(" | ");
+  const names = Object.keys(spec.subcommands);
+  const closest = closestName(given, names);
   throw new CliError(
     "usage",
     "usage.unknown-command",
-    `unknown subcommand "${command} ${given}" — expected ${command} ${known}; see agboss help ${command}`,
+    `unknown subcommand "${command} ${given}" — expected ${command} ${names.join(" | ")}${closest === undefined ? "" : `. Did you mean "${closest}"?`}; see agboss help ${command}`,
+    closest === undefined ? {} : { hint: `use ${command} ${closest}`, details: { closest } },
   );
 }
 
 /**
- * A command made of subcommands (#396: `agboss eval run | score`): the first argument chooses one;
+ * A command made of subcommands (#396: `agboss eval run | show`): the first argument chooses one;
  * none → the command's help (its subcommands listed) and a usage error, exit 2.
  */
 async function dispatchSubcommand(
@@ -133,8 +149,13 @@ function contextOf(
     positionals,
     json: call.json,
     io: call.io,
-    say: (line: string) => human.write(`${line}\n`),
-    warn: (line: string) => call.io.stderr.write(`${line}\n`),
+    // under --json the human lines are on stderr: --quiet drops them, the envelope has everything
+    say: (line: string) => {
+      if (!(call.quiet && call.json)) human.write(`${line}\n`);
+    },
+    warn: (line: string) => {
+      if (!call.quiet) call.io.stderr.write(`${line}\n`);
+    },
   };
 }
 
@@ -176,7 +197,7 @@ async function dispatch(call: Call, rest: readonly string[]): Promise<number> {
 
 /**
  * The `agboss` command line (#198): `argv` after `agboss` → an exit code. 0 ok · 1 internal · 2 usage ·
- * 3 invalid project · 4 conflict · 5 quality. Errors are one line on stderr (a stack only with `--debug`); with
+ * 3 language · 4 conflict · 5 quality · 6 compatibility · 7 project gate · 8 eval blocked. Errors are one line on stderr (a stack only with `--debug`); with
  * `--json`, stdout carries one envelope and nothing else.
  */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
@@ -187,7 +208,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     command: isHelp ? "help" : commandName(given),
     json: argv.includes("--json"),
     debug: argv.includes("--debug"),
-    io,
+    quiet: argv.includes("--quiet"),
+    io: { ...io, trustedEnv: io.trustedEnv ?? { ...io.env } },
   };
   try {
     return await dispatch(call, isHelp ? argv.slice(1) : rest);

@@ -53,6 +53,8 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
 describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
   it("AC1: every kind lands next to its kind, wired, and the example stays green", async () => {
     for (const [kind, name, options] of KINDS)
@@ -114,8 +116,12 @@ describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
       project,
     );
 
+    // the draft test of the agent (#998) is one of the files that exist
     await expect(applyChanges(project, again)).rejects.toThrow(
-      `Already exists: src/agents/billing/billing.agent.ts, src/agents/billing/billing.prompt.md. Already wired: ${module}: BillingAgent already in OnboardingMainRouter's .onRoute(…)s; ${router}: BillingAgent already in routes. Nothing was written — rerun with --force to regenerate the files and keep the existing wiring`,
+      new RegExp(
+        `^Already exists: src/agents/billing/billing\\.agent\\.ts, src/agents/billing/billing\\.prompt\\.md, \\S*billing\\.agent\\.test\\.ts\\. Already wired: ${escaped(module)}: BillingAgent already in OnboardingMainRouter's \\.onRoute\\(…\\)s; ${escaped(router)}: BillingAgent already in routes\\. Nothing was written — rerun with --force to regenerate the files and keep the existing wiring$`,
+        "u",
+      ),
     );
 
     const forced = agbossIn(project, [

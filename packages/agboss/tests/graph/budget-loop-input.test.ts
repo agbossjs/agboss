@@ -2,6 +2,7 @@ import { StepError } from "../../src/core/error-families/step-errors.js";
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import { usd } from "../../src/units/index.js";
+import { RagCallMode } from "../../src/flow/runtime/rag-calls.js";
 /**
  * #1366 (budget-loop shard) — the budget rules of an agent's input step, each on its own over fakes: the check
  * before a model call that reads a file (with the spend of the loop so far), the failures that rise as they are and
@@ -92,6 +93,7 @@ function setup(options: { withRuntime?: boolean; guardrails?: unknown[] } = {}) 
   vi.mocked(gatherKnowledge).mockResolvedValue({
     block: "",
     records: [record(0.125, "rag")],
+    searches: [],
   });
   vi.mocked(filePiecesOf).mockResolvedValue(pieces());
   return { node: makeInputNode(deps as never), tally, check };
@@ -121,12 +123,45 @@ describe("#1366: the input's spend is counted at once", () => {
 
   it("an input with no knowledge, guardrail or file spends nothing, and is still tallied once", async () => {
     const { node, tally } = setup();
-    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "", records: [] });
+    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "", records: [], searches: [] });
 
     const out = await node(stateOf(), undefined);
 
     expect(tally).toHaveBeenCalledWith([], ["a"]);
     expect(out.usage).toEqual([]);
+  });
+
+  it("each search of the knowledge bases is a context retrieval of this agent, at the turn the thread is in", async () => {
+    const { node } = setup();
+    vi.mocked(gatherKnowledge).mockResolvedValue({
+      block: "",
+      records: [],
+      searches: [
+        { rag: "docs", query: "hello", results: [] },
+        { rag: "faq", query: "hello", results: [] },
+      ],
+    });
+
+    const out = await node(stateOf({ history: [{}, {}] }), undefined);
+
+    expect(out.retrievals).toStrictEqual([
+      {
+        rag: "docs",
+        query: "hello",
+        results: [],
+        mode: RagCallMode.Context,
+        agent: "alpha",
+        turnIndex: 2,
+      },
+      {
+        rag: "faq",
+        query: "hello",
+        results: [],
+        mode: RagCallMode.Context,
+        agent: "alpha",
+        turnIndex: 2,
+      },
+    ]);
   });
 
   it("keeps the files' tally, transcriptions and the digests of the files its model saw", async () => {
@@ -249,7 +284,7 @@ describe("#1366: the request the input step builds", () => {
 
   it("the knowledge block is trimmed and joined to the input message after a blank line", async () => {
     const { node } = setup();
-    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "  K  \n", records: [] });
+    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "  K  \n", records: [], searches: [] });
 
     const out = await node(stateOf(), undefined);
 

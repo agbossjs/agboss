@@ -1,8 +1,8 @@
 import {
   describedLimitsOf,
   referencedVariablesOf,
-  unsetVariablesOf,
   worstCaseLimitsOf,
+  notCountedLine,
   worstCaseReportLines,
   worstCaseRowsOf,
   type AssembledApplication,
@@ -26,7 +26,7 @@ export interface StartReport {
 
 /** The process variables the application's components read, as data. */
 export interface VariablesReport {
-  readonly variables: readonly (ProcessVariable & { readonly isSet: boolean })[];
+  readonly variables: readonly ProcessVariable[];
 }
 
 /** What `agboss check` reports besides its problems. */
@@ -43,8 +43,7 @@ export interface CheckReport {
 /** How a variable is needed: required, with a default, or optional (`env.optional`, #266 S90). */
 const presenceLabel = (found: VariablesReport["variables"][number]): string => {
   if (found.optional) return ", optional";
-  if (found.required) return found.isSet ? "" : ", not set";
-  return ", has a default";
+  return found.required ? "" : ", has a default";
 };
 
 /** `the application needs 3 process variables:`, then one aligned line per variable. */
@@ -60,26 +59,23 @@ function variableLines(report: VariablesReport): readonly string[] {
   ];
 }
 
-/** The check report of an assembled application. */
-export function checkReportOf(
-  assembled: AssembledApplication,
-  env: NodeJS.ProcessEnv = {},
-): CheckReport {
+/**
+ * The check report of an assembled application: a pure function of it — no process variable is
+ * read, so the report is the same on every machine (#1464); whether a variable is set is the project
+ * gate's to say (`agboss gate check`).
+ */
+export function checkReportOf(assembled: AssembledApplication): CheckReport {
   const title = `${assembled.name} ${assembled.version}${assembled.profiles.length === 0 ? "" : `, profiles ${assembled.profiles.join("+")}`}`;
   const cases = assembled.workflows.flatMap((workflow) => {
-    const limits = describedLimitsOf(workflow);
-    return limits.worstCases.map((worst) => ({ worst, limits: worstCaseLimitsOf(limits) }));
+    const limits = describedLimitsOf(workflow, assembled.workflows);
+    return limits.worstCases.map((worst) => ({ worst, limits: worstCaseLimitsOf(limits, worst) }));
   });
-  // a variable the selected profile gives through configureEnv is set for the application
-  const unset = new Set(unsetVariablesOf(assembled, env).map((found) => found.variable));
-  const variables = referencedVariablesOf(assembled).map((found) => ({
-    ...found,
-    isSet: found.required ? !unset.has(found.variable) : (env[found.variable] ?? "") !== "",
-  }));
+  const variables = referencedVariablesOf(assembled);
   const environment = variables.length === 0 ? undefined : { variables };
   const lines = [
     title,
     ...cases.flatMap(({ worst, limits }) => ["", ...worstCaseReportLines(worst, limits)]),
+    ...(cases.length === 0 ? [] : ["", notCountedLine()]),
     ...(environment === undefined ? [] : ["", ...variableLines(environment)]),
   ];
   return {

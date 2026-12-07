@@ -31,6 +31,19 @@ export class StreamStalledError extends Error {
   }
 }
 
+/**
+ * A streamed answer still running past the provider's `maxStreamDuration`, whatever data it sent
+ * (#1462): a trickle of chunks never trips the stall bound, this one ends it. Named `TimeoutError`,
+ * so it reads as `ModelFailure.Timeout`.
+ */
+export class StreamTooLongError extends Error {
+  override name = "TimeoutError";
+
+  constructor(readonly limit: Milliseconds) {
+    super(`the model's stream ran past its ${String(limit)} ms ceiling`);
+  }
+}
+
 /** The most that is read waiting for the first content before the client gets the stream as it is. */
 const MOST_PEEKED = 1_048_576;
 
@@ -75,6 +88,20 @@ interface Quiet {
   waited: number;
 }
 
+function waitBoundOf(
+  idle: Idle,
+  waited: number,
+): { readonly delay: number; readonly reason: () => Error } {
+  const stallLeft = idle.timeout - waited;
+  const stalled = (): Error => new StreamStalledError(idle.timeout);
+  const { total } = idle;
+  if (total === undefined) return { delay: stallLeft, reason: stalled };
+  const totalLeft = total.limit - (idle.clock.monotonicNow() - total.startedAt);
+  return totalLeft <= stallLeft
+    ? { delay: totalLeft, reason: () => new StreamTooLongError(total.limit) }
+    : { delay: stallLeft, reason: stalled };
+}
+
 /**
  * One read of the body under the stall bound: the idle timer counts only while this waits for the
  * provider, and a read that brings no progress (a `:` comment) does not restart it: what is left of
@@ -86,12 +113,11 @@ async function readWithin(
   quiet: Quiet,
 ): Promise<Awaited<ReturnType<Reader["read"]>>> {
   if (idle === undefined) return await reader.read();
-  const left = idle.timeout - quiet.waited;
-  const stall = (): StreamStalledError => new StreamStalledError(idle.timeout);
-  const timer = timeoutOn(idle.clock, Math.max(0, left) as Milliseconds, stall);
+  const bound = waitBoundOf(idle, quiet.waited);
+  const timer = timeoutOn(idle.clock, Math.max(0, bound.delay) as Milliseconds, bound.reason);
   const stalled = new Promise<never>((_resolve, reject) => {
     timer.signal.addEventListener("abort", () => {
-      reject(timer.signal.reason as StreamStalledError); // what the timer aborted with, made above
+      reject(timer.signal.reason as Error); // what the timer aborted with, made above
     });
   });
   const startedAt = idle.clock.monotonicNow();
@@ -175,10 +201,15 @@ function replayed(
   });
 }
 
-/** The longest a streamed answer may be quiet between two chunks (#1125), counted on the clock. */
+/** The longest a streamed answer may be quiet between two chunks (#1125) and run in all (#1462), counted on the clock. */
 export interface Idle {
   readonly clock: Clock;
   readonly timeout: Milliseconds;
+  /**
+   * The provider's `maxStreamDuration` (#1462): the answer's total wall-clock ceiling from
+   * `startedAt` (the clock's monotonic time at the request), whatever data keeps coming.
+   */
+  readonly total?: { readonly startedAt: number; readonly limit: Milliseconds };
 }
 
 /** What watches a guarded body to its end. */

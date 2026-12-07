@@ -52,8 +52,10 @@ class DownOnFailedStore extends InMemoryOutboundCallRepository {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "declined-twice-action",
   description: "Sends one call from two places of one step at once; the provider declines",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency, PaymentGateway],
 })
@@ -91,8 +93,10 @@ class DeclinedTwiceAction {
 const lost = new ExecutionLeaseLostError({ rootExecutionId: "execution-1" });
 
 @Action({
+  timeout: seconds(30),
   name: "handed-over-twice-action",
   description: "Two calls of one key at once; the first one's send is handed over",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency, PaymentGateway],
 })

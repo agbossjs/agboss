@@ -45,12 +45,17 @@
   "scripts": {
     "build": "npm run build -w @agboss/core -w @agboss/cli -w @agboss/langfuse",
     "dev": "npm run dev -w @agboss/core",
-    "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js .",
+    "lint": "npm run lint:core-src && npm run lint:core-tests && npm run lint:cli-src && npm run lint:cli-tests && npm run lint:rest",
+    "lint:core-src": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/agboss/src",
+    "lint:core-tests": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/agboss/tests",
+    "lint:cli-src": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/agboss-cli/src",
+    "lint:cli-tests": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/agboss-cli/tests",
+    "lint:rest": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js . --ignore-pattern packages/agboss/src --ignore-pattern packages/agboss/tests --ignore-pattern packages/agboss-cli/src --ignore-pattern packages/agboss-cli/tests",
     "format": "prettier --write . && node scripts/format-flows.mjs",
     "format:check": "prettier --check .",
     "typecheck": "npm run typecheck --workspaces",
     "coverage": "npm run coverage --workspaces",
-    "check": "npm run check:static && npm run coverage && npm run check:models",
+    "check": "node scripts/check-node.mjs && npm run check:static && npm run coverage && npm run check:models",
     "check:static": "npm run check:root && npm run check:suppressions && npm run check:installs && npm run check:real-time && npm run check:drain-bytes && npm run check:types && npm run build && npm run check -w flow-patterns-example && npm run check:api && npm run check:docs && npm run format:check && npm run lint && npm run check:knip && npm run typecheck",
     "smoke": "npm run smoke -w @agboss/core",
     "studio": "npm run build && npm run studio -w flow-patterns-example",
@@ -66,8 +71,10 @@
     "check:types": "node scripts/check-types.mjs",
     "check:api": "node scripts/api-report.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:wiki": "scripts/wiki.sh check",
     "api:update": "node scripts/api-report.mjs --write",
-    "check:packed": "npm run build && node scripts/check-packed.mjs"
+    "check:packed": "npm run build && node scripts/check-packed.mjs",
+    "test:benchmark": "node --import tsx benchmarks/eval-scale.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

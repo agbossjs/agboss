@@ -2,7 +2,6 @@ import { Window2Memory } from "../../helpers/window-memory.js";
 import {
   Agent,
   Workflow,
-  TokenLimit,
   WorkflowFinish,
   WorkflowStart,
   Ttl,
@@ -70,7 +69,7 @@ export class Answer {}
     .toAgent(Writer)
     .toFinish(Answer)],
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+    models: { temperature: 0, maxTokens: 1000 },
     tools: { maxToolCalls: 2 },
   },
   memory: Window2Memory,

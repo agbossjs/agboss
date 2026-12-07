@@ -88,6 +88,7 @@ export class OwnerApproval {}
 @Tool({
   name: "save-shortlist-tool",
   description: "Saves jobs",
+  effect: "at-least-once", reason: "the shortlist is saved under the call's idempotency key, so a repeat overwrites the same row",
   approval: OwnerApproval,
   input: ChosenJobs,
   output: SavedJobs,
@@ -109,14 +110,14 @@ export class SaveShortlist {
 export class OrderBook { statusOf(orderId: string): Promise<string> { return Promise.resolve(`order ${orderId} shipped`); } }
 export class OrderQuery { @Text() orderId!: string; }
 export class OrderInfo { @Text() status!: string; }
-@Tool({ name: "order-status-tool", description: "An order's status", input: OrderQuery, output: OrderInfo, deps: [OrderBook] })
+@Tool({ name: "order-status-tool", description: "An order's status", effect: "read-only", input: OrderQuery, output: OrderInfo, deps: [OrderBook] })
 export class OrderStatus {
   constructor(private readonly book: OrderBook) {}
   async execute({ orderId }: OrderQuery): Promise<OrderInfo> { return { status: await this.book.statusOf(orderId) }; }
 }
 export class JobQuery { @Text() query!: string; }
 export class JobList { @List(Text) jobs!: string[]; }
-@Tool({ name: "greenhouse-jobs-tool", description: "Finds jobs", input: JobQuery, output: JobList })
+@Tool({ name: "greenhouse-jobs-tool", description: "Finds jobs", effect: "read-only", input: JobQuery, output: JobList })
 export class GreenhouseJobs { execute(): Promise<JobList> { return Promise.resolve({ jobs: [] }); } }
 @Agent({ name: "scout-agent", description: "Finds jobs", prompt: inline("Find jobs."), model, tools: [GreenhouseJobs, OrderStatus] }) export class Scout {}
 @Agent({ name: "shortlist-agent", description: "Saves jobs", prompt: inline("Save jobs."), model, tools: [SaveShortlist] }) export class Shortlist {}
@@ -243,7 +244,7 @@ workflows too, on the profiles of `src/config/` next to the application file
 layered left to right), as `createApp(App, { profile })` does, with the models still scripted and no
 keys (#895, #1318). Without a `profile` a test runs on `test` — never on dev's values — and no
 `test.config.*` is no layer. The read-only `app.settings` (by workflow name) is what the profiles
-applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toBe("low")`; its
+applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`; its
 `version` is the profile's. An unknown profile is a `ProfileError` listing the profiles that exist,
 and a model a profile switches to one its provider does not list fails the assembly with
 `[model.unknown-model]`, not the first call. See [Configuration](Configuration#profiles-srcconfig-1318).
@@ -642,7 +643,8 @@ with no tenant of its own and none from `testWith(App, { tenant })`
   runs in an execution of its own, so an injected `ExecutionContext` reads (`step.callId`
   `"tool-slice"`);
 - `app.runRouter(X, text)` → the node it chooses;
-- `app.runAgent(X, task)` → its answer (its model, prompt and tools; no flow, no approval pause);
+- `app.runArbiter(X, Target, answer)` → `UnitRun<boolean>`: whether the `@Arbiter` counts an answer of `Target`, as a launch's quorum asks it (a code arbiter's `@Arbitrate(Target)` method or a model arbiter's criterion; one that throws is `StepError.Arbiter`);
+- `app.runAgent(X, input, options?)` → an `AgentRun` (`output`, `spend`, `answer`, `variant`, `toolCalls`, `judgeVerdicts`, `guardrailDecisions`): the agent's own visit — its model, prompt, tools, interceptors, guardrails, PII policies, memory and judges — with no flow and no approval pause (a gated tool is approved); `app.renderAgentPrompt(X, input)` what its model would read, with no model call;
 - `app.runAction(X, input)` → what its `execute` gives, in a step's frame of an execution of its own.
 
 ### `testModule` and `testAgent` — a slice of an application (#1328)
@@ -653,10 +655,49 @@ assembles the workflows and services you list — nothing else of the applicatio
 A workflow in `components` goes to the application's `workflows`, every other class to its `providers`;
 the rest of the options are `testWith`'s (`services`, `profile`, `only`, …) and the `@Application`'s
 (`tenantContext`, `budgets`, `storage`, `piiPolicies`, …). It gives `runAgent`, `runAction`, `runTool`,
-`runRouter` (the slices above), `get(token)`, `clock`, `mockModel`, `mockTool`, `mockAction`, `mockService`,
-`mockMcp`, `mockRag`, `mockA2A`, and `close()` — which fails the test for a script nothing used.
-`await testAgent(DeskAgent, { workflow: DeskWorkflow, … })` is one agent of it as a function of its input
-message (`await agent("Where is order 9?")`), its model `agent.mockModel()`.
+`runRouter`, `runArbiter`, `renderAgentPrompt` (the slices above), `get(token)`, `clock`, `mockModel`, `mockTool`, `mockAction`, `mockService`,
+`mockMcp`, `mockRag`, `mockA2A`, and `close()` — which fails the test for a script nothing used. A module
+is built with the test's `tenant` and `execution` values, as `testWith` is.
+
+### `testAgent` — one agent, no workflow (#995)
+
+`const agent = await testAgent(DeskAgent, { components: [DeskModelProvider], modelProvider: DeskModelProvider })`
+runs one `@Agent` on its own, at `$0`: no `@Workflow` or `@Application` of yours. An agent's prompt, model, tools
+and judges are its own declaration, so the test assembles around it a workflow of one agent, the services its tools,
+judges and guardrails reach through their `deps` (listed for you: `agent.mockService(OrderBook)` finds the one its
+tool uses), and budgets far above what a scripted test spends. Naming `{ workflow: DeskWorkflow }` runs the agent as
+that workflow configures it (its defaults, services and policies).
+
+```ts no-check: DeskAgent and its fixtures are the project's
+const agent = await testAgent(DeskAgent, { components: [DeskModelProvider], modelProvider: DeskModelProvider });
+agent.mockService(OrderBook).find.mockResolvedValue("arrived broken");
+agent.mockModel().thenReturn(callTool(LookupTool, { orderId: "9" }), replyWith(DeskAnswerDto, { text: "It arrived broken." }));
+
+const run = await agent.run("Where is order 9?", { tenant: { tenantId: "acme" } });
+
+expect(run.answer).toMatchObject({ text: "It arrived broken." });
+expect(run.toolCalls).toHaveLength(1);
+```
+
+- `await agent(input)` is the reply — a text agent's text, else its answer's JSON; `agent.run(input)` is the
+  `AgentRun` of the same call; `agent.stream(input)` is an async iterable of the call's stream events with the
+  call's `result`; `await agent.renderPrompt(input)` is `{ instructions, message }`, what the model reads before
+  its first turn.
+- `input` is a string — the message as the model reads it — or the agent's declared `input` fields as plain values
+  (`{ query: { orderId: "7" } }`, no tracked DTOs): the framework renders them into the message as the flow does,
+  and a field the agent does not declare is a `TestSetupError`.
+- A call takes `{ tenant, execution, history, ownerId, model }`: the tenant and the execution-context values of
+  that call (over the `tenant` / `execution` of the runner's options: an application that declares an
+  `executionContext` refuses a call with neither), the thread's earlier turns the agent remembers
+  (`history: [{ input, reply }]`), and its own model turns for the call (`model: replyWith(…)`, queued after
+  `mockModel()`'s). A runner declared once in a `describe` serves every `it` this way.
+- Judges are symmetric: a code `@Judge` always runs; a model `@Judge` nobody scripted passes (so a test of
+  something else stays green); `agent.mockModel(PoliteJudge).thenReturn(replyWith("no"), replyWith("yes"))`
+  exercises its rejection and the agent's retry.
+- The components' lifecycle (`onInit` / `onStart` at the runner's first call, `onStop` / `onDestroy` at
+  `agent.close()`) runs once per runner, and `close()` fails the test for a script nothing used.
+- The network is blocked for the call alone, for every unit runner and module (`allowNetwork: ["localhost"]` to
+  open a loopback server): tests running at once never share each other's hosts.
 
 ### `mockRag` and `mockA2A` — the other boundaries
 
@@ -690,6 +731,7 @@ pause is `test.no-open-pause`.
 | `toHaveScriptedToolCalls([Tool, …])`             | `mockModel(Agent)`         | its model called exactly these tools, in order (was `toHaveCalledTools`, #395) |
 | `toHaveCalledTools([Tool, …])`                   | a run result             | each tool was called at least once by the root's agents, in any order, whatever its status; `.not`: none of them was (#395) |
 | `toHaveToolCallMatching(Tool, partialOrCheck)`   | a run result             | some call of `Tool` has an input matching the deep partial, or the check `(input) => boolean` (run on calls whose input passed the tool's input check); `.not`: none does (#395) |
+| `toMatchRetrieval({ requiredDocIds?, requiredSources?, forbiddenDocIds?, minRecallAtK?, k? })` | a `testUnit(Rag)` run or its results | within the first `k` results (all without `k`): none of `forbiddenDocIds`, every `requiredSources`, and every `requiredDocIds` (or `minRecallAtK` of them, in `(0, 1]`); `.not`: it does not match; the pure `evaluateRetrieval(results, expectation)` gives the same verdict (#996) |
 | `toHaveBeenAskedWith({ input?, system?, … })`      | `mockModel(X)`             | some request has these parts (strings as substrings) |
 | `toHaveChildExecutions(W, [{ item, finish \| failedWith \| cancelled }, …])` | a run result | the executions of child workflow `W` in the result's tree, in item order, are exactly these (#263) |
 | `toHaveHandledError(E, { at?, by? })`             | a run result             | an error of `E` (or caused by one) happened at `at` and the side path starting at `by` took it (#263) |
@@ -721,13 +763,13 @@ export class OrderQuery {
 export class OrderInfo {
   @Text() status!: string;
 }
-@Tool({ name: "get-order-tool", description: "An order", input: OrderQuery, output: OrderInfo })
+@Tool({ name: "get-order-tool", description: "An order", effect: "read-only", input: OrderQuery, output: OrderInfo })
 export class GetOrderTool {
   execute({ orderId }: OrderQuery): Promise<OrderInfo> {
     return Promise.resolve({ status: `order ${orderId} shipped` });
   }
 }
-@Tool({ name: "delete-order-tool", description: "Deletes", input: OrderQuery, output: OrderInfo })
+@Tool({ name: "delete-order-tool", description: "Deletes", effect: "at-least-once", reason: "a repeated delete of the same order is accepted", input: OrderQuery, output: OrderInfo })
 export class DeleteOrderTool {
   execute(): Promise<OrderInfo> {
     return Promise.resolve({ status: "deleted" });
@@ -1026,6 +1068,20 @@ beside them (`examples/flow-patterns`: `tests/desk/workflows/desk/__snapshots__/
 `agboss generate` writes tests there, and the shipped skills' snippets keep to it
 (`packages/agboss/tests/docs/skills-layout.test.ts`).
 
+### The test contract of the project gate (#997, #998)
+
+A project turns on `tests: { required: true, command: "npm test" }` in `gates.yaml` (`agboss create` writes it):
+`agboss gate check` then reads the source — nothing is run — and wants a test that asserts something for every
+component the application reaches that has code of its own (a tool, an action, a router, an arbiter, a judge, a
+channel, a service, a budget, a guardrail or a PII policy with a method, …), one that runs every workflow (it
+references the workflow or one of its starts), and a `testAgent` one for an agent with tools, knowledge, judges,
+guardrails, memory, files or a structured output. Declarations — an application, a storage, a start, an endpoint,
+an eval suite, a zero-method guardrail or provider — need none. `todo`, a skipped test, a test with no assertion and
+`.only` do not count (`[test.incomplete]`), nor does a missing file (`[test.missing]`); the gate says that a test
+exists and is not empty, not that it is good. `agboss generate test --missing` writes a draft of `it.todo`s for each
+component that has none (`agboss generate test <src-file>…` for given files), never over a file that exists, and
+`agboss gate run` runs `tests.command` after `gate check` (exit 7 when it fails).
+
 ## Compile-time tests
 
 Type mistakes are tested too: a `*.test.ts` line marked `// @ts-expect-error — <reason>` must stay a
@@ -1064,7 +1120,7 @@ call in the frame of its step, as the flow would: an `ExecutionContext` of the e
 takes them and checked by the classes' field decorators, a wrong one a `ValidationError.DtoInvalid` when the
 runner is made — else the default tenant), `executionContext.signal` aborting
 after `timeout` on the runner's `VirtualClock` (`run.clock`), `SpendRecorder` and the component's
-model calls into the call's `spend`. A component that calls a model answers from `model` — one turn
+model calls into the call's `spend`. A call takes `{ tenant, execution, ownerId, model, timeout }` too: the tenant and execution values of that call over the runner's own, and the answers of the component's model for that call, queued after the runner's — a runner declared once in a `describe` serves every `it`. Every unit runner blocks the network for its own calls (`allowNetwork: ["localhost"]` opens a loopback server), so tests running at once never share each other's hosts. A component that calls a model answers from `model` — one turn
 per call, a list for several (`replyWith`, `decideWith`, `routeTo`, `failWith`, typed like
 `mockModel(X).thenReturn(…)`). DTO values are plain objects; a step's input fields are
 plain DTOs (tracked by default: `Metadata.with(dto, { createdBy: Producer })` states a producer). Every call gives `{ output, spend }`; a
@@ -1082,6 +1138,8 @@ failure rejects as the component threw it.
 | `testUnit(Role, options)`   | `run({ ask, reply }, { timeout })` — typed by the role (#644) | `{ isUnderstood: true, answer }` or `{ isUnderstood: false, reason }`, as `app.resume({ reply })` reads it |
 | `testUnit([Policies], options)`          | `.mask(text)`, `.reveal(text)`                             | the masked text; the revealed one           |
 | `testUnit(Memory, options)`   | `run({ previousSummaries, turnsToCompact }, { timeout })` (#395) | `{ summaries, requests }` (`CompactionResult`) |
+| `testUnit(Channel \| ChannelSelector \| WorkingCalendar \| HttpAuthenticator \| a code RagReranker \| Budget \| HealthCheck \| a custom ModelProvider \| a FileRedactor \| a FileTranscriber)` (#996) | `run((self) => self.send(ask), { tenant, execution, timeout })` — the component's own method on the instance the container made (`.service`, `.get(token)`, `.mockService(Dependency)`, `.start()` / `.stop()`) | what the method returned |
+| `testService(Service \| Observer \| ChannelListener \| A2AAgent)` | the same runner | what the method returned |
 
 <!-- snippet-context
 import { OrderBook, OrderStatus } from "./job-scout.js";
@@ -1123,17 +1181,22 @@ it("looks the order up in the book it is given", async () => {
   launch; a target outside its routes is `StepError.RouterDecision`, a failed call `StepError.Router`.
   A model router without its own `model` decides on a decision model, as `defaults.router` does.
 - **`testUnit`**: a code arbiter's `@Arbitrate(Target)` method gets the answer, tracked as the target
-  gave it; one that injects `ArbiterModel` asks its model, and a declarative arbiter asks its model
+  gave it; one that injects `ArbiterChatModel` asks its model, and a declarative arbiter asks its model
   with the target's criterion (`model: decideWith({ counts: 0.9 })`, spend as `arbiter:<name>`). One that throws, answers no boolean or whose model does not answer is
   `StepError.Arbiter`, never a rejection.
 - **`testUnit`** calls `retrieve(query, { topK, signal })` (`topK` default the `@Rag`'s); its reported
   `costUsd` is the spend, as `rag:<name>`.
+  `testUnit(Rag, { documents: [{ id, source, text, title?, url?, metadata?, tenantId?, scopeId? }] })`
+  replaces only that read with an in-memory SQLite FTS5 index of the documents (the chunking and
+  BM25 of `SqliteFtsRagSource`; `retrieve` is not called): the call's scope (`Shared`, `Tenant`,
+  `Owner`, `Custom`) picks the documents of its `tenantId` / `scopeId`, and the reranker and the
+  spend stay the pipeline's (#996).
 - **`testUnit`**: `reply` is a plain object of the judge's `reply` (`JudgeHandler<TReply>`: a
   `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`), and `variant` the class it
   stands for (#262 S125: `JobReportDto`, `OfferDto` or `RefusalDto`, `PlainTextDto`; for a
   `listOf(A, B)` judge no `variant`, each item `{ variant, value }`), passed to it as given —
   another shape, or a `variant` with another class's value (`{ variant: OfferDto, reply: { why } }`),
-  does not compile (#262 S115, S125); the injected `JudgeModel` is the judge's own model
+  does not compile (#262 S115, S125); the injected `JudgeChatModel` is the judge's own model
   answering from `model` — `decideWith(…)` on a decision model, `replyWith(…)` on a chat model; the
   wrong call for its kind is `ConfigError.ModelKind`, as at run time. The output is the verdict,
   `JudgeVerdict.passed(…)` / `JudgeVerdict.failed(reason)`. A code judge (`decidedBy:
@@ -1169,11 +1232,11 @@ it("looks the order up in the book it is given", async () => {
   (`replyWith('{"found":[{"kind":"person-name","text":"Anna Smith"}]}')`).
 
 <!-- snippet-context
-import { Decision, Injectable, Judge, JudgeModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Decision, Injectable, Judge, JudgeDecisionModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto } from "@agboss/core/dto";
-@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeDecisionModel], maxModelCalls: 4 })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const answers = await this.judgeModel.decide({
       state: { task, reply: output.text },
@@ -1363,8 +1426,11 @@ test("the scout answers a first message", async ({ app }) => {
 
 1. **Recording** (first run, with a model key): every model call — agents, judges, compaction,
    routers, guardrails, decision judges — goes to the real model and is written to
-   `<dir>/<cassetteName>.cassette.json` (`dir` defaults to `__snapshots__` under the working
-   directory). Commit the cassette. A transport `@ModelProvider` ([Model providers](Model-providers),
+   `<dir>/<cassetteName>.cassette.json` (`dir` defaults to `__snapshots__` next to the test file).
+   Commit the cassette. On a project's first day nothing else is set up: a recording reads the keys of the
+   project's `.env` (in the working directory) that the process does not set, and may reach the hosts of
+   the application's `@ModelProvider`s — a tool's or an MCP server's host stays blocked; a replay and every
+   run under `CI` read no file and open no host. A transport `@ModelProvider` ([Model providers](Model-providers),
    #385) records like an HTTP one, with no key when it needs none (#439): the recording builds the
    providers as `createApp` does — the transport created by the test app's container on its first
    call, its `onInit` → `onStart` first — so an offline project records its cassettes at $0.
@@ -1400,9 +1466,9 @@ against the application before it answers a component:
   components' calls (a model key needed for those only), keeps every other recording as it is, and
   writes the cassette again — review the new answers in its diff, then run the evals: they are new
   model behaviour;
-- `agboss check --cassettes` finds the same without running a test — every `*.cassette.json` under
-  the working directory (`node_modules`, `dist`, `.agboss` skipped), `[vcr.stale-cassette]` per
-  stale component, exit 3 ([CLI](CLI#run-inspect-evaluate)).
+- `agboss gate check` finds the same without running a test, where `gates.yaml` declares
+  `cassettes: {}` — every `*.cassette.json` under the working directory (`node_modules`, `dist`,
+  `.agboss` skipped), `[vcr.stale-cassette]` per stale component, exit 7 ([CLI](CLI#run-inspect-evaluate)).
 
 Every component that calls a model has its join keys (#395 PR 5b; `modelComponents` of `agboss
 describe --json`), so each is checked the same way: a model judge by the `reply` it judges (its
@@ -1410,10 +1476,9 @@ questions are its code's — a change of them is a request that no longer matche
 `CassetteMissingError`), a model guardrail by its question, a model arbiter by its prompt and
 criteria, a compaction that writes summaries by its prompt and strategy, a model reply interpreter
 by its instructions and answer, a PII policy that detects with a model by the kinds it asks for. A
-component decided by code calls no model and is never in a cassette. A **version 1** cassette (recorded before #395) has no
-hashes: it still replays, without stale detection, and prints a hint once per run (a Node warning,
-`vcr.v1-cassette`) — re-record it once with `AGBOSS_VCR_MODE=record npm test`; `RecordStale`
-re-records a version 1 cassette whole. A recorded reply keeps its unparsable tool calls
+component decided by code calls no model and is never in a cassette. A **version 1** cassette (recorded before #395, no
+hashes) is no longer read: a replay fails with `CassetteMissingError` and `agboss gate check <trigger>`
+(with `cassettes: {}` in `gates.yaml`) lists it as unreadable — re-record it with `AGBOSS_VCR_MODE=record npm test`. A recorded reply keeps its unparsable tool calls
 (`invalid_tool_calls`) too.
 
 ## Files — `mockModel(FileTranscriber)`, `mockModel(FileRedactor)` (#899)

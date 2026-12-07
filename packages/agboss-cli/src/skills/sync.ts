@@ -27,9 +27,8 @@ export { skillsLines, skillsWarningText };
  * The sync of a project's skills (#305, #983, #999): `.agents/skills/<name>/` for every skill the
  * `agboss` the project resolves ships (`agboss`, `agboss-pipeline`, `agboss-evolve`) — the one
  * committed copy every coding agent reads — made equal to that bundle, by `agboss check --sync-only`
- * (so `npm install`'s postinstall), `agboss skills sync` and `agboss create`. A 0.1.x
- * `.claude/skills/agboss/` folder is moved there; `.claude/skills/<name>` becomes a local link to
- * each, checked on every run. A version change replaces a folder, a missing or edited file at the
+ * (so `npm install`'s postinstall), `agboss skills sync` and `agboss create`. `.claude/skills/<name>`
+ * is a local link to each, checked on every run; a manifest that is old or broken is rewritten. A version change replaces a folder, a missing or edited file at the
  * same version is repaired, a newer compatible revision on disk is kept, files of the project's
  * own and folders of other skills are never touched. Never an error: every problem is a warning and
  * the command goes on.
@@ -86,12 +85,11 @@ function writeSkill(
   ops: { readonly link: LinkOps; readonly replace: ReplaceOps },
 ): { readonly result: SkillSyncResult; readonly warnings: readonly SkillsWarning[] } {
   const done = syncCopy(root, copy, ops);
-  const link = done.isMoveOpen ? undefined : linkClaudeSkills(root, copy.name, ops.link);
-  const result =
-    link === undefined
-      ? done.result
-      : { ...done.result, link: { path: claudeLinkOf(copy.name), status: link.status } };
-  return { result, warnings: [...done.warnings, ...(link?.warnings ?? [])] };
+  const link = linkClaudeSkills(root, copy.name, ops.link);
+  return {
+    result: { ...done.result, link: { path: claudeLinkOf(copy.name), status: link.status } },
+    warnings: [...done.warnings, ...link.warnings],
+  };
 }
 
 /** The copies and their links, written while the project's sync lock is held. */

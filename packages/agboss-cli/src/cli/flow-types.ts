@@ -132,9 +132,8 @@ const problemsOf = (file: string, result: FlowTypesResult): readonly CheckProble
 /** What writing the types gave `agboss check`: its warnings and notes, and the file if written. */
 export interface TypesOutcome {
   /**
-   * Always reported: generation's own `types.*` problems, a write that failed
-   * (`[types.not-written]`, #371) and, under `--strict`, the analyser's warnings, which are errors
-   * there.
+   * Always reported: generation's own `types.*` problems and a write that failed
+   * (`[types.not-written]`, #371).
    */
   readonly problems: readonly CheckProblem[];
   /**
@@ -142,10 +141,16 @@ export interface TypesOutcome {
    * #371) — reported unless the assembly reports their code itself (`checkProblemsOf`).
    */
   readonly unwritten: readonly CheckProblem[];
-  readonly warnings: readonly string[];
+  /** The analyser's warnings (`[flow.path-too-deep]`): the language's, an error only where the policy says so (#1464). */
+  readonly warnings: readonly CheckProblem[];
+  /** What generation says besides: printed, never a finding. */
+  readonly notes: readonly string[];
   /** The written file, relative to the project; undefined when not written. */
   readonly types?: string;
 }
+
+/** Nothing typed, nothing to say. */
+const NOTHING_TYPED: TypesOutcome = { problems: [], unwritten: [], warnings: [], notes: [] };
 
 /** A file-system error (`EACCES`, `ENOTDIR`, …): the types file could not be written. */
 const isFileSystemError = (error: unknown): error is Error =>
@@ -179,33 +184,37 @@ const noFlow = (file: string): CheckProblem => ({
 export async function writeCheckedTypes(
   context: CommandContext,
   application: ApplicationPath,
-  strict = false,
 ): Promise<TypesOutcome> {
   const file = application.shown;
   const result = await generate(context, application.file).catch((error: unknown) => {
     if (isFileSystemError(error)) return notWritten(file, error);
     throw error;
   });
-  if (result === undefined) return { problems: [], unwritten: [], warnings: [] };
-  if (!("status" in result)) return { problems: [result], unwritten: [], warnings: [] };
+  if (result === undefined) return NOTHING_TYPED;
+  if (!("status" in result)) return { ...NOTHING_TYPED, problems: [result] };
   if (result.status === FlowTypesStatus.NoFlow)
-    return { problems: [noFlow(file)], unwritten: [], warnings: [] };
+    return { ...NOTHING_TYPED, problems: [noFlow(file)] };
   // a rule violation is the assembly's to report; generation's own codes are `types.*`. The
-  // analyser's warnings are its own to report: printed, or under --strict every one of them an
-  // error (#769: the analyser's list, never a copy of its codes here)
+  // analyser's warnings are the language's warnings, every one of them (#769: the analyser's list,
+  // never a copy of its codes here)
   const found = problemsOf(file, result);
   const isOwn = (problem: CheckProblem): boolean => problem.code.startsWith("types.");
-  const analysed = result.warnings.map((problem) => ({ file, ...problem }));
-  const problems = [...found.filter(isOwn), ...(strict ? analysed : [])];
-  const warnings = [...(strict ? [] : analysed.map(problemText)), ...result.notes];
-  warnings.forEach((line) => {
+  const problems = found.filter(isOwn);
+  const warnings = result.warnings.map((problem) => ({ file, ...problem }));
+  const { notes } = result;
+  notes.forEach((line) => {
     context.say(line);
   });
   if (result.status !== FlowTypesStatus.Written)
-    return { problems, unwritten: found.filter((problem) => !isOwn(problem)), warnings };
+    return {
+      problems,
+      unwritten: found.filter((problem) => !isOwn(problem)),
+      warnings,
+      notes,
+    };
   const types = relative(context.io.cwd, result.outFile);
   context.say(`types: ${types}`);
-  return { problems, unwritten: [], warnings, types };
+  return { problems, unwritten: [], warnings, notes, types };
 }
 
 /** The end of `agboss generate`: regenerates the types of the workflow it changed, if v2. */

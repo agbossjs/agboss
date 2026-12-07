@@ -1,3 +1,4 @@
+import { definedOf } from "../../infrastructure/clock.js";
 import { ComponentKind } from "../runtime/records.js";
 import type { ComponentName } from "../registry.js";
 import type { ResolvedField } from "./fields.js";
@@ -46,6 +47,10 @@ export function provenanceOf(
 const isCurrent = (scope: AbstractScope, slot: SlotKey): boolean =>
   slotOf(scope, slot).status === SlotStatus.Current;
 
+/** The current ones among `slots`, each once, sorted. */
+const currentSlots = (scope: AbstractScope, slots: Iterable<SlotKey>): readonly SlotKey[] =>
+  [...new Set([...slots].filter((slot) => isCurrent(scope, slot)))].sort();
+
 /**
  * The current slots a producer read in a scope: its fields (every slot for an agent without
  * `input`).
@@ -55,10 +60,13 @@ export function readSlots(
   producer: ComponentName,
   provenance: Provenance,
 ): readonly SlotKey[] {
-  const fields = provenance.readsEverything.has(producer)
-    ? [...scope.keys()]
-    : (provenance.fields.get(producer) ?? []).map((field) => field.slot);
-  return [...new Set(fields.filter((slot) => isCurrent(scope, slot)))].sort();
+  if (provenance.readsEverything.has(producer)) return currentSlots(scope, scope.keys());
+  const fields = provenance.fields.get(producer);
+  if (fields === undefined) return [];
+  return currentSlots(
+    scope,
+    fields.map((field) => field.slot),
+  );
 }
 
 /** One scope after a step: the outdated slots and, for each, the slot it was outdated through. */
@@ -78,8 +86,11 @@ const outdated = (state: SlotState): SlotState => ({ ...state, status: SlotStatu
  */
 function liveSources(scope: Map<SlotKey, SlotState>, written: ReadonlySet<SlotKey>): void {
   for (const slot of written) {
-    const state = scope.get(slot);
-    if (state === undefined) continue;
+    const state = definedOf(
+      scope.get(slot),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a written slot holds its value",
+    );
     const builtFrom = state.builtFrom.filter(
       (source) => !written.has(source) && isCurrent(scope, source),
     );
@@ -95,8 +106,13 @@ function outdateTwins(
 ): void {
   for (const slot of written) {
     for (const twin of twinSlotsOf(slot, next.keys())) {
-      const state = next.get(twin);
-      if (written.has(twin) || state?.status !== SlotStatus.Current) continue;
+      if (written.has(twin)) continue;
+      const state = definedOf(
+        next.get(twin),
+        // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+        "a twin is a slot of the scope",
+      );
+      if (state.status !== SlotStatus.Current) continue;
       next.set(twin, outdated(state));
       out.causes.set(twin, slot);
       out.queue.push(twin);

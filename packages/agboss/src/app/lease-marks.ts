@@ -17,6 +17,9 @@ export const leaseMarksOf = (
   | "requestPause"
   | "unpause"
   | "pauseOf"
+  | "raiseFrameworkHold"
+  | "clearFrameworkHold"
+  | "listFrameworkHolds"
 > => ({
   requestCancel: (tree, transition) => repository.requestCancel(tree, transition),
   isCancelRequested: (tree) => repository.isCancelRequested(tree),
@@ -26,4 +29,8 @@ export const leaseMarksOf = (
   requestPause: (tree, request, transition) => repository.requestPause(tree, request, transition),
   unpause: (tree, transition) => repository.unpause(tree, transition),
   pauseOf: (tree) => repository.pauseOf(tree),
+  raiseFrameworkHold: (tree, request, transition) =>
+    repository.raiseFrameworkHold(tree, request, transition),
+  clearFrameworkHold: (tree, transition) => repository.clearFrameworkHold(tree, transition),
+  listFrameworkHolds: (query) => repository.listFrameworkHolds(query),
 });

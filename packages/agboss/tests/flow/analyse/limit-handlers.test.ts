@@ -32,6 +32,7 @@ import {
 import { WorkflowStartTextDto } from "../fixtures/dtos.js";
 import { onStart, toAction, toAgent, toFinish, toWorkflow } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #263 AC12: a side path that can catch a limit leads only to actions and finishes —
@@ -44,6 +45,7 @@ let count = 0;
 function workflowWith(flow: Flow): abstract new () => unknown {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `limit-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -70,8 +72,10 @@ const errorsOf = (flow: Flow) =>
 class ApologyAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "log-failure-action",
   description: "Logs the failure",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
 })
 class LogFailureAction {

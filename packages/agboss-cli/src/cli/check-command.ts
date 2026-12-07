@@ -1,28 +1,57 @@
-import { APPLICATION, flag, PROFILE, type CommandSpec } from "./options.js";
+import { BUILD_COMMAND } from "./build-command.js";
+import type { CommandSpec } from "./command-spec.js";
+import { EXIT } from "./command-spec.js";
+import { APPLICATION, flag, PROFILE, text } from "./options.js";
 
-/** `agboss check`: every key-free validation of the application, with its opt-in checks. */
+/**
+ * `agboss check`: the language (#1464), layer 1 of three — what the source alone says. A project
+ * cannot switch its rules off or relax them: there is no `--strict`; a warning fails the project
+ * where the gate's policy says so (`agboss gate`).
+ */
 export const CHECK_COMMAND: CommandSpec = {
+  category: "Language & Verification",
   summary:
-    "every validation that needs no API key: assembly, graph rules, profiles, prompts (+ models)",
+    "the language: assembly, graph rules, profiles, prompts — a pure function of the source, no API key (exit 3)",
+  description:
+    "Writes .agboss/types.d.ts, assembles the whole application (every rule of every workflow at once), checks the prompts, the profiles and the eval suites, and prints the worst-case report. The same verdict on every machine: no git, no network, no process.env. Errors fail it (exit 3), warnings never do. With --against it also compares the declared contracts with the snapshots of other builds (exit 6). With --sync-only it writes the skills and the types and checks nothing.",
   usage:
-    "agboss check [--models] [--cassettes] [--federation <snapshot…>] [--strict] [--profile <list>] [--application <path>] [--json]",
-  positionals: "<snapshot…> (with --federation: agboss describe --json files, or folders of them)",
+    "agboss check [--against <path>]… [--sync-only] [--profile <list>] [--application <path>] [--json]",
   options: [
     APPLICATION,
-    flag("models", "also check models against their providers (lists them over the network)"),
-    flag(
-      "cassettes",
-      "also check the VCR cassettes against the components ([vcr.stale-cassette]), no test run",
+    text(
+      "against",
+      "<path>",
+      "also the compatibility layer: the declared contracts against the snapshots of other builds — an agboss describe --json file, or a folder of them; repeat it for more; no store, no network (exit 6)",
+      { multiple: true },
     ),
     flag(
-      "federation",
-      "also check the declared contracts against the neighbours' snapshots, no network",
+      "sync-only",
+      "write the project skills and the types, check nothing (the one command that writes the project's files)",
     ),
-    flag(
-      "strict",
-      "the analyser's warnings are errors ([flow.path-too-deep], …), and a required variable the process does not set fails (a secret's only with --models)",
-    ),
-    flag("prompts", "prompts: files exist, every {{variable}} is known — always checked"),
     PROFILE,
   ],
+  examples: [
+    { command: "agboss check --json", description: "the language's verdict, for a script" },
+    {
+      command: "agboss check --against snapshots/ --against ../billing/describe.json --json",
+      description: "and the compatibility with the neighbours' snapshots",
+    },
+    {
+      command: "agboss check --sync-only",
+      description: "after npm install: the skills and the types",
+    },
+  ],
+  layer: "language",
+  cost: "free",
+  network: "offline",
+  mutates: "writes-repo",
+  interactive: "headless",
+  exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.compatibility],
+  seeAlso: ["agboss gate check <trigger>", "agboss describe", "agboss explain <code>"],
+};
+
+/** The commands that validate or seal the application as it is (#1461 adds `build`). */
+export const CHECK_COMMANDS: Readonly<Record<string, CommandSpec>> = {
+  check: CHECK_COMMAND,
+  build: BUILD_COMMAND,
 };

@@ -44,10 +44,19 @@ import {
   CompanyCheckWorkflow,
   CompanyScoreWorkflowFinish,
 } from "../fixtures/starts.fixture.js";
-import { onAgent, onStart, toAction, toAgent, toFinish, toWorkflow } from "../fixtures/paths.js";
+import {
+  onAgent,
+  onStart,
+  skip,
+  toAction,
+  toAgent,
+  toFinish,
+  toWorkflow,
+} from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { PtLimitExternalTask } from "../fixtures/pause-targets.fixture.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #263 PR 1 — child workflows in the analyser: the start per edge, outputs, scope, warnings. */
 
@@ -58,6 +67,7 @@ let count = 0;
 function workflowWith(flow: Flow): abstract new () => unknown {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `child-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -93,6 +103,7 @@ class SoloGraderAgent {}
 
 /** One start, one finish, no way to fail softly. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "solo-grade-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -106,8 +117,10 @@ class SoloGradeWorkflow {}
 class TwiceGradeWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "fallback-grade-action",
   description: "A grade when grading failed",
+  effect: "read-only",
   input: { company: CompanyDto },
   output: CompanyGradeDto,
 })
@@ -126,6 +139,7 @@ class FallbackGradeWorkflowFinish {}
 
 /** Two finishes of one output class: one case for the parent; a failure finish on its side path. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "twice-grade-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -150,6 +164,7 @@ class PlainCheckWorkflowStart {}
 
 /** Two starts take CompanyDto; one also needs a SearchRequestDto. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "narrowed-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -179,8 +194,10 @@ class SearchOfferWorkflowStart {}
 class ScoreListAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "log-request-action",
   description: "Logs the request",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
 })
 class LogRequestAction {
@@ -379,6 +396,7 @@ describe("#263 AC3 / AC17: the child's output — one case per finish output cla
 
 describe("#263 AC7: the child's scope is its start input", () => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "isolated-grade-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -421,7 +439,7 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
       .toAgent(GradeListAgent)
       .toFinish(GradedShortlistWorkflowFinish);
 
-  it("failure-finish warning, strict error", () => {
+  it("failure-finish is a warning of the language", () => {
     const parent = workflowWith([perItem(SoloGradeWorkflow)]);
     const warning = {
       code: "graph.child-without-failure-finish",
@@ -429,15 +447,75 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
         "company-finder-agent → forEachItem(solo-grade-workflow): solo-grade-workflow has no finish reachable from an .onError side path — one failed item will cancel all the others (FailFast); to skip failed items, catch errors in the child and end at a finish",
     };
     const plain = checkWorkflow(parent);
-    const strict = checkWorkflow(parent, { strict: true });
     expect({ errors: plain.errors, warnings: plain.warnings.map(unnamed) }).toEqual({
       errors: [],
       warnings: [warning],
     });
-    expect({ errors: strict.errors.map(unnamed), warnings: strict.warnings }).toEqual({
-      errors: [warning],
-      warnings: [],
-    });
+    expect(plain.warnings.map(({ nodes }) => nodes)).toEqual([
+      ["company-finder-agent", "solo-grade-workflow"],
+    ]);
+  });
+
+  const warningsOf = (flow: Flow) =>
+    checked(flow).warnings.filter(({ code }) => code === "graph.child-without-failure-finish");
+
+  it("a finish on a failed join's side path is a way to fail softly", () => {
+    @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
+      name: "joined-grade-workflow",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [
+        onStart(TwiceGradeWorkflowStart)
+          .inParallel([toAgent(SoloGraderAgent), toAction(FallbackGradeAction)])
+          .join()
+          .onError(StepError, toAction(FallbackGradeAction).toFinish(FallbackGradeWorkflowFinish))
+          .toAgent(GradeListAgent)
+          .toFinish(GradedShortlistWorkflowFinish),
+      ],
+    })
+    class JoinedGradeWorkflow {}
+
+    expect(warningsOf([perItem(JoinedGradeWorkflow)])).toEqual([]);
+  });
+
+  it("a side path that ends in no finish is no way to fail softly", () => {
+    @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
+      name: "open-side-grade-workflow",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [
+        onStart(TwiceGradeWorkflowStart)
+          .toAgent(SoloGraderAgent)
+          .onError(StepError, toAction(FallbackGradeAction))
+          .toFinish(CompanyGradedWorkflowFinish),
+      ],
+    })
+    class OpenSideGradeWorkflow {}
+
+    expect(warningsOf([perItem(OpenSideGradeWorkflow)])).toHaveLength(1);
+  });
+
+  it("only a workflow branch that keeps its failure is warned about", () => {
+    const launched = (...branches: ReturnType<typeof toAgent>[]) =>
+      found()
+        .inParallel(branches)
+        .join()
+        .toAgent(GradeListAgent)
+        .toFinish(GradedShortlistWorkflowFinish);
+
+    expect(
+      warningsOf([launched(toWorkflow(SoloGradeWorkflow), toAgent(SoloGraderAgent))]),
+    ).toHaveLength(1);
+    expect(
+      warningsOf([
+        launched(
+          toWorkflow(SoloGradeWorkflow).onError(StepError, skip()),
+          toAgent(SoloGraderAgent),
+        ),
+      ]),
+    ).toEqual([]);
   });
 
   it("a child with a finish on an .onError side path, or a single child, warns nothing", () => {
@@ -584,6 +662,7 @@ describe("#1271: a workflow's finishes do not mix a list with another shape", ()
   class MixedScorerAgent {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "mixed-outputs-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

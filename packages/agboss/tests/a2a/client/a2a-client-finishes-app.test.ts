@@ -26,6 +26,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { ScriptBook } from "../../../src/testing/script-book.js";
+import { usd } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { execute, onStart, toFinish } from "../../helpers/flow.js";
 import { offline } from "../fixtures/remote.workflow.js";
@@ -38,6 +39,7 @@ import {
 import { agentEndingAt, AnswerDto } from "./support/finishes-agent.js";
 import { AGENT_URL } from "./support/sdk-agent.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 const apps: App[] = [];
 afterEach(async () => {
@@ -52,6 +54,7 @@ const agent = agentEndingAt("hand-over-workflow-finish");
   target: { finishes: ["answer-workflow-finish"] },
   input: WorkflowStartTextDto,
   output: AnswerDto,
+  costPerCall: usd(0),
 })
 class AnswersA2AAgent extends A2AClient<WorkflowStartTextDto, AnswerDto> {
   constructor() {
@@ -60,8 +63,11 @@ class AnswersA2AAgent extends A2AClient<WorkflowStartTextDto, AnswerDto> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "ask-peer-action",
   description: "Asks the peer",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { question: WorkflowStartTextDto },
   output: AnswerDto,
   deps: [AnswersA2AAgent],

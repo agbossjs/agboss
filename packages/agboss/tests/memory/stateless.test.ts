@@ -54,6 +54,7 @@ class ChatFinish {}
 class ChatAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "stateless-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -62,6 +63,7 @@ class ChatAgent {}
 class StatelessWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "remembering-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

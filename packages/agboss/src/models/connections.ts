@@ -9,7 +9,7 @@ import { resilientFetch, type ProviderFetch, type ResilienceOptions } from "./re
 export interface ConnectionOptions {
   /** The process: the variables the drivers' references are read from. */
   readonly env: NodeJS.ProcessEnv;
-  /** False for `agboss check --models`: model lists are public, a missing key is not a problem there. */
+  /** False for `agboss gate check --models`: model lists are public, a missing key is not a problem there. */
   readonly requireKeys: boolean;
   /**
    * The instance's rate limits, 429 pauses and breakers (`RateLimitRepository`, its clock); absent =
@@ -37,6 +37,8 @@ export function resilienceOf(
   return {
     provider: options.name,
     timeout: options.timeout,
+    // a decisions driver does not stream: its `timeout` bounds the whole call
+    maxStreamDuration: options.maxStreamDuration ?? options.timeout,
     // no retryPolicy: no retry (#1313)
     retryPolicy: options.retryPolicy,
     ...(calls === undefined || breakerPolicy === undefined

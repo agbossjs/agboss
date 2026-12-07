@@ -21,11 +21,10 @@ export interface CliEntry {
   readonly script: string;
 }
 
-/** What one pass runs: `agboss check --application <file> [--profile <list>] [--strict]`. */
+/** What one pass runs: `agboss check --application <file> [--profile <list>]`. */
 export interface PassOptions {
   readonly file: string;
   readonly profile: string | undefined;
-  readonly strict: boolean;
 }
 
 /** The child of one pass: this Node, this CLI, `check` on the application. */
@@ -38,6 +37,5 @@ export const checkCommandOf = (entry: CliEntry, pass: PassOptions): CommandLine 
     "--application",
     pass.file,
     ...(pass.profile === undefined ? [] : ["--profile", pass.profile]),
-    ...(pass.strict ? ["--strict"] : []),
   ],
 });

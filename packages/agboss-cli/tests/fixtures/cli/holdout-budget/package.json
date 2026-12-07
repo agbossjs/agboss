@@ -1,0 +1,5 @@
+{
+  "name": "holdout-budget-fixture",
+  "private": true,
+  "type": "module"
+}

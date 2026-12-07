@@ -1,4 +1,9 @@
+import { EffectErasedError } from "../core/erasure-errors.js";
+import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
+import type { DataMap } from "./data-map.js";
+import { FENCED_EFFECT_DATA_MAP } from "./service-data-maps.js";
 import { fencedRefusalOf } from "../app/lease-lost.js";
+import { cancelTreeOf } from "./issued-keys.js";
 import { storeMismatch } from "./idempotency-errors.js";
 import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
@@ -26,6 +31,7 @@ import {
 } from "./fenced-effect-key.js";
 import {
   checkInMemoryCancel,
+  checkInMemoryErased,
   IN_MEMORY_DATABASE,
   laterExpiry,
   prunedFencedAt,
@@ -46,6 +52,9 @@ import { appliedEffectWrites, inEffectWrites } from "./in-memory-effect-writes.j
   deps: [StoreClock, IN_MEMORY_DATABASE, ExecutionLeaseRepository],
 })
 export class InMemoryFencedEffectRepository extends FencedEffectRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FENCED_EFFECT_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**
@@ -85,6 +94,8 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     checkInMemoryFence(this.database, this.clock, key);
     const stored = this.#stored(key);
     if (stored !== undefined) {
+      // an erased key (#1471) keeps its mark and no payload (`result: null`): refused before any comparison
+      if (stored.result === null) throw new EffectErasedError();
       const replayedFrom = replayedFromOf(key, stored);
       raiseInMemoryMark(this.database, this.clock, key);
       const result = JSON.parse(stored.result) as TResult;
@@ -113,6 +124,10 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
       storedAt,
       expiresAt: key.expiresAt?.getTime() ?? null,
       result: text,
+      tenantId: key.tenantId,
+      rootExecutionId: cancelTreeOf(key).rootExecutionId,
+      ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
+      ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
       ...storedKeyFactsOf(key),
     };
     this.database.fencedEffectResults.set(effectKeyIdentityOf(key), row);
@@ -148,11 +163,14 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     });
     return current;
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, tombstonedFencedEffects);
 }
 
 /**
  * The fencing checks of the in-memory stores (#500, #505): the key's name is valid (#508), its lease
- * is held, not expired and its epoch, and no newer token wrote the scope — else
+ * is held, not expired and its epoch, its tree is not erased (#1336) and no newer token wrote the scope — else
  * `ExecutionError.Fenced`, a hand-over.
  */
 export function checkInMemoryFence(
@@ -164,6 +182,8 @@ export function checkInMemoryFence(
   assertBusinessKey(key);
   // #825: in the transaction every store of the core runs, whatever its entry was overridden with
   assertFingerprintDecided(key);
+  // an erased tree writes nothing, an undo's included (#1336)
+  checkInMemoryErased(database, key);
   const { scopeKey, token } = key;
   const row = database.executionLeases.get(treeKeyOf(key.tenantId, key.leaseExecutionId));
   if (!isInMemoryLeaseHeld(database, clock, key))

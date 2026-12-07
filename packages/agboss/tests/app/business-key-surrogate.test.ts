@@ -12,13 +12,17 @@ import { Action, ExecutionContext } from "../../src/index.js";
 import { effectKeyOf } from "../../src/stores/index.js";
 import { isThreadId } from "../../src/run/thread.js";
 import { testUnit } from "../../src/testing/index.js";
+import { seconds } from "../../src/units/index.js";
 
 /** "order:🧾42" cut one code unit into the emoji, as a slice by length does. */
 const CUT = "order:\u{1F9FE}42".slice(0, 7);
 
 @Action({
+  timeout: seconds(30),
   name: "cut-key-action",
   description: "Keys an effect by a business key cut in the middle of a character",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowStartTextDto,
   deps: [ExecutionContext],

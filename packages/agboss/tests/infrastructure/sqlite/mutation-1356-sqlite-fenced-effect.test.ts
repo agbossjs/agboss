@@ -1,7 +1,9 @@
 /** #1356: the fenced effect store on SQLite: the rotation's previous row, and the fence and cancel read again after the work. */
+import { EffectErasedError } from "../../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { describe, expect, it } from "vitest";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
+import { ErasureKind } from "../../../src/infrastructure/execution-erasure.js";
 import { IdempotencyRunStatus } from "../../../src/infrastructure/fenced-effect.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteFencedEffectRepository } from "../../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
@@ -118,12 +120,59 @@ describe("#1356: the fence and the cancel are read again after the work", () => 
       await Promise.resolve();
       connection
         .requireTransaction()
-        .prepare("UPDATE execution_leases SET cancel_requested_at = 1")
+        .prepare(
+          `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at)
+           SELECT tenant_id, root_execution_id, 1 FROM execution_leases`,
+        )
         .run();
       return "late";
     });
 
     await expect(call).rejects.toBeInstanceOf(ExecutionError.CancelFenced);
     expect(connection.database.prepare("SELECT * FROM fenced_effect_results").all()).toEqual([]);
+  });
+});
+
+describe("#1471: a tombstoned row on SQLite refuses replay fail-closed", () => {
+  it("a step's effect tombstoned by eraseData is refused as erased without running the work", async () => {
+    const { effects, lease } = await stores();
+    const key = effectKeyForTesting(keyOf(lease), { threadId: "t-1" });
+    await effects.runOnce(key, () => ({ receipt: "r-1" }));
+
+    const erased = await effects.eraseData({
+      scope: { kind: ErasureKind.Thread, tenantId: "default", threadId: "t-1" },
+      keys: () => Promise.resolve({ roots: [], threads: ["t-1"] }),
+    });
+    expect(erased.tombstoned.fenced_effect_results).toBe(1);
+
+    let ran = 0;
+    await expect(
+      effects.runOnce(key, () => {
+        ran += 1;
+        return { receipt: "r-2" };
+      }),
+    ).rejects.toBeInstanceOf(EffectErasedError);
+    expect(ran).toBe(0);
+  });
+
+  it.each([
+    ["erased = 1 with result kept", "step", "UPDATE fenced_effect_results SET erased = 1"],
+    ["result = NULL alone", "step", "UPDATE fenced_effect_results SET result = NULL"],
+    ["facts = NULL alone", "business", "UPDATE fenced_effect_business_results SET facts = NULL"],
+  ] as const)("%s refuses replay with EffectErasedError", async (_case, kind, sql) => {
+    const { connection, effects, lease } = await stores();
+    const stored = kind === "step" ? keyOf(lease) : businessKeyOf(lease, "fingerprint-a");
+    await effects.runOnce(stored, () => "first");
+    connection.database.exec(sql);
+
+    const replayKey = kind === "step" ? stored : businessKeyOf(lease, "fingerprint-b");
+    let ran = 0;
+    await expect(
+      effects.runOnce(replayKey, () => {
+        ran += 1;
+        return "second";
+      }),
+    ).rejects.toBeInstanceOf(EffectErasedError);
+    expect(ran).toBe(0);
   });
 });

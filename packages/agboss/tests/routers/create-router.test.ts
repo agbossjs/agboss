@@ -34,7 +34,7 @@ describe("createRouter", () => {
     );
 
     expect(chatModel).toHaveBeenCalledWith(
-      expect.objectContaining({ model: "test/router", maxTokens: "max", price: model.price }),
+      expect.objectContaining({ model: "test/router", maxTokens: 1000, price: model.price }),
     );
   });
 });

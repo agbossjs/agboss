@@ -87,6 +87,7 @@ export class JobQueryDto {
 @Tool({
   name: "search-jobs-tool",
   description: "Searches jobs",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: JobQueryDto,
   output: JobQueryDto,
   deps: [JobIndexService],
@@ -126,6 +127,7 @@ export class SearchWorkflowStart {}
 export class SearchWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "lifecycle-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -156,6 +158,7 @@ export class BrokenPoolProvider implements OnInit {
 @Tool({
   name: "broken-search-jobs-tool",
   description: "Searches jobs",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: JobQueryDto,
   output: JobQueryDto,
   deps: [BrokenPoolProvider],
@@ -178,6 +181,7 @@ export class BrokenSearchJobsTool {
 export class BrokenScoutAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-lifecycle-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

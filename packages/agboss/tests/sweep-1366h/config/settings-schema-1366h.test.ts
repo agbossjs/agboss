@@ -43,15 +43,25 @@ const agent = { model: "m", description: "d" };
 const config = (patch: Record<string, unknown>) => ({ ...testConfig, ...patch });
 
 describe("config schemas", () => {
-  it("max tokens: a positive integer or max", () => {
-    admits(MaxTokensSchema, 1, 8192, "max");
-    refuses(MaxTokensSchema, 0, -5, 1.5, "all", "");
+  it('max tokens: a positive integer — no "max" (#1462)', () => {
+    admits(MaxTokensSchema, 1, 8192);
+    refuses(MaxTokensSchema, 0, -5, 1.5, "all", "", "max");
   });
 
-  it("reasoning value: model-decides, on (effort, budget), off", () => {
-    admits(ReasoningValueSchema, { kind: "model-decides" }, { kind: "off" }, { kind: "on" });
-    admits(ReasoningValueSchema, { kind: "on", effort: "high", budget: { tokens: 10 } });
-    refuses(ReasoningValueSchema, { kind: "other" }, { kind: "on", effort: "huge" });
+  it("reasoning value: on with a budget or an effort, off — no model-decides (#1462)", () => {
+    admits(ReasoningValueSchema, { kind: "off" }, { kind: "on", budget: { tokens: 10 } });
+    admits(
+      ReasoningValueSchema,
+      { kind: "on", effort: "high", budget: { tokens: 10 } },
+      { kind: "on", effort: "high" },
+    );
+    refuses(
+      ReasoningValueSchema,
+      { kind: "model-decides" },
+      { kind: "on" },
+      { kind: "other" },
+      { kind: "on", effort: "huge", budget: { tokens: 10 } },
+    );
     refuses(
       ReasoningValueSchema,
       { kind: "on", budget: { tokens: 0 } },
@@ -60,9 +70,19 @@ describe("config schemas", () => {
     refuses(ReasoningValueSchema, { kind: "on", budget: { tokens: 1.5 } });
   });
 
-  it("thinking: default, an effort, a token budget or a reasoning value", () => {
-    admits(ThinkingSchema, "default", "none", "high", { budgetTokens: 5 }, { kind: "off" });
-    refuses(ThinkingSchema, "bogus", { budgetTokens: 0 }, { budgetTokens: 1.5 }, 3);
+  it('thinking: none, a token budget or a reasoning value — no "default", no effort strings (#1462)', () => {
+    admits(ThinkingSchema, "none", { budgetTokens: 5 }, { kind: "off" });
+    refuses(
+      ThinkingSchema,
+      "default",
+      "high",
+      "bogus",
+      { budgetTokens: 0 },
+      { budgetTokens: 1.5 },
+      { kind: "model-decides" },
+      { kind: "on" },
+      3,
+    );
   });
 
   it("prompt caching value: on with at least one cached part, or off", () => {
@@ -86,8 +106,8 @@ describe("config schemas", () => {
     admits(ChatDefaultsSchema, { temperature: 0 }, { temperature: 1 }, { temperature: 2 });
     admits(ChatDefaultsSchema, {
       temperature: 0.5,
-      maxTokens: "max",
-      thinking: "low",
+      maxTokens: 1000,
+      thinking: { budgetTokens: 2000 },
       cache: true,
     });
     refuses(ChatDefaultsSchema, { temperature: -0.1 }, { temperature: 2.1 }, {});

@@ -1,6 +1,6 @@
 {
   "kind": "agboss.eval-run",
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "suite": "desk-eval-suite",
   "application": {
     "name": "desk-application",
@@ -14,6 +14,7 @@
   "start": "desk-workflow-start",
   "environment": "offline",
   "runs": 2,
+  "mode": "stability",
   "cascade": "stop-at-first-failure",
   "startedAt": "2026-11-24T13:57:52.927Z",
   "endedAt": "2026-11-24T13:57:53.108Z",
@@ -21,8 +22,11 @@
     {
       "name": "order-looked-up",
       "caseHash": "f9dae293d9778abe",
+      "planned": 2,
+      "executed": 2,
       "passed": 2,
-      "runs": 2,
+      "failed": 0,
+      "skipped": 0,
       "passAtK": true,
       "passHatK": true,
       "isUnstable": false,
@@ -352,8 +356,11 @@
     {
       "name": "archived-order",
       "caseHash": "5f580dde27579e78",
+      "planned": 2,
+      "executed": 2,
       "passed": 2,
-      "runs": 2,
+      "failed": 0,
+      "skipped": 0,
       "passAtK": true,
       "passHatK": true,
       "isUnstable": false,
@@ -675,7 +682,12 @@
   "summary": {
     "cases": 2,
     "passAtK": 2,
+    "passAtKUnknown": 0,
+    "plannedRuns": 4,
+    "executedRuns": 4,
+    "skippedRuns": 0,
     "passHatK": 2,
+    "passHatKUnknown": 0,
     "unstable": 0,
     "judgeCalls": 4,
     "skippedByCascade": 0

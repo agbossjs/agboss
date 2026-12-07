@@ -79,6 +79,7 @@ export {
 export { cancelFencedErrorOf } from "../app/handed-over.js";
 export {
   cancelFencedOf,
+  erasedFencedOf,
   pauseFencedOf,
   stopFencedOf,
   type CancelFencedKey,
@@ -111,6 +112,10 @@ export {
 } from "../infrastructure/cluster-lease.js";
 export { InMemoryCluster, type ClusterOutage } from "../infrastructure/in-memory-cluster-lease.js";
 export { SqliteClusterMirror } from "../infrastructure/sqlite/sqlite-cluster-mirror.js";
+// the framework's hold of a tree on the SQLite lease store, the base of `SqliteExecutionLeaseRepository` (#1458)
+export { SqliteHoldLeases } from "../infrastructure/sqlite/sqlite-hold-leases.js";
+// the erasure state of the SQLite lease store, the base of `SqliteExecutionLeaseRepository` (#1471)
+export { SqliteErasureLeases } from "../infrastructure/sqlite/sqlite-erasure-leases.js";
 // a direct A2A message's claim of its id among the A2A task store's messages (#860)
 export {
   DIRECT_MESSAGE_CLAIM,
@@ -118,15 +123,34 @@ export {
 } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
 // the class a refusal of minted ids names (#613)
 export { idGeneratorNameOf } from "../infrastructure/clock.js";
+// the runtime's time (#884): what a rate limit or a child queue store injects in place of `Clock` (the business one)
+export { RUNTIME_CLOCK } from "../infrastructure/clock.js";
 // what a store reads of a pause, a log entry or a kept history record, given the parsed JSON it
 // holds (#934): every field they read is checked, only the 0.1.1 shape is read, and any other value
 // throws `StoreError.UnreadableRecord`, naming the record's id and the field
 export { executionHistoryRecordOfJson } from "../infrastructure/stored-history.js";
+// the keyset of the history's `query` (#1030): the one position, cursor and route signature every store writes
+export {
+  historyCursorOf,
+  historyLimitOf,
+  historyPositionOf,
+  routeSignatureOf,
+  startedMillisecondsOf,
+  type HistoryPosition,
+} from "../infrastructure/execution-history-search.js";
 export { pauseAnswerRecordOfValue } from "../infrastructure/stored-step.js";
 export { pauseRecordOfJson } from "../infrastructure/stored-pause.js";
 export { pausedRunOfValue } from "../infrastructure/stored-run.js";
 // a stored text that is no JSON is refused the same way (#1121): the coded error, no text in it
 export { parsedStoredJson } from "../infrastructure/stored-step.js";
+// a value of the wrong type (JSON that is not what the record is, a BSON non-string, a text nested deeper than
+// `MAX_STORED_JSON_DEPTH`) too (#1230): `parsedStoredJson` with a `schema`, and `readStoredValue` for a value
+// a driver already parsed
+export {
+  MAX_STORED_JSON_DEPTH,
+  readStoredValue,
+  type ParsedStoredJsonOptions,
+} from "../core/stored-json.js";
 
 // the step of a checkpoint (#962): the pure functions of the latest-by-step read; the saver
 // capability itself holds LangGraph types and stays in `@agboss/core/internal` (#1324)
@@ -136,7 +160,7 @@ export {
   NO_STEP,
   stepOf,
 } from "../infrastructure/latest-by-step.js";
-export { childThreadOf } from "../infrastructure/checkpoint-threads.js";
+export { childThreadOf, rootExecutionIdOf } from "../infrastructure/checkpoint-threads.js";
 export {
   StoreError,
   StoreErrorKind,
@@ -184,3 +208,56 @@ export {
   replacementPause,
   type PauseReplacementInput,
 } from "../infrastructure/pause-replacement.js";
+
+// the erasure and anonymisation rules every store keeps the same (#1471): the pause's hold shift, the
+// compaction and search of kept history, the actor write guard with its walkers and key purposes, the
+// erasure executors of the in-core stores and the errors a store raises or reads
+export {
+  holdShiftChange,
+  takenChange,
+  type HoldShift,
+} from "../infrastructure/pause-hold-shift.js";
+export {
+  compactedRecordOf,
+  endedStatuses,
+  markedRecordOf,
+} from "../infrastructure/execution-history-compaction.js";
+// the keyset of the held-tree listing (#1458): the cursor a store writes and reads back
+export { heldCursorOf, heldCursorParsed } from "../infrastructure/execution-hold.js";
+export { matchesSearch } from "../infrastructure/execution-history-search.js";
+export {
+  ActorGuard,
+  anonymisingMap,
+  type ActorGuardKeys,
+  type RewriteBook,
+  type RewriteRow,
+} from "../core/actors/actor-guard.js";
+export {
+  actorIdsOf,
+  ActorShape,
+  rewrittenActors,
+  type ActorMap,
+} from "../core/actors/actor-shapes.js";
+// the tenant an application that passes none has (#1471: what an erasure of its rows names)
+export { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+export { PiiKeyPurpose } from "../pii/key-hierarchy.js";
+export { dataMapOf, dataMapProblemOf } from "../infrastructure/data-map.js";
+// the keys an erasure job and its block are stored under (#1471)
+export {
+  blockKeyOf,
+  lookupHashesOfOpen,
+  selectorKeyOf,
+} from "../infrastructure/execution-erasure.js";
+export {
+  erasedByMap,
+  erasedOnSqlite,
+  erasingOn,
+  type ScopeKeys,
+} from "../infrastructure/sqlite/sqlite-erase-by-map.js";
+export {
+  ActorKeyMismatchError,
+  ActorKeyMissingError,
+  EffectErasedError,
+  ErasureInProgressError,
+} from "../core/erasure-errors.js";
+export { StoreHoldPoint } from "../testing/faults/store-points.js";

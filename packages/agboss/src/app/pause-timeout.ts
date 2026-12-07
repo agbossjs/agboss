@@ -1,4 +1,6 @@
 import { copyOf, isBefore, isDeadlineDue } from "../infrastructure/instants.js";
+import { assertNotHeld } from "./external-pause.js";
+import type { ExecutionLeases } from "./execution-leases.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
@@ -60,6 +62,8 @@ export interface TimeoutParts extends Pick<AnswerParts, "owned"> {
   readonly accepting: () => void;
   /** The workflow's deps: its targets (their calendar, `remindBefore`, limits and permit) and who hears of the change (#940). */
   readonly deps: AppDeps;
+  /** The tree's marks: a pause of a tree the framework holds is not changed (#1458). */
+  readonly leases?: Pick<ExecutionLeases, "pauseOf"> | undefined;
 }
 
 /** The pause open and not yet past its deadline, or why it is not. */
@@ -104,6 +108,7 @@ export const setPauseTimeoutOf =
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
     const request = checked(given);
     let pause = await pauseOf(parts.pauses, request, tenantId);
+    await assertNotHeld(parts.leases, { tenantId, rootExecutionId: pause.rootExecutionId });
     const actor = await actorOf(parts, pause, call);
     // what the hook already said yes to: asked again only when the pause is no longer that
     const permitted: { seen?: PauseSeen } = {};

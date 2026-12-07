@@ -7,7 +7,6 @@ import {
   type AgentsConfig,
   type AgentsConfigOf,
 } from "../src/config/types.js";
-import { TokenLimit } from "../src/config/types.js";
 import { testConfig } from "./helpers.js";
 import { usd } from "../src/units/index.js";
 
@@ -16,7 +15,7 @@ describe("validateAgentsConfig", () => {
     const config = validateAgentsConfig((await workflowOf(TestWorkflow)).config);
 
     expect(config.defaults.router?.kind).toBe("llm");
-    expect(config.defaults.models.maxTokens).toBe(TokenLimit.ModelMax);
+    expect(config.defaults.models.maxTokens).toBe(1000);
   });
 
   it("accepts a router override", () => {

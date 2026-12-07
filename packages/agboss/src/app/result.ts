@@ -29,6 +29,7 @@ const recordOf = (run: AgentExecutionOutput): ExecutionRecord => ({
   pauses: [],
   compensations: compensationRecordsOf(run.data.compensations),
   toolCalls: run.data.toolCalls ?? [],
+  retrievals: run.data.retrievals,
   steps: run.data.steps ?? [],
   ...(run.data.origin === undefined ? {} : { origin: run.data.origin }),
 });
@@ -53,6 +54,7 @@ export function runResultOf(
     handledErrors: run.data.handledErrors ?? [],
     compensations: compensationRecordsOf(run.data.compensations),
     toolCalls: run.data.toolCalls ?? [],
+    retrievals: run.data.retrievals,
     ...(run.compacted === undefined ? {} : { compacted: run.compacted }),
     ...(run.traceUrl === undefined ? {} : { traceUrl: run.traceUrl }),
     ...(withRecord ? { record: recordOf(run) } : {}),

@@ -41,7 +41,10 @@ const model: RouterModel = { kind: "jev", model: "decide-1", modelProvider: "dec
 describe("a decision model's provider reaches the gateway", () => {
   it("a router's launch decision names its provider", async () => {
     const specs: DecideSpec[] = [];
-    const deps = { gateway: recordingGateway(specs) as never, chatDefaults: { temperature: 0 } };
+    const deps = {
+      gateway: recordingGateway(specs) as never,
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
+    };
 
     await createLaunchDecider("desk", model, deps).decide({
       input: "hi",
@@ -69,7 +72,10 @@ describe("a decision model's provider reaches the gateway", () => {
     const parts: GuardrailRuntimeParts = {
       resolve: () => undefined,
       modelOf: () => model,
-      deciderDeps: { gateway: recordingGateway(specs) as never, chatDefaults: { temperature: 0 } },
+      deciderDeps: {
+        gateway: recordingGateway(specs) as never,
+        chatDefaults: { temperature: 0, maxTokens: 1000 },
+      },
     };
 
     const decision = modelDecisionOf(guardrail, parts);

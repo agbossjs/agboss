@@ -37,6 +37,7 @@ class ScoreSummaryAgent {}
 class CritiqueWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "offer",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -65,6 +66,7 @@ class RenamedLaterAgent {}
 class ShortlistWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "renamed-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -109,6 +111,7 @@ class SearchAgent {}
 class ResultWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "clashing-dtos-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

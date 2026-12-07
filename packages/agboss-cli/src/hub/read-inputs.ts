@@ -25,9 +25,25 @@ const MARKERS =
 
 /** `hub.input-schema` for a file, and why. */
 export const inputSchemaError = (file: string, why: string): CliError =>
-  new CliError("project", "hub.input-schema", `${file}: ${why}`);
+  new CliError("language", "hub.input-schema", `${file}: ${why}`);
 
 const isInputFile = (name: string): boolean => name.endsWith(".json") || name.endsWith(".jsonl");
+
+/** Whether a file's text says it is a hub input by a marker: a scanned folder holds other JSON too, which is not read. */
+function isMarked(text: string): boolean {
+  const first = text.split("\n").find((line) => line.trim() !== "") ?? "";
+  for (const candidate of [text, first]) {
+    try {
+      const value: unknown = JSON.parse(candidate);
+      if (!isObject(value)) continue;
+      const marker = value.command === "describe" ? "describe" : value.kind;
+      if (Object.values<unknown>(HubInputKind).includes(marker)) return true;
+    } catch {
+      // the other candidate
+    }
+  }
+  return false;
+}
 
 /** Every input file under a folder, sorted, depth first. */
 function filesUnder(folder: string): string[] {
@@ -45,14 +61,26 @@ export function inputFilesOf(cwd: string, paths: readonly string[]): string[] {
   const files = paths.flatMap((path) => {
     const absolute = resolve(cwd, path);
     if (!existsSync(absolute))
-      throw new CliError("project", "hub.input-not-found", `no file or folder ${path}`);
-    return statSync(absolute).isDirectory() ? filesUnder(absolute) : [absolute];
+      throw new CliError("language", "hub.input-not-found", `no file or folder ${path}`);
+    return statSync(absolute).isDirectory()
+      ? filesUnder(absolute).filter(isMarkedFile)
+      : [absolute];
   });
   return [...new Set(files)];
 }
 
+/** A file of a scanned folder that says it is an input; one that says nothing is somebody else's JSON. */
+const isMarkedFile = (path: string): boolean => {
+  try {
+    return isMarked(readFileSync(path, "utf8"));
+  } catch {
+    return false;
+  }
+};
+
 /** What one file held. */
 type ReadFile =
+  | { readonly kind: HubInputKind.EvalBaseline }
   | { readonly kind: HubInputKind.Describe; readonly application: DescribedApplication }
   | { readonly kind: HubInputKind.EvalRun; readonly run: HubEvalRun }
   | { readonly kind: HubInputKind.ExecutionRecord; readonly records: readonly HubRecord[] };
@@ -64,6 +92,7 @@ function jsonFileOf(value: unknown, text: string, file: string): ReadFile {
     return { kind: HubInputKind.Describe, application: describedApplicationOf(value, text, file) };
   if (value.kind === HubInputKind.EvalRun)
     return { kind: HubInputKind.EvalRun, run: evalRunOf(value, file) };
+  if (value.kind === HubInputKind.EvalBaseline) return { kind: HubInputKind.EvalBaseline };
   if (value.kind === HubInputKind.ExecutionRecord)
     return { kind: HubInputKind.ExecutionRecord, records: recordsOf(text, file) };
   const kind = typeof value.kind === "string" ? ` (kind "${value.kind}")` : "";
@@ -102,7 +131,7 @@ function checkDuplicates(applications: readonly DescribedApplication[]): void {
     const earlier = seen.get(key);
     if (earlier !== undefined)
       throw new CliError(
-        "project",
+        "language",
         "hub.duplicate-application",
         `${application.name} ${application.version} is described twice: ${earlier} and ${application.file} — keep one snapshot per version`,
       );
@@ -121,7 +150,7 @@ export function readHubInputs(cwd: string, paths: readonly string[]): HubInputs 
     const read = readFile(path, file);
     if (read.kind === HubInputKind.Describe) applications.push(read.application);
     else if (read.kind === HubInputKind.EvalRun) evalRuns.push(read.run);
-    else records.push(...read.records);
+    else if (read.kind === HubInputKind.ExecutionRecord) records.push(...read.records);
     const count = read.kind === HubInputKind.ExecutionRecord ? read.records.length : 1;
     files.push({ file, kind: read.kind, count });
   }

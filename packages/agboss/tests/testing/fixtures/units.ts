@@ -1,7 +1,7 @@
 /**
  * #262 PR 3 — components for the unit runners (`testUnit`, `testUnit`, `testUnit`, `testUnit`,
  * `testUnit`): each injects what the runner gives (`ExecutionContext`, `SpendRecorder`,
- * `JudgeModel`, `ApplicationContext`) and a service the tests replace with `override(…)`.
+ * `JudgeChatModel`, `JudgeDecisionModel`, `ApplicationContext`) and a service the tests replace with `override(…)`.
  */
 import { RagScope } from "../../../src/rag/types.js";
 import { RagSource } from "../../../src/rag/rag-source.js";
@@ -12,7 +12,8 @@ import {
   Injectable,
   InputGuardrail,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   PiiAction,
   PiiKind,
@@ -83,6 +84,8 @@ export class JobList {
 @Tool({
   name: "search-jobs-tool",
   description: "Searches the job board",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: JobSearch,
   output: JobList,
   timeout: seconds(5),
@@ -107,6 +110,7 @@ export class SearchJobsTool {
 @Tool({
   name: "broken-jobs-tool",
   description: "Answers garbage",
+  effect: "read-only",
   input: JobSearch,
   output: JobList,
 })
@@ -119,14 +123,15 @@ export class BrokenJobsTool {
 // ── judges ──
 
 @Judge({
+  maxModelCalls: 4,
   name: "grounded-judge",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const answers = await this.judgeModel.decide({
@@ -142,13 +147,14 @@ export class GroundedJudge implements JudgeHandler<PlainTextDto> {
 }
 
 @Judge({
+  maxModelCalls: 4,
   name: "tone-judge",
   model: "moonshotai/kimi-k2.6",
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class ToneJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(
@@ -289,6 +295,8 @@ export class PlanReport {
 @Tool({
   name: "plan-report-tool",
   description: "Says the caller's plan",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: JobSearch,
   output: PlanReport,
   deps: [ShopTenantContext, ShopExecutionContext],

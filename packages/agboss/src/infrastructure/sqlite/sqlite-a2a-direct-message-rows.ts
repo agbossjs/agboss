@@ -6,6 +6,7 @@ import {
 } from "../a2a-direct-message.repository.js";
 import { ownerColumnOf } from "./sqlite-a2a-task-rows.js";
 import { parsedStoredJson } from "../stored-step.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 
 /** The rows of `SqliteA2ADirectMessageRepository` (#860): its schema, and their records. */
 
@@ -64,13 +65,12 @@ function replyOf(
     return {};
   }
   if (reply === null || completedAt === null) throw disagree();
-  const kept = Reply.parse(
-    parsedStoredJson({
-      what: "a2a direct message reply",
-      text: reply,
-      ids: { messageId: row.message_id },
-    }),
-  );
+  const kept = parsedStoredJson({
+    what: "a2a direct message reply",
+    text: reply,
+    ids: { messageId: row.message_id },
+    schema: Reply,
+  });
   return {
     reply: {
       finish: kept.finish,
@@ -83,7 +83,12 @@ function replyOf(
 }
 
 export const directMessageOf = (row: unknown): A2ADirectMessageRecord => {
-  const parsed = DirectRow.parse(row);
+  const parsed = readStoredRow({
+    what: "a2a direct message",
+    row,
+    schema: DirectRow,
+    ids: (columns) => idsOfColumns(columns, { messageId: "message_id" }),
+  });
   return {
     endpoint: parsed.endpoint,
     tenantId: parsed.tenant_id,

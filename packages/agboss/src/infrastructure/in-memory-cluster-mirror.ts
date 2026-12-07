@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
 import {
   CLUSTER_LEASE_EXPIRY,
   ClusterLeaseSyncOutcome,
@@ -6,7 +8,7 @@ import {
   type ClusterLeaseTake,
   type MirroredLease,
 } from "./cluster-lease-types.js";
-import { markOf } from "./in-memory-cancel-mark.js";
+import { raisedFenceOnReclaim } from "./in-memory-tree-fence.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { ExecutionLeaseRepository, type ExecutionLease } from "./execution-lease-contract.js";
 import type { ClusterLeaseMirror } from "./cluster-lease-types.js";
@@ -43,9 +45,9 @@ export function syncedInMemory(
   database.executionLeases.set(key, {
     lease: { ...lease, expiresAt: CLUSTER_LEASE_EXPIRY },
     released: false,
-    // a reclaim under an `Immediate` pause: its token fenced in this same step (#1341c)
-    ...markOf(stored, take.isReclaim === true ? lease.token : undefined),
   });
+  // a reclaim under an `Immediate` pause: its token fenced in this same step (#1341c)
+  if (take.isReclaim === true) raisedFenceOnReclaim(database, lease, lease.token);
   return { outcome: ClusterLeaseSyncOutcome.Synced };
 }
 
@@ -74,6 +76,9 @@ export abstract class InMemoryClusterMirror
   extends ExecutionLeaseRepository
   implements ClusterLeaseMirror
 {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   constructor(protected readonly database: InMemoryDatabase) {
     super();
   }

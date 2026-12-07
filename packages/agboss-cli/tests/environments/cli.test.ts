@@ -1,5 +1,20 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { envelope, fixture, agboss } from "../cli/agboss.js";
+import { envelope, fixture, agboss, type AgbossCall } from "../cli/agboss.js";
+
+/** `agboss gate check pull-request` in a project of its own, with the given process variables. */
+const gateCheck = (
+  application: string,
+  env: NodeJS.ProcessEnv,
+  ...more: readonly string[]
+): Promise<AgbossCall> =>
+  agboss(
+    ["gate", "check", "pull-request", "--application", application, "--json", ...more],
+    mkdtempSync(join(tmpdir(), "agboss-gate-env-")),
+    env,
+  );
 
 const APP = fixture("test-workflow/test.workflow.ts");
 
@@ -24,13 +39,10 @@ describe("#1324b: the profile selects the configuration; no command takes --env"
       "studio",
       "dev",
       "rag",
-      "replay",
-      "golden",
       "executions",
       "migrate",
       "generate",
       "eval run",
-      "eval score",
     ];
     for (const command of commands) {
       const help = JSON.stringify(
@@ -60,12 +72,13 @@ describe("#1324b: the profile selects the configuration; no command takes --env"
 describe("#1324b, #266: check and describe need no variable's value", () => {
   const NEEDS = fixture("cli/env-needs.application.ts");
 
-  it("an unset secret behind deps: [appEnv] is no failure: exit 0, the report names what is not set", async () => {
+  it("an unset secret behind deps: [appEnv] is no failure of the language: exit 0, the report names the variables", async () => {
     const call = await agboss(["check", "--application", NEEDS], process.cwd(), {});
 
     expect(call.code, call.stderr).toBe(0);
-    expect(call.stdout).toContain("ENV_NEEDS_URL  value, not set");
-    expect(call.stdout).toContain("ENV_NEEDS_KEY  secret, not set");
+    expect(call.stdout).toMatch(/ENV_NEEDS_URL {2}value\n/);
+    expect(call.stdout).toMatch(/ENV_NEEDS_KEY {2}secret\n/);
+    expect(call.stdout).not.toContain("not set");
   });
 
   it("describe builds the tools without the secret too", async () => {
@@ -74,21 +87,17 @@ describe("#1324b, #266: check and describe need no variable's value", () => {
     expect(call.code, call.stderr).toBe(0);
   });
 
-  it("--strict fails on the unset value, naming it; the secret only with --models", async () => {
-    const call = await agboss(
-      ["check", "--application", NEEDS, "--strict", "--json"],
-      process.cwd(),
-      {},
-    );
+  it("the gate fails on the unset value, naming it; the secret only with --models", async () => {
+    const call = await gateCheck(NEEDS, {});
 
-    expect(call.code).toBe(3);
+    expect(call.code).toBe(7);
     const problems = JSON.stringify(envelope(call).result);
     expect(problems).toContain("[environment.missing-variable] ENV_NEEDS_URL is not set");
     expect(problems).not.toContain("ENV_NEEDS_KEY is not set");
   });
 
-  it("with every variable set nothing is `not set`, and no value is printed", async () => {
-    const call = await agboss(["check", "--application", NEEDS], process.cwd(), {
+  it("with every variable set the gate passes, and no value is printed", async () => {
+    const call = await gateCheck(NEEDS, {
       ENV_NEEDS_URL: "https://needs.example",
       ENV_NEEDS_KEY: "needs-secret-value",
     });
@@ -99,7 +108,7 @@ describe("#1324b, #266: check and describe need no variable's value", () => {
   });
 });
 
-describe("#1324b: agboss check's report and strict mode never carry a value", () => {
+describe("#1324b: agboss check's report and the gate never carry a value", () => {
   const NEEDS = fixture("cli/env-needs.application.ts");
   const SET = {
     ENV_NEEDS_URL: "https://needs.example",
@@ -117,27 +126,18 @@ describe("#1324b: agboss check's report and strict mode never carry a value", ()
     expect(text).not.toContain("https://needs.example");
   });
 
-  it("--strict with every variable set reports no missing variable and prints no value", async () => {
-    const call = await agboss(
-      ["check", "--application", NEEDS, "--strict", "--json"],
-      process.cwd(),
-      SET,
-    );
+  it("the gate with every variable set reports no missing variable and prints no value", async () => {
+    const call = await gateCheck(NEEDS, SET);
 
-    // the in-memory ledger warning is an error under --strict; the variables are not a problem
     expect(JSON.stringify(envelope(call).result)).not.toContain("environment.missing-variable");
     expect(call.stdout + call.stderr).not.toContain("needs-secret-value");
     expect(call.stdout + call.stderr).not.toContain("https://needs.example");
   });
 
-  it("--strict --models fails on the unset secret too, naming the variable, never a value", async () => {
-    const call = await agboss(
-      ["check", "--application", NEEDS, "--strict", "--models", "--json"],
-      process.cwd(),
-      { ENV_NEEDS_URL: "https://needs.example" },
-    );
+  it("gate check --models fails on the unset secret too, naming the variable, never a value", async () => {
+    const call = await gateCheck(NEEDS, { ENV_NEEDS_URL: "https://needs.example" }, "--models");
 
-    expect(call.code).toBe(3);
+    expect(call.code).toBe(7);
     const text = JSON.stringify(envelope(call).result);
     expect(text).toContain("[environment.missing-variable] ENV_NEEDS_KEY is not set");
     expect(text).not.toContain("https://needs.example");

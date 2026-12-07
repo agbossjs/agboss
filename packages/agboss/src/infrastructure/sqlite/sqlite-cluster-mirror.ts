@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
@@ -11,7 +13,7 @@ import {
 import { ExecutionLeaseRepository, type ExecutionLease } from "../execution-lease-contract.js";
 import type { ClusterLeaseMirror } from "../cluster-lease-types.js";
 import { sqliteImplementation, type SqliteConnection } from "./sqlite-connection.js";
-import { reclaimedFenceSql } from "./sqlite-pause.js";
+import { raisedFenceOnReclaim } from "./sqlite-pause.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 
 /**
@@ -54,8 +56,6 @@ export function syncedOnSqlite(
   if (stored?.released === RETIRED) return { outcome: ClusterLeaseSyncOutcome.Retired };
   if (stored !== undefined && isBehind(stored, lease))
     return { outcome: ClusterLeaseSyncOutcome.Behind, rowToken: stored.lease_epoch };
-  // a reclaim under an `Immediate` pause: its token fenced in this same statement (#1341c)
-  const fence = take.isReclaim === true ? `, ${reclaimedFenceSql("excluded.lease_epoch")}` : "";
   database
     .prepare(
       `INSERT INTO execution_leases (tenant_id, root_execution_id,
@@ -63,7 +63,7 @@ export function syncedOnSqlite(
        VALUES (?, ?, ?, ?, ?, 0, 0)
        ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
          holder_instance_id = excluded.holder_instance_id, lease_epoch = excluded.lease_epoch,
-         expires_at = excluded.expires_at, released = 0, yielded = 0${fence}`,
+         expires_at = excluded.expires_at, released = 0, yielded = 0`,
     )
     .run(
       lease.tenantId,
@@ -72,6 +72,8 @@ export function syncedOnSqlite(
       lease.token,
       CLUSTER_LEASE_EXPIRY.getTime(),
     );
+  // a reclaim under an `Immediate` pause: its token fenced in this same transaction (#1341c)
+  if (take.isReclaim === true) raisedFenceOnReclaim(database, lease, lease.token);
   return { outcome: ClusterLeaseSyncOutcome.Synced };
 }
 
@@ -96,6 +98,9 @@ export abstract class SqliteClusterMirror
   extends ExecutionLeaseRepository
   implements ClusterLeaseMirror
 {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   constructor(protected readonly connection: SqliteConnection) {
     super();
   }

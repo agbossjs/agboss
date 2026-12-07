@@ -5,7 +5,8 @@ import {
   ExecutionContext,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -110,16 +111,19 @@ export class PromiseDesk {}
 export class PromiseDeskApplication {}
 
 /** A service that asks the judge's model: a code judge that uses it has none. */
-@Injectable({ deps: [JudgeModel] })
+@Injectable({ deps: [JudgeChatModel, JudgeDecisionModel] })
 export class SecondOpinion {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(
+    private readonly judgeModel: JudgeChatModel,
+    private readonly judgeDecisions: JudgeDecisionModel,
+  ) {}
 
   ask(text: string): Promise<string> {
     return this.judgeModel.invoke(`Is "${text}" fine?`);
   }
 
   decide(): Promise<unknown> {
-    return this.judgeModel.decide({ state: "s", questions: {} });
+    return this.judgeDecisions.decide({ state: "s", questions: {} });
   }
 
   model(): string {

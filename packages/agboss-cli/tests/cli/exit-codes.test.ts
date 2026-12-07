@@ -33,9 +33,9 @@ describe("#198 AC2: usage, project and conflict errors by exit code", () => {
 
   it("usage → 2: a missing required option and an unknown command", async () => {
     expectOneLine(
-      await agboss(["replay", "--application", WORKFLOW]),
+      await agboss(["eval", "calibrate"]),
       2,
-      /missing required option --version — see agboss help replay/,
+      /missing required option --report — see agboss help eval calibrate/,
     );
     expectOneLine(await agboss(["nope"]), 2, /unknown command "nope"/);
     expectOneLine(await agboss(["describe", "extra"]), 2, /unexpected argument "extra"/);

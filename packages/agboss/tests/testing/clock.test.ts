@@ -206,6 +206,7 @@ function clientOn(clock: VirtualClock, replies: readonly StubReply[]) {
       provider: "p",
 
       timeout: seconds(5),
+      maxStreamDuration: minutes(5),
       retryPolicy: RetryPolicy.exponential({
         maxAttempts: 2,
         initialDelay: seconds(1),
@@ -250,6 +251,7 @@ describe("#262 AC12: a model call's waits run on the clock", () => {
         provider: "p",
 
         timeout: seconds(5),
+        maxStreamDuration: minutes(5),
         clock,
       },
       neverAnswers,

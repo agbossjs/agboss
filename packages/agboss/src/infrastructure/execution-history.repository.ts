@@ -1,14 +1,34 @@
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { stepOf } from "./in-memory-step.js";
+import { erasing, erasedHistory } from "./in-memory-erase.js";
+import type { DataMap } from "./data-map.js";
+import * as actors from "./in-memory-history-actors.js";
+import type { AnonymisableStore } from "./execution-erasure.js";
+import { EXECUTION_HISTORY_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
-import type { ErrorRecord } from "../core/error-record.js";
-import type { WorkflowRecord } from "../flow/context/execution-context.js";
-import type { ExecutionRecord } from "../flow/runtime/execution-record.js";
-import type { ComponentRecord } from "../flow/runtime/records.js";
-import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
-import type { OutboundCallRecord } from "./outbound-call.repository.js";
-import type { Page, PageQuery } from "../app/page.js";
-import { listingWindowOf, pageOfWindow } from "./listing-window.js";
-import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
-import type { InMemoryDatabase } from "./in-memory-database.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionAnomalyMark,
+  type ExecutionFeedbackEntry,
+  type ExecutionHistoryRecord,
+} from "./execution-history-types.js";
+
+export {
+  ExecutionHistoryStatus,
+  type ApplicationRecord,
+  type ExecutionAnomalyMark,
+  type ExecutionContextRecord,
+  type ExecutionFeedbackEntry,
+  type ExecutionHistoryRecord,
+} from "./execution-history-types.js";
+import type { Page } from "../app/page.js";
+import {
+  matchesSearch,
+  pageOfSearch,
+  type ExecutionHistorySearch,
+} from "./execution-history-search.js";
+import { compactRecords, markedRecordOf } from "./execution-history-compaction.js";
+import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
  * Infrastructure (#401 PR 1, S2 Q2 / Q3): the history of an application's root executions — one
@@ -20,81 +40,17 @@ import type { InMemoryDatabase } from "./in-memory-database.js";
  * SQLite file. `agboss executions export` reads it.
  */
 
-/** How a kept execution stands: resting at a pause, or ended. */
-export enum ExecutionHistoryStatus {
-  Paused = "paused",
-  Finished = "finished",
-  Failed = "failed",
-  Stopped = "stopped",
-  Cancelled = "cancelled",
-}
-
-/** The application instance that wrote a record. */
-export interface ApplicationRecord {
-  readonly name: string;
-  readonly version: string;
-  readonly instanceId: string;
-}
-
-/** The context values an execution ran with (#261), masked: its tenant and its execution fields. */
-export interface ExecutionContextRecord {
-  readonly tenant: Readonly<Record<string, unknown>>;
-  readonly execution: Readonly<Record<string, unknown>>;
-}
-
-/** One root execution as the history keeps it: its record and its identity. */
-export interface ExecutionHistoryRecord extends ExecutionRecord {
-  readonly executionId: string;
-  /** Its tree's root: its own id (only roots are kept; its children are in `children`). */
-  readonly rootExecutionId: string;
-  /** The execution it was launched by; none for a root (a mesh caller is its `origin`). */
-  readonly parentExecutionId?: string;
-  readonly threadId: string;
-  readonly tenantId: string;
-  readonly application: ApplicationRecord;
-  readonly workflow: WorkflowRecord;
-  readonly status: ExecutionHistoryStatus;
-  /** When it started and, once it ended, when it ended (ISO 8601, the application's `Clock`). */
-  readonly startedAt: string;
-  readonly endedAt?: string;
-  /** Where it started and with what (its start's input). */
-  readonly start: ComponentRecord;
-  readonly input: unknown;
-  /** Where it finished and with what; none unless it finished. */
-  readonly finish?: ComponentRecord;
-  readonly output?: unknown;
-  /** Its context values — a field marked `sensitive` hidden. */
-  readonly contexts: ExecutionContextRecord;
-  /** What failed or cancelled it; none otherwise. */
-  readonly error?: ErrorRecord;
-  /**
-   * Its tree's rows of the audit log (#501) when the record was saved, oldest first: who took its
-   * lease over and which of its steps were handed over. None in a record saved before #501.
-   */
-  readonly auditLog?: readonly ExecutionAuditEventRecord[];
-  /**
-   * Every call its tree made that left the system (#505), in the order recorded, masked like the
-   * record — so `agboss executions export` carries them. None in a record saved before #505.
-   */
-  readonly outboundCalls?: readonly OutboundCallRecord[];
-}
-
-/** Which records a listing reads: those started in `[from, to)`, a page of them (`cursor`, `limit`). */
-export interface ExecutionHistoryQuery extends PageQuery {
-  readonly from: Date;
-  readonly to: Date;
-}
-
-/** One tenant's records started in `[from, to)`. */
-export interface TenantExecutionHistoryQuery extends ExecutionHistoryQuery {
-  readonly tenantId: string;
-}
-
 export abstract class ExecutionHistoryRepository {
   /** Whether the store answers (#300): one fast round trip. */
   abstract ping(): Promise<void>;
 
-  /** Saves a record, replacing the one of its tenant and execution. */
+  /**
+   * Saves a record, replacing the one of its tenant and execution — atomically, keeping what the
+   * stored row holds and a record never carries: its `feedback` entries, its `anomalies` and the
+   * `startedAt` it first had (the keyset position of the row never moves). A row that is not there
+   * yet is written as given. So feedback appended while an execution runs or rests is never lost
+   * to the save that finishes it, in either order of the two.
+   */
   abstract save(record: ExecutionHistoryRecord): Promise<void>;
 
   /** The record of one execution of a tenant; `undefined` when none is kept. */
@@ -112,15 +68,51 @@ export abstract class ExecutionHistoryRepository {
     threadId: string,
   ): Promise<ExecutionHistoryRecord[]>;
 
-  /** One tenant's records started in `[from, to)`, oldest first, a page of them. */
-  abstract findAllByTenantIdAndStartedAtBetween(
-    query: TenantExecutionHistoryQuery,
-  ): Promise<Page<ExecutionHistoryRecord>>;
+  /**
+   * The records a search reads, oldest start first (then tenant, then execution id), a page of
+   * them by a keyset cursor: the filters run in the store, over its indexes. A cursor no page of
+   * this query gave is a `RangeError`.
+   */
+  abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
 
-  /** Every tenant's records started in `[from, to)`, oldest first, a page of them. */
-  abstract findAllByStartedAtBetween(
-    query: ExecutionHistoryQuery,
-  ): Promise<Page<ExecutionHistoryRecord>>;
+  /**
+   * Appends one piece of feedback to the record of `(tenantId, executionId)` in one atomic step,
+   * whatever its status — moving, paused or ended; `false`, and nothing written, when the
+   * store has no such record.
+   */
+  abstract appendFeedback(
+    tenantId: string,
+    executionId: string,
+    entry: ExecutionFeedbackEntry,
+  ): Promise<boolean>;
+
+  /**
+   * Adds one anomaly mark to the record of `(tenantId, executionId)` in one atomic step, whatever its
+   * status, so a payload compaction never strips it (#865); `false`, and nothing written, when the
+   * store has no such record. A mark with a `code` the record already has is kept once (the first
+   * `markedAt` stays): marking again is not an error.
+   */
+  abstract markAnomaly(
+    tenantId: string,
+    executionId: string,
+    mark: ExecutionAnomalyMark,
+  ): Promise<boolean>;
+
+  /**
+   * Strips the heavy payloads (`compactedRecordOf`, in `execution-history-compaction.ts`) of every record that ended before `cutoff`, has
+   * no feedback and no anomaly mark and is not compacted yet, each in one atomic step with its check,
+   * and gives the number compacted. A record with feedback or a mark is never stripped, whichever of
+   * the compaction and the `appendFeedback` or `markAnomaly` comes first: one that came first is seen
+   * by the check, one that comes after finds the record compacted and adds to it.
+   * (The recovery sweep, `now - fullPayloadGraceWindow`.)
+   */
+  abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
+
+  /**
+   * Removes the header row of an execution that is still `Running` (the sweep reconciling a row a
+   * crash left behind): `true` when it was removed; a row of any other status stays.
+   */
+  abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
 
   /**
    * Removes every record that ended before `cutoff` (the recovery sweep, `now - retention`) and gives
@@ -138,18 +130,15 @@ const byStart = (left: ExecutionHistoryRecord, right: ExecutionHistoryRecord): n
   left.startedAt.localeCompare(right.startedAt) ||
   left.executionId.localeCompare(right.executionId);
 
-/** Whether a record started in `[from, to)`. */
-const startedBetween = (record: ExecutionHistoryRecord, from: Date, to: Date): boolean => {
-  const at = Date.parse(record.startedAt);
-  return at >= from.getTime() && at < to.getTime();
-};
-
 /** A copy of a kept record. */
 const copyOf = (record: ExecutionHistoryRecord): ExecutionHistoryRecord => structuredClone(record);
 
 /** The built-in default: the records in this instance's memory, a copy of each. */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryExecutionHistoryRepository extends ExecutionHistoryRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+
   constructor(private readonly database: InMemoryDatabase) {
     super();
   }
@@ -158,10 +147,68 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     return Promise.resolve();
   }
 
+  readonly bindActorKeyring = actors.bound(() => this.database);
+  readonly anonymiseActor: AnonymisableStore["anonymiseActor"] = (r) =>
+    Promise.resolve(actors.anonymised(this.database, r));
+
   save(record: ExecutionHistoryRecord): Promise<void> {
+    return stepOf(() => {
+      this.#saved(actors.guarded(this.database, record));
+    });
+  }
+
+  #saved(record: ExecutionHistoryRecord): void {
+    refusedIfErasedInMemory(this.database, record, "saveExecutionHistory");
     const key = historyKeyOf(record.tenantId, record.executionId);
-    this.database.executionHistory.set(key, structuredClone(record));
-    return Promise.resolve();
+    const stored = this.database.executionHistory.get(key);
+    this.database.executionHistory.set(
+      key,
+      structuredClone(
+        stored === undefined
+          ? record
+          : {
+              ...record,
+              startedAt: stored.startedAt,
+              feedback: stored.feedback,
+              anomalies: stored.anomalies,
+            },
+      ),
+    );
+  }
+
+  appendFeedback(
+    tenantId: string,
+    executionId: string,
+    entry: ExecutionFeedbackEntry,
+  ): Promise<boolean> {
+    const key = historyKeyOf(tenantId, executionId);
+    const stored = this.database.executionHistory.get(key);
+    if (stored === undefined) return Promise.resolve(false);
+    this.database.executionHistory.set(key, {
+      ...stored,
+      feedback: [...stored.feedback, structuredClone(entry)],
+    });
+    return Promise.resolve(true);
+  }
+
+  markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean> {
+    const key = historyKeyOf(tenantId, executionId);
+    const stored = this.database.executionHistory.get(key);
+    if (stored === undefined) return Promise.resolve(false);
+    this.database.executionHistory.set(key, markedRecordOf(stored, structuredClone(mark)));
+    return Promise.resolve(true);
+  }
+
+  compactPayloadsBefore(cutoff: Date): Promise<number> {
+    return Promise.resolve(compactRecords(this.database.executionHistory, cutoff));
+  }
+
+  deleteRunning(tenantId: string, executionId: string): Promise<boolean> {
+    const key = historyKeyOf(tenantId, executionId);
+    if (this.database.executionHistory.get(key)?.status !== ExecutionHistoryStatus.Running)
+      return Promise.resolve(false);
+    this.database.executionHistory.delete(key);
+    return Promise.resolve(true);
   }
 
   findByTenantIdAndExecutionId(
@@ -183,32 +230,22 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     return this.#where((record) => record.tenantId === tenantId && record.threadId === threadId);
   }
 
-  async findAllByTenantIdAndStartedAtBetween(
-    query: TenantExecutionHistoryQuery,
-  ): Promise<Page<ExecutionHistoryRecord>> {
-    const window = listingWindowOf(query);
-    const found = await this.#where(
-      (record) =>
-        record.tenantId === query.tenantId && startedBetween(record, query.from, query.to),
-    );
-    return pageOfWindow(found.slice(window.offset, window.offset + window.limit + 1), window);
-  }
-
-  async findAllByStartedAtBetween(
-    query: ExecutionHistoryQuery,
-  ): Promise<Page<ExecutionHistoryRecord>> {
-    const window = listingWindowOf(query);
-    const found = await this.#where((record) => startedBetween(record, query.from, query.to));
-    return pageOfWindow(found.slice(window.offset, window.offset + window.limit + 1), window);
+  query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>> {
+    // a cursor or a limit no page gave rejects the promise (a `RangeError`), it is never thrown at the call
+    return Promise.resolve().then(() => {
+      const found = [...this.database.executionHistory.values()].filter((record) =>
+        matchesSearch(record, search),
+      );
+      const page = pageOfSearch(found, search);
+      return { ...page, items: page.items.map(copyOf) };
+    });
   }
 
   deleteExpired(cutoff: Date): Promise<number> {
     let removed = 0;
     for (const [key, record] of this.database.executionHistory)
-      if (record.endedAt !== undefined && Date.parse(record.endedAt) < cutoff.getTime()) {
-        this.database.executionHistory.delete(key);
-        removed += 1;
-      }
+      if (record.endedAt !== undefined && Date.parse(record.endedAt) < cutoff.getTime())
+        removed += Number(this.database.executionHistory.delete(key));
     return Promise.resolve(removed);
   }
 
@@ -217,4 +254,7 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     const found = [...this.database.executionHistory.values()].filter(matches).sort(byStart);
     return Promise.resolve(found.map(copyOf));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedHistory);
 }

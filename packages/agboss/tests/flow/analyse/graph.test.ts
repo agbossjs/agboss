@@ -35,6 +35,7 @@ const reviewPaths = (editor: typeof EditKitAgent | typeof PolishKitAgent) => [
 ];
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "bounded-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -43,6 +44,7 @@ const reviewPaths = (editor: typeof EditKitAgent | typeof PolishKitAgent) => [
 class BoundedLoopWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "unbounded-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -51,6 +53,7 @@ class BoundedLoopWorkflow {}
 class UnboundedLoopWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "two-entry-cycle-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -67,6 +70,7 @@ class UnboundedLoopWorkflow {}
 class TwoEntryCycleWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -82,6 +86,7 @@ class TwoEntryCycleWorkflow {}
 class BrokenWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "startless-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -94,6 +99,7 @@ class UndecoratedAgent {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "wrong-kinds-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -117,6 +123,7 @@ class WrongKindsWorkflow {}
 class SameNameAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "same-name-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -210,5 +217,122 @@ describe("AC11: assembly reports all errors at once, before any model call", () 
       warnings: [],
     });
     expect(() => analyseWorkflow(DraftKitAgent)).toThrow(ConfigError.GraphRules);
+  });
+});
+
+describe("#1457 the nodes each graph rule names", () => {
+  it("what each broken workflow reports, and the nodes it names", () => {
+    const named = [
+      BrokenWorkflow,
+      UnboundedLoopWorkflow,
+      StartlessWorkflow,
+      WrongKindsWorkflow,
+      SameNameWorkflow,
+    ].map((workflow) => checkWorkflow(workflow).errors.map(({ code, nodes }) => ({ code, nodes })));
+
+    expect(named).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "code": "graph.cycle-without-max-visits",
+            "nodes": [
+              "polish-kit-agent",
+              "review-kit-agent",
+              "take-changes-kit-action",
+            ],
+          },
+          {
+            "code": "graph.dead-end",
+            "nodes": [
+              "send-kit-action",
+            ],
+          },
+          {
+            "code": "graph.next-after-workflow-finish",
+            "nodes": [
+              "draft-kit-workflow-finish",
+            ],
+          },
+          {
+            "code": "graph.unreachable-node",
+            "nodes": [
+              "draft-kit-workflow-finish",
+            ],
+          },
+          {
+            "code": "graph.unreachable-node",
+            "nodes": [
+              "edit-kit-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "graph.cycle-without-max-visits",
+            "nodes": [
+              "polish-kit-agent",
+              "review-kit-agent",
+              "take-changes-kit-action",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "graph.no-workflow-start",
+            "nodes": [],
+          },
+        ],
+        [
+          {
+            "code": "graph.dead-end",
+            "nodes": [
+              "kit-workflow-start",
+            ],
+          },
+          {
+            "code": "graph.dead-end",
+            "nodes": [
+              "second-kit-workflow-start",
+            ],
+          },
+          {
+            "code": "graph.not-a-node",
+            "nodes": [],
+          },
+          {
+            "code": "graph.wrong-kind",
+            "nodes": [
+              "kit-router",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "flow.shared-node-inline",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+          {
+            "code": "flow.unused-output",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+          {
+            "code": "graph.cycle-without-max-visits",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+          {
+            "code": "graph.duplicate-node-name",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+        ],
+      ]
+    `);
   });
 });

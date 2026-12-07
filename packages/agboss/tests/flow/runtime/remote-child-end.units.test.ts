@@ -95,6 +95,7 @@ interface RemoteSiteRead {
       readonly sleep: (delay: Milliseconds, signal?: AbortSignal) => Promise<void>;
     };
     readonly yieldWhile?: RemoteChildSite["children"]["yieldWhile"];
+    readonly build?: RemoteChildSite["children"]["build"];
   };
   readonly checkpointer: BaseCheckpointSaver;
   readonly tenantId: string;
@@ -102,6 +103,7 @@ interface RemoteSiteRead {
   readonly rootExecutionId: string;
   readonly parentExecutionId: string;
   readonly rootWorkflow: string;
+  readonly parentWorkflow: string;
   readonly workflow: string;
   readonly depth: number;
   readonly node: string;
@@ -119,7 +121,11 @@ interface RemoteSiteRead {
 
 function siteOf(
   queue: unknown,
-  options: { signal?: AbortSignal; yieldWhile?: RemoteChildSite["children"]["yieldWhile"] } = {},
+  options: {
+    signal?: AbortSignal;
+    yieldWhile?: RemoteChildSite["children"]["yieldWhile"];
+    build?: RemoteChildSite["children"]["build"];
+  } = {},
 ) {
   let sleeps = 0;
   const clock = {
@@ -130,13 +136,20 @@ function siteOf(
     }),
   };
   const read: RemoteSiteRead = {
-    children: { queue, rateLimits: {}, clock, yieldWhile: options.yieldWhile },
+    children: {
+      queue,
+      rateLimits: {},
+      clock,
+      yieldWhile: options.yieldWhile,
+      build: options.build,
+    },
     checkpointer: new MemorySaver(),
     tenantId: "acme",
     executionId: "child-1",
     rootExecutionId: "root-1",
     parentExecutionId: "parent-1",
     rootWorkflow: "root-workflow",
+    parentWorkflow: "parent-workflow",
     workflow: "child-workflow",
     depth: 2,
     node: "child-node",
@@ -629,5 +642,49 @@ describe("#1366: a child that rests at a pause", () => {
     expect(saved).toHaveLength(1);
     expect(woke).toEqual([]);
     expect(end).toMatchObject({ failed: true, announces: false });
+  });
+});
+
+describe("#1465: a queued child row carries its launcher's build stamp and entry key", () => {
+  it.each<
+    readonly [
+      string,
+      RemoteChildSite["children"]["build"],
+      Partial<QueuedChildExecution> | undefined,
+    ]
+  >([
+    [
+      "a registered build stamps buildId, snapshotHash, buildSequence and entryKey",
+      () => ({ buildId: "build-7", snapshotHash: "sha256:snap-7", buildSequence: 7 }),
+      {
+        buildId: "build-7",
+        snapshotHash: "sha256:snap-7",
+        buildSequence: 7,
+        entryKey: "root-workflow:parent-workflow:child-node",
+      },
+    ],
+    [
+      "an unregistered build hook returning undefined omits build fields",
+      () => undefined,
+      undefined,
+    ],
+    ["an absent build hook omits build fields", undefined, undefined],
+  ])("%s", async (_label, build, expectedBuildFields) => {
+    const { queue, saved } = queueOf([undefined, rowIn(ExecutionRecordStatus.Answered)]);
+    const { site } = siteOf(queue, { build });
+
+    await remoteChildEndOf(graphOf({ usage: [] }), {}, site, undefined);
+
+    expect(saved).toHaveLength(1);
+    const row = saved[0];
+    if (row === undefined) throw new Error("expected queued row");
+    if (expectedBuildFields === undefined) {
+      expect(row).not.toHaveProperty("buildId");
+      expect(row).not.toHaveProperty("snapshotHash");
+      expect(row).not.toHaveProperty("buildSequence");
+      expect(row).not.toHaveProperty("entryKey");
+    } else {
+      expect(row).toMatchObject(expectedBuildFields);
+    }
   });
 });

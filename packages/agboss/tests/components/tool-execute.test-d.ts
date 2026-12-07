@@ -14,7 +14,13 @@ class Found {
   f!: string;
 }
 
-const options = { name: "pin-tool", description: "d", input: Query, output: Found };
+const options = {
+  name: "pin-tool",
+  description: "d",
+  effect: "read-only",
+  input: Query,
+  output: Found,
+} as const;
 
 describe("#1294: the tool method", () => {
   it("ToolHandler is execute, returning the output or a promise of it", () => {

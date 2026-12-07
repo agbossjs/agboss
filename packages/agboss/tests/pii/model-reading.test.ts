@@ -140,7 +140,7 @@ describe("#708: a model arbiter's call", () => {
     const model = createArbiterModel(
       "contact-arbiter",
       { kind: "jev", model: "typesafe/jev-1.13" },
-      { gateway, chatDefaults: { temperature: 0 } },
+      { gateway, chatDefaults: { temperature: 0, maxTokens: 1000 } },
     );
 
     const verdict = await model.judge(

@@ -31,16 +31,13 @@ export class Coder {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   defaults: {
-    models: { temperature: 0, cache: true },
+    models: { maxTokens: 1000, temperature: 0, cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 2 },
   },
-  flow: [
-    onStart(TestChat)
-      .toAgent(Researcher),
-    onAgent(Coder)
-      .toFinish(TestAnswer),
-  ],
+  flow: [onStart(TestChat)
+    .toAgent(Researcher), onAgent(Coder)
+    .toFinish(TestAnswer)],
 })
 export class BrokenWorkflow {}
 

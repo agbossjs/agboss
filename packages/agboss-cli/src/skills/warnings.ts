@@ -28,13 +28,6 @@ export function keptWarnings(
   const folder = skillFolderOf(name);
   const found = withRevision(manifest.version, manifest.revision);
   switch (plan.kept) {
-    case Kept.Unverified:
-      return [
-        {
-          code: SkillsWarningCode.Unverified,
-          message: `${folder} is ${found}, a complete install with no file hashes — kept, but nothing vouches for it; reinstall it from its source, or remove the folder and run npx agboss skills sync for the bundled one`,
-        },
-      ];
     case Kept.Corrupt:
       return [
         {

@@ -11,7 +11,9 @@ import {
   EvalSuite,
   evalCase,
   toolCall,
+  customRelation,
   turn,
+  variant,
 } from "../../src/eval/index.js";
 import { runSuiteOn } from "../../src/eval/run/run-suite.js";
 import { TestEnvironment } from "../../src/testing/environment.js";
@@ -28,12 +30,19 @@ import {
 
 const TENANT = { tenantId: "eval-acme", plan: "pro" } as const;
 
+/** Variants must run the same tools as the case's own run. */
+const sameTools = customRelation((base, variant) =>
+  base.tools.join(", ") === variant.tools.join(", ")
+    ? true
+    : `calls ${variant.tools.join(", ") || "no tool"}, not ${base.tools.join(", ")}`,
+);
+
 const refundCase = {
   name: "refund-reworded",
   tenant: TENANT,
   execution: { userId: "eval-user-1" },
   turns: [turn({ text: "Refund order 7, it arrived broken" })],
-  variants: [turn({ text: "Order 7 came broken. I want my money back." })],
+  variants: [variant({ text: "Order 7 came broken. I want my money back." }, sameTools)],
   tools: { required: [toolCall(GetOrderTool, { orderId: "7" }), toolCall(RefundTool)] },
 } as const;
 
@@ -88,7 +97,7 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
         check: "metamorphic",
         kind: EvalCheckKind.Metamorphic,
         status: CheckStatus.Passed,
-        metrics: { variants: 1 },
+        metrics: { variants: 1, executedVariants: 1, skippedVariants: 0 },
       }),
     ]);
     expect(run?.passed).toBe(true);
@@ -109,9 +118,7 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
     expect(run?.checks[1]).toMatchObject({
       check: "metamorphic",
       status: CheckStatus.Failed,
-      reason:
-        "variant 1 calls get-order-tool, not get-order-tool, refund-tool; " +
-        "variant 1: refund-tool not called (required)",
+      reason: "variant 1 calls get-order-tool, not get-order-tool, refund-tool (custom)",
     });
   });
 
@@ -158,6 +165,7 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
       kind: EvalCheckKind.Metamorphic,
       status: CheckStatus.Skipped,
       skippedBy: "trajectory",
+      metrics: { variants: 1, executedVariants: 0, skippedVariants: 1 },
     });
   });
 });

@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { LOCK_NAME } from "./lock.js";
+import { mtimeAgeOf, mtimeOf } from "./lock-files.js";
 import { SKEW_MS } from "./lock-owner.js";
 import { MANIFEST_FILE, readManifest } from "./manifest.js";
 import { renameRetrying, REAL_REPLACE_OPS, type ReplaceOps } from "./replace.js";
@@ -17,14 +18,14 @@ import type { SkillsWarning } from "./status.js";
 
 /**
  * What a crashed swap leaves (#983 D1, #999): `.agents/.agboss-skills-<skill>-<random>` (the new
- * folder) and `-old` (the previous one) — and in `.claude/skills/` the names 0.1.x wrote. A crash
+ * folder) and `-old` (the previous one), in `.agents/` and in `.claude/skills/`. A crash
  * between the swap's two renames leaves no `.agents/skills/<skill>` at all and the project's own
  * files only here: the next sync restores the newest complete leftover of that skill first, and a
  * leftover is deleted only when nothing of the project's is lost with it.
  */
 
 /** A temporary folder untouched this long belongs to a crashed run, not to one writing right now. */
-const LEFTOVER_AGE_MS = 5 * 60 * 1000;
+export const LEFTOVER_AGE_MS = 5 * 60 * 1000;
 
 const isLeftover = (name: string): boolean =>
   name.startsWith(TEMP_PREFIX) && !name.startsWith(LOCK_NAME);
@@ -108,10 +109,13 @@ export interface BundleSkill {
  * otherwise wait for the wall clock to catch up. The sync holds the project's lock here, so no
  * other check is mid-write.
  */
-const isIdle = (ageMs: number): boolean => ageMs > LEFTOVER_AGE_MS || ageMs < -SKEW_MS;
+export function isLeftoverIdle(mtimeMs: number, now: number): boolean {
+  const ageMs = mtimeAgeOf(mtimeMs, now);
+  return ageMs > LEFTOVER_AGE_MS || ageMs < -SKEW_MS;
+}
 
 /**
- * Removes the leftovers that are idle (see `isIdle`) — except one that holds files of the project's
+ * Removes the leftovers that are idle (see `isLeftoverIdle`) — except one that holds files of the project's
  * own which the live folder lacks: kept, with a warning naming it. A leftover is judged against the
  * skill it belongs to; one that belongs to none of the bundle's is judged against all of them.
  */
@@ -124,7 +128,7 @@ export function removeLeftovers(
   const warnings: SkillsWarning[] = [];
   for (const folder of [join(root, ".agents"), join(root, CLAUDE_SKILLS_ROOT)]) {
     for (const path of leftoversIn(folder)) {
-      if (!isIdle(Date.now() - statSync(path).mtimeMs)) continue;
+      if (!isLeftoverIdle(mtimeOf(path), Date.now())) continue;
       const owner = leftoverOwner(basename(path), names);
       const owned = bundle.filter((skill) => owner === undefined || skill.name === owner);
       const lives = owned.flatMap((skill) => [

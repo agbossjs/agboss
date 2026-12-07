@@ -22,7 +22,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onExternalTask, onStart, toFinish, toExternalTask } from "./paths.js";
 import { inline, ExternalTask, Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
-import { days } from "../../../src/units/index.js";
+import { days, seconds } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
 /**
@@ -188,8 +188,10 @@ export class PurchaseUnaskedWorkflowFinish {}
 
 /** The question from the request: `<item> for <price>`. */
 @Action({
+  timeout: seconds(30),
   name: "draft-question-action",
   description: "Drafts the question",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: PurchaseQuestionDto,
 })
@@ -202,8 +204,10 @@ export class DraftQuestionAction implements ActionHandler<DraftQuestionAction> {
 
 /** Places the purchase within the answered limit. */
 @Action({
+  timeout: seconds(30),
   name: "place-purchase-action",
   description: "Places the purchase",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { question: PurchaseQuestionDto, answer: SpendingLimitAnswerDto },
   output: PurchasePlacedDto,
   deps: [QuestionInbox],
@@ -225,8 +229,10 @@ export class PlacePurchaseAction implements ActionHandler<PlacePurchaseAction> {
 
 /** Below the price: the owner is asked again, the price stated anew. */
 @Action({
+  timeout: seconds(30),
   name: "check-limit-action",
   description: "Checks the limit against the price",
+  effect: "read-only",
   input: { question: PurchaseQuestionDto, answer: SpendingLimitAnswerDto },
   output: oneOf(PurchasePlacedDto, PurchaseQuestionDto),
 })
@@ -240,6 +246,7 @@ export class CheckLimitAction implements ActionHandler<CheckLimitAction> {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "purchase-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -270,6 +277,7 @@ export class OwnerPurchaseWorkflowStart {}
 export class OwnerPurchaseWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "owner-purchase-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

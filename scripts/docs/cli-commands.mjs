@@ -45,6 +45,7 @@ function commandOf(entry) {
           "m",
           "oa",
           "ec",
+          "test",
         ])
       : undefined;
   return {

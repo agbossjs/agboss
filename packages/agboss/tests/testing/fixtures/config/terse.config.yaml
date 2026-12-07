@@ -1,4 +1,4 @@
-# the coder's prompt replaced: `compareProfiles(CodeReviewApplication, { profiles: ["base", "terse"] })`
+# the coder's prompt replaced: a profile layered over base (`profile: "terse"`)
 workflows:
   code-review-workflow:
     version: 1.0.0-terse

@@ -30,6 +30,8 @@ export type ModelInputs = ReadonlyMap<string, readonly ModelInputKind[]>;
 /** The models of an app: its gateway, its config priced by the providers, the startup log lines. */
 export interface AppModels {
   readonly gateway: ModelGateway;
+  /** The gateway for evaluation judges: never wrapped in `--chaos` (#396 PR 6, decision 146). */
+  readonly evalGateway?: ModelGateway;
   /**
    * Every setting against what its model supports (production gateway only) — run once the
    * application's container can create transport providers (#385), before any model call.
@@ -170,9 +172,24 @@ export async function appModelsFor(
       })
     : options.gateway;
   const { checkModels, ...models } = await modelsFor(bundle, given, clients);
+  // --chaos injects failures into SUT model calls only, never into judges or the Judge Gate (decision 146)
+  const evalGateway =
+    given === undefined && options.chaos !== undefined
+      ? (
+          await modelsFor(
+            bundle,
+            undefined,
+            providerClientsOf(
+              { ...options, chaos: undefined },
+              infrastructure,
+              transports.resolver,
+            ),
+          )
+        ).gateway
+      : models.gateway;
   const startModels = async (container: TransportContainer): Promise<ModelInputs> => {
     transports.bind(container);
     return checkModels();
   };
-  return { ...models, startModels };
+  return { ...models, evalGateway, startModels };
 }

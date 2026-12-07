@@ -12,13 +12,13 @@
 //   4. a skill file names project commands only — `npx agboss …` (its options checked like every
 //      doc's) and `npm test`, never the repo's `npm run …` or `make …`; `npm test` may be prefixed
 //      only by `AGBOSS_VCR_MODE=<mode>`, a value of `VcrMode` (#395 S5:
-//      `AGBOSS_VCR_MODE=record-stale npm test` beside `npx agboss check --cassettes`).
+//      `AGBOSS_VCR_MODE=record-stale npm test` beside `npx agboss gate check`).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { codeOf } from "./references.mjs";
 
-const SKILLS = `${sep}skills${sep}agboss${sep}`;
+const SKILLS_ROOT = `${sep}skills${sep}`;
 const CODE = String.raw`[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+`;
 const MENTION = new RegExp(String.raw`\[(${CODE})\](?!\()`, "g");
 const LITERAL = new RegExp(String.raw`["'\x60\[](${CODE})["'\x60\]]`, "g");
@@ -26,15 +26,23 @@ const CATALOG_COMPLETE = "<!-- agboss-skills-catalog: complete -->";
 const HEADER =
   /^<!-- agboss-skills-version: (\S+) — managed by `agboss check`; edits here are replaced -->$/;
 
+/** `{ folder, file }` for a file inside `skills/<folder>/…`; undefined for other docs. */
+export function skillEntryOf(path) {
+  const at = path.lastIndexOf(SKILLS_ROOT);
+  if (at < 0) return undefined;
+  const rest = path
+    .slice(at + SKILLS_ROOT.length)
+    .split(sep)
+    .join("/");
+  const slash = rest.indexOf("/");
+  if (slash <= 0) return undefined;
+  return { folder: rest.slice(0, slash), file: rest.slice(slash + 1) };
+}
+
 /** The path of a skill file inside `skills/agboss/` (`references/02-….md`); undefined for other docs. */
 export function skillPathOf(path) {
-  const at = path.lastIndexOf(SKILLS);
-  return at < 0
-    ? undefined
-    : path
-        .slice(at + SKILLS.length)
-        .split(sep)
-        .join("/");
+  const entry = skillEntryOf(path);
+  return entry?.folder === "agboss" ? entry.file : undefined;
 }
 
 function* sourceFiles(dir) {
@@ -84,7 +92,6 @@ function exportedNamesOf(repo) {
 }
 
 const FRONTMATTER_KEYS = new Set(["name", "description", "license", "metadata", "compatibility"]);
-const FOLDER_NAME = "agboss";
 
 /** The frontmatter as `{ top-level key → value text, metadata → { key → value } }`; a line it does not read is ignored. */
 function frontmatterOf(lines, close) {
@@ -104,14 +111,14 @@ function frontmatterOf(lines, close) {
 }
 
 /** The frontmatter's rules (#983): the subset every coding agent and the Agent Skills validator accept. */
-function frontmatterProblems(doc, lines, close, version) {
+function frontmatterProblems(doc, lines, close, version, folderName) {
   const { fields, metadata } = frontmatterOf(lines, close);
   const problems = [...fields.keys()]
     .filter((key) => !FRONTMATTER_KEYS.has(key))
     .map((key) => `${doc}:1: frontmatter field ${key} is not one every agent accepts`);
   const unquoted = (text) => text.replace(/^"(.*)"$/, "$1");
-  if (unquoted(fields.get("name") ?? "") !== FOLDER_NAME)
-    problems.push(`${doc}:1: frontmatter name is the folder name ${FOLDER_NAME}`);
+  if (unquoted(fields.get("name") ?? "") !== folderName)
+    problems.push(`${doc}:1: frontmatter name is the folder name ${folderName}`);
   const description = unquoted(fields.get("description") ?? "");
   if (description.length < 1 || description.length > 1024)
     problems.push(
@@ -124,12 +131,12 @@ function frontmatterProblems(doc, lines, close, version) {
   return problems;
 }
 
-function headerProblems(doc, markdown, version) {
+function headerProblems(doc, markdown, version, folderName) {
   const lines = markdown.split("\n");
   const close = lines.indexOf("---", 1);
   if (lines[0] !== "---" || close < 0)
     return [`${doc}:1: SKILL.md starts with its frontmatter (--- name, description ---)`];
-  const frontmatter = frontmatterProblems(doc, lines, close, version);
+  const frontmatter = frontmatterProblems(doc, lines, close, version, folderName);
   const header = lines.slice(close + 1).findIndex((line) => line.trim() !== "") + close + 1;
   const found = HEADER.exec(lines[header] ?? "")?.[1];
   if (found === undefined)
@@ -147,7 +154,7 @@ function headerProblems(doc, markdown, version) {
 
 /** `VcrMode`'s values, from the source: what `AGBOSS_VCR_MODE` may be set to. */
 function vcrModesOf(repo) {
-  const source = readFileSync(join(repo, "packages/agboss/src/testing/vcr.ts"), "utf8");
+  const source = readFileSync(join(repo, "packages/agboss/src/testing/vcr-mode.ts"), "utf8");
   const body = /export enum VcrMode \{([^}]+)\}/.exec(source)?.[1] ?? "";
   return new Set([...body.matchAll(/^\s*\w+ = "([^"]+)",/gm)].map((match) => match[1]));
 }
@@ -208,7 +215,7 @@ function coverageProblems(doc, markdown, names, exported) {
 
 /** The skill checks for the docs among `docs` that are skill files (`{ doc, path, markdown }`). */
 export async function skillsProblems(repo, docs) {
-  const skills = docs.filter((entry) => skillPathOf(entry.path) !== undefined);
+  const skills = docs.filter((entry) => skillEntryOf(entry.path) !== undefined);
   if (skills.length === 0) return [];
   const coverageFile = join(repo, "packages/agboss/tests/skills/coverage.ts");
   const { SKILL_COVERAGE } = await import(pathToFileURL(coverageFile).href);
@@ -222,12 +229,18 @@ export async function skillsProblems(repo, docs) {
   const exported = exportedNamesOf(repo);
   const variables = TEST_VARIABLES(repo);
   return skills.flatMap(({ doc, path, markdown }) => {
-    const skill = skillPathOf(path);
+    const entry = skillEntryOf(path);
+    if (entry === undefined) return [];
+    const { folder, file } = entry;
     return [
-      ...(skill === "SKILL.md" ? headerProblems(doc, markdown, version) : []),
+      ...(file === "SKILL.md" ? headerProblems(doc, markdown, version, folder) : []),
       ...mentionProblems(doc, markdown, known, variables),
-      ...(skill.startsWith("references/11-") ? catalogProblems(doc, markdown, catalog) : []),
-      ...coverageProblems(doc, markdown, SKILL_COVERAGE[skill] ?? [], exported),
+      ...(folder === "agboss" && file.startsWith("references/11-")
+        ? catalogProblems(doc, markdown, catalog)
+        : []),
+      ...(folder === "agboss"
+        ? coverageProblems(doc, markdown, SKILL_COVERAGE[file] ?? [], exported)
+        : []),
     ];
   });
 }

@@ -68,6 +68,7 @@ const transport = (name: string): TransportModelProviderOptions => ({
   name,
   description: "A transport",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 1,

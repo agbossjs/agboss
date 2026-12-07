@@ -4,11 +4,7 @@ import type { ProfileSelection } from "../config/profile-names.js";
 import { childSourcesIn } from "../run/versions.js";
 import { describeAssembledApplication as applicationText } from "./describe-application.js";
 import { describeWorkflow as workflowText } from "./describe-workflow.js";
-import {
-  applicationDataOf,
-  workflowDataOf,
-  type DescribedApplicationData,
-} from "./describe-data.js";
+import { describedDataOf, type DescribedApplicationData } from "./describe-data.js";
 
 /**
  * `@agboss/core/describe` (#268, #1324): what an application is, read from its decorators — no key,
@@ -67,15 +63,10 @@ export async function describeApplicationData(
   options: DescribeApplicationOptions = {},
 ): Promise<DescribedApplicationData> {
   const assembled = await assemblyOf(application, options, "describeApplicationData");
-  const children = childSourcesIn(assembled.workflows);
-  return {
-    application: applicationDataOf(assembled),
-    workflows: assembled.workflows.map((workflow) =>
-      workflowDataOf(workflow, profileLabel(options.profile), children),
-    ),
-  };
+  return describedDataOf(assembled, profileLabel(options.profile));
 }
 
+export type { DescribedAllowance } from "./allowances.js";
 export type {
   DescribedAgent,
   DescribedApplication,
@@ -92,6 +83,7 @@ export type {
 } from "./application.js";
 export type { ChannelImplementationReason, DescribedChannel } from "./channels.js";
 export type { DescribedChild, DescribedLaunch, DescribedWorkflowTree } from "./tree.js";
+export type { EffectKind, EffectSnapshot } from "./effects.js";
 export type { DescribedModelProvider } from "./model-providers.js";
 export type { DescribedStorage } from "../storage/storage-assembly.js";
 export type { DescribedLimits } from "./limits.js";
@@ -118,6 +110,7 @@ export type {
 } from "./snapshot.js";
 export type { JsonSchema } from "../dto/schema.js";
 export type { WorstCase, WorstCaseChild } from "../flow/analyse/worst-case.js";
+export type { TreeBounds } from "./worst-bounds.js";
 export type {
   AgentSnapshot,
   NodeSnapshot,
@@ -138,3 +131,32 @@ export type { DescribedShape } from "../flow/runtime/join-keys.js";
 export type { ActionSnapshot } from "./compensation.js";
 export type { ElementGuardrailsSnapshot } from "./guardrails.js";
 export type { AgentFilesSnapshot } from "./files.js";
+export {
+  restingProblems,
+  restingVerdicts,
+  restingPointsOf,
+  ResumeProblemCode,
+  type RestingPoint,
+  type RestingVerdict,
+  type ResumeProblem,
+} from "../resume/resume-relation.js";
+export {
+  SeenStatus,
+  type ResumeAgentLoop,
+  type ResumeEdge,
+  type ResumeErrorHandler,
+  type ResumeLaunch,
+  type ResumeNode,
+  type ResumeRead,
+  type ResumeScope,
+  type ResumeSnapshot,
+  type ResumeUndo,
+  type ResumeWrite,
+  type SeenSlot,
+  type WorkflowResumeContract,
+} from "../resume/resume-snapshot.js";
+export {
+  readResumeSnapshots,
+  type ReadSnapshot,
+  type ResumeReading,
+} from "../resume/resume-read.js";

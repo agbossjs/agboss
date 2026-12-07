@@ -27,6 +27,7 @@ import {
   recursionLog,
 } from "./recursion.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #264 AC3 — depth across a pause and a crash. `dig-workflow` (`maxDepth: 3`): the digger goes one
@@ -43,6 +44,7 @@ export class DigConfirmationDto {
 @Tool({
   name: "confirm-dig-tool",
   description: "Confirms digging one level deeper",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: DigConfirmationDto,
   output: DigConfirmationDto,
@@ -73,6 +75,7 @@ export class DigWorkflowStart {}
 export class DiggerAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "dig-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -105,8 +108,10 @@ export const holds: { started?: () => void; count: number } = { count: 0 };
 export class HoldDepthWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "hold-depth-action",
   description: "Goes deeper while the count lasts; the last level holds once",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: oneOf(CountDto, CountDoneDto),
   deps: [ExecutionContext],
@@ -131,6 +136,7 @@ export class HoldDepthAction {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "hold-depth-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

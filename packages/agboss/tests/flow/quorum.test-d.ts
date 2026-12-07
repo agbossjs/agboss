@@ -6,7 +6,8 @@ import type { FlowPath } from "../../src/flow/ast.js";
 import { ExecutionContext } from "../../src/flow/context/execution-context.js";
 import {
   Arbiter,
-  ArbiterModel,
+  ArbiterChatModel,
+  ArbiterDecisionModel,
   Arbitrate,
   type ArbitratedAnswerOf,
   type ArbiterAnswerOf,
@@ -281,12 +282,22 @@ describe("#279 AC6: @Arbitrate(…targets) checks the method; the options say ho
     expectTypeOf(MixedArbiter).toBeConstructibleWith();
   });
 
-  it("model / modelProvider need ArbiterModel in deps; with it they compile (#1283)", () => {
-    // @ts-expect-error — no ArbiterModel injected: a code arbiter has no model
+  it("model / modelProvider need ArbiterChatModel or ArbiterDecisionModel in deps; with one they compile (#1283, #1463)", () => {
+    // @ts-expect-error — no ArbiterChatModel injected: a code arbiter has no model
     Arbiter({ name: "no-model-arbiter", model: "fast" });
-    Arbiter({ name: "hybrid-arbiter", model: "fast", deps: [ArbiterModel] });
+    Arbiter({ name: "hybrid-arbiter", model: "fast", maxModelCalls: 2, deps: [ArbiterChatModel] });
     Arbiter();
     Arbiter({ deps: [ExecutionContext] });
-    expectTypeOf<ArbiterModel>().toHaveProperty("decide");
+    Arbiter({
+      name: "deciding-arbiter",
+      model: "fast",
+      maxModelCalls: 2,
+      deps: [ArbiterDecisionModel],
+    });
+    expectTypeOf<ArbiterDecisionModel>().toHaveProperty("decide");
+    expectTypeOf<ArbiterChatModel>().toHaveProperty("invoke");
+    // the token names the kind: a chat model cannot decide, a decision model cannot chat
+    expectTypeOf<ArbiterChatModel>().not.toHaveProperty("decide");
+    expectTypeOf<ArbiterDecisionModel>().not.toHaveProperty("invoke");
   });
 });

@@ -1,4 +1,5 @@
 import { definedOf, type Clock } from "../infrastructure/clock.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
@@ -21,6 +22,11 @@ import type { TimerLook } from "./pause-timers.js";
  * never read again within the sweep — and cannot hide the reminders behind it; each reminder is
  * started, not awaited, so a slow store never stalls the timer loop, with at most `REMINDER_PAGE` in
  * flight (a sweep cut short by that goes on from where it stopped).
+ *
+ * A reminder is a notice about the pause's answer, so only a build that may continue the pause sends it (#1465,
+ * ADR-0043): an older or incompatible instance of a rolling deployment never reminds of a pause of a newer build
+ * (`canContinue`, the resume gate's question without its stamp, as the poll's); the reminder stays due for the
+ * build that can.
  */
 
 /** How many due reminders one page of a look reads, and the most in flight at once. */
@@ -36,12 +42,19 @@ export interface ReminderSources {
   readonly records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">;
   /** The names of this instance's workflows: a root's record names one of them (`bundle`). */
   readonly bundles: ReadonlySet<string>;
+  /**
+   * Whether this instance's build may continue the pause's tree (#1465), by the workflow of the tree's root: the
+   * resume gate's decision without its stamp. A workflow with no gate here (a test's minimal sources) reminds as before.
+   */
+  readonly canContinue?: ReadonlyMap<string, (pause: PauseRecord) => Promise<boolean>> | undefined;
   /** Who is told of a pause's reminder (the pause seam's `recipientsOf`, by the pause's channel). */
   readonly recipientsOf: (pause: PauseRecord) => PauseRecipients;
   /** The notices written: looked for at once instead of at the next tick. */
   readonly delivered: () => void;
   readonly clock: Clock;
   readonly log: FrameworkLog;
+  /** The tree's marks: a tree the framework holds is not reminded (#1458); its reminder moves at the lift. */
+  readonly leases?: Pick<ExecutionLeaseRepository, "pauseOf"> | undefined;
   /** Aborted by the instance's stop: the look ends between two pauses. */
   readonly signal: AbortSignal;
 }
@@ -126,6 +139,15 @@ export class ReminderLook {
     const { pauses, records, bundles, recipientsOf, delivered } = this.sources;
     const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
     if (record === undefined || !bundles.has(record.workflow)) return;
+    // a pause this build cannot continue is another build's to remind of: its reminder stays due (#1465)
+    const mayContinue = this.sources.canContinue?.get(record.workflow);
+    if (mayContinue !== undefined && !(await mayContinue(pause))) return;
+    // a held tree is nobody's to remind (#1458): the reminder stays due and moves with the deadline at the lift
+    const marks = await this.sources.leases?.pauseOf({
+      tenantId: pause.tenantId,
+      rootExecutionId: pause.rootExecutionId,
+    });
+    if (marks?.hold !== undefined) return;
     onWriting();
     const done = await pauses.remindByTenantIdAndPauseId(
       pause.tenantId,
@@ -139,15 +161,19 @@ export class ReminderLook {
 
 /** The reminder look as a look of the pause timers (`pause-timers.ts`): its name, and one look. */
 export const reminderLookOf = (
-  infrastructure: Pick<Infrastructure, "pausedExecutions" | "records" | "clock">,
+  infrastructure: Pick<
+    Infrastructure,
+    "pausedExecutions" | "records" | "clock" | "executionLeases"
+  >,
   log: FrameworkLog,
-  notices: Pick<ReminderSources, "bundles" | "recipientsOf" | "delivered">,
+  notices: Pick<ReminderSources, "bundles" | "canContinue" | "recipientsOf" | "delivered">,
   signal: AbortSignal,
 ): TimerLook => {
   const look = new ReminderLook({
     pauses: infrastructure.pausedExecutions,
     records: infrastructure.records,
     clock: infrastructure.clock,
+    leases: infrastructure.executionLeases,
     ...notices,
     log,
     signal,

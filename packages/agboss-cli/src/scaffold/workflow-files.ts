@@ -38,12 +38,23 @@ function extras(
   spec: WorkflowSpec,
   srcDir: string,
   firstAgent: FileToWrite,
+  agentName: Names | undefined,
 ): { files: FileToWrite[]; agent: FileToWrite } {
   const files: FileToWrite[] = [];
   let agent = firstAgent;
   if (spec.mcp.kind !== "none") {
     const mcp = mcpFiles(srcDir, spec.mcp);
     files.push(...mcp.files);
+    if (agentName !== undefined)
+      files.push(
+        mcp.agentTest(
+          `${agentName.pascal}Agent`,
+          importPath(
+            `${srcDir}/mcp/x.test.ts`,
+            `${srcDir}/agents/${agentName.kebab}/${agentName.kebab}.agent.ts`,
+          ),
+        ),
+      );
     agent = wire(agent, "Agent", "tools", mcp.tool, mcp.tool, `../../${mcp.toolModule}.js`);
   }
   if (spec.rag !== undefined) {
@@ -72,6 +83,12 @@ function moduleImports(
     ...(service === undefined ? [] : [`import { ApiService } from "${service}";`]),
   ].join("\n");
 }
+
+/** An agent's test: the agent on its own, by `testAgent`. */
+const agentTestFile = (srcDir: string, agent: Names): FileToWrite => ({
+  path: `${srcDir}/agents/${agent.kebab}/${agent.kebab}.agent.test.ts`,
+  content: render("agent/agent.test.ts.tmpl", vars(agent)),
+});
 
 /** The workflow's test on `@agboss/core/testing`: its first agent, by script, in its application. */
 function workflowTest(
@@ -147,8 +164,9 @@ export function planWorkflow(spec: WorkflowSpec, at: WorkflowPlacement): FileToW
   const [firstAgent, ...otherAgentFiles] = agents.flatMap((a) =>
     agentFiles(`${srcDir}/agents`, a.names, a.spec.description, a.tools),
   );
+
   if (firstAgent === undefined) throw new ScaffoldUsageError("A workflow needs at least one agent");
-  const more = extras(spec, srcDir, firstAgent);
+  const more = extras(spec, srcDir, firstAgent, first.names);
   const modulePath = `${dir}/${workflow.kebab}.workflow.ts`;
   const service = at.service === undefined ? undefined : importPath(modulePath, at.service);
   const router = routerFile(
@@ -181,6 +199,8 @@ export function planWorkflow(spec: WorkflowSpec, at: WorkflowPlacement): FileToW
     ...more.files,
     more.agent,
     ...otherAgentFiles,
+    // a project (`agboss create`, which says where its service is) is green from the start: a test per agent
+    ...(at.service === undefined ? [] : agents.map((a) => agentTestFile(srcDir, a.names))),
     { path: modulePath, content: module },
     workflowTest(dir, srcDir, workflow, first, routerNames, at),
   ];

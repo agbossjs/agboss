@@ -224,6 +224,7 @@ export class AdminApplication {}
 @Tool({
   name: "delete-user-tool",
   description: "Deletes a user account.",
+  effect: "at-least-once", reason: "deleting a deleted user changes nothing",
   input: DeleteUserInputDto,
   output: UserDeletedDto,
   approval: UserDeletionToolApproval, // calls wait for an approval of the target

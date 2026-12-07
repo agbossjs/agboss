@@ -9,7 +9,16 @@ export const applicationPathOf = (project: Names): string => `src/${project.keba
  * The application of a new project and what it lists (#261, #268 AC8): its budgets, its model
  * provider, its guardrail — every workflow's — and its first workflow, `src/<project>/`.
  */
+/** The test of one budget (`src/budgets/<file>.budget.ts`): it limits something. */
+const budgetTest = (file: string, pascal: string): FileToWrite => ({
+  path: `tests/budgets/${file}.budget.test.ts`,
+  content: render("workflow/budget.test.ts.tmpl", { file, pascal }),
+});
+
 export const applicationFiles = (project: Names): FileToWrite[] => [
+  budgetTest("application-daily", "ApplicationDailyBudget"),
+  budgetTest("tenant-daily", "TenantDailyBudget"),
+  budgetTest("execution", "ExecutionBudget"),
   {
     path: applicationPathOf(project),
     content: render("workflow/application.ts.tmpl", vars(project)),

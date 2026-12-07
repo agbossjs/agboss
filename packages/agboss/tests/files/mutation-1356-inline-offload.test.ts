@@ -20,6 +20,7 @@ import type { Class } from "../../src/components/injection.js";
 import { hours, Ttl } from "../../src/units/index.js";
 import { fileReviewFlow } from "../a2a/fixtures/files.application.js";
 import { testFrame } from "../helpers/frame.js";
+import { seconds } from "../../src/units/index.js";
 
 const NOW = new Date("2026-01-05T09:00:00.000Z");
 const big = (seed = 1): FileDto =>
@@ -155,6 +156,7 @@ class KeepForever {}
 @FilePolicy({ ttl: hours(3) })
 class KeepThree {}
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "keep-forever-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -163,6 +165,7 @@ class KeepThree {}
 })
 class KeepForeverWorkflow {}
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "keep-three-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

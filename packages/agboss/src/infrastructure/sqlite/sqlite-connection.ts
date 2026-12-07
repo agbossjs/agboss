@@ -312,4 +312,4 @@ export function oneRowChanged(changes: number | bigint): true {
   return true;
 }
 
-export { checkSqliteCancel, markedCancelRequested } from "./sqlite-cancel.js";
+export { checkSqliteCancel, markedCancelRequested } from "./sqlite-tree-fence.js";

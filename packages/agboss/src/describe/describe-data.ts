@@ -1,11 +1,12 @@
 import type { AssembledApplication } from "../application/assemble.js";
+import type { DescribedAllowance } from "./allowances.js";
 import type { ImplementationReason } from "../application/implementations.js";
 import type { ResolvedModelUse } from "../models/resolution.js";
 import { resolvedModelUsesOf } from "../models/resolution.js";
 import type { StepsRange } from "../flow/analyse/steps.js";
 import { stepsRangeOf } from "../flow/analyse/steps.js";
 import { flowLines } from "../flow/print.js";
-import { configSnapshot, type ChildSnapshotSources } from "../run/versions.js";
+import { childSourcesIn, configSnapshot, type ChildSnapshotSources } from "../run/versions.js";
 import { shortVersion, versionOf } from "../turns/index.js";
 import { isMcpFacade } from "../tools/index.js";
 import { resolveTools, type AssembledWorkflow } from "../workflow.js";
@@ -23,6 +24,12 @@ import type { ApplicationContracts } from "./contracts-types.js";
 import { describeServices } from "./describe-workflow.js";
 import { childLines, inputLines } from "./inputs.js";
 import { describedLimitsOf, type DescribedLimits } from "./limits.js";
+import { resumeContractOf, resumeSnapshotOf } from "../resume/resume-contracts.js";
+import {
+  SNAPSHOT_FORMAT_VERSION,
+  snapshotHashOf,
+  type WorkflowResumeContract,
+} from "../resume/resume-snapshot.js";
 import { describedPiiPoliciesOf, type DescribedPiiPolicy } from "./pii-policies.js";
 import { workflowSnapshotOf, type WorkflowSnapshot } from "./snapshot.js";
 import { describedTreeOf, type DescribedWorkflowTree } from "./tree.js";
@@ -53,6 +60,8 @@ export interface DescribedApplication {
   readonly budgets: readonly DescribedBudget[];
   readonly executionBudgets: readonly DescribedExecutionBudget[];
   readonly observers: readonly string[];
+  /** What each component allows (`@AllowInProcessState`, `@AllowAmbientEffects`), sorted by component (#1460). */
+  readonly allowances: readonly DescribedAllowance[];
   readonly pauseListeners: readonly DescribedPauseListener[];
   readonly warnings: readonly string[];
   /** The name of its default calendar for working time; absent = none. */
@@ -62,7 +71,7 @@ export interface DescribedApplication {
   /** The workflows it lists, each with its children. */
   readonly tree: readonly DescribedWorkflowTree[];
   readonly channels: readonly DescribedChannel[];
-  /** What it exports and consumes, each DTO with its `schemaHash` (#398: `check --federation`). */
+  /** What it exports and consumes, each DTO with its `schemaHash` (#398: `check --against`). */
   readonly contracts: ApplicationContracts;
 }
 
@@ -116,10 +125,16 @@ export interface DescribedWorkflow extends WorkflowSnapshot {
   readonly unassignedTools: readonly string[];
   readonly limits: DescribedLimits;
   readonly steps: StepsRange;
+  /** What a later build needs to know to continue an execution resting here, in six channels (#1465, ADR-0043). */
+  readonly resumeContracts: WorkflowResumeContract;
 }
 
 /** The application and every workflow in the order it runs them. */
 export interface DescribedApplicationData {
+  /** The format of `resumeContracts` (#1465): a build reads its own and every lower one, and leaves a higher one to a newer build. */
+  readonly snapshotFormatVersion: 2;
+  /** The hash of the resume snapshot (the contracts of every workflow): equal while no compatibility fact changed, whatever a prompt says. */
+  readonly snapshotHash: string;
   readonly application: DescribedApplication;
   readonly workflows: readonly DescribedWorkflow[];
 }
@@ -141,12 +156,12 @@ export function applicationDataOf(assembled: AssembledApplication): DescribedApp
   };
 }
 
-/** One workflow at a glance, as data (the same facts as its text). */
-export function workflowDataOf(
+/** One workflow at a glance, as data, without its resume contract (the same facts as its text). */
+function workflowFactsOf(
   bundle: AssembledWorkflow,
-  profile = "base",
-  children?: ChildSnapshotSources,
-): DescribedWorkflow {
+  profile: string,
+  children: ChildSnapshotSources | undefined,
+): Omit<DescribedWorkflow, "resumeContracts"> {
   const c = bundle.config;
   const services = describeServices;
   const tools = resolveTools(bundle, services).map((tool): DescribedTool => ({
@@ -185,5 +200,37 @@ export function workflowDataOf(
     limits: describedLimitsOf(bundle),
     steps: stepsRangeOf(bundle.graph.analysis.graph),
     ...workflowSnapshotOf(bundle, services, children),
+  };
+}
+
+/** One workflow at a glance, as data (the same facts as its text), with its resume contract. */
+export function workflowDataOf(
+  bundle: AssembledWorkflow,
+  profile: string,
+  children: ChildSnapshotSources | undefined,
+  assembled: Pick<AssembledApplication, "tenantContext" | "executionContext">,
+): DescribedWorkflow {
+  const facts = workflowFactsOf(bundle, profile, children);
+  return {
+    ...facts,
+    resumeContracts: resumeContractOf(bundle, facts, assembled),
+  };
+}
+
+/** The application and every workflow as data, with the resume snapshot's format and hash. */
+export function describedDataOf(
+  assembled: AssembledApplication,
+  profile: string,
+): DescribedApplicationData {
+  const children = childSourcesIn(assembled.workflows);
+  const workflows = assembled.workflows.map((workflow) =>
+    workflowDataOf(workflow, profile, children, assembled),
+  );
+  const snapshot = resumeSnapshotOf(assembled.name, workflows);
+  return {
+    snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
+    snapshotHash: snapshotHashOf(snapshot),
+    application: applicationDataOf(assembled),
+    workflows,
   };
 }

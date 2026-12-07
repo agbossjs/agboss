@@ -19,6 +19,7 @@ import {
 } from "./questions.fixture.js";
 import { onStart, toExternalTask } from "./paths.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #933 — `.onError(E, toExternalTask(Q)…)`: a purchase whose placing check fails asks the thread's owner
@@ -28,8 +29,10 @@ import { Ttl } from "../../../src/index.js";
 
 /** Always fails: the failure the side path takes. */
 @Action({
+  timeout: seconds(30),
   name: "flaky-check-action",
   description: "Fails the check",
+  effect: "read-only",
   input: { question: PurchaseQuestionDto },
   output: PurchasePlacedDto,
 })

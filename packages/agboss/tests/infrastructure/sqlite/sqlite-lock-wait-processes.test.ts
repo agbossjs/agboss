@@ -133,7 +133,7 @@ describe("#1317c finding 4: another process's lock is waited for asynchronously"
     expect(left).toBeGreaterThan(0);
     expect(
       holder.connection.database
-        .prepare("SELECT cancel_requested_at IS NOT NULL AS cancelled FROM execution_leases")
+        .prepare("SELECT cancel_requested_at IS NOT NULL AS cancelled FROM agboss_tree_fences")
         .get(),
     ).toEqual({ cancelled: 1 });
     expect((await holder.saver.getTuple(thread))?.checkpoint.id).toBe("c-1");

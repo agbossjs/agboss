@@ -7,8 +7,7 @@ import {
   DecidedBy,
   Injectable,
   Judge,
-  JudgeModel,
-  TokenLimit,
+  JudgeChatModel,
   Router,
   Workflow,
   WorkflowFinish,
@@ -32,13 +31,20 @@ import {
   LocalModelProvider,
   TestDecisionsProvider,
 } from "../providers.fixture.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #266: every model of an application resolves to exactly one of its model providers by `serves` —
  * every kind of model use (agents, model routers, the default router, guards, compaction, judges).
  */
 
-@Judge({ name: "nowhere-judge", model: "nowhere/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "nowhere-judge",
+  model: "nowhere/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class NowhereJudge implements JudgeHandler<PlainTextDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -116,7 +122,8 @@ export class NowhereMemory {}
         .toFinish(ResolutionFinish)),
   ],
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+    actions: { timeout: seconds(30) },
+    models: { temperature: 0, maxTokens: 1000 },
     router: { model: "nowhere/default-router" },
     guardrail: { model: "nowhere/guardrail" },
   },
@@ -151,7 +158,8 @@ export class LocalStart {}
     .toAgent(LocalAgent)
     .toFinish(ResolutionFinish)],
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+    actions: { timeout: seconds(30) },
+    models: { temperature: 0, maxTokens: 1000 },
   },
   memory: Window1Memory,
 })
@@ -199,7 +207,8 @@ export class NotInfrastructure {}
     .toAgent(LocalAgent)
     .toFinish(ResolutionFinish)],
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+    actions: { timeout: seconds(30) },
+    models: { temperature: 0, maxTokens: 1000 },
   },
   memory: Window1Memory,
   providers: [NotInfrastructure, LocalModelProvider],

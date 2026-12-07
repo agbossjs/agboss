@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_AUDIT_LOG_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE, treeKeyOf } from "./in-memory-database.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
@@ -293,6 +295,9 @@ export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 /** The built-in default: the rows in this instance's memory (a test's instances share them). */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryExecutionAuditLogRepository extends ExecutionAuditLogRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
+
   constructor(private readonly database: InMemoryDatabase) {
     super();
   }

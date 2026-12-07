@@ -8,6 +8,7 @@ import { POLICIES_DIR, PolicyFilesServer } from "./policy-files.server.js";
 @Tool({
   name: "read-policy-tool",
   description: "Reads the customer policy on returns or shipping",
+  effect: "read-only",
   input: PolicyTopic,
   output: PolicyFileContent,
   timeout: seconds(10),

@@ -11,7 +11,7 @@ import { StreamStalledError } from "../../../src/models/calls/event-stream-guard
 import { failureOfError } from "../../../src/models/model-failure.js";
 import { resilientFetch } from "../../../src/models/resilient-fetch.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
-import { seconds, type Milliseconds } from "../../../src/units/index.js";
+import { seconds, type Milliseconds, minutes } from "../../../src/units/index.js";
 import { milliseconds } from "../time.js";
 import { instanceCalls } from "../gateway.js";
 import { advanceUntil } from "../slow-provider.js";
@@ -118,6 +118,7 @@ function clientOf(
     {
       provider: "stall-provider",
       timeout: seconds(20),
+      maxStreamDuration: minutes(5),
       retryPolicy: extra.retry ?? retryTimeouts,
       breaker,
       ...(gate === undefined ? {} : { gate }),

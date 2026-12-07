@@ -1,3 +1,9 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { stepOf } from "../in-memory-step.js";
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_TREE_DATA_MAP } from "../store-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
@@ -7,18 +13,7 @@ import {
 } from "../execution-tree.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { parsedStoredJson } from "../stored-step.js";
-
-/** A stored value as JSON gives it back: what `saveIfAbsentInTree` wrote. */
-const TreeValue: z.ZodType<ExecutionTreeValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(TreeValue),
-    z.record(z.string(), TreeValue),
-  ]),
-);
+import { readStoredRow } from "../../core/stored-json.js";
 
 const ValueRow = z.object({ value: z.string() });
 
@@ -30,6 +25,9 @@ const ValueRow = z.object({ value: z.string() });
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_TREE_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }
@@ -44,13 +42,17 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     value: ExecutionTreeValue,
   ): Promise<boolean> {
     const json = JSON.stringify(value);
-    const saved = this.connection.transaction(() => {
+    return stepOf(() => this.#saved(tree, key, json));
+  }
+
+  #saved(tree: ExecutionTree, key: string, json: string): boolean {
+    return this.connection.transaction(() => {
+      refusedIfErased(this.connection.database, tree, "saveInTree");
       const { changes } = this.connection.database
         .prepare("INSERT OR IGNORE INTO execution_tree_keys VALUES (?, ?, ?, ?)")
         .run(tree.tenantId, tree.rootExecutionId, key, json);
       return Number(changes) === 1;
     });
-    return Promise.resolve(saved);
   }
 
   findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined> {
@@ -61,14 +63,18 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
       )
       .get(tree.tenantId, tree.rootExecutionId, key);
     if (row === undefined) return Promise.resolve(undefined);
+    // any JSON is a tree value: what `JSON.parse` gives is the type, a text nested too deep is unreadable
     return Promise.resolve(
-      TreeValue.parse(
-        parsedStoredJson({
+      parsedStoredJson({
+        what: "execution tree value",
+        text: readStoredRow({
           what: "execution tree value",
-          text: ValueRow.parse(row).value,
-          ids: { key },
-        }),
-      ),
+          row,
+          schema: ValueRow,
+          ids: () => ({ key }),
+        }).value,
+        ids: { key },
+      }) as ExecutionTreeValue,
     );
   }
 
@@ -78,6 +84,12 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
       .run(tree.tenantId, tree.rootExecutionId);
     return Promise.resolve();
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_TREE_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
 sqliteImplementation(SqliteExecutionTreeRepository);

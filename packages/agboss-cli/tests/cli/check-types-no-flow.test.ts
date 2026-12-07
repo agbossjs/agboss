@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CheckProblem } from "../../src/cli/check-problems.js";
 import { checkProblemsOf } from "../../src/cli/types-problems.js";
-import { envelope, fixture, agboss } from "./agboss.js";
+import { CHECKS_RUN_WITH_SUITES, envelope, fixture, agboss } from "./agboss.js";
 
 /** #376: `agboss check` never prints `ok` without written types; a DTO clash names its files. */
 
@@ -49,7 +49,7 @@ describe("#376 AC1: an application module outside src/ that does not export its 
     expect(json).toMatchObject({
       ok: false,
       result: {
-        checks: ["assembly", "environment", "application", "statelessness", "prompts"],
+        checks: ["assembly", "components", "application", "statelessness", "effects", "prompts"],
         problems: [{ file: TRIP_ONLY, code: "types.no-flow", message: NO_FLOW }],
       },
     });
@@ -81,7 +81,7 @@ describe("#376 AC2: two DTO classes of one name inside one workflow", () => {
       ...unnamed,
       message: "x-workflow: BDto is declared in a.dto.ts and b.dto.ts — unique",
     };
-    const outcome = { problems: [], unwritten: [other], warnings: [] };
+    const outcome = { problems: [], unwritten: [other], warnings: [], notes: [] };
 
     expect(checkProblemsOf(outcome, [unnamed])).toEqual([unnamed]);
   });
@@ -94,9 +94,7 @@ describe("#376 AC3: a project whose types are written", () => {
     const call = await agboss(["check", "--application", PARTS], cwd);
 
     expect(call.code).toBe(0);
-    expect(call.stdout).toContain(
-      `ok: ${PARTS} — assembly, environment, application, statelessness, prompts, types`,
-    );
+    expect(call.stdout).toContain(`ok: ${PARTS} — ${CHECKS_RUN_WITH_SUITES}`);
     expect(existsSync(typesOf(cwd))).toBe(true);
   });
 });

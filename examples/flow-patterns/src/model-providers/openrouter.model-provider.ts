@@ -25,6 +25,7 @@ const breaker = CircuitBreakerPolicy.fixed({
     baseUrl: env("OPENROUTER_BASE_URL", { default: "https://openrouter.ai/api/v1" }),
   }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,

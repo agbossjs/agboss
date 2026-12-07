@@ -15,6 +15,7 @@ import {
 } from "../../src/components/component-decorators.js";
 import { agbossPlugin } from "../../src/eslint/index.js";
 import { HttpAuthenticator } from "../../src/index.js";
+import { seconds } from "../../src/units/index.js";
 
 const linter = new TSESLint.Linter({ configType: "flat" });
 
@@ -71,7 +72,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
     "async run(): Promise<void>",
   ),
   Action: statefulClass(
-    '@Action({ name: "charge-action", description: "d", input: { order: OrderDto } })',
+    '@Action({ timeout: seconds(30), name: "charge-action", description: "d", input: { order: OrderDto } })',
     "async execute(): Promise<void>",
   ),
   Router: statefulClass(
@@ -103,7 +104,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
     "findMatches(): void",
   ),
   Judge: statefulClass(
-    '@Judge({ name: "grounded-judge", model: "moonshotai/kimi-k2.6", output: AnswerDto, deps: [JudgeModel] })',
+    '@Judge({ maxModelCalls: 4, name: "grounded-judge", model: "moonshotai/kimi-k2.6", output: AnswerDto, deps: [JudgeChatModel] })',
     "async judge(): Promise<void>",
   ),
   Arbiter: statefulClass('@Arbiter({ name: "in-range-arbiter" })', "isInRange(): void"),
@@ -201,6 +202,9 @@ describe("#402 AC1: `this.x = …` in a method of every component is reported", 
  * each with why — a new decorator must land in `COMPONENT_DECORATORS` or here.
  */
 const NOT_COMPONENTS: Readonly<Record<string, string>> = {
+  Port: "an abstract class's statement of what its calls do (#1459): the container never creates it",
+  AllowAmbientEffects: "an allowance recorded on a class (#1459): it makes no class a component",
+  AllowInProcessState: "an allowance recorded on a class (#1460): it makes no class a component",
   Arbitrate: "a method decorator (of a code @Arbiter)",
   SqliteDriver: "a driver factory (#1321): settings for a storage component, not a class",
   S3Driver: "a driver factory (#1321): settings for a storage component, not a class",

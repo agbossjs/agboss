@@ -277,7 +277,7 @@ finish gives as files that it reads as data).
 
 **Where the bytes are.** With no `FileRepository` listed, a file rides inline in its task's own
 records (the checkpoint, the task's output) — silently up to 64 KB, with the warning
-`[a2a.inline-files-without-store]` up to 256 KB (an error under `--strict`), above it
+`[a2a.inline-files-without-store]` up to 256 KB (an error under `language: { warnings: error }`), above it
 `[a2a.file-store-required]`. A listed store keeps it under the task (`InMemoryFileRepository`,
 `LocalDiskFileRepository`, `S3FileRepository` — a bucket
 every instance reaches, on plain `fetch` with Signature Version 4 — both take their settings only from the
@@ -334,7 +334,7 @@ export class QuotesA2AEndpoint {}
 - **Stateless, checked at assembly** on every node of the skill's workflow (fail closed: a node
   another start reaches counts): no pause (a question step, a question role, a tool with a
   channel — `[a2a.message-skill-pause]`), no `Idempotency` or `@A2AAgent` in any
-  `deps` a node or a tool reaches (`[a2a.message-skill-effect]`), only `@Tool({ readOnly: true })`
+  `deps` a node or a tool reaches (`[a2a.message-skill-effect]`), only `@Tool({ effect: "read-only" })`
   tools (`[a2a.message-skill-tool]`), no `compensateWith` / `committedBy`
   (`[a2a.message-skill-compensation]`), no child workflow or recursion
   (`[a2a.message-skill-child]`). Reading a `@Rag` and the message's files (`Files`) is fine. A
@@ -785,6 +785,7 @@ export class BillingDeskA2AAgent extends A2AClient<InvoiceQuestionDto, InvoiceAn
 @Tool({
   name: "ask-billing-tool",
   description: "Asks the billing desk",
+  effect: "idempotent",
   input: InvoiceQuestionDto,
   output: InvoiceAnswerDto,
   deps: [BillingDeskA2AAgent],
@@ -856,7 +857,7 @@ export class BillingApplication {}
 - With one export a message may leave its skill out; with several it names one in
   `metadata["https://agboss.dev/a2a/skills/v1"].skill`, or the expose sets a `defaultSkill`.
 - `[a2a.endpoint-description-required]` (a blank `description`), and two warnings, errors under
-  `--strict`: `[a2a.skill-tags]` (a skill with no `skills: { [start]: { tags } }`; the card says the
+  `language: { warnings: error }`: `[a2a.skill-tags]` (a skill with no `skills: { [start]: { tags } }`; the card says the
   application's name) and `[a2a.unpriced-foreign-peer]` (an `@A2AAgent` without `target.application`
   and without `costPerCall`: a foreign peer's spend is invisible to the budgets) (#812).
 
@@ -899,14 +900,14 @@ snapshot).
 
 ## 8. The federation check (#398 PR 4)
 
-`agboss check --federation <snapshot…>` compares the application's declared contracts with its
-neighbours' — each one's `agboss describe --json` output, saved as a file. It takes files and
-folders of them (every `*.json` under a folder), reads only the disk (no network, no neighbour
-running), and runs after the assembly like `--cassettes`:
+`agboss check --against <path>` compares the application's declared contracts with its
+neighbours' — each one's `agboss describe --json` output, saved as a file. `--against` is repeatable (`--against a.json --against ../snapshots`) and takes a file or a
+folder (every `*.json` under it); reads only the disk (no network, no neighbour
+running), and runs after the assembly (layer 2 of the three, exit 6):
 
 ```sh
 npx agboss describe --json > ../snapshots/shop.json   # in each neighbour, on its release
-npx agboss check --federation ../snapshots            # in this application, before shipping
+npx agboss check --against ../snapshots            # in this application, before shipping
 ```
 
 Every consumed contract whose target application is among the snapshots (or is this application)
@@ -920,7 +921,7 @@ is checked against that application's exports — an `@A2AAgent`'s `target.appli
 | `[federation.unknown-finish]`        | the consumer's `target.finishes` names a finish the export's start does not have (#916)                                                                                                                                            |
 | `[federation.snapshot-schema]`       | a file that is not an `agboss describe --json` output with `application.contracts` (or a path that does not exist)                                                                                                                 |
 | `[federation.duplicate-application]` | two snapshots of one application                                                                                                                                                                                                   |
-| `[federation.version-not-bumped]`    | the project's own earlier snapshot is among them, an `@A2AEndpoint` start's schema changed and its `version` did not — a warning, an error under `--strict`                                                                        |
+| `[federation.version-not-bumped]`    | the project's own earlier snapshot is among them, an `@A2AEndpoint` start's schema changed and its `version` did not — a warning, an error under `language: { warnings: error }`                                                                        |
 
 The comparison is **structural**, never by hash: an equal `schemaHash` is only the fast path. Each
 difference is one reason, named by its field path — a field now required that the sender may leave
@@ -933,9 +934,9 @@ consumer's workflows and tools that use the contract (`usedBy`):
 snapshots/shop.json federation.incompatible-schema shop-application › billing-desk-a2a-agent → billing-application › billing-workflow-start: input StrictBillingQuestionDto: field "invoiceNumber" is now required; the sender does not send it — affects shop-application › quote-workflow (ask-billing-tool)
 ```
 
-A problem is exit 3, like every `check` problem; `--json` carries each one with its `blastRadius`
-(`{ application, workflow, tool }[]`). Snapshot paths without `--federation`, or the flag without
-any, are a usage error (exit 2). The comparison is `checkFederation` in `@agboss/core/internal`.
+A problem is exit 6 (the compatibility layer's); `--json` carries each one with its `blastRadius`
+(`{ application, workflow, tool }[]`). A path with no `--against` before it, or the flag without
+a value, is a usage error (exit 2). `gates.yaml`'s `compatibility: { against: [../snapshots] }` runs the same comparison as a stage of `agboss gate run`. The comparison is `checkFederation` in `@agboss/core/internal`.
 
 **Standalone executable proof:** [`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh) (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`, and `federation/`) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
 

@@ -35,6 +35,7 @@ import {
 } from "../fixtures/review.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #271 PR 1: outdating in the analyser (S10) and `[input.outdated-on-path]` (rule 6). */
 
@@ -79,8 +80,10 @@ class EditorRouter {}
 
 /** The reviewer's approving branch: it reads the approval, so the branch is told apart by it. */
 @Action({
+  timeout: seconds(30),
   name: "approve-story-action",
   description: "Takes the approval",
+  effect: "read-only",
   input: { approval: ApprovalDto },
 })
 class ApproveStoryAction {
@@ -91,8 +94,10 @@ class ApproveStoryAction {
 
 /** The reviewer's revising branch: it reads the requested changes. */
 @Action({
+  timeout: seconds(30),
   name: "revise-story-action",
   description: "Takes the requested changes",
+  effect: "read-only",
   input: { changes: DraftChangesDto },
 })
 class ReviseStoryAction {
@@ -102,6 +107,7 @@ class ReviseStoryAction {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "hub-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -174,6 +180,7 @@ class JobPickerAgent {}
 class PickWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "stale-scores-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -189,6 +196,7 @@ class PickWorkflowFinish {}
 class StaleScoresWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "fresh-scores-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -215,6 +223,7 @@ class FreshScoresWorkflow {}
 class JobsRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "stale-router-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -377,6 +386,7 @@ const gateRouter = (name: string, publisher: object): object => {
 const gateWorkflow = (name: string, publisher: object): object => {
   const gate = gateRouter(`${name}-router`, publisher);
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -459,6 +469,7 @@ const pickLoop = (name: string, picker: object): object => {
   })
   class PickRouter {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -508,6 +519,7 @@ describe("#271 AC7: the value of an agent without input is outdated on any renew
 class LoopReviewerAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -609,6 +621,7 @@ class InnerReviewerAgent {}
 class ReplanRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "one-writer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -628,6 +641,7 @@ class ReplanRouter {}
 class OneWriterWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "two-writers-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

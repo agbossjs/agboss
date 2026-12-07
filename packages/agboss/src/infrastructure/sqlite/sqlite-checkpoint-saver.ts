@@ -1,3 +1,8 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../store-data-maps.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { BaseCheckpointSaver, copyCheckpoint, type CheckpointTuple } from "@langchain/langgraph";
 import { Injectable } from "../../components/decorators.js";
@@ -28,6 +33,9 @@ export class SqliteCheckpointSaver
   extends BaseCheckpointSaver
   implements LatestByStepCheckpointSaver
 {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }
@@ -113,6 +121,11 @@ export class SqliteCheckpointSaver
     // after the serde's await the gate no longer covers this call: the write is served again
     await this.connection.serve(() => {
       this.connection.transaction(() => {
+        refusedIfErased(
+          this.connection.database,
+          { tenantId, rootExecutionId: rootId },
+          "putCheckpoint",
+        );
         this.connection.database
           .prepare(
             `INSERT OR REPLACE INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id,
@@ -133,7 +146,7 @@ export class SqliteCheckpointSaver
           );
       });
     });
-    return configOf(threadId, namespace, checkpoint.id);
+    return configOf(threadId, namespace, checkpoint.id, config);
   }
 
   async putWrites(
@@ -154,6 +167,7 @@ export class SqliteCheckpointSaver
     // after the serde's await: served again, never inside another's open runOnce
     await this.connection.serve(() => {
       this.connection.transaction(() => {
+        refusedIfErased(database, { tenantId, rootExecutionId: rootId }, "putCheckpointWrites");
         for (const write of dumped) {
           // a regular write is kept as first written; a special one (an error, …) replaces its own
           const conflict =
@@ -207,6 +221,12 @@ export class SqliteCheckpointSaver
     });
     return Promise.resolve();
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, CHECKPOINT_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
 sqliteImplementation(SqliteCheckpointSaver);

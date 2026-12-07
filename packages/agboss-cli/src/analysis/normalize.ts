@@ -148,9 +148,19 @@ function emit(node: ts.Node, file: ts.SourceFile, out: string[]): void {
   }
 }
 
+/** The text of every node asked for, by node: a statement is normalized once however many closures hold it. */
+const NORMALIZED = new WeakMap<ts.Node, string>();
+
 /** The normalized text of a node: tokens joined by single spaces. */
 export function normalizedTextOf(node: ts.Node): string {
+  return NORMALIZED.get(node) ?? computedText(node);
+}
+
+function computedText(node: ts.Node): string {
   const out: string[] = [];
   emit(node, node.getSourceFile(), out);
-  return out.join(" ");
+  const text = out.join(" ");
+  // Stryker disable next-line CallExpression: storing the result is the cache; without it the next call computes the same text again
+  NORMALIZED.set(node, text);
+  return text;
 }

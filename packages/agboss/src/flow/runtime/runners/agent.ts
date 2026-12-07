@@ -12,7 +12,7 @@ import type { RuntimeNode } from "../graph-model.js";
 import type { NodeRunner } from "../node-runner.js";
 import { stepNodeIdOf, visitNumberOf } from "../step-frame.js";
 import { readInput, type NodeValue } from "../scope.js";
-import { boundaryInputOf } from "./boundary-input.js";
+import { boundaryInputOf, type BoundaryInput } from "./boundary-input.js";
 import { isLastLevel } from "../soft-stop.js";
 import type { AnswerFileReading } from "../../../files/file-runtime.js";
 import type { LoopFiles, LoopPii } from "../../../graph/agent-loop/runner.js";
@@ -104,51 +104,71 @@ export function agentRunner(
   loops: AgentLoops,
   deps: GraphDeps<string>,
 ): NodeRunner {
-  return async (state, config) => {
-    const name = stepNodeIdOf(node);
-    // the soft stop (#264): on the last level, the loop without the recursive variants
-    const loop =
-      loops.lastLevel !== undefined && isLastLevel(deps.graph) ? loops.lastLevel : loops.loop;
-    const { input, pii } = boundaryInputOf(node, state, deps.pii);
-    await reportNodeEvent((base) => deps.observer?.onAgentStart({ ...base, name, input }));
-    const streamed = visitStreamOf(node, state, config, deps);
-    const start = await visitStartOf(node, state, input, pii, deps, loops.files?.runtime);
-    const after = await loop
-      .invoke(start, withAgentStream(config, streamed))
-      .catch((error: unknown) => {
-        streamed?.fail();
-        throw error;
-      });
-    const result = loopResultOf(after);
-    // loaded on first use: the files of an answer are rare, the root import stays light (#205)
-    const { guardedAnswer } = await lazyLoad(import("./answer-guard.js"));
-    const guarded = await guardedAnswer(
-      node.id,
-      result,
-      { loop: pii, tokens: result.piiTokens },
-      deps,
-      { reading: loops.files, state },
-    ).catch((error: unknown) => {
+  return async (state, config) =>
+    agentVisit({ node, loops, deps, state, config }, boundaryInputOf(node, state, deps.pii));
+}
+
+/** What one visit of an agent runs on: its node, its loops, the graph's deps, the state and the run's config. */
+export interface AgentVisitSite {
+  readonly node: RuntimeNode;
+  readonly loops: AgentLoops;
+  readonly deps: GraphDeps<string>;
+  readonly state: ExecutionStateType;
+  readonly config: RunnableConfig | undefined;
+}
+
+/**
+ * One visit of an agent over the input message it reads (and what of PII it hands on): the visit
+ * `agentRunner` makes, and the one `testAgent` makes over the message a test gives (#995).
+ */
+export async function agentVisit(
+  site: AgentVisitSite,
+  boundary: BoundaryInput,
+): ReturnType<NodeRunner> {
+  const { node, loops, deps, state, config } = site;
+  const name = stepNodeIdOf(node);
+  // the soft stop (#264): on the last level, the loop without the recursive variants
+  const loop =
+    loops.lastLevel !== undefined && isLastLevel(deps.graph) ? loops.lastLevel : loops.loop;
+  const { input, pii } = boundary;
+  await reportNodeEvent((base) => deps.observer?.onAgentStart({ ...base, name, input }));
+  const streamed = visitStreamOf(node, state, config, deps);
+  const start = await visitStartOf(node, state, input, pii, deps, loops.files?.runtime);
+  const after = await loop
+    .invoke(start, withAgentStream(config, streamed))
+    .catch((error: unknown) => {
       streamed?.fail();
       throw error;
     });
-    // every check of the answer passed: what was held back goes out now (#1006)
-    streamed?.release(guarded.text);
-    const value: NodeValue = result.answer ?? { value: { text: result.reply } };
-    await reportNodeEvent((base) => deps.observer?.onAgentEnd({ ...base, name, output: value }));
-    const read = readInput(deps.graph, node, state).read;
-    const { approvals, piiTokens, toolCalls, judgeVerdicts } = result;
-    const usage = [...result.usage, ...guarded.usage];
-    const guardrailDecisions = [...result.guardrailDecisions, ...guarded.decisions];
-    const records = { toolCalls, judgeVerdicts, guardrailDecisions };
-    return {
-      value,
-      read,
-      usage,
-      approvals,
-      piiTokens,
-      fileTranscripts: result.fileTranscripts,
-      ...records,
-    };
+  const result = loopResultOf(after);
+  // loaded on first use: the files of an answer are rare, the root import stays light (#205)
+  const { guardedAnswer } = await lazyLoad(import("./answer-guard.js"));
+  const guarded = await guardedAnswer(
+    node.id,
+    result,
+    { loop: pii, tokens: result.piiTokens },
+    deps,
+    { reading: loops.files, state },
+  ).catch((error: unknown) => {
+    streamed?.fail();
+    throw error;
+  });
+  // every check of the answer passed: what was held back goes out now (#1006)
+  streamed?.release(guarded.text);
+  const value: NodeValue = result.answer ?? { value: { text: result.reply } };
+  await reportNodeEvent((base) => deps.observer?.onAgentEnd({ ...base, name, output: value }));
+  const read = readInput(deps.graph, node, state).read;
+  const { approvals, piiTokens, toolCalls, retrievals, judgeVerdicts } = result;
+  const usage = [...result.usage, ...guarded.usage];
+  const guardrailDecisions = [...result.guardrailDecisions, ...guarded.decisions];
+  const records = { toolCalls, retrievals, judgeVerdicts, guardrailDecisions };
+  return {
+    value,
+    read,
+    usage,
+    approvals,
+    piiTokens,
+    fileTranscripts: result.fileTranscripts,
+    ...records,
   };
 }

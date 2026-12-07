@@ -2,6 +2,7 @@
 // must exist (#196): a script file, a package script, a Makefile target, a CLI command with its flags.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isHistory } from "./removed-paths.mjs";
 
 const SCRIPT = /(?<![\w./-])scripts\/[\w.-]*\w/g;
 const NPM_RUN = /\bnpm run ([\w:.-]+)/g;
@@ -100,6 +101,8 @@ export function referenceProblems(doc, markdown, known) {
       if (!known.npm.has(name))
         problems.push(`${doc}:${String(index + 1)}: no package has the script \`npm run ${name}\``);
   });
+  // a page that records history says what a command took then, not what it takes now (#1464)
+  if (isHistory(doc)) return problems;
   for (const part of codeOf(markdown))
     for (const problem of commandProblems(part.text, known).filter(
       (text) => !text.startsWith("no package"),

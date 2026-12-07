@@ -42,6 +42,7 @@ function instance(
       provider: "p-model-provider",
 
       timeout: seconds(30),
+      maxStreamDuration: minutes(5),
       retryPolicy: RETRIES,
       gate,
       clock,

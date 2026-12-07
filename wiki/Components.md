@@ -52,7 +52,7 @@ Every component reads the same way, top to bottom:
    node's `name` is kebab-case and ends with its kind — `support-agent`, `main-router`,
    `charge-action`, `chat-workflow-start`, `chat-workflow-finish`, `shop-workflow`
    (`[name.kind-suffix]`) — explicit, never derived from the class, and unique in the application:
-   it keys records, checkpoints, traces, golden sets and the generated types.
+   it keys records, checkpoints, traces and the generated types.
 2. **The constructor holds the dependencies** — `private readonly` parameters, each named after its
    type (`ordersService: OrdersService`); the execution comes the same way
    (`deps: [ExecutionContext]`, [below](#the-execution-context)).
@@ -161,6 +161,7 @@ import { OrderQuery, OrderStatus } from "./search-orders.dto.js";
 @Tool({
   name: "search-orders-tool",
   description: "Find an order's status by its id",
+  effect: "read-only",
   input: OrderQuery,
   output: OrderStatus,
   deps: [ExecutionContext, OrdersService],
@@ -314,8 +315,10 @@ Code without a model, a node of the flow (`.toAction(ChargeAction)`):
 
 ```ts no-check: a fragment — the DTOs are declared by the project
 @Action({
+  timeout: seconds(30),
   name: "charge-action",
   description: "Charges the card",
+  effect: "at-least-once", reason: "the payment service takes the step's idempotency key, so a repeat is one charge",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [ExecutionContext, PaymentsService],
@@ -348,7 +351,7 @@ the class itself says how it decides. An empty class with `@Arbiter({ prompt, cr
 a model arbiter — one `criteria` entry per agent of the launch. A class with `@Arbiter({ name?, deps? })`
 and one or more `@Arbitrate(AgentA, AgentB)` methods decides by code: the method takes the answer
 (the plain answer; the copy or item through `deps: [ExecutionContext]`) and returns
-`boolean | Promise<boolean>` (`true` counts the answer, `false` refuses it). With `ArbiterModel` in
+`boolean | Promise<boolean>` (`true` counts the answer, `false` refuses it). With `ArbiterChatModel` in
 `deps` a method may also ask its own model (`this.arbiterModel.decide(…)` / `invoke(…)`). No
 `…Handler` interface: `@Arbitrate(…targets)` types the method itself, so a wrong answer type, return
 type or an extra parameter does not compile; coverage is `[arbiter.unhandled-agent]` at assembly. The whole contract
@@ -488,6 +491,7 @@ export class SaveShortlistToolApproval {}
 @Tool({
   name: "save-shortlist-tool",
   description: "Save the jobs the user chose to their shortlist",
+  effect: "at-least-once", reason: "the shortlist is saved under the call's idempotency key, so a repeat overwrites the same row",
   approval: SaveShortlistToolApproval,
   input: ChosenJobs,
   output: SavedJobs,
@@ -577,7 +581,7 @@ export class Shop {} // money: the application's @Budgets (FinOps → Budgets)
   a dependency on a contract it extends never finds it there, so
   `provide(EXECUTION_ID_STORE, PostgresExecutionLeaseRepository)` gives a Redis lease store its
   durable ids without a second lease store; a class listed too is one instance). The core provides `ExecutionContext` (the current
-  execution, [above](#the-execution-context)), `JudgeModel` (a judge's own model,
+  execution, [above](#the-execution-context)), `JudgeChatModel` / `JudgeDecisionModel` (a judge's own chat / decision model,
   [Judges](Judges-And-Quality-Gates)), `ROUTER_FACTORY` (router engines for cheap decisions inside
   components — their spend during a tool call is the tool's) and the context levels —
   `ApplicationContext` (`name`, `version`, `instanceId`, `startedAt`, `profiles`, `host`), the application's
@@ -642,6 +646,12 @@ export class SeenJobsRepository {
   }
 }
 ```
+
+`agboss check` reads the source for the same rule (#1460): `[state.instance-field]`,
+`[state.static-field]` and `[state.module-binding]`, the last one also for state a helper module the
+component reaches keeps. A deliberate in-process memo is marked with the narrow hatch
+`@AllowInProcessState({ reason })` — a reason that is never empty, printed by `agboss describe` and
+covered by `configHash`; the check then accepts that component's state and exempts nothing else.
 
 The lint rule `agboss/no-component-state` flags an assignment to `this.x` (`=`, `+=`, `++`) outside
 the constructor of any component the container creates — `@Injectable`, `@Tool`, `@Action`,

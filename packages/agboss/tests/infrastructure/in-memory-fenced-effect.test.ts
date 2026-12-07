@@ -63,6 +63,50 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   pauseOf(): Promise<Record<string, never>> {
     return Promise.resolve({});
   }
+  raiseFrameworkHold(): Promise<never> {
+    return Promise.reject(new Error("no hold here"));
+  }
+  latchHoldLift(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  clearFrameworkHold(): Promise<void> {
+    return Promise.resolve();
+  }
+  cancelErasure(): Promise<never> {
+    return Promise.reject(new Error("no erasure here"));
+  }
+  openErasure(): Promise<never> {
+    return Promise.reject(new Error("no erasure here"));
+  }
+  actorRewriteOf(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+
+  erasureJobOf(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  unfinishedErasures(): Promise<readonly []> {
+    return Promise.resolve([]);
+  }
+  claimErasure(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  saveErasureState(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  finishErasure(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  treesOfScope(): Promise<{ readonly items: readonly [] }> {
+    return Promise.resolve({ items: [] });
+  }
+  markErased(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  listFrameworkHolds(): Promise<{ readonly items: readonly [] }> {
+    return Promise.resolve({ items: [] });
+  }
   ping(): Promise<void> {
     return Promise.resolve();
   }

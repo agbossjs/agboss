@@ -12,13 +12,14 @@ import {
   type ModelProviderResponse,
 } from "../../src/models/index.js";
 import type { TransportModelProviderOptions } from "../../src/models/model-provider.decorator.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { bedrockApplicationOn } from "./transport/bedrock-apps.fixture.js";
 import { answer } from "./transport/bedrock-provider.fixture.js";
 
 const base: Omit<TransportModelProviderOptions, "name" | "circuitBreakerPolicy"> = {
   description: "A transport whose options lost their breaker",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 };
 

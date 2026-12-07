@@ -59,6 +59,7 @@ export function cascadeDefaults(
     router: merged(application.router, workflow.router),
     guardrail: merged(application.guardrail, workflow.guardrail),
     tools: merged(application.tools, workflow.tools),
+    actions: merged(application.actions, workflow.actions),
   });
 }
 

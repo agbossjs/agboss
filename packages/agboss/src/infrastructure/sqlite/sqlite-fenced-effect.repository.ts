@@ -1,3 +1,7 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { FENCED_EFFECT_DATA_MAP } from "../service-data-maps.js";
 import { fencedRefusalOf } from "../../app/lease-lost.js";
 import { trustedOf } from "./sqlite-transaction.js";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
@@ -6,14 +10,9 @@ import { z } from "zod";
 import {} from "../../app/lease-lost.js";
 import { Injectable } from "../../components/decorators.js";
 import { StoreClock } from "../clock.js";
-import { parsedStoredJson } from "../stored-step.js";
-import {
-  assertBusinessKey,
-  assertEffectName,
-  replayedFromOf,
-  storedKeyFactsOf,
-  type StoredKeyFacts,
-} from "../fenced-effect-key.js";
+import { replayOfRow } from "./sqlite-fenced-effect-replay.js";
+import { cancelTreeOf } from "../issued-keys.js";
+import { assertBusinessKey, assertEffectName, storedKeyFactsOf } from "../fenced-effect-key.js";
 import {
   FencedEffectRepository,
   IdempotencyRunStatus,
@@ -22,6 +21,7 @@ import {
   type FencedEffectWork,
 } from "../fenced-effect.repository.js";
 import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { checkSqliteErased } from "./sqlite-tree-fence.js";
 import { assertFingerprintDecided } from "../fenced-effect-fingerprint.js";
 
 const LeaseRow = z.object({
@@ -30,22 +30,16 @@ const LeaseRow = z.object({
   released: z.number(),
 });
 const MarkRow = z.object({ highest_token: z.number() });
-const ResultRow = z.object({
-  token: z.number(),
-  result: z.string(),
-  facts: z.string().default("{}"),
-});
-
 /** A stored row of `key`: in the step's table, or by its business key (#508). */
 function storedRowOf(database: DatabaseSync, key: EffectKey): unknown {
   if (key.businessKey === undefined)
     return database
       .prepare(
-        "SELECT token, result FROM fenced_effect_results WHERE scope_key = ? AND idempotency_key = ? AND name = ?",
+        "SELECT token, result, erased FROM fenced_effect_results WHERE scope_key = ? AND idempotency_key = ? AND name = ?",
       )
       .get(key.scopeKey, key.idempotencyKey, key.name);
   const read = database.prepare(
-    "SELECT token, result, facts FROM fenced_effect_business_results WHERE tenant_id = ? AND name = ? AND business_key = ?",
+    "SELECT token, result, facts, erased FROM fenced_effect_business_results WHERE tenant_id = ? AND name = ? AND business_key = ?",
   );
   // after a rotation of the idempotency secret: the row of the previous digest (#1317d)
   const row: unknown = read.get(key.tenantId, key.name, key.businessKey);
@@ -64,14 +58,22 @@ function insertRowOf(database: DatabaseSync, key: EffectKey, now: number, text: 
   if (key.businessKey === undefined) {
     database
       .prepare(
-        "INSERT INTO fenced_effect_results (scope_key, idempotency_key, name, token, stored_at, result, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO fenced_effect_results (scope_key, idempotency_key, name, token, stored_at, result, expires_at, tenant_id, root_execution_id, owner_id, thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(key.scopeKey, key.idempotencyKey, key.name, key.token, now, text, expiryOf(key));
+      .run(
+        ...[key.scopeKey, key.idempotencyKey, key.name, key.token, now, text, expiryOf(key)],
+        ...[
+          key.tenantId,
+          cancelTreeOf(key).rootExecutionId,
+          key.ownerId ?? null,
+          key.threadId ?? null,
+        ],
+      );
     return;
   }
   database
     .prepare(
-      "INSERT INTO fenced_effect_business_results (tenant_id, name, business_key, token, stored_at, result, facts, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO fenced_effect_business_results (tenant_id, name, business_key, token, stored_at, result, facts, expires_at, root_execution_id, owner_id, thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       key.tenantId,
@@ -82,6 +84,9 @@ function insertRowOf(database: DatabaseSync, key: EffectKey, now: number, text: 
       text,
       JSON.stringify(storedKeyFactsOf(key)),
       expiryOf(key),
+      cancelTreeOf(key).rootExecutionId,
+      key.ownerId ?? null,
+      key.threadId ?? null,
     );
 }
 
@@ -114,6 +119,9 @@ export function raiseSqliteMark(database: DatabaseSync, key: EffectKey, now: num
  */
 @Injectable({ deps: [SqliteConnection, StoreClock] })
 export class SqliteFencedEffectRepository extends FencedEffectRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FENCED_EFFECT_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
@@ -166,21 +174,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
       raiseSqliteMark(database, key, now);
       return storedRowOf(database, key);
     });
-    if (stored !== undefined) {
-      const { token, result, facts } = ResultRow.parse(stored);
-      // written by this store from the key's facts; checked by replayedFromOf
-      const ids = { name: key.name };
-      const replayedFrom = replayedFromOf(
-        key,
-        parsedStoredJson({ what: "fenced effect facts", text: facts, ids }) as StoredKeyFacts,
-      );
-      return {
-        status: IdempotencyRunStatus.Replayed,
-        result: parsedStoredJson({ what: "fenced effect result", text: result, ids }) as TResult,
-        token,
-        ...(replayedFrom === undefined ? {} : { replayedFrom }),
-      };
-    }
+    if (stored !== undefined) return replayOfRow<TResult>(key, stored);
     // #909: no stored result — a new effect after a durable cancel is refused, the work not run
     trusted(() => {
       checkSqliteCancel(database, key);
@@ -200,11 +194,17 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
       token: key.token,
     };
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, FENCED_EFFECT_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
 /**
  * The fencing checks of the SQLite stores (#500, #505), inside the caller's transaction: the key's
- * name is valid (#508), its lease is held, live (`expires_at > now`, #534) and its epoch, and no newer token wrote the scope — else
+ * name is valid (#508), its lease is held, live (`expires_at > now`, #534) and its epoch, its tree is not erased (#1336) and no newer token wrote the scope — else
  * `ExecutionError.Fenced`, a hand-over.
  */
 export function checkSqliteFence(database: DatabaseSync, key: EffectKey, now: number): void {
@@ -212,6 +212,8 @@ export function checkSqliteFence(database: DatabaseSync, key: EffectKey, now: nu
   assertBusinessKey(key);
   // #825: in the transaction every store of the core runs, whatever its entry was overridden with
   assertFingerprintDecided(key);
+  // an erased tree writes nothing, an undo's included (#1336)
+  checkSqliteErased(database, key);
   const { scopeKey, token } = key;
   const lease = sqliteLeaseOf(database, key);
   const isHeld = lease?.released === 0 && lease.lease_epoch === token && lease.expires_at > now;

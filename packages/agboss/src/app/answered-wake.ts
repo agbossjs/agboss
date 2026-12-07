@@ -98,7 +98,10 @@ async function isUnpausing(
 ): Promise<boolean> {
   const last = (await records.statusHistory(tree.tenantId, tree.threadId)).at(-1);
   return (
-    last?.toStatus === ThreadStatus.ExternallyPaused || last?.trigger === StatusTrigger.Unpause
+    last?.toStatus === ThreadStatus.ExternallyPaused ||
+    last?.toStatus === ThreadStatus.Held ||
+    last?.trigger === StatusTrigger.Unpause ||
+    last?.trigger === StatusTrigger.LiftHold
   );
 }
 

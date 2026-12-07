@@ -27,6 +27,13 @@ export interface SqliteTestStorageOptions {
    * does): `testWith` gives the test's keys when the variable is not set, `createApp` needs it set.
    */
   readonly keyed?: boolean;
+  /**
+   * The variables of the application's PII key (`piiSecret`) and the key it rotates from (`previousPiiSecret`,
+   * optional): the checkpoints are then sealed (#1401). `testWith` gives its test keys when they are not set.
+   */
+  readonly pii?: { readonly secret: string; readonly previous?: string };
+  /** The variable of the key an actor's anonymisation works under (`anonymisationSecret`, #1471). */
+  readonly anonymisation?: string;
 }
 
 let count = 0;
@@ -72,6 +79,17 @@ export function sqliteTestStorage(options: SqliteTestStorageOptions = {}): Class
     ...(options.keyed === false
       ? {}
       : { idempotencySecret: secret("AGBOSS_SQLITE_TEST_IDEMPOTENCY") }),
+    ...(options.pii === undefined
+      ? {}
+      : {
+          piiSecret: secret(options.pii.secret),
+          ...(options.pii.previous === undefined
+            ? {}
+            : { previousPiiSecret: secret.optional(options.pii.previous) }),
+        }),
+    ...(options.anonymisation === undefined
+      ? {}
+      : { anonymisationSecret: secret(options.anonymisation) }),
   })
   class SqliteTestStorage {}
   return SqliteTestStorage;

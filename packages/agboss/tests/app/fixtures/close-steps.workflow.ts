@@ -19,7 +19,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, hours } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
@@ -93,8 +93,11 @@ export class ReceiptDto {
 }
 
 @Action({
+  timeout: hours(1),
   name: "slow-action",
   description: "Works until the test lets it go, ignoring its signal",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext, Teardown],
@@ -119,6 +122,8 @@ export class Query {
 @Tool({
   name: "slow-tool",
   description: "Works until the test lets it go, ignoring its signal",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   timeout: seconds(600),
@@ -168,6 +173,7 @@ export class SlowWorkflowFinish {}
 export class ToolWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "slow-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -21,10 +21,10 @@ export {
   type StepHandedOverRecord,
   type EndedTree,
 } from "../infrastructure/execution-audit-log.repository.js";
-export type {
-  ExecutionHistoryQuery,
-  TenantExecutionHistoryQuery,
-} from "../infrastructure/execution-history.repository.js";
+export {
+  routeSignatureOf,
+  type ExecutionHistorySearch,
+} from "../infrastructure/execution-history-search.js";
 // the status history of a thread (#1341d): `app.getStatusHistory`
 export {
   StatusTrigger,
@@ -33,6 +33,49 @@ export {
   type StatusContext,
   type ThreadStatusTransition,
 } from "../turns/index.js";
+// erasure by key (#1471): what a lease store keeps of a request, and what a store executes
+export {
+  ErasureKind,
+  ErasureStatus,
+  isActorKeyBound,
+  isActorPauseSource,
+  isAnonymisable,
+  type ActorAnonymisation,
+  type ActorKeyBound,
+  type ActorOpen,
+  type ActorOpenPause,
+  type ActorPauseSource,
+  type ActorRewriteRecord,
+  type AnonymisableStore,
+  type ErasableStore,
+  type ErasureCancelOutcome,
+  type ErasureJob,
+  type ErasureOpen,
+  type ErasureReach,
+  type ErasureScope,
+  type ErasureSelector,
+  type ErasureTarget,
+  type ReachedRun,
+  type ScopedTree,
+  type ScopedTreePage,
+  type ScrubbableStore,
+  type StorageScrub,
+  type StoreErasure,
+  type TreeKeys,
+} from "../infrastructure/execution-erasure.js";
+export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
+// the framework's hold on a tree (#1458)
+export {
+  heldCursorOf,
+  heldCursorParsed,
+  HoldReason,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTree,
+  type HeldTreePage,
+  type HeldTreeQuery,
+} from "../infrastructure/execution-hold.js";
+export type { HoldShift } from "../infrastructure/pause-hold-shift.js";
 export type {
   PauseMarks,
   PauseRequest,
@@ -47,6 +90,7 @@ export {
   type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "../infrastructure/child-execution-queue.repository.js";
+export type { ChildClaimEligibility, ChildClaimEntry } from "../infrastructure/child-claim.js";
 export { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 export type { LedgerKey } from "../finops/ledger-mark.js";
 // the store helpers of the ledger (#817, #869) are in `@agboss/core/stores` (#890)
@@ -62,6 +106,9 @@ export { SqliteOutboundCallRepository } from "../infrastructure/sqlite/sqlite-ou
 export { SqliteChildExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 // what a store class declares (#526, #825): its backend and how it checks the lease
 export type { StoreDescriptor } from "../infrastructure/execution-lease.repository.js";
+// what a store class declares about personal data (#1470): the data map of its rows
+export { DataKey, DataKind, ErasureAction, NO_DATA } from "../infrastructure/data-map.js";
+export type { DataMap, DataMapCollection } from "../infrastructure/data-map.js";
 // the idempotent effect (#500, #1317): the service an app injects, the store's contract, its outcome
 // and the in-memory store (the key and its helpers are in `@agboss/core/stores`)
 export { Idempotency } from "../app/idempotency.js";
@@ -79,7 +126,6 @@ export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenc
 // every type an infrastructure contract's members name (#511 AC4, tests/public-api/contract-types):
 // a store outside the core implements the contract with these, never derives them from the class
 export type {
-  ConfigSnapshot,
   NewSummary,
   NewTurn,
   Summary,
@@ -87,8 +133,8 @@ export type {
   TurnOutcome,
   TurnStatus,
   TurnStep,
-  VersionScore,
 } from "../turns/index.js";
+export * from "./build-store-types.js";
 export {
   CostCategory,
   CostSource,

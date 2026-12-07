@@ -3,7 +3,6 @@ import {
   PiiKind,
   PiiPolicy,
   TenantContext,
-  TokenLimit,
   Tool,
   Workflow,
   WorkflowFinish,
@@ -100,6 +99,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
   @Tool({
     name: lookupToolOf(prefix),
     description: "Looks a thing up",
+    effect: "read-only",
     input: LookupRequest,
     output: LookupFound,
   })
@@ -123,7 +123,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(ChatStart).toAgent(TextAgent).toFinish(Reply)],
-    defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+    defaults: { models: { temperature: 0, maxTokens: 1000 } },
   })
   class TextWorkflow {}
 
@@ -132,7 +132,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(VerdictStart).toAgent(VerdictAgent).toFinish(VerdictFinish)],
-    defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+    defaults: { models: { temperature: 0, maxTokens: 1000 } },
   })
   class VerdictWorkflow {}
 
@@ -141,7 +141,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(LookupStart).toAgent(LookupAgent).toFinish(Reply)],
-    defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+    defaults: { models: { temperature: 0, maxTokens: 1000 } },
   })
   class LookupWorkflow {}
 
@@ -187,7 +187,8 @@ export const BedrockApplication = bedrockApplicationOn({
 
 const http = {
   timeout: seconds(5),
-  reasoning: Reasoning.modelDecides(),
+  maxStreamDuration: minutes(5),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
 };
 
@@ -237,6 +238,7 @@ export const HttpToTransportApplication = bedrockApplicationOn({
   name: "falling-bedrock-model-provider",
   description: "Bedrock with an HTTP backup",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "bedrock/claude": { inputPerMillion: usd(3), outputPerMillion: usd(15) },
   }),

@@ -50,7 +50,7 @@ site, a bucket behind IAP). The Hub has no login of its own.
   draw the same picture), each a link to its card. A solid box is an application a snapshot
   describes; a dashed one is only named by records, eval runs, a call or a contract it produces. An
   arrow is an observed edge, labelled with its calls; a dashed arrow a declared contract no record
-  shows (`declared`); a red one a contract `check --federation` finds broken (`incompatible`).
+  shows (`declared`); a red one a contract `check --against` finds broken (`incompatible`).
 - **Observed edges** — the calls between applications the records saw: a caller's tool call that ran
   a remote AGBoss execution (`toolCalls[].remote`) and a receiver's own record of who called it
   (`origin`). When both applications exported their records one call is seen twice — the calling
@@ -69,7 +69,7 @@ edge**, consumer → producer, with the consumer's workflows and tools that use 
 snapshot describes is drawn as a dashed box and its contract marked "producer not among the
 inputs"; a third-party MCP server (no target application) is no edge at all.
 
-The problems are **`agboss check --federation`'s own**: the Hub calls the same function,
+The problems are **`agboss check --against`'s own**: the Hub calls the same function,
 `checkFederation`, over the newest snapshot of every application — so it reports what the check
 reports, `[federation.incompatible-schema]` and `[federation.missing-target]` with the same
 messages and the same **blast radius** (the consumer's application, workflows and tools the

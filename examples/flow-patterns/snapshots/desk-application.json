@@ -241,7 +241,7 @@
         "name": "desk-workflow",
         "version": "1.0.0",
         "profile": "base",
-        "config": "4d3de4a8",
+        "config": "9458284b",
         "piiPolicies": [
           {
             "name": "customer-id-pii-policy",
@@ -335,7 +335,7 @@
           "least": 1,
           "most": 1
         },
-        "configHash": "4d3de4a8ed8806db509d028808318c9efe54a6b6f37a82fa158cca536aa9f305",
+        "configHash": "9458284b7913fd1ff5d7fdbbd302e0cb086d3c15040470f081ecdf7ad807372a",
         "starts": [
           "desk-workflow-start"
         ],
@@ -618,7 +618,30 @@
               }
             }
           }
-        }
+        },
+        "effects": [
+          {
+            "name": "close-account-tool",
+            "kind": "tool",
+            "effect": "at-least-once",
+            "reason": "an interceptor blocks every call, so it never runs; closing a closed account again changes nothing"
+          },
+          {
+            "name": "order-status-tool",
+            "kind": "tool",
+            "effect": "read-only"
+          },
+          {
+            "name": "OrderDeskService",
+            "kind": "service",
+            "effect": "reads"
+          },
+          {
+            "name": "search-shipping-policy-tool",
+            "kind": "tool",
+            "effect": "read-only"
+          }
+        ]
       }
     ]
   },

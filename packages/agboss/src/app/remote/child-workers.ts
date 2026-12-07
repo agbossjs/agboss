@@ -1,4 +1,5 @@
 import type { ExecutionLeases, HeldExecutionLease } from "../execution-leases.js";
+import type { ChildClaimEligibility } from "../../infrastructure/child-claim.js";
 import type {
   ChildExecutionQueueRepository,
   QueuedChildExecution,
@@ -36,6 +37,11 @@ export interface ChildWorkerParts extends QueuedChildParts {
   readonly log: FrameworkLog;
   readonly capacity?: StepCapacity | undefined;
   readonly interruption: AbortSignal;
+  /**
+   * What this instance's build may claim (#1465, ADR-0043), read at each claim: the allowlist of `(snapshotHash, entryKey)`
+   * and its rank, which the store's atomic claim keeps to. Absent: an instance with no build of its own claims as before.
+   */
+  readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
 }
 
 export interface ChildWorkers {
@@ -118,7 +124,9 @@ class Workers implements ChildWorkers {
 
   async #claim(): Promise<QueuedChildExecution | undefined> {
     try {
-      return await this.parts.queue.claimFirstByStatusQueuedOrderByDepthDesc();
+      return await this.parts.queue.claimFirstByStatusQueuedOrderByDepthDesc(
+        await this.parts.eligibility?.(),
+      );
     } catch (error) {
       this.parts.log.warn(
         "child-queue.failed",

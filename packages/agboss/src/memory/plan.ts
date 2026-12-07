@@ -1,7 +1,6 @@
 import type { Class } from "../components/injection.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import { TurnLimit } from "../config/types.js";
-import { TokenLimit } from "../config/types.js";
 import type { AssembledMemories } from "./assembly.js";
 import {
   CUSTOM_COMPACTION,
@@ -33,7 +32,8 @@ interface CompactionInUseBase {
 export interface ModelCompactionInUse extends CompactionInUseBase {
   readonly strategy: CompactionStrategy.SummaryQueue | CompactionStrategy.SingleSummary;
   readonly prompt: string;
-  readonly summaryMaxTokens: SummaryMaxTokens;
+  /** The limit the summary is cut at: its own, else `defaults.models.maxTokens` (#1462); unset only where assembly refuses (`[limits.max-tokens-required]`). */
+  readonly summaryMaxTokens: SummaryMaxTokens | undefined;
 }
 
 /** A custom compaction (#382): its class's `compact()` writes them. */
@@ -115,6 +115,7 @@ function compactionInUse(
   loaded: AssembledMemories["memories"][number],
   settings: Settings | undefined,
   windows: readonly UncompactedTurns[],
+  defaultMaxTokens: number | undefined,
 ): CompactionInUse[] {
   if (settings?.model === undefined || settings.strategy === CUSTOM_COMPACTION) return [];
   const queue = isQueue(settings);
@@ -126,7 +127,7 @@ function compactionInUse(
       window: windowOfCompaction(windows),
       turnsBetweenCompactions: settings.turnsBetweenCompactions ?? 1,
       summaryQueueLength: queue ? (settings.summaryQueueLength ?? 1) : 1,
-      summaryMaxTokens: settings.model.maxTokens ?? TokenLimit.ModelMax,
+      summaryMaxTokens: settings.model.maxTokens ?? defaultMaxTokens,
     },
   ];
 }
@@ -144,7 +145,12 @@ export function memoryPlanOf(
   const compactions = (assembled?.memories ?? []).flatMap((loaded) =>
     loaded.mode === CUSTOM_COMPACTION
       ? [customInUse(loaded, config.memories?.[loaded.name], usersOf(loaded.name))]
-      : compactionInUse(loaded, config.memories?.[loaded.name], usersOf(loaded.name)),
+      : compactionInUse(
+          loaded,
+          config.memories?.[loaded.name],
+          usersOf(loaded.name),
+          config.defaults.models.maxTokens,
+        ),
   );
   const byName = new Map(compactions.map((compaction) => [compaction.name, compaction]));
   const readers = new Map(

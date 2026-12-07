@@ -9,7 +9,6 @@ import type { DtoClass } from "./types.js";
  */
 export function dtoCycleOf(root: DtoClass): readonly DtoClass[] | undefined {
   const finished = new Set<DtoClass>();
-  const path: DtoClass[] = [];
   const onPath = new Set<DtoClass>();
   const children = (dto: DtoClass): DtoClass[] =>
     isOpen(dto)
@@ -19,7 +18,6 @@ export function dtoCycleOf(root: DtoClass): readonly DtoClass[] | undefined {
         );
   const stack: { dto: DtoClass; next: DtoClass[]; at: number }[] = [];
   const enter = (dto: DtoClass): void => {
-    path.push(dto);
     onPath.add(dto);
     stack.push({ dto, next: children(dto), at: 0 });
   };
@@ -29,10 +27,10 @@ export function dtoCycleOf(root: DtoClass): readonly DtoClass[] | undefined {
     top.at += 1;
     if (child === undefined) {
       stack.pop();
-      path.pop();
       onPath.delete(top.dto);
       finished.add(top.dto);
     } else if (onPath.has(child)) {
+      const path = stack.map((entry) => entry.dto);
       return [...path.slice(path.indexOf(child)), child];
     } else if (!finished.has(child)) {
       enter(child);

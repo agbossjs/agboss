@@ -20,6 +20,7 @@ export interface FlatChannel {
   readonly calendar?: PauseCalendar | undefined;
   readonly permitAnswer?: PermitAnswer | undefined;
   readonly permitReassign?: PermitReassign | undefined;
+  readonly pollInterval?: Milliseconds | undefined;
 }
 
 /** The pause target a flat channel is, its channel carried by its `sender`; no channel without one. */
@@ -30,7 +31,12 @@ class Anything {
 
 export function targetOfChannel(flat: FlatChannel): PauseTarget {
   const name = flat.target ?? `${flat.name.replace(/-channel$/, "")}-tool-approval`;
-  const channels = new Map([[flat.name, { name: flat.name, sender: flat.sender, cls: Anything }]]);
+  const channels = new Map([
+    [
+      flat.name,
+      { name: flat.name, sender: flat.sender, cls: Anything, pollInterval: flat.pollInterval },
+    ],
+  ]);
   return {
     name,
     cls: Anything,

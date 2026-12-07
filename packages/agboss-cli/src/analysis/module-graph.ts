@@ -1,5 +1,6 @@
-import { builtinModules } from "node:module";
+import { builtinModules, isBuiltin } from "node:module";
 import ts from "typescript";
+import { present } from "./present.js";
 import type { SourceProject } from "./source-project.js";
 
 /**
@@ -37,10 +38,10 @@ const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
 
 /** The package a specifier names (`@scope/name` or `name`), without its subpath. */
 export function packageOf(specifier: string): string {
-  const [first, second] = specifier.split("/");
-  return first?.startsWith("@") === true && second !== undefined
-    ? `${first}/${second}`
-    : (first ?? specifier);
+  return specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
 }
 
 /** The project file a specifier resolves to, as the compiler resolves it; undefined for none. */
@@ -49,9 +50,16 @@ function projectPathOf(
   from: ts.SourceFile,
   specifier: string,
 ): string | undefined {
-  const resolved = ts.resolveModuleName(specifier, from.fileName, project.options, project.host);
-  const file = resolved.resolvedModule?.resolvedFileName;
-  const own = file === undefined ? undefined : project.program.getSourceFile(file);
+  const { resolvedModule } = ts.resolveModuleName(
+    specifier,
+    from.fileName,
+    project.options,
+    project.host,
+  );
+  const own =
+    resolvedModule === undefined
+      ? undefined
+      : project.program.getSourceFile(resolvedModule.resolvedFileName);
   return own === undefined ? undefined : project.pathOf(own);
 }
 
@@ -61,8 +69,10 @@ export function importTargetOf(
   from: ts.SourceFile,
   specifier: string,
 ): ImportTarget {
-  if (specifier.startsWith("node:") || BUILTINS.has(specifier))
-    return { kind: "builtin", module: specifier.replace(/^node:/, "") };
+  const bare = specifier.replace(/^node:/, "");
+  // a `node:` name this Node has no module of is no built-in: it stays a package, with its prefix, so that nothing mistakes it for a pure one;
+  // a name of the modules that exist only under `node:` (`node:test`) is a built-in with it, and a package without
+  if (BUILTINS.has(bare) || isBuiltin(specifier)) return { kind: "builtin", module: bare };
   const path = projectPathOf(project, from, specifier);
   if (path !== undefined) return { kind: "project", path };
   if (packageOf(specifier).startsWith("@agboss/")) return { kind: "agboss", module: specifier };
@@ -74,13 +84,13 @@ export function importTargetOf(
 function isTypeOnly(clause: ts.ImportClause | undefined): boolean {
   if (clause === undefined) return false;
   if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return true;
-  const named = clause.namedBindings;
+  if (clause.name !== undefined) return false;
+  // a clause with no default has bindings
+  const bindings = present(clause.namedBindings);
   return (
-    clause.name === undefined &&
-    named !== undefined &&
-    ts.isNamedImports(named) &&
-    named.elements.length > 0 &&
-    named.elements.every((element) => element.isTypeOnly)
+    ts.isNamedImports(bindings) &&
+    bindings.elements.length > 0 &&
+    bindings.elements.every((element) => element.isTypeOnly)
   );
 }
 

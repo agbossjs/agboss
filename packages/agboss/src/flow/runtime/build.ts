@@ -34,6 +34,7 @@ import { ChildWorkflowUnavailableError } from "./child-errors.js";
 import { nodeDepsOf } from "./node-deps.js";
 import { nodeOptionsOf, recursiveChildOf, type OwnGraph } from "./recursive-child.js";
 import { TreeSlotRegistry } from "./launch/launch-registry.js";
+import { replayedRunner } from "./step-replay.js";
 
 /**
  * One LangGraph `StateGraph` per workflow (#272 → Runtime): a node per component, its id the
@@ -200,7 +201,8 @@ function compile(
     string
   >(ExecutionState);
   for (const node of nodes) {
-    const runner = runnerOf(node, deps, parts);
+    // an eval's replay may answer an agent's or a model router's visit from its cache (#863, decision 142)
+    const runner = replayedRunner(runnerOf(node, deps, parts), { graph: deps.graph, node });
     const isBranch = deps.graph.branchNodes.has(node.id);
     const action = isBranch
       ? branchNode(node, runner, launchDeps)

@@ -24,10 +24,16 @@ import { workingCalendarNameViolations } from "../calendar/calendar-source.js";
 import { meshRuleViolations } from "../mesh/mesh-rules.js";
 import { providersOf } from "./listed-providers.js";
 import { storeBackendViolations } from "./implementations.js";
-import { storeDescriptorViolations } from "./store-descriptor-rule.js";
+import {
+  leaseCheckReasonViolations,
+  storeDataMapViolations,
+  storeDescriptorViolations,
+} from "./store-descriptor-rule.js";
 import { a2aMessageStoreViolations, a2aTaskStoreViolations } from "../a2a/a2a-task-store-rule.js";
+import { effectViolations } from "../components/effect-rules.js";
 import { messageSkillViolations } from "../a2a/a2a-message-skill-rule.js";
 import { nestedFileFieldViolations } from "../a2a/a2a-nested-file-rule.js";
+import { deploymentViolations } from "./deployment.js";
 import { limitViolations, withNamedModelProvider } from "./limit-rules.js";
 import { storageOwnedClassesOf } from "../storage/storage-assembly.js";
 import { storageViolations } from "../storage/storage-rules.js";
@@ -186,15 +192,22 @@ export function applicationRuleViolations(
     ...workingCalendarNameViolations(options.name, listedClassesOf(options)),
     ...storageViolations(options.name, options),
     ...limitViolations(options),
+    ...deploymentViolations(options),
     ...retentionViolations(options.name, (options as Partial<ApplicationOptions>).retention),
     ...movedRetentionViolations(options.name, options),
     // one transactional backend (#526): each fencing store with its lease store, one of each (#539)
     ...storeDescriptorViolations(options.name, providersOf(options)),
+    // an opt-out of the atomic lease check says why, or it does not assemble (#1455, Decision 104)
+    ...leaseCheckReasonViolations(options.name, providersOf(options)),
     ...storeBackendViolations(options.name, providersOf(options)),
+    // every listed store says where personal data lies in its rows (#1470)
+    ...storeDataMapViolations(options.name, providersOf(options)),
     // an application serving A2A on shared leases keeps its tasks shared too (#824)
     ...a2aTaskStoreViolations(options),
     // a direct-reply skill is stateless, its replies kept where its tasks' ids are (#860)
     ...messageSkillViolations(options),
+    // every tool and action says what a repeat of its step does, and what it reaches agrees (#1459)
+    ...effectViolations(options),
     ...a2aMessageStoreViolations(options),
     ...nestedFileFieldViolations(options),
     ...meshRuleViolations(options.name, options.mesh, options.endpoints),

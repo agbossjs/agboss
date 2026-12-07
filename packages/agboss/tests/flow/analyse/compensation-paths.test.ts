@@ -38,14 +38,24 @@ let count = 0;
 function checked(flow: Flow) {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `trip-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow,
   })
   class TripCaseWorkflow {}
-  const strip = ({ code, message }: { code: string; message: string }) => ({
+  const strip = ({
     code,
+    message,
+    nodes,
+  }: {
+    code: string;
+    message: string;
+    nodes: readonly string[];
+  }) => ({
+    code,
+    nodes,
     message: message.replace(/^trip-case-\d+-workflow: /, ""),
   });
   const { errors, warnings } = checkWorkflow(TripCaseWorkflow);
@@ -83,6 +93,12 @@ describe("#339 AC2: a side path undoes what is open, newest first", () => {
     expect(checked(booked(toFinish(TripNotBookedWorkflowFinish))).errors).toEqual([
       {
         code: "flow.uncompensated-action",
+        nodes: [
+          "trip-letter-agent",
+          "charge-action",
+          "book-trip-action",
+          "trip-not-booked-workflow-finish",
+        ],
         message:
           "the .onError(StepError, …) side path after trip-letter-agent reaches trip-not-booked-workflow-finish without refund-action (compensates charge-action) and cancel-booking-action (compensates book-trip-action); add them to the side path, newest first, or commit the actions before it",
       },
@@ -95,6 +111,7 @@ describe("#339 AC2: a side path undoes what is open, newest first", () => {
     expect(checked(booked(side)).errors).toEqual([
       {
         code: "flow.uncompensated-action",
+        nodes: ["trip-letter-agent", "book-trip-action", "trip-not-booked-workflow-finish"],
         message:
           "the .onError(StepError, …) side path after trip-letter-agent reaches trip-not-booked-workflow-finish without cancel-booking-action (compensates book-trip-action); add it to the side path, or commit the action before it",
       },
@@ -109,6 +126,7 @@ describe("#339 AC2: a side path undoes what is open, newest first", () => {
     expect(checked(booked(side)).errors).toEqual([
       {
         code: "flow.compensation-out-of-order",
+        nodes: ["book-trip-action", "charge-action"],
         message:
           "cancel-booking-action (compensates book-trip-action) runs before refund-action (compensates charge-action) on the path trip-workflow-start → book-trip-action → charge-action → trip-letter-agent → cancel-booking-action → refund-action — undo newest first: refund-action, then cancel-booking-action",
       },
@@ -157,6 +175,7 @@ describe("#339 AC2: a failed join's side path owes what was open before the laun
     expect(checked(joined(toFinish(TripNotBookedWorkflowFinish))).errors).toEqual([
       {
         code: "flow.uncompensated-action",
+        nodes: ["book-trip-action", "book-trip-action", "trip-not-booked-workflow-finish"],
         message:
           "the .onError(StepError, …) side path after the join of book-trip-action → inParallel(charge-action, notify-agency-action) reaches trip-not-booked-workflow-finish without cancel-booking-action (compensates book-trip-action); add it to the side path, or commit the action before it",
       },
@@ -178,9 +197,14 @@ describe("#1284: a group of .joinQuorumGroups opens only its own targets' undoab
   it("the booking is owed (uncommitted) on the path of the group that counted it, not on the other", () => {
     const { errors } = checked(grouped());
 
-    expect(errors.map(({ code }) => code)).toEqual(["flow.uncommitted-action"]);
-    expect(errors[0]?.message).toContain("trip-booked-workflow-finish");
-    expect(errors[0]?.message).not.toContain("trip-not-booked-workflow-finish");
+    // the committer is on no path at all, so it is also unreachable (an error since #1455)
+    expect(errors.map(({ code }) => code)).toEqual([
+      "flow.committer-unreachable",
+      "flow.uncommitted-action",
+    ]);
+    const owed = errors.find(({ code }) => code === "flow.uncommitted-action");
+    expect(owed?.message).toContain("trip-booked-workflow-finish");
+    expect(owed?.message).not.toContain("trip-not-booked-workflow-finish");
   });
 });
 
@@ -193,16 +217,17 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
         .toFinish(TripNotBookedWorkflowFinish),
     ];
 
-    expect(checked(flow).errors).toEqual([
+    expect(checked(flow).errors.filter(({ code }) => code === "flow.uncommitted-action")).toEqual([
       {
         code: "flow.uncommitted-action",
+        nodes: ["book-trip-action", "trip-not-booked-workflow-finish"],
         message:
           "book-trip-action is committed by confirm-trip-action, but the path trip-workflow-start → book-trip-action → notify-agency-action → trip-not-booked-workflow-finish reaches trip-not-booked-workflow-finish with neither confirm-trip-action nor cancel-booking-action — add one of them to that path, or leave committedBy out (a finish then commits it)",
       },
     ]);
   });
 
-  it("a committer no path reaches is a warning", () => {
+  it("a committer no path reaches is an error: S6 rests on it (#1455)", () => {
     const flow: Flow = [
       onStart(TripWorkflowStart)
         .toAction(BookTripAction)
@@ -212,10 +237,11 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
 
     const found = checked(flow);
 
-    expect(found.errors).toEqual([]);
-    expect(found.warnings).toEqual([
+    expect(found.warnings).toEqual([]);
+    expect(found.errors).toEqual([
       {
         code: "flow.committer-unreachable",
+        nodes: ["book-trip-action", "confirm-trip-action"],
         message:
           "book-trip-action is committed by confirm-trip-action, which no path from book-trip-action reaches — every path after it must run cancel-booking-action; add confirm-trip-action after it, or leave committedBy out",
       },

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ComponentKind } from "../../../agboss/src/flow/runtime/records.js";
-import type { EvalModelUse, EvalRunReport } from "@agboss/core/eval";
+import { EvalRunMode, type EvalModelUse, type EvalRunReport } from "@agboss/core/eval";
 import { environmentWarningsOf } from "../../src/eval/baseline.js";
 
 const use = (component: string, model: string, provider = "openrouter"): EvalModelUse => ({
@@ -54,5 +54,68 @@ describe("#1328d: what a baseline ran on", () => {
     expect(environmentWarningsOf(withJudge, without)).toHaveLength(1);
     expect(environmentWarningsOf(without, withJudge)).toHaveLength(1);
     expect(environmentWarningsOf(noRecord, withJudge)).toEqual([]);
+  });
+
+  it("names each component that moved, not the first: a component that kept its model beside one that changed", () => {
+    const baseline = reportOf({ models: [use("a", "m1"), use("b", "m1")], judges: [] });
+    const run = reportOf({ models: [use("a", "m1"), use("b", "m2")], judges: [] });
+
+    expect(environmentWarningsOf(baseline, run)).toEqual([
+      "model drift: b ran on openrouter/m1 in the baseline, on openrouter/m2 now",
+    ]);
+  });
+
+  it("says none of a side that has no such component, in the baseline or now, and none of a run that kept no models", () => {
+    const baseline = reportOf({ models: [use("a", "m1"), use("gone", "m1")], judges: [] });
+    const run = reportOf({ models: [use("a", "m1"), use("new", "m2")], judges: [] });
+
+    expect(environmentWarningsOf(baseline, run)).toEqual([
+      "model drift: gone ran on openrouter/m1 in the baseline, on none now",
+      "model drift: new ran on none in the baseline, on openrouter/m2 now",
+    ]);
+    expect(environmentWarningsOf(reportOf({ models: [use("a", "m1")] }), reportOf({}))).toEqual([
+      "model drift: a ran on openrouter/m1 in the baseline, on none now",
+    ]);
+  });
+
+  it("says none of a profile that is not set, on either side", () => {
+    expect(environmentWarningsOf(reportOf({ profile: "prod" }), reportOf({}))).toEqual([
+      "the baseline ran on profile prod, this run on none",
+    ]);
+    expect(environmentWarningsOf(reportOf({}), reportOf({ profile: "prod" }))).toEqual([
+      "the baseline ran on profile none, this run on prod",
+    ]);
+  });
+
+  it("a baseline measured in another mode is said, as a warning, and the runs are compared anyway (decision 137)", () => {
+    const fast = reportOf({ mode: EvalRunMode.FastGate });
+    const stable = reportOf({ mode: EvalRunMode.StabilityMeasurement });
+
+    expect(environmentWarningsOf(fast, stable)).toEqual([
+      "the baseline was measured in fast-gate mode, this run in stability mode: the runs are compared anyway",
+    ]);
+    expect(environmentWarningsOf(stable, fast)).toEqual([
+      "the baseline was measured in stability mode, this run in fast-gate mode: the runs are compared anyway",
+    ]);
+    expect(environmentWarningsOf(fast, fast)).toEqual([]);
+  });
+
+  it("names the profile first, then the mode, then the models", () => {
+    const baseline = reportOf({
+      profile: "prod",
+      mode: EvalRunMode.FastGate,
+      models: [use("a", "m1")],
+    });
+    const run = reportOf({
+      profile: "economy",
+      mode: EvalRunMode.StabilityMeasurement,
+      models: [use("a", "m2")],
+    });
+
+    expect(environmentWarningsOf(baseline, run)).toEqual([
+      "the baseline ran on profile prod, this run on economy",
+      "the baseline was measured in fast-gate mode, this run in stability mode: the runs are compared anyway",
+      "model drift: a ran on openrouter/m1 in the baseline, on openrouter/m2 now",
+    ]);
   });
 });

@@ -169,6 +169,7 @@ export async function finishRun<TName extends string>(
       handledErrors: state.handledErrors,
       compensations: state.compensations,
       toolCalls: state.toolCalls,
+      retrievals: state.retrievals,
       steps: state.stepRecords,
       ...originDataOf(state),
     },

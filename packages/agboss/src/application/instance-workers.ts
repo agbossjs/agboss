@@ -4,6 +4,7 @@ import {
   type AuditLogWriter,
   type ExecutionLeases,
 } from "../app/execution-leases.js";
+import type { OwnBuild } from "../app/own-build.js";
 import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
@@ -26,6 +27,8 @@ import type { PauseTimers } from "./pause-timers.js";
 
 /** What an instance needs of `@Application({ isolatedWorker })` (#1286b). */
 export interface IsolatedParts {
+  /** An eval attempt (#884): a virtual worker claims the isolated children, and no process is forked. */
+  readonly isVirtual?: boolean | undefined;
   /** Set in the fork of an isolated child: the child it runs. */
   readonly child?: InstanceSeams["isolatedChild"] | undefined;
   /** How its supervisor starts a process; absent = a child process. */
@@ -34,10 +37,24 @@ export interface IsolatedParts {
 
 /** What an instance's seams and contexts give its isolated workers (#1286b). */
 export const isolatedPartsOf = (
-  seams: Pick<InstanceSeams, "isolatedChild" | "isolatedLauncher">,
+  seams: Pick<InstanceSeams, "isolatedChild" | "isolatedLauncher" | "virtualWorker">,
 ): IsolatedParts => ({
   child: seams.isolatedChild,
   launch: seams.isolatedLauncher,
+  isVirtual: seams.virtualWorker,
+});
+
+/** What the instance's app is composed from: the shared parts, its observer, log and contexts, and what its seams say. */
+export const surfaceOf = <TCommon extends object, TOwn extends object>(
+  common: TCommon,
+  own: TOwn,
+  seams: InstanceSeams,
+): TCommon &
+  TOwn & { readonly quiet: InstanceSeams["quiet"]; readonly isolated: IsolatedParts } => ({
+  ...common,
+  ...own,
+  quiet: seams.quiet,
+  isolated: isolatedPartsOf(seams),
 });
 
 /** What the workers read of the instance. */
@@ -48,6 +65,8 @@ export interface WorkerParts {
   readonly isolated?: IsolatedParts | undefined;
   readonly stepsAtStop: StepsAtStop;
   readonly auditLog?: AuditLogWriter;
+  /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
+  readonly ownBuild?: OwnBuild | undefined;
 }
 
 /** A worker that stops. */
@@ -84,7 +103,9 @@ export function childWorkersOf(
     lazyLoad(import("../app/remote/child-workers.js")),
     lazyLoad(import("../app/remote/child-target-worker.js")),
     lazyLoad(import("../app/remote/child-registry.js")),
-  ]).then(([workers, targeted, registry]) => {
+    lazyLoad(import("../app/remote/virtual-worker.js")),
+    lazyLoad(import("../app/remote/child-eligibility.js")),
+  ]).then(([workers, targeted, registry, virtual, eligible]) => {
     const own = {
       queue: infrastructure.childQueue,
       leases: leasesOf(infrastructure, parts.auditLog),
@@ -95,10 +116,20 @@ export function childWorkersOf(
       interruption,
       registry: registry.childRegistryOf(workflows),
       serde: infrastructure.checkpointer.serde,
+      // #1465: the claim takes only what this build may continue, in the store's one atomic step
+      eligibility: eligible.eligibilityOf(parts.ownBuild),
     };
-    return target === undefined
-      ? workers.startChildWorkers(own)
-      : targeted.startTargetWorker(own, target);
+    const general =
+      target === undefined
+        ? workers.startChildWorkers(own)
+        : targeted.startTargetWorker(own, target);
+    // an eval attempt (#884): a worker of another instance beside this one, so no child waits for a process that is not there
+    const other = parts.isolated?.isVirtual === true ? virtual.startVirtualWorker(own) : undefined;
+    return {
+      stop: async () => {
+        await Promise.all([general.stop(), other?.stop()]);
+      },
+    };
   });
   return { stop: async () => (await started).stop() };
 }
@@ -121,12 +152,19 @@ export function isolatedSupervisorOf(
   parts: WorkerParts,
 ): Stoppable {
   const entry = assembled.isolatedWorker?.entry;
-  if (entry === undefined || parts.isolated?.child !== undefined) return NONE;
+  // an eval attempt forks nothing: its virtual worker runs the isolated children in place (#884)
+  if (
+    entry === undefined ||
+    parts.isolated?.child !== undefined ||
+    parts.isolated?.isVirtual === true
+  )
+    return NONE;
   const { infrastructure, log } = parts;
   const started = Promise.all([
     lazyLoad(import("../app/remote/isolated-supervisor.js")),
     lazyLoad(import("../app/remote/isolated-fork.js")),
-  ]).then(([supervisor, fork]) =>
+    lazyLoad(import("../app/remote/child-eligibility.js")),
+  ]).then(([supervisor, fork, eligible]) =>
     supervisor.startIsolatedSupervisor({
       queue: infrastructure.childQueue,
       clock: infrastructure.clock,
@@ -138,6 +176,7 @@ export function isolatedSupervisorOf(
       },
       launch: parts.isolated?.launch ?? fork.launchFork,
       slots: parts.stepSlots,
+      eligibility: eligible.eligibilityOf(parts.ownBuild),
       deadline: parts.stepsAtStop.signal,
     }),
   );
@@ -158,5 +197,29 @@ export function idleLooks(clock: Clock): {
   return {
     sweep: { stop, lastSweptAt: now, isStopped: () => isStopped },
     timers: { stop, lastTickAt: now, isStopped: () => isStopped },
+  };
+}
+
+/** What an instance that continues nothing runs in place of its workers. */
+const NO_WORKER = { stop: (): Promise<void> => Promise.resolve() };
+
+/**
+ * Whether the instance runs no sweep and no timer of its own: a fork runs one child; an instance that registered no build
+ * (#1465, an operator's read) has no rank, so it continues nothing — an execution is never taken without the gate.
+ */
+export const continuesNothing = (parts: WorkerParts): boolean =>
+  parts.isolated?.child !== undefined || parts.ownBuild?.isReadOnly === true;
+
+/** The claims of queued children and the supervisor of isolated workers; none for an instance that registered no build. */
+export function workersOf(
+  assembled: AssembledApplication,
+  workflows: readonly BuiltApp[],
+  parts: WorkerParts,
+  signal: AbortSignal,
+): { readonly workers: Stoppable; readonly supervisor: Stoppable } {
+  if (parts.ownBuild?.isReadOnly === true) return { workers: NO_WORKER, supervisor: NO_WORKER };
+  return {
+    workers: childWorkersOf(workflows, parts, signal),
+    supervisor: isolatedSupervisorOf(assembled, parts),
   };
 }

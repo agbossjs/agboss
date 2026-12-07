@@ -90,6 +90,7 @@ export class RefundedWorkflowFinish {}
 
 <!-- snippet-context
 import { Action, ExecutionContext, Workflow, onStart, type ActionHandler, type InputOf, Ttl } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { PaymentDto, RefundWorkflowStart, RefundedWorkflowFinish } from "./refund.workflow.js";
 // @snippet
 @Workflow({ name: "refund-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [onStart(RefundWorkflowStart).toAction(RefundPaymentAction).toFinish(RefundedWorkflowFinish)] })
@@ -99,8 +100,10 @@ export class RefundWorkflow {}
 ```ts
 /** Refunds the payment; safe to run twice: its step's key is the same on a retry or a resume. */
 @Action({
+  timeout: seconds(30),
   name: "refund-payment-action",
   description: "Refunds the payment",
+  effect: "idempotent",
   input: { payment: PaymentDto },
   deps: [ExecutionContext],
 })

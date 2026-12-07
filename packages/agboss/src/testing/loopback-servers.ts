@@ -49,7 +49,7 @@ function loopbackServersOf(app: TestApp): LoopbackServers {
     });
     servers.push(server);
     // the test's own blocker reports a blocked host; this one only opens the loopback
-    unblock ??= blockNetwork({ allowed: [LOOPBACK], onBlocked: () => undefined });
+    unblock ??= blockNetwork({ allowed: [LOOPBACK], onBlocked: () => undefined, isShared: true });
     const port = await listen(server);
     const origin = `http://${LOOPBACK}:${String(port)}`;
     listening.handler = handlerOf(origin);

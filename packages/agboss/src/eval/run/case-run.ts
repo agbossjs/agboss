@@ -1,45 +1,58 @@
+import type { BuiltApplication } from "../../application/create-app.js";
+import type { IdGenerator } from "../../infrastructure/clock.js";
+import type { AttemptTime } from "./attempt-time.js";
+import type { SpendMeter } from "./spend-meter.js";
 import type { AppDeps } from "../../app/app-deps.js";
 import type { AssembledWorkflow } from "../../workflow.js";
-import { ExecutionStatus, type AnyTenantApp, type ExecutionOutput } from "../../app/types.js";
-import { storedJudgedOutput, storedStartLine } from "../../pii/final-output-mask.js";
+import { ExecutionStatus, type AnyTenantApp } from "../../app/types.js";
 import type { ApplicationStart } from "../../application/application-starts.js";
-import { usd } from "../../units/index.js";
-import { turnsOfCase, type EvalCase, type EvalTurn } from "../suite/cases.js";
+import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import {
   CheckStatus,
   EvalCascade,
   checksOf,
   isJudgeCheck,
+  isRetrievalCheck,
   toolsOf,
   type EvalCheck,
 } from "../suite/checks.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
-import { caseContextValuesOf, type CaseContextValues } from "./case-frame.js";
+import { type CaseContextValues } from "./case-frame.js";
 import { runTurns } from "./case-turns.js";
-import { hooksOf, runHooks } from "./attempt-hooks.js";
+import { expectedErrorCodeOf } from "../suite/expected-error.js";
+import { turnsStoppedRunOf } from "./case-expected-error.js";
 import { writeCaseHistory } from "./case-history.js";
+import type { PromptLoader } from "../../components/prompt-render.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
+import type { EvalReplay } from "../replay/session.js";
+import { judgedTurnOf } from "./judged-thread.js";
+import { judgedSnapshotOf } from "./judged-snapshot.js";
 import {
-  METAMORPHIC_CHECK,
   TRAJECTORY_CHECK,
+  RETRIEVAL_CHECK,
   EvalCheckKind,
+  EvalRunMode,
   type EvalCheckResult,
   type EvalRunResult,
 } from "./report.js";
-import { trajectoryFailures } from "./trajectory.js";
-import { runMetamorphicCheck } from "./metamorphic.js";
+import { threadTrajectoryFailures } from "./trajectory.js";
+import { metamorphicResultOf } from "./metamorphic.js";
+import { observedOf } from "./observed.js";
+import type { EvalObserved } from "../suite/variant-relation.js";
+import { retrievalFailures } from "../suite/retrieval-expectations.js";
 import { runTraceOf } from "./run-trace.js";
-import { failedRunOf, spendOf, statusMismatchOf } from "./case-result.js";
+import { deterministicResult, failedRunOf, spendOf, statusMismatchOf } from "./case-result.js";
 import { nameOf } from "../../components/name-of.js";
 
 /**
  * One run of one case (#396 PR 2): a thread of its own — its `history` written, its `turns` run in
  * order through the application (`app.execute`, the case's `tenant` / `execution` validated as
- * there) — then the checks on the last turn, in order, under the suite's cascade.
+ * there) — then the checks, in order, under the suite's cascade: the tools' over every turn (#886),
+ * the judges' on the last.
  */
 
 /** Which run of a case, on which thread, for whom. */
-interface RunIds {
+export interface RunIds {
   readonly run: number;
   readonly threadId: string;
   readonly tenantId: string;
@@ -57,28 +70,67 @@ export interface SuiteRunParts {
   readonly newThreadId: () => string;
   /** `--metamorphic` (#396 PR 7): each case's variants run too, after its checks. */
   readonly isMetamorphic?: boolean;
+  /** `FastGate` stops at the first failure, of a run and of a variant, and runs no variants of a failed case (#864). */
+  readonly mode: EvalRunMode;
+  /** Every attempt (a run, a variant) runs on an instance of its own built from this one (#884); absent: on `app`. */
+  readonly isolation?: { readonly built: BuiltApplication; readonly idGenerator?: IdGenerator };
+  /** The attempt's virtual business clock and what its executions did meanwhile, when the case scripts time (#886). */
+  readonly time?: AttemptTime;
+  /** The suite's spend meter (#884). */
+  readonly meter?: SpendMeter;
+  /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */
+  readonly workerId?: string;
+  /** Renders a judge's criterion with the start's workflow's `promptVariables` (#871); absent: no variables. */
+  readonly criterionLoader?: () => PromptLoader;
+  /** `--replay-unchanged` (#863): a model judge's verdict may be satisfied from the replay cache. */
+  readonly replay?: EvalReplay;
 }
 
 /** The name of a check in reports. */
-export const checkNameOf = (check: EvalCheck): string =>
-  isJudgeCheck(check) ? nameOf(check.judge) : TRAJECTORY_CHECK;
+export const checkNameOf = (check: EvalCheck): string => {
+  if (isJudgeCheck(check)) return nameOf(check.judge);
+  return isRetrievalCheck(check) ? RETRIEVAL_CHECK : TRAJECTORY_CHECK;
+};
 
 /** What a check is: the tools expectations, or a judge. */
-const kindOf = (check: EvalCheck): EvalCheckKind =>
-  isJudgeCheck(check) ? EvalCheckKind.Judge : EvalCheckKind.Tools;
+const kindOf = (check: EvalCheck): EvalCheckKind => {
+  if (isJudgeCheck(check)) return EvalCheckKind.Judge;
+  return isRetrievalCheck(check) ? EvalCheckKind.Retrieval : EvalCheckKind.Tools;
+};
 
 async function runCheck(
   parts: SuiteRunParts,
   written: EvalCase,
   check: EvalCheck,
   turn: JudgedTurn,
+  run: number,
 ): Promise<EvalCheckResult> {
   if (isJudgeCheck(check))
-    return runJudgeCheck(parts.deps, check.judge, turn, parts.suite.modelProvider);
-  const failures = trajectoryFailures(toolsOf(parts.suite.tools, written.tools), turn.toolCalls);
-  const kind = EvalCheckKind.Tools;
-  if (failures.length === 0) return { check: TRAJECTORY_CHECK, kind, status: CheckStatus.Passed };
-  return { check: TRAJECTORY_CHECK, kind, status: CheckStatus.Failed, reason: failures.join("; ") };
+    return runJudgeCheck(
+      parts.deps,
+      check.judge,
+      turn,
+      parts.suite.modelProvider,
+      parts.criterionLoader?.(),
+      parts.replay === undefined
+        ? undefined
+        : {
+            replay: parts.replay,
+            suite: parts.suite.name,
+            caseName: written.name,
+            run,
+          },
+    );
+  if (isRetrievalCheck(check)) {
+    const failures = retrievalFailures(written.retrieval, turn.retrievals);
+    return deterministicResult(RETRIEVAL_CHECK, EvalCheckKind.Retrieval, failures);
+  }
+  const failures = threadTrajectoryFailures(
+    toolsOf(parts.suite.tools, written.tools),
+    turn.toolCallsByTurn,
+    turnsOfCase(written).map((one) => one.tools),
+  );
+  return deterministicResult(TRAJECTORY_CHECK, EvalCheckKind.Tools, failures);
 }
 
 /** The suite's checks, then the case's own judges, under the cascade. */
@@ -86,8 +138,13 @@ async function runChecks(
   parts: SuiteRunParts,
   written: EvalCase,
   turn: JudgedTurn,
-  isEndExpected: boolean,
+  ended: {
+    readonly isEndExpected: boolean;
+    readonly observed: EvalObserved;
+    readonly run: number;
+  },
 ): Promise<readonly EvalCheckResult[]> {
+  const { isEndExpected } = ended;
   const results: EvalCheckResult[] = [];
   let failed: string | undefined;
   const isStopping = (): boolean =>
@@ -106,98 +163,23 @@ async function runChecks(
       });
       continue;
     }
-    const result = await runCheck(parts, written, check, turn);
+    const result = await runCheck(parts, written, check, turn, ended.run);
     if (result.status === CheckStatus.Failed) failed ??= result.check;
     results.push(result);
   }
+  // FastGate: a case that failed runs no variants, under any cascade
+  const skippedBy = parts.mode === EvalRunMode.FastGate || isStopping() ? failed : undefined;
   const metamorphic = await metamorphicResultOf(
     parts,
     written,
-    turn,
-    isStopping() ? failed : undefined,
+    { turn, observed: ended.observed, run: ended.run },
+    skippedBy,
   );
   return metamorphic === undefined ? results : [...results, metamorphic];
 }
 
-/**
- * `--metamorphic` (#396 PR 7), after every other check — the costliest, the variants' runs:
- * skipped when the cascade stopped at `skippedBy`; none for a case without variants.
- */
-async function metamorphicResultOf(
-  parts: SuiteRunParts,
-  written: EvalCase,
-  turn: JudgedTurn,
-  skippedBy: string | undefined,
-): Promise<EvalCheckResult | undefined> {
-  if (parts.isMetamorphic !== true || (written.variants?.length ?? 0) === 0) return undefined;
-  if (skippedBy !== undefined)
-    return {
-      check: METAMORPHIC_CHECK,
-      kind: EvalCheckKind.Metamorphic,
-      status: CheckStatus.Skipped,
-      skippedBy,
-    };
-  return (await runMetamorphicCheck(parts, written, turn.values, turn.toolCalls)).result;
-}
-
-// the task line and the output are the stored ones: the judge's model sees a token or a mask, never a raw
-// sensitive value (#1301, #1328)
-const judgedTurnOf = async (
-  parts: SuiteRunParts,
-  lastTurn: EvalTurn | undefined,
-  last: ExecutionOutput,
-  values: CaseContextValues,
-): Promise<JudgedTurn> => ({
-  executionId: last.executionId,
-  threadId: last.threadId,
-  values,
-  finish: last.finish,
-  output: await storedJudgedOutput(parts.deps, last.finish?.name, last.output),
-  task: await storedStartLine(parts.deps, parts.start.name, lastTurn?.input),
-  toolCalls: last.toolCalls,
-});
-
-/**
- * One run of a case: its result, every check that ran passed or not. The `beforeAttempt` hooks run
- * ahead of it (one that throws fails the run before it starts), the `afterAttempt` hooks after it
- * always — also when it failed — and one that throws fails a run that passed.
- */
-export async function runCaseOnce(
-  parts: SuiteRunParts,
-  written: EvalCase,
-  run: number,
-): Promise<EvalRunResult> {
-  const values = caseContextValuesOf(parts.deps, written);
-  const threadId = parts.newThreadId();
-  const ids = { run, threadId, tenantId: values.tenant.tenantId };
-  const attempt = { case: written.name, run };
-  const notStarted = await runHooks(
-    hooksOf(parts, written, "beforeAttempt"),
-    attempt,
-    "beforeAttempt",
-  );
-  let ran: EvalRunResult;
-  try {
-    ran =
-      notStarted === undefined
-        ? await runAttempt(parts, written, { values, ids })
-        : failedRunOf(ids, notStarted, usd(0));
-  } catch (error) {
-    // the run broke for a reason of its own: the cleanup still happens, and it is the one that is thrown
-    await runHooks(hooksOf(parts, written, "afterAttempt"), attempt, "afterAttempt");
-    throw error;
-  }
-  const notCleaned = await runHooks(
-    hooksOf(parts, written, "afterAttempt"),
-    attempt,
-    "afterAttempt",
-  );
-  if (notCleaned === undefined || ran.error !== undefined) return ran;
-  return { ...ran, passed: false, error: notCleaned };
-}
-
 /** The run itself: the thread, the turns, the checks. */
-async function runAttempt(
+export async function runAttempt(
   parts: SuiteRunParts,
   written: EvalCase,
   context: { readonly values: CaseContextValues; readonly ids: RunIds },
@@ -209,18 +191,26 @@ async function runAttempt(
     { tenantId: values.tenant.tenantId, threadId },
     written.history ?? [],
   );
-  const turns = await runTurns(parts, written, { threadId, values });
-  if (turns.kind === "failed") return failedRunOf(ids, turns.error, turns.spentUsd);
+  const turns = await runTurns(parts, written, { threadId, values, run });
+  const expectedError = expectedErrorCodeOf(written);
+  if (turns.kind === "failed" || expectedError !== undefined)
+    return turnsStoppedRunOf(ids, turns, expectedError);
   const { last } = turns;
-  const turn = await judgedTurnOf(parts, turnsOfCase(written).at(-1), last, values);
+  const turn = await judgedTurnOf(parts.deps, parts.start.name, { written, turns, values });
   const expected = written.expectedStatus ?? ExecutionStatus.Finished;
   if (last.status !== expected)
     return failedRunOf(ids, statusMismatchOf(last, expected), turns.spentUsd, {
       executionId: last.executionId,
       trace: await runTraceOf(parts, last),
+      tokens: turns.spentTokens,
     });
-  const checks = await runChecks(parts, written, turn, expected !== ExecutionStatus.Finished);
+  const checks = await runChecks(parts, written, turn, {
+    isEndExpected: expected !== ExecutionStatus.Finished,
+    observed: observedOf(last),
+    run,
+  });
   const trace = await runTraceOf(parts, last);
+  const hasJudge = checks.some((check) => check.kind === EvalCheckKind.Judge);
   return {
     run,
     threadId,
@@ -230,6 +220,10 @@ async function runAttempt(
     passed: checks.every((check) => check.status === CheckStatus.Passed),
     checks,
     ...spendOf(turns.spentUsd, checks),
+    executionTokens: turns.spentTokens,
     ...(trace === undefined ? {} : { trace }),
+    observed: observedOf(last),
+    // what the judges were shown, so a judge can be run again on it with no agent run (#871)
+    ...(hasJudge ? { judged: await judgedSnapshotOf(turn, parts.deps.pii?.observability) } : {}),
   };
 }

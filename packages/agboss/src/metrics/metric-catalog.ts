@@ -55,8 +55,22 @@ const histogram = (
 /** The bounds, in seconds, of how long a pause waits for its answer: 1 min to 3 days (#943). */
 export const TIME_TO_ANSWER_BUCKETS: readonly number[] = [60, 300, 900, 3600, 14400, 86400, 259200];
 
+/** An info gauge: the value is always `1`, what it tells is in its labels. */
+const info = (name: string, description: string, labels: readonly string[]): MetricSpec => ({
+  name,
+  kind: MetricKind.ObservableGauge,
+  unit: "{build}",
+  description,
+  labels,
+});
+
 /** Every metric, by its role. */
 export const METRICS = {
+  instanceBuild: info(
+    "agboss.instance.build",
+    "The build the instance runs (#1461): always 1, labelled by the build's id (its manifest hash; `none` when unattested), whether it is attested and, when it is not, why (the override's reason, else `not-attested`)",
+    ["build_id", "attested", "unattested_reason"],
+  ),
   childrenQueued: gauge(
     "agboss.cluster.children.queued",
     "{execution}",
@@ -125,6 +139,12 @@ export const METRICS = {
     "Store calls the instance gave up on at their bound (#928), by contract, operation, source (framework, command) and kind (leased, unleased, long)",
     ["contract", "operation", "source", "kind"],
   ),
+  resumeSkippedNewerFormat: counter(
+    "agboss.instance.resume.skipped_newer_format",
+    "{execution}",
+    "Executions the instance left to a newer build because their snapshot is of a higher format than it reads (#1465, ADR-0043): neither continued nor held; logged, throttled, as resume.newer-snapshot-format",
+    [],
+  ),
   compensations: counter(
     "agboss.instance.compensations",
     "{action}",
@@ -167,6 +187,23 @@ export const METRICS = {
     "{pause}",
     "Answers the instance closed because no step took them, by workflow, target, channel and reason (cancelled, tree-ended)",
     ["workflow", "target", "channel", "reason"],
+  ),
+  pausesPollFailed: counter(
+    "agboss.instance.pauses.poll_failures",
+    "{poll}",
+    "Polls of a channel that threw, ran past its timeout or gave an outcome the framework cannot use (#1492), by workflow, target and channel",
+    ["workflow", "target", "channel"],
+  ),
+  executionsHeld: counter(
+    "agboss.instance.executions.held",
+    "{execution}",
+    "Executions the instance held (#1458: the framework froze them instead of failing them; the count is expected to be zero), by workflow and reason",
+    ["workflow", "reason"],
+  ),
+  heldExecutions: gauge(
+    "agboss.cluster.executions.held",
+    "{execution}",
+    "Execution trees the framework holds now, over the whole application (aggregate with max)",
   ),
   noticesWaiting: gauge(
     "agboss.cluster.pauses.notices.waiting",

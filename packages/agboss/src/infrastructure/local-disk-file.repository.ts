@@ -1,3 +1,4 @@
+import { FILE_DATA_MAP } from "./service-data-maps.js";
 import { fileConflict } from "../files/file-errors.js";
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, readdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
@@ -20,7 +21,8 @@ import {
   type NewFile,
 } from "./file.repository.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
-import { parsedStoredJson } from "./stored-step.js";
+import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
+import { isMissing, isTaken, parsedOf, type StoredMetadata } from "./local-disk-metadata.js";
 import {
   COMPLETED_OWNERS,
   completionPathOf,
@@ -30,19 +32,6 @@ import {
 
 /** A name of a folder or a file for any text: its SHA-256, so no id reaches a path. */
 const nameOf = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-/** A file's metadata as kept on disk: JSON, its time as ISO 8601. */
-type StoredMetadata = Omit<FileMetadata, "createdAt"> & { readonly createdAt: string };
-
-const isMissing = (error: unknown): boolean =>
-  typeof error === "object" && error !== null && Reflect.get(error, "code") === "ENOENT";
-const isTaken = (error: unknown): boolean =>
-  typeof error === "object" && error !== null && Reflect.get(error, "code") === "EEXIST";
-
-const parsedOf = (text: string): FileMetadata => {
-  const stored = parsedStoredJson({ what: "a2a file metadata", text }) as StoredMetadata;
-  return metadataOf({ ...stored, createdAt: new Date(stored.createdAt) });
-};
 
 /**
  * The files in a folder of one host (#859, `LocalDiskDriver({ directory })` of the application's
@@ -54,6 +43,9 @@ const parsedOf = (text: string): FileMetadata => {
  */
 @Injectable({ deps: [OBJECT_SETTINGS] })
 export class LocalDiskFileRepository extends FileRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap = FILE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "local-disk" };
 
   /** The folder the files are kept in. */
@@ -166,6 +158,20 @@ export class LocalDiskFileRepository extends FileRepository {
       if (file.tenantId === owner.tenantId && file.ownerId === owner.ownerId)
         await this.#remove(file);
     await rm(completionPathOf(this.folder, owner), { force: true });
+  }
+
+  /** Executes the data map's erasure (#1471, ADR-0037): a tenant's files whole, else those of the scope's trees (a file is its root execution's). */
+  async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    const { scope } = target;
+    const roots =
+      scope.kind === ErasureKind.Tenant ? undefined : new Set((await target.keys()).roots);
+    const mine = (await this.#all()).filter(
+      (file) =>
+        file.tenantId === scope.tenantId && (roots === undefined || roots.has(file.ownerId)),
+    );
+    for (const ownerId of new Set(mine.map((file) => file.ownerId)))
+      await this.deleteByOwner({ tenantId: scope.tenantId, ownerId });
+    return { erased: { files: mine.length }, tombstoned: {}, cleared: {}, notSelected: [] };
   }
 
   /** One file removed: its metadata first (a file is gone once it is), then every bytes file of its id. */

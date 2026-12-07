@@ -42,8 +42,8 @@ export class PeerRunnerServer extends McpServerClient<Record<string, never>> {}
 })
 export class PeerBillingAgent extends A2AClient {}
 
-/** A foreign A2A agent with no price. */
-@A2AAgent({ name: "peer-free", url: "https://free.example" })
+/** A foreign A2A agent that costs nothing (`usd(0)`: a foreign peer must say what it costs, #1455). */
+@A2AAgent({ name: "peer-free", url: "https://free.example", costPerCall: usd(0) })
 export class PeerFreeAgent extends A2AClient {}
 
 @WorkflowStart({
@@ -64,6 +64,8 @@ class PeersFinish {}
 @Action({
   name: "peers-action",
   description: "Tells how its peers are set",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { question: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   timeout: seconds(60),

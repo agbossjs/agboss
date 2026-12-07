@@ -6,7 +6,6 @@ import {
   Channel,
   ChannelOutcome,
   PauseRespondent,
-  TokenLimit,
   Tool,
   Workflow,
   WorkflowFinish,
@@ -25,6 +24,7 @@ import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.
 import { onStart } from "../../../../../agboss/tests/helpers/flow.js";
 import { days } from "../../../../../agboss/src/units/index.js";
 import { StreamModelProvider } from "../stream-model-provider.js";
+import { seconds } from "@agboss/core/units";
 
 @WorkflowStart({
   name: "pause-ask-workflow-start",
@@ -72,6 +72,7 @@ export class PauseSilentRefundChannel {
 @Tool({
   name: "pause-refund-tool",
   description: "Refunds an order",
+  effect: "read-only",
   input: RefundRequest,
   output: RefundDone,
   approval: PauseRefundToolApproval,
@@ -95,12 +96,10 @@ export class PauseClerk {}
   name: "pause-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [
-    onStart(PauseAskStart)
-      .toAgent(PauseClerk)
-      .toFinish(PauseAnswerFinish),
-  ],
-  defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+  flow: [onStart(PauseAskStart)
+    .toAgent(PauseClerk)
+    .toFinish(PauseAnswerFinish)],
+  defaults: { models: { temperature: 0, maxTokens: 1000 } },
 })
 export class PauseWorkflow {}
 

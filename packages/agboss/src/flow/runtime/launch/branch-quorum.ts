@@ -1,3 +1,4 @@
+import type { CodeBound } from "../../../infrastructure/code-timeout.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
@@ -29,6 +30,8 @@ export interface BranchArbiters {
   readonly modelOf?: (arbiter: ArbiterClass) => ArbiterModels | undefined;
   /** How a model arbiter reads an agent's answer (#708): as that agent's own model reads it. */
   readonly readingOf?: (agent: string, state: ExecutionStateType) => ModelReadingMask | undefined;
+  /** The cascade's timeout and its clock, for a code arbiter's method (#1462). */
+  readonly codeBound?: CodeBound;
 }
 
 /** A branch's part of the launch deps: the registry, the arbiters, the checkpointer. */
@@ -61,6 +64,7 @@ export function arbiterDepsFor(site: ArbiterSite): ArbiterDeps {
   return {
     instanceOf: parts?.instanceOf ?? ((): undefined => undefined),
     ...(parts?.modelOf === undefined ? {} : { modelOf: parts.modelOf }),
+    ...(parts?.codeBound === undefined ? {} : { codeBound: parts.codeBound }),
     reading: parts?.readingOf?.(site.nodeId, site.view),
     signal: site.live.controller.signal,
     keepSpend: (usage) => {

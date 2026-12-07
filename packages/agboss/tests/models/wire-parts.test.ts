@@ -40,7 +40,7 @@ async function sentFor(messages: readonly (HumanMessage | SystemMessage)[]) {
   });
   const model = provider.chat({
     settings: { model: "moonshotai/kimi-k2.6", temperature: 0, maxTokens: 100 },
-    reasoning: Reasoning.modelDecides(),
+    reasoning: Reasoning.off(),
     promptCaching: PromptCaching.off(),
     connection,
   });

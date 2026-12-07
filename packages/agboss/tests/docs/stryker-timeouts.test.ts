@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runProcess } from "../helpers/process.js";
 
 const pkg = new URL("../../", import.meta.url).pathname;
+const cliPkg = join(pkg, "../agboss-cli/");
 const script = join(pkg, "../../scripts/stryker-timeouts.mjs");
 
 let dir = "";
@@ -474,11 +475,13 @@ describe("#1367: the mutation configs", () => {
         "--input-type=module",
         "-e",
         "const { SHARDS } = await import(process.argv[1]);" +
+          "const { SHARDS: CLI } = await import(process.argv[3]);" +
           "const { TIMEOUTS_MS } = await import(process.argv[2]);" +
           "const config = (await import(process.argv[1])).default;" +
-          "console.log(JSON.stringify({ shards: Object.keys(SHARDS), timeouts: TIMEOUTS_MS, factor: config.timeoutFactor }));",
+          "console.log(JSON.stringify({ shards: [...Object.keys(SHARDS), ...Object.keys(CLI).map((name) => 'cli-' + name)], timeouts: TIMEOUTS_MS, factor: config.timeoutFactor }));",
         join(pkg, "stryker.config.mjs"),
         join(pkg, "../../scripts/stryker-timeouts-ms.mjs"),
+        join(cliPkg, "stryker-shards.mjs"),
       ],
       { cwd: pkg },
     );
@@ -489,10 +492,15 @@ describe("#1367: the mutation configs", () => {
       factor: number;
     };
 
+    // #1485: the CLI's shards (`cli-<shard>`) have their entries beside the core's
     expect(Object.keys(timeouts).sort()).toEqual([...shards].sort());
     for (const [shard, ms] of Object.entries(timeouts))
       expect(ms, shard).toBeGreaterThanOrEqual(120_000);
     expect(factor).toBeGreaterThanOrEqual(3);
+    // the CLI's config is read as text (reading it prepares a sandbox): the limit of its shard's entry, the factor of the core's
+    const cli = fs.readFileSync(join(cliPkg, "stryker.config.mjs"), "utf8");
+    expect(cli).toMatch(/timeoutMS: timeoutOf\(`cli-\$\{shard\}`\),/);
+    expect(cli).toMatch(/timeoutFactor: [3-9],/);
   });
 
   it("every entry of the proven list names a shard of the config (or the CLI's)", async () => {
@@ -504,25 +512,30 @@ describe("#1367: the mutation configs", () => {
       [
         "--input-type=module",
         "-e",
-        "const { SHARDS } = await import(process.argv[1]);console.log(JSON.stringify(Object.keys(SHARDS)));",
+        "const { SHARDS } = await import(process.argv[1]);const { SHARDS: CLI } = await import(process.argv[2]);console.log(JSON.stringify([...Object.keys(SHARDS), ...Object.keys(CLI).map((name) => 'cli-' + name)]));",
         join(pkg, "stryker.config.mjs"),
+        join(cliPkg, "stryker-shards.mjs"),
       ],
       { cwd: pkg },
     );
-    const shards = new Set([...(JSON.parse(run.stdout) as string[]), "cli-stream"]);
+    const shards = new Set(JSON.parse(run.stdout) as string[]);
 
     expect(list.length).toBeGreaterThan(0);
     for (const { shard } of list) expect(shards.has(shard), shard).toBe(true);
   });
 
-  it("every vitest.mutation*.config.ts sets testTimeout and hookTimeout, and none a testNamePattern", () => {
-    const configs = fs
-      .readdirSync(pkg)
-      .filter((name) => /^vitest\.mutation.*\.config\.ts$/.test(name));
+  it("every vitest.mutation*.config.ts, the CLI's too (#1485), sets testTimeout and hookTimeout, and none a testNamePattern", () => {
+    const configs = [pkg, cliPkg].flatMap((dir) =>
+      fs
+        .readdirSync(dir)
+        .filter((name) => /^vitest\.mutation.*\.config\.ts$/.test(name))
+        .map((name) => join(dir, name)),
+    );
 
     expect(configs.length).toBeGreaterThan(10);
+    expect(configs.filter((name) => name.startsWith(cliPkg)).length).toBeGreaterThanOrEqual(3);
     for (const name of configs) {
-      const text = fs.readFileSync(join(pkg, name), "utf8");
+      const text = fs.readFileSync(name, "utf8");
       expect(text, name).toMatch(/^\s*testTimeout: [\d_]+,$/m);
       expect(text, name).toMatch(/^\s*hookTimeout: [\d_]+,$/m);
       // vitest keeps a config's pattern as an override of Stryker's per-mutant one: every mutant ran every test

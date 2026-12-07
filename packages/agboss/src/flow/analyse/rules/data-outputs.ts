@@ -5,14 +5,7 @@ import { EdgeKind, type ValueWrite } from "../flow-graph.js";
 import { launchLabel } from "../join-groups.js";
 import { joinValueWrites } from "../launches.js";
 import { shapeLabel } from "../labels.js";
-import {
-  slotOf,
-  slotOfValue,
-  slotOfWrite,
-  SlotStatus,
-  writtenValue,
-  type SlotKey,
-} from "../scope.js";
+import { slotOf, slotOfValue, slotOfWrite, writtenValue, type SlotKey } from "../scope.js";
 import type { AnalysisContext } from "./context.js";
 
 /**
@@ -34,9 +27,8 @@ function collectReads(context: AnalysisContext): ReadonlySet<string> {
   for (const [node, fields] of context.fields) {
     for (const state of statesOf(context.dataflow, node)) {
       for (const field of fields) {
-        const slot = slotOf(state.scope, field.slot);
-        if (slot.status === SlotStatus.Absent) continue;
-        for (const producer of slot.producers) reads.add(readKey(producer, field.slot));
+        for (const producer of slotOf(state.scope, field.slot).producers)
+          reads.add(readKey(producer, field.slot));
       }
     }
   }
@@ -49,8 +41,8 @@ interface ReturnedWrite {
   readonly producers: readonly ComponentName[];
   /** How the message names who returned it: `planner-agent`, `the join of …`. */
   readonly label: string;
-  /** What the same step wrote with it (a polymorphic list and its slices are one value, #1288b). */
-  readonly together: readonly ValueWrite[];
+  /** What the same step wrote with it (a polymorphic list and its slices are one value, #1288b); a join's values have no step of their own. */
+  readonly together?: readonly ValueWrite[];
 }
 
 /** The edges a step's own values leave by: its next step, and its join (#273). */
@@ -70,11 +62,10 @@ function returnedValues(context: AnalysisContext): readonly ReturnedWrite[] {
           together: edge.writes,
         })),
     );
-  const joined = joinValueWrites(reached).map(({ edge, write, producers }) => ({
+  const joined = joinValueWrites(reached).map(({ launch, write, producers }) => ({
     write,
     producers,
-    label: edge.launch === undefined ? edge.from : `the join of ${launchLabel(edge.launch)}`,
-    together: [],
+    label: `the join of ${launchLabel(launch)}`,
   }));
   return [...own, ...joined];
 }
@@ -91,7 +82,7 @@ function valueViolations(
   // a polymorphic list and its slices: each class is read through its slice or through the list
   if (write.sliceOf !== undefined && isRead(slotOfValue(write.sliceOf))) return [];
   const list = writtenValue(write.shape).value;
-  if (together.some((other) => other.sliceOf === list)) return [];
+  if (together?.some((other) => other.sliceOf === list) === true) return [];
   const message = `${label} returns ${shapeLabel(write.shape)} that no node reads — read it in a node below, or remove it`;
   return [violation("flow.unused-output", message, [...producers])];
 }

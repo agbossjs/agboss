@@ -13,6 +13,7 @@ import { StreamSdkClient, StreamingModelProvider } from "./transport-streaming.f
   name: "stream-fallback-1311-model-provider",
   description: "A transport that streams, with an HTTP backup",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "stream-f/model": { inputPerMillion: usd(1), outputPerMillion: usd(2) },
   }),

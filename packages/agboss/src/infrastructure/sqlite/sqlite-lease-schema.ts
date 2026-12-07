@@ -1,13 +1,57 @@
 /**
  * The leases' table — the fencing stores read it in their own `BEGIN IMMEDIATE` transactions
- * (#500) — with each tree's cancel mark on its row (#909, #1117: `cancel_requested_at`, set once by
- * the lease store's `requestCancel` and never cleared). `ensureBaselineSchema` creates it.
+ * (#500): one row per tree with its latest lease, and nothing else — the tree's marks are on its
+ * fence row (`TREE_FENCES_SCHEMA`), which no lease operation writes. `ensureBaselineSchema`
+ * creates it.
  */
 export const EXECUTION_LEASES_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_leases (
   tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, holder_instance_id TEXT NOT NULL,
   lease_epoch INTEGER NOT NULL, expires_at INTEGER NOT NULL, released INTEGER NOT NULL,
-  yielded INTEGER NOT NULL DEFAULT 0, cancel_requested_at INTEGER,
-  stop_requested_at INTEGER, stop_mode TEXT,
-  is_externally_paused INTEGER NOT NULL DEFAULT 0, external_pause_reason TEXT,
-  fenced_through_token INTEGER, external_pause_mode TEXT,
+  yielded INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, root_execution_id));`;
+
+/** The held trees (#1458): what `app.listHeld`, the held gauge and the health component read. */
+export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fences_held
+  ON agboss_tree_fences (tenant_id, root_execution_id) WHERE hold_reason IS NOT NULL;`;
+
+/**
+ * The trees' fences (#1336, ADR-0037): one row per tree, written by the marks' own operations
+ * (`requestCancel`, `requestStop`, `requestPause`, `unpause`, and — in 0.1.2's erasure and hold — the
+ * erasure and the framework hold) and by no operation of a lease, so a root's renewal never meets a
+ * check of the fence. Never pruned. `cancel_requested_at` (#909) is set once, never cleared; the
+ * stop (#1341b) and the external pause (#1341c, with its free-text reason) are marks of the tree;
+ * `fenced_through_token` only ever rises; `erased_at` (#1471) is irreversible and refuses every
+ * write of the tree; the `held_at` .. `hold_build` columns are the framework hold's slot (#1458),
+ * laid here so the schema changes once. A tree marked before its first acquire has this row and no
+ * lease row.
+ */
+export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences (
+  tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL,
+  cancel_requested_at INTEGER, stop_requested_at INTEGER, stop_mode TEXT,
+  is_externally_paused INTEGER NOT NULL DEFAULT 0, external_pause_reason TEXT,
+  external_pause_mode TEXT, fenced_through_token INTEGER, erased_at INTEGER,
+  held_at INTEGER, lift_at INTEGER, hold_epoch INTEGER NOT NULL DEFAULT 0,
+  hold_reason TEXT, hold_build TEXT, owner_id TEXT, thread_id TEXT,
+  PRIMARY KEY (tenant_id, root_execution_id));
+CREATE INDEX IF NOT EXISTS agboss_tree_fences_owner
+  ON agboss_tree_fences (tenant_id, owner_id, root_execution_id) WHERE owner_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agboss_tree_fences_thread
+  ON agboss_tree_fences (tenant_id, thread_id, root_execution_id) WHERE thread_id IS NOT NULL;`;
+
+/**
+ * The erasure requests and their blocks (#1471, ADR-0037): one job per request (resumed by any
+ * instance, its runner fenced by `epoch`), and the block it holds — released with the job's
+ * completion in one transaction. Ids, counts and times only. `selector_key` is unique among the
+ * unfinished jobs, so a second request for the same data finds the first.
+ */
+export const ERASURE_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_erasure_jobs (
+  job_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, selector_key TEXT NOT NULL,
+  owner_id TEXT, thread_id TEXT, actor_hash TEXT, sealed_actor_id TEXT, status TEXT NOT NULL, options TEXT NOT NULL,
+  state TEXT NOT NULL, created_at INTEGER NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+  lease_until INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS agboss_erasure_jobs_active
+  ON agboss_erasure_jobs (selector_key) WHERE status NOT IN ('completed', 'cancelled');
+CREATE TABLE IF NOT EXISTS agboss_erasure_blocks (
+  job_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,
+  owner_id TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS agboss_erasure_blocks_tenant ON agboss_erasure_blocks (tenant_id);`;

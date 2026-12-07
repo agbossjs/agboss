@@ -25,11 +25,13 @@ import { compactionUnit, type CompactionRunner } from "./test-compaction.js";
 import { guardrailUnit, type GuardrailRunner } from "./test-guardrail.js";
 import { judgeUnit, type JudgeRunner } from "./test-judge.js";
 import { piiUnit, type PiiRunner } from "./test-pii.js";
-import { ragUnit, type RagRunner } from "./test-rag.js";
+import { ragUnit, type RagRunner, type RagUnitOptions } from "./test-rag.js";
 import { replyInterpreterUnit, type ReplyInterpreterRunner } from "./test-reply-interpreter.js";
 import { interceptorUnit, type ToolInterceptorRunner } from "./test-tool-interceptor.js";
 import { routerUnit, type RouterRunner } from "./test-router.js";
 import { toolUnit, type ToolRunner } from "./test-tool.js";
+import { componentUnit, isComponentUnit, type ComponentRunner } from "./test-component.js";
+import type { HealthCheckResult } from "../../health/health-check.js";
 import type { UnitModelOptions } from "./unit-types.js";
 
 /** Whether a component's brand (`agboss check`) says it is a flow node of this kind. */
@@ -102,7 +104,32 @@ export type UnitRunnerOf<TClass extends Class> =
               : never
             : InstanceType<TClass> extends RagSource
               ? RagRunner
-              : OtherUnitRunners<InstanceType<TClass>>;
+              : IsComponentUnit<InstanceType<TClass>> extends true
+                ? ComponentRunner<InstanceType<TClass>>
+                : OtherUnitRunners<InstanceType<TClass>>;
+
+/**
+ * Whether a class is a single-purpose component by its one method (#996): a channel's `send`, a
+ * selector's `selectChannel`, a calendar's `addWorkingTime`, an authenticator's `authenticate`, a
+ * code reranker's `rerank`, a budget's `limit` / `maxSpend`, a health check's `check` (its result is
+ * a `HealthCheckResult`, a guardrail's is not), a provider's `complete` / `decide`, a redactor's
+ * `redact`, a transcriber's `transcribe`.
+ */
+export type IsComponentUnit<TInstance> = TInstance extends
+  | { send(ask: never): unknown }
+  | { selectChannel(ctx: never): unknown }
+  | { addWorkingTime(request: never): unknown }
+  | { authenticate(request: never): unknown }
+  | { rerank(...args: never[]): unknown }
+  | { maxSpend(): unknown }
+  | { limit(): unknown }
+  | { check(ctx: never): HealthCheckResult | Promise<HealthCheckResult> }
+  | { complete(request: never): unknown }
+  | { redact(file: never, options: never): unknown }
+  | { transcribe(file: never, options: never): unknown }
+  | { decide(request: never): unknown }
+  ? true
+  : false;
 
 type UnitFactory = (component: never, options: never) => unknown;
 
@@ -124,12 +151,13 @@ function factoryOf(component: Class): UnitFactory | undefined {
   if (declaration?.kind === ComponentKind.Router) return routerUnit;
   if (arbiterOf(component) !== undefined) return arbiterUnit;
   if (pauseTargetOf(component) !== undefined) return replyInterpreterUnit;
+  if (isComponentUnit(component)) return componentUnit;
   const kind = componentOf(component)?.kind;
   return kind === undefined ? undefined : FACTORIES[kind];
 }
 
 const SUPPORTED =
-  "@Action, @Router, @Arbiter, @Tool, @Judge, @Rag, @InputGuardrail / @OutputGuardrail, @PiiPolicy, @Memory, @ToolInterceptor, a pause target's channel interpreter";
+  "@Action, @Router, @Arbiter, @Tool, @Judge, @Rag, @InputGuardrail / @OutputGuardrail, @PiiPolicy, @Memory, @ToolInterceptor, a pause target's channel interpreter, @Channel, @ChannelSelector, @WorkingCalendar, @HttpAuthenticator, a code @RagReranker, @Budget, @HealthCheck, a custom @ModelProvider, a FileRedactor or FileTranscriber (a service, an observer, a channel listener or an @A2AAgent: testService; an @Agent: testAgent; a DTO: testDto)";
 
 /**
  * One component on its own (#1328): `testUnit(SearchTool)`, `testUnit(RiskRouter, { model: routeTo(…) })`.
@@ -149,7 +177,8 @@ export function testUnit<
     TTarget extends Class ? InstanceType<TTarget> : unknown,
     TExecution,
     TTenant
-  >,
+  > &
+    (TTarget extends Class<RagSource> ? Pick<RagUnitOptions, "documents"> : unknown),
 ): TTarget extends readonly Class[]
   ? PiiRunner
   : TTarget extends Class

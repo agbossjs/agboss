@@ -1,3 +1,4 @@
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
 import type { FrameLease } from "../flow/context/frame.js";
@@ -30,9 +31,14 @@ import type { StepEntries } from "../flow/runtime/step-entries.js";
 import type { CompensationParts } from "../flow/runtime/compensation/registry.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { ExecutionLimitsOf } from "../flow/decorators/workflow.js";
+import type { ExecutionBuildStamp } from "../run/build-stamp.js";
 
 /** What the workflow's graph is built from: its analysed paths, its agents and their parts. */
 export interface GraphDeps<TName extends string> {
+  /** The build the instance runs (#1461): what a served model snapshot is held to; absent = nothing sealed. */
+  readonly build?: StartedBuild | undefined;
+  /** The instance's build, named on every root execution it starts (#1465); absent = no build record. */
+  readonly buildStamp?: ExecutionBuildStamp | undefined;
   readonly config: AgentsConfigOf<TName>;
   readonly registry: ModelRegistry;
   /** Each agent's instructions (static, #270 Q51). */
@@ -108,6 +114,11 @@ export interface GraphDeps<TName extends string> {
    * default the system's.
    */
   readonly clock?: Clock | undefined;
+  /**
+   * The business time (#884): what a pause is asked, answered and expires on; absent = `clock`. An
+   * eval attempt pins it; in production and under `testWith` it is `clock`.
+   */
+  readonly businessClock?: Clock | undefined;
   /**
    * The application's execution ids (#313, #591): every execution id it mints — roots, children,
    * recursion levels — from its `IdGenerator`, kept in its lease store before use; default random,

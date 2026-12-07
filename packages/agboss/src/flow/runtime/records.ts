@@ -59,8 +59,8 @@ export enum ComponentKind {
   PiiPolicy = "pii-policy",
   /** `@FilePolicy`. */
   FilePolicy = "file-policy",
-  /** `@FileMasker`. */
-  FileMasker = "file-masker",
+  /** `@FileRedactor`. */
+  FileRedactor = "file-redactor",
   /** `@FileTranscriber`. */
   FileTranscriber = "file-transcriber",
   /** `@Judge`. */

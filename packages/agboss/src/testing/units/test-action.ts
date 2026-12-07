@@ -1,3 +1,4 @@
+import { inComponent } from "../../app/effect-guard.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
@@ -14,7 +15,7 @@ import { hydratedForShape } from "../../flow/runtime/shape-hydration.js";
 import { checkedActionValue } from "../../flow/runtime/runners/action.js";
 import { Wrapper } from "../../flow/dto-wrappers.js";
 import { TestSetupError } from "../errors.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitOptions, UnitRun } from "./unit-types.js";
 
 /** An action's input as `execute` takes it: its fields, tracked DTOs. */
@@ -121,17 +122,20 @@ export function actionUnit<
   Untracked<ActionInputOf<InstanceType<TAction>>>,
   ActionOutputOf<InstanceType<TAction>>
 > {
-  const { name, output, input: shapes } = actionOptionsOf(action);
+  const { name, output, input: shapes, effect } = actionOptionsOf(action);
   const site = new UnitSite(options);
   const run = async (
     input: Untracked<ActionInputOf<InstanceType<TAction>>>,
     call: UnitCallOptions = {},
   ): Promise<UnitRun<ActionOutputOf<InstanceType<TAction>>>> => {
-    const frame = { component: action, caller: `action:${name}`, ...callTimeoutOf(call.timeout) };
+    const frame = { component: action, caller: `action:${name}`, ...callFrameOf(call) };
     // the container creates the class itself: an instance of the action, `execute` included
     const instance = site.instanceOf(action) as ExecutableAction;
     return site.run(frame, async () => {
-      const result = await instance.execute(hydratedInputOf(shapes, input, action));
+      // the effect guard holds the unit as it holds the application (#1459, ADR-0041)
+      const result = await inComponent(name, effect, () =>
+        instance.execute(hydratedInputOf(shapes, input, action)),
+      );
       if (output !== undefined) checkedActionValue(name, output, result);
       return result as ActionOutputOf<InstanceType<TAction>>;
     });

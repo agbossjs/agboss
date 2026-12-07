@@ -183,6 +183,27 @@ describe("#1366: a new run records what it spends", () => {
     });
   });
 
+  it("stamps the build on the opened running record with tenant and run id after appending it", async () => {
+    const { deps, raw, graph, append } = setup();
+    const order: string[] = [];
+    append.mockImplementation((turn: Record<string, unknown>) => {
+      order.push("append");
+      return Promise.resolve({ id: "turn-1", ...turn });
+    });
+    const stamp = vi.fn(() => {
+      order.push("stamp");
+      return Promise.resolve();
+    });
+    Object.assign(raw, { buildStamp: { stamp } });
+    graph.stream.mockImplementation(() => Promise.resolve(statesOf({ usage: [] })));
+
+    await executeAgent(startedWith, deps);
+
+    expect(stamp).toHaveBeenCalledOnce();
+    expect(stamp).toHaveBeenCalledWith("default", "run-1");
+    expect(order).toEqual(["append", "stamp"]);
+  });
+
   it("a new thread is created once the budgets pass, and has nothing to read; one it continues must exist", async () => {
     const { deps, graph } = setup();
     graph.stream.mockImplementation(() => Promise.resolve(statesOf({ usage: [] })));
@@ -325,9 +346,13 @@ describe("#1366: a new run records what it spends", () => {
     expect(vi.mocked(finishRun).mock.calls[0]?.[0]).toMatchObject({ runId: "given" });
 
     vi.mocked(finishRun).mockClear();
-    await executeAgent(startedWith, deps);
+    // with the keys an erasure finds the tree by (#1471): owner and requested thread are forwarded
+    await executeAgent({ ...startedWith, threadId: "t-9" }, deps, { ownerId: "owner-1" });
 
-    expect(raw.executionIds.newExecutionId).toHaveBeenCalledWith("default");
+    expect(raw.executionIds.newExecutionId).toHaveBeenCalledWith(
+      "default",
+      expect.objectContaining({ ownerId: "owner-1", threadId: "t-9" }),
+    );
     expect(vi.mocked(finishRun).mock.calls[0]?.[0]).toMatchObject({ runId: "run-1" });
   });
 

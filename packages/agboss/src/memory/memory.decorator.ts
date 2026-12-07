@@ -5,7 +5,7 @@ import type { PromptSource } from "../components/prompt-source.js";
 import { callerFile } from "../components/call-site.js";
 import type { Class, ResolvedAll, Token } from "../components/injection.js";
 import { componentOf, recordComponent } from "../components/metadata.js";
-import type { TokenLimit, TurnLimit } from "../config/types.js";
+import type { TurnLimit } from "../config/types.js";
 import { Ttl, type Milliseconds } from "../units/index.js";
 
 /**
@@ -32,8 +32,8 @@ export const DEFAULT_UNCOMPACTED_TURNS = 5;
 /** How many recent turns a reader sees in full: a whole number from 0, or `TurnLimit.All`. */
 export type UncompactedTurns = number | TurnLimit;
 
-/** The token limit of one summary: the call's `max_tokens`, or `TokenLimit.ModelMax` — what the model allows. */
-export type SummaryMaxTokens = number | TokenLimit.ModelMax;
+/** The token limit of one summary: the call's `max_tokens`, a whole number from 1. */
+export type SummaryMaxTokens = number;
 
 /** What a summarising memory sets besides its strategy: how its model is told and called. */
 export interface SummariserOptions {
@@ -46,8 +46,9 @@ export interface SummariserOptions {
   /** The chat model, or a role of the provider (`"fast"`); left out, the provider's default. */
   readonly model?: string;
   /**
-   * The summarising call's `max_tokens`, counted by the model's server; `TokenLimit.ModelMax` = what the
-   * model allows (the default). A summary cut at the limit is asked once more, shorter, then `StepError.Memory`.
+   * The summarising call's `max_tokens`, counted by the model's server; left out, the cascade's
+   * `defaults.models.maxTokens` (#1462) — with neither it is `[limits.max-tokens-required]`. A summary
+   * cut at the limit is asked once more, shorter, then `StepError.Memory`.
    */
   readonly summaryMaxTokens?: SummaryMaxTokens;
 }

@@ -6,7 +6,7 @@ import { appEnv } from "../config/app.env.js";
  * variable `API_URL`, or what the selected profile sets (`config/test.config.ts` in tests) — read
  * through `deps: [appEnv]`.
  */
-@Injectable({ deps: [appEnv] })
+@Injectable({ deps: [appEnv], effect: "pure" })
 export class ApiService {
   constructor(private readonly config: InferEnv<typeof appEnv>) {}
 

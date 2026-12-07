@@ -17,7 +17,7 @@ import { Tool, WorkflowStart } from "@agboss/core";
 import { Text, WorkflowStartTextDto } from "@agboss/core/dto";
 class IssueQuery { @Text() query!: string; }
 class Issues { @Text() text!: string; }
-@Tool({ name: "search-issues-tool", description: "Searches the tracker", input: IssueQuery, output: Issues })
+@Tool({ name: "search-issues-tool", description: "Searches the tracker", effect: "read-only", input: IssueQuery, output: Issues })
 class SearchIssues { execute(): Promise<Issues> { return Promise.resolve({ text: "" }); } }
 -->
 

@@ -41,6 +41,12 @@ export enum HealthComponentKind {
   ModelProvider = "model-provider",
   /** A project's `@HealthCheck`. */
   HealthCheck = "health-check",
+  /** The executions the framework holds (#1458): `Degraded` while any is held, with how many and why. The count is expected to be zero. */
+  HeldExecutions = "held-executions",
+  /** The build the instance runs (#1461): `Degraded` when it started unattested on purpose, with the reason. */
+  Build = "build",
+  /** A framework package the gate verified or overrode (#1485): `Degraded` while a signed override stands for its provenance. */
+  PackageProvenance = "package-provenance",
 }
 
 /** One component of a report. */

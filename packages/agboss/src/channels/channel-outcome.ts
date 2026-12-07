@@ -1,4 +1,5 @@
 import type { PauseOutputOf } from "../flow/generated-types.js";
+import type { Milliseconds } from "../units/index.js";
 
 /**
  * What a channel's `send` says happens next (#267): the execution waits for a reply, or the
@@ -21,6 +22,12 @@ export interface AwaitReplyOutcome {
    * as `externalRef`, and in its chain of custody, so a later `onPauseReassigned` and a listing say it.
    */
   readonly externalRef?: string;
+  /**
+   * When the channel's `poll()` is next due, counted from now (#1492): a channel with `pollInterval` is polled that
+   * long after its `send` or `poll` returned, unless it says otherwise here — held in `[seconds(5), maxPollInterval]`.
+   * Ignored by a channel that has no `poll`.
+   */
+  readonly nextPollIn?: Milliseconds;
 }
 
 /** The answer given now (validated against the target's output DTO like a reply). */
@@ -37,12 +44,23 @@ const AWAIT_REPLY: AwaitReplyOutcome = Object.freeze({ kind: ChannelOutcomeKind.
 export const ChannelOutcome = {
   /**
    * The execution pauses and is saved until the reply. `externalRef` is what the channel's own
-   * system calls the pause (a key's text): the framework keeps it with the pause.
+   * system calls the pause (a key's text): the framework keeps it with the pause. `nextPollIn` (#1492) says
+   * when the channel's `poll()` is next due, from now.
    */
-  awaitReply(options?: { readonly externalRef?: string }): AwaitReplyOutcome {
-    return options?.externalRef === undefined
-      ? AWAIT_REPLY
-      : Object.freeze({ kind: ChannelOutcomeKind.AwaitReply, externalRef: options.externalRef });
+  awaitReply(options?: {
+    readonly externalRef?: string;
+    readonly nextPollIn?: Milliseconds;
+  }): AwaitReplyOutcome {
+    if (
+      options === undefined ||
+      (options.externalRef === undefined && options.nextPollIn === undefined)
+    )
+      return AWAIT_REPLY;
+    return Object.freeze({
+      kind: ChannelOutcomeKind.AwaitReply,
+      ...(options.externalRef === undefined ? {} : { externalRef: options.externalRef }),
+      ...(options.nextPollIn === undefined ? {} : { nextPollIn: options.nextPollIn }),
+    });
   },
   /** The answer is given now (a rule-based channel, a test channel): no pause. */
   decided<TDecision>(decision: TDecision): DecidedOutcome<TDecision> {

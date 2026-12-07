@@ -5,7 +5,6 @@ import {
   BudgetPeriod,
   BudgetScope,
   ExecutionContext,
-  TokenLimit,
   TenantContext,
   Workflow,
   WorkflowFinish,
@@ -26,6 +25,7 @@ import {
 import { usd, type Usd } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #261 PR 5: an application whose budgets read the execution — the tenant's own daily amount from
@@ -74,7 +74,8 @@ export class DraftDto {
 }
 
 const defaults = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax, cache: true },
+  actions: { timeout: seconds(30) },
+  models: { temperature: 0, maxTokens: 1000, cache: true },
   tools: { maxToolCalls: 2 },
 } as const;
 

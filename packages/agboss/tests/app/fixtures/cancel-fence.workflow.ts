@@ -84,8 +84,10 @@ export class CancelFenceObserver {
 
 /** The undo of a reservation: a fenced effect of its own, which a cancel never refuses. */
 @Action({
+  timeout: hours(1),
   name: "release-reservation-action",
   description: "Releases the reservation, through a fenced effect",
+  effect: "idempotent",
   input: { reservation: ReservationDto },
   deps: [Idempotency],
 })
@@ -106,8 +108,11 @@ export class ReleaseReservationAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "reserve-order-action",
   description: "Reserves the order; its undo releases it",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReservationDto,
   compensateWith: ReleaseReservationAction,
@@ -132,8 +137,10 @@ async function charged(write: () => Promise<ReceiptDto>): Promise<ReceiptDto> {
 }
 
 @Action({
+  timeout: hours(1),
   name: "charge-reservation-action",
   description: "Charges the reservation through a fenced effect",
+  effect: "idempotent",
   input: { reservation: ReservationDto },
   output: ReceiptDto,
   deps: [Idempotency],
@@ -158,8 +165,10 @@ export class ChargeReservationAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "pay-reservation-action",
   description: "Pays the reservation through a call that leaves the system",
+  effect: "idempotent",
   input: { reservation: ReservationDto },
   output: ReceiptDto,
   deps: [Idempotency],
@@ -189,8 +198,10 @@ export class PayReservationAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "charge-text-action",
   description: "Charges the order of a child through a fenced effect",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [Idempotency],

@@ -29,8 +29,10 @@ export interface PauseStepSite {
   readonly target: PauseTarget;
   readonly frame: FrameSpec;
   readonly signal: AbortSignal | undefined;
-  /** The application's clock: when the pause was asked and decided. */
+  /** The application's business clock: when the pause was asked and decided. */
   readonly clock: Clock;
+  /** The runtime's clock: the timeout of a working calendar's answer runs on it (#884); absent: `clock`. */
+  readonly timer?: Clock | undefined;
   /** Validates a decision the channel gave at once (as a reply would be), before it is recorded. */
   readonly validate: (decision: unknown) => unknown;
   /** Reported once, before the channel is asked (`onChannelStart`). */
@@ -80,6 +82,7 @@ export async function openedPause(
     assignees,
     frame,
     clock: site.clock,
+    timer: site.timer,
     interruption: site.signal,
     log: site.log,
   };

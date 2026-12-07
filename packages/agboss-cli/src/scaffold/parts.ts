@@ -10,6 +10,8 @@ export interface McpParts {
   /** the MCP tool class and its module */
   readonly tool: string;
   readonly toolModule: string;
+  /** The test of the tool through an agent that has it, by that agent's class and module. */
+  readonly agentTest: (agent: string, agentFrom: string) => FileToWrite;
 }
 
 const FILESYSTEM_TYPES = {
@@ -24,6 +26,28 @@ const COMMAND_TYPES = {
   dtoImports: 'import { NoInputDto, PlainTextDto } from "@agboss/core/dto";',
 };
 
+/** The test of an MCP tool through an agent that has it: the server is a stub, the call is scripted. */
+function mcpToolTest(
+  dir: string,
+  of: { n: Names; tool: Names; serverTool: string; filesystem: boolean },
+  agent: string,
+  agentFrom: string,
+): FileToWrite {
+  return {
+    path: `${dir}/mcp/${of.tool.kebab}.mcp-tool.test.ts`,
+    content: render("mcp/tool.test.ts.tmpl", {
+      ...vars(of.tool),
+      serverPascal: of.n.pascal,
+      serverKebab: of.n.kebab,
+      serverTool: of.serverTool,
+      agent,
+      agentFrom,
+      answer: of.filesystem ? '{ content: "hello" }' : '{ text: "ok" }',
+      input: of.filesystem ? '{ path: "/tmp/hello.txt" }' : "{}",
+    }),
+  };
+}
+
 /** An MCP server (`<name>.mcp-server.ts`) and one MCP tool calling it (`<tool>.mcp-tool.ts`). */
 export function mcpFiles(dir: string, mcp: Exclude<McpSpec, { kind: "none" }>): McpParts {
   const n = namesOf(mcp.name);
@@ -36,6 +60,9 @@ export function mcpFiles(dir: string, mcp: Exclude<McpSpec, { kind: "none" }>): 
   const description = filesystem
     ? `Read a text file in ${mcp.dir} (absolute path).`
     : `${tool.title} (TODO: say what it does)`;
+  const reason = filesystem
+    ? "it only reads a file; a repeat reads it again — an MCP server counts as outside the run until it declares what it does"
+    : "a call of an MCP server may repeat after a takeover: say why that is acceptable, or key the call";
   const toolFile = render("mcp/tool.mcp.ts.tmpl", {
     ...vars(tool),
     ...(filesystem ? FILESYSTEM_TYPES : COMMAND_TYPES),
@@ -44,8 +71,11 @@ export function mcpFiles(dir: string, mcp: Exclude<McpSpec, { kind: "none" }>): 
     serverKebab: n.kebab,
     serverTool,
     description,
+    reason,
   });
   return {
+    agentTest: (agent: string, agentFrom: string): FileToWrite =>
+      mcpToolTest(dir, { n, tool, serverTool, filesystem }, agent, agentFrom),
     files: [
       { path: `${dir}/mcp/${n.kebab}.mcp-server.ts`, content: serverFile },
       { path: `${dir}/mcp/${tool.kebab}.mcp-tool.ts`, content: toolFile },
@@ -79,6 +109,10 @@ export function ragFiles(
   return {
     files: [
       { path: `${dir}/rag/${n.kebab}.rag.ts`, content: render("rag/knowledge.ts.tmpl", variables) },
+      {
+        path: `${dir}/rag/${n.kebab}.rag.test.ts`,
+        content: render("rag/knowledge.test.ts.tmpl", variables),
+      },
       { path: `${rag.folder}/README.md`, content: render("rag/note.md.tmpl", variables) },
     ],
     knowledge: `${n.pascal}Rag`,

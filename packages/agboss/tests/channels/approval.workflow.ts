@@ -21,7 +21,7 @@ import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto
 import { onStart } from "../helpers/flow.js";
 import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
 /** One ask a channel posted: the pause's id and the question (the tool call, read by the tests). */
@@ -112,6 +112,7 @@ export class DeskRefundApprovalChannel {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: RefundRequest,
   output: RefundDone,
   approval: RefundDeskToolApproval,
@@ -150,9 +151,10 @@ export class ChatStart {}
 export class Reply {}
 
 const defaults = {
-  models: { temperature: 0, cache: true },
+  models: { maxTokens: 1000, temperature: 0, cache: true },
   router: { model: "typesafe/jev-1.13" },
   tools: { maxToolCalls: 2 },
+  actions: { timeout: seconds(30) },
 } as const;
 
 class NoLimits implements WorkflowDefinition {

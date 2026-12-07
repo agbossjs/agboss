@@ -19,6 +19,7 @@ import {
 import { testWith } from "../../../src/testing/index.js";
 import { execute, onStart, toAction } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
+import { seconds } from "../../../src/units/index.js";
 
 class JobDto {
   @Text() name!: string;
@@ -41,8 +42,11 @@ class Reader {
 class HandledStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "plain-handled-action",
   description: "Runs first",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { job: JobDto },
   deps: [Reader],
   output: JobDto,
@@ -56,8 +60,11 @@ class PlainAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "failing-handled-action",
   description: "Fails",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { job: JobDto },
   deps: [Reader],
   output: DoneDto,
@@ -71,8 +78,11 @@ class FailingAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "recover-handled-action",
   description: "Recovers",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { job: JobDto },
   deps: [Reader],
   output: DoneDto,

@@ -53,6 +53,9 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       "agboss/files/cache-key/v2",
       "agboss/pii/mask-cache/v2",
       "agboss/pii/key-id/v2",
+      "agboss/pii/checkpoint-seal/v1",
+      "agboss/pii/actor-anonymisation/v1",
+      "agboss/pii/erasure-job-seal/v1",
     ]);
   });
 
@@ -101,9 +104,9 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
 describe("#1269: the policy set's hash is an HMAC, no oracle over its values", () => {
   const withDana = new PiiPolicySet([], ROOT).withValues([DANA]);
 
-  it("is the HMAC of its policies, its token key's id and its values under the policy-hash key", () => {
+  it("is the HMAC of its policies, its token key's id, its policies' key ids and its values under the policy-hash key", () => {
     const keyId = hmacHex(hkdfKey(ROOT, "agboss/pii/key-id/v2"), "");
-    const text = JSON.stringify([[], keyId, [["email", DANA.value, DANA.action]]]);
+    const text = JSON.stringify([[], keyId, [], [["email", DANA.value, DANA.action]]]);
 
     expect(withDana.fingerprint).toBe(
       hmacHex(hkdfKey(ROOT, "agboss/pii/policy-hash/v2"), text).slice(0, 32),

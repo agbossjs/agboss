@@ -34,6 +34,7 @@ class GreetWorkflowStart {}
 class GreetWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "greet-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -42,6 +43,7 @@ class GreetWorkflowFinish {}
 class GreetWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "other-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

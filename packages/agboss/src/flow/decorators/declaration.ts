@@ -93,8 +93,8 @@ export function componentClassOfName(name: string): Class | undefined {
 }
 
 /** What a v2 decorator recorded on a class; undefined for an undecorated one (or no class). */
-export function declarationOf(target: object): ComponentDeclaration | undefined {
-  return declarations.get(target);
+export function declarationOf(target: object | undefined): ComponentDeclaration | undefined {
+  return target === undefined ? undefined : declarations.get(target);
 }
 
 /** A declaration with the declaring file when it is known. */

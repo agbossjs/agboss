@@ -14,6 +14,8 @@ import { WithdrawOfferAction } from "./withdraw-offer.action.js";
 @Action({
   name: "register-offer-action",
   description: "Registers the offer in the ATS",
+  effect: "at-least-once",
+  reason: "the ATS registers by the step's idempotency key, so a repeat registers one offer",
   input: { request: OfferRequestDto },
   output: RegisteredOfferDto,
   compensateWith: WithdrawOfferAction, // undoes it; reads only what the path holds right after it

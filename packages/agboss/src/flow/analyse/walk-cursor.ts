@@ -30,7 +30,7 @@ export const nextCursor = (
   current: ComponentName | undefined,
   depth: number,
   path: PathSource,
-  writes: readonly ValueWrite[] = [],
+  writes: readonly ValueWrite[],
 ): Cursor => ({
   current,
   writes,
@@ -46,6 +46,7 @@ export const cursorAt = (
   depth: number,
   path: PathSource,
 ): Cursor =>
+  // Stryker disable next-line ArrayDeclaration: equivalent: a cursor at no node gives no edge, launch or join, so its writes are never read
   nextCursor(node, depth, path, node === undefined ? [] : derivedWrites(table.node(node)));
 
 /** A route target's kind is the kind its class is declared with (the builder checked it). */

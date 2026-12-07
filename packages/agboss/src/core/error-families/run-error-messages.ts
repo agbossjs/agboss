@@ -33,14 +33,17 @@ export const incompatibleResumeMessageOf = (
     readonly threadId: string;
     readonly paused: ResumeVersions;
     readonly current: ResumeVersions;
+    readonly problems: readonly string[];
   }>,
 ): string =>
   facts.paused === undefined || facts.current === undefined
     ? "the execution cannot be resumed by this version"
-    : `[resume.incompatible] thread "${facts.threadId ?? ""}" paused under ${versionsLabel(facts.paused)}, ` +
-      `this app runs ${versionsLabel(facts.current)} — register ` +
-      `WorkflowSettings.builder().onIncompatibleResume(…) to resume it anyway ` +
-      `(limits, ttl and provider fallback settings are not part of the config, so a profile that only tunes them never causes this)`;
+    : facts.problems !== undefined && facts.problems.length > 0
+      ? `[resume.incompatible] thread "${facts.threadId ?? ""}" paused under ${versionsLabel(facts.paused)} cannot continue under ${versionsLabel(facts.current)}: ${facts.problems.join("; ")} — deploy a build that can continue it, or register WorkflowSettings.builder().onIncompatibleResume(…) to resume it anyway`
+      : `[resume.incompatible] thread "${facts.threadId ?? ""}" paused under ${versionsLabel(facts.paused)}, ` +
+        `this app runs ${versionsLabel(facts.current)} — register ` +
+        `WorkflowSettings.builder().onIncompatibleResume(…) to resume it anyway ` +
+        `(limits, ttl and provider fallback settings are not part of the config, so a profile that only tunes them never causes this)`;
 
 /** What `ExecutionError.InvalidMintedId` says: the generator, the method and the rule, never the id. */
 export const invalidMintedIdMessageOf = (
@@ -66,6 +69,14 @@ export const compensationFailedMessageOf = (
     ? "an automatic undo failed"
     : `An automatic undo failed — ${undone.join("; ")}; the others ran`;
 };
+
+/** What `ExecutionError.Erased` says: the write refused because its tree was erased — nothing written or sent. */
+export const erasedMessageOf = (
+  facts: Partial<{ readonly effect: string; readonly rootExecutionId: string }>,
+): string =>
+  facts.effect === undefined || facts.rootExecutionId === undefined
+    ? "the execution was erased and its writes are refused"
+    : `"${facts.effect}" of execution ${facts.rootExecutionId} was refused: its tree was erased — nothing was written or sent`;
 
 /** What `ExecutionError.CancelFenced` says: the write refused after its tree's cancel — nothing written or sent. */
 export const cancelFencedMessageOf = (

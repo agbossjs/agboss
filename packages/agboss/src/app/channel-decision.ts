@@ -4,7 +4,7 @@ import type { PausedExecutionRepository } from "../infrastructure/paused-executi
 import type { AppDeps } from "./app-deps.js";
 import { endedByRun } from "./tree-expiry.js";
 import { isHandedOver } from "./handed-over.js";
-import { recordedAnswer, type ResumeParts } from "./resume.js";
+import { recordedAnswer, type RecordedAnswer, type ResumeParts } from "./resume.js";
 import { PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
 
 /**
@@ -47,14 +47,60 @@ export const channelDecisionOf =
       throw error;
     });
     if (answer === undefined) return;
-    const ownerId = await parts.ownerOf(pause.tenantId, pause.threadId);
-    try {
-      await parts.moves.resumed(answer, { ownerId });
-    } catch (error) {
-      const turnId = answer.run?.turnId;
-      if (isHandedOver(error) || (turnId !== undefined && (await parts.endedByRun(turnId)))) return;
+    await movedAfterAnswer(parts, answer, pause);
+  };
+
+/**
+ * What a poll's answer does after it is recorded: the tree moved under its lease as the thread's owner. A hand-over, or a
+ * run that ended, after the answer is the run's own outcome — told and recorded by the pass — not a failure of the poll.
+ */
+async function movedAfterAnswer(
+  parts: ChannelDecisionParts,
+  answer: RecordedAnswer,
+  pause: PauseRecord,
+): Promise<void> {
+  const ownerId = await parts.ownerOf(pause.tenantId, pause.threadId);
+  try {
+    await parts.moves.resumed(answer, { ownerId });
+  } catch (error) {
+    const turnId = answer.run?.turnId;
+    if (isHandedOver(error) || (turnId !== undefined && (await parts.endedByRun(turnId)))) return;
+    throw error;
+  }
+}
+
+/**
+ * Records `decision` as the answer its channel's `poll()` found (#1492) and moves the tree: `true` when this call
+ * recorded it. The store's compare-and-set under the poll's claim decides — of the poll and a webhook's `app.resume`
+ * (or an expiry, a cancel) exactly one records; the loser finds the pause closed (or the claim no longer its own) and
+ * changes nothing, so no step runs twice. The answer is no person's: no actor, no check of who asked.
+ */
+export type PollDecision = (
+  pause: PauseRecord,
+  decision: unknown,
+  claimToken: string,
+) => Promise<boolean>;
+
+export const pollDecisionOf =
+  (parts: ChannelDecisionParts): PollDecision =>
+  async (pause, decision, claimToken) => {
+    const request = { pauseId: pause.pauseId, decision };
+    const answer = await recordedAnswer(
+      parts,
+      pause,
+      request,
+      undefined,
+      PauseResolution.DecidedOnPoll,
+      claimToken,
+    ).catch((error: unknown) => {
+      // closed meanwhile (a webhook's answer, an expiry, a cancel), or the claim is no longer this poll's
+      if (error instanceof PauseError.Closed || error instanceof PauseError.UpdateContended)
+        return undefined;
       throw error;
-    }
+    });
+    if (answer === undefined) return false;
+    await movedAfterAnswer(parts, answer, pause);
+    return true;
   };
 
 /** The stores, clock and deps a reassignment's sends read. */
@@ -74,6 +120,7 @@ export interface ChannelSendBase {
 /** What a workflow's reassignment sends are made of, and the resume's parts they share. */
 export interface ReplacementSends extends ChannelSendBase {
   readonly decide: ChannelDecision;
+  readonly decidePoll: PollDecision;
   readonly resumeParts: ResumeParts;
 }
 
@@ -85,4 +132,5 @@ export const replacementSendsOf = (
   ...base,
   resumeParts,
   decide: channelDecisionOf({ ...resumeParts, endedByRun: (id) => endedByRun(base, id) }),
+  decidePoll: pollDecisionOf({ ...resumeParts, endedByRun: (id) => endedByRun(base, id) }),
 });

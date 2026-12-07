@@ -21,7 +21,7 @@ import { Application } from "../../../src/application/application.js";
 import { Injectable } from "../../../src/components/decorators.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../../src/units/index.js";
 import {
   TestApplicationDailyBudget,
   TestExecutionBudget,
@@ -89,6 +89,7 @@ export class TaskDto {
 @Tool({
   name: "hold-for-waiter-tool",
   description: "Waits for the other branch",
+  effect: "read-only",
   input: HoldDto,
   output: HoldDto,
 })
@@ -104,6 +105,7 @@ export class HoldForWaiterTool {
 @Tool({
   name: "wait-for-abort-tool",
   description: "Waits until stopped",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: HoldDto,
   output: HoldDto,
   deps: [ExecutionContext, SpendRecorder],
@@ -160,8 +162,10 @@ export class WaiterAgent {}
 export class ParallelBudgetWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "notes-action",
   description: "Every branch's note",
+  effect: "read-only",
   input: { notes: listOf(NoteDto) },
   output: NoteDto,
 })
@@ -183,8 +187,10 @@ export class NotesWorkflowFinish {}
 
 /** The side path of an exhausted budget: code only, no model. */
 @Action({
+  timeout: seconds(30),
   name: "note-budget-stop-action",
   description: "Notes that the budget stopped the launch",
+  effect: "read-only",
   output: NoteDto,
 })
 export class NoteBudgetStopAction {
@@ -206,6 +212,7 @@ const onBudget = toAction(NoteBudgetStopAction)
 
 /** Both branches at once; an exhausted budget takes `.onError(…)`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "parallel-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -222,6 +229,7 @@ export class ParallelBudgetWorkflow {}
 
 /** The same launch without a handler: the budget fails the execution. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "unhandled-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -237,6 +245,7 @@ export class UnhandledBudgetWorkflow {}
 
 /** Both answers needed by a quorum: the budget stops it before. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "quorum-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -271,6 +280,7 @@ export class TaskDoneWorkflowFinish {}
 
 /** The child: one task, one agent. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "task-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -289,6 +299,7 @@ export class TasksWorkflowStart {}
 
 /** One child per task, all at once; an exhausted budget takes `.onError(…)`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "tasks-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -308,8 +319,10 @@ export class TasksBudgetWorkflow {}
  * "spend" waits until the other runs, then pays 3 cents — together they cross 5 cents.
  */
 @Action({
+  timeout: seconds(30),
   name: "task-action",
   description: "Does one task by code",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { task: TaskDto },
   output: NoteDto,
   deps: [ExecutionContext, SpendRecorder],
@@ -341,6 +354,7 @@ export class TaskAction {
 
 /** One action per task, all at once; an exhausted budget takes `.onError(…)`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "task-actions-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

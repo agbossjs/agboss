@@ -91,6 +91,23 @@ const dtoImports = (names: readonly string[]): string =>
         .map((name) => importLine([name], `../dto/${dtoFileStem(name)}.dto.js`))
         .join("\n")}`;
 
+/** HTTP's safe methods read; any other call may repeat after a takeover until its author says why that is acceptable or keys it. */
+const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function effectEntries(op: OperationModel): string[] {
+  if (SAFE_METHODS.has(op.method)) return [entry(2, "effect", JSON.stringify("read-only"))];
+  return [
+    entry(2, "effect", JSON.stringify("at-least-once")),
+    entry(
+      2,
+      "reason",
+      JSON.stringify(
+        `${op.method} ${op.path} may repeat after a takeover: key it, or say why a repeat is acceptable`,
+      ),
+    ),
+  ];
+}
+
 export function toolSource(op: OperationModel, api: ApiNames): string {
   const input = inputTypeOf(op);
   const output = outputTypeOf(op);
@@ -108,6 +125,7 @@ export function toolSource(op: OperationModel, api: ApiNames): string {
     options: [
       entry(2, "name", JSON.stringify(`${op.names.kebab}-tool`)),
       entry(2, "description", text(op.summary)),
+      ...effectEntries(op),
       entry(2, "input", input),
       entry(2, "output", output),
     ].join("\n"),

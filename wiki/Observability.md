@@ -627,7 +627,7 @@ tenant and the root execution and never the new pause's id: the new send that fa
 (`pause.reassign-send-failed`) and the re-send look's failed attempt (`pause.resend-failed`); the look asks again. One execution's details
 are its trace; a tenant's spend is the cost ledger; a rejected execution is `onExecutionRejected`.
 
-**Assembly warnings** (in `app.warnings` and the start log; errors under `agboss check --strict`;
+**Assembly warnings** (in `app.warnings` and the start log; errors under `language: { warnings: error }`;
 silent in tests — `testWith` logs no start and no warning, and an unlisted `Logger` is silent
 there):
 

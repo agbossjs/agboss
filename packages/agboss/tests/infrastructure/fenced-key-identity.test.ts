@@ -15,6 +15,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { keyProblemOf } from "../../src/infrastructure/issued-keys.js";
 import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
+import { testExecutionContext } from "../../src/testing/execution-context.js";
 import {
   BUSINESS_KEY_HANDLE_LABEL,
   businessKeyHashOf,
@@ -321,6 +322,14 @@ describe("#909: the tree a key's cancel fences, and an undo's key", () => {
     expect(Object.keys(forward)).not.toContain("isCompensation");
     expect(undo.rootExecutionId).toBe("execution-1");
     expect(undo.isCompensation).toBe(true);
+  });
+
+  it("an execution without an owner omits ownerId; one with an owner carries it", () => {
+    const unowned = effectKeyOf(testExecutionContext(), "charge");
+    const owned = effectKeyOf(testExecutionContext({ ownerId: "u-1" }), "charge");
+
+    expect(Object.keys(unowned)).not.toContain("ownerId");
+    expect(owned.ownerId).toBe("u-1");
   });
 });
 

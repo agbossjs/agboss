@@ -1,6 +1,6 @@
 import { EXECUTION_LEASE } from "../app/lease-fence.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
-import { hours, type Milliseconds } from "../units/index.js";
+import { hours, Ttl, type Milliseconds } from "../units/index.js";
 import { shownValueOf } from "../core/shown-value.js";
 
 /**
@@ -43,6 +43,13 @@ export interface RetentionOptions {
    * `hours(24)`.
    */
   readonly costLedgerEntries?: Milliseconds;
+  /**
+   * How long a memory thread may sit idle before the sweep removes it (#1030): a thread — its records, summaries,
+   * owners and pause answers — whose last turn is older, never a thread of a live or paused tree. The fallback
+   * for every workflow with no `@Memory` of its own: the `ttl` of a workflow's own memory (a duration, or
+   * `Ttl.Forever`, its default) wins. Counted on the business clock. `Ttl.Forever` (the default): idle threads are kept.
+   */
+  readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
 }
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
@@ -52,6 +59,8 @@ export interface ApplicationRetention {
   readonly executionRecords?: Milliseconds;
   readonly auditLog: Milliseconds;
   readonly costLedgerEntries: Milliseconds;
+  /** Unset: idle threads are kept (`Ttl.Forever`). */
+  readonly idleThreadTtl?: Milliseconds;
 }
 
 /** The defaults of every retention but `executionRecords` (unset = nothing kept). */
@@ -70,6 +79,7 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "executionRecords",
   "auditLog",
   "costLedgerEntries",
+  "idleThreadTtl",
 ];
 
 /**
@@ -87,6 +97,7 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...(given.executionRecords === undefined ? {} : { executionRecords: given.executionRecords }),
     auditLog: given.auditLog ?? DEFAULT_RETENTION.auditLog,
     costLedgerEntries: given.costLedgerEntries ?? DEFAULT_RETENTION.costLedgerEntries,
+    ...(typeof given.idleThreadTtl === "number" ? { idleThreadTtl: given.idleThreadTtl } : {}),
   };
 }
 
@@ -98,7 +109,7 @@ const MAX_RETENTION = hours(24 * 365 * 100);
 
 /** What is wrong with one retention, or `undefined`. */
 function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || (field === "idleThreadTtl" && value === Ttl.Forever)) return undefined;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_RETENTION)
@@ -195,6 +206,7 @@ export interface AssembledRetentions {
   readonly executionRecordRetention?: Milliseconds;
   readonly auditLogRetention: Milliseconds;
   readonly ledgerEntryRetention: Milliseconds;
+  readonly idleThreadTtl?: Milliseconds;
 }
 
 export const assembledRetentionsOf = (retention: ApplicationRetention): AssembledRetentions => ({
@@ -204,4 +216,5 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
     : { executionRecordRetention: retention.executionRecords }),
   auditLogRetention: retention.auditLog,
   ledgerEntryRetention: retention.costLedgerEntries,
+  ...(retention.idleThreadTtl === undefined ? {} : { idleThreadTtl: retention.idleThreadTtl }),
 });

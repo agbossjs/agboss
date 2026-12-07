@@ -7,6 +7,7 @@
  */
 import { StepError } from "../../../../src/core/error-families/step-errors.js";
 import { describe, expect, it } from "vitest";
+import { seconds } from "../../../../src/units/index.js";
 import { checkWorkflow } from "../../../../src/flow/analyse/analyse.js";
 import { Agent } from "../../../../src/flow/decorators/agent.js";
 import { Workflow, type WorkflowOptions } from "../../../../src/flow/decorators/workflow.js";
@@ -45,6 +46,7 @@ let count = 0;
 const workflowWith = (flow: Flow): abstract new () => unknown => {
   count += 1;
   @Workflow({
+    defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
     name: `inputs-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -192,8 +194,10 @@ describe("#1366: a join's list read by a single field", () => {
 });
 
 @Action({
+  timeout: seconds(30),
   name: "settled-required-1366h-action",
   description: "Reads the research as if it always came",
+  effect: "read-only",
   input: { research: ResearchDto },
   output: ScreeningFailedDto,
 })
@@ -284,8 +288,10 @@ describe("#1366: a node reached by too many scopes", () => {
   })
   class WideStart {}
   @Action({
+    timeout: seconds(30),
     name: "wide-1366h-action",
     description: "Reads them all",
+    effect: "read-only",
     input: fields,
     output: ShortlistDto,
   })

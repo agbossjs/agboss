@@ -1,3 +1,13 @@
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+  TreeKeys,
+} from "./execution-erasure.js";
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
@@ -15,6 +25,10 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type PauseMarks,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTreePage,
+  type HeldTreeQuery,
   type PauseRequest,
   type StopMark,
   type StoreDescriptor,
@@ -53,6 +67,9 @@ const CATCH_UP_ATTEMPTS = 3;
  * - A renewal, a yield are the cluster's alone: the row has no expiry to renew.
  */
 export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "cluster" };
 
   constructor(
@@ -158,6 +175,69 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   pauseOf(tree: ExecutionTree): Promise<PauseMarks> {
     return this.database.pauseOf(tree);
+  }
+
+  async raiseFrameworkHold(
+    tree: ExecutionTree,
+    request: FrameworkHoldRequest,
+    transition?: NewStatusTransition,
+  ): Promise<FrameworkHold> {
+    const hold = await this.database.raiseFrameworkHold(tree, request, transition);
+    await this.#pushed(tree);
+    return hold;
+  }
+
+  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return this.database.latchHoldLift(tree);
+  }
+
+  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+    await this.database.clearFrameworkHold(tree, transition);
+    await this.#pushed(tree);
+  }
+
+  listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
+    return this.database.listFrameworkHolds(query);
+  }
+
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    return this.database.openErasure(request);
+  }
+
+  readonly actorRewriteOf: ExecutionIdStore["actorRewriteOf"] = (t, h) =>
+    this.database.actorRewriteOf(t, h);
+
+  readonly erasureJobOf: ExecutionIdStore["erasureJobOf"] = (j) => this.database.erasureJobOf(j);
+
+  readonly unfinishedErasures: ExecutionIdStore["unfinishedErasures"] = (l) =>
+    this.database.unfinishedErasures(l);
+
+  readonly claimErasure: ExecutionIdStore["claimErasure"] = (j, d) =>
+    this.database.claimErasure(j, d);
+
+  saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    return this.database.saveErasureState(job, next, duration);
+  }
+
+  finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    return this.database.finishErasure(job, report);
+  }
+
+  readonly cancelErasure: ExecutionIdStore["cancelErasure"] = (j) => this.database.cancelErasure(j);
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return this.database.treesOfScope(scope, page);
+  }
+
+  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
+    return this.database.markErased(tree);
   }
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {

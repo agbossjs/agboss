@@ -6,7 +6,13 @@
  */
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
-import { DecidedBy, Judge, JudgeModel, JudgeVerdict, type JudgeHandler } from "../../src/index.js";
+import {
+  DecidedBy,
+  Judge,
+  JudgeChatModel,
+  JudgeVerdict,
+  type JudgeHandler,
+} from "../../src/index.js";
 import { listOf } from "../../src/flow/dto-wrappers.js";
 import {
   CheckStatus,
@@ -14,9 +20,11 @@ import {
   EvalSuite,
   evalCase,
   pastTurn,
+  sameDecision,
   toolCall,
   toolInvariant,
   turn,
+  variant,
 } from "../../src/eval/index.js";
 import { checkEvalSuite } from "../../src/eval/suite/check-suite.js";
 import { evalSuiteOf } from "../../src/eval/suite/eval-suite.decorator.js";
@@ -50,7 +58,13 @@ class RefundedJudge implements JudgeHandler<RefundCardOutputDto> {
 }
 
 /** A model judge of the clinic's finish: no reply of the refunds desk. */
-@Judge({ name: "beds-judge", model: "local/judge", output: BedsDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "beds-judge",
+  model: "local/judge",
+  output: BedsDto,
+  deps: [JudgeChatModel],
+})
 class BedsJudge implements JudgeHandler<BedsDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -94,7 +108,7 @@ class RefundListJudge implements JudgeHandler<readonly RefundCardOutputDto[]> {
       turns: [turn({ text: "And order 7?" })],
       tools: { required: [toolCall(RefundCardTool)] },
       judges: [RefundedJudge],
-      variants: [turn({ text: "Order 7 too, please" })],
+      variants: [variant({ text: "Order 7 too, please" }, sameDecision())],
     }),
   ],
 })
@@ -179,12 +193,12 @@ describe("#396: cases are typed by the suite's start, each tool's input and the 
       start: RefundWorkflowStart,
       cases: [],
     });
+    // @ts-expect-error -- the start takes { text }, not { message }
     EvalSuite({
       name: "b-eval-suite",
       description: "b",
       start: RefundWorkflowStart,
       cascade: EvalCascade.RunAll,
-      // @ts-expect-error -- the start takes { text }, not { message }
       cases: [evalCase({ name: "b", turns: [turn({ message: "hi" })] })],
     });
 
@@ -195,12 +209,12 @@ describe("#396: cases are typed by the suite's start, each tool's input and the 
   });
 
   it("a suite of an application with its own contexts requires them, as app.execute does", () => {
+    // @ts-expect-error -- the clinic declares its tenant and execution contexts
     EvalSuite({
       name: "c-eval-suite",
       description: "c",
       start: BedRequestWorkflowStart,
       cascade: EvalCascade.RunAll,
-      // @ts-expect-error -- the clinic declares its tenant and execution contexts
       cases: [evalCase({ name: "c", turns: [turn({ text: "a bed" })] })],
     });
 
@@ -240,6 +254,27 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
     ]);
     expect(() => checkEvalSuite(SlackRefundsApplication, RefundsSuite)).toThrow(
       /\[eval\.duplicate-case\] refunds-suite: two cases are named "twice"/u,
+    );
+  });
+
+  it("[eval.runs-invalid]: runs is a whole number from 1", () => {
+    const suiteWith = (runs: number) => {
+      @EvalSuite({
+        name: "runs-eval-suite",
+        description: "a suite with its own runs",
+        start: RefundWorkflowStart,
+        runs,
+        cascade: EvalCascade.RunAll,
+        cases: [],
+      })
+      class RunsEvalSuite {}
+      return RunsEvalSuite;
+    };
+    for (const runs of [0, -1, 1.5, Number.NaN])
+      expect(codesOf(SlackRefundsApplication, suiteWith(runs))).toEqual(["eval.runs-invalid"]);
+    expect(codesOf(SlackRefundsApplication, suiteWith(3))).toEqual([]);
+    expect(() => checkEvalSuite(SlackRefundsApplication, suiteWith(0))).toThrow(
+      /\[eval\.runs-invalid\] runs-eval-suite: runs is a whole number from 1, got 0/u,
     );
   });
 
@@ -287,13 +322,14 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
 
   it("[eval.judge-missing-provider]: a model judge needs a provider of its own, the suite's or the application's", () => {
     @Judge({
+      maxModelCalls: 4,
       name: "unpinned-judge",
       model: "test/judge",
       output: RefundCardOutputDto,
-      deps: [JudgeModel],
+      deps: [JudgeChatModel],
     })
     class UnpinnedJudge implements JudgeHandler<RefundCardOutputDto> {
-      constructor(private readonly judgeModel: JudgeModel) {}
+      constructor(private readonly judgeModel: JudgeChatModel) {}
       async judge(): Promise<JudgeVerdict> {
         await this.judgeModel.invoke("?");
         return JudgeVerdict.passed();
@@ -366,6 +402,7 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
 
 describe("#396: config.eval-case — the cases' values, every issue at once, no value printed", () => {
   it("tenant and execution against the application's contexts, turns against the start, history against its start and finish", () => {
+    // @ts-expect-error -- units are a list of units, the clinician is required, the start takes { text: string }
     @EvalSuite({
       name: "clinic-eval-suite",
       description: "a bed for the clinician",
@@ -379,7 +416,6 @@ describe("#396: config.eval-case — the cases' values, every issue at once, no 
           turns: [turn({ text: "a bed in ward 3" })],
           tools: { required: [toolCall(FreeBedsTool, { ward: "3" })] },
         }),
-        // @ts-expect-error -- units are a list of units, the clinician is required, the start takes { text: string }
         evalCase({
           name: "broken",
           tenant: { tenantId: "eval-clinic", units: "u1" },

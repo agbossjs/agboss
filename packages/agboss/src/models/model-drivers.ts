@@ -50,7 +50,7 @@ export interface DecisionsDriverOptions extends DriverConnectionSettings {
   /** The endpoint under the base URL; default `/alpha/decisions`. */
   readonly path?: string;
   /**
-   * The decision models the gateway serves; a model outside the list fails `agboss check --models`
+   * The decision models the gateway serves; a model outside the list fails `agboss gate check --models`
    * (`model.unknown-model`). Omit: any model is taken as given, text in and out.
    */
   readonly knownModels?: readonly string[];

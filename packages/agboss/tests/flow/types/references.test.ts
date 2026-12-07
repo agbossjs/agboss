@@ -44,6 +44,7 @@ const startOf = (name: string, input: DtoClass = TextDto): Class => {
 
 const workflowOf = (name: string, startClass: Class, input: DtoClass = TextDto): Class => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

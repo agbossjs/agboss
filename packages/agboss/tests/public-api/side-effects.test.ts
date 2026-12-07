@@ -46,10 +46,12 @@ process.env = new Proxy(process.env, {
 
 // stdout / stderr are created on first use: open them first, they are not the package's handles
 void [process.stdout, process.stderr];
-const before = process.getActiveResourcesInfo();
+// a CloseReq is a pending close of a handle already closed (Node 22 reports one of stdio's), not a handle held
+const open = () => process.getActiveResourcesInfo().filter((kind) => kind !== "CloseReq");
+const before = open();
 const api = await import(process.argv[2]);
 await new Promise((resolve) => setImmediate(resolve));
-const after = process.getActiveResourcesInfo();
+const after = open();
 
 process.stdout.write(
   JSON.stringify({ exports: Object.keys(api), loaded: [...loaded], reads: [...reads], before, after }),
@@ -117,8 +119,20 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * span and the report modules, the error options, and the flow's call-site registers: 8 modules of their own.
  * 1,560 at the 0.1.1 rework integration, round 2 (the root loaded 1,545): the judge, memory, rag-source,
  * flow and guardrail modules the rework chains added, each under the line limits.
+ * 1,730 at 0.1.2 (#1401, #1458: the root loaded 1,702 before the lift's modules): the checkpoint's seal, the
+ * framework's hold on a tree (its reasons, its in-memory marks, the park and the lift) and the step that must not run.
+ * 1,740 at #1462 part 1 (the root loaded 1,731): the stream's ceiling and the undo's bound, a module each.
+ * 1,780 at #1471 (the root loaded 1,759): erasure by key — the lease store's job and block state, the data
+ * maps' executors of the in-memory and SQLite stores and the engine behind `app.eraseData`, modules of their
+ * own under the line limits (the engine loads when a call is made).
+ * 1,830 at the 0.1.2 train, round 2 (the root loaded 1,811): the build manifest and its inventory (#1461), the trust
+ * surface (#1466, #1467) and the erasure engine's parts (#1471), each a module of its own under the line limits.
+ * 1,850 at the 0.1.2 train, round 3 (the root loaded 1,831): the anonymisation of an actor (#1471) and the
+ * casesFrom reader (#888), each a module of its own under the line limits.
+ * 1,870 at #1492 (the root loaded 1,851): the poll of a pause its channel sent — the repository's poll part, its
+ * transitions and state, the in-memory and SQLite layers and the SQLite delegation, each a module of its own under the line limits.
  */
-const MODULE_BUDGET = 1_700;
+const MODULE_BUDGET = 1_870;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

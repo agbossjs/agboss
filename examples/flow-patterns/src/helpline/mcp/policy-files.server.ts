@@ -35,6 +35,7 @@ const tools = {
 @McpServer({
   name: "policy-files",
   transport: McpTransport.Stdio,
+  effect: "reads",
   command: process.execPath,
   args: [FILESYSTEM_SERVER, POLICIES_DIR],
   tools,

@@ -49,6 +49,7 @@ class NullBoundEditAgent {}
 class NullBoundReviewAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "null-bound-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   expirePauses: vi.fn(),
   byIds: vi.fn(),
   unpausedMove: vi.fn(),
+  heldAtPlan: vi.fn(),
   announceResume: vi.fn(
     (_observer: unknown, _event: unknown, _reason: ResumeReason, _resume: unknown) =>
       Promise.resolve(),
@@ -95,6 +96,10 @@ vi.mock("../../src/app/pause-expiry.js", () => ({
   expirePauses: mocks.expirePauses,
 }));
 vi.mock("../../src/app/unpause-move.js", () => ({ unpausedMove: mocks.unpausedMove }));
+vi.mock("../../src/app/framework-hold.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/framework-hold.js")>()),
+  heldAtPlan: mocks.heldAtPlan,
+}));
 vi.mock("../../src/app/recovery-pass.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/app/recovery-pass.js")>()),
   recoveryPassOf: mocks.recoveryPassOf,
@@ -201,6 +206,7 @@ beforeEach(() => {
   mocks.observedPass.mockResolvedValue(output(ExecutionStatus.Finished));
   mocks.currentOutputOf.mockResolvedValue(output(ExecutionStatus.Paused));
   mocks.forgetTree.mockResolvedValue(undefined);
+  mocks.heldAtPlan.mockResolvedValue(undefined);
   mocks.passEnded.mockResolvedValue(undefined);
   mocks.recoveryPassOf.mockResolvedValue({ pass: () => Promise.resolve() });
   mocks.duePausesOf.mockResolvedValue([]);
@@ -405,6 +411,57 @@ describe("#1179: a resume's `running` mark is made under its lease, never before
   });
 });
 
+describe("#1458: a tree whose plan cannot be made is held when the framework holds it, else the error rises", () => {
+  const HELD = output(ExecutionStatus.Paused);
+  const failure = new Error("checkpoint unreadable");
+
+  it("a resume whose answers cannot be read gives the held output back and keeps the lease it holds", async () => {
+    const { moves, lease } = partsOf();
+    mocks.treeResumeNow.mockRejectedValue(failure);
+    mocks.heldAtPlan.mockResolvedValue(HELD);
+
+    expect(await moves.resumed(answerOf("1.0.0"), call)).toBe(HELD);
+
+    expect(mocks.heldAtPlan).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ runId: ROOT }),
+      lease,
+      failure,
+    );
+    expect(lease.released()).toBe(0);
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+  });
+
+  it("a recovery whose pass cannot be read gives the held output back and keeps the lease it holds", async () => {
+    const { moves, lease } = partsOf();
+    mocks.recoveryPassOf.mockRejectedValue(failure);
+    mocks.heldAtPlan.mockResolvedValue(HELD);
+
+    expect(await moves.recovered(INTERRUPTED, call)).toBe(HELD);
+
+    expect(mocks.heldAtPlan).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ runId: ROOT }),
+      lease,
+      failure,
+    );
+    expect(lease.released()).toBe(0);
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+  });
+
+  it("a tree the framework does not hold has its lease given back and the error rise, on a resume and on a recovery", async () => {
+    const resume = partsOf();
+    mocks.treeResumeNow.mockRejectedValue(failure);
+    const recovery = partsOf();
+    mocks.recoveryPassOf.mockRejectedValue(failure);
+
+    await expect(resume.moves.resumed(answerOf("1.0.0"), call)).rejects.toBe(failure);
+    await expect(recovery.moves.recovered(INTERRUPTED, call)).rejects.toBe(failure);
+
+    expect([resume.lease.released(), recovery.lease.released()]).toEqual([1, 1]);
+  });
+});
+
 describe("#633: the drain", () => {
   it("a resume with nothing recorded for this run's pauses: the lease given back, the current output", async () => {
     for (const stored of [undefined, { run: { runId: "another-run" } }]) {
@@ -442,6 +499,16 @@ describe("#633: the drain", () => {
     expect(mocks.markTaken.mock.calls.map((args: unknown[]) => args[1])).toEqual([first, second]);
     expect(passed).toEqual([undefined, ["pause-1", "pause-2"], ["pause-1", "pause-2", "pause-3"]]);
     expect(mocks.forgetTree).not.toHaveBeenCalled();
+  });
+
+  it("#1238: a take whose cancel mark cannot be read rejects the resume: no pass runs, no answer is taken", async () => {
+    const { moves } = partsOf();
+    mocks.endedAtTake.mockRejectedValue(new Error("mark unreadable"));
+
+    await expect(moves.resumed(answerOf("1.0.0"), call)).rejects.toThrow("mark unreadable");
+    expect(mocks.treeResumeNow).not.toHaveBeenCalled();
+    expect(mocks.markTaken).not.toHaveBeenCalled();
+    expect(mocks.observedPass).not.toHaveBeenCalled();
   });
 
   it("a resume whose answers cannot be read: the lease given back, the error thrown", async () => {

@@ -8,10 +8,12 @@ import type { ProviderKinds } from "../models/use-purpose.js";
 import { type DecideSpec, type DecisionSpec, type ModelGateway } from "../llm/gateway.js";
 import type { RouteOutcome } from "../routers/index.js";
 import type { AssembledWorkflow } from "../workflow.js";
+import { VcrMode } from "./vcr-mode.js";
 import { CassetteMissingError, StaleCassetteError, TestSetupError } from "./errors.js";
 import { cassetteHashesOf, type CassetteHashes } from "./vcr-hashes.js";
 import { chatKeyOf, routerKeyOf } from "./scripted-gateway.js";
 import { Cassette, requestHashOf } from "./vcr-cassette.js";
+import { defaultCassetteDir } from "./vcr-location.js";
 import { VcrChatModel } from "./vcr-chat-model.js";
 
 // VCR (#204): a test answers from a cassette instead of scripts — every model call recorded once,
@@ -24,21 +26,7 @@ import { VcrChatModel } from "./vcr-chat-model.js";
 // would — `Record`, `RecordStale`, `Auto` with no cassette — is refused before the app is built,
 // `[vcr.record-in-ci]`, unless `AGBOSS_VCR_RECORD_IN_CI=1` says the run records on purpose.
 
-/** How a VCR test answers its model calls: from the cassette, from the models, or both. */
-export enum VcrMode {
-  /** Call the real models and write every call to the cassette (from scratch). */
-  Record = "record",
-  /** Answer only from the cassette; a missing cassette or call fails with `CassetteMissingError`. */
-  Replay = "replay",
-  /** `Replay` when the cassette exists, else `Record`. */
-  Auto = "auto",
-  /**
-   * Replay the cassette, but record anew the calls of every component whose prompt or schema hash
-   * changed since it was recorded (#395 PR 4) — the others are kept as they are; a version 1
-   * cassette (no hashes) is recorded again whole.
-   */
-  RecordStale = "record-stale",
-}
+export { VcrMode };
 
 /** The process variable that picks the mode of every VCR test: a member's value (`record-stale`). */
 export const VCR_MODE_VARIABLE = "AGBOSS_VCR_MODE";
@@ -73,7 +61,7 @@ export interface VcrConfig {
    * `[vcr.record-in-ci]`, unless `AGBOSS_VCR_RECORD_IN_CI=1` (#839).
    */
   readonly mode?: VcrMode;
-  /** Where `<cassetteName>.cassette.json` lives; default `__snapshots__` (from the working directory). */
+  /** Where `<cassetteName>.cassette.json` lives; default `__snapshots__` next to the test file. */
   readonly dir?: string;
 }
 
@@ -143,7 +131,7 @@ function configuredModeOf(config: VcrConfig): VcrMode | undefined {
 }
 
 export const cassetteFileOf = (config: VcrConfig): string =>
-  path.join(config.dir ?? "__snapshots__", `${config.cassetteName}.cassette.json`);
+  path.join(config.dir ?? defaultCassetteDir(), `${config.cassetteName}.cassette.json`);
 
 function cassetteOf(
   file: string,
@@ -172,7 +160,7 @@ async function decideOf(
 ): Promise<DecisionOutcome> {
   const { model, request } = spec;
   const hash = requestHashOf({ model, state: request.state, questions: request.questions });
-  if (!cassette.records(spec.caller)) return cassette.decide(spec.caller, hash);
+  if (!cassette.records(spec.caller, hash)) return cassette.decide(spec.caller, hash);
   const decide = real().decide;
   if (decide === undefined)
     throw new DecisionError.InvalidRequest({
@@ -203,7 +191,7 @@ export function vcrGateway(
     routeTo: async (spec): Promise<RouteOutcome> => {
       const key = routerKeyOf(spec.router);
       const request = decisionRequestOf(spec);
-      if (cassette.records(key)) {
+      if (cassette.records(key, request)) {
         const outcome = await real().routeTo(spec);
         cassette.record({ kind: "decision", key, request, outcome });
         return outcome;

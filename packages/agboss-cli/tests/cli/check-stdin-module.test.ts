@@ -31,6 +31,14 @@ function launcherProject(): string {
       agboss: { application: "src/app.application.ts" },
     }),
   );
+  // the package's own project (#1467): its `paths` give the fixture and the CLI one framework, not the built one beside it
+  writeFileSync(
+    join(cwd, "tsconfig.json"),
+    JSON.stringify({
+      extends: new URL("../../tsconfig.json", import.meta.url).pathname,
+      include: ["src"],
+    }),
+  );
   mkdirSync(join(cwd, "src"));
   writeFileSync(
     join(cwd, "src/app.application.ts"),

@@ -85,7 +85,7 @@ class Local extends OpenAiCompatibleProvider {
 
 const requestOf = (): ChatRequest => ({
   settings,
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   connection: { provider: "local", baseUrl, apiKey: undefined, fetch },
 });

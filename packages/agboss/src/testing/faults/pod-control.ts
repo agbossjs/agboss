@@ -40,7 +40,7 @@ async function historyOf(app: AnyTenantApp): Promise<FaultFacts["records"]> {
   const records: FaultFacts["records"][number][] = [];
   let cursor: string | undefined;
   do {
-    const page = await history.findAllByStartedAtBetween({ from, to, limit: 100, cursor });
+    const page = await history.query({ from, to, limit: 100, cursor });
     records.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor !== undefined);

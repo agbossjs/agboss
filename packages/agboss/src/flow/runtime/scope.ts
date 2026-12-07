@@ -3,9 +3,10 @@ import type { ResolvedField } from "../analyse/fields.js";
 import type { ValueWrite } from "../analyse/flow-graph.js";
 import { slotOfField, slotOfWrite } from "../analyse/scope.js";
 import { isFieldMap } from "../decorators/declaration.js";
-import { Wrapper, type HistoryOf } from "../dto-wrappers.js";
+import { Wrapper, type HistoryOf, type ListWrapper } from "../dto-wrappers.js";
 import { trackValue } from "../metadata.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
+import { RequiredInputMissingError } from "./hold-errors.js";
 import { metadataOf } from "./scope-metadata.js";
 import { hydratedValue } from "./shape-hydration.js";
 import {
@@ -47,6 +48,9 @@ export interface WriteSite {
   readonly scope: ScopeRecords;
 }
 
+/** The kind of a wrapper (`listOf`, `optional`, …); a class has none. */
+const kindOf = (shape: ValueWrite["shape"]): unknown => (shape as { readonly kind?: unknown }).kind;
+
 /** A map start's field values by their slot, so each field is found. */
 function startFieldValue(node: RuntimeNode, write: ValueWrite, given: NodeValue): unknown {
   const { declaration } = node;
@@ -61,8 +65,7 @@ function startFieldValue(node: RuntimeNode, write: ValueWrite, given: NodeValue)
 
 /** A typed slice (#1288b): the items of one class of a polymorphic list, in their order; `[]` when none. */
 function sliceOf(items: unknown, shape: ValueWrite["shape"]): readonly unknown[] {
-  const dto =
-    typeof shape === "function" || shape.kind !== Wrapper.List ? undefined : shape.variants[0];
+  const dto = kindOf(shape) === Wrapper.List ? (shape as ListWrapper).variants[0] : undefined;
   if (dto === undefined || !Array.isArray(items)) return [];
   return (items as readonly VariantElement[])
     .filter((item) => item.variant === dto.name)
@@ -80,7 +83,7 @@ function writeRecord(
     write.sliceOf === undefined
       ? startFieldValue(site.node, write, given)
       : sliceOf(given.value, write.shape);
-  const isOptional = typeof write.shape !== "function" && write.shape.kind === Wrapper.Optional;
+  const isOptional = kindOf(write.shape) === Wrapper.Optional;
   if (isOptional && value === undefined) return undefined;
   const slot = slotOfWrite(write);
   const variant = typeof write.shape === "function" ? given.variant : undefined;
@@ -121,7 +124,7 @@ function tracked(
   index?: number,
 ): unknown {
   const meta = metadataOf(graph, view, record, producer, index);
-  return meta === undefined ? value : trackValue(value, meta);
+  return trackValue(value, meta);
 }
 
 /** The earlier versions of a `historyOf` field's slot, oldest first, at most its `maxPrevious`. */
@@ -131,7 +134,8 @@ export function previousOf(
 ): readonly OutdatedValueRecord[] {
   const maxPrevious = field.history?.maxPrevious;
   const versions = outdatedValues.filter((record) => record.slot === field.slot);
-  return maxPrevious === undefined ? versions : versions.slice(-maxPrevious);
+  // `slice(-n)` keeps the last n; with no bound every version stays
+  return versions.slice(-(maxPrevious ?? versions.length));
 }
 
 function fieldValue(
@@ -196,6 +200,47 @@ export function readInput(
     read.push(record.valueId);
   }
   return { fields, read: [...new Set(read)].sort() };
+}
+
+/**
+ * The nodes the analysis expected to write `slot`: the producers of a required field that has no value.
+ * Read from the edges of the graph; none when no edge writes it (a start's own fields).
+ */
+function expectedProducersOf(graph: RuntimeGraph, slot: ResolvedField["slot"]): readonly string[] {
+  const producers = new Set<string>();
+  for (const node of graph.nodes.values()) {
+    const { next, cases, routes, errors } = node.exits;
+    const edges = [
+      ...(next === undefined ? [] : [next]),
+      ...cases.values(),
+      ...routes.values(),
+      ...errors,
+    ];
+    for (const edge of edges)
+      if (edge.writes.some((write) => slotOfWrite(write) === slot)) producers.add(node.id);
+  }
+  return [...producers].sort();
+}
+
+/**
+ * A required field without a value stops the visit before any of its code and any model call (#1458): the
+ * analysis guarantees the slot is written when inside one version it is the program's, so a missing one is a
+ * broken invariant — a deployment that continues an execution under a changed program, or a bug of the analyser —
+ * and the step on wrong data is worse than no step. `RequiredInputMissingError` names the node, the field and the
+ * producers the analysis expected, never a value; it is the reason to hold the execution.
+ */
+export function assertInputPresent(
+  graph: RuntimeGraph,
+  node: Pick<RuntimeNode, "fields"> & { readonly id?: string },
+  view: ScopeView,
+): void {
+  for (const field of node.fields)
+    if (field.isRequired && view.scope[field.slot] === undefined)
+      throw new RequiredInputMissingError({
+        node: node.id ?? "(unnamed)",
+        field: field.name,
+        producers: expectedProducersOf(graph, field.slot),
+      });
 }
 
 /** Whether an output shape is a list (its value is an array). */

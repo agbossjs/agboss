@@ -17,6 +17,7 @@ import { DELIVERY_CASES } from "./paused-execution-delivery.cases.js";
 import { EXTEND_CASES } from "./paused-execution-extend.cases.js";
 import { EXTEND_RACE_CASES } from "./paused-execution-extend-race.cases.js";
 import { TIMEOUT_CHANGE_CASES } from "./paused-execution-timeout.cases.js";
+import { HOLD_SHIFT_CASES } from "./paused-execution-hold-shift.cases.js";
 import { REASSIGN_CASES } from "./paused-execution-reassign.cases.js";
 import { REASSIGN_TRAIL_CASES } from "./paused-execution-reassign-trail.cases.js";
 import { REASSIGN_KEY_CASES } from "./paused-execution-reassign-key.cases.js";
@@ -28,9 +29,7 @@ import { REASSIGN_RACE_CASES } from "./paused-execution-reassign-race.cases.js";
 import { REASSIGN_SEND_CASES } from "./paused-execution-reassign-send.cases.js";
 import { NOTICE_ORDER_CASES } from "./paused-execution-order.cases.js";
 import { RETENTION_CASES } from "./paused-execution-retention.cases.js";
-import { SCAN_CASES } from "./paused-execution-scan.cases.js";
-import { LIST_CASES } from "./paused-execution-list.cases.js";
-import { KEYSET_CASES } from "./paused-execution-keyset.cases.js";
+import { SCANS_AND_POLLS_CASES } from "./paused-execution-scans.cases.js";
 import { TRANSITION_CASES } from "./paused-execution-transitions.cases.js";
 import { CURSOR_CASES } from "./paused-execution-cursor.cases.js";
 import { LATE_CLOSE_CASES } from "./paused-execution-late-close.cases.js";
@@ -191,6 +190,7 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
         title: "a timeout change shortens, sets, takes away and counts (#1307)",
         cases: TIMEOUT_CHANGE_CASES,
       },
+      { title: "a hold's lift shifts deadlines once (#1458)", cases: HOLD_SHIFT_CASES },
       {
         title: "a reassignment moves a pause to a replacement (#946)",
         cases: [
@@ -212,7 +212,7 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
       { title: "notices keep their order per recipient (notice)", cases: NOTICE_ORDER_CASES },
       { title: "every transition writes its notices or nothing (notice)", cases: TRANSITION_CASES },
       { title: "delivery: claim, ack, retry, set aside (notice)", cases: DELIVERY_CASES },
-      { title: "scans and pages", cases: [...SCAN_CASES, ...KEYSET_CASES, ...LIST_CASES] },
+      { title: "scans, pages and the due polls (#1492)", cases: SCANS_AND_POLLS_CASES },
       { title: "a late closed names the first close (notice)", cases: LATE_CLOSE_CASES },
       { title: "a cursor never reuses a number", cases: CURSOR_CASES },
       { title: "retention and stale mailboxes (notice)", cases: RETENTION_CASES },

@@ -20,6 +20,7 @@ import {
   SummaryWorkflowFinish,
   SummaryAction,
 } from "./fan-out.workflow.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #273 S20 (#265): a launch interrupted by its instance's stop — the item "hold" waits until its
@@ -36,8 +37,10 @@ export function resetRecoveryRuns(): void {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "recoverable-item-action",
   description: "Processes one item; the first hold waits until the execution stops",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext],

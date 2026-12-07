@@ -75,7 +75,7 @@ async function exportOf(source: StudioSource): Promise<string> {
   const found = Object.entries(module).find(([, value]) => value === source.application);
   if (found === undefined)
     throw new CliError(
-      "project",
+      "language",
       "studio.application-export",
       `${source.file}: the @Application class is not exported by name`,
     );

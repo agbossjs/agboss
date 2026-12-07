@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { COST_LEDGER_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Action,
@@ -30,6 +32,7 @@ import type { Usd } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #853 — a step whose pass is lost mid model call: one agent (its model scripted, the first call
@@ -74,6 +77,8 @@ export const sharedSpentOf = (counter: CostCounter): Promise<Usd> =>
 /** One ledger for every instance of a test, keeping what it was handed. */
 @Injectable()
 export class SharedCostLedgerRepository extends CostLedgerRepository {
+  static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
+
   ping(): Promise<void> {
     return shared.ping();
   }
@@ -151,8 +156,11 @@ export class ReviewerAgent {}
 
 /** Holds the tree after the agent: the first hold waits until the test lets it go. */
 @Action({
+  timeout: seconds(30),
   name: "hold-report-action",
   description: "Holds the report",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { report: ReportDto },
   output: ReportDto,
   deps: [ExecutionContext],
@@ -232,8 +240,10 @@ export class DrafterAgent {}
 
 /** Puts the draft and the check together (code: no model). */
 @Action({
+  timeout: seconds(30),
   name: "merge-report-action",
   description: "Merges the draft and the check",
+  effect: "read-only",
   input: { report: ReportDto, check: CheckDto },
   output: ReportDto,
 })

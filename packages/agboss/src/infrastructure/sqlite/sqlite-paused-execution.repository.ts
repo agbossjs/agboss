@@ -1,7 +1,14 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { anonymisingPauses, bindingKeyring, openingPauses } from "./sqlite-actor-stores.js";
+import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
 import type { PausedExecution } from "../../app/paused-runs.js";
 import { Injectable } from "../../components/decorators.js";
 import { Clock } from "../clock.js";
-import { PausedExecutionRepository } from "../paused-execution.repository.js";
+import type { PausedExecutionRepository } from "../paused-execution.repository.js";
+import type { PausePollRepository } from "../pause-poll.repository.js";
+import { SqlitePollDelegates } from "./sqlite-poll-delegates.js";
 import type {
   PauseNoticeClaim,
   PauseNoticeCounts,
@@ -24,7 +31,10 @@ import { SqlitePauseStore } from "./sqlite-pause-store.js";
  * store's layers and helpers are no public API.
  */
 @Injectable({ deps: [SqliteConnection, Clock] })
-export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
+export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
   readonly #store: SqlitePauseStore;
   // held for the file's mutex: every operation queues behind a runOnce transaction (#1317c)
   private readonly connection: SqliteConnection;
@@ -33,6 +43,10 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     super();
     this.connection = connection;
     this.#store = new SqlitePauseStore(connection, clock);
+  }
+
+  protected get polls(): PausePollRepository {
+    return this.#store;
   }
 
   ping(): Promise<void> {
@@ -107,6 +121,12 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     ...args: Parameters<PausedExecutionRepository["changeTimeoutByTenantIdAndPauseId"]>
   ): Promise<PauseRecord | undefined> {
     return this.#store.changeTimeoutByTenantIdAndPauseId(...args);
+  }
+
+  shiftForHoldByTenantIdAndPauseId(
+    ...args: Parameters<PausedExecutionRepository["shiftForHoldByTenantIdAndPauseId"]>
+  ): Promise<PauseRecord | undefined> {
+    return this.#store.shiftForHoldByTenantIdAndPauseId(...args);
   }
 
   reassignByTenantIdAndPauseId(
@@ -223,6 +243,16 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
   ): Promise<void> {
     return this.#store.deleteByTenantIdAndThreadIdAndRunId(...args);
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
+
+  readonly bindActorKeyring = bindingKeyring(() => this.connection);
+  readonly openPausesOf = openingPauses(() => this.connection);
+  readonly anonymiseActor = anonymisingPauses(() => this.connection);
 }
 
 sqliteImplementation(SqlitePausedExecutionRepository);

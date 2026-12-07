@@ -1,5 +1,6 @@
-import { copyOfOptional, isDeadlineDue } from "../infrastructure/instants.js";
-import { isChannelOutcome, ChannelOutcomeKind } from "../channels/channel-outcome.js";
+import { copyOfOptional } from "../infrastructure/instants.js";
+import { assertNotHeld } from "./external-pause.js";
+import type { ExecutionLeases } from "./execution-leases.js";
 import { definedFields } from "../core/defined-fields.js";
 import { checked } from "./reassign-request.js";
 import {
@@ -9,32 +10,26 @@ import {
   refusedReassignment,
 } from "./pause-reassign-support.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
-import type { ReassignPauseRequest } from "./reassign-types.js";
+import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
-import { checkedExternalRef, sentBy, type PauseChannel } from "../flow/runtime/pause.js";
-import { askOfPause } from "../flow/runtime/pause-chain.js";
-import type { ResendReassigned } from "../application/pause-resend-look.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
-import { pauseKeyOf, PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
+import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { noticesWritten, recipientsIn } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
 import { reassignedPause } from "../infrastructure/pause-replacement.js";
-import { DEFAULT_CHANNEL_TIMEOUT } from "../flow/runtime/pause-channel.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ChannelDecision } from "./channel-decision.js";
 import { errorNamesOf } from "./error-names.js";
-import { ownDepsOf } from "./own-deps.js";
 import { toldReassigned } from "./pause-change-events.js";
-import { callInFrame } from "./pause-notice-call.js";
-import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
-import { pauseClosed } from "./pause-closed.js";
+import { assertPauseOpen } from "./pause-closed.js";
 import type { AnswerParts } from "./resume.js";
 import { actorOf, pauseOf } from "./resume.js";
 import { assertReassignPermitted } from "./answer-permit.js";
 import type { PauseTarget } from "../flow/runtime/pause-channel.js";
 import { planOf, type ReassignPlan } from "./pause-reassign-plan.js";
+import { sendReplacement } from "./pause-resend.js";
 import type { AnyTenantApp, PauseCallerOptions } from "./types.js";
 
 /**
@@ -64,105 +59,12 @@ export interface ReassignParts extends Pick<AnswerParts, "owned"> {
   /** The workflow's deps: its channels and who hears of the pause's changes (#940). */
   readonly deps: AppDeps;
   readonly decide: ChannelDecision;
+  /** The tree's marks: a pause of a tree the framework holds is not moved (#1458). */
+  readonly leases?: Pick<ExecutionLeases, "pauseOf"> | undefined;
 }
 
-/** What asking a replacement's channel needs: the app's deps, store and clock, and a stop. */
-export interface ResendParts {
-  readonly pauses: PausedExecutionRepository;
-  readonly clock: Clock;
-  readonly deps: AppDeps;
-  /** The instance's interruption: a stop that ends the call (the replacement stays unsent for another instance). */
-  readonly interruption?: AbortSignal | undefined;
-  /** A channel that decides at once for the replacement answers it through this (the channel's own decision). */
-  readonly decide: ChannelDecision;
-}
-
-/** The pause's channel as its workflow has it now; `undefined`: it is gone, or none was asked (an owner's pause). */
-function channelOf(deps: AppDeps, pause: PauseRecord): PauseChannel | undefined {
-  if (pause.channel === undefined) return undefined;
-  try {
-    return ownDepsOf(deps, pause.workflow).channelOf?.(pause.channel);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Asks the replacement's channel in the pause's frame (its tenant, fields and step, under its tool's
- * timeout) with `assignee` and `replaces`, then marks it sent; a channel that decides at once answers it.
- */
-export async function sendReplacement(parts: ResendParts, pause: PauseRecord): Promise<void> {
-  const { deps, clock } = parts;
-  // an owner's pause with no channel: nobody is asked, the replacement just waits (#1307c)
-  if (pause.channel === undefined) return markedSent(parts, pause);
-  const channel = channelOf(deps, pause);
-  if (channel === undefined)
-    throw new TypeError(`no channel ${pause.channel}: a reassigned pause cannot be asked`);
-  const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
-  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId));
-  const frame = pauseFrameOf(deps, pause, tree);
-  const outcome = await callInFrame(
-    { frame, timeout, clock, interruption: parts.interruption },
-    () => sentBy(channel, askOfPause(pause), frame.execution.signal),
-  );
-  if (!isChannelOutcome(outcome))
-    throw new TypeError(
-      `channel ${channel.name}: send() must return ChannelOutcome.awaitReply() or ChannelOutcome.decided(…)`,
-    );
-  if (outcome.kind === ChannelOutcomeKind.Decided)
-    return answeredAtOnce(parts, pause, channel.name, outcome.decision);
-  // a bad reference is the channel's send failure, as in a step's own send: never stored
-  await markedSent(parts, pause, checkedExternalRef(channel.name, outcome.externalRef));
-}
-
-/** The replacement recorded as sent: asked of its channel, or of nobody (an owner's pause with no channel). */
-async function markedSent(
-  parts: ResendParts,
-  pause: PauseRecord,
-  externalRef?: string,
-): Promise<void> {
-  const { deps, pauses } = parts;
-  await pauses.markSentByTenantIdAndPauseId(
-    pause.tenantId,
-    pause.pauseId,
-    recipientsIn(deps.pause, pause),
-    externalRef,
-  );
-  noticesWritten(deps.pause);
-  // asked: the replacement was unsent when this send began and the store marked it
-  pauseTallyOf(deps.pause)?.opened(pause);
-}
-
-/**
- * A channel that decides at once for a replacement answers it (#946): through the normal answer path
- * — the decision validated, recorded by the store's compare-and-set, the tree moved under its
- * lease — as the channel itself (`answeredBy` its name; a thread owner's pause as its owner). A
- * re-send after a crash that decides again finds the pause answered: applied once.
- */
-async function answeredAtOnce(
-  parts: ResendParts,
-  pause: PauseRecord,
-  channel: string,
-  decision: unknown,
-): Promise<void> {
-  await parts.decide(pause, decision, channel);
-}
-
-export type { ResendReassigned };
+export { resendOf } from "./pause-resend.js";
 export { replacementSendsOf } from "./channel-decision.js";
-
-/** One workflow's new send of a replacement (the re-send look's, #946). */
-export const resendOf =
-  (parts: Omit<ResendParts, "interruption">): ResendReassigned =>
-  (pause, interruption) =>
-    sendReplacement({ ...parts, interruption }, pause);
-
-/** The pause open and not yet past its deadline, or why it is not. */
-async function assertOpen(parts: ReassignParts, pause: PauseRecord): Promise<void> {
-  const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
-  if (pause.status !== PauseStatus.Pending || isDue)
-    throw await pauseClosed(parts.pauses, pause, parts.clock.now());
-}
 
 /**
  * `app.reassignPause` of one workflow's app. The store's one transaction decides: it applies only
@@ -179,34 +81,44 @@ export const reassignPauseOf =
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
     const request = checked(given);
     const pause = await pauseOf(parts.pauses, request, tenantId);
+    await assertNotHeld(parts.leases, { tenantId, rootExecutionId: pause.rootExecutionId });
     const actor = await actorOf(parts, pause, call);
-    await assertOpen(parts, pause);
+    await assertPauseOpen(parts, pause);
     const from = ownTargetOf(parts.deps, pause);
     assertNotInFirstSend(pause, from);
     const plan = await permittedPlan(parts, { pause, request, actor }, from);
-    // the write is judged at this instant, after every read above (#1148)
-    const at = parts.clock.now();
-    const changed = await parts.pauses.reassignByTenantIdAndPauseId(
-      tenantId,
-      pause.pauseId,
-      plan.change,
-      at,
-      recipientsIn(parts.deps.pause, pause),
-    );
-    if (changed === undefined)
-      throw await refusedReassignment(parts, pause, plan.limits.maxReassignments);
-    noticesWritten(parts.deps.pause);
-    // counted once, by the call whose transaction won
-    if (!plan.isInPlace)
-      pauseTallyOf(parts.deps.pause)?.closed(reassignedPause(pause, changed.pauseId, at));
-    pauseTallyOf(parts.deps.pause)?.reassigned(changed);
-    await toldReassigned(parts.deps, pause, changed);
-    if (!plan.isInPlace) await sentAfter(parts, changed);
-    return reassignedAnswer(tenantId, changed);
+    return appliedReassignment(parts, { pause, plan });
   };
 
+/** The plan written in the store's one transaction and told to whoever listens; the replacement asked of its channel. */
+export async function appliedReassignment(
+  parts: ReassignParts,
+  planned: { readonly pause: PauseRecord; readonly plan: ReassignPlan },
+): Promise<PauseReassignment> {
+  const { pause, plan } = planned;
+  // the write is judged at this instant, after every read above (#1148)
+  const at = parts.clock.now();
+  const changed = await parts.pauses.reassignByTenantIdAndPauseId(
+    pause.tenantId,
+    pause.pauseId,
+    plan.change,
+    at,
+    recipientsIn(parts.deps.pause, pause),
+  );
+  if (changed === undefined)
+    throw await refusedReassignment(parts, pause, plan.limits.maxReassignments);
+  noticesWritten(parts.deps.pause);
+  // counted once, by the call whose transaction won
+  if (!plan.isInPlace)
+    pauseTallyOf(parts.deps.pause)?.closed(reassignedPause(pause, changed.pauseId, at));
+  pauseTallyOf(parts.deps.pause)?.reassigned(changed);
+  await toldReassigned(parts.deps, pause, changed);
+  if (!plan.isInPlace) await sentAfter(parts, changed);
+  return reassignedAnswer(pause.tenantId, changed);
+}
+
 /** What a reassignment tells its caller: where the pause waits now. */
-function reassignedAnswer(tenantId: string, changed: PauseRecord) {
+function reassignedAnswer(tenantId: string, changed: PauseRecord): PauseReassignment {
   return {
     pauseKey: pauseKeyOf(tenantId, changed.pauseId),
     target: changed.target,

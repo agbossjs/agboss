@@ -9,6 +9,7 @@
 .prettierrc
 .root-allowlist
 .suppressions.json
+benchmarks
 CHANGELOG.md
 changes
 CLAUDE.md

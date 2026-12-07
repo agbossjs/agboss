@@ -1,0 +1,17 @@
+import { EvalSuite, evalCase, toolCall } from "../../../../src/eval/index.js";
+import { LookupAgent, LookupTool } from "../evals.fixture.js";
+
+@EvalSuite({
+  name: "lookup-agent-eval-suite",
+  description: "The lookup agent alone, its tool answered by the case",
+  target: LookupAgent,
+  cases: [
+    evalCase({
+      name: "looks-order-7-up",
+      input: "Where is order 7?",
+      given: { tools: [{ tool: LookupTool, returns: [{ status: "shipped" }] }] },
+      tools: { required: [toolCall(LookupTool, { orderId: "7" })] },
+    }),
+  ],
+})
+export class LookupAgentEvalSuite {}

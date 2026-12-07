@@ -7,12 +7,11 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
-  TokenLimit,
   inline,
   Ttl,
 } from "../../../src/index.js";
 import {
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -27,22 +26,24 @@ import { LocalModelProvider, TestDecisionsProvider } from "../../models/provider
 import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** What the judge asks its model (a provider value: the judge gets it through its `deps`). */
 export const RUBRIC = new InjectionToken<string>("RUBRIC");
 
 /** Asks its own model whether the reply is grounded: `PASS`, or `FAIL: <why>`. */
 @Judge({
+  maxModelCalls: 4,
   name: "grounded",
   model: "local/judge",
   modelProvider: LocalModelProvider,
   output: PlainTextDto,
-  deps: [RUBRIC, JudgeModel],
+  deps: [RUBRIC, JudgeChatModel],
 })
 export class Grounded implements JudgeHandler<PlainTextDto> {
   constructor(
     private readonly rubric: string,
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeChatModel,
   ) {}
 
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
@@ -77,7 +78,8 @@ export class TaskStart {}
 export class Reply {}
 
 export const DEFAULTS = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+  models: { temperature: 0, maxTokens: 1000 },
+  actions: { timeout: seconds(30) },
 } as const;
 
 /** The judged applications' model providers (#266): Jev's decisions, the local chat models. */
@@ -107,7 +109,13 @@ export class JudgedDesk {}
 export class JudgedDeskApplication {}
 
 /** A judge with no model: assembly must refuse it. */
-@Judge({ name: "modelless", model: "", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "modelless",
+  model: "",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class Modelless implements JudgeHandler<PlainTextDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());

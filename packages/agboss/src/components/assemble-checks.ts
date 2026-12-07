@@ -25,6 +25,8 @@ import { CORE_TOKENS, rememberServers } from "./runtime.js";
 import { throwIfViolated, violation, type RuleViolation } from "../graph/rule-error.js";
 import { MAX_TOOL_NAME_LENGTH } from "../flow/analyse/rules/models.js";
 import { toolTimeoutViolations } from "./tool-timeout-rules.js";
+import { codeTimeoutViolations } from "./code-timeout-rules.js";
+import { modelCallsViolations } from "./model-calls-rules.js";
 
 /** A workflow's tool classes: local `@Tool`s. */
 export interface ToolClasses {
@@ -213,6 +215,10 @@ export function checkComponents(
     readonly contexts: readonly Token[];
   },
 ): void {
+  throwIfViolated([
+    ...codeTimeoutViolations(parts.components, bundle.defaults.actions?.timeout),
+    ...modelCallsViolations(parts.components),
+  ]);
   checkGraph(parts.components, parts.modules, coreTokensOf(parts.mcp, parts.contexts));
   rememberServers(bundle, parts.mcp.instances);
   // #825: a component that can make a business key — its application names an idempotency key

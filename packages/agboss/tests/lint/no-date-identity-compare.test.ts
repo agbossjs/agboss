@@ -16,35 +16,50 @@ async function findings(code: string, path: string = FILE): Promise<string[]> {
   return (result?.messages ?? []).filter((m) => m.ruleId === RULE).map((m) => m.message);
 }
 
+/** The first lint of a project pays the type-aware program's cold build on a loaded CI runner. */
+const COLD_LINT_TIMEOUT = 300_000;
+
 const body = (lines: string): string =>
   `export function planted(a: Date, b: Date, c: Date | undefined, d: Date | "none"): unknown {\n${lines}\n}\n`;
 
 describe("repo/no-date-identity-compare", () => {
-  it("flags every identity operator over two Dates, a Date and a Date | undefined", async () => {
-    const found = await findings(
-      body("  return [a === b, a !== b, a == b, a != b, c === a, a !== c];"),
-    );
+  it(
+    "flags every identity operator over two Dates, a Date and a Date | undefined",
+    async () => {
+      const found = await findings(
+        body("  return [a === b, a !== b, a == b, a != b, c === a, a !== c];"),
+      );
 
-    expect(found).toHaveLength(6);
-    expect(found[0]).toContain("compares the objects, not the instants");
-  }, 60_000);
+      expect(found).toHaveLength(6);
+      expect(found[0]).toContain("compares the objects, not the instants");
+    },
+    COLD_LINT_TIMEOUT,
+  );
 
-  it("leaves getTime() compares, nullish and literal compares, and ordering alone", async () => {
-    const found = await findings(
-      body(
-        '  return [a.getTime() === b.getTime(), c === undefined, c !== null, d === "none", a < b, a >= b];',
-      ),
-    );
+  it(
+    "leaves getTime() compares, nullish and literal compares, and ordering alone",
+    async () => {
+      const found = await findings(
+        body(
+          '  return [a.getTime() === b.getTime(), c === undefined, c !== null, d === "none", a < b, a >= b];',
+        ),
+      );
 
-    expect(found).toEqual([]);
-  }, 60_000);
+      expect(found).toEqual([]);
+    },
+    COLD_LINT_TIMEOUT,
+  );
 
-  it("holds for the core's tests too", async () => {
-    const found = await findings(
-      body("  return a === b;"),
-      "packages/agboss/tests/app/pause-expiry-units.test.ts",
-    );
+  it(
+    "holds for the core's tests too",
+    async () => {
+      const found = await findings(
+        body("  return a === b;"),
+        "packages/agboss/tests/app/pause-expiry-units.test.ts",
+      );
 
-    expect(found).toHaveLength(1);
-  }, 60_000);
+      expect(found).toHaveLength(1);
+    },
+    COLD_LINT_TIMEOUT,
+  );
 });

@@ -16,7 +16,6 @@ import { countQuorumOf } from "../../src/flow/quorum-step.js";
 import { SystemClock } from "../../src/infrastructure/clock.js";
 import { Idempotency } from "../../src/app/idempotency.js";
 import { OutboundMasking } from "../../src/app/outbound-masking.js";
-import { hours } from "../../src/units/index.js";
 import { meshContextValuesOf } from "../../src/mesh/mesh-context-values.js";
 import { HealthCheck, HealthCheckResult, Tool } from "../../src/index.js";
 import {
@@ -28,7 +27,7 @@ import {
   RetryPolicy,
 } from "../../src/models/index.js";
 import { defineTool } from "../../src/tools/define-tool.js";
-import { minutes, seconds, usd, type Milliseconds } from "../../src/units/index.js";
+import { hours, minutes, seconds, usd, type Milliseconds } from "../../src/units/index.js";
 import {
   MAX_DEADLINE,
   MAX_TIMEOUT,
@@ -175,12 +174,13 @@ describe("#1141: @HealthCheck timeout", () => {
   });
 });
 
-function providerWith(timeout: Milliseconds): never {
+function providerWith(timeout: Milliseconds, maxStreamDuration: Milliseconds = minutes(5)): never {
   @ModelProvider({
     name: "wire-model-provider",
     description: "stub",
     driver: OpenAiCompatibleDriver({ baseUrl: "http://wire.test/v1" }),
     timeout,
+    maxStreamDuration,
     cost: ModelCost.fromPrices({
       "wire/model": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
     }),
@@ -206,6 +206,29 @@ describe("#1141: @ModelProvider timeout", () => {
     expect(
       await timeoutProblemsOf(applicationWith({ providers: [providerWith(MAX_TIMEOUT)] })),
     ).toEqual([]);
+  });
+});
+
+describe("#1462: @ModelProvider maxStreamDuration", () => {
+  it("cap + 1 refused naming the field, the cap accepted", async () => {
+    const refused = await timeoutProblemsOf(
+      applicationWith({ providers: [providerWith(seconds(5), over(MAX_TIMEOUT))] }),
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain("maxStreamDuration is 86400001 ms");
+    expect(
+      await timeoutProblemsOf(
+        applicationWith({ providers: [providerWith(seconds(5), MAX_TIMEOUT)] }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("none (a JS project): refused, named as not a duration", async () => {
+    const refused = await timeoutProblemsOf(
+      applicationWith({ providers: [providerWith(seconds(5), null as never)] }),
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain("maxStreamDuration is");
   });
 });
 
@@ -259,7 +282,14 @@ describe("#1141: a tool's timeout", () => {
 
   it("@Tool: [limits.timeout-invalid] at assembly", () => {
     const toolWith = (timeout: Milliseconds): never => {
-      @Tool({ name: "slow-tool", description: "d", input: Query, output: Query, timeout })
+      @Tool({
+        name: "slow-tool",
+        description: "d",
+        effect: "read-only",
+        input: Query,
+        output: Query,
+        timeout,
+      })
       class SlowTool {
         execute(): Promise<Query> {
           return Promise.resolve(new Query());

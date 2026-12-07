@@ -2,7 +2,11 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import type { BaseCheckpointSaver, CheckpointTuple } from "@langchain/langgraph";
 import type { SQLInputValue } from "node:sqlite";
 import { z } from "zod";
-import { ROOT_EXECUTION_ID_KEY, rootExecutionIdOf } from "../checkpoint-threads.js";
+import {
+  ROOT_EXECUTION_ID_KEY,
+  rootExecutionIdOf,
+  tenantAndRootOf,
+} from "../checkpoint-threads.js";
 
 /**
  * The rows of `SqliteCheckpointSaver` (#265 S32): tables `checkpoints` (one per checkpoint of a
@@ -230,8 +234,15 @@ export const configOf = (
   threadId: string,
   namespace: string,
   checkpointId: string,
+  named?: RunnableConfig,
 ): RunnableConfig => ({
-  configurable: { thread_id: threadId, checkpoint_ns: namespace, checkpoint_id: checkpointId },
+  configurable: {
+    thread_id: threadId,
+    checkpoint_ns: namespace,
+    checkpoint_id: checkpointId,
+    // the tenant and the tree's root the caller named go on, so a chain of puts never falls back to the default tenant
+    ...tenantAndRootOf(named?.configurable),
+  },
 });
 
 /** Special channels (errors, interrupts, resumes) get fixed negative indexes (LangGraph's map). */

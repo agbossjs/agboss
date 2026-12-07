@@ -20,9 +20,11 @@ export const TOOL_KEYS = optionKeys<ToolOptions<DtoClass, DtoClass, readonly Tok
   "name",
   "description",
   "approval",
-  "readOnly",
+  "effect",
+  "reason",
   "timeout",
   "maxResultSize",
+  "maxModelCalls",
   "toolInterceptors",
   "excludeToolInterceptors",
   "input",
@@ -39,6 +41,7 @@ export const TOOL_INTERCEPTOR_KEYS = optionKeys<ToolInterceptorOptions>()([
 export const GUARDRAIL_KEYS = optionKeys<GuardrailOptions>()([
   "name",
   "description",
+  "timeout",
   "deps",
   "prompt",
   "promptVariables",
@@ -56,6 +59,8 @@ export const JUDGE_KEYS = optionKeys<ModelJudgeOptions | JudgeOptions>()([
   "threshold",
   "model",
   "modelProvider",
+  "maxModelCalls",
+  "timeout",
   "deps",
 ]);
 
@@ -75,6 +80,7 @@ export const RAG_KEYS = optionKeys<RagOptions>()([
   "scope",
   "topK",
   "reranker",
+  "version",
   "deps",
 ]);
 
@@ -130,4 +136,6 @@ export const BUDGET_KEYS = optionKeys<BudgetOptions>()([
 export const INJECTABLE_KEYS = optionKeys<InjectableOptions<readonly Token[]>>()([
   "deps",
   "injectAs",
+  "effect",
+  "reason",
 ]);

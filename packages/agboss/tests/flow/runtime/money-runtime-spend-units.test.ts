@@ -79,6 +79,7 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       approvals: [{ a: 1 }],
       piiTokens: { t: "1" },
       toolCalls: [{ c: 1 }],
+      retrievals: [{ r: 1 }],
     };
     const out = recordsOf({ read: [], ...given } as never);
 
@@ -89,6 +90,7 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       approvals: [],
       piiTokens: {},
       toolCalls: [],
+      retrievals: [],
     });
   });
 
@@ -407,6 +409,7 @@ describe("#1366: the cost a child's record and a turn report", () => {
       usage: [],
       path: ["p"],
       toolCalls: [],
+      retrievals: [],
       stepRecords: [],
       children: [],
     };
@@ -446,6 +449,7 @@ describe("#1366: the cost a child's record and a turn report", () => {
       usage: [],
       path: [],
       toolCalls: [],
+      retrievals: [],
       stepRecords: [],
       children: [],
     };

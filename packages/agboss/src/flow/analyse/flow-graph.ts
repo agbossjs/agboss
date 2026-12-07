@@ -183,9 +183,9 @@ export function outputOf(node: FlowNode): OutputShape | undefined {
       return declaration.options.output;
     case ComponentKind.Workflow:
       return childWorkflowOf(childClassOf(node))?.output;
-    default:
-      return undefined;
   }
+  // any other node gives nothing
+  return undefined;
 }
 
 /** An agent without `output` answers with text (#270 AC10). */

@@ -1,3 +1,4 @@
+import { caseFieldViolations } from "./case-field-rules.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { isCodeJudge } from "../../components/judge-decorators.js";
 import { checkedJudgeOf } from "../../components/judge-parts.js";
@@ -21,12 +22,15 @@ import { kindSuffixProblem } from "../../flow/names.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
+import { boundClassesOf } from "../../a2a/a2a-effect-reach.js";
+import { nodeSuiteViolations } from "./node-suite-rules.js";
+import { policyViolations } from "./policy-rules.js";
 
 /**
  * The assembly rules of an `@EvalSuite` (#396), against the application it runs on: its `name`
  * ends with `-eval-suite` and its class with `EvalSuite` (`[name.kind-suffix]`), its start is a
  * start of the application (`[eval.unknown-start]`), every case name is unique
- * (`[eval.duplicate-case]`), every judge is a `@Judge` (`[judge.not-a-judge]`, its model rules) and
+ * (`[eval.duplicate-case]`), `runs` is a whole number from 1 (`[eval.runs-invalid]`), every judge is a `@Judge` (`[judge.not-a-judge]`, its model rules) and
  * judges the output of a finish the start reaches (`[eval.judge-wrong-output]`) — one value, never a
  * list; a run that ends at a finish its judge does not judge fails that check. A model judge has a
  * provider pinned for it (`[eval.judge-missing-provider]`).
@@ -67,6 +71,19 @@ function duplicateCases(meta: EvalSuiteMeta): RuleViolation[] {
   );
 }
 
+/** `runs` is a whole number from 1 (#864): a suite with another one never runs (the CLI's `--runs` and `runEvalSuite` check theirs at run time). */
+function runsViolations(meta: EvalSuiteMeta): RuleViolation[] {
+  const { runs } = meta;
+  if (runs === undefined || (Number.isInteger(runs) && runs >= 1)) return [];
+  return [
+    violation(
+      "eval.runs-invalid",
+      `${meta.name}: runs is a whole number from 1, got ${String(runs)}`,
+      [meta.name],
+    ),
+  ];
+}
+
 /** The workflow the start opens, walked: its graph and the start's node; undefined for none. */
 function openedBy(workflows: readonly Class[], start: Class) {
   for (const workflow of withChildWorkflows(workflows)) {
@@ -97,10 +114,11 @@ function reachedOutputs(
 
 /**
  * The suite's warnings (#396 PR 5, S2 Q9): each model judge of the suite against every agent of the
- * workflow its start opens — `[judge.same-model-family]`, an error under `agboss check --strict`.
+ * workflow its start opens — `[judge.same-model-family]`, an error under `language: { warnings: error }`.
  */
 export function evalSuiteWarnings(application: Class, meta: EvalSuiteMeta): RuleViolation[] {
   const { options } = requireApplication(application, "checkEvalSuite");
+  if (meta.start === undefined) return [];
   const graph = openedBy(options.workflows, meta.start)?.graph;
   const agents: readonly JudgedAgent[] = graph === undefined ? [] : agentsOf(graph);
   return judgesOf(meta).flatMap((check) =>
@@ -110,12 +128,13 @@ export function evalSuiteWarnings(application: Class, meta: EvalSuiteMeta): Rule
 
 function wrongOutput(
   meta: EvalSuiteMeta,
+  start: Class,
   check: JudgeEvalCheck,
   outputs: readonly DtoClass[],
 ): RuleViolation[] {
   const judge = checkedJudgeOf(`@EvalSuite "${meta.name}"`, check.judge).meta;
   const outputsJudged = judgedShapeOf(judge.output);
-  const what = `${meta.name}: ${judge.name} judges ${shapeLabel(judge.output)}, but the runs of ${startNameOf(meta.start)} end at finishes with ${outputs.map(dtoLabel).join(", ") || "no output"}`;
+  const what = `${meta.name}: ${judge.name} judges ${shapeLabel(judge.output)}, but the runs of ${startNameOf(start)} end at finishes with ${outputs.map(dtoLabel).join(", ") || "no output"}`;
   if (outputsJudged.isList)
     return [
       violation(
@@ -154,23 +173,61 @@ function missingProviders(application: Class, meta: EvalSuiteMeta): RuleViolatio
   });
 }
 
+/** The keys of a `given` only a node suite has: all but the clock. */
+const nodeGivenKeys = (given: object): string[] => Object.keys(given).filter((k) => k !== "now");
+
+/** What only a node suite has, on a suite of a workflow's start (fail closed: it would be ignored). */
+function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
+  const only = (field: string): RuleViolation =>
+    violation(
+      "eval.node-only-field",
+      `${meta.name}: ${field} belongs to a suite of one node (@EvalSuite({ target })), and this suite runs a workflow's start`,
+      [meta.name],
+    );
+  const options = Object.entries({
+    toolEvalMode: meta.toolEvalMode,
+    toolCassette: meta.toolCassette,
+    sandbox: meta.sandbox,
+    modelCassette: meta.modelCassette,
+  })
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => key);
+  const cases = meta.cases.flatMap((c) => [
+    // the clock of a workflow's case is its own (#886); what the boundaries of a node answer is a node's
+    ...(c.given === undefined
+      ? []
+      : nodeGivenKeys(c.given).map((key) => only(`case "${c.name}": given.${key}`))),
+    ...(c.expected === undefined ? [] : [only(`case "${c.name}": expected`)]),
+  ]);
+  return [...options.map(only), ...cases];
+}
+
 /** Every rule violation of a suite on its application. */
 export function evalSuiteViolations(
   application: Class,
   suite: Class,
   meta: EvalSuiteMeta,
 ): RuleViolation[] {
-  const found = [...nameViolations(suite, meta), ...duplicateCases(meta)];
+  const found = [
+    ...nameViolations(suite, meta),
+    ...duplicateCases(meta),
+    ...caseFieldViolations(meta),
+    ...runsViolations(meta),
+    ...policyViolations(meta),
+  ];
   const { options } = requireApplication(application, "checkEvalSuite");
-  const outputs = reachedOutputs(options.workflows, meta.start);
+  const { start } = meta;
+  if (start === undefined) return [...found, ...nodeSuiteViolations(meta, boundClassesOf(options))];
+  const outputs = reachedOutputs(options.workflows, start);
   if (outputs === undefined) {
     const starts = startsOfApplication(application).map((start) => start.name);
-    const message = `${meta.name}: ${startNameOf(meta.start)} is not a start of ${application.name} — its starts: ${starts.join(", ")}`;
+    const message = `${meta.name}: ${startNameOf(start)} is not a start of ${application.name} — its starts: ${starts.join(", ")}`;
     return [...found, violation("eval.unknown-start", message, [meta.name])];
   }
   return [
     ...found,
-    ...judgesOf(meta).flatMap((check) => wrongOutput(meta, check, outputs)),
+    ...startSuiteViolations(meta),
+    ...judgesOf(meta).flatMap((check) => wrongOutput(meta, start, check, outputs)),
     ...missingProviders(application, meta),
   ];
 }

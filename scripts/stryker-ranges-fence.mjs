@@ -20,13 +20,25 @@ export function takeoverShard() {
 
 /**
  * The `fence-checkpoint` shard (#1366, #1165): the checkpoint a holder writes only after it renewed its lease,
- * the checkpoint that is the latest of its thread after a clock step back, and the leg that is announced only
- * while its lease is still held.
+ * the checkpoint that is the latest of its thread after a clock step back, the leg that is announced only
+ * while its lease is still held, the checkpoint sealed at rest (#1401) and the hold of a tree the framework
+ * cannot continue (#1458).
  */
 export function fenceCheckpointShard() {
   return {
     configFile: "vitest.mutation-fence-checkpoint.config.ts",
-    mutate: ["src/app/leased-checkpointer.ts", "src/app/observed-pass.ts"],
+    mutate: [
+      "src/app/leased-checkpointer.ts",
+      "src/app/observed-pass.ts",
+      // #1401: the checkpoint sealed under the application's PII secret, and the saver wrapped only when it is named
+      "src/app/sealed-checkpointer.ts",
+      "src/application/sealed-infrastructure.ts",
+      // #1458: the framework's hold of a tree that cannot be continued, and what raises it (a step that must not run)
+      "src/app/{framework-hold,restored-check,checkpoint-readable,hold-reason}.ts",
+      "src/flow/runtime/{hold-errors,restored-values}.ts",
+      // #1458: the lift of a hold, crash-safe (lift_at latched, each pause shifted once per epoch, then cleared), and the bulk cancel
+      "src/app/{hold-commands,hold-changes}.ts",
+    ],
   };
 }
 
@@ -101,6 +113,7 @@ export function cancelPausesShard() {
       "src/app/tree-end-pauses.ts",
       "src/flow/runtime/launch/withdrawn-pauses.ts",
       "src/flow/runtime/pause.ts",
+      "src/flow/runtime/pause-send.ts",
       "src/flow/runtime/pause-open.ts",
     ],
   };

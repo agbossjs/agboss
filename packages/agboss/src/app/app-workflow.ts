@@ -2,7 +2,7 @@ import type { ContextFields } from "../flow/context/context-values.js";
 import type { GivenContextValues } from "../flow/context/runtime-contexts.js";
 import type { TenantContext } from "../flow/context/tenant-context.js";
 import type { WorkflowIdentity } from "../flow/runtime/step-frame.js";
-import type { WorkflowApp } from "./types.js";
+import type { WorkflowApp } from "./workflow-app.js";
 
 /**
  * The workflow each app runs and how it builds the contexts of a call (internal): what a call into the app from

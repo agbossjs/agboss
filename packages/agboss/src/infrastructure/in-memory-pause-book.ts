@@ -32,6 +32,15 @@ import type { PauseRecord } from "./pause-record.js";
 import { onceNotices, type PauseTransition } from "./pause-transitions.js";
 import type { PauseNoticeFacts, PauseRecipients } from "./pause-notices.js";
 import type { SequencedPause } from "./pause-scans.js";
+import { InMemoryActors } from "./in-memory-actors.js";
+import * as rows from "./in-memory-pause-actors.js";
+import { guardedPause } from "./actor-pause.js";
+
+/** The claim a mailbox is held under, as its holder sees it; none when it holds no claim. */
+const claimedAs = (claim: PauseNoticeClaim, box: StoredMailbox): PauseNoticeClaim | undefined =>
+  box.claim === undefined
+    ? undefined
+    : { mailbox: mailboxOf(box), token: claim.token, until: copyOf(box.claim.until) };
 
 /**
  * The state of `InMemoryPausedExecutionRepository` (#935): the pauses in their insertion order and
@@ -43,6 +52,8 @@ export class InMemoryPauseBook {
   readonly #pauses = new Map<string, SequencedPause>();
   readonly #mailboxes = new Map<string, StoredMailbox>();
   #sequence = 0;
+
+  constructor(private readonly actors: InMemoryActors = new InMemoryActors()) {}
 
   /** The pause of the tenant, or `undefined`. */
   find(tenantId: string, pauseId: string): PauseRecord | undefined {
@@ -59,7 +70,9 @@ export class InMemoryPauseBook {
   }
 
   /** Adds a pause as the newest one. */
-  insert(pause: PauseRecord): void {
+  insert(written: PauseRecord): void {
+    // an anonymised actor never comes back under its id (#1471)
+    const pause = guardedPause(this.actors.guard, written);
     assertPauseInstants(pause);
     this.#sequence += 1;
     this.#pauses.set(JSON.stringify([pause.tenantId, pause.pauseId]), {
@@ -77,8 +90,9 @@ export class InMemoryPauseBook {
     const key = JSON.stringify([tenantId, pauseId]);
     const stored = this.#pauses.get(key);
     if (stored === undefined) return undefined;
-    const change = plan(copiedPause(stored.pause));
-    if (change === undefined) return undefined;
+    const planned = plan(copiedPause(stored.pause));
+    if (planned === undefined) return undefined;
+    const change = { ...planned, pause: guardedPause(this.actors.guard, planned.pause) };
     // refused before anything is applied: the change and its notices land together or not at all
     assertPauseInstants(change.pause);
     if (change.inserted !== undefined) assertPauseInstants(change.inserted);
@@ -92,7 +106,8 @@ export class InMemoryPauseBook {
   #append(pause: PauseRecord, notices: readonly PlannedNotice[]): void {
     for (const planned of notices) {
       const key = mailboxKeyOf(pause.tenantId, pause.pauseId, planned.recipient);
-      this.#mailboxes.set(key, appendedMailbox(this.#mailboxes.get(key), pause, planned));
+      const box = appendedMailbox(this.#mailboxes.get(key), pause, planned);
+      this.#mailboxes.set(key, rows.guarded(this.actors.guard, box));
     }
   }
 
@@ -120,14 +135,17 @@ export class InMemoryPauseBook {
   }
 
   #mailboxesOf(tenantId: string, pauseId: string): readonly StoredMailbox[] {
-    return [...this.#mailboxes.values()].filter(
-      (box) => box.tenantId === tenantId && box.pauseId === pauseId,
-    );
+    return rows.mailboxesOf(this.#mailboxes, tenantId, pauseId);
   }
 
   /** Whether a mailbox of the pause keeps it (neither fully delivered nor dead). */
   hasLiveMailbox(pause: PauseRecord): boolean {
     return this.#mailboxesOf(pause.tenantId, pause.pauseId).some(isLive);
+  }
+
+  /** The tenant's pauses and mailboxes with `map` applied to their actors; the rows changed, by kind. */
+  anonymised(at: rows.ActorAt, map: rows.ActorMap): { pauses: number; mailboxes: number } {
+    return rows.anonymised(this.#pauses, this.#mailboxes, at, map);
   }
 
   /** Removes pauses and their mailboxes. */
@@ -173,13 +191,7 @@ export class InMemoryPauseBook {
     if (held === undefined || !isClaimedAt(held[1], at)) return undefined;
     const acknowledged = acknowledgedMailbox(held[1], at);
     this.#mailboxes.set(held[0], acknowledged);
-    return acknowledged.claim === undefined
-      ? undefined
-      : {
-          mailbox: mailboxOf(acknowledged),
-          token: claim.token,
-          until: copyOf(acknowledged.claim.until),
-        };
+    return claimedAs(claim, acknowledged);
   }
 
   renew(claim: PauseNoticeClaim, at: Date, claimFor: number): PauseNoticeClaim | undefined {
@@ -188,7 +200,7 @@ export class InMemoryPauseBook {
     if (held === undefined || !isClaimedAt(held[1], at)) return undefined;
     const renewed = renewedMailbox(held[1], new Date(at.getTime() + claimFor));
     this.#mailboxes.set(held[0], renewed);
-    return { mailbox: mailboxOf(renewed), token: claim.token, until: copyOf(renewed.claim.until) };
+    return claimedAs(claim, renewed);
   }
 
   retry(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): boolean {

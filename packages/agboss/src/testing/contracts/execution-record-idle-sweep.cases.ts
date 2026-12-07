@@ -15,9 +15,13 @@ import { answerOf } from "./pause-answer-log.cases.js";
  * age. A thread's activity is a record written or completed, not the thread's creation.
  */
 
-const WORKFLOW = "desk-workflow";
+export const WORKFLOW = "desk-workflow";
 
-const record = (threadId: string, runId: string, status: ExecutionRecordStatus): NewTurn => ({
+export const record = (
+  threadId: string,
+  runId: string,
+  status: ExecutionRecordStatus,
+): NewTurn => ({
   replyWith: status === ExecutionRecordStatus.Answered ? "Done." : "",
   status,
   stopReason: "",
@@ -36,10 +40,10 @@ const record = (threadId: string, runId: string, status: ExecutionRecordStatus):
   configHash: "hash",
 });
 
-const ended = (): Promise<boolean> => Promise.resolve(true);
+export const ended = (): Promise<boolean> => Promise.resolve(true);
 
 /** The cutoff an hour before `now`, for the workflow of these cases. */
-const hourAgo = (now: Date, workflow = WORKFLOW): ReadonlyMap<string, Date> =>
+export const hourAgo = (now: Date, workflow = WORKFLOW): ReadonlyMap<string, Date> =>
   new Map([[workflow, new Date(now.getTime() - hours(1))]]);
 
 const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [

@@ -111,6 +111,7 @@ export class GraphAgent {}
 /** The graph desk on a memory. */
 export const graphDeskOn = (memory: Class, name: string): Class => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "graph-desk-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

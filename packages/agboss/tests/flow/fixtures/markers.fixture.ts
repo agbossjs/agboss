@@ -63,6 +63,7 @@ export const verdictPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "verdict-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

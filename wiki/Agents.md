@@ -70,7 +70,7 @@ fails assembly (`[prompt.input-in-instructions]`) — it would change the static
 is a text or a `defineEnv` reference (`appEnv.companyName`), read once when the application is assembled.
 A `secret(…)` is never a value: it fails assembly with `[prompt.secret-in-instructions]`, so a secret
 cannot reach a prompt or a model. A key of a component no `{{key}}` of its prompt uses is
-`[prompt.unused-variable]` (also in `agboss check --prompts`).
+`[prompt.unused-variable]` (reported by `agboss check`).
 
 ## Answers
 
@@ -174,7 +174,7 @@ import { inline, Agent, Tool, Workflow, WorkflowFinish, WorkflowStart, onStart, 
 import { Integer, Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 class RefundRequest { @Integer({ prompt: "the amount, USD" }) amount!: number; }
 class RefundDone { @Text() status!: string; }
-@Tool({ name: "refund-tool", description: "Refunds an amount", input: RefundRequest, output: RefundDone })
+@Tool({ name: "refund-tool", description: "Refunds an amount", effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one refund", input: RefundRequest, output: RefundDone })
 export class RefundTool { execute(): Promise<RefundDone> { return Promise.resolve({ status: "refunded" }); } }
 @WorkflowStart({ name: "chat-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class ChatStart {}

@@ -1,15 +1,15 @@
 /**
- * #1356 (budget-flow shard) — the injected `ArbiterModel` of a code arbiter: it is the model of the arbiter whose
+ * #1356 (budget-flow shard) — the injected arbiter model (`ArbiterChatModel` or `ArbiterDecisionModel`) of a code arbiter: it is the model of the arbiter whose
  * `@Arbitrate` method runs now, one per async context, and nothing outside one.
  */
 import { describe, expect, it, vi } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { LiveArbiterModel, runArbiterCall } from "../../../src/flow/runtime/launch/arbiter-live.js";
-import type { ArbiterModel } from "../../../src/flow/decorators/arbiter.js";
+import type { ArbiterModelCalls } from "../../../src/flow/decorators/arbiter.js";
 
 const modelOf = (name: string) => {
   const decide = vi.fn(() => Promise.resolve({ answered: name }));
-  const arbiter: ArbiterModel = {
+  const arbiter: ArbiterModelCalls = {
     model: name,
     invoke: (input: unknown) => Promise.resolve(`${name} says ${JSON.stringify(input)}`),
     decide,
@@ -65,7 +65,7 @@ describe("#1356: the model of the arbiter that runs now", () => {
 
       expect(failure).toBeInstanceOf(ConfigError.Component);
       expect((failure as Error).message).toBe(
-        `[arbiter.model-outside-arbiter] desk-arbiter used arbiterModel.${member} outside an @Arbitrate method — inject ArbiterModel only into an @Arbiter and call it from its @Arbitrate methods`,
+        `[arbiter.model-outside-arbiter] desk-arbiter used arbiterModel.${member} outside an @Arbitrate method — inject ArbiterChatModel or ArbiterDecisionModel only into an @Arbiter and call it from its @Arbitrate methods`,
       );
     },
   );

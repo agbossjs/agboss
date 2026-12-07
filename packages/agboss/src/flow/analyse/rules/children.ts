@@ -1,3 +1,4 @@
+import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { ChildStart, ChildStartField } from "../child-workflow.js";
 import { StartChoice, type ArrivingScope, type ChildChoice } from "../children.js";
@@ -17,8 +18,8 @@ import type { AnalysisContext } from "./context.js";
 
 /** `company-check-workflow-start (CompanyDto)`, `x-workflow-start ({ company: CompanyDto, … })`. */
 export function startLabel(start: ChildStart): string {
-  const [whole] = start.fields;
-  if (start.fields.length === 1 && whole?.name === start.name)
+  const [whole, ...others] = start.fields;
+  if (whole !== undefined && others.length === 0 && whole.name === start.name)
     return `${start.name} (${shapeLabel(whole.shape)})`;
   const fields = start.fields.map((field) => `${field.name}: ${shapeLabel(field.shape)}`);
   return `${start.name} ({ ${fields.join(", ")} })`;
@@ -55,19 +56,19 @@ function ambiguous(found: ChildChoice): RuleViolation {
 const fieldLabel = (found: ChildChoice, start: ChildStart, field: ChildStartField): string =>
   `${found.entry.child.name} ← ${field.name === start.name ? start.name : `${start.name}.${field.name}`} (${shapeLabel(field.shape)})`;
 
-/** What is wrong with a field's value in one arriving scope, if anything. */
-function problemOf(field: ChildStartField, slot: SlotState): RuleViolation["code"] | undefined {
+/** What is wrong with a field's value in one arriving scope, if anything: the rule and how a message says it. */
+function problemOf(
+  field: ChildStartField,
+  slot: SlotState,
+): { readonly code: RuleViolation["code"]; readonly fix: string } | undefined {
   if (slot.status === SlotStatus.Absent || slot.status === SlotStatus.Maybe)
-    return "input.missing-on-path";
-  if (slot.status === SlotStatus.Outdated) return "input.outdated-on-path";
-  return !field.isList && slot.count > 1 ? "input.several-on-path" : undefined;
+    return { code: "input.missing-on-path", fix: "is not produced on the path" };
+  if (slot.status === SlotStatus.Outdated)
+    return { code: "input.outdated-on-path", fix: "is outdated on the path" };
+  return !field.isList && slot.count > 1
+    ? { code: "input.several-on-path", fix: "gets several values on the path" }
+    : undefined;
 }
-
-const FIXES: Readonly<Record<string, string>> = {
-  "input.missing-on-path": "is not produced on the path",
-  "input.outdated-on-path": "is outdated on the path",
-  "input.several-on-path": "gets several values on the path",
-};
 
 function fieldViolation(
   context: AnalysisContext,
@@ -78,22 +79,26 @@ function fieldViolation(
   const bad = found.arriving
     .map((arriving: ArrivingScope) => ({
       arriving,
-      code: problemOf(field, slotOf(arriving.scope, field.slot)),
+      problem: problemOf(field, slotOf(arriving.scope, field.slot)),
     }))
-    .find((candidate) => candidate.code !== undefined);
-  if (bad?.code === undefined) return undefined;
+    .find((candidate) => candidate.problem !== undefined);
+  if (bad?.problem === undefined) return undefined;
   const { edge, child } = found.entry;
   const path = [
     ...witnessPath(context.dataflow, { node: edge.from, key: bad.arriving.from.key }),
     child.name,
   ].join(" → ");
-  const message = `${fieldLabel(found, start, field)} ${FIXES[bad.code] ?? ""} ${path} — the child's scope starts with its start input only`;
-  return violation(bad.code, message, [child.name]);
+  const message = `${fieldLabel(found, start, field)} ${bad.problem.fix} ${path} — the child's scope starts with its start input only`;
+  return violation(bad.problem.code, message, [child.name]);
 }
 
 function inputViolations(context: AnalysisContext, found: ChildChoice): readonly RuleViolation[] {
-  const [start] = found.starts;
-  if (found.choice !== StartChoice.Chosen || start === undefined) return [];
+  // only a chosen start is asked for its fields: it is the one start there is
+  const start = definedOf(
+    found.starts[0],
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a chosen start is the one start of the choice",
+  );
   return start.fields
     .filter((field) => field.isRequired)
     .flatMap((field) => fieldViolation(context, found, start, field) ?? []);

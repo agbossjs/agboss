@@ -17,6 +17,7 @@ import {
   type StoredToolFiles,
 } from "./state.js";
 import { stopErrorOf } from "./tool-stops.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { totalCost } from "../../finops/usage.js";
 import { meshLimitAt, type MeshLimitPlace } from "../../mesh/mesh-errors.js";
 import { meshLimitErrorOf } from "../../mesh/mesh-wire.js";
@@ -200,11 +201,18 @@ export function makeCollectNode(
       const record = state.callRecords[call.callId];
       return record === undefined ? [] : [record];
     });
+    const retrievals = calls.flatMap((call) =>
+      (state.results[call.callId]?.searches ?? []).map((search): RagCallRecord => ({
+        ...search,
+        turnIndex: state.history.length,
+      })),
+    );
     return {
       messages,
       move: null,
       approvals: decidedCalls(state, calls, deps),
       trajectory,
+      retrievals,
       ...(files.messages.length === 0
         ? {}
         : {

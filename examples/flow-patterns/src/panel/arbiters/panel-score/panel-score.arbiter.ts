@@ -1,7 +1,7 @@
 import { DecisionsModelProvider } from "../../../model-providers/openrouter.model-provider.js";
 import {
   Arbiter,
-  ArbiterModel,
+  ArbiterDecisionModel,
   Arbitrate,
   Decision,
   Metadata,
@@ -31,10 +31,11 @@ const CRITERIA = new Map<unknown, string>([
   name: "panel-score-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: DecisionsModelProvider,
-  deps: [ArbiterModel],
+  maxModelCalls: 1, // one decision per answer
+  deps: [ArbiterDecisionModel],
 })
 export class PanelScoreArbiter {
-  constructor(private readonly arbiterModel: ArbiterModel) {}
+  constructor(private readonly arbiterModel: ArbiterDecisionModel) {}
 
   @Arbitrate(SkillsScoreAgent, CultureScoreAgent, HireScoreAgent)
   async isCounted(answer: PanelAnswer): Promise<boolean> {

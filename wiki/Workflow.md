@@ -155,6 +155,7 @@ export class MainRouter {}
 ```ts file=offer.components.ts
 import { inline, Action, Agent, WorkflowFinish, WorkflowStart, oneOf, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { Bool, Text } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 
 export class ShortlistDto {
   @Text({ prompt: "the shortlisted candidates" })
@@ -184,13 +185,13 @@ export class DraftAgent {}
 export class ReviewerAgent {}
 @Agent({ name: "editor-agent", description: "Rewrites the draft by the review notes", prompt: inline("Rewrite the draft."), model: "moonshotai/kimi-k2.6", input: { draft: OfferDraftDto, changes: ChangesRequestedDto }, output: OfferDraftDto, executionLimits: { maxVisits: 2 } })
 export class EditorAgent {}
-@Action({ name: "notify-recruiter-action", description: "Tells the recruiter the offer failed", input: { draft: OfferDraftDto } })
+@Action({ name: "notify-recruiter-action", description: "Tells the recruiter the offer failed", effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable", input: { draft: OfferDraftDto }, timeout: seconds(30) })
 export class NotifyRecruiterAction implements ActionHandler<NotifyRecruiterAction> {
   async execute(input: InputOf<NotifyRecruiterAction>): Promise<void> {
     await Promise.resolve(input.draft.text);
   }
 }
-@Action({ name: "send-offer-action", description: "Sends the approved offer", input: { draft: OfferDraftDto }, output: OfferSentDto })
+@Action({ name: "send-offer-action", description: "Sends the approved offer", effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore", input: { draft: OfferDraftDto }, output: OfferSentDto, timeout: seconds(30) })
 export class SendOfferAction implements ActionHandler<SendOfferAction> {
   execute(input: InputOf<SendOfferAction>): Promise<OutputOf<SendOfferAction>> {
     return Promise.resolve({ delivered: input.draft.text.length > 0 });
@@ -266,6 +267,7 @@ path after it then reaches a finish only through the undo, newest first; `agboss
 
 <!-- snippet-context
 import { Action, Metadata, Workflow, WorkflowFinish, WorkflowStart, onStart, toAction, toFinish, Ttl, type ActionHandler, type InputOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { OfferDraftDto } from "./offer.components.js";
 // @snippet
 @WorkflowStart({ name: "audit-workflow-start", description: "A draft", input: OfferDraftDto })
@@ -277,7 +279,7 @@ export class AuditWorkflow {}
 -->
 
 ```ts
-@Action({ name: "audit-log-action", description: "Writes the draft to the audit log", input: { draft: OfferDraftDto } })
+@Action({ name: "audit-log-action", description: "Writes the draft to the audit log", effect: "at-least-once", reason: "a duplicate audit line is acceptable", input: { draft: OfferDraftDto }, timeout: seconds(30) })
 export class AuditLogAction implements ActionHandler<AuditLogAction> {
   async execute(input: InputOf<AuditLogAction>): Promise<void> {
     await Promise.resolve(`${Metadata.createdBy(input.draft).name}: ${input.draft.text}`);
@@ -294,6 +296,7 @@ type, like any other.
 <!-- snippet-context
 import { inline, Action, Agent, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toAction, toFinish, Ttl, listOf } from "@agboss/core";
 import { Bool, Integer, Text, WorkflowStartTextDto } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 
 export class CompanyDto {
   @Text({ prompt: "the company's name" })
@@ -323,11 +326,11 @@ export class CompanyCheckAgent {}
 export class RankerAgent {}
 @WorkflowFinish({ name: "ranking-workflow-finish", description: "The ranking", output: RankingDto })
 export class RankingWorkflowFinish {}
-@Action({ name: "send-receipt-action", description: "Sends the receipt", input: { payment: PaymentDto } })
+@Action({ name: "send-receipt-action", description: "Sends the receipt", effect: "at-least-once", reason: "a duplicate receipt mail is acceptable", input: { payment: PaymentDto }, timeout: seconds(30) })
 export class SendReceiptAction {
   async execute(): Promise<void> {}
 }
-@Action({ name: "update-crm-action", description: "Updates the CRM", input: { payment: PaymentDto } })
+@Action({ name: "update-crm-action", description: "Updates the CRM", effect: "at-least-once", reason: "a repeated CRM update is acceptable", input: { payment: PaymentDto }, timeout: seconds(30) })
 export class UpdateCrmAction {
   async execute(): Promise<void> {}
 }
@@ -436,8 +439,9 @@ side path runs the open undo actions newest first (`[flow.uncompensated-action]`
 undo (`[flow.uncommitted-action]`); `committedBy` without `compensateWith` has no effect
 (`[action.committer-without-compensator]`). A path nested more
 than 4 levels deep is a warning (`[flow.path-too-deep]`), as is a per-item child that cannot fail
-softly (`[graph.child-without-failure-finish]`) and a committer no path from its action reaches
-(`[flow.committer-unreachable]`) — errors under `--strict`.
+softly (`[graph.child-without-failure-finish]`) — errors where `gates.yaml` says `language: { warnings: error }`.
+A committer no path from its action reaches is an error (`[flow.committer-unreachable]`, a warning
+before 0.1.2: the guarantee S6 rests on it, [Guarantees](Guarantees)).
 
 ## Testing
 

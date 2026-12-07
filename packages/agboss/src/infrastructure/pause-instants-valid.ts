@@ -15,6 +15,9 @@ export function assertPauseInstants(pause: PauseRecord): void {
   assertValidInstant(pause.expiresAt, "expiresAt");
   assertValidInstant(pause.remindAt, "remindAt");
   assertValidInstant(pause.boundAt, "boundAt");
+  assertValidInstant(pause.nextPollAt, "nextPollAt");
+  assertValidInstant(pause.pollClaimedUntil, "pollClaimedUntil");
+  assertValidInstant(pause.lastPolledAt, "lastPolledAt");
   assertValidInstant(pause.closedFirst?.resolvedAt, "closedFirst.resolvedAt");
   for (const [index, entry] of pause.trail.entries()) {
     assertValidInstant(entry.at, `trail[${String(index)}].at`);

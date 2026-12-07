@@ -1,0 +1,136 @@
+# Erasure
+
+Erasing a person's data by key, behind the cancel fence, and what is reported (#1471,
+[ADR-0037](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row)). A request for erasure names a
+person, not a company: one owner of a tenant, sometimes one conversation, sometimes the whole tenant.
+
+## What an operator runs
+
+| Command | What it does |
+| --- | --- |
+| `agboss erase tenant --tenant <id> --dry-run` | what the selector reaches; no job, no block |
+| `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>` | erases the threads that owner holds and everything under them |
+| `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread |
+| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>` | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
+| `agboss erase status <jobId>` | where a request is: the final report, or its progress |
+| `agboss erase cancel <jobId> --yes` | calls off a request still in phase 1 |
+
+`--provenance-manifest-out <file.jsonl>` on `tenant`, `owner` and `thread` streams every execution tree and thread the
+request reaches, before anything is erased; `agboss eval find-provenance (--execution <ids> | --thread <ids> |
+--tenant <id> | --from-file <manifest.jsonl>)` then finds the eval cases and drafts in the project's tracked files
+that name them (file, line and id; never a line's text).
+
+An erasure needs `--dry-run` or its selector confirmed (`--confirm <selector>`, or `--yes`): nothing is asked of a
+pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)`, `app.erasureStatus(jobId)` and
+`app.cancelErasure(jobId)` are the same operations in code.
+
+## The two phases
+
+1. **Block, cancel, drain.** The request is a durable job (`agboss_erasure_jobs`) and holds a block that refuses
+   every new start, resume, A2A and MCP request for its keys. Every live tree of the scope gets the cancel mark and
+   its undo drains within `undoDrainTimeout` (default 30 s). An undo that does not drain fails the request closed
+   (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
+   the trees whose undo was left.
+2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
+   instance writes anything for the tree (`ExecutionError.Erased`). Then every store executes its data map: rows
+   deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
+   a replayed business key is never charged twice (`EffectErasedError`, `idempotency.erased`).
+
+A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. After a
+request completes, a repeated `eraseData` for the same selector opens a new job (a re-registered person can be
+erased again); an owner nobody knows is a report of zeros.
+
+## Calling a request off
+
+While a request is in phase 1 (`blocked`), `app.cancelErasure(jobId)` / `agboss erase cancel <jobId>` atomically
+marks it `cancelled` and releases its block; the trees it already cancelled stay cancelled. Phase 2 (`erasing`) and a
+completed request are refused (`erasure.cannot-cancel`, exit 4): `erased_at` cannot be undone. An unknown id is
+`erasure.unknown-job` (exit 3).
+
+## The report
+
+What was erased, tombstoned and cleared by store; what was kept and why (cost-ledger amounts, lease rows with opaque
+ids and marks); the trees no key reaches (`trees.notSelected`: only a tenant erasure reaches them); the unfinished
+undos; and what is out of reach — the tracing backend, logs, backups, in-flight object-storage uploads and the eval
+cases in git (counted, at most 100 ids sampled). An owner's erasure says that identities recorded as actors in other
+owners' executions are not selected by an owner: an actor has a selector of its own.
+
+## Who answered: `ApprovalRecord.by`
+
+A decision names no person: for a delegate pause `by` is `"an approver"` (the thread's owner for an owner's pause, the
+channel's name for a decision a channel made at once). The actor's id lives only in the pause's own records.
+
+## Anonymising an actor
+
+An actor is who answered a pause, who was assigned to it, who gave a command: a name the application gave, not an
+owner. An owner's erasure does not select it (the report says so); `app.eraseData({ tenantId, actorId })` /
+`agboss erase actor` replaces the identity instead of deleting anything, and blocks no start.
+
+**This is keyed pseudonymisation (GDPR Art. 4(5)), not anonymisation in the strict sense** (the API names keep
+`anonymise*`: `anonymiseOrgId`, `anonymisationSecret`, `StoreReport.anonymised`). While an instance holds the
+`anonymisationSecret` / `piiSecret`, a low-entropy id such as a staff number can be checked by brute force against a
+pseudonym; the replacement becomes irreversible only once the key is rotated out and destroyed. Use a dedicated
+`anonymisationSecret` and high-entropy opaque actor ids. The report's notices and the CLI's output say so.
+
+- **What is replaced.** `actor.id` and the assignees' ids, in the six stores that name an actor: a pause (its
+  assignees, its trail, its answer), a paused run's pending pauses, a mailbox's notices and recipient, the pause-answer
+  log, the thread status history's `actor`, and the kept executions' `pauses[]` and `children[].pauses[]`. Never a
+  payload: a decision, a tool's arguments or a reason that happens to equal the id stays as it is. The decisions, their
+  times, every other actor and every other tenant are as they were. The organisation (`PauseActor.orgId`) stays unless
+  `anonymiseOrgId: true` (`--anonymise-org-id`).
+- **The pseudonym.** One per actor and tenant, deterministic and one-way: `"anon:" + HMAC(key, ["actor-pseudonym",
+  tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
+  `"anon-org:" + HMAC(key, ["actor-org", tenantId, orgId])` each over a JSON array, so a colon in an id never
+  collides and one person's pseudonyms of two tenants cannot be linked. The key is
+  `@DatabaseStorage({ anonymisationSecret })` when the storage names one (never rotated), else derived from `piiSecret`
+  (a `previousPiiSecret` is probed too, so a pseudonym once given is reused). With neither the request fails closed
+  (`erasure.no-anonymisation-key`, `erase.no-anonymisation-key` exit 3).
+- **No raw id comes back.** The request records `{ tenantId, lookupHash, pseudonym, anonymiseOrgId, keyChecks }` in
+  `agboss_actor_rewrites` in the transaction that opens its job, once under the lookup hash of every key the instance
+  holds (the current root's and the previous one's), so an instance still on the old key during a rotation reads it
+  too; every write to an actor-bearing store reads it, so an execution that finishes while the request runs cannot
+  write the id back. A tenant that has a rewrite and an instance with no key refuses the write
+  (`erasure.actor-key-missing`).
+- **A lost key fails closed.** Each rewrite carries the key checks (an HMAC of a constant) of the keys it was written
+  under. A tenant that has a rewrite none of the instance's keys can read (the old `piiSecret` was retired without
+  `previousPiiSecret`, or `anonymisationSecret` was named instead of `piiSecret`) refuses its writes and any new actor
+  request (`erasure.actor-key-mismatch`): a second pseudonym or a raw id would follow. Keep the old key as
+  `previousPiiSecret` (or restore it) until no rewrite depends on it.
+- **The index.** `agboss_actor_index (tenant_id, actor_id, store, ref)` says which rows name which actor, so the request
+  reads one actor's rows by an index and never scans a table. A store writes it in the transaction that writes the row;
+  an `AFTER DELETE` trigger drops what a deleted row indexed (a retention sweep, an owner's or a thread's erasure); a
+  tenant's erasure deletes it and the rewrites. In memory the rows are scanned.
+- **The job.** An actor job starts in phase 2 (nothing to block or drain). It keeps the lookup hash and, for as long as
+  it runs, the actor's id sealed (AES-256-GCM under the job, `PiiKeyPurpose.ErasureJobSeal`) so any instance can finish
+  it after a crash; the sealed id is wiped in the transaction that completes the job, or ends it (a tenant's erasure ends
+  the tenant's unfinished actor jobs in its own transaction). Before any erasure completes, every SQLite file of its
+  stores is checkpointed and its write-ahead log truncated; a log a reader holds ends the request as
+  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`. A repeated request under a
+  rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
+  id (SQLite runs with `secure_delete`).
+- **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused
+  before anything changes (`erasure.blocked-by-open-pauses`; `erase.blocked-by-open-pauses`, exit 4), the error's
+  `pauseIds` naming them for `app.reassignPause`, unless `reassignOpenPausesTo` (`--reassign-open-pauses-to`) moves them
+  first. A pause opened for the actor after the request began names the pseudonym and cannot be answered by the person.
+- **Not done.** The free text an actor wrote stays; so does the audit trail of an approval: a project that must
+  keep or drop it decides, the report says what each action did.
+
+## How it is proved
+
+[Guarantees](Guarantees) P9 says an erased subject leaves no payload behind. `storeConformance({ …, erasure })` (#1472) runs
+`erasure (<name>)` over the stores of a set on one backing store, given as `{ name, reset?, world(context) → { stores, rawRows() } }` — a store
+package gives its own `rawRows()` (every row of every table, collection or key family, read from the backend, never through a store)
+and the stores it has. The contract plants a canary in every payload and identity field of every record, for two tenants, two owners each and
+two actors per tenant, erases one scope and reads the rows: the subject's canary is nowhere, every other canary is where it was, the tombstoned
+stores keep their keys. A collection a request cannot select (`notSelected` in the report) may keep a canary of a scope — but never a collection
+that holds an actor's identity. The fault cases freeze a writer inside each payload-writing store, finish an erasure another instance
+began, refuse a start meanwhile, ask twice and refuse an actor who is the one assignee of an open pause. A column the data map calls
+personal that no canary reaches fails by name, so a store that gains a field has to give it a case.
+
+The cases that need the application's layer run over the same stores: the `OrderedCheckpointSaver` a loop writes through when the
+host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
+(the request fails closed with nothing erased and its block kept; `abandonUndo` goes on and names the tree; a request asked again
+after the undo drained completes by itself), and the cancel mark a lease take reads (#1238: a read that fails is an error at a take,
+none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The in-memory
+stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
+not offered; the SQLite file is the proof for the core.

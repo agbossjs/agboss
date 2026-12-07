@@ -19,7 +19,7 @@ import type { ChannelSenderAsk } from "../../../src/channels/channel-sender.js";
 import { Action } from "../../../src/flow/decorators/action.js";
 import {
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -32,7 +32,7 @@ import {
   ToolApproval,
   inline,
 } from "../../../src/index.js";
-import { days } from "../../../src/units/index.js";
+import { days, seconds } from "../../../src/units/index.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import type { RagRetrieval } from "../../../src/rag/types.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
@@ -61,6 +61,8 @@ export class Revealed {
 @Tool({
   name: "reveal-tool",
   description: "Reveals",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Revealed,
   deps: [Vault],
@@ -98,7 +100,14 @@ export class MaskSecret implements PiiPolicyHandler {
   }
 }
 
-@Action({ name: "stamp-action", description: "Stamps", deps: [Vault] })
+@Action({
+  timeout: seconds(30),
+  name: "stamp-action",
+  description: "Stamps",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  deps: [Vault],
+})
 export class StampAction {
   constructor(private readonly vault: Vault) {}
   execute(): Promise<void> {
@@ -130,7 +139,13 @@ export class KeptDto {
   text!: string;
 }
 
-@Judge({ name: "strict", model: "test/strict", output: KeptDto, deps: [Vault, JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "strict",
+  model: "test/strict",
+  output: KeptDto,
+  deps: [Vault, JudgeChatModel],
+})
 export class StrictJudge implements JudgeHandler<KeptDto> {
   constructor(private readonly vault: Vault) {}
   judge({ output }: JudgeInput<KeptDto>): Promise<JudgeVerdict> {

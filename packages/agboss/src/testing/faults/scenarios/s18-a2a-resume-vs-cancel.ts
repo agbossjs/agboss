@@ -128,13 +128,16 @@ export const s18cResumedNotRun: RunnableFaultScenario = {
   title:
     "18c: an A2A task's resume takes its pause, frozen before its pass; a cancel on another pod finds it running and requests its cancel — the tree runs nothing more, CANCELED",
   run: async (cluster) => {
-    const { a, b, taskId, resumed } = await raced(
+    // neither pod's sweep may acquire the lease and finish the pass before b's cancel is durable
+    const { a, b, taskId, releasePass, resumed } = await raced(
       cluster,
       "o-18c",
       StoreHoldPoint.PauseResolve,
       HoldPhase.After,
+      { holdPass: true },
     );
     const cancel = await a2aCall(cluster, b, "CancelTask", { id: taskId });
+    await releasePass();
     expectThat(
       cluster,
       isResumedFirst(cluster, a, b),

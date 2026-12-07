@@ -28,6 +28,8 @@ export const approvedRecipients: string[] = [];
 @Tool({
   name: "send-approved-email-tool",
   description: "Sends an email once approved",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: EmailSend,
   output: EmailSent,
   approval: ChatAppToolApproval,
@@ -75,7 +77,7 @@ export class MailFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(MailStart).toAgent(MailerAgent).toFinish(MailFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
   providers: [ApprovalDesk, Outbox],
 })
 export class MailWorkflow {}

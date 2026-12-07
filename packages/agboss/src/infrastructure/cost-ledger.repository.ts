@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { COST_LEDGER_DATA_MAP } from "./store-data-maps.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import { isDate } from "node:util/types";
 import type { BudgetScope } from "../budgets/budget.js";
@@ -245,6 +247,9 @@ export const counterKeyOf = (counter: CostCounter): string =>
  */
 @Injectable()
 export class InMemoryCostLedgerRepository extends CostLedgerRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
+
   readonly #spent = new Map<string, { usd: number; tokens: number }>();
   readonly #limits = new Map<string, BudgetLimit>();
   /** Each entry's `ledgerId` and when it was made, in ms (kept as a number: no caller's `Date`). */

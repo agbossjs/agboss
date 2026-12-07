@@ -3,7 +3,12 @@ import type { ModelFileLimit as FileLimit } from "../../files/model-files.js";
 import type { WorkflowRecord } from "../../flow/context/execution-context.js";
 import type { JudgeRejection, StepCoordinates } from "../../graph/step-coordinates.js";
 import { MORE_STEP_SPECS } from "./step-error-specs-more.js";
-import { STEP_SPECS, type PauseExpiredFacts, type StepDefaulted } from "./step-error-specs.js";
+import {
+  STEP_SPECS,
+  type CodeTimeoutFacts,
+  type PauseExpiredFacts,
+  type StepDefaulted,
+} from "./step-error-specs.js";
 import type { Milliseconds } from "../../units/index.js";
 // a paid family: its errors read their spend through the report finops/cost-report sets
 import "../../finops/cost-report.js";
@@ -15,6 +20,7 @@ export enum StepErrorKind {
   QualityGate = "quality-gate",
   Action = "action",
   ActionOutcomeUnknown = "action-outcome-unknown",
+  CodeTimeout = "code-timeout",
   Router = "router",
   RouterDecision = "router-decision",
   ExternalTask = "external-task",
@@ -38,6 +44,7 @@ export type StepError =
   | StepError.QualityGate
   | StepError.Action
   | StepError.ActionOutcomeUnknown
+  | StepError.CodeTimeout
   | StepError.Router
   | StepError.RouterDecision
   | StepError.ExternalTask
@@ -84,6 +91,14 @@ export declare namespace StepError {
     "step.action.outcome-unknown"
   > &
     StepCoordinates & { readonly action: string; readonly timeout: Milliseconds };
+  /**
+   * The code of a read-only component — a code router, arbiter, judge, guardrail, a `@ChannelSelector`, a
+   * pause hook — ran past its timeout (`defaults.actions.timeout`, #1462). Unlike an action it changes
+   * nothing, so the outcome is not unknown: the step failed, and a retry is safe. `codeName` names the
+   * component, `codeKind` its kind.
+   */
+  export type CodeTimeout = PaidErrorVariant<StepErrorKind.CodeTimeout, "step.code-timeout"> &
+    CodeTimeoutFacts;
   /** A router's model call or its `route()` failed. */
   export type Router = PaidErrorVariant<StepErrorKind.Router, "step.router"> &
     StepCoordinates & { readonly router?: string | undefined };
@@ -173,6 +188,7 @@ export const StepError: FamilyConstructor<
     QualityGate: StepError.QualityGate;
     Action: StepError.Action;
     ActionOutcomeUnknown: StepError.ActionOutcomeUnknown;
+    CodeTimeout: StepError.CodeTimeout;
     Router: StepError.Router;
     RouterDecision: StepError.RouterDecision;
     ExternalTask: StepError.ExternalTask;
@@ -203,6 +219,7 @@ export const StepError: FamilyConstructor<
       "an action ran past its timeout: its effect may have happened",
       "step.action.outcome-unknown",
     ],
+    CodeTimeout: ["a read-only component's code ran past its timeout", "step.code-timeout"],
     Router: STEP_SPECS.router,
     RouterDecision: STEP_SPECS.routerDecision,
     ExternalTask: STEP_SPECS.externalTask,

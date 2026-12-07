@@ -105,7 +105,7 @@ export function recursionRules(
  * executions from 1 (`[limits.max-concurrent-executions-invalid]`, an error: 0 would stop the tree);
  * a child workflow's own value limits its subtree and cannot exceed its parent's — a larger one is
  * never reached, so it is a warning (`[limits.child-concurrency-above-parent]`, an error under
- * `--strict`).
+ * `language: { warnings: error }`).
  */
 
 /** The error of a workflow whose `executionLimits.maxConcurrency` is not a whole number from 1. */

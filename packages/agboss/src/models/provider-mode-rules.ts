@@ -9,6 +9,7 @@ import {
   modelProviderOf,
   type ModelProviderType,
 } from "./model-provider.decorator.js";
+import { ModelKind } from "./model-kind.js";
 import { modelPricesProblemOf } from "./cost.js";
 import { fallbackCycleOf } from "./fallback-chain.js";
 import { listedModelProvidersOf, withFallbacks } from "./resolution.js";
@@ -57,7 +58,8 @@ export function providerModeViolations(
 
 /**
  * `[limits.timeout-invalid]` (#1141) for every listed model provider and breaker fallback whose
- * `timeout` is above its maximum: a call's timer would fire at once.
+ * `timeout` is above its maximum: a call's timer would fire at once. `[limits.timeout-required]` (#1462) for a
+ * chat driver or transport with no `maxStreamDuration` (the types require it; plain JavaScript may leave it out).
  */
 export function providerTimeoutViolations(
   application: string,
@@ -65,8 +67,21 @@ export function providerTimeoutViolations(
 ): RuleViolation[] {
   const classes = withFallbacks(listedModelProvidersOf(providers));
   return classes.flatMap((cls) => {
-    const { name, timeout } = modelProviderOf(cls);
-    const problem = timerProblemOf("timeout", timeout, MAX_TIMEOUT);
+    const options = modelProviderOf(cls);
+    const { name, timeout, maxStreamDuration } = options;
+    // a chat driver and a transport stream: their answer needs a total ceiling (#1462); a decisions driver does not stream
+    const streams = !isDriverOptions(options) || options.driver.kind === ModelKind.Chat;
+    if (streams && maxStreamDuration === undefined) {
+      const message =
+        `${name} (${cls.name}): no maxStreamDuration — a streamed answer needs a total wall-clock ceiling ` +
+        "(timeout bounds only the silence between two chunks): @ModelProvider({ …, maxStreamDuration: minutes(5) })";
+      return [violation("limits.timeout-required", message, [application])];
+    }
+    const problem =
+      timerProblemOf("timeout", timeout, MAX_TIMEOUT) ??
+      (maxStreamDuration === undefined
+        ? undefined
+        : timerProblemOf("maxStreamDuration", maxStreamDuration, MAX_TIMEOUT));
     return problem === undefined
       ? []
       : [violation("limits.timeout-invalid", `${name} (${cls.name}): ${problem}`, [application])];

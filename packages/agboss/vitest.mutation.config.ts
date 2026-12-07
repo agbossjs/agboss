@@ -25,10 +25,14 @@ export default defineConfig({
       "tests/core/defined-of.test.ts",
       // #1356: tests that run files the shards mutate and sat outside their include list
       "tests/infrastructure/pause-fence-units.test.ts",
+      // #1336: the tree-fence row, apart from the lease row, on both stores
+      "tests/infrastructure/tree-fence-stores.test.ts",
       "tests/infrastructure/sqlite/sqlite-hold-same-tick.test.ts",
       "tests/app/{idempotency-*,stop,cancel-tree-units,cancel-requests-units,unwinding-takeover-units}.test.ts",
       "tests/infrastructure/{reclaim-pause-fence,cluster-lease}.test.ts",
       "tests/infrastructure/sqlite/{sqlite-fenced-effect,sqlite-fencing-edges,sqlite-run-once-hold}.test.ts",
+      // #1458: the framework's hold on both tree-fence rows, through the lease contract
+      "tests/infrastructure/{framework-hold-stores,framework-hold-edges,execution-hold}.test.ts",
     ],
   },
 });

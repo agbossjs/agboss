@@ -118,6 +118,7 @@ describe("#1325a: the error families", () => {
         "ExecutionError",
         "FileError",
         "GuardrailError",
+        "HistoryError",
         "IdempotencyError",
         "LimitError",
         "McpError",

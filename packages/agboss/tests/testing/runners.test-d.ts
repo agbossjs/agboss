@@ -18,6 +18,8 @@ import {
 } from "../../src/testing/index.js";
 import type * as Testing from "../../src/testing/index.js";
 import type { MissingGeneratedTypes } from "../../src/flow/generated-types.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
+import type { CassetteCheck } from "../../src/testing/vcr-check.js";
 import { OffRouteRouter } from "./units/fakes.js";
 import { ContactPiiPolicy, GroundedJudge, HandbookRag, SearchJobsTool } from "./fixtures/units.js";
 
@@ -89,5 +91,32 @@ describe("#1328b: testModule, testAgent and the boundary mocks", () => {
     expectTypeOf<Testing.A2AStub["thenFail"]>().toBeFunction();
     // @ts-expect-error — a stub takes errors, not values, as failures
     void ({} as Testing.RagStub).thenFail("down");
+  });
+});
+
+describe("#996: inline documents and the decide-only component", () => {
+  it("documents is an option of a knowledge base only", () => {
+    const documents = [{ id: "a", source: "a.md", text: "a" }];
+    expectTypeOf(testUnit(HandbookRag, { documents })).toEqualTypeOf<RagRunner>();
+    // @ts-expect-error a tool has no documents
+    testUnit(SearchJobsTool, { documents });
+  });
+
+  it("a class with only decide(request) is a single-purpose component", () => {
+    class DecideOnly {
+      decide(_request: { readonly text: string }): string {
+        return "";
+      }
+    }
+    expectTypeOf<Testing.IsComponentUnit<DecideOnly>>().toEqualTypeOf<true>();
+  });
+});
+
+describe("#996: the removed names", () => {
+  it("ComponentKind.FileMasker is FileRedactor, and CassetteCheck has no hints", () => {
+    // @ts-expect-error — renamed to ComponentKind.FileRedactor
+    ComponentKind.FileMasker.toString();
+    expectTypeOf<`${ComponentKind.FileRedactor}`>().toEqualTypeOf<"file-redactor">();
+    expectTypeOf<CassetteCheck>().not.toHaveProperty("hints");
   });
 });

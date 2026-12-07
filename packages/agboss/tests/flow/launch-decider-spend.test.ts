@@ -27,7 +27,7 @@ function depsAnswering(args: Record<string, unknown>, cost: number): LaunchDecid
   const chat = { bindTools: () => ({ invoke: () => Promise.resolve(reply) }) };
   return {
     gateway: { chatModel: () => chat, routeTo: () => Promise.reject(new Error("unused")) } as never,
-    chatDefaults: { temperature: 0 },
+    chatDefaults: { temperature: 0, maxTokens: 1000 },
   };
 }
 
@@ -66,7 +66,7 @@ describe("#1366: what a chat model's yes/no decision cost", () => {
         chatModel: () => chat,
         routeTo: () => Promise.reject(new Error("unused")),
       } as never,
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     };
 
     const outcome = await createLaunchDecider("desk", model, deps).decide(request);

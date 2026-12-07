@@ -1,4 +1,5 @@
 import type { PauseActor } from "../../channels/pause-contexts.js";
+import { nameOf } from "../../components/name-of.js";
 import type { Class } from "../../components/injection.js";
 import type { PauseOutputOf } from "../../flow/generated-types.js";
 
@@ -46,3 +47,11 @@ export function replyToPause(
 ): EvalPauseScript {
   return Object.freeze({ target, reply, ...options });
 }
+
+/** A pause script as plain data, its target by its `name`: what a case's hash reads (#886). */
+export const pauseScriptDataOf = (script: EvalPauseScript): Record<string, unknown> => ({
+  target: nameOf(script.target),
+  ...(script.decision === undefined ? {} : { decision: script.decision }),
+  ...(script.reply === undefined ? {} : { reply: script.reply }),
+  ...(script.actor === undefined ? {} : { actor: script.actor }),
+});

@@ -41,7 +41,7 @@ import {
 } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import type { ExecutionOutput } from "../../src/app/types.js";
-import { usd } from "../../src/units/index.js";
+import { usd, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
 import {
@@ -199,6 +199,7 @@ class NotAMemory {}
 class OddAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "odd-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -240,7 +241,7 @@ describe("#120 AC10, #1303: @Memory at assembly", () => {
       }),
       expect.objectContaining({
         code: "memory.invalid-setting",
-        message: "misnamed: summaryMaxTokens 1.5 — a whole number from 1, or TokenLimit.ModelMax",
+        message: "misnamed: summaryMaxTokens 1.5 — a whole number from 1",
       }),
       expect.objectContaining({
         code: "memory.invalid-setting",

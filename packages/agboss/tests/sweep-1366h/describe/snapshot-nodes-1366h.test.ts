@@ -7,7 +7,6 @@
 import { describe, expect, it } from "vitest";
 import { Application } from "../../../src/application/application.js";
 import { applicationOf } from "../../../src/application/assemble.js";
-import { DEFAULT_MAX_TOKENS } from "../../../src/config/types.js";
 import { nodesOf, type NodeSnapshot } from "../../../src/describe/snapshot-nodes.js";
 import type { AssembledWorkflow } from "../../../src/workflow.js";
 import { PiiPolicy } from "../../../src/pii/pii-policy.decorator.js";
@@ -17,6 +16,7 @@ import { NotesDeskApplication } from "../../memory/compaction.fixture.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestApplication } from "../../fixtures/test-workflow/test.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 const outlineApplication = async () => {
   @Application({
@@ -25,6 +25,7 @@ const outlineApplication = async () => {
     version: "1.0.0",
     workflows: [OutlineWorkflow],
     budgets: TEST_BUDGETS,
+    defaults: { models: { maxTokens: 8192 }, actions: { timeout: seconds(30) } },
   })
   class OutlineApplication {}
   return OutlineApplication;
@@ -66,7 +67,7 @@ const withConfig = (
 describe("#1366: an agent's settings as resolved", () => {
   it("its own reasoning, output ceiling, tools, judges and retries win over the defaults", () => {
     const workflow = withConfig(
-      { thinking: "low", maxTokens: 900 },
+      { thinking: { budgetTokens: 2000 }, maxTokens: 900 },
       {
         "coder-agent": {
           thinking: "none",
@@ -96,7 +97,7 @@ describe("#1366: an agent's settings as resolved", () => {
     expect(researcher?.reasoning).not.toBe(coder?.reasoning);
   });
 
-  it("no reasoning set anywhere is the provider's; no output ceiling set is the framework's", () => {
+  it("no reasoning set anywhere is the provider's; no output ceiling set is shown unset (assembly refuses it, #1462)", () => {
     const workflow = withConfig(
       { thinking: undefined, maxTokens: undefined },
       { "coder-agent": { thinking: undefined, maxTokens: undefined, tools: undefined } },
@@ -106,7 +107,7 @@ describe("#1366: an agent's settings as resolved", () => {
 
     expect(coder).toMatchObject({
       reasoning: "provider",
-      maxTokens: DEFAULT_MAX_TOKENS,
+      maxTokens: undefined,
       tools: [],
       rag: [],
       judges: [],

@@ -35,6 +35,7 @@ function client(
   const options: ResilienceOptions = {
     provider: "openrouter",
     timeout: seconds(5),
+    maxStreamDuration: minutes(5),
     retryPolicy,
     clock,
     random: () => 0.5,
@@ -120,6 +121,7 @@ describe("AC6: retry policies — only the listed failures, Retry-After honoured
       provider: "p",
 
       timeout: seconds(1),
+      maxStreamDuration: minutes(5),
       retryPolicy: RetryPolicy.fixed({
         maxAttempts: 2,
         delay: seconds(0),
@@ -232,6 +234,7 @@ describe("#266 AC6: backoff is the retry policy's, and a sleeping retry holds no
         provider: "p-model-provider",
 
         timeout: seconds(30),
+        maxStreamDuration: minutes(5),
         retryPolicy: RetryPolicy.exponential({
           maxAttempts: 3,
           initialDelay: seconds(1),

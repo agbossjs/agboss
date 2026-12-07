@@ -1,4 +1,5 @@
 import { Application } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { OffsiteBookingWorkflow } from "./approvals/workflows/offsite-booking/offsite-booking.workflow.js";
 import { TerminalPurchaseApprovalChannel } from "./approvals/channels/terminal-purchase-approval.channel.js";
 import {
@@ -59,7 +60,7 @@ import { FlowPatternsDatabaseStorage } from "./storages/flow-patterns.database-s
  * — the ledger of its tenant and application budgets, the records, the pauses, the checkpoints, the
  * leases and the tree keys —, so two pauses wait at once and survive a restart, and another instance on
  * the file continues them (#261: an in-memory ledger or pause store is an assembly warning, an error
- * under `agboss check --strict`). The storage also names the application's idempotency and PII secrets
+ * under `language: { warnings: error }`). The storage also names the application's idempotency and PII secrets
  * (#825, #120), read through `defineEnv`. Its model providers (#266, #1313) are OpenRouter (the application's own
  * `modelProvider`) and the Decisions API, both read from `OPENROUTER_API_KEY` (`OPENROUTER_BASE_URL` points them at a proxy), and the offline
  * transport `HarnessModelProvider` for the `harness/…` models (#385), which needs no key. The
@@ -87,6 +88,10 @@ import { FlowPatternsDatabaseStorage } from "./storages/flow-patterns.database-s
     KycWorkflow,
     AudioNoteWorkflow,
   ],
+  defaults: {
+    models: { maxTokens: 8192 }, // an output ceiling of every chat model that names none (#1462): no built-in value
+    actions: { timeout: seconds(30) }, // every action and code step: its own, its workflow's, else this (#1462)
+  },
   observers: [DeskMetricsObserver],
   healthChecks: [OrderDeskHealthCheck],
   executionLimits: { maxConcurrentSteps: 16 }, // agent, router and action steps of one instance at once (#332)

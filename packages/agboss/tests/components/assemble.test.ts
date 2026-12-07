@@ -80,7 +80,7 @@ describe("components — assembly", () => {
     });
     expect(bundle.config.agents["greeter-agent"]).toMatchObject({
       model: "test/alpha",
-      thinking: Reasoning.on({ effort: ReasoningEffort.Low }),
+      thinking: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2000 } }),
       description: "Greets people",
     });
     const text = bundle.prompts["greeter-agent"];

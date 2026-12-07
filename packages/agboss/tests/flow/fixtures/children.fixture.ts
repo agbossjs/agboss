@@ -34,6 +34,7 @@ import {
 import { CompanyDto } from "./data-dtos.js";
 import { WorkflowStartTextDto } from "./dtos.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #263 — the issue's child workflow and its three parents: one child per item of a list, one child
@@ -88,8 +89,10 @@ export class DeepDiveAgent {}
 export class GraderAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "mark-review-failed-action",
   description: "Records that a promising company could not be reviewed",
+  effect: "read-only",
   input: { promising: PromisingCompanyDto },
   output: CompanyReviewFailedDto,
 })
@@ -121,6 +124,7 @@ export class CompanyRejectedWorkflowFinish {}
 export class CompanyReviewFailedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "company-review-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -171,8 +175,10 @@ export class CompanyScreeningWorkflowStart {}
 export class CompanyFinderAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "notify-review-stopped-action",
   description: "Tells the operator that the reviews stopped on a limit",
+  effect: "read-only",
   input: { companies: listOf(CompanyDto) },
 })
 export class NotifyReviewStoppedAction implements ActionHandler<NotifyReviewStoppedAction> {
@@ -206,6 +212,7 @@ export class GradedShortlistWorkflowFinish {}
 export class ScreeningStoppedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "company-screening-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -283,6 +290,7 @@ export class NoOfferFailedWorkflowFinish {}
 export class ReviewErrorWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "job-offer-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -319,6 +327,7 @@ export class PickedOfferWorkflowStart {}
 export class LinkOfferWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "link-offer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

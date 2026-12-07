@@ -1,4 +1,9 @@
+import { logBuild } from "./instance-build.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
+import { operatorCallsOf } from "./operator-calls.js";
+import type { RagTarget } from "../app/erase-rags.js";
+import { erasureResumeOf, ragTargetsOf, type EraseStores } from "./erase-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
 import { assemblyWarningsOf, logStart, warningText } from "./start-log.js";
 import { stopOf, type InstanceParts } from "./graceful-stop.js";
@@ -12,23 +17,15 @@ import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { GracefulStop } from "./graceful-stop.js";
 import { listedProviderCheckOf, rememberListedProviders } from "./listed-providers.js";
-import type {
-  ApplicationHealth,
-  HealthSources,
-  ProjectHealthCheck,
-} from "../health/health-sources.js";
-import { healthCheckOf, type HealthCheckHandler } from "../health/health-check.js";
+import type { ApplicationHealth } from "../health/health-sources.js";
+import { instanceHealthOf } from "./instance-health.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
-import type { RecoverySweep } from "../infrastructure/recovery.js";
-import type { PauseTimers } from "./pause-timers.js";
-import { modelProvidersOf } from "../models/resolution.js";
-import type { StepCapacity } from "../app/step-slots.js";
+import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
-import { lazyLoad } from "../infrastructure/clock.js";
 
 /**
  * The app of an application instance (#261): `execute` runs the workflow its start belongs to (a
@@ -50,11 +47,17 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
 }
 
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
-export interface InstanceSurface extends Pick<
-  Infrastructure,
-  "pausedExecutions" | "executionHistory" | "records"
-> {
+export interface InstanceSurface
+  extends
+    Pick<
+      Infrastructure,
+      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
+    >,
+    EraseStores,
+    Pick<InstanceParts, "ownBuild"> {
   readonly stop: GracefulStop;
+  /** The application's knowledge bases, for an erasure (#1471). */
+  readonly rags: () => readonly RagTarget[];
   /** `app.checkLiveness()` / `app.checkReadiness()` (#300). */
   readonly health: ApplicationHealth;
   /** The assembly warnings, then each workflow's (a config changed without a version bump). */
@@ -104,8 +107,7 @@ export function composeApp(
     // a pause inside a child workflow (#263) is resumed by its root's workflow: the thread's
     if (pause !== undefined && pause.executionId !== pause.rootExecutionId)
       return ofThread(pause.threadId, tenantId);
-    const named = workflows.find((workflow) => workflow.deps.config.name === pause?.workflow);
-    return named ?? first;
+    return workflows.find((workflow) => workflow.deps.config.name === pause?.workflow) ?? first;
   };
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
@@ -124,6 +126,8 @@ export function composeApp(
     close: async (options) => stop.close(options),
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
+    ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    ...operatorCallsOf(surface, ofThread, ofPause, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
   });
@@ -137,72 +141,6 @@ export function composeApp(
 }
 
 /**
- * The probes of an instance, loaded on first use (QUALITY.md → Design: a runtime subsystem loads
- * lazily) — the root import keeps only the decorator, the result builders and the enums.
- */
-function lazyApplicationHealth(sources: HealthSources): ApplicationHealth {
-  let loaded: Promise<ApplicationHealth> | undefined;
-  const health = (): Promise<ApplicationHealth> =>
-    (loaded ??= lazyLoad(import("../health/application-health.js")).then((module) =>
-      module.applicationHealthOf(sources),
-    ));
-  return {
-    checkLiveness: async () => (await health()).checkLiveness(),
-    checkReadiness: async () => (await health()).checkReadiness(),
-  };
-}
-
-/**
- * The probes of one application instance (#300): what `app.checkLiveness()` and
- * `app.checkReadiness()` read — its stop, its recovery sweep, its stores and clock, its model
- * providers and the project's `@HealthCheck`s, created by its container at start.
- */
-
-/** What an instance's probes are made of besides the application. */
-export interface InstanceHealthParts {
-  readonly stop: GracefulStop;
-  readonly sweep: RecoverySweep;
-  readonly timers: PauseTimers;
-  readonly infrastructure: Infrastructure;
-  /** The instance's step slots (#332): readiness reports them when the application caps them. */
-  readonly stepSlots?: StepCapacity | undefined;
-}
-
-/** The project's checks, each with its instance (created at start: its dependencies fail there). */
-function projectChecksOf(
-  checks: readonly Class[],
-  workflows: readonly BuiltApp[],
-): readonly ProjectHealthCheck[] {
-  const [first] = workflows;
-  if (first === undefined) return [];
-  return checks.flatMap((cls) => {
-    const meta = healthCheckOf(cls);
-    // `@HealthCheck` types the class as a `HealthCheckHandler` (its decorator's constraint)
-    return meta === undefined
-      ? []
-      : [{ meta, handler: first.app.resolve(cls) as HealthCheckHandler }];
-  });
-}
-
-export function instanceHealthOf(
-  assembled: AssembledApplication,
-  workflows: readonly BuiltApp[],
-  parts: InstanceHealthParts,
-): ApplicationHealth {
-  return lazyApplicationHealth({
-    application: assembled.name,
-    isStopping: () => parts.stop.isStopping(),
-    sweep: parts.sweep,
-    timers: parts.timers,
-    infrastructure: parts.infrastructure,
-    modelProviders: modelProvidersOf(assembled.providers),
-    healthChecks: projectChecksOf(assembled.healthChecks, workflows),
-    storage: assembled.storage,
-    stepSlots: parts.stepSlots,
-  });
-}
-
-/**
  * An application instance once its workflows are built and started (#261): its recovery sweep and
  * graceful stop, its start logged with its warnings, its probes and its app.
  */
@@ -213,28 +151,30 @@ export interface InstanceAppParts extends InstanceParts {
   readonly quiet: boolean | undefined;
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
+  readonly build?: StartedBuild | undefined;
 }
 
-/** The instance's stop and sweep started, its start logged, its app composed. */
+/** The instance's stop and sweep started, its start logged, its app composed (the sweep's erasures bound last, #1471). */
 export function instanceAppOf(
   assembled: AssembledApplication,
   workflows: readonly BuiltApp[],
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
-  const { infrastructure, log } = parts;
-  const { stop, sweep, timers } = stopOf(assembled, workflows, parts);
+  const { infrastructure, log, build } = parts;
+  const { stop, sweep, timers, erasures } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
+  if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
   const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });
-  const surface = { stop, warnings, health, ...infrastructure };
+  const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
+  const surface = { stop, warnings, health, rags, ownBuild: parts.ownBuild, ...infrastructure };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
+  erasures.resume = erasureResumeOf(surface, () => app);
   return { app, infrastructure, closed: stop.closed, log };
 }
 
-/**
- * The assembly warnings, then each workflow's own (a config changed without a version bump).
- */
+/** The assembly warnings, then each workflow's own (a config changed without a version bump). */
 const startupWarningsOf = (
   assembled: AssembledApplication,
   workflows: readonly BuiltApp[],

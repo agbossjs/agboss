@@ -1,3 +1,6 @@
+import type { EvalReplayedCheck, EvalReplayedRun, EvalReplaySession } from "./report-replay.js";
+import type { EvalJudgedSnapshot } from "./judged-snapshot.js";
+import type { EvalBudgetReport } from "./spend-meter.js";
 import { type Usd } from "../../units/index.js";
 import type { JudgeMetrics } from "../../components/judge-decorators.js";
 import { CheckStatus, type EvalCascade } from "../suite/checks.js";
@@ -5,6 +8,15 @@ import type { EvalRunComparison } from "./comparison.js";
 import type { EvalRunChaos } from "../chaos/chaos-failure.js";
 import type { EvalCaseExpectation, EvalExecutionTrace } from "./trace.js";
 import type { EvalModelUse } from "./ran-on.js";
+import type { EvalObserved } from "../suite/variant-relation.js";
+import type { ComponentKind } from "../../flow/runtime/records.js";
+import type { EvalTier } from "../suite/tier.js";
+import type { EvalRunPolicy } from "../suite/policy.js";
+import { caseMetricsOf, type EvalCaseMetrics } from "./case-metrics.js";
+import type { CaseAttribution } from "../intent/failure-attribution.js";
+import { EvalRunMode, EvalStopReason } from "./report-modes.js";
+
+export { EvalRunMode, EvalStopReason };
 
 /**
  * The run artifact of `agboss eval run --report <run.json>` (#396 PR 2, S3): every case run `runs`
@@ -21,22 +33,32 @@ export const EVAL_RUN_KIND = "agboss.eval-run";
  * PR 2) adds each run's `trace` and each case's `expectation`; 3 (#397 PR 3) what the run ran on —
  * `profile`, `agbossVersion`, `models`, `piiPolicies`; 4 (#397 PR 5b) each run's `tenantId`;
  * 5 (#1328) the spend split into execution and judge, `Date` timestamps, `judges`, and each check's
- * `kind`. Only the current version is read: an older artifact is re-run, not converted.
+ * `kind`; 6 (#864) the run's `mode`, each case's `planned` / `executed` / `failed` / `skipped` runs and
+ * `stopReason` in place of its `runs`, and `pass@k` that may be `"unknown"`. Only the current version
+ * is read: an older artifact is re-run, not converted.
  */
-export const EVAL_RUN_SCHEMA_VERSION = 5;
+export const EVAL_RUN_SCHEMA_VERSION = 6;
 
 /** The version this agboss reads. */
 export type EvalRunSchemaVersion = typeof EVAL_RUN_SCHEMA_VERSION;
 
+/**
+ * What a pass@k or a pass^k is (#864): known, or `"unknown"` when the runs that did not run could
+ * still have decided it. One type for both: a skipped run is never counted as a pass or a failure.
+ */
+export type EvalPassOutcome = boolean | "unknown";
+
 /** What decided one check: the tools expectations, a judge, or the metamorphic variants. */
 export enum EvalCheckKind {
   Tools = "tools",
+  /** The case's `retrieval` expectations (#887): $0, never counted as a judge call. */
+  Retrieval = "retrieval",
   Judge = "judge",
   Metamorphic = "metamorphic",
 }
 
 /** What one check decided on one run. */
-export interface EvalCheckResult {
+export interface EvalCheckResult extends EvalReplayedCheck {
   /** `trajectory`, `metamorphic`, or the judge's `name`. */
   readonly check: string;
   /** What decided it: a judge named `trajectory` is still a `Judge`. */
@@ -50,6 +72,8 @@ export interface EvalCheckResult {
   readonly metrics?: JudgeMetrics;
   /** What a judge's model calls cost, in USD (a model judge only). */
   readonly spentUsd?: Usd;
+  /** What the same calls used, in tokens (input plus output): a model judge's, a variant's runs'. */
+  readonly spentTokens?: number;
 }
 
 /** Why a run has no checks: a turn failed or paused before the last one ended. */
@@ -59,7 +83,7 @@ export interface EvalRunError {
 }
 
 /** One run of a case: its turns on one thread, then its checks on the last turn. */
-export interface EvalRunResult {
+export interface EvalRunResult extends EvalReplayedRun {
   /** 1 to `runs`. */
   readonly run: number;
   readonly threadId: string;
@@ -83,30 +107,75 @@ export interface EvalRunResult {
   readonly judgeUsd: Usd;
   /** `executionUsd` and `judgeUsd`. */
   readonly totalUsd: Usd;
+  /** The tokens the run's own turns spent (not its judges' or its variants'): what `--max-tokens` counts (#884). */
+  readonly executionTokens?: number;
   /**
    * The last turn's execution step by step, masked (#397 PR 2, schemaVersion 2); absent when that
    * turn threw before it had a record, and in a version 1 artifact.
    */
   readonly trace?: EvalExecutionTrace;
+  /**
+   * What the last turn showed of itself: its status, finish, route and tools — non-gating history, never
+   * what a case expects (#862, #1453 decision 52). Absent in an artifact written before it.
+   */
+  readonly observed?: EvalObserved;
+  /**
+   * The run of a suite of one node (#862), which keeps no trace, was satisfied from `.agboss/eval-cache/` (#863):
+   * it ran no model. Absent or `false` means it ran live.
+   */
+  readonly isReplayed?: boolean;
+  /**
+   * What the judges were shown of the last turn, masked (#871, decision 107): kept for a run that had a judge check, so a judge
+   * can be run again on it — `agboss eval rescore-baseline` — with no agent run. Absent in an artifact written before it.
+   */
+  readonly judged?: EvalJudgedSnapshot;
 }
 
-/** One case over its `runs` runs. */
+/**
+ * One case over its planned runs (#864). `executed` = `passed` + `failed`; `planned` = `executed` +
+ * `skipped`. A skipped run is never counted as a pass or a failure, and has no entry in `runResults`.
+ */
 export interface EvalCaseReport {
   readonly name: string;
   /** The hash of the case as written and the suite's checks: a changed case is not compared. */
   readonly caseHash: string;
-  /** How many of its runs passed. */
+  /** The runs the suite asked for: the k. */
+  readonly planned: number;
+  /** The runs that ran. */
+  readonly executed: number;
+  /** How many of the executed runs passed. */
   readonly passed: number;
-  readonly runs: number;
-  /** At least one run passed. */
-  readonly passAtK: boolean;
-  /** Every run passed. */
-  readonly passHatK: boolean;
-  /** pass@k without pass^k: a candidate for deterministic code, not a longer prompt. */
+  /** How many of the executed runs failed. */
+  readonly failed: number;
+  /** The planned runs that did not run. */
+  readonly skipped: number;
+  /** Why runs were skipped; absent when none were. */
+  readonly stopReason?: EvalStopReason;
+  /**
+   * At least one run passed; `false` only when every planned run ran and failed; `"unknown"` when
+   * no run passed and some were skipped.
+   */
+  readonly passAtK: EvalPassOutcome;
+  /**
+   * Every planned run ran and passed; `false` once a run failed (decided: the fast gate stops
+   * there); `"unknown"` when none failed but some were skipped (the budget ended the case).
+   */
+  readonly passHatK: EvalPassOutcome;
+  /** Some executed runs passed and some failed: a candidate for deterministic code, not a longer prompt. */
   readonly isUnstable: boolean;
   readonly runResults: readonly EvalRunResult[];
   /** What the case expects, as written (#397 PR 2, schemaVersion 2). */
   readonly expectation?: EvalCaseExpectation;
+  /** Its tier (#864): what a baseline section it belongs to is made of. */
+  readonly tier?: EvalTier;
+  /** `<dimension>:<value>` ids of the cohorts it is in, the suite's `*` always (#864). */
+  readonly cohorts?: readonly string[];
+  /** It guards an invariant: its cohort's tolerance is 0 (#864). */
+  readonly isInvariant?: boolean;
+  /** What it cost and how it went per executed run: a baseline keeps it for the ratchet and the Pareto budgets (#864). */
+  readonly metrics?: EvalCaseMetrics;
+  /** Why a failed approved case failed (#1449): a note, never a verdict; no gate reads it and a baseline never keeps it. */
+  readonly attribution?: CaseAttribution;
 }
 
 /** The suite's totals. */
@@ -114,8 +183,16 @@ export interface EvalRunSummary {
   readonly cases: number;
   /** Cases with pass@k. */
   readonly passAtK: number;
+  /** Cases whose pass@k is `"unknown"`: counted in neither this nor the failing ones. */
+  readonly passAtKUnknown: number;
+  /** The runs planned, run and skipped, over every case. */
+  readonly plannedRuns: number;
+  readonly executedRuns: number;
+  readonly skippedRuns: number;
   /** Cases with pass^k. */
   readonly passHatK: number;
+  /** Cases whose pass^k is `"unknown"`: counted in neither this nor the failing ones. */
+  readonly passHatKUnknown: number;
   readonly unstable: number;
   /** Judge checks that ran, and those the cascade skipped. */
   readonly judgeCalls: number;
@@ -137,7 +214,7 @@ export interface EvalRunSpend {
 }
 
 /** The whole run artifact. */
-export interface EvalRunReport {
+export interface EvalRunReport extends EvalReplaySession {
   readonly kind: typeof EVAL_RUN_KIND;
   readonly schemaVersion: EvalRunSchemaVersion;
   readonly suite: string;
@@ -146,8 +223,19 @@ export interface EvalRunReport {
   /** The workflow's fingerprint (`agboss describe --json`): what the runs ran on. */
   readonly configHash: string;
   readonly start: string;
-  /** How many times each case ran: the k of pass@k. */
+  /**
+   * The node a suite of one node ran (#862): for such a suite `workflow` names it with the
+   * application's version, `start` is its name and `configHash` the digest of the node's source with its closure
+   * (#1466; the hash of its kind and name when the run was given no digest). Absent for a suite of a workflow.
+   */
+  readonly target?: {
+    readonly kind: ComponentKind.Agent | ComponentKind.Router;
+    readonly name: string;
+  };
+  /** How many times each case was planned to run: the k of pass@k. */
   readonly runs: number;
+  /** How the suite was run (#864): `FastGate` may stop a case early, `StabilityMeasurement` never does. */
+  readonly mode: EvalRunMode;
   readonly cascade: EvalCascade;
   /** The application's `Clock`; ISO 8601 in the file. */
   readonly startedAt: Date;
@@ -155,6 +243,10 @@ export interface EvalRunReport {
   readonly cases: readonly EvalCaseReport[];
   readonly summary: EvalRunSummary;
   readonly spend: EvalRunSpend;
+  /** The tier the run covered: `core` ran the core cases only, `full` every case (#864); absent before it. */
+  readonly tier?: EvalTier;
+  /** What its suite says of the gate: the tolerance, the Pareto budgets and the noise floor a comparison reads (#864). */
+  readonly policy?: EvalRunPolicy;
   /** The profile it ran on (`--profile`, schemaVersion 3); absent for the workflow as written. */
   readonly profile?: string;
   /** The AGBoss version that ran it (schemaVersion 3). */
@@ -169,29 +261,66 @@ export interface EvalRunReport {
   readonly metamorphic?: boolean;
   /** What `--chaos` injected into the run's model calls (#396 PR 6); absent without it. */
   readonly chaos?: EvalRunChaos;
+  /** What `--max-spend` / `--max-tokens` allowed and the run spent; absent without a limit (#884). */
+  readonly budget?: EvalBudgetReport;
   /** The run against `--baseline <run.json>` (#396 PR 3); absent without one. */
   readonly baseline?: EvalRunComparison;
 }
 
-/** A case's report from its runs: pass@k = one run passed, pass^k = every run passed (n = k). */
+/** The pass@k of `executed` runs of `planned`: `"unknown"` while a run not run could still pass. */
+function passAtKOf(passed: number, planned: number, executed: number): EvalPassOutcome {
+  if (passed > 0) return true;
+  return executed >= planned ? false : "unknown";
+}
+
+/**
+ * The pass^k of a case (#864): a failed run decides it (`false`), whatever was skipped after;
+ * with no failure it is `true` once every planned run ran, `"unknown"` while some were skipped
+ * (a budget that ended the case early: neither a false `true` nor a false `false`).
+ */
+function passHatKOf(failed: number, planned: number, executed: number): EvalPassOutcome {
+  if (failed > 0) return false;
+  if (executed === 0 && planned === 0) return false;
+  return executed >= planned ? true : "unknown";
+}
+
+/**
+ * A case's report from its runs (#864): pass@k = a run passed (`"unknown"` when none did and some
+ * were skipped), pass^k = `false` at the first failed run, `true` when every planned run ran and passed,
+ * `"unknown"` when none failed and some were skipped.
+ */
 export function caseReportOf(
-  name: string,
-  caseHash: string,
+  found: {
+    readonly name: string;
+    readonly caseHash: string;
+    readonly planned: number;
+    /** The tier, cohorts and invariant flag the report carries (#864). */
+    readonly labels?: Pick<EvalCaseReport, "tier" | "cohorts" | "isInvariant">;
+  },
   runResults: readonly EvalRunResult[],
+  stopReason?: EvalStopReason,
 ): EvalCaseReport {
+  const { name, caseHash, planned } = found;
+  const metrics = caseMetricsOf(runResults);
+  const executed = runResults.length;
   const passed = runResults.filter((result) => result.passed).length;
-  const passAtK = passed > 0;
-  const passHatK = runResults.length > 0 && passed === runResults.length;
-  const runs = runResults.length;
+  const failed = executed - passed;
+  const skipped = planned - executed;
   return {
     name,
     caseHash,
+    planned,
+    executed,
     passed,
-    runs,
-    passAtK,
-    passHatK,
-    isUnstable: passAtK && !passHatK,
+    failed,
+    skipped,
+    ...(skipped === 0 || stopReason === undefined ? {} : { stopReason }),
+    passAtK: passAtKOf(passed, planned, executed),
+    passHatK: passHatKOf(failed, planned, executed),
+    isUnstable: passed > 0 && failed > 0,
     runResults,
+    ...found.labels,
+    ...(metrics === undefined ? {} : { metrics }),
   };
 }
 
@@ -199,10 +328,17 @@ export function caseReportOf(
 export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary {
   const checks = cases.flatMap((found) => found.runResults.flatMap((result) => result.checks));
   const judges = checks.filter(isJudgeResult);
+  const sumOf = (pick: (found: EvalCaseReport) => number): number =>
+    cases.reduce((sum, found) => sum + pick(found), 0);
   return {
     cases: cases.length,
-    passAtK: cases.filter((found) => found.passAtK).length,
-    passHatK: cases.filter((found) => found.passHatK).length,
+    passAtK: cases.filter((found) => found.passAtK === true).length,
+    passAtKUnknown: cases.filter((found) => found.passAtK === "unknown").length,
+    plannedRuns: sumOf((found) => found.planned),
+    executedRuns: sumOf((found) => found.executed),
+    skippedRuns: sumOf((found) => found.skipped),
+    passHatK: cases.filter((found) => found.passHatK === true).length,
+    passHatKUnknown: cases.filter((found) => found.passHatK === "unknown").length,
     unstable: cases.filter((found) => found.isUnstable).length,
     judgeCalls: judges.filter((check) => check.status !== CheckStatus.Skipped).length,
     skippedByCascade: checks.filter((check) => check.skippedBy !== undefined).length,
@@ -211,6 +347,9 @@ export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary {
 
 /** The name of the trajectory check in reports. */
 export const TRAJECTORY_CHECK = "trajectory";
+
+/** The name of the retrieval check in reports (#887). */
+export const RETRIEVAL_CHECK = "retrieval";
 
 /** The name of the `--metamorphic` check in reports (#396 PR 7). */
 export const METAMORPHIC_CHECK = "metamorphic";

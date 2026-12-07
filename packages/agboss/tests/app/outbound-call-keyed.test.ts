@@ -32,8 +32,10 @@ const next = {
 };
 
 @Action({
+  timeout: seconds(30),
   name: "keyed-charge-action",
   description: "Charges an order under a step key or a business key, then reads its intent back",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [ExecutionContext, Idempotency, PaymentGateway, OutboundCallRepository],

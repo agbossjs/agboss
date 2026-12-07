@@ -43,6 +43,8 @@ class TenantEcho {
 @Tool({
   name: "tenant-echo-tool",
   description: "Echoes tenant",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: OrderQuery,
   output: TenantEcho,
   deps: [ExecutionContext],
@@ -77,7 +79,7 @@ class EchoAgent {}
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(EchoAgent).toFinish(Reply)],
   defaults: {
-    models: { temperature: 0, cache: true },
+    models: { maxTokens: 1000, temperature: 0, cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 2 },
   },

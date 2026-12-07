@@ -1,3 +1,4 @@
+import type { TreeKeys } from "./execution-erasure.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "../components/decorators.js";
@@ -5,6 +6,7 @@ import { KeyTextRule, keyTextRuleOf } from "../core/errors.js";
 import type { ExecutionIdentity, ExecutionLeaseRepository } from "./execution-lease.repository.js";
 import type { Milliseconds } from "../units/index.js";
 import { MAX_TIMER_DELAY } from "../units/timer-limits.js";
+import { InjectionToken, type Class } from "../components/injection.js";
 import type { Brand } from "../types/brand.js";
 
 /**
@@ -35,6 +37,28 @@ export abstract class Clock {
     return performance.now();
   }
 }
+
+/**
+ * The runtime's time (#884, BusinessClock / RuntimeClock): the one the framework waits and fences on —
+ * leases and their holders' fences, the provider gate, rate limits, the circuit breaker, a 429's
+ * cooldown, every transport timeout and retry backoff, the recovery sweep. A component that
+ * injects `Clock` gets the **business** clock (pause deadlines, reminders, budgets' windows,
+ * memory TTLs, history's times, `given.now` of an eval); in production and under `testWith` the
+ * two are one clock, an eval attempt pins the business one and leaves the runtime on real time.
+ */
+// Stryker disable next-line StringLiteral: the token is told by its identity; the text only names it in a message
+export const RUNTIME_CLOCK = new InjectionToken<Clock>("RuntimeClock");
+
+/** The container's clock tokens: `Clock` (the business time), the runtime's, and the stores'. */
+export const clockEntriesOf = (
+  sources: { readonly clock: Clock; readonly businessClock?: Clock | undefined },
+  storeClock: StoreClock | undefined,
+): readonly (readonly [Class | InjectionToken<Clock>, Clock | StoreClock])[] => [
+  [Clock, sources.businessClock ?? sources.clock],
+  [RUNTIME_CLOCK, sources.clock],
+  // the stores decide a lease's expiry by the store's time (#533): a test's clock, else the database's
+  [StoreClock, storeClock ?? new StoreClock(StoreTimeSource.Database, sources.clock)],
+];
 
 /**
  * The built-in default: the system's time; a pending sleep does not keep the process alive. An
@@ -157,7 +181,7 @@ export class StoreClock {
 
 /**
  * The system clock for framework code that runs outside an application (a tool or a ledger used
- * on its own, `agboss compare`): what an application would use without a clock of its own.
+ * on its own): what an application would use without a clock of its own.
  */
 export const systemClock: Clock = new SystemClock();
 
@@ -247,7 +271,7 @@ export const randomIdGenerator: IdGenerator = new RandomIdGenerator();
  */
 export interface ExecutionIds {
   /** A new execution's id for `tenantId`, kept; `ExecutionError.DuplicateExecutionId` when it was taken. */
-  newExecutionId(tenantId: string): Promise<string>;
+  newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string>;
 }
 
 /**
@@ -275,9 +299,9 @@ export const executionIdsOf = (
   idGenerator: IdGenerator,
   leases: Pick<ExecutionLeaseRepository, "claimExecutionId">,
 ): ExecutionIds => ({
-  async newExecutionId(tenantId: string): Promise<string> {
+  async newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string> {
     const executionId = idGenerator.newExecutionId();
-    if (await leases.claimExecutionId({ executionId, tenantId })) return executionId;
+    if (await leases.claimExecutionId({ executionId, tenantId, ...keys })) return executionId;
     throw new ExecutionError.DuplicateExecutionId({ generator: idGeneratorNameOf(idGenerator) });
   },
 });

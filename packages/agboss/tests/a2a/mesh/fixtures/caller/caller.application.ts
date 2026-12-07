@@ -163,7 +163,7 @@ export class PeerA2AAgent extends A2AClient<WorkflowStartTextDto, WorkflowFinish
 }
 
 /** An agent of no target application: called with the mesh only if it has it (`IfSupported`). */
-@A2AAgent({ name: "any-a2a-agent", url: PEER_URL })
+@A2AAgent({ name: "any-a2a-agent", url: PEER_URL, costPerCall: usd(0) })
 export class AnyA2AAgent extends A2AClient {
   constructor() {
     super({ fetcher: routed });
@@ -185,8 +185,12 @@ async function frozenAfterError(): Promise<void> {
 }
 
 @Action({
+  // far past the takeover tests' jumps of the virtual clock (62 s): the step's own timeout runs on it
+  timeout: minutes(10),
   name: "ask-peer-action",
   description: "Asks the peer",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   deps: [PeerA2AAgent],

@@ -15,7 +15,7 @@ interface IdStore {
   claim(id: string): boolean;
 }
 
-const ID_STORE = new InjectionToken<IdStore>("ID_STORE");
+const ID_STORE = new InjectionToken<IdStore>("ID_STORE", { effect: "pure" });
 const LIMIT = new InjectionToken<number>("LIMIT");
 
 /** A contract with two implementations, like `ExecutionLeaseRepository`. */

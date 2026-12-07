@@ -114,6 +114,7 @@ export const StoredPause = z
     remindAt: StoredInstant.optional(),
     expiryBound: z.enum(PauseExpiryBound).optional(),
     boundAt: StoredInstant.optional(),
+    shiftedHoldEpoch: z.number().int().nonnegative().optional(),
     expiryProblem: z.enum(ExpiryProblem).optional(),
     // #935: how and when the answer first closed the pause, kept past an untaken close
     closedFirst: z
@@ -126,6 +127,13 @@ export const StoredPause = z
     trail: z.array(StoredTrailEntry).min(1),
     reassignedTo: z.string().optional(),
     reassignedFrom: z.string().optional(),
+    // #1492: the channel's poll: when it is next due, who holds it until when, how it went
+    nextPollAt: StoredInstant.optional(),
+    pollClaimedUntil: StoredInstant.optional(),
+    pollClaimToken: z.string().optional(),
+    pollAttempts: z.number().int().nonnegative().optional(),
+    pollConsecutiveFailures: z.number().int().nonnegative().optional(),
+    lastPolledAt: StoredInstant.optional(),
     answer: StoredAnswer.optional(),
   })
   .transform((stored, context): PauseRecord => {

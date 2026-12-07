@@ -19,6 +19,7 @@ const isExpiredResolution = (resolution: PauseResolution | undefined): boolean =
 const REASON_OF: Readonly<Record<PauseResolution, PauseClosedReason>> = {
   [PauseResolution.Decided]: PauseClosedReason.Answered,
   [PauseResolution.Replied]: PauseClosedReason.Answered,
+  [PauseResolution.DecidedOnPoll]: PauseClosedReason.Answered,
   [PauseResolution.Withdrawn]: PauseClosedReason.Withdrawn,
   [PauseResolution.Cancelled]: PauseClosedReason.Cancelled,
   [PauseResolution.TreeEnded]: PauseClosedReason.TreeEnded,

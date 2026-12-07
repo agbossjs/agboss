@@ -79,7 +79,7 @@ jobs:
 
           Shards that failed: ${failed:-none read (see the run)}
 
-          Each log lists the Survived and NoCoverage mutants. Reproduce one shard: \`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core -- --force\`. The nightly must be green on the release head (RELEASE_CHECKLIST.md)."
+          Each log lists the Survived and NoCoverage mutants. Reproduce one shard: \`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core -- --force\` (a shard named \`cli-<shard>\`: \`-w @agboss/cli\`). The nightly must be green on the release head (RELEASE_CHECKLIST.md)."
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Still red: $body"
           else

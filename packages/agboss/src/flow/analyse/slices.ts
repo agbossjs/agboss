@@ -47,19 +47,11 @@ export function variantNamesOfSlot(slot: SlotKey): readonly string[] | undefined
   return slot.startsWith(ONE_OF) ? slot.slice(ONE_OF.length, -1).split(",") : undefined;
 }
 
-/** The class a slice slot (`list:ADto`) holds; none for another slot. */
-export function sliceClassOfSlot(slot: SlotKey): string | undefined {
-  return slot.startsWith(LIST) && !slot.startsWith(ONE_OF) ? slot.slice(LIST.length) : undefined;
-}
+/** Whether `slice` is one of the typed slots (`list:ADto`) of the polymorphic list slot `list`. */
+const isSliceOf = (slice: SlotKey, list: SlotKey): boolean =>
+  variantNamesOfSlot(list)?.some((name) => `${LIST}${name}` === slice) === true;
 
 /** The slots of `among` that are twins of `slot`: the slices of a polymorphic list, or the lists a slice belongs to. */
 export function twinSlotsOf(slot: SlotKey, among: Iterable<SlotKey>): readonly SlotKey[] {
-  const names = variantNamesOfSlot(slot);
-  const slice = sliceClassOfSlot(slot);
-  return [...among].filter((other) => {
-    if (names !== undefined)
-      return sliceClassOfSlot(other) !== undefined && names.includes(sliceClassOfSlot(other) ?? "");
-    if (slice === undefined) return false;
-    return variantNamesOfSlot(other)?.includes(slice) === true;
-  });
+  return [...among].filter((other) => isSliceOf(other, slot) || isSliceOf(slot, other));
 }

@@ -21,7 +21,7 @@ import {
 import { FaultOrderDto, FaultPaymentDto, FaultReservationDto } from "./order.dto.js";
 import { FaultPayAction } from "./pay.action.js";
 import { PauseRespondent } from "../../../pause/respondent.js";
-import { days } from "../../../units/index.js";
+import { days, seconds } from "../../../units/index.js";
 import { Ttl } from "../../../index.js";
 
 /**
@@ -47,8 +47,10 @@ export class FaultApprovalDto {
 }
 
 @Action({
+  timeout: seconds(3600),
   name: "fault-ask-action",
   description: "Asks for the reserved order's approval",
+  effect: "read-only",
   input: { reservation: FaultReservationDto },
   output: FaultApprovalAskDto,
 })
@@ -61,8 +63,10 @@ export class FaultAskAction {
 }
 
 @Action({
+  timeout: seconds(3600),
   name: "fault-approved-action",
   description: "Goes on with an approved order; a refusal is a real failure",
+  effect: "read-only",
   input: { approval: FaultApprovalDto },
 })
 export class FaultApprovedAction {
@@ -110,6 +114,7 @@ export class FaultApprovalWorkflowStart {}
 export class FaultApprovalWorkflowFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-approval-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

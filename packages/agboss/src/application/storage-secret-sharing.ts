@@ -7,7 +7,7 @@ import { VariableReference } from "../environments/variables.js";
 
 /**
  * `[storage.secret-shared]` across the application (#1324b, #825): the variable of a database storage's
- * `piiSecret`, `previousPiiSecret`, `idempotencySecret` or `previousIdempotencySecret` is read by nothing
+ * `piiSecret`, `previousPiiSecret`, `idempotencySecret`, `previousIdempotencySecret` or `anonymisationSecret` is read by nothing
  * else — no model provider's `apiKey`, no mesh `signingKey`, no PII policy's `secret`, no other component's
  * `env(…)` / `secret(…)`. Rotating a provider's key must never change every stored token or fingerprint.
  * (Two model providers may share one key: neither is a storage secret.) The storage's own four are
@@ -22,6 +22,7 @@ export function sharedStorageSecretViolations(assembled: AssembledApplication): 
     ["previousPiiSecret", meta.previousPiiSecret],
     ["idempotencySecret", meta.idempotencySecret],
     ["previousIdempotencySecret", meta.previousIdempotencySecret],
+    ["anonymisationSecret", meta.anonymisationSecret],
   ] as const;
   const named = keys.flatMap(([option, ref]) =>
     ref === undefined ? [] : [[option, variableOfSecretRef(ref as SecretRef)] as const],

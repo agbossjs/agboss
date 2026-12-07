@@ -1,10 +1,10 @@
-import { ComponentKind } from "../../runtime/records.js";
+import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import { OneOfProblem } from "../one-of.js";
 import { childClassOf, EdgeKind, outputOf } from "../flow-graph.js";
 import { childWorkflowOf } from "../child-workflow.js";
 import type { DtoClass } from "../../../dto/types.js";
-import { Wrapper, type OutputShape } from "../../dto-wrappers.js";
+import { Wrapper, type OneOfWrapper, type OutputShape } from "../../dto-wrappers.js";
 import type { ComponentName } from "../../registry.js";
 import { classLabel, shapeLabel } from "../labels.js";
 import type { AnalysisContext } from "./context.js";
@@ -19,17 +19,23 @@ import type { AnalysisContext } from "./context.js";
 
 /** The classes of a `oneOf(…)` output; none for any other shape. */
 export const variantsOf = (output: OutputShape | undefined): readonly DtoClass[] =>
-  output !== undefined && typeof output !== "function" && output.kind === Wrapper.OneOf
-    ? output.variants
-    : [];
+  output !== undefined && isOneOfShape(output) ? output.variants : [];
+
+/** A `oneOf(…)`: a class reads no `kind`, so no test of its own is needed. */
+const isOneOfShape = (shape: object): shape is OneOfWrapper =>
+  Reflect.get(shape, "kind") === Wrapper.OneOf;
 
 const givesOf = (output: OutputShape | undefined): string =>
   output === undefined ? "has no output" : `gives ${shapeLabel(output)}`;
 
 function oneOfViolations(context: AnalysisContext): readonly RuleViolation[] {
   return context.walked.oneOfs.flatMap((site) => {
-    const node = context.graph.nodes.get(site.node);
-    const output = node === undefined ? undefined : outputOf(node);
+    const node = definedOf(
+      context.graph.nodes.get(site.node),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a oneOf site is a node of the graph",
+    );
+    const output = outputOf(node);
     if (variantsOf(output).length === 0) {
       const gives = givesOf(output);
       const message =
@@ -51,8 +57,12 @@ function oneOfViolations(context: AnalysisContext): readonly RuleViolation[] {
 function unbranchedViolations(context: AnalysisContext): readonly RuleViolation[] {
   const found = new Map<string, RuleViolation>();
   for (const edge of context.graph.edges) {
-    const node = context.graph.nodes.get(edge.from);
-    if (node === undefined || edge.kind === EdgeKind.Case || edge.kind === EdgeKind.Error) continue;
+    const node = definedOf(
+      context.graph.nodes.get(edge.from),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "an edge leaves a node of the graph",
+    );
+    if (edge.kind === EdgeKind.Case || edge.kind === EdgeKind.Error) continue;
     const output = outputOf(node);
     if (variantsOf(output).length === 0 || found.has(node.name)) continue;
     const message = `${node.name} ${givesOf(output)} — branch it with .toOneOf([…])`;
@@ -67,9 +77,13 @@ function onFinishViolations(context: AnalysisContext): readonly RuleViolation[] 
   for (const site of context.walked.onFinishes)
     byNode.set(site.node, [...(byNode.get(site.node) ?? []), site]);
   return [...byNode].flatMap(([name, sites]) => {
-    const node = context.graph.nodes.get(name);
-    const child =
-      node?.kind === ComponentKind.Workflow ? childWorkflowOf(childClassOf(node)) : undefined;
+    const node = definedOf(
+      context.graph.nodes.get(name),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "an onFinish site is a node of the graph",
+    );
+    // `undefined` for a class that is no workflow
+    const child = childWorkflowOf(childClassOf(node));
     if (child === undefined) {
       const message = `${name}: .onFinish(F, …) follows a child workflow — .toWorkflow(W)`;
       return [violation("flow.one-of-ambiguous", message, [name])];

@@ -84,6 +84,7 @@ export class SummaryWorkflowFinish {}
 const parts = Object.values(sixParts);
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "parts-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

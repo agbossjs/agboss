@@ -32,12 +32,13 @@ function enterBranch(
   recorder: BranchRecorder,
   steps: readonly Step[],
   inner: Cursor,
+  current: ComponentName,
   walkSteps: WalkSteps,
   label: string,
 ): void {
-  if (walkSteps(steps, inner) || inner.current === undefined) return;
-  const message = `${inner.current}: ${label} leads nowhere — continue it with .to…(…)`;
-  recorder.violations.push(violation("graph.dead-end", message, [inner.current]));
+  if (walkSteps(steps, inner)) return;
+  const message = `${current}: ${label} leads nowhere — continue it with .to…(…)`;
+  recorder.violations.push(violation("graph.dead-end", message, [current]));
 }
 
 /** The cursor a branch starts at: the step before it, with the value the branch takes. */
@@ -66,7 +67,7 @@ export function walkOneOf(
     const take =
       variant === undefined ? {} : { writes: [valueWrite(variant, true)], caseKey: variant.name };
     const inner = branchCursor(cursor, current, take);
-    enterBranch(recorder, branch.steps, inner, walkSteps, "a .toOneOf([…]) branch");
+    enterBranch(recorder, branch.steps, inner, current, walkSteps, "a .toOneOf([…]) branch");
   });
 }
 
@@ -86,5 +87,12 @@ export function walkOnFinish(
   const take =
     finish === undefined ? {} : { writes: [valueWrite(finish.output, true)], caseKey: finish.name };
   const inner = branchCursor(cursor, current, take);
-  enterBranch(recorder, step.path.steps, inner, walkSteps, `.onFinish(${step.finish.name}, …)`);
+  enterBranch(
+    recorder,
+    step.path.steps,
+    inner,
+    current,
+    walkSteps,
+    `.onFinish(${step.finish.name}, …)`,
+  );
 }

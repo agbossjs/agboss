@@ -10,7 +10,8 @@
 //   node scripts/mutation-changed.mjs --run [--workers n]   per shard: the reach check (check-mutation-reach.mjs),
 //                                                      then its incremental Stryker run (`npm run test:mutation`)
 // `npm run test:mutation:changed` is `--run`. Changes to shared test helpers (tests/helpers, src/testing) are
-// not followed: run the shard by hand (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`).
+// not followed: run the shard by hand (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`, or
+// `-w @agboss/cli` for a shard named `cli-<shard>`: the CLI's, packages/agboss-cli/stryker-shards.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import process from "node:process";
@@ -32,7 +33,7 @@ function baseRef() {
 
 /** The shards a `--shards a,b` (or `all`) names; a name that is no shard is an error, never an empty run. */
 async function named(list) {
-  const all = Object.keys(await readShards());
+  const all = Object.keys(shards);
   const wanted =
     list.trim() === "" || list.trim() === "all" ? all : list.split(",").map((n) => n.trim());
   const unknown = wanted.filter((name) => !all.includes(name));
@@ -41,10 +42,11 @@ async function named(list) {
   return wanted;
 }
 
+const shards = await readShards();
 const names = process.argv.includes("--shards")
   ? await named(option("--shards") ?? "")
   : process.argv.includes("--all")
-    ? Object.keys(await readShards())
+    ? Object.keys(shards)
     : await affectedShards(baseRef());
 
 if (process.argv.includes("--github-output")) {
@@ -72,7 +74,7 @@ if (process.argv.includes("--run")) {
       status = 1;
       continue; // a file no test reaches is NoCoverage at the run's end: do not spend the run
     }
-    const run = spawnSync("npm", ["run", "test:mutation", "-w", "@agboss/core"], {
+    const run = spawnSync("npm", ["run", "test:mutation", "-w", shards[shard].workspace], {
       cwd: ROOT,
       stdio: "inherit",
       env: { ...process.env, MUTATION_SHARD: shard },

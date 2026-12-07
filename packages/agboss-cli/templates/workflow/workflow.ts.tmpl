@@ -1,5 +1,5 @@
 import { Workflow, onStart, toAgent } from "@agboss/core";
-import { days } from "@agboss/core/units";
+import { days, seconds } from "@agboss/core/units";
 import { TextWorkflowStart } from "./text.workflow-start.js";
 import { TextWorkflowFinish } from "./text.workflow-finish.js";
 import { {{routerClass}} } from "{{routerFrom}}";
@@ -19,8 +19,11 @@ import { {{routerClass}} } from "{{routerFrom}}";
   defaults: {
     // reasoning and caching: the model provider's (model-providers/, listed in the application),
     // an agent may override them
-    models: { temperature: 0 },
+    // maxTokens: the output ceiling of every model call that names none — there is no built-in value
+    models: { temperature: 0, maxTokens: 4000 },
     tools: { maxToolCalls: 8 },
+    // timeout: how long any action or code step may run — there is no built-in value
+    actions: { timeout: seconds(30) },
   },
 {{providers}}})
 export class {{pascal}}Workflow {}

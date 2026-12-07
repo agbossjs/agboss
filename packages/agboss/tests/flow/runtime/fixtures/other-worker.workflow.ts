@@ -25,8 +25,10 @@ import { ItemDto, ItemResultDto } from "./fan-out.workflow.js";
 export const otherLog = { ranOn: [] as string[] };
 
 @Action({
+  timeout: seconds(30),
   name: "other-worker-action",
   description: "Logs where it ran",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ApplicationContext],

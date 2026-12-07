@@ -53,6 +53,7 @@ export class ResultDto {
 @Tool({
   name: "serp-search-tool",
   description: "Searches the web (paid)",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: SearchDto,
   output: SearchDto,
   deps: [SpendRecorder],
@@ -70,6 +71,7 @@ export class SerpSearchTool {
 @Tool({
   name: "slow-fetch-tool",
   description: "Fetches slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: SearchDto,
   output: SearchDto,
   timeout: seconds(0.05),
@@ -94,8 +96,10 @@ export class SlowFetchTool {
 
 /** Pays a delivery service (not a model) and reads its step's signal. */
 @Action({
+  timeout: seconds(30),
   name: "ship-action",
   description: "Ships the result",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { result: ResultDto },
   output: ResultDto,
   deps: [SpendRecorder, ExecutionContext],
@@ -143,6 +147,7 @@ const paths = [
 
 /** start → searcher (paid search) → ship (paid courier) → shipped; the test budgets ($100 an execution). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "spend-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -162,6 +167,7 @@ export class SpendApplication {}
 
 /** The same with its own execution budget of $0.001: one paid search spends it. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "tight-spend-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
