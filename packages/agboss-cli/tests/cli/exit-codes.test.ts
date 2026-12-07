@@ -35,7 +35,7 @@ describe("#198 AC2: usage, project and conflict errors by exit code", () => {
     expectOneLine(
       await agboss(["eval", "calibrate"]),
       2,
-      /missing required option --report — see agboss help eval calibrate/,
+      /name a source: --report <run.json>, --traces <score-traces.jsonl>, or --fixtures <path> \(with --live\) — see agboss help eval calibrate/,
     );
     expectOneLine(await agboss(["nope"]), 2, /unknown command "nope"/);
     expectOneLine(await agboss(["describe", "extra"]), 2, /unexpected argument "extra"/);
