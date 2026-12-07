@@ -149,7 +149,7 @@ describe("the checks of the gate", () => {
         data: false,
       },
       { name: "tests", stage: "gate", declared: true, active: false, data: true },
-      { name: "coverage", stage: "gate", declared: true, active: false, data: false },
+      { name: "coverage", stage: "gate", declared: true, active: true, data: false },
       { name: "eval-cache", stage: "gate", declared: false, active: true, data: true },
       {
         name: "models",
@@ -176,6 +176,22 @@ describe("the checks of the gate", () => {
     expect(mocks.hasTrackedEvalCache).toHaveBeenCalledWith(target);
     expect(checkOf("tests").run).toBe(checkOf("tests").runAsData);
     expect(checkOf("eval-cache").run).toBe(checkOf("eval-cache").runAsData);
+  });
+
+  it("leave the blind-node coverage to the end of the eval stage where `gate run` has one, and run it otherwise", () => {
+    const isActive = checkOf("coverage").isActive;
+    const asked = policyOf({ gates: { release: { eval: {} } } });
+    const target = (verb: string, policy: GatesPolicy | undefined) =>
+      asFixture<Parameters<NonNullable<typeof isActive>>[0]>({
+        context: { command: "gate", positionals: [verb, "release"] },
+        policy,
+        trigger: "release",
+      });
+
+    expect(isActive?.(target("run", asked))).toBe(false);
+    expect(isActive?.(target("check", asked))).toBe(true);
+    expect(isActive?.(target("run", policyOf({})))).toBe(true);
+    expect(isActive?.(target("run", undefined))).toBe(true);
   });
 
   it("declare themselves by the policy: cassettes by a cassettes line, tests and coverage by their own rules", () => {

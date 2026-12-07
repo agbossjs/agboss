@@ -11,8 +11,8 @@ import {
   type OptionValues,
 } from "./context.js";
 import { CliError, EXIT_CODES, usageError } from "./errors.js";
-import { NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
-import { remainingOf } from "./gate-eval-remaining.js";
+import { blindNodesOf } from "./gate-eval-blind.js";
+import { admittedOf, holdoutRunOf, NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
 import { evalPlanOf, type EvalPlan } from "./gate-eval-plan.js";
 import type { Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
@@ -177,27 +177,6 @@ function summaryOf(
   };
 }
 
-/** The refusal of the hidden set's part, where the plan asks for one, before any model is called. */
-async function admittedOf(
-  context: CommandContext,
-  plan: EvalPlan,
-  holdout: HoldoutStage,
-): Promise<CliError | undefined> {
-  return plan.holdout === undefined ? undefined : holdout.admit(context, plan.holdout);
-}
-
-/** The hidden set's run, where the plan asks for one, after the visible suites passed. */
-async function holdoutRunOf(
-  context: CommandContext,
-  plan: EvalPlan,
-  holdout: HoldoutStage,
-  reports: readonly EvalRunReport[],
-): Promise<CliError | undefined> {
-  return plan.holdout === undefined
-    ? undefined
-    : holdout.run(remainingOf(context, plan, reports), plan.holdout, reports);
-}
-
 /**
  * Runs the stage. Every refusal — a policy that cannot be honoured, a hidden set that is not reachable, a suite that
  * is not there — comes before the first model call; a failure keeps its layer's exit code.
@@ -223,6 +202,8 @@ export async function evalStage(
       return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports) };
     const hidden = await holdoutRunOf(context, plan, holdout, reports);
     if (hidden !== undefined) return { ...stopOf(hidden), warnings };
+    const blind = await blindNodesOf(context, trigger, policy, reports);
+    if (blind !== undefined) return { ...stopOf(blind), warnings, drift: driftOfStage(reports) };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,

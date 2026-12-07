@@ -11,6 +11,7 @@ import { flagOption, textOption, type CommandContext } from "./context.js";
 import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { CliError } from "./errors.js";
+import { asksEval } from "./gate-eval-plan.js";
 import { coverageProblems, noBlindNodesRequired } from "./check-coverage.js";
 import { evalCacheTrackedProblems, hasTrackedEvalCache } from "./check-eval-cache.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
@@ -116,6 +117,11 @@ export const GATE_CHECKS: readonly GateCheck[] = [
     name: "coverage",
     stage: "gate",
     declaredBy: noBlindNodesRequired,
+    // in `gate run` a trigger with an eval stage is checked at the end of that stage, over the run's fresh reports
+    isActive: (target) =>
+      target.context.positionals[0] !== "run" ||
+      target.policy === undefined ||
+      !asksEval(target.policy, target.trigger),
     run: coverageProblems,
   },
   // the derived eval cache is never in the repository (#863, decisions 26 and 40): named where git tracks a file of it;

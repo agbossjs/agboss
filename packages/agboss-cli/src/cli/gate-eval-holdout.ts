@@ -1,7 +1,8 @@
 import type { EvalRunReport } from "@agboss/core/eval";
 import type { CommandContext } from "./context.js";
 import { CliError } from "./errors.js";
-import type { HoldoutAsk } from "./gate-eval-plan.js";
+import type { EvalPlan, HoldoutAsk } from "./gate-eval-plan.js";
+import { remainingOf } from "./gate-eval-remaining.js";
 
 /**
  * The seam for the hidden holdout set in the `eval` stage of `gate run` (#1468, decision 127). The custody — the
@@ -37,3 +38,24 @@ export const NO_HOLDOUT: HoldoutStage = {
   admit: (_context, ask) => holdoutUnavailable(ask),
   run: (_context, ask) => holdoutUnavailable(ask),
 };
+
+/** The refusal of the hidden set's part, where the plan asks for one, before any model is called. */
+export async function admittedOf(
+  context: CommandContext,
+  plan: EvalPlan,
+  holdout: HoldoutStage,
+): Promise<CliError | undefined> {
+  return plan.holdout === undefined ? undefined : holdout.admit(context, plan.holdout);
+}
+
+/** The hidden set's run, where the plan asks for one, after the visible suites passed. */
+export async function holdoutRunOf(
+  context: CommandContext,
+  plan: EvalPlan,
+  holdout: HoldoutStage,
+  reports: readonly EvalRunReport[],
+): Promise<CliError | undefined> {
+  return plan.holdout === undefined
+    ? undefined
+    : holdout.run(remainingOf(context, plan, reports), plan.holdout, reports);
+}
