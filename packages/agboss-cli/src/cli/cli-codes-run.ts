@@ -30,6 +30,11 @@ export const RUN_CODES: readonly CliCode[] = [
     "remove the symbolic link under .agboss/, or pass --ephemeral",
   ),
   usage(
+    "run.state-unsafe",
+    ".agboss or .agboss/cli.sqlite is owned by another user or writable by its group or by others: local CLI state was not opened",
+    "make .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
+  ),
+  usage(
     "run.tenant-required",
     "the application declares a TenantContext subclass, so a run or pause resume must name a tenant",
     "pass --tenant <id> or --tenant '<json>'",

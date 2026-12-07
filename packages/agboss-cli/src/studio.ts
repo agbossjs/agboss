@@ -41,7 +41,7 @@ function serve(context: CommandContext, line: CommandLine): Promise<number> {
  */
 export const handle: CommandHandler = async (context) => {
   const port = portOf(context);
-  assertServerTty(context, "studio", `--port ${port}`);
+  assertServerTty(context, "studio", ["--port", port]);
   const studio = await prepareStudio(context);
   const code = await serve(context, studioServerOf(studio, port));
   const result = { application: studio.application, config: studio.config, graphs: studio.graphs };

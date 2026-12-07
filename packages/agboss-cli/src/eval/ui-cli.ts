@@ -71,7 +71,7 @@ async function served(
 
 export async function evalUiCommand(context: CommandContext): Promise<CommandOutcome> {
   const port = uiPortOf(context);
-  assertServerTty(context, COMMAND, `--dir ${requiredText(context.values, "dir")}`);
+  assertServerTty(context, COMMAND, ["--dir", requiredText(context.values, "dir")]);
   const folder = folderOf(context);
   const labelsGiven = requiredText(context.values, "labels-dir");
   const taxonomyGiven = requiredText(context.values, "taxonomy");

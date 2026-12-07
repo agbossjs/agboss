@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { askWith } from "./ask.js";
 import { untilDone } from "./approve.js";
 import { loadChosenStart, loadCliApplication } from "./cli-application.js";
-import { cliSqlitePathOf } from "./cli-sqlite.js";
+import { cliSqlitePathOf, underPrivateUmask } from "./cli-sqlite.js";
 import { textOption, type CommandContext } from "./context.js";
 import type { KeptText } from "./kept-text.js";
 import { mapRunError, type RunExecutionContextOptions } from "./run-context.js";
@@ -65,11 +65,13 @@ export function builtForPlan(
   plan: RunPlan,
 ): ReturnType<typeof builtApplicationOf> {
   const cliSqlitePath = cliSqlitePathOf(context);
-  return builtApplicationOf(
-    plan.application,
-    { profile: textOption(context.values, "profile"), processEnv: context.io.env },
-    cliSqlitePath === undefined ? {} : { cliSqlitePath },
-  );
+  const build = (): ReturnType<typeof builtApplicationOf> =>
+    builtApplicationOf(
+      plan.application,
+      { profile: textOption(context.values, "profile"), processEnv: context.io.env },
+      cliSqlitePath === undefined ? {} : { cliSqlitePath },
+    );
+  return cliSqlitePath === undefined ? build() : underPrivateUmask(build);
 }
 
 async function promptUntilDone(

@@ -189,7 +189,7 @@ describe("tty-guard unit branches", () => {
     });
 
     const withExtra = catchCliError(() => {
-      assertServerTty(ctxOf("studio", {}, { stdinIsTTY: false }), "studio", "--port 2024");
+      assertServerTty(ctxOf("studio", {}, { stdinIsTTY: false }), "studio", ["--port", "2024"]);
     });
     expect(withExtra.advice.nextCommand).toBe("agboss studio --port 2024 --headless");
   });
@@ -739,7 +739,8 @@ describe("run-pause unit branches", () => {
         step: "step-b",
         target: "target-b",
         input: { k: 2 },
-        resumeCommand: "agboss run --pause  --decision '<json>' --tenant acme --owner alice --json",
+        resumeCommand:
+          "agboss run --pause '' --decision '<json>' --tenant acme --owner alice --json",
       },
     ]);
 
@@ -774,7 +775,7 @@ describe("run-pause unit branches", () => {
         target: "task-target",
         input: { q: 1 },
         resumeCommand:
-          "agboss run --pause  --decision '<json>' --tenant acme --answered-by <actor> --json",
+          "agboss run --pause '' --decision '<json>' --tenant acme --answered-by <actor> --json",
       },
     ]);
   });

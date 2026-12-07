@@ -1,5 +1,6 @@
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
+import { shellWordOf } from "./shell-quote.js";
 
 /**
  * #998 PR 2 AC2: headless non-TTY fail-fast guards (`exit 2`, `usage.tty-required`). Interactive
@@ -22,7 +23,7 @@ export function assertCreateTty(context: CommandContext, name: string, isYes: bo
     "agboss create asks questions on a terminal: pass --yes to take the defaults without one",
     {
       hint: "pass --yes (and optional --agents / --tools / --mcp / --rag flags) for non-interactive project creation",
-      nextCommand: `agboss create ${name} --yes${skipInstall}${dryRun}${json}`,
+      nextCommand: `agboss create ${shellWordOf(name)} --yes${skipInstall}${dryRun}${json}`,
     },
   );
 }
@@ -31,7 +32,7 @@ export function assertCreateTty(context: CommandContext, name: string, isYes: bo
 export function assertChatTty(context: CommandContext): void {
   if (context.io.stdinIsTTY === true && !context.json) return;
   const start = textOption(context.values, "start");
-  const startFlag = start === undefined ? "" : ` --start ${start}`;
+  const startFlag = start === undefined ? "" : ` --start ${shellWordOf(start)}`;
   throw usageError(
     "chat",
     "usage.tty-required",
@@ -44,9 +45,13 @@ export function assertChatTty(context: CommandContext): void {
 }
 
 /** `dev`, `studio`, `eval ui`, `hub ui`: require a terminal unless `--headless` is passed. */
-export function assertServerTty(context: CommandContext, command: string, extraArgs = ""): void {
+export function assertServerTty(
+  context: CommandContext,
+  command: string,
+  extraArgs: readonly string[] = [],
+): void {
   if (flagOption(context.values, "headless") || context.io.stdinIsTTY === true) return;
-  const suffix = extraArgs === "" ? "" : ` ${extraArgs}`;
+  const suffix = extraArgs.map((word) => ` ${shellWordOf(word)}`).join("");
   throw usageError(
     command,
     "usage.tty-required",

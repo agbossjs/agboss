@@ -10,6 +10,7 @@ import {
 } from "@agboss/core";
 import { textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
+import { shellWordOf } from "./shell-quote.js";
 import {
   answerOf,
   assertNoPauseOnlyFlags,
@@ -85,14 +86,14 @@ export function resumeCommandFor(
   tenantId: string,
   ownerId: string | undefined,
 ): string {
-  const tenantFlag = tenantId === "default" ? "" : ` --tenant ${tenantId}`;
+  const tenantFlag = tenantId === "default" ? "" : ` --tenant ${shellWordOf(tenantId)}`;
   const callerFlag =
     respondent === PauseRespondent.Delegate
       ? " --answered-by <actor>"
       : ownerId === undefined
         ? ""
-        : ` --owner ${ownerId}`;
-  return `agboss run --pause ${pauseId} --decision '<json>'${tenantFlag}${callerFlag} --json`;
+        : ` --owner ${shellWordOf(ownerId)}`;
+  return `agboss run --pause ${shellWordOf(pauseId)} --decision '<json>'${tenantFlag}${callerFlag} --json`;
 }
 
 function itemFromListed(pause: ListedPause, ownerId: string | undefined): CliPausedItem {

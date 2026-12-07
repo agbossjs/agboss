@@ -29,7 +29,7 @@ export async function hubUiCommand(context: CommandContext): Promise<CommandOutc
   if (paths.length === 0)
     throw usageError(COMMAND, "usage.missing-argument", "expected agboss hub ui <path…>");
   const port = portOf(context);
-  assertServerTty(context, COMMAND, paths.join(" "));
+  assertServerTty(context, COMMAND, paths);
   const mesh = meshOf(readHubInputs(context.io.cwd, paths));
   const cwd = context.io.cwd;
   const ui = await startLocalUi({
