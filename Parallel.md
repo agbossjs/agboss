@@ -159,7 +159,7 @@ export const quorumPaths = [
 | `deadline` | how long the join waits — `seconds()`, `minutes()`, `hours()` (`@agboss/core/units`), never a bare number; or working time, `workDays(5)` / `workHours(2)` / `workMin(30)`, with `calendar` (below) |
 | `calendar` | the `@WorkingCalendar` class that counts a working-time `deadline`; required with one (`[calendar.required-for-working-duration]`), refused beside a plain duration |
 | `.joinQuorumGroups({ deadline })` + `.onGroup([targets], { priority }?, subPath)` | go on when a group is complete, along **that group's own path**; `min` / `max` do not apply |
-| `.arbitratedBy(X)` | the one arbiter every answer passes before it counts — between the launch and the quorum; once per launch (no `anyOf`, no and / or of arbiters: the rule, and how it escalates from code to a model, lives in the class — `ArbiterModel`) |
+| `.arbitratedBy(X)` | the one arbiter every answer passes before it counts — between the launch and the quorum; once per launch (no `anyOf`, no and / or of arbiters: the rule, and how it escalates from code to a model, lives in the class — `ArbiterChatModel`) |
 
 Options are always an object: `.joinQuorum(2)` does not compile and the untyped builder refuses it.
 `.arbitratedBy(…).join()` does not compile; nothing follows `.joinQuorumGroups(…)` but its
@@ -268,10 +268,10 @@ decides follows from what it declares:
   target that gave it; which copy or item it is comes from `executionContext.step.copyNumber` /
   `.itemIndex` (`deps: [ExecutionContext]`). The decorator checks the method: a wrong answer type, a
   return type other than `boolean` or a second required parameter does not compile.
-- `deps: [ArbiterModel]` (and an optional `model`) on a code arbiter — a hybrid: the code decides
-  what it can at `$0` and asks its own model (`arbiterModel.decide(…)` / `.invoke(…)`) only where it
+- `deps: [ArbiterChatModel]` or `[ArbiterDecisionModel]` (and an optional `model`) on a code arbiter — a hybrid: the code decides
+  what it can at `$0` and asks its own model (`arbiterModel.invoke(…)` on a chat model, `.decide(…)` on a decision one — the token names the kind) only where it
   must. Every call checks the execution's budgets first and is charged under `arbiter:<name>`, a
-  failed call's partial spend too. `model` without `ArbiterModel` in `deps` does not compile.
+  failed call's partial spend too. `model` without one of them in `deps` does not compile; a provider of the other kind is `[model.incompatible-provider]` at assembly, both tokens `[arbiter.both-model-kinds]`.
 
 `criteria` on an arbiter with `deps` does not compile. A criterion or a method applies to every copy
 of a repeated target and every item of a per-item launch.
@@ -288,7 +288,8 @@ of a repeated target and every item of a per-item launch.
 | `[arbiter.unknown-target]` | a criterion / method for a target the launch does not run |
 | `[arbiter.duplicate-target]` | two criteria / methods for one target class |
 | `[arbiter.branch-has-no-output]` | a void `@Action` (no `output`) in a launch an arbiter judges |
-| `[arbiter.model-without-arbiter-model]` | a code `@Arbiter` names `model` / `modelProvider` without `ArbiterModel` in `deps` |
+| `[arbiter.model-without-arbiter-model]` | a code `@Arbiter` names `model` / `modelProvider` without `ArbiterChatModel` or `ArbiterDecisionModel` in `deps` |
+| `[arbiter.both-model-kinds]` | a code `@Arbiter` injects both `ArbiterChatModel` and `ArbiterDecisionModel` |
 | `[name.not-kebab-case]` | an arbiter's `name` is not kebab-case |
 
 ## Describe
@@ -383,7 +384,7 @@ chat model answers through one answer tool (`answer-arbiter`) with a boolean. P(
 Its spend is recorded under `arbiter:<name>`; the execution's budgets are checked before every call.
 The arbiter's prompt and criteria are part of the workflow's prompt version, its model of the model
 version, and its model is a model use like a router's (`arbiters.<name>` in `agboss describe` and
-`agboss check --models`). A code arbiter is created by the application's container at start.
+`agboss gate check --models`). A code arbiter is created by the application's container at start.
 
 ### What it shows
 

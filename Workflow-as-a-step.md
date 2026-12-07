@@ -23,6 +23,7 @@ import { toAgent, toWorkflow } from "@agboss/core";
 import { inline, Action, Agent, LimitError, StepError, Workflow, WorkflowFinish, WorkflowStart, onAgent, onStart, toAction, toFinish, onWorkflow, Ttl } from "@agboss/core";
 import { Bool, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf, oneOf, optional } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 export class VendorDto {
   @Text({ prompt: "the vendor's name" })
@@ -58,7 +59,7 @@ export class VendorCheckWorkflowStart {}
 export class VendorLinkCheckWorkflowStart {}
 @Agent({ name: "vendor-checker-agent", description: "Checks a vendor", prompt: inline("Check it."), model: "moonshotai/kimi-k2.6", input: { vendor: optional(VendorDto), link: optional(VendorLinkDto) }, output: oneOf(VendorScoreDto, VendorRejectedDto) })
 export class VendorCheckerAgent {}
-@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", output: VendorCheckFailedDto })
+@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", effect: "at-least-once", reason: "a repeated failure record for the same vendor check is acceptable", output: VendorCheckFailedDto, timeout: seconds(30) })
 export class MarkVendorFailedAction {
   execute(): Promise<VendorCheckFailedDto> {
     return Promise.resolve({ failed: true });
@@ -86,7 +87,7 @@ export class VendorPickerAgent {}
 export class VendorRankerAgent {}
 @Agent({ name: "contract-agent", description: "Writes the contract", prompt: inline("Write it."), model: "moonshotai/kimi-k2.6", input: { score: VendorScoreDto }, output: ContractDto })
 export class ContractAgent {}
-@Action({ name: "notify-operator-action", description: "Tells the operator", input: { vendors: listOf(VendorDto) } })
+@Action({ name: "notify-operator-action", description: "Tells the operator", effect: "at-least-once", reason: "a duplicate notice to the operator is acceptable", input: { vendors: listOf(VendorDto) }, timeout: seconds(30) })
 export class NotifyOperatorAction {
   async execute(): Promise<void> {}
 }
@@ -246,7 +247,7 @@ children
 | One child, own path | `.onError(E, path)` right after `onWorkflow(W)` |
 | Per item | `.onError(E, path)` right after the join; not between the launch and its join |
 | Soft failure | an error the child catches itself, ending at a failure finish (`VendorCheckFailedDto` above), is one more ordinary result class for the parent — the way to skip a failed item and go on |
-| No soft failure | a per-item child with no finish reachable from one of its `.onError` side paths warns `[graph.child-without-failure-finish]` — one failed item would cancel the others (a sibling branch's failure); an error under `agboss check --strict`; no flag silences it |
+| No soft failure | a per-item child with no finish reachable from one of its `.onError` side paths warns `[graph.child-without-failure-finish]` — one failed item would cancel the others (a sibling branch's failure); an error under `language: { warnings: error }`; no flag silences it |
 | After a limit | a side path that can catch a `LimitError` — the class, a subclass (`LimitError.Budget`, `LimitError.Visits`, …) or a parent (`AGBossError`, `Error`) — leads only to actions and finishes, no model call past the limit — its actions run whatever the budgets, as the reaction to the limit, their spend counted ([FinOps](FinOps#at-run-time), #634): `[graph.limit-handler-uses-model]` when it reaches an agent, a router or a child workflow. This holds for every `.onError`, not only a child's |
 
 ### At run time: whose limit it is (S25)
@@ -286,6 +287,7 @@ side path that can catch a limit stays actions and finishes only
 <!-- snippet-context
 import { Action, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toWorkflow, Ttl } from "@agboss/core";
 import { Text } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 export class PaymentDto {
   @Text({ prompt: "the payment" })
   id!: string;
@@ -296,13 +298,13 @@ export class PaymentDoneDto {
 }
 @WorkflowStart({ name: "pay-workflow-start", description: "A payment", input: PaymentDto })
 export class PayWorkflowStart {}
-@Action({ name: "charge-card-action", description: "Charges the card", input: { payment: PaymentDto }, output: PaymentDoneDto })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step idempotency key, so a repeat is one charge", input: { payment: PaymentDto }, output: PaymentDoneDto, timeout: seconds(30) })
 export class ChargeCardAction {
   execute(): Promise<PaymentDoneDto> {
     return Promise.resolve({ receipt: "r" });
   }
 }
-@Action({ name: "invoice-action", description: "Sends an invoice", input: { payment: PaymentDto }, output: PaymentDoneDto })
+@Action({ name: "invoice-action", description: "Sends an invoice", effect: "at-least-once", reason: "a duplicate invoice mail is acceptable", input: { payment: PaymentDto }, output: PaymentDoneDto, timeout: seconds(30) })
 export class InvoiceAction {
   execute(): Promise<PaymentDoneDto> {
     return Promise.resolve({ receipt: "invoice" });
@@ -556,6 +558,7 @@ import { toFinish, toWorkflow } from "@agboss/core";
 import { inline, Action, Agent, StepError, Workflow, WorkflowFinish, WorkflowStart, onAction, onStart, toAction, type ActionHandler, type InputOf, type OutputOf, Ttl } from "@agboss/core";
 import { Integer, List, Text } from "@agboss/core/dto";
 import { listOf, oneOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 export class TopicDto {
   @Text({ prompt: "the topic" })
@@ -596,8 +599,10 @@ export class ResearcherAgent {}
 })
 export class MergeAgent {}
 @Action({
+  timeout: seconds(30),
   name: "subtopics-action",
   description: "Splits a topic into subtopics",
+  effect: "read-only",
   input: { topic: TopicDto, tooBroad: TopicTooBroadDto },
   output: listOf(TopicDto),
 })
@@ -608,8 +613,11 @@ export class SubtopicsAction implements ActionHandler<SubtopicsAction> {
   }
 }
 @Action({
+  timeout: seconds(30),
   name: "mark-topic-failed-action",
   description: "Records a topic that could not be researched",
+  effect: "at-least-once",
+  reason: "a repeated failure record for the same topic is acceptable",
   input: { topic: TopicDto },
   output: TopicFailedDto,
 })

@@ -34,18 +34,21 @@ export class DeskApplication {}
 
 - **Unset → nothing is kept**: no store is written, behaviour is as before. Set, every **root**
   execution of the application is saved — its children are inside it (`children`).
-- **When**: each time its tree rests at a pause (`ExecutionHistoryStatus.Paused`, no `endedAt`) and
-  once it ends — `Finished`, `Failed` or `Cancelled` (an `app.cancel`, a cancel request), the last two
-  with the `error` that ended it. A save replaces the record of its tenant and execution. Work handed
+- **When**: before its first step a **header row** (`ExecutionHistoryStatus.Running`, #1030: its
+  identity and start time, no input, no step, no pause), each time its tree rests at a pause
+  (`ExecutionHistoryStatus.Paused`, no `endedAt`) and once it ends — `Finished`, `Failed` or `Cancelled` (an `app.cancel`, a cancel request), the last two
+  with the `error` that ended it. A save replaces the record of its tenant and execution, keeping the `feedback`, the
+  `anomalies` and the first `startedAt` the row already has. Work handed
   over (a lost lease, the app's stop) saves nothing — the instance that continues the tree does.
 - **Built from the checkpoint**: any instance can save it — the start time (`startedAt`, the
   `Clock` at the root's start) and the contexts are in the tree's state. A save that fails is a
   warning in the log (`execution-history.failed`), never the execution's failure.
 - **Removed** by the recovery sweep (every 30 s, on the `Clock`) once it ended longer ago than
-  `retention.executionRecords`; a record still paused is never removed.
+  `retention.executionRecords`; a record still paused or running is never removed. A `Running` header whose root ended or is gone
+  (a crash, a failed save) is pruned by the sweep once it is an hour old.
 - On the built-in in-memory store it warns **`[application.in-memory-execution-history]`** — each
   instance keeps its own, another instance and `agboss executions export` do not see them, a restart
-  loses them (an error under `agboss check --strict`). A `@DatabaseStorage` with a durable driver (`SqliteDriver`, PostgreSQL, MongoDB) keeps it in
+  loses them (an error under `language: { warnings: error }`). A `@DatabaseStorage` with a durable driver (`SqliteDriver`, PostgreSQL, MongoDB) keeps it in
   the database (table `execution_history` on SQLite); a store of your own `extends
   ExecutionHistoryRepository` ([Several instances → Your own implementation](Several-instances#your-own-implementation)).
 
@@ -60,7 +63,10 @@ what it was:
 | `threadId`, `tenantId` | its thread and tenant |
 | `application` | `ApplicationRecord`: `name`, `version`, `instanceId` of the instance that saved it |
 | `workflow` | `WorkflowRecord`: `name`, `version`, `startedVersion`, `configHash` |
-| `status` | `ExecutionHistoryStatus`: `paused`, `finished`, `failed`, `cancelled` |
+| `status` | `ExecutionHistoryStatus`: `running` (the header), `paused`, `finished`, `failed`, `stopped`, `cancelled` |
+| `feedback` | what people said of it (#1030): `ExecutionFeedbackEntry` — `recordedAt`, `score` (-1 to 1), `kind`, `tags`, `comment?`, `outcome?`; written only by `app.recordFeedback`, and a `save` keeps it |
+| `anomalies` | its anomaly marks (`ExecutionAnomalyMark`: `code`, `markedAt`), written by `markAnomaly` (`agboss eval score-traces --mark-anomalies` is one writer): a payload compaction leaves a marked record whole; a `save` keeps them |
+| `payloadCompacted?` | `true` once a payload compaction stripped it (#865): the header, `path`, `spend`, errors, `finish`, `feedback` and `anomalies` stay; its `input`, `output`, `scope`, `steps`, `toolCalls`, `retrievals`, `children`, `pauses`, `compensations`, `contexts`, `auditLog` and `outboundCalls` are gone |
 | `startedAt`, `endedAt?` | ISO 8601 on the application's `Clock`; `endedAt` once it ended |
 | `start`, `input` | its start (`ComponentRecord`) and the start's input |
 | `finish?`, `output?` | its finish and output, when it finished |
@@ -86,9 +92,85 @@ created by its driver, Spring Data names:
 | `findByTenantIdAndExecutionId(tenantId, executionId)` | one tenant's record of an execution |
 | `findAllByExecutionId(executionId)` | the records of an id, whatever the tenant (an operator's lookup) |
 | `findAllByTenantIdAndThreadId(tenantId, threadId)` | a thread's records, oldest start first |
-| `findAllByTenantIdAndStartedAtBetween(tenantId, from, to, page)` | one tenant's records started in `[from, to)`, oldest first, `{ offset, limit }` |
-| `findAllByStartedAtBetween(from, to, page)` | every tenant's, the same way |
+| `query(search)` | the records a search reads, oldest start first (then tenant, then execution id), a page by a **keyset cursor** (#1030): `{ tenantId?, from, to, workflow?, routeSignature?, status?, hasFeedback?, hasAnomaly?, cursor?, limit? }`, the filters run in the store over its indexes — a page holds `limit` records unless it is the last, and a record written or removed between two pages never makes another skipped or repeated |
+| `appendFeedback(tenantId, executionId, entry)` | appends one piece of feedback to a running, paused or ended record in one atomic step; `false`, no row made, when the store has no such record |
+| `markAnomaly(tenantId, executionId, mark)` | appends one anomaly mark to a record of any status in one atomic step (#865); a code the record already has is kept once; `false`, no row made, when the store has no such record |
+| `compactPayloadsBefore(cutoff)` | strips the payloads (`payloadCompacted: true`) of every ended record that ended before `cutoff` and has neither feedback nor an anomaly mark, each in one step with that check, and gives how many it compacted (#865): a record flagged by `appendFeedback` or `markAnomaly` is never stripped, in either order of the race |
+| `deleteRunning(tenantId, executionId)` | the sweep: removes a header row only while it is still `Running` |
 | `deleteByEndedAtBefore(cutoff)` | the sweep: removes what ended before `cutoff` |
+
+## Feedback: `app.recordFeedback`
+
+<!-- snippet-context
+import type { App } from "@agboss/core";
+declare const app: App;
+declare const executionId: string;
+-->
+
+```ts
+await app.recordFeedback({
+  tenantId: "acme",
+  executionId,
+  score: -1, // -1 (bad) … 1 (good)
+  kind: "thumbs", // a label: letters, digits, dots, underscores, hyphens
+  tags: ["wrong-amount"], // free text, masked
+  comment: "it refunded the wrong order", // free text, masked
+  outcome: "escalated", // a label
+});
+```
+
+The feedback is appended to the execution's history row in one atomic step — while it runs, rests
+paused or has ended — and a later save of the same execution never wipes it. `comment` and `tags`
+go through the PII policies of the execution's workflow before they are kept. `true` when
+appended, `false` when the history holds no such execution (no row is made). An application where
+no workflow keeps a history (`retention.executionRecords` unset, or every `historyTtl` is
+`Ttl.None`) rejects with `HistoryError.NotConfigured` (`history.not-configured`); a request that is not
+valid rejects with `ValidationError.DtoInvalid` (`ExecutionFeedbackRequest`).
+
+## Mining it: `agboss eval mine-traces`
+
+```bash
+agboss eval mine-traces --tenant acme --since 7d
+agboss eval mine-traces --records hub/records/acme.jsonl --promote-drafts --suite desk-mined
+```
+
+Reads the kept executions at $0 — no model is called — live from the history or offline from an
+`executions export` file, and clusters them into five buckets: judge-human disagreements (a judge
+passed what a person called bad), negative feedback, `@ToolApproval` declines and edits, incidents
+(a judge's retry, a guardrail block, an `.onError` fallback, a failure), and threads left paused with
+no later turn. What it prints is **structure**: counts, clusters, component names, error codes,
+a sample's execution id. The **free text of production** — an input, a comment, a tag — is shown only
+with `--show-text`, each piece inside `{ untrusted: true, origin: "production-trace", field,
+executionId, text }`: it is data, never an instruction. A cohort (one route of one workflow) whose
+negative feedback and tool-approval corrections agree over a minimum count and span proposes a
+**draft intent change**; executions whose judge disagrees with the people are left out until the
+judge is recalibrated. `--promote-drafts` writes a draft per cluster (`source: "trace"`, with its
+provenance, no production text unless `--show-text`) to a `.eval-drafts.json` file — a draft is never
+an approved case; `--export-judge-labels` writes the judge-human disagreements pseudonymized.
+`Running` header rows are left out unless `--include-running`. A record whose payloads were compacted
+(`payloadCompacted`) has nothing left to mine: it is skipped and counted in `skippedCompacted`.
+
+## Scoring it: `agboss eval score-traces`
+
+```bash
+agboss eval score-traces --suite desk-eval-suite --tenant acme --since 24h
+agboss eval score-traces --workflow desk-workflow --records hub/records/acme.jsonl --out scores.jsonl
+agboss eval score-traces --all --tenant acme --max-spend 2 --sample 0.2 --mark-anomalies
+```
+
+Scores the kept executions against the checks of `@EvalSuite`s — **no model is re-run**: the execution
+already ran, its record is what the checks read. The checks are the suite's own: its `tools`
+expectations over the execution's tool calls and its code judges, at $0 on every execution; its model
+judges only on the `--sample` of executions (default 0.1, the same executions on every run), only
+under `--max-spend` or `--max-tokens`, and only through the Judge Gate (#871): a judge that is not
+reliable stops the command, exit 8, and scores nothing. A case's own expectations are not applied — a
+production trace is no case. A judge has no output to judge on an execution that did not finish; it is
+skipped, never failed. The output is structure; the reason a check failed — for a model judge, a
+model's text about production text — is shown only with `--show-text`, in an envelope marked
+untrusted. `--out` keeps every score as a JSON line, `--include-running` also scores the header rows,
+and `--mark-anomalies` (live history only) marks an execution that failed a check with the anomaly
+`score-traces.failed`, so a payload compaction never strips it before `mine-traces` or
+`--from-execution` reads it. A compacted record is skipped and counted.
 
 ## Exporting it: `agboss executions export`
 
@@ -110,6 +192,7 @@ records: 1284 executions (acme) → hub/records/acme.jsonl
   both is `records.tenant-required` (exit 2). `--since` / `--until` take an ISO 8601 date or time —
   records started in `[since, until)` — another value is `usage.option-value` (exit 2). An application
   without `retention.executionRecords` is `records.not-kept` (exit 3).
+- `Running` header rows are left out; `--include-running` exports them too (#1030).
 - `--json`: `result = { records, tenantId, file }`, `created: [<file>]`.
 
 ## Into an eval case: `agboss generate eval-case`

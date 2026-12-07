@@ -137,7 +137,7 @@ export class JobScoutDatabaseStorage {}
   repository every statement after an `await` must run through `connection.serve(…)`: outside it the
   statement fails at once, every time (#1317).
 - With them, what one process wrote is there for the next: `agboss run` / `chat --thread <id>`
-  continue a thread after a restart, `agboss eval` / `replay` / `golden` read the records of
+  continue a thread after a restart, `agboss eval` reads the records of
   earlier runs (a workflow run on its own uses the infrastructure its application lists), a pause
   is resumed after a restart, and another instance on the file recovers a run whose process
   died ([Recovery](#recovery)). [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) lists all seven (the storage's path in dev:
@@ -567,8 +567,8 @@ const { status, result } = await this.idempotency.runOnce({
   `leaseCheck: LeaseCheck.WithoutDoubleChargeProtection` in it names what it gives up — the lease
   is read outside the write's transaction, so a holder whose lease was taken over can still write —
   and is not checked; it passes no fencing case of `storeConformance` and must never back payments
-  ([Your own store](Your-own-store#an-opted-out-store-and-storeconformance-543), #543); the start warns `[application.lease-check-not-atomic]` (an error under
-  `agboss check --strict`). Rate limits, the child queue and the [audit log](#the-audit-log-501) are
+  ([Your own store](Your-own-store#an-opted-out-store-and-storeconformance-543), #543); it must give a `leaseCheckReason` (without one assembly fails `[application.lease-check-not-atomic]`); the start warns it (an error under
+  `language: { warnings: error }`). Rate limits, the child queue and the [audit log](#the-audit-log-501) are
   on any backend: a Redis layout keeps its leases, rate limits and queue in Redis, and a fenced
   write there only on Redis too. Nothing listed → the in-memory store, which needs the in-memory
   leases: beside a SQLite lease store it fails at its first call (`IdempotencyError.StoreMismatch`),
@@ -802,8 +802,10 @@ export class ChargeDto {
 
 ```ts
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Charges an order once, whoever asks",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: ChargeDto },
   output: ChargeDto,
   deps: [Idempotency],
@@ -1052,12 +1054,14 @@ leaves a `running` root that recovery continues with that decision, never a `pau
    first (a `Resolved` pause). Every step that finished keeps its writes — every step is
    checkpointed before the next one starts — so **only the interrupted step runs again**; a
    side-effecting tool keeps its effect once through `executionContext.step.idempotencyKey`;
-4. checks compatibility as `app.resume` does: a root started under another config hash is not
-   continued unless the workflow's `onIncompatibleResume` says `ResumeDecision.Resume` — it is left to an
-   instance of a compatible version (a rolling deploy) and logged once. The root's hash covers its
-   child workflows, recursively (#336): a deploy that changes only a child — its prompt, model,
-   flow or version — makes the roots running or paused inside it incompatible too, though the
-   root's own `@Workflow({ version })` is the same.
+4. checks compatibility as `app.resume` does ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots),
+   #1465): a root whose last build is not this one is continued when the two builds' resume snapshots are the same or
+   the relation between them finds no problem at the node it rests at, and this build's `buildSequence` is not below that
+   of the build that took it last. Otherwise it is left to an instance that can (a rolling deploy) and logged once —
+   an older instance never takes what a newer one touched — and, once no live build can continue it, held
+   (`no-compatible-build`, [Guarantees](Guarantees) R11). A prompt, a model or a body of `execute` changes nothing the
+   snapshot holds: a deploy that only edits them strands nobody, a child's included; the workflow's `onIncompatibleResume`
+   decides only what the relation refuses.
 
 An instance that caps its steps (`@Application({ executionLimits: { maxConcurrentSteps } })`, #332) starts at most as
 many recoveries per look as it has free step slots, and none while it is full
@@ -1335,7 +1339,7 @@ with outcome `cancelled`, and the audit log), the holder aborts its own pass, th
 under its lease and the moving call resolves cancelled. The guarantee is P7 on
 [Guarantees](Guarantees): once `app.cancel` has resolved no effect runs for the tree but its undo's;
 a write already inside its transaction may finish first, and a send already claimed may still be
-answered and recorded. A mark is permanent (#1117): no retention lifts it, by age or otherwise, and it lives on the tree's lease row, kept as the lease rows and execution ids are (one per cancelled tree).
+answered and recorded. A mark is permanent (#1117): no retention lifts it, by age or otherwise, and it lives on the tree's own fence row (#1336), kept as the execution ids are (one per cancelled tree).
 
 **The request is durable.** An instance that takes a tree's lease reads it first: a waiting
 `resume` ends the tree as cancelled and resolves cancelled; recovery ends a
@@ -1411,6 +1415,7 @@ import { ExecutionTreeRepository, Tool } from "@agboss/core";
 @Tool({
   name: "claim-subtopic-tool",
   description: "Claims a subtopic once per request",
+  effect: "at-least-once", reason: "the claim is a saveIfAbsent in the tree's store: a repeat finds the claim made",
   input: SubtopicDto,
   output: SubtopicClaimDto,
   deps: [ExecutionTreeRepository],
@@ -1645,7 +1650,7 @@ What `@agboss/postgres` needed and the core now gives every store outside it:
 - **Every type a contract names is exported** by the root entry or `@agboss/core/stores` (#890: the
   store-implementer entry, which re-exports the contracts and every type they name, and alone has
   the rows at a store's boundary and the store helpers) — `Turn`, `NewTurn`, `TurnOutcome`,
-  `Summary`, `NewSummary`, `ConfigSnapshot`, `VersionScore`, `ExecutionData`, `CostReport`, `Usd`,
+  `Summary`, `NewSummary`, `ExecutionData`, `CostReport`, `Usd`,
   `Milliseconds`, … — never derived with `Parameters` / `ReturnType`; a test of the core fails when a
   contract's member names one that is not. A ledger sums the entries `saveAll` hands it with the
   core's own **`totalCost(entries)`** (#521, a `Usd`), never a copy of it, over (each of

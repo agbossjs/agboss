@@ -232,6 +232,7 @@ export class SecureData {
 @Tool({
   name: "secure-data-tool",
   description: "Retrieves sensitive data; admins only",
+  effect: "read-only",
   input: SecureQuery,
   output: SecureData,
   deps: [ExecutionContext, RoleService],

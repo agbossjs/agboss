@@ -28,7 +28,7 @@ client.) Canonical specification: <https://agboss.dev/a2a/skills/v1>.
 
 - A skill's id is the exported `@WorkflowStart`'s name; `input` its input DTO's JSON Schema (`null`
   for a text start), `outputs` one schema per finish it can end at, `schemaHash` the input's hash —
-  what `agboss check --federation` compares; `reply` how it answers (#860): `"task"` (a task, its
+  what `agboss check --against` compares ([A2A](A2A)); `reply` how it answers (#860): `"task"` (a task, its
   output an artifact) or `"message"` (a direct `Message`, no task; a client resends to it only
   within the mesh extension's `messageIdempotencyRetention`).
 - File fields (#904, #916) travel as file parts, never in a data part: no `input` or `outputs`

@@ -44,44 +44,21 @@ task · answer · status (`answered` | `guarded` | `failed` | `paused`) · stop 
 - Storage: the application's `ExecutionRecordRepository` (#261) — listed in
   `@Application({ providers })`, else the built-in one: an in-memory database of the instance
   (built-in `node:sqlite`, `:memory:`), gone on restart; nothing is written to the home folder any
-  more, so `agboss eval` / `replay` see the records of their own process only until the SQLite
+  more, so `agboss eval mine-traces` sees the records of its own process only until the SQLite
   repository (#265) is listed. Schema migrations are versioned with `PRAGMA user_version`.
 - Module `src/turns` depends on nothing else in `src` (ESLint).
 
-## Scoring quality
+## Judging quality
 
-```bash
-npm run eval   -- [--version <prompt_version>] [--limit 100]
-```
-
-A judge (the default router model — Jev) answers for every unscored answered Turn: _is the answer
-adequate to the task?_ Score = P(adequate). The command prints what was scored and a summary per
-prompt version: Turns, scored, mean score, cost. A judge failure leaves a Turn unscored.
-
-## Comparing a prompt change
-
-```bash
-npx agboss replay --version <old prompt_version> [--limit 100]
-```
-
-Re-runs the stored tasks of the old version with the **current** config as new threads
-(`replay_of` set), scores both sides and prints `before → after` on the same tasks.
-
-## Budget
-
-Eval and replay run within the application's budgets (#261): a replayed execution is checked and
-counted like any (an exhausted tenant or application budget stops the replay), and the judge's calls
-count in the application budgets, scoring stopping once one is exhausted by its last known limit
-([FinOps](FinOps#eval-spend)). Both stop cleanly.
-
-## Calibrate the judge first
-
-Before trusting mean scores, label 20–30 Turns by hand and check the judge agrees with you.
+The turn-by-turn scorer (`agboss eval score`, `replay`, `golden`, `compare`) is gone (#863): quality is
+judged by eval suites against signed baselines — see [Eval suites](Eval-Suites) — and a prompt or a profile
+change is compared by running the suite under each profile (`agboss eval run --profile <name>`,
+`compareEvalSuite`).
 
 ## Comparing configurations
 
 Every Turn also stores the declared config `version` and a config hash. To compare variants on the
-same tasks (profiles, golden sets, pairwise judge), see [Profiles and comparisons](Profiles-and-comparisons).
+same cases, run an eval suite under each profile ([Profiles and comparisons](Profiles-and-comparisons)).
 
 ### How versions are hashed
 

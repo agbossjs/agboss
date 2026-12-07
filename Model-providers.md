@@ -32,8 +32,9 @@ import { minutes, seconds } from "@agboss/core/units";
   }),
   model: "moonshotai/kimi-k2.6",                        // a component that names no model of its own
   timeout: minutes(2),                                  // per attempt, from the moment it has room
+  maxStreamDuration: minutes(5),                        // a streamed answer in total, whatever chunks keep coming
   cost: ModelCost.fromResponse(),                       // OpenRouter returns usage.cost
-  reasoning: Reasoning.modelDecides(),                  // components may override
+  reasoning: Reasoning.off(),                  // components may override
   promptCaching: PromptCaching.on({                     // components may override
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt, CachedPart.Tools, CachedPart.History],
@@ -80,8 +81,9 @@ import { minutes, seconds } from "@agboss/core/units";
   }),
   model: "moonshotai/kimi-k2.6",
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({ failureThreshold: 5, failureWindow: minutes(1), openDuration: seconds(30) }),
 })
@@ -89,7 +91,7 @@ export class PinnedOpenRouterModelProvider {}
 ```
 
 Every call's `UsageRecord.servedBy` names the host that served it — OpenRouter's `provider` of the
-answer, plain or streamed (absent when a provider does not say). `agboss check --models` asks
+answer, plain or streamed (absent when a provider does not say). `agboss gate check --models` asks
 OpenRouter for each model's endpoints (`GET /models/<model>/endpoints`) and reports
 `[model.no-matching-endpoint]` for a pinned host (`only`) that does not serve the model, and for
 pinned `quantizations` no allowed host (in `only`, not in `ignore`) serves it at; the endpoints are
@@ -156,6 +158,7 @@ export class BedrockSdkClient {
   description: "AWS Bedrock through its SDK",
   model: "bedrock/claude",                             // the model of a component that names none
   timeout: minutes(2),                                  // per attempt: request.signal aborts at it
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "bedrock/claude": { inputPerMillion: usd(3), outputPerMillion: usd(15) },
   }),
@@ -205,7 +208,7 @@ registered …`). An injected `TenantContext` / `ExecutionContext` reads the exe
   `messages` (`ModelProviderMessage { role: ModelProviderMessageRole.System | User | Assistant | Tool,
 text, toolCalls?, toolCallId? }` — text only, masked by the PII policies), `tools`
   (`ModelProviderToolDefinition { name, description, parameters }` — the agent's own tools and its
-  `answer-<dto>` tools), `temperature`, `maxTokens` (`undefined` = `TokenLimit.ModelMax`),
+  `answer-<dto>` tools), `temperature`, `maxTokens` (always set, #1462),
   `reasoning`, `promptCaching`, `signal` (the attempt's timeout, a cancel, an exhausted budget — an
   SDK that ignores it is cut at `timeout` anyway, as a `Timeout`). No LangChain type in the contract.
 - **The answer** — `ModelProviderResponse`: `text`, `toolCalls?` (`ModelProviderToolCall { id, name,
@@ -232,7 +235,7 @@ CostSource.Api`; absent → the decorator's price table), `finishReason?` (`Fini
   usual order (dependants first); a transport never called gets no hook.
 - **`capabilities(model, connection)`** is optional on a transport: given, it is checked at start
   like an HTTP provider's (the instance created for it); absent, its models' settings are not checked
-  — `agboss check --models` never creates a transport.
+  — `agboss gate check --models` never creates a transport.
 - `agboss describe` prints `bedrock-model-provider → BedrockModelProvider (listed in @Application
 providers) · transport: BedrockModelProvider.complete()` and each
   `model: bedrock/claude → bedrock-model-provider`; the transport providers (name, class)
@@ -317,6 +320,7 @@ import { minutes, seconds } from "@agboss/core/units";
     headers: { "x-tenant": "acme" }, // text, env(…) or secret(…)
   }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({ failureThreshold: 5, failureWindow: minutes(1), openDuration: seconds(30) }),
   models: { default: "gpt-4.1", fast: "gpt-4.1-mini" }, // or model: "gpt-4.1"
@@ -360,8 +364,9 @@ export class AppChatModels {}
 
 ## Reasoning
 
-`Reasoning.modelDecides()` (nothing sent) · `Reasoning.on({ effort?: ReasoningEffort.Low | Medium | High | Minimal | ExtraHigh, budget?: { tokens } })`
-(at least one, both allowed where the model takes both) · `Reasoning.off()`.
+`Reasoning.on({ budget: { tokens }, effort?: ReasoningEffort.Low | Medium | High | Minimal | ExtraHigh })`
+(the budget is required — thinking has a bound, `[limits.reasoning-unbounded]`; an effort goes with it where the model takes both) · `Reasoning.off()`.
+There is no `Reasoning.modelDecides()` (#1462).
 
 Required on the provider; a component overrides it with `reasoning: Reasoning.…` on `@Agent` /
 `@Workflow({ defaults: { models: { reasoning } } })` (#269: only `Reasoning` values, no string
@@ -423,6 +428,11 @@ no limit**, as before #266.
   is ended by the execution's signal — `app.cancel` (`ExecutionCancelledError`) or the caller's own
   `signal` — and the call never reaches the provider. Waiting never counts toward the attempt's
   `timeout`.
+- **A streamed answer has a ceiling in total** (#1462): `timeout` is only the longest silence between two
+  chunks, so a provider that trickles a chunk every few seconds would run for hours. `maxStreamDuration`
+  (required on a chat driver or a transport; a `DecisionsDriver` provider takes none, it does not stream) is the whole answer's wall-clock ceiling per attempt, counted from the request: past it the
+  stream fails as a `ModelFailure.Timeout` (text is already out, so it is not retried), the provider's
+  connection is closed and the breaker counts a failure. A transport provider's `stream()` is bound the same way.
 - **`perMinute`**: calls are counted when they start; tokens from the real usage after each call
   (`usage.total_tokens`), and a call starts only while the window's tokens are below the limit — calls
   already in flight may overshoot a little, like budgets.
@@ -483,7 +493,7 @@ maxOpenDuration, jitter, halfOpenProbes? })`: each open in a row lasts twice as 
   same role (`default`, `fast`) of its own `models`, else the same name; it keeps its own reasoning,
   caching, price and base URL. The call is recorded under the provider that answered (`provider` on
   the usage and the cost line), at that provider's price — never twice.
-- Checked at start and by `agboss check --models`: every hop serves the model it is asked for, lists
+- Checked at start and by `agboss gate check --models`: every hop serves the model it is asked for, lists
   it (`model.unknown-model`) and prices it (`model.fallback-no-price`); a cycle is
   `[model-provider.fallback-cycle]`, a fallback of the other kind (chat ↔ decisions)
   `[model.incompatible-fallback-provider]`.
@@ -534,7 +544,7 @@ AsyncIterable<string>, result: Promise<ModelProviderStreamResult> }`, where `res
 
 ## Fail fast: settings must fit their models
 
-At **every startup** (with the production gateway) and with **`agboss check --models`** ([CLI](CLI),
+At **every startup** (with the production gateway) and with **`agboss gate check --models`** ([CLI](CLI),
 part of `make check` for flow-patterns, `npm run check:models` — every model of **every workflow of the application** the
 workflow is in, each key prefixed with its workflow when there are several), every model use is checked against what its provider says the
 model supports (OpenRouter: its public model list — parameters, reasoning efforts, mandatory

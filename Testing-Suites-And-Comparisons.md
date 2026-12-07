@@ -1,65 +1,66 @@
 # Suites and Comparisons (A/B testing)
 
-How good is a change of prompt, model or settings? AGBoss compares **profiles** — named
-overlays of the workflow's settings ([Profiles and comparisons](Profiles-and-comparisons)) — on the
-**same tasks**, and scores the answers with a judge. The tasks come from a golden set (real tasks
-you saved) or from the latest runs.
+How good is a change of prompt, model or settings? AGBoss answers with an **eval suite** run under
+each **profile** — a named overlay of the workflow's settings ([Profiles and comparisons](Profiles-and-comparisons)) —
+on the **same cases**: the suite's checks and judges score every answer, and a later run is read against
+the first. The golden sets and the profile comparison of 0.1.1 are gone (#863): the cases are the suite's
+([Eval suites](Eval-Suites)), and real traffic becomes draft cases with `agboss eval mine-traces
+--promote-drafts`, which a person signs.
 
 ## Concepts
 
-- **Tasks** — what each side runs: a golden set (`agboss golden add`) or the last N tasks of the
-  workflow's Turns.
+- **Cases** — what each side runs: the suite's `cases`, each with its `turns`, `tools`, `judges` and,
+  for a metamorphic run, `variants`.
 - **Profiles** — the sides of the comparison: `base` (the workflow as written) and any
   `profiles/<workflow>/<name>.yaml`.
-- **Judge** — Jev scores every answer, and compares the sides pairwise.
-- **Report** — per profile: mean score, pairwise wins / losses / ties against the first profile,
-  cost (total, per task), latency (p50, p95), failures, and the settings that differ.
+- **Checks and judges** — a code judge is free and deterministic, a model judge is paid; both come with
+  the suite, and a baseline is signed ([Judges and quality gates](Judges-And-Quality-Gates)).
+- **Report** — per variant: the run's artifact, its own spend and the judges' spend, the latency's
+  median and 95th percentile; and each later variant read against the first, case by case.
 
 ## From the command line
 
 ```bash
-npx agboss golden add --start chat-workflow-start --name smoke --from-last 20
-npx agboss compare --start chat-workflow-start --profiles base,scout-low-thinking --golden smoke
-npx agboss compare --profiles base,cheap-router --last 10   # --start may be omitted: job-scout has one start
+npx agboss eval run --suite refunds-eval-suite --report base.run.json
+npx agboss eval run --suite refunds-eval-suite --profile scout-low-thinking --baseline base.run.json --report low.run.json
 ```
 
-In [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) (agbossjs/agboss-examples) its `golden` and `compare` scripts wrap
-`agboss golden add --name <n>` and `agboss compare --profiles base,<p> --golden <n>`. A comparison pays from the workflow's eval
-account, never from the production day ([FinOps](FinOps#eval-spend)).
+The second run is read against the first (`--baseline`, [Eval suites](Eval-Suites)). Each run pays from the workflow's eval account, never from the production day
+([FinOps](FinOps#eval-spend)).
 
-## From code — `compareProfiles`
+## From code — `compareEvalSuite`
 
 <!-- snippet-context
-declare class JobScoutApplication {}
-declare class ScreeningWorkflowStart {}
+import type { Class } from "@agboss/core";
+declare const JobScoutApplication: Class;
+declare const ScreeningEvalSuite: Class;
 -->
 
 ```ts
-import { compareProfiles } from "@agboss/core";
+import { compareEvalSuite } from "@agboss/core/eval";
 
-const comparison = await compareProfiles(JobScoutApplication, {
-  start: ScreeningWorkflowStart, // the workflow this start opens is compared
-  profiles: ["base", "scout-low-thinking"],
-  tasks: ["Find senior backend jobs in Haifa", "Save the first two jobs"],
+const comparison = await compareEvalSuite(JobScoutApplication, ScreeningEvalSuite, {
+  variants: [
+    { name: "base" }, // the first is the baseline
+    { name: "scout-low-thinking", profile: "scout-low-thinking" },
+  ],
+  runs: 3,
 });
 
-for (const profile of comparison.profiles) {
-  const pairwise = profile.pairwise
-    ? `${String(profile.pairwise.wins)}/${String(profile.pairwise.losses)}/${String(profile.pairwise.ties)}, flips ${String(profile.pairwise.positionFlips)}`
-    : "—";
+for (const variant of comparison.variants) {
   console.log(
-    `${profile.name}: score ${String(profile.meanScore ?? "—")}, wins/losses/ties ${pairwise},`,
-    `$${profile.costPerTaskUsd.toFixed(4)} per task, p95 ${String(profile.latencyP95Ms ?? "—")} ms`,
+    `${variant.name}: $${String(variant.executionUsd)} run, $${String(variant.judgeUsd)} judges,`,
+    `p95 ${String(variant.latencyP95 ?? "—")} ms`,
   );
 }
-console.log(comparison.warnings);
+console.log(comparison.comparisons.length, "later variants read against the first");
 ```
 
-`compareProfiles` takes an `@Application` and one of its starts (#396 PR 5: the workflow is assembled
-as `createApp` assembles it — the application's providers, defaults and environment; a class that is
-not one of its starts is refused) and the same options as `createApp` (a scripted `gateway`,
-`processEnv`, `env`, …), so a comparison runs in a test without a model or network. Each pair is
-judged in both orders ([Profiles and comparisons](Profiles-and-comparisons#compare)).
+`compareEvalSuite(Application, Suite, { variants })` runs the suite once per variant, one after the
+other, the application built under that variant's profiles, and reads every later variant against the
+first as `--baseline` reads a run against an earlier one. At least two variants, each with a name of
+its own (a `RangeError` otherwise); `runs`, `metamorphic`, `tracerProvider` and `processEnv` are the
+options of a single run.
 
 ## With recorded runs
 

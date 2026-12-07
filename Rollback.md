@@ -14,6 +14,7 @@ branches (#340 PR 2, below); a cancel, an uncaught failure or limit, an aborted 
 ```ts file=order.components.ts
 import { Action, WorkflowFinish, WorkflowStart, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { Text } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 
 export class OrderRequestDto {
   @Text({ prompt: "the order id" })
@@ -35,37 +36,37 @@ export class CarrierError extends Error {}
 export class PaymentProviderError extends Error {}
 @WorkflowStart({ name: "order-workflow-start", description: "An order to ship", input: OrderRequestDto })
 export class OrderWorkflowStart {}
-@Action({ name: "release-stock-action", description: "Releases the reserved stock", input: { reservation: StockReservationDto } })
+@Action({ name: "release-stock-action", description: "Releases the reserved stock", effect: "idempotent", input: { reservation: StockReservationDto }, timeout: seconds(30) })
 export class ReleaseStockAction implements ActionHandler<ReleaseStockAction> {
   async execute(input: InputOf<ReleaseStockAction>): Promise<void> {
     await Promise.resolve(input.reservation.reservationId);
   }
 }
-@Action({ name: "refund-card-action", description: "Refunds the card", input: { payment: PaymentDto } })
+@Action({ name: "refund-card-action", description: "Refunds the card", effect: "idempotent", input: { payment: PaymentDto }, timeout: seconds(30) })
 export class RefundCardAction implements ActionHandler<RefundCardAction> {
   async execute(input: InputOf<RefundCardAction>): Promise<void> {
     await Promise.resolve(input.payment.paymentId);
   }
 }
-@Action({ name: "reserve-stock-action", description: "Reserves the stock", input: { order: OrderRequestDto }, output: StockReservationDto, compensateWith: ReleaseStockAction })
+@Action({ name: "reserve-stock-action", description: "Reserves the stock", effect: "at-least-once", reason: "the warehouse reserves by the step's idempotency key, so a repeat is one reservation", input: { order: OrderRequestDto }, output: StockReservationDto, compensateWith: ReleaseStockAction, timeout: seconds(30) })
 export class ReserveStockAction implements ActionHandler<ReserveStockAction> {
   execute(input: InputOf<ReserveStockAction>): Promise<OutputOf<ReserveStockAction>> {
     return Promise.resolve({ reservationId: `reservation-${input.order.orderId}` });
   }
 }
-@Action({ name: "charge-card-action", description: "Charges the card", input: { order: OrderRequestDto }, output: PaymentDto, compensateWith: RefundCardAction })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { order: OrderRequestDto }, output: PaymentDto, compensateWith: RefundCardAction, timeout: seconds(30) })
 export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
   execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {
     return Promise.resolve({ paymentId: `payment-${input.order.orderId}` });
   }
 }
-@Action({ name: "ship-order-action", description: "Hands the order to the carrier", input: { order: OrderRequestDto }, output: OrderShippedDto })
+@Action({ name: "ship-order-action", description: "Hands the order to the carrier", effect: "at-least-once", reason: "the carrier books by the step's idempotency key, so a repeat is one shipment", input: { order: OrderRequestDto }, output: OrderShippedDto, timeout: seconds(30) })
 export class ShipOrderAction implements ActionHandler<ShipOrderAction> {
   execute(input: InputOf<ShipOrderAction>): Promise<OutputOf<ShipOrderAction>> {
     return Promise.resolve({ trackingNumber: `track-${input.order.orderId}` });
   }
 }
-@Action({ name: "notify-finance-team-action", description: "Tells finance a refund failed", input: { order: OrderRequestDto } })
+@Action({ name: "notify-finance-team-action", description: "Tells finance a refund failed", effect: "at-least-once", reason: "a duplicate notice to the finance team is acceptable", input: { order: OrderRequestDto }, timeout: seconds(30) })
 export class NotifyFinanceTeamAction implements ActionHandler<NotifyFinanceTeamAction> {
   async execute(input: InputOf<NotifyFinanceTeamAction>): Promise<void> {
     await Promise.resolve(input.order.orderId);
@@ -139,6 +140,9 @@ export class OrderWorkflow {}
   (`[action.compensator-not-an-action]`, `[action.committer-not-an-action]`); an action does not
   undo itself (`[action.self-compensation]`), and an undo action is not undone
   (`[action.compensator-compensates]`, no chains).
+- An undo is declared `effect: "idempotent"` (#1459): a rollback runs again after a takeover, so its
+  write goes through `Idempotency` (`[effect.undo-not-idempotent]`), and an action that is
+  `effect: "read-only"` has nothing to undo (`[effect.read-only-with-undo]`).
 - The undo reads only what the path holds **right after** its action — what reached the action and
   what it returned, on every path (`[action.invalid-compensator-input]`): `ReleaseStockAction`
   reads the `StockReservationDto` its action returned.
@@ -151,8 +155,8 @@ export class OrderWorkflow {}
 - `committedBy: ConfirmOfferAction` — once it succeeds, nothing undoes the action any more: a side
   path after it owes nothing for it. Every path from the action then runs the committer or the undo
   before a finish (`[flow.uncommitted-action]`, an error — leave `committedBy` out and a finish
-  commits it); a committer no path from the action reaches is a warning
-  (`[flow.committer-unreachable]`, an error under `--strict`). `committedBy` without
+  commits it); a committer no path from the action reaches is an error
+  (`[flow.committer-unreachable]`, a warning before 0.1.2: S6 rests on it). `committedBy` without
   `compensateWith` has no effect — nothing undoes the action, so nothing commits it — and is an
   error (`[action.committer-without-compensator]`): add `compensateWith`, or remove `committedBy`.
 
@@ -212,6 +216,7 @@ one that returns meanwhile is undone too.
 ```ts file=trip.components.ts
 import { Action, WorkflowFinish, WorkflowStart, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { Text } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 
 export class TripRequestDto {
   @Text({ prompt: "where the trip goes" })
@@ -232,25 +237,25 @@ export class TripBookedDto {
 export class BookingFailedError extends Error {}
 @WorkflowStart({ name: "trip-workflow-start", description: "A trip to book", input: TripRequestDto })
 export class TripWorkflowStart {}
-@Action({ name: "cancel-flight-action", description: "Cancels the flight", input: { flight: FlightBookingDto } })
+@Action({ name: "cancel-flight-action", description: "Cancels the flight", effect: "idempotent", input: { flight: FlightBookingDto }, timeout: seconds(30) })
 export class CancelFlightAction implements ActionHandler<CancelFlightAction> {
   async execute(input: InputOf<CancelFlightAction>): Promise<void> {
     await Promise.resolve(input.flight.bookingId);
   }
 }
-@Action({ name: "cancel-hotel-action", description: "Cancels the hotel", input: { hotel: HotelBookingDto } })
+@Action({ name: "cancel-hotel-action", description: "Cancels the hotel", effect: "idempotent", input: { hotel: HotelBookingDto }, timeout: seconds(30) })
 export class CancelHotelAction implements ActionHandler<CancelHotelAction> {
   async execute(input: InputOf<CancelHotelAction>): Promise<void> {
     await Promise.resolve(input.hotel.bookingId);
   }
 }
-@Action({ name: "book-flight-action", description: "Books the flight", input: { request: TripRequestDto }, output: FlightBookingDto, compensateWith: CancelFlightAction })
+@Action({ name: "book-flight-action", description: "Books the flight", effect: "at-least-once", reason: "the airline books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: FlightBookingDto, compensateWith: CancelFlightAction, timeout: seconds(30) })
 export class BookFlightAction implements ActionHandler<BookFlightAction> {
   execute(input: InputOf<BookFlightAction>): Promise<OutputOf<BookFlightAction>> {
     return Promise.resolve({ bookingId: `flight-${input.request.destination}` });
   }
 }
-@Action({ name: "book-hotel-action", description: "Books the hotel", input: { request: TripRequestDto }, output: HotelBookingDto, compensateWith: CancelHotelAction })
+@Action({ name: "book-hotel-action", description: "Books the hotel", effect: "at-least-once", reason: "the hotel books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: HotelBookingDto, compensateWith: CancelHotelAction, timeout: seconds(30) })
 export class BookHotelAction implements ActionHandler<BookHotelAction> {
   execute(input: InputOf<BookHotelAction>): Promise<OutputOf<BookHotelAction>> {
     return Promise.resolve({ bookingId: `hotel-${input.request.destination}` });
@@ -258,7 +263,7 @@ export class BookHotelAction implements ActionHandler<BookHotelAction> {
 }
 @WorkflowFinish({ name: "trip-not-booked-workflow-finish", description: "Not booked", output: TripRequestDto })
 export class TripNotBookedWorkflowFinish {}
-@Action({ name: "summarise-trip-action", description: "Writes both ids down", input: { flight: FlightBookingDto, hotel: HotelBookingDto }, output: TripBookedDto })
+@Action({ name: "summarise-trip-action", description: "Writes both ids down", effect: "read-only", input: { flight: FlightBookingDto, hotel: HotelBookingDto }, output: TripBookedDto, timeout: seconds(30) })
 export class SummariseTripAction implements ActionHandler<SummariseTripAction> {
   execute(input: InputOf<SummariseTripAction>): Promise<OutputOf<SummariseTripAction>> {
     return Promise.resolve({ summary: `${input.flight.bookingId} + ${input.hotel.bookingId}` });

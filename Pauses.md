@@ -213,7 +213,7 @@ import { hours } from "@agboss/core/units";
 import { DecisionsDriver, ModelProvider } from "@agboss/core/models";
 import { secret } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
-@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30) })
+@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30)})
 export class DecisionsModelProvider {}
 
 export class DepositReturnDto {
@@ -294,6 +294,7 @@ export class ButtonExpenseApprovalChannel {
 @Tool({
   name: "return-deposit-tool",
   description: "Returns a deposit",
+  effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one return",
   input: DepositReturnDto,
   output: DeskDoneDto,
   approval: DepositToolApproval,
@@ -307,6 +308,7 @@ export class ReturnDepositTool {
 @Tool({
   name: "book-expense-tool",
   description: "Books an expense",
+  effect: "at-least-once", reason: "the expense system takes the call's idempotency key, so a repeat is one expense",
   input: ExpenseDto,
   output: DeskDoneDto,
   approval: ExpenseToolApproval,
@@ -645,7 +647,7 @@ export class RefundRequest {
 // @snippet
 import { Agent, Application, Tool, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
-@Tool({ name: "refund-tool", description: "Refunds an order", input: RefundRequest, output: RefundRequest, approval: RefundToolApproval })
+@Tool({ name: "refund-tool", description: "Refunds an order", effect: "at-least-once", reason: "a repeated refund after a takeover is accepted in this sketch", input: RefundRequest, output: RefundRequest, approval: RefundToolApproval })
 export class RefundTool {
   execute(input: RefundRequest): Promise<RefundRequest> {
     return Promise.resolve(input);
@@ -840,6 +842,7 @@ the flow's `.onError(StepError.PauseExpired, …)` is the escalation — a quest
 import { Action, Application, Channel, ChannelOutcome, Injectable, PauseRespondent, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toExternalTask, type ActionHandler, type ChannelAsk, type InputOf, type OutputOf, toAction, toFinish, ExternalTask, ToolApproval, Ttl } from "@agboss/core";
 import { Bool, Text } from "@agboss/core/dto";
 import { hours } from "@agboss/core/units";
+import { seconds } from "@agboss/core/units";
 
 // the chat the channels talk to: yours is a Slack or Teams client
 @Injectable()
@@ -924,8 +927,10 @@ export class DeskWorkflowStart {}
 export class DeskWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-desk-action",
   description: "Records the manager's decision",
+  effect: "at-least-once", reason: "recording the same decision twice leaves one record",
   input: { order: DeskOrderDto, decision: DeskDecisionDto },
   output: DeskDoneDto,
 })
@@ -938,8 +943,10 @@ export class RecordDeskAction implements ActionHandler<RecordDeskAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "record-escalated-desk-action",
   description: "Records the director's decision",
+  effect: "at-least-once", reason: "recording the same decision twice leaves one record",
   input: { order: DeskOrderDto, decision: DeskDecisionDto },
   output: DeskDoneDto,
 })
@@ -1080,7 +1087,7 @@ target's own `timeout` (`[pause.remind-before-invalid]`). The reminder time is f
 is made — `expiresAt − remindBefore`, so a pause the run's deadline bound is reminded before **that**
 deadline — and again by a timeout change. A `remindBefore` shorter than the pause timers' 5 s
 tick can be skipped, since a tick may fall on none of its window (`[pause.remind-before-below-tick]`, a
-warning; an error under `--strict`). The look pages through the due reminders with a
+warning; an error under `language: { warnings: error }`). The look pages through the due reminders with a
 keyset cursor and hands each to the store without waiting, like the expiry look: another application's
 due pauses on a shared store never hide yours.
 
@@ -1456,6 +1463,183 @@ try {
   to such a pause is refused `answered`: one answer was recorded already.
 - **After the retention** (`retention.pauseRecords`, 24 h) the record is gone and the id is unknown:
   `PauseError.UnknownPause`. Over [A2A](A2A) a late follow-up is `-32004` with `a2a.pause-closed`.
+
+## Asking the system instead of waiting for it: `poll` (#1492)
+
+A channel that sent a pause to a system with no webhook — a CI run that takes an hour, a batch job, a ticket behind a
+corporate network — or that lost a webhook in an outage, can **ask** how the pause stands. Give the `@Channel` a
+`pollInterval` and a `poll(ask)` method; nothing else is new: no decorator, no flow step, no command. `send` and `poll`
+return the same `ChannelOutcome`.
+
+<!-- snippet-context
+import { Injectable } from "@agboss/core";
+import { Bool, Text } from "@agboss/core/dto";
+export class CiOrderDto {
+  @Text() branch!: string;
+}
+export class CiResultDto {
+  @Bool({ prompt: "whether the run passed" }) passed!: boolean;
+  @Text({ prompt: "where its logs are", optional: true }) logsUrl?: string;
+}
+@Injectable({ effect: "reads" })
+export class CiReadPort {
+  getRun(_runId: string, _options: { signal: AbortSignal }): Promise<{ status: string; conclusion: string; logsUrl: string }> {
+    return Promise.resolve({ status: "completed", conclusion: "success", logsUrl: "https://ci.example/logs/1" });
+  }
+}
+@Injectable({ effect: "writes-idempotent", reason: "the run is dispatched under the pause's id: a repeat starts nothing new" })
+export class CiWritePort {
+  dispatch(_branch: string, _options: { idempotencyKey: string }): Promise<{ id: string }> {
+    return Promise.resolve({ id: "run-1" });
+  }
+}
+// @snippet
+import { Application, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart, toExternalTask } from "@agboss/core";
+
+@WorkflowStart({ name: "ci-workflow-start", description: "A branch to wait a CI run for", input: CiOrderDto })
+export class CiWorkflowStart {}
+
+@WorkflowFinish({ name: "ci-workflow-finish", description: "How the run stands", output: CiResultDto })
+export class CiWorkflowFinish {}
+
+@Workflow({
+  name: "ci-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: [onStart(CiWorkflowStart).toExternalTask(WaitForCiExternalTask).toFinish(CiWorkflowFinish)],
+})
+export class CiWorkflow {}
+
+@Application({
+  name: "ci-application",
+  version: "1.0.0",
+  workflows: [CiWorkflow],
+  channels: [GithubCiChannel],
+  providers: [CiReadPort, CiWritePort],
+})
+export class CiApplication {}
+-->
+
+```ts
+import { Channel, ChannelOutcome, ExternalTask, PauseRespondent, type ChannelAsk, type ChannelPollAsk } from "@agboss/core";
+import { hours, minutes, seconds } from "@agboss/core/units";
+
+@ExternalTask({
+  name: "wait-for-ci-external-task",
+  description: "Waits for the CI run of a branch",
+  input: CiOrderDto,
+  output: CiResultDto,
+  respondent: PauseRespondent.Delegate,
+  timeout: hours(24),
+})
+export class WaitForCiExternalTask {}
+
+@Channel({
+  name: "github-ci-channel",
+  description: "Dispatches a CI run and asks how it stands",
+  target: WaitForCiExternalTask,
+  ttl: hours(24),
+  timeout: seconds(15), // bounds one send() or one poll()
+  pollInterval: minutes(2), // enables the polls
+  maxPollInterval: minutes(10), // the ceiling of the backoff after failures
+  deps: [CiReadPort, CiWritePort],
+})
+export class GithubCiChannel {
+  constructor(
+    private readonly read: CiReadPort,
+    private readonly write: CiWritePort,
+  ) {}
+
+  async send(ask: ChannelAsk<WaitForCiExternalTask>) {
+    // the pause's id is the channel's idempotency key: a send made again after a crash starts no second run
+    const run = await this.write.dispatch(ask.input.branch, { idempotencyKey: ask.pauseId });
+    return ChannelOutcome.awaitReply({ externalRef: run.id, nextPollIn: minutes(1) });
+  }
+
+  async poll(ask: ChannelPollAsk<WaitForCiExternalTask>) {
+    const run = await this.read.getRun(ask.externalRef ?? "", { signal: ask.signal });
+    if (run.status !== "completed")
+      return ChannelOutcome.awaitReply({ nextPollIn: ask.attempt < 5 ? minutes(1) : minutes(3) });
+    // a failed run is an answer (it wakes the fixer), never a thrown error
+    return ChannelOutcome.decided({ passed: run.conclusion === "success", logsUrl: run.logsUrl });
+  }
+}
+```
+
+- **What `poll` is asked**: `ChannelPollAsk` — `pauseId`, `externalRef` (what `send` or an earlier `poll` returned), `input`,
+  `toolCall`, `askedAt`, `expiresAt`, `attempt` (this poll's number, from 1), `lastPolledAt` and a `signal` that aborts at
+  the channel's `timeout` and when the instance stops. It runs in the pause's execution frame, like a notice hook.
+- **When it runs**: the first poll is due `nextPollIn` (else `pollInterval`) after `send` returned — never before, so a
+  poll never races an unfinished `send` or the re-send of a reassigned pause. Each `poll` that waits on says when the next
+  one is due; a `nextPollIn` is held to `[seconds(5), maxPollInterval]`. A pause past its deadline is the expiry's alone, and a
+  pause whose channel has no `poll` (or that was opened under a build without one) is left to its webhook and its deadline.
+- **`ChannelOutcome.decided(answer)`** answers the pause — validated against the target's output DTO like a reply — and is
+  recorded as `PauseResolution.DecidedOnPoll`: no one answered it (no `actor`, never a delegate's mark), the answer is in
+  `result.record.pauses` and in `agboss eval` cases beside a person's, and the workflow goes on as if a webhook had answered.
+  A webhook's `app.resume` and a poll's answer record **exactly once** — they are compare-and-sets of the one pause, like an
+  expiry and a cancel: the loser changes nothing and no step runs twice.
+- **When it fails**: a throw, a call past the `timeout`, a value that is no outcome, a `nextPollIn` that is no positive
+  finite duration, an `externalRef` that is no key's text or an answer that fits no DTO — none fails the workflow. The log says
+  `pause.poll-failed` or `pause.poll-invalid-outcome` (no payload, no message), `agboss.instance.pauses.poll_failures` counts it,
+  and the next poll comes after `pollInterval`, twice that, four times, … up to `maxPollInterval` (default
+  `max(4 × pollInterval, 10 minutes)`); one that answers resets the run of failures.
+- **Many instances, one poll**: every instance's `PollLook` reads the due polls (`findDuePolls`) and **claims** one with an
+  atomic compare-and-set under a random token, until the channel's `timeout` plus ten seconds (`claimPoll`): of any number
+  of instances exactly one polls a due pause per claim window. The poll's next schedule, its answer and the claim given back
+  are written only for the token's holder — an instance that died mid-poll leaves its claim to lapse and a peer polls
+  again; one that stalled past its claim and woke up finds the token no longer the pause's and changes nothing. A poll
+  may therefore run twice for one pause (the channel's `poll` is at-least-once, like `send`), never record twice.
+- **Never against a tree that cannot move**: a tree held by the framework ([below](#when-the-framework-holds-the-execution-1458)),
+  paused from outside (`app.pause`), cancelled or stopped is not polled, and a poll that finds its tree frozen when it
+  ends gives its claim back instead of recording; the schedule is kept, so the lift polls at the next tick (the time held is
+  not added to a poll's schedule). A build that could not continue the execution — another snapshot with a problem at the
+  resting node, or a rank below that of the build that took it last ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)) —
+  does not poll it, so an old instance of a rolling deployment never polls for a pause it could not continue. A checkpoint no key
+  opens holds the tree (#1458) instead of retrying.
+- **`poll` reads only** ([A write is checked twice](ADR-0041-A-write-is-checked-twice)): a call through a port that
+  writes, reached from `poll` through the class's own methods, or any use of `Idempotency`, is `[effect.unprotected-write]`
+  in `agboss check` and is refused at run time before the port acts; `testUnit(GithubCiChannel)` runs `poll` under the same
+  guard. Put a write in `send` (keyed by `ask.pauseId`), or in the workflow.
+- **Assembly checks**: `[channel.poll-interval-required]` (a `poll` method with no `pollInterval`),
+  `[channel.poll-handler-missing]` (`pollInterval` or `maxPollInterval` with no `poll`) and `[channel.poll-interval-too-short]`
+  (under `seconds(5)`, not a finite number, or a ceiling under the interval).
+- **Not in scope**: a cron or `@Schedule` that starts workflows (start them from outside with a deterministic `executionId`, which
+  makes the start exactly-once), and a poll with no instance alive: with every instance stopped nothing polls until one
+  starts — it then polls every overdue pause that is not past its deadline at once.
+
+In a test, `testWith(App)`'s clock drives the polls: `await clock.advance(minutes(2))` runs the due ones and waits for them
+to settle; `testUnit(GithubCiChannel).run((channel) => channel.poll(ask))` calls `poll` on its own.
+
+## When the framework holds the execution (#1458)
+
+A pause waits for a person; a **hold** waits for an operator. When the framework cannot continue a tree safely — a
+checkpoint value no key opens (a lost or rotated-out `piiSecret`, #1401), a node whose required input has no value, a
+value restored under another configuration that no longer fits its DTO — it freezes the tree in its own
+`frameworkHold` slot instead of failing it or running the step on wrong data
+([ADR-0040](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed)). The call that met it resolves
+`ExecutionStatus.Paused` with `isHeld` and a `holdReason` (`checkpoint-unreadable`, `required-input-missing`,
+`restored-value-invalid`); the thread's status is `held`; nothing is undone and the checkpoint is as it was.
+
+While a tree is held nothing moves it: `app.resume` of an answer is refused (`ExecutionError.Held`), an expiry, a
+reminder, `app.setPauseTimeout` and `app.reassignPause` wait. The hold is a slot beside an operator's `app.pause`:
+`app.unpause` clears the pause only, `app.liftHold` the hold only — with both set the tree stays frozen until both are
+cleared.
+
+- **See them.** `app.listHeld({ reason?, heldByBuildId?, limit?, cursor? })` pages the held executions (id, thread,
+  reason, build, when held, whether a lift began); the `held-executions` readiness component is `Degraded` while any is
+  held, `agboss.cluster.executions.held` counts them and `agboss.instance.executions.held` is expected to stay at zero.
+  On the command line: `agboss holds list`.
+- **Lift them** once the cause is fixed — a rollback, the restored `previousPiiSecret`, a build that fits —
+  `app.liftHold({ heldByBuildId })`, or `agboss holds lift --build <id> --yes` (`--dry-run` shows which). Each tree
+  continues from the step it was held at, once. **The time held does not count**: every open pause's deadline, reminder and
+  total wait moves later by the time the tree was held, clamped to the run's and a quorum's deadline (a pause that had
+  expired before the hold is not revived), so a deployment's fault sets off no batch of `onExpired`. The lift is
+  crash-safe: it latches `lift_at` first and shifts each pause once per hold epoch (`shifted_hold_epoch`), so a lift that
+  died half way is finished by calling it again — nothing is shifted twice and the downtime between is nobody's.
+- **End them.** `app.cancelHeld(…)` / `agboss holds cancel` runs each tree's undo now; one whose undo is blocked (its
+  checkpoint cannot be unsealed, or an undo step does not fit the running build) fails closed with
+  `ExecutionError.HoldUndoBlocked` — its hold and checkpoint untouched, `forgetTree` never called. When a key is lost for good,
+  `app.stop` overrides the hold, undoes nothing and keeps a header-only `Stopped` record flagged `checkpointUnreadable`.
 
 ## Concurrent answers
 
