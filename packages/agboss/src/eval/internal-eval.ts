@@ -3,7 +3,32 @@ export { runNodeSuite, suiteDirOf } from "./run/node-run.js";
 export type { NodeRunOptions } from "./run/node-types.js";
 export { seedSuite, type EvalDraftsFile } from "./seed/seed.js";
 export { draftOfRun, EvalDraftNameTakenError, withDraft } from "./seed/draft-of-run.js";
-export { EVAL_DRAFTS_KIND, type EvalDraft } from "./seed/draft.js";
+export {
+  EVAL_DRAFTS_KIND,
+  EvalDraftSource,
+  type EvalDraft,
+  type EvalDraftVariantRelation,
+} from "./seed/draft.js";
+export {
+  generateVariantDrafts,
+  mergeVariantDrafts,
+  parseDraftsFile,
+  variantPromptOf,
+  type DraftsFileRead,
+  type GenerateVariantsOptions,
+  type GenerateVariantsResult,
+  type VariantCaseSeed,
+  type VariantRefusal,
+  type VariantSuiteKind,
+  type VariantWorld,
+} from "./seed/variants.js";
+export {
+  variantCasesOf,
+  variantGeneratorOf,
+  variantsWorldOf,
+  type BuiltVariantWorld,
+  type VariantGenerator,
+} from "./seed/variants-world.js";
 export { evalSuiteOf, writtenCasesOf } from "./suite/eval-suite.decorator.js";
 export { hiddenSuiteOf } from "./suite/hidden-suite.js";
 export { evalCasesSchemaOf } from "./suite/cases-schema.js";

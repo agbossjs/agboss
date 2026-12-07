@@ -526,6 +526,14 @@ export function builtApplicationOf(application: Class, options?: BuildApplicatio
 export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
 
 // @public
+export interface BuiltVariantWorld {
+    // (undocumented)
+    readonly deps: AppDeps;
+    // (undocumented)
+    readonly world: VariantWorld;
+}
+
+// @public
 export function bundleOfRecords(records: readonly unknown[]): BundleRead;
 
 // @public
@@ -1193,6 +1201,15 @@ export interface DraftPause {
 }
 
 // @public
+export type DraftsFileRead = {
+    readonly kind: "read";
+    readonly file: EvalDraftsFile;
+} | {
+    readonly kind: "invalid";
+    readonly reason: string;
+};
+
+// @public
 export function draftsOf(samples: readonly ClusterSample[], options: DraftOptions): EvalDraftsFile;
 
 // @public
@@ -1334,13 +1351,17 @@ export function evalCasesSchemaOf(meta: Pick<EvalSuiteMeta, "name" | "start">): 
 
 // @public
 export interface EvalDraft {
+    readonly baseCase?: string;
+    readonly given?: unknown;
     readonly input?: unknown;
     // (undocumented)
     readonly name: string;
     readonly needs: readonly "input"[];
+    readonly note?: string;
     // (undocumented)
     readonly observed?: EvalDraftObserved;
     readonly provenance?: EvalDraftProvenance;
+    readonly relation?: EvalDraftVariantRelation;
     // (undocumented)
     readonly source: EvalDraftSource;
 }
@@ -1370,6 +1391,25 @@ export interface EvalDraftsFile {
     readonly target: string;
     // (undocumented)
     readonly unresolved: readonly EvalDraftUnresolved[];
+}
+
+// @public
+export enum EvalDraftSource {
+    Cassette = "cassette",
+    Run = "run",
+    Structural = "structural",
+    Trace = "trace",
+    Variant = "variant"
+}
+
+// @public
+export interface EvalDraftVariantRelation {
+    // (undocumented)
+    readonly finish?: string;
+    // (undocumented)
+    readonly kind: VariantRelationKind;
+    // (undocumented)
+    readonly target?: string;
 }
 
 // @public
@@ -1904,6 +1944,41 @@ export function gateSuiteJudges(built: BuiltApplication, meta: EvalSuiteMeta, op
 
 // @public
 export const GENERATED_TYPES_FILE = ".agboss/types.d.ts";
+
+// @public
+export function generateVariantDrafts(options: GenerateVariantsOptions): Promise<GenerateVariantsResult>;
+
+// @public
+export interface GenerateVariantsOptions {
+    // (undocumented)
+    readonly cases: readonly VariantCaseSeed[];
+    // (undocumented)
+    readonly count?: number;
+    // (undocumented)
+    readonly generate: (prompt: string) => Promise<string>;
+    // (undocumented)
+    readonly maxSpendUsd?: number | undefined;
+    // (undocumented)
+    readonly maxTokens?: number | undefined;
+    // (undocumented)
+    readonly spentTokens: () => number;
+    // (undocumented)
+    readonly spentUsd: () => number;
+    // (undocumented)
+    readonly takenNames?: ReadonlySet<string>;
+    // (undocumented)
+    readonly world: VariantWorld;
+}
+
+// @public
+export interface GenerateVariantsResult {
+    // (undocumented)
+    readonly budgetExceeded?: "spend" | "tokens";
+    // (undocumented)
+    readonly drafts: readonly EvalDraft[];
+    // (undocumented)
+    readonly refused: readonly VariantRefusal[];
+}
 
 // @public
 export const genesisHashOf: (first: RegistryRecord) => string;
@@ -2733,6 +2808,12 @@ export const maxGapOf: (own: number | undefined, project: number | undefined) =>
 export type McpConnect = (bundle: AssembledWorkflow, config: AgentsConfigOf<string>, env: NodeJS.ProcessEnv, identity: McpIdentity) => Promise<McpConnections>;
 
 // @public
+export function mergeVariantDrafts(existing: EvalDraftsFile | undefined, meta: {
+    readonly suite: string;
+    readonly target: string;
+}, added: readonly EvalDraft[]): EvalDraftsFile;
+
+// @public
 export interface MessageErrorOptions extends AGBossErrorOptions {
     // (undocumented)
     readonly message: string;
@@ -3002,6 +3083,9 @@ export type ParsedIntent = {
     readonly ok: false;
     readonly reason: string;
 };
+
+// @public
+export function parseDraftsFile(content: string, suite: string): DraftsFileRead;
 
 // @public
 export function parseHoldoutChain(text: string): {
@@ -4344,6 +4428,74 @@ export enum VariableUse {
 }
 
 // @public
+export interface VariantCaseSeed {
+    // (undocumented)
+    readonly given?: unknown;
+    // (undocumented)
+    readonly input: unknown;
+    // (undocumented)
+    readonly name: string;
+}
+
+// @public
+export function variantCasesOf(meta: EvalSuiteMeta): readonly VariantCaseSeed[];
+
+// @public
+export interface VariantGenerator {
+    // (undocumented)
+    readonly generate: (prompt: string) => Promise<string>;
+    // (undocumented)
+    readonly model: string;
+    // (undocumented)
+    readonly spentTokens: () => number;
+    // (undocumented)
+    readonly spentUsd: () => number;
+}
+
+// @public
+export function variantGeneratorOf(deps: AppDeps, meta: EvalSuiteMeta, choice: {
+    readonly model?: string | undefined;
+    readonly provider?: string | undefined;
+}): VariantGenerator | undefined;
+
+// @public
+export function variantPromptOf(world: VariantWorld, seed: VariantCaseSeed, count: number): string;
+
+// @public
+export interface VariantRefusal {
+    // (undocumented)
+    readonly caseName: string;
+    // (undocumented)
+    readonly reason: string;
+}
+
+// @public
+export type VariantSuiteKind = "workflow" | "agent" | "router";
+
+// @public
+export function variantsWorldOf(built: BuiltApplication, meta: EvalSuiteMeta): BuiltVariantWorld | undefined;
+
+// @public
+export interface VariantWorld {
+    // (undocumented)
+    readonly allowedRelations: readonly VariantRelationKind[];
+    // (undocumented)
+    readonly inputSchema: unknown;
+    // (undocumented)
+    readonly isInputValid: (value: unknown) => boolean;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly suiteKind: VariantSuiteKind;
+    // (undocumented)
+    readonly target: string;
+    // (undocumented)
+    readonly validFinishes: readonly string[];
+    // (undocumented)
+    readonly validRoutes: readonly string[];
+}
+
+// @public
 export interface VerifiedLedger {
     readonly batches: readonly LedgerBatch[];
     // (undocumented)
@@ -4977,6 +5129,9 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "finish".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "source".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "observed".
@@ -4986,6 +5141,37 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "target".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "drafts".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "unresolved".
+// src/eval/seed/variants-world.ts - (ae-undocumented) Missing documentation for "world".
+// src/eval/seed/variants-world.ts - (ae-undocumented) Missing documentation for "deps".
+// src/eval/seed/variants-world.ts - (ae-undocumented) Missing documentation for "model".
+// src/eval/seed/variants-world.ts - (ae-undocumented) Missing documentation for "generate".
+// src/eval/seed/variants-world.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/seed/variants-world.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "input".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "given".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "suiteKind".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "inputSchema".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "allowedRelations".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "validRoutes".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "validFinishes".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "isInputValid".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "world".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "count".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "generate".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "maxSpendUsd".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "takenNames".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "drafts".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "refused".
+// src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "budgetExceeded".
 // src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".
 // src/eval/surface/suite-surfaces.ts - (ae-undocumented) Missing documentation for "read".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".

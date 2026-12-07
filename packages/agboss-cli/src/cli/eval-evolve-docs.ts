@@ -67,4 +67,25 @@ export const EVAL_EVOLVE_DOCS = {
       "agboss check --against <path>",
     ],
   },
+  variants: {
+    ...EVAL_BASE,
+    category: "Bootstrap & Review",
+    description:
+      "Drafts DTO-validated paraphrase and counterfactual variants for the cases of an @EvalSuite, using only the VariantRelations applicable to the suite kind, written beside the suite as <suite>.eval-drafts.json without editing .eval-suite.ts. Stops calling the generator when --max-spend or --max-tokens is reached. Drafts gate nothing until copied into the suite and signed with eval approve.",
+    examples: [
+      {
+        command:
+          "agboss eval variants --suite refunds-eval-suite --count 3 --max-spend 0.50 --max-tokens 100000 --json",
+      },
+      {
+        command:
+          "agboss eval variants --suite refunds-eval-suite --case refund-within-policy --model anthropic/claude-sonnet-5 --provider anthropic --json",
+      },
+    ],
+    cost: "llm",
+    network: "online",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval seed", "agboss eval review", "agboss eval approve"],
+  },
 } as const satisfies Record<string, EvolveDoc>;

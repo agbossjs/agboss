@@ -82,4 +82,10 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
     means: "--from-cache names a symbolic link or a file: a link would point the cache anywhere",
     fix: "name the real folder",
   },
+  {
+    code: "eval.variants-no-models",
+    kind: "language",
+    means: "the application has no configured model provider to synthesize variant drafts with",
+    fix: "declare a @ModelProvider on the application or pass --provider <name>",
+  },
 ];

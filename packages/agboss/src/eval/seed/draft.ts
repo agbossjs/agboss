@@ -1,3 +1,5 @@
+import type { VariantRelationKind } from "../suite/variant-relation.js";
+
 /**
  * The drafts `agboss eval seed` writes (#870): plain JSON beside the suite, never cases — a draft
  * gates nothing. What a cassette or a trace showed is `observed`, history that proposes no
@@ -22,6 +24,15 @@ export enum EvalDraftSource {
   Run = "run",
   /** A kept production execution `eval mine-traces` found worth a case (#1030): a draft, never an approved case. */
   Trace = "trace",
+  /** A metamorphic paraphrase or counterfactual `eval variants` drafted from an existing case (#870, decision 107). */
+  Variant = "variant",
+}
+
+/** The relation a drafted variant declares to its base case, as plain JSON data (#870, decision 107). */
+export interface EvalDraftVariantRelation {
+  readonly kind: VariantRelationKind;
+  readonly target?: string;
+  readonly finish?: string;
 }
 
 /** Where a mined draft came from: the execution, and why it was picked. Production text is never here. */
@@ -72,6 +83,14 @@ export interface EvalDraft {
   readonly observed?: EvalDraftObserved;
   /** Where a mined draft came from (`source: Trace`); none for a draft of a cassette or a DTO. */
   readonly provenance?: EvalDraftProvenance;
+  /** The base case this draft varies (`source: Variant`). */
+  readonly baseCase?: string;
+  /** The metamorphic relation to `baseCase`, as plain data (`source: Variant`). */
+  readonly relation?: EvalDraftVariantRelation;
+  /** The base case's `given` fixtures carried onto the draft as plain JSON (`source: Variant`). */
+  readonly given?: unknown;
+  /** Why this draft was proposed (`source: Variant`). */
+  readonly note?: string;
   /** What the draft still needs before it can be a case: `input`. */
   readonly needs: readonly "input"[];
 }

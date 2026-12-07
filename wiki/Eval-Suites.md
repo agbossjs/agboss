@@ -1020,6 +1020,24 @@ cases** — a draft gates nothing. Two sources, both free and model-free:
 A route of a router no recorded run reaches is listed under `unresolved` and gets no draft: nothing
 is invented for a branch nothing specifies.
 
+### Drafting metamorphic variants: `agboss eval variants`
+
+```bash
+agboss eval variants --suite desk-eval-suite --count 3 --max-spend 0.50 --max-tokens 100000 --json
+```
+
+synthesizes DTO-validated paraphrase and counterfactual variant drafts (`source: "variant"`,
+carrying `baseCase`, `relation` and any serialized `given` fixtures) for a workflow or node suite
+and merges them into `<suite>.eval-drafts.json` beside the suite without editing `.eval-suite.ts`
+(#870). Every generated input is checked against the start's or node's DTO schema, and only
+relations applicable to the suite kind are accepted (`same-decision`, `same-route`, `must-clarify`,
+`expected-route` naming a real node, `expected-finish` naming a real finish on workflow suites;
+`same-decision`, `same-route`, `expected-route` naming a declared route on router suites;
+`same-decision` on agent suites — never `custom`). `--case` filters specific cases (repeatable or
+comma-separated), `--model` / `--provider` select the generator model, and `--max-spend` /
+`--max-tokens` cap calls before exceeding the budget. Drafts gate nothing until promoted into the
+suite and signed with `agboss eval approve`.
+
 ### Drafts from production: `agboss eval mine-traces --promote-drafts`
 
 `agboss eval mine-traces` reads the kept executions at $0 and `--promote-drafts` writes a draft per

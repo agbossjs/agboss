@@ -76,6 +76,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/eval-plan-command.ts",
       "src/cli/eval-run-project-options.ts",
       "src/cli/eval-seed-judge-command.ts",
+      "src/cli/eval-variants-command.ts",
       "src/cli/eval-judges-commands.ts",
       "src/cli/generate-eval-case.ts",
       "src/cli/generate.ts",

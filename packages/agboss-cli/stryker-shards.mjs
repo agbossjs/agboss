@@ -152,6 +152,7 @@ export const SHARDS = {
       "src/eval/migrate-cases-transform.ts",
       "src/eval/review-cli.ts",
       "src/eval/seed-judge-cli.ts",
+      "src/eval/variants-cli.ts",
       "src/eval/signers-pin.ts",
       "src/eval/suite-surfaces-cli.ts",
       "src/eval/surfaces-cli.ts",

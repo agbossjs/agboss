@@ -20,9 +20,9 @@ export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces) or scored against the suites' checks without re-running a model (score-traces)",
   usage:
-    "agboss eval <run|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|variants|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
+    "run | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | variants | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {

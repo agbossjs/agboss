@@ -83,6 +83,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval calibrate",
       "eval ui",
       "eval seed",
+      "eval variants",
       "eval seed-judge",
       "eval rescore-baseline",
       "eval extract-cases",
