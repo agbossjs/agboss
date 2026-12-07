@@ -88,4 +88,25 @@ export const EVAL_EVOLVE_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss eval seed", "agboss eval review", "agboss eval approve"],
   },
+  calibrate: {
+    ...EVAL_BASE,
+    category: "Judges & Calibration",
+    description:
+      "Compares judges with people's labels across three modes: saved run artifacts (--report), production score-traces (--traces joined with EvalLabel or mine-traces disagreement exports), or live judge-only recalibration (--judge <name> --live against --report, --fixtures, or exported --traces at $0 agent cost, honoring --profile judge overrides and --max-spend / --max-tokens). Computes TPR, TNR, Cohen's kappa, confusion matrices and metric breakdowns.",
+    examples: [
+      { command: "agboss eval calibrate --report runs/refunds-eval-suite.json --json" },
+      {
+        command: "agboss eval calibrate --traces .agboss/scores.jsonl --labels eval/labels --json",
+      },
+      {
+        command:
+          "agboss eval calibrate --judge polite-judge --live --report runs/refunds-eval-suite.json --max-spend 0.50 --max-tokens 100000 --json",
+      },
+    ],
+    cost: "llm",
+    network: "optional",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.blocked],
+    seeAlso: ["agboss eval ui", "agboss eval score-traces", "agboss eval rescore-baseline"],
+  },
 } as const satisfies Record<string, EvolveDoc>;

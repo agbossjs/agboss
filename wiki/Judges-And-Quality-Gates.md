@@ -470,8 +470,13 @@ signature fails). A fixture's `id` is `[A-Za-z0-9._-]+`, and what review prints 
 characters replaced. When a judge changes after a baseline was measured, `agboss eval rescore-baseline --from-run <run.json>` scores the
 baseline again by that judge alone, on what it was shown (the run artifact keeps it as `judged`, masked), with no agent run:
 new verdicts come from the replay cache, or from the judge's model with `--fill-missing` within `--max-spend` / `--max-tokens`;
-more than the judges changing is a run, not a rescore. Still to come: `agboss eval seed-judge`'s project check, and
-`eval calibrate --live`.
+more than the judges changing is a run, not a rescore. To iterate on a judge's prompt or model before
+re-signing it, `agboss eval calibrate --judge <J> --live` runs only that `@Judge` (honoring `--profile`
+overrides) on a saved run's `judged` snapshots (`--report`), on a `JudgeFixture` file (`--fixtures`), or
+on exported execution records (`--traces`), metered by `--max-spend` / `--max-tokens` at `$0` agent cost
+(see [Eval Suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); offline
+`agboss eval calibrate --traces <score-traces.jsonl> --labels <file-or-dir>` joins `score-traces` verdicts
+with `mine-traces --export-judge-labels` at `$0`. Still to come: `agboss eval seed-judge`'s project check.
 
 ## `[judge.wrong-output]`
 

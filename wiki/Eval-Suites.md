@@ -1395,6 +1395,9 @@ evalCase({
 ```bash
 agboss eval calibrate --report .artifacts/eval/main.json                    # labels: eval/labels/<suite>.jsonl
 agboss eval calibrate --report .artifacts/eval/main.json --labels labels/refunds.jsonl
+agboss eval calibrate --traces .agboss/scores.jsonl --labels eval/labels --json
+agboss eval calibrate --judge answer-grounded-judge --live --report .artifacts/eval/main.json --max-spend 0.50 --max-tokens 100000 --json
+agboss eval calibrate --judge answer-grounded-judge --live --fixtures eval-suites/judges/answer-grounded-judge.fixtures.jsonl --max-spend 0.50 --json
 ```
 
 A model judge in the cascade is only as good as its agreement with people. People label the judged
@@ -1416,12 +1419,14 @@ by default, a file that grows over many runs:
 | `failureTags` | why it failed, in the labeler's words (`[]` for none) |
 | `note?` | free text |
 
-`agboss eval calibrate` reads the artifact and the labels — it loads no application and calls no
-model — and prints, per judge that has labels:
+`agboss eval calibrate` supports three modes — offline saved runs (`--report`), offline production
+trace scores (`--traces`), and live judge-only recalibration (`--judge <J> --live`) — and prints,
+per judge that has labels:
 
 ```
 refunds-eval-suite against eval/labels/refunds-eval-suite.jsonl: 120 labels, 118 matched, 2 of other runs or unjudged
 answer-grounded-judge  n=60  κ(judge, anna)=0.71  κ(judge, ben)=0.64  κ(anna, ben)=0.78
+  rates: TPR=0.95  TNR=0.65
   anna          anna passed  anna failed
   judge passed  38           7
   judge failed  2            13
@@ -1433,6 +1438,8 @@ answer-grounded-judge  n=60  κ(judge, anna)=0.71  κ(judge, ben)=0.64  κ(anna,
   scores 1–4: judge passed 6·3·9·27, judge failed 10·4·1·0
 ```
 
+- **TPR & TNR** — pooled true-positive rate (`TP / (TP + FN)`) and true-negative rate
+  (`TN / (TN + FP)`) across the matched labels for each judge (`—` when the denominator is 0).
 - **κ** is Cohen's, pairwise (#396 S2 Q8): the judge with each labeler, then every two labelers on the
   runs both labelled — how far they agree beyond what their own pass rates give by chance; `κ=—`
   when a rater gave one verdict only. The labelers' κ is the ceiling: a judge cannot be held to more
@@ -1444,14 +1451,34 @@ answer-grounded-judge  n=60  κ(judge, anna)=0.71  κ(judge, ben)=0.64  κ(anna,
   each side — so the measure that goes with the judge being wrong stands out (above: long answers).
 - **Scores:** with a `score` in any label, how the scores spread over the runs the judge passed and
   failed.
+- **Offline `--traces <score-traces.jsonl> --labels <file-or-dir>`** (#871 AC3, #1030): `$0`, loads
+  no application. `--labels` accepts a single JSONL file or a directory of `.jsonl` files (symbolic
+  links are refused), containing either standard `EvalLabel` lines or `agboss.judge-human-disagreement`
+  lines exported by `agboss eval mine-traces --export-judge-labels`. Every non-skipped judge verdict
+  in `score-traces` is indexed by both `executionId` and `pseudonymOf(tenantId, executionId)` so
+  pseudonymized exports match with zero unmatched drops; `--judge <name>` filters to one judge.
+- **Live `--judge <name> --live`** (#871 AC3, decisions 96 & 107): loads the application (honoring
+  `--profile` judge model/provider overrides) and runs **only** the targeted `@Judge` at `$0`
+  workflow/agent cost, metered by `--max-spend` / `--max-tokens` (`eval.budget-exceeded`, exit 8):
+  - `--report <run.json> [--labels <file-or-dir>]` — re-runs the judge on each run's recorded masked
+    `EvalRunResult.judged` snapshot (fails closed with `eval.calibrate-no-judged`, exit 8, if any
+    finished run lacks `judged`).
+  - `--fixtures <path>` — runs the judge on a `JudgeFixture` JSONL file and scores against each
+    fixture's expected verdict (`mustPass` vs `mustFail`/`adversarial`); omit `--labels`.
+  - `--traces <export.jsonl> --labels <file-or-dir>` — runs the judge on exported `ExecutionHistoryRecord`s
+    (`agboss executions export`), failing closed (`eval.calibrate-no-judged`, exit 8) on verdict-only
+    `score-traces` files or compacted/missing-finish records.
 
 Labels of executions the artifact does not have, or of a judge that gave no verdict there (skipped
 by the cascade), are counted as unmatched — never an error. A line that is not a label, a second
 label of one run by one labeler for one judge, or a `runId` that is not its execution's run in this
-artifact is `eval.labels-invalid` (exit 2, the line named); no file is `eval.labels-not-found`.
+artifact is `eval.labels-invalid` (exit 2, the line named); no file is `eval.labels-not-found`; bad
+or missing `--traces` / `--fixtures` files are `eval.traces-not-found` / `eval.traces-invalid` /
+`eval.fixtures-not-found` / `eval.fixtures-invalid` (exit 2).
 `--json` carries the calibration — `EvalCalibration` (`suite`, `labels`, `matched`, `unmatched`,
 `judges`: each `EvalJudgeCalibration` with `n`, `labelers`, `agreements` (`EvalRaterAgreement`:
-`raters`, `n`, `observed`, `kappa?`), `confusion`, `disagreements`, `metrics`, `scores?`), all public
-types in `@agboss/core/eval`.
+`raters`, `n`, `observed`, `kappa?`), `confusion`, `disagreements`, `metrics`, `scores?`, `tpr?`,
+`tnr?`), all public types in `@agboss/core/eval` (plus `live: true`, `judge`, `evaluated`, and `spent`
+in `--live` mode).
 
 **Standalone executable proof:** [`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) (`src/eval-suites/refund-desk.eval-suite.ts`, compact `eval/baseline/main-baseline.json`, and `eval/human-labels/refund-desk-eval-suite.jsonl`) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).

@@ -132,10 +132,13 @@ If `eval run` or `gate run` stops with:
 
 **STOP ALL `@Agent` EDITS IMMEDIATELY.** An unreliable judge cannot validate an agent:
 
-1. Check agreement against human labels offline at `$0`:
+1. Check agreement against human labels offline at `$0` (saved `--report` or `--traces` from
+   `eval score-traces`), and after editing the judge verify TPR, TNR, and Cohen's κ live at `$0`
+   agent cost (`--live` runs only the targeted `@Judge` on saved masked inputs):
 
 ```bash
 npx agboss eval calibrate --report .agboss/eval/latest.run.json --labels eval/labels/desk-eval-suite.jsonl --json
+npx agboss eval calibrate --judge <Judge> --live --report .agboss/eval/latest.run.json --labels eval/labels/desk-eval-suite.jsonl --max-spend 0.50 --max-tokens 100000 --json
 ```
 
 2. Fix the `@Judge` prompt rubric, model family (`[judge.same-model-family]`), threshold, or

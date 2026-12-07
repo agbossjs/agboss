@@ -88,4 +88,35 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
     means: "the application has no configured model provider to synthesize variant drafts with",
     fix: "declare a @ModelProvider on the application or pass --provider <name>",
   },
+  {
+    code: "eval.traces-not-found",
+    kind: "usage",
+    means: "the traces JSONL file named by --traces was not found",
+    fix: "pass the path written by agboss eval score-traces --out or agboss executions export --out",
+  },
+  {
+    code: "eval.traces-invalid",
+    kind: "usage",
+    means: "the --traces file is not valid JSONL of trace scores or exported execution records",
+    fix: "fix or regenerate the file named in the error",
+  },
+  {
+    code: "eval.fixtures-not-found",
+    kind: "usage",
+    means: "the fixtures JSONL file named by --fixtures was not found",
+    fix: "pass a JudgeFixture JSONL file such as eval-suites/judges/<judge>.fixtures.jsonl",
+  },
+  {
+    code: "eval.fixtures-invalid",
+    kind: "usage",
+    means: "the --fixtures file is not valid JudgeFixture JSONL",
+    fix: "fix the invalid line named in the error",
+  },
+  {
+    code: "eval.calibrate-no-judged",
+    kind: "eval-blocked",
+    means:
+      "a run or trace passed to agboss eval calibrate --live has no recorded judge inputs (missing EvalRunResult.judged, compacted payload, or verdict-only score-traces file)",
+    fix: "re-run with --report to capture judged snapshots, or pass an agboss executions export file for --live --traces",
+  },
 ];

@@ -97,6 +97,10 @@ export interface EvalJudgeCalibration {
   readonly metrics: readonly EvalMetricGroup[];
   /** Only when a label has a `score`. */
   readonly scores?: EvalScoreCounts;
+  /** True positive rate across matched labels (`TP / (TP + FN)`); absent when no label passed. */
+  readonly tpr?: number;
+  /** True negative rate across matched labels (`TN / (TN + FP)`); absent when no label failed. */
+  readonly tnr?: number;
 }
 
 /** A run artifact against its labels. */

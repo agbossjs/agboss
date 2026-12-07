@@ -74,6 +74,21 @@ function notJudged(meta: JudgeRecord, output: DtoClass | undefined, finish: stri
   return `the run ended at ${finish}, whose output ${meta.name} does not judge`;
 }
 
+function judgeModelSpecOf(
+  deps: AppDeps,
+  meta: JudgeRecord,
+  suiteProvider: Class | undefined,
+): { readonly model: string; readonly modelProvider?: string } {
+  const profiled = deps.config.judges?.[meta.name];
+  const provider = meta.modelProvider ?? suiteProvider;
+  const fallbackProvider = provider === undefined ? undefined : modelProviderOf(provider).name;
+  const modelProvider = profiled?.modelProvider ?? fallbackProvider;
+  return {
+    model: profiled?.model ?? meta.model ?? DEFAULT_MODEL_ALIAS,
+    ...(modelProvider === undefined ? {} : { modelProvider }),
+  };
+}
+
 /**
  * The judge's own model, bound for the eval and pinned: the judge's `modelProvider`, else the
  * suite's, else the application's — never the candidate workflow's own binding of a judge, so a
@@ -85,15 +100,11 @@ function bindingOf(
   suiteProvider: Class | undefined,
 ): JudgeBinding | undefined {
   if (isCodeJudge(meta)) return undefined;
-  const provider = meta.modelProvider ?? suiteProvider;
   const { gateway } = deps.evaluation;
   if (gateway === undefined) throw new Error(`${meta.name}: the application has no models`);
   return judgeBindingOf(
     meta.name,
-    {
-      model: meta.model ?? DEFAULT_MODEL_ALIAS,
-      ...(provider === undefined ? {} : { modelProvider: modelProviderOf(provider).name }),
-    },
+    judgeModelSpecOf(deps, meta, suiteProvider),
     deps.config,
     gateway,
   );

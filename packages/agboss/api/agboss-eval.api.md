@@ -448,6 +448,8 @@ export interface EvalJudgeCalibration {
     readonly metrics: readonly EvalMetricGroup[];
     readonly n: number;
     readonly scores?: EvalScoreCounts;
+    readonly tnr?: number;
+    readonly tpr?: number;
 }
 
 // @public

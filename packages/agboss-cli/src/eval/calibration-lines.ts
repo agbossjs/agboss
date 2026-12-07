@@ -86,11 +86,18 @@ function scoreLine(judge: EvalJudgeCalibration): string[] {
   ];
 }
 
+function ratesLine(judge: EvalJudgeCalibration): string[] {
+  if (judge.tpr === undefined && judge.tnr === undefined) return [];
+  const fmt = (value: number | undefined): string => (value === undefined ? "—" : decimals(value));
+  return [`  rates: TPR=${fmt(judge.tpr)}  TNR=${fmt(judge.tnr)}`];
+}
+
 function judgeLines(judge: EvalJudgeCalibration): string[] {
   const kappas = judge.agreements.map((agreement) => kappaText(judge.judge, agreement)).join("  ");
   return [
     `${judge.judge}  n=${String(judge.n)}  ${kappas}`,
     ...judge.confusion.flatMap(confusionLines),
+    ...ratesLine(judge),
     ...disagreementLines(judge),
     ...judge.metrics.map(metricLine),
     ...scoreLine(judge),

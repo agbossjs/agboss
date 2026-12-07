@@ -129,18 +129,6 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage],
     seeAlso: ["agboss eval run", "agboss eval calibrate --report <run.json>"],
   },
-  calibrate: {
-    ...EVAL_BASE,
-    category: "Judges & Calibration",
-    description:
-      "Compares a saved run's judges with people's labels: Cohen's kappa, the confusion matrix and the disagreements by metric. Reads files only.",
-    examples: [{ command: "agboss eval calibrate --report runs/refunds-eval-suite.json --json" }],
-    cost: "free",
-    network: "offline",
-    mutates: "read-only",
-    exitCodes: [EXIT.ok, EXIT.usage],
-    seeAlso: ["agboss eval ui", "agboss eval show <run.json>"],
-  },
   ui: {
     ...EVAL_BASE,
     interactive: "tty-optional",

@@ -96,6 +96,27 @@ function agreementsOf(
   return [...withJudge, ...between];
 }
 
+function ratesOf(pairs: readonly MatchedLabel[]): {
+  readonly tpr?: number;
+  readonly tnr?: number;
+} {
+  let tp = 0;
+  let fn = 0;
+  let tn = 0;
+  let fp = 0;
+  for (const { label, verdict } of pairs) {
+    if (label.passed) {
+      if (verdict.passed) tp += 1;
+      else fn += 1;
+    } else if (verdict.passed) fp += 1;
+    else tn += 1;
+  }
+  return {
+    ...(tp + fn > 0 ? { tpr: tp / (tp + fn) } : {}),
+    ...(tn + fp > 0 ? { tnr: tn / (tn + fp) } : {}),
+  };
+}
+
 function judgeCalibrationOf(judge: string, pairs: readonly MatchedLabel[]): EvalJudgeCalibration {
   const labelers = [...new Set(pairs.map(({ label }) => label.labeler))];
   const scores = scoreCountsOf(pairs);
@@ -109,27 +130,47 @@ function judgeCalibrationOf(judge: string, pairs: readonly MatchedLabel[]): Eval
       .filter(({ label, verdict }) => label.passed !== verdict.passed)
       .map(disagreementOf),
     metrics: metricGroupsOf(pairs),
+    ...ratesOf(pairs),
   };
   return scores === undefined ? calibration : { ...calibration, scores };
+}
+
+/** Builds an `EvalCalibration` from already-matched `(label, verdict)` pairs. */
+export function calibrateMatched(
+  suite: string,
+  totalLabels: number,
+  match: {
+    readonly matched: readonly MatchedLabel[];
+    readonly unmatched: number;
+    readonly judges: readonly string[];
+  },
+  filterJudge?: string,
+): EvalCalibration {
+  const wanted =
+    filterJudge === undefined ? match.judges : match.judges.filter((name) => name === filterJudge);
+  const judges = wanted.flatMap((judge) => {
+    const pairs = match.matched.filter(({ verdict }) => verdict.judge === judge);
+    return pairs.length === 0 ? [] : [judgeCalibrationOf(judge, pairs)];
+  });
+  return {
+    suite,
+    labels: totalLabels,
+    matched: match.matched.length,
+    unmatched: match.unmatched,
+    judges,
+  };
 }
 
 /** Each judge of `report` with labels in `labels`, in the artifact's order. */
 export function calibrateJudges(
   report: EvalRunReport,
   labels: readonly EvalLabel[],
+  filterJudge?: string,
 ): EvalCalibrationResult {
   const match = matchLabels(report, labels);
   if (match.kind === "invalid") return match;
-  const judges = match.judges.flatMap((judge) => {
-    const pairs = match.matched.filter(({ verdict }) => verdict.judge === judge);
-    return pairs.length === 0 ? [] : [judgeCalibrationOf(judge, pairs)];
-  });
-  const calibration: EvalCalibration = {
-    suite: report.suite,
-    labels: labels.length,
-    matched: match.matched.length,
-    unmatched: match.unmatched,
-    judges,
+  return {
+    kind: "calibrated",
+    calibration: calibrateMatched(report.suite, labels.length, match, filterJudge),
   };
-  return { kind: "calibrated", calibration };
 }

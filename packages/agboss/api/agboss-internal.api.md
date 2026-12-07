@@ -573,7 +573,27 @@ export const cacheDigestOf: (file: EvalCacheBody) => string;
 export function cacheEntryProblemOf(file: EvalCacheAttestationFile, name: string, bytes: Uint8Array): string | undefined;
 
 // @public
-export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabel[]): EvalCalibrationResult;
+export class CalibrateBudgetExceeded extends Error {
+    constructor(options: PlainErrorOptions);
+    // (undocumented)
+    static readonly code: "eval.budget-exceeded";
+    // (undocumented)
+    readonly code: "eval.budget-exceeded";
+    // (undocumented)
+    name: string;
+}
+
+// @public
+export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabel[], filterJudge?: string): EvalCalibrationResult;
+
+// @public
+export function calibrateTraceScores(scores: readonly TraceScoreEntry[], labels: readonly EvalLabel[], filterJudge?: string): {
+    readonly kind: "calibrated";
+    readonly calibration: EvalCalibration;
+};
+
+// @public
+export function calibrationLabelsOf(content: string): EvalLabelsRead;
 
 // @public
 export function canarySweep(roots: readonly string[], markers: readonly string[], base?: string): readonly string[];
@@ -700,6 +720,9 @@ export function checkBuildAtStart(input: BuildCheckInput): Promise<StartedBuild>
 
 // @public
 export function checkCassettes(files: readonly string[], workflows: readonly CassetteHashSource[]): CassetteCheck;
+
+// @public
+export function checkedJudgeOf(where: string, cls: Class): JudgeClass;
 
 // @public
 export function checkEvalSuite(application: Class, suite: Class): EvalSuiteMeta;
@@ -1504,6 +1527,19 @@ export type EvalRunReportRead = {
 
 // @public
 export const evalSuiteFilesOf: (root: string) => readonly string[];
+
+// @public
+export interface EvalSuiteMeta extends Omit<EvalSuiteCommon, "cascade" | "judges">, Pick<EvalNodeSuiteOptions, "toolEvalMode" | "toolCassette" | "sandbox" | "modelCassette"> {
+    // (undocumented)
+    readonly cascade: EvalCascade;
+    readonly cases: readonly EvalCase[];
+    readonly casesFrom?: readonly string[];
+    readonly datasetProblem?: string;
+    // (undocumented)
+    readonly judges: readonly Class<object>[];
+    readonly start?: Class;
+    readonly target?: Class;
+}
 
 // @public
 export const evalSuiteOf: (cls: Class) => EvalSuiteMeta | undefined;
@@ -2747,6 +2783,104 @@ export const lineOfBatch: (payload: LedgerPayload, signature: string) => string;
 export function linesMissingFrom(baseText: string, currentText: string): readonly string[];
 
 // @public
+export interface LiveCalibrationOutcome {
+    // (undocumented)
+    readonly calibration: EvalCalibration;
+    // (undocumented)
+    readonly evaluated: number;
+    // (undocumented)
+    readonly spent: EvalBudgetReport;
+}
+
+// @public
+export interface LiveReportInput {
+    // (undocumented)
+    readonly caseName: string;
+    // (undocumented)
+    readonly execution?: unknown;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly judged: EvalJudgedSnapshot;
+    // (undocumented)
+    readonly run: number;
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly tenant?: unknown;
+}
+
+// @public
+export function liveReportInputsOf(report: EvalRunReport, suiteMeta?: EvalSuiteMeta): LiveReportInputsRead;
+
+// @public
+export type LiveReportInputsRead = {
+    readonly kind: "ready";
+    readonly items: readonly LiveReportInput[];
+} | {
+    readonly kind: "missing-judged";
+    readonly missing: readonly {
+        readonly caseName: string;
+        readonly run: number;
+    }[];
+};
+
+// @public
+export interface LiveTraceRecord {
+    // (undocumented)
+    readonly children: readonly RetrievalTree[];
+    // (undocumented)
+    readonly contexts: {
+        readonly tenant: Record<string, unknown>;
+        readonly execution: Record<string, unknown>;
+    };
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly finish?: ComponentRecord;
+    // (undocumented)
+    readonly input?: unknown;
+    // (undocumented)
+    readonly output?: unknown;
+    // (undocumented)
+    readonly payloadCompacted?: boolean;
+    // (undocumented)
+    readonly retrievals?: readonly RagCallRecord[];
+    // (undocumented)
+    readonly start: {
+        readonly name: string;
+    };
+    // (undocumented)
+    readonly status: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+    // (undocumented)
+    readonly toolCalls: readonly ToolCallRecord[];
+    // (undocumented)
+    readonly workflow: {
+        readonly name: string;
+    };
+}
+
+// @public
+export function liveTraceRecordsOf(content: string): LiveTraceRecordsRead;
+
+// @public
+export type LiveTraceRecordsRead = {
+    readonly kind: "read";
+    readonly records: readonly LiveTraceRecord[];
+} | {
+    readonly kind: "no-judged";
+    readonly reason: string;
+} | {
+    readonly kind: "invalid";
+    readonly line: number;
+    readonly reason: string;
+};
+
+// @public
 export function loadApplicationClass(path: string, options?: {
     readonly typescript?: boolean;
 }): Promise<Class>;
@@ -3252,6 +3386,9 @@ export function promptIdentityDigest(identity: PromptIdentity): string;
 
 // @public
 export type ProviderFetch = typeof fetch;
+
+// @public
+export const pseudonymOf: (tenantId: string, executionId: string) => string;
 
 // @public
 export function publicKeyOfLine(line: string): SshPublicKey | undefined;
@@ -3807,6 +3944,35 @@ export function runEvalSuiteWith(application: Class, suite: Class, options?: Run
 export function runHoldout(run: HoldoutRun): Promise<HoldoutReport>;
 
 // @public
+export function runLiveFixturesCalibration(options: {
+    readonly built: BuiltApplication;
+    readonly judge: Class<object>;
+    readonly fixtures: readonly JudgeFixture[];
+    readonly meter: SpendMeter;
+    readonly suiteProvider?: Class;
+}): Promise<LiveCalibrationOutcome>;
+
+// @public
+export function runLiveReportCalibration(options: {
+    readonly built: BuiltApplication;
+    readonly judge: Class<object>;
+    readonly report: EvalRunReport;
+    readonly labels: readonly EvalLabel[];
+    readonly meter: SpendMeter;
+    readonly suiteMeta?: EvalSuiteMeta;
+}): Promise<LiveCalibrationOutcome>;
+
+// @public
+export function runLiveTracesCalibration(options: {
+    readonly built: BuiltApplication;
+    readonly judge: Class<object>;
+    readonly records: readonly LiveTraceRecord[];
+    readonly labels: readonly EvalLabel[];
+    readonly meter: SpendMeter;
+    readonly suiteProvider?: Class;
+}): Promise<LiveCalibrationOutcome>;
+
+// @public
 export function runNodeSuite(application: Class, suite: Class, options?: NodeRunOptions): Promise<EvalRunReport>;
 
 // @public
@@ -4345,6 +4511,28 @@ export interface TraceScore {
 }
 
 // @public
+export interface TraceScoreEntry {
+    // (undocumented)
+    readonly checks: readonly {
+        readonly check: string;
+        readonly kind: EvalCheckKind;
+        readonly status: CheckStatus;
+    }[];
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly kind: typeof TRACE_SCORE_KIND;
+    // (undocumented)
+    readonly schemaVersion: typeof TRACE_SCORE_SCHEMA_VERSION;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export interface TraceScorer {
     readonly criterionLoader: () => PromptLoader;
     readonly deps: AppDeps;
@@ -4354,6 +4542,19 @@ export interface TraceScorer {
 
 // @public
 export function traceScorerOf(built: BuiltApplication, suite: Class): TraceScorer;
+
+// @public
+export function traceScoresOf(content: string): TraceScoresRead;
+
+// @public
+export type TraceScoresRead = {
+    readonly kind: "read";
+    readonly scores: readonly TraceScoreEntry[];
+} | {
+    readonly kind: "invalid";
+    readonly line: number;
+    readonly reason: string;
+};
 
 // @public
 export interface TraceScoresSummary {
@@ -4891,8 +5092,42 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/environments/process-variable.ts - (ae-undocumented) Missing documentation for "Secret".
 // src/environments/process-variable.ts - (ae-undocumented) Missing documentation for "variable".
 // src/environments/process-variable.ts - (ae-undocumented) Missing documentation for "use".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "runId".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "judged".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "tenant".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "execution".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "status".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "start".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "finish".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "input".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "output".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "contexts".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "toolCalls".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "retrievals".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "children".
+// src/eval/calibrate/live-inputs.ts - (ae-undocumented) Missing documentation for "payloadCompacted".
+// src/eval/calibrate/live-runner.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/calibrate/live-runner.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/calibrate/live-runner.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/calibrate/live-runner.ts - (ae-undocumented) Missing documentation for "calibration".
+// src/eval/calibrate/live-runner.ts - (ae-undocumented) Missing documentation for "evaluated".
+// src/eval/calibrate/live-runner.ts - (ae-undocumented) Missing documentation for "spent".
 // src/eval/calibrate/taxonomy.ts - (ae-undocumented) Missing documentation for "tag".
 // src/eval/calibrate/taxonomy.ts - (ae-undocumented) Missing documentation for "description".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/calibrate/traces.ts - (ae-undocumented) Missing documentation for "checks".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "start".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "input".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "finish".
@@ -5172,6 +5407,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "drafts".
 // src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "refused".
 // src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "budgetExceeded".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
 // src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".
 // src/eval/surface/suite-surfaces.ts - (ae-undocumented) Missing documentation for "read".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".

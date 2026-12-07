@@ -6,6 +6,7 @@ import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { RUN_PROJECT_OPTIONS } from "./eval-run-project-options.js";
 import { EVAL_EXTRACT_SUBCOMMAND } from "./eval-extract-command.js";
 import { EVAL_MIGRATE_SUBCOMMAND } from "./eval-migrate-command.js";
+import { EVAL_CALIBRATE_SUBCOMMAND } from "./eval-calibrate-command.js";
 import { EVAL_JUDGE_SUBCOMMANDS } from "./eval-judges-commands.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import type { CommandSpec } from "./command-spec.js";
@@ -131,22 +132,7 @@ export const EVAL_COMMAND: CommandSpec = {
       positionals: "<run.json>",
       options: [HTML],
     },
-    calibrate: {
-      ...EVAL_DOCS.calibrate,
-      summary:
-        "a saved run's judges against people's labels: Cohen's κ, confusion, disagreements by metric",
-      usage: "agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]",
-      options: [
-        text("report", "<run.json>", "the run artifact whose judges are calibrated", {
-          required: true,
-        }),
-        text(
-          "labels",
-          "<labels.jsonl>",
-          "the labels, one JSON line each (default eval/labels/<suite>.jsonl)",
-        ),
-      ],
-    },
+    ...EVAL_CALIBRATE_SUBCOMMAND,
     ui: {
       ...EVAL_DOCS.ui,
       summary:

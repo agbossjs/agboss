@@ -29,7 +29,7 @@ export {
   type BuiltVariantWorld,
   type VariantGenerator,
 } from "./seed/variants-world.js";
-export { evalSuiteOf, writtenCasesOf } from "./suite/eval-suite.decorator.js";
+export { evalSuiteOf, writtenCasesOf, type EvalSuiteMeta } from "./suite/eval-suite.decorator.js";
 export { hiddenSuiteOf } from "./suite/hidden-suite.js";
 export { evalCasesSchemaOf } from "./suite/cases-schema.js";
 export {
@@ -87,6 +87,7 @@ export {
   Miner,
   MiningBucket,
   perBucket,
+  pseudonymOf,
   type MiningReport,
   type Signal,
 } from "./mine/index.js";
