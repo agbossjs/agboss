@@ -81,21 +81,48 @@ export async function pausedTask(
   return taskId;
 }
 
+/** Holds every `lease.acquire` of `key` on `pods`; the returned function disarms and releases only those holds. */
+async function holdAcquires(
+  cluster: FaultCluster,
+  pods: readonly FaultPod[],
+  key: string,
+): Promise<() => Promise<void>> {
+  const arms = await Promise.all(
+    pods.map(async (pod) => ({
+      pod,
+      armId: String(await holdStore(pod, StoreHoldPoint.LeaseAcquire, key, { times: 1000 })),
+    })),
+  );
+  return async () => {
+    for (const { pod, armId } of arms) {
+      await pod.command({ op: "disarm", armId });
+      for (const held of eventsOf(cluster, "held", pod).filter((event) => event.armId === armId))
+        await release(pod, held);
+    }
+  };
+}
+
 /** The race set up: a's follow-up held at `point` (`phase`), the task and the follow-up. */
 export async function raced(
   cluster: FaultCluster,
   orderId: string,
   point: StoreHoldPoint,
   phase: HoldPhase,
+  options: { readonly holdPass?: boolean } = {},
 ): Promise<{
   readonly a: FaultPod;
   readonly b: FaultPod;
   readonly taskId: string;
+  readonly releasePass: () => Promise<void>;
   readonly resumed: () => Promise<A2AAnswer>;
 }> {
   const a = await a2aPod(cluster, "a");
   const b = await a2aPod(cluster, "b");
   const taskId = await pausedTask(cluster, a, orderId);
+  const releasePass =
+    options.holdPass === true
+      ? await holdAcquires(cluster, [a, b], taskId)
+      : () => Promise.resolve();
   await holdStore(a, point, undefined, { phase });
   const resume = a2aCallInFlight(cluster, a, "SendMessage", approval(`m-${orderId}-yes`, taskId));
   const held = await heldAt(cluster, a, point);
@@ -103,6 +130,7 @@ export async function raced(
     a,
     b,
     taskId,
+    releasePass,
     resumed: async () => {
       await release(a, held);
       return resume;

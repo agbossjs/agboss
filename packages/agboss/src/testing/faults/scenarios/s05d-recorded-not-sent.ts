@@ -36,12 +36,20 @@ const chargesOf = (cluster: FaultCluster, orderId: string): readonly string[] =>
 
 async function recordedNotSent(cluster: FaultCluster, isBounded: boolean): Promise<FaultPod> {
   const orderId = isBounded ? "o-5d-bounded" : "o-5d";
-  const a = await cluster.pod("a", { isBounded });
+  // unbounded: a's own clock runs 50x slower than the store's, so its local fence does not expire
+  // while b waits out the store's lease — a reaches `fence.renewNow()`, not its own expiry (#1421)
+  const a = await cluster.pod("a", {
+    isBounded,
+    ...(isBounded ? {} : { clockSkew: { drift: -0.98 } }),
+  });
   const b = await cluster.pod("b");
   await holdStore(a, StoreHoldPoint.OutboundSaveIfAbsent, undefined, { phase: HoldPhase.After });
   const order = await startOrder(cluster, a, orderId);
   const key = order.rootExecutionId;
   const frozen = await heldAt(cluster, a, StoreHoldPoint.OutboundSaveIfAbsent, key);
+  const armRenew = isBounded
+    ? undefined
+    : String(await holdStore(a, StoreHoldPoint.LeaseRenew, key, { times: 1000 }));
   await a.freeze();
   await takenOverBy(cluster, b, key);
   await endedOn(cluster, key, b);
@@ -49,6 +57,11 @@ async function recordedNotSent(cluster: FaultCluster, isBounded: boolean): Promi
   const handedOver = (): Promise<unknown> =>
     cluster.next("a's hand-over", (event) => event.type === "handed-over" && event.pod === "a");
   if (isBounded) await handedOver();
+  if (armRenew !== undefined) {
+    await a.command({ op: "disarm", armId: armRenew });
+    for (const held of eventsOf(cluster, "held", a).filter((event) => event.armId === armRenew))
+      await release(a, held);
+  }
   await release(a, frozen);
   await handedOver();
   const charges = chargesOf(cluster, orderId);
