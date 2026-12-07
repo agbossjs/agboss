@@ -50,7 +50,7 @@ function switchToWal(database: DatabaseSync, busyTimeout: number): void {
  * switch runs with SQLite's own busy timeout at 0, which is set to `busyTimeout` once it is done.
  */
 export function openSqliteDatabase(path: string, busyTimeout: number = BUSY_TIMEOUT): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
   const database = new Database(path, { timeout: 0 });
   try {

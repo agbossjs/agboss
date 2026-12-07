@@ -44,6 +44,7 @@ export const sourcesOf = (
   const resolved = resolvedStorageOf(assembled.storage, parts.processEnv);
   const { cliSqlitePath } = parts.seams;
   const usesCliSqlite = cliSqlitePath !== undefined && usesDefaultInMemoryStores(assembled);
+  if (usesCliSqlite) parts.seams.cliSqlitePrepare?.();
   return {
     modules: usesCliSqlite
       ? [

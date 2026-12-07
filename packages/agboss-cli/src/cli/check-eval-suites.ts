@@ -110,8 +110,8 @@ export function writeCasesSchema(
     // not there yet: written below
   }
   try {
-    mkdirSync(join(file, ".."), { recursive: true });
-    writeFileSync(file, text);
+    mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
+    writeFileSync(file, text, { mode: 0o600 });
     return undefined;
   } catch {
     return {

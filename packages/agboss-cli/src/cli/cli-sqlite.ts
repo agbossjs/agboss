@@ -1,6 +1,15 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  type Stats,
+} from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { flagOption, type CommandContext } from "./context.js";
 import { type CliError, usageError } from "./errors.js";
 
@@ -13,8 +22,6 @@ import { type CliError, usageError } from "./errors.js";
 export const CLI_STATE_FOLDER = ".agboss";
 export const CLI_SQLITE_FILENAME = "cli.sqlite";
 
-const SQLITE_SIDE_FILES = ["", "-wal", "-shm", "-journal"] as const;
-
 /** Whether `file` is a readable `package.json` declaring an `"agboss"` field. */
 export function hasAgbossField(file: string): boolean {
   try {
@@ -26,22 +33,7 @@ export function hasAgbossField(file: string): boolean {
   }
 }
 
-/**
- * The folder `.agboss/cli.sqlite` lives under: the nearest ancestor of `cwd` whose `package.json`
- * declares `"agboss"`, else `resolve(cwd)`. The walk never goes above `home`: a `package.json` or a
- * state folder of a parent the user does not own the project in is never trusted.
- */
-export function cliStateRootOf(cwd: string, home: string = homedir()): string {
-  const start = resolve(cwd);
-  const ceiling = resolve(home);
-  for (let dir = start; ;) {
-    if (hasAgbossField(join(dir, "package.json"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir || dir === ceiling) break;
-    dir = parent;
-  }
-  return start;
-}
+const NO_UID = -1;
 
 const stateLinkError = (command: string, shown: string, reason: string): CliError =>
   usageError(command, "run.state-link", `${shown} ${reason}: refusing to open local CLI state`, {
@@ -50,10 +42,35 @@ const stateLinkError = (command: string, shown: string, reason: string): CliErro
 
 const stateUnsafeError = (command: string, shown: string, reason: string): CliError =>
   usageError(command, "run.state-unsafe", `${shown} ${reason}: refusing to open local CLI state`, {
-    hint: "make .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
+    hint: "make the project folder, .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
   });
 
-const NO_UID = -1;
+/** Whether `dir` exists and is owned by `uid` (`NO_UID`: a system without user ids owns everything). */
+const isOwnedBy = (dir: string, uid: number): boolean =>
+  uid === NO_UID || lstatSync(dir).uid === uid;
+
+/**
+ * The folder `.agboss/cli.sqlite` lives under: the nearest ancestor of `cwd` whose `package.json`
+ * declares `"agboss"`, else `resolve(cwd)`. The walk never goes above `home` (when `cwd` is outside it, it
+ * stays at `cwd`) and stops at the first folder `uid` does not own: a `package.json` of a parent the user
+ * does not own is never trusted.
+ */
+export function cliStateRootOf(
+  cwd: string,
+  home: string = homedir(),
+  uid: number = userInfo().uid,
+): string {
+  const start = resolve(cwd);
+  const homeDir = resolve(home);
+  const ceiling = start.startsWith(`${homeDir}${sep}`) ? homeDir : start;
+  for (let dir = start; ;) {
+    if (!isOwnedBy(dir, uid)) break;
+    if (hasAgbossField(join(dir, "package.json"))) return dir;
+    if (dir === ceiling) break;
+    dir = dirname(dir);
+  }
+  return start;
+}
 
 /**
  * Whether an opened entry is `uid`'s (the current user's; `NO_UID` where there are no user ids) and writable
@@ -64,7 +81,7 @@ export function assertOwnedPrivate(
   shown: string,
   fd: number,
   uid: number = userInfo().uid,
-): void {
+): Stats {
   const stat = fstatSync(fd);
   if (uid !== NO_UID && stat.uid !== uid) {
     throw stateUnsafeError(command, shown, "is owned by another user");
@@ -72,10 +89,37 @@ export function assertOwnedPrivate(
   if ((stat.mode & 0o022) !== 0) {
     throw stateUnsafeError(command, shown, "is writable by its group or by others");
   }
+  return stat;
 }
 
-/** Opens `path` without following a link and checks its descriptor (`fstat`): the user's, private. */
-function checkedOpen(command: string, shown: string, path: string, flags: number): void {
+/** What identifies an entry on its disk: the same `dev` and `ino` is the same object. */
+export interface Identity {
+  readonly dev: number;
+  readonly ino: number;
+}
+
+const identityOf = (stat: Stats): Identity => ({ dev: stat.dev, ino: stat.ino });
+export const isSame = (a: Identity, b: Identity): boolean => a.dev === b.dev && a.ino === b.ino;
+
+const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY;
+
+/**
+ * An existing entry: no link and of the right kind by `lstat`, then opened without following links and
+ * checked on the descriptor (`fstat`); its identity is the descriptor's.
+ */
+function checkedEntry(
+  command: string,
+  shown: string,
+  path: string,
+  flags: number,
+  afterLstat: (path: string) => void,
+): Identity {
+  const stat = lstatSync(path);
+  afterLstat(path);
+  if (stat.isSymbolicLink()) throw stateLinkError(command, shown, "is a symbolic link");
+  const isDir = (flags & constants.O_DIRECTORY) !== 0;
+  if (isDir && !stat.isDirectory()) throw stateLinkError(command, shown, "is not a directory");
+  if (!isDir && !stat.isFile()) throw stateLinkError(command, shown, "is not a regular file");
   let fd: number;
   try {
     fd = openSync(path, flags | constants.O_NOFOLLOW);
@@ -83,75 +127,107 @@ function checkedOpen(command: string, shown: string, path: string, flags: number
     throw stateLinkError(command, shown, "cannot be opened safely (a link, or not readable)");
   }
   try {
-    assertOwnedPrivate(command, shown, fd);
+    const checked = identityOf(assertOwnedPrivate(command, shown, fd));
+    if (!isSame(checked, identityOf(stat))) {
+      throw stateLinkError(command, shown, "was replaced while it was checked");
+    }
+    return checked;
   } finally {
     closeSync(fd);
   }
 }
 
-/**
- * Verifies `.agboss` and `cli.sqlite*` are no symbolic link or non-regular entry (by `lstat`), then opens
- * each without following links and checks the opened descriptor (`fstat`): the current user's, and not
- * writable by its group or by others.
- */
-function assertSafeCliSqlitePath(command: string, stateDir: string, dbFile: string): void {
-  const dirStat = lstatSync(stateDir, { throwIfNoEntry: false });
-  if (dirStat !== undefined) {
-    if (dirStat.isSymbolicLink()) {
-      throw stateLinkError(command, CLI_STATE_FOLDER, "is a symbolic link");
+/** The local CLI state of one `run` / `chat`: where it is, and the checks around its use. */
+export interface CliState {
+  /** The `cli.sqlite` path the application's database is opened on. */
+  readonly path: string;
+  /** Creates `cli.sqlite` (0600, `O_EXCL`, no links) when missing: called once the CLI store is used. */
+  readonly prepare: () => void;
+  /** Compares what is on disk with what was checked (`lstat` against the checked descriptors); fails closed. */
+  readonly verify: () => void;
+}
+
+/** One `cli.sqlite*` file after use: unchanged since it was checked, or checked now when it is new. */
+function verifyFile(
+  command: string,
+  shown: string,
+  isDatabase: boolean,
+  now: Stats | undefined,
+  was: Identity | undefined,
+  checkNew: () => void,
+): void {
+  if (now === undefined) {
+    if (isDatabase && was !== undefined) {
+      throw stateLinkError(command, shown, "vanished while it was in use");
     }
-    if (!dirStat.isDirectory()) {
-      throw stateLinkError(command, CLI_STATE_FOLDER, "is not a directory");
-    }
-    checkedOpen(command, CLI_STATE_FOLDER, stateDir, constants.O_RDONLY | constants.O_DIRECTORY);
+    return;
   }
-  for (const suffix of SQLITE_SIDE_FILES) {
+  if (was === undefined) checkNew();
+  else if (!isSame(was, identityOf(now))) {
+    throw stateLinkError(command, shown, "was replaced while it was in use");
+  }
+}
+
+const SIDE_FILES = ["-wal", "-shm", "-journal"] as const;
+
+/**
+ * The `.agboss/cli.sqlite` state for `run` / `chat`, or `undefined` when `--ephemeral` is set. Checks the
+ * project root and `.agboss` (the user's, private, no link; `.agboss` is created 0700 when missing) and each
+ * `cli.sqlite*` that exists; `prepare` creates the database file when the CLI store is used, and `verify`
+ * (after the application opened it, and again after the run) refuses a path whose `dev` / `ino` changed.
+ * `afterLstat` is a test's hook between the `lstat` and the open of each entry.
+ */
+export function cliStateOf(
+  context: CommandContext,
+  afterLstat: (path: string) => void = () => undefined,
+): CliState | undefined {
+  if (flagOption(context.values, "ephemeral")) return undefined;
+  const { command } = context;
+  const root = cliStateRootOf(context.io.cwd, context.io.env.HOME);
+  const stateDir = join(root, CLI_STATE_FOLDER);
+  const dbFile = join(stateDir, CLI_SQLITE_FILENAME);
+  checkedEntry(command, ".", root, DIR_FLAGS, afterLstat);
+  if (lstatSync(stateDir, { throwIfNoEntry: false }) === undefined) {
+    mkdirSync(stateDir, { mode: 0o700 });
+  }
+  const dirId = checkedEntry(command, CLI_STATE_FOLDER, stateDir, DIR_FLAGS, afterLstat);
+  const known = new Map<string, Identity>();
+  const shownOf = (suffix: string): string => `${CLI_STATE_FOLDER}/${CLI_SQLITE_FILENAME}${suffix}`;
+  const check = (suffix: string): void => {
     const file = `${dbFile}${suffix}`;
-    const shown = `${CLI_STATE_FOLDER}/${CLI_SQLITE_FILENAME}${suffix}`;
-    const stat = lstatSync(file, { throwIfNoEntry: false });
-    if (stat === undefined) continue;
-    if (stat.isSymbolicLink()) throw stateLinkError(command, shown, "is a symbolic link");
-    if (!stat.isFile()) throw stateLinkError(command, shown, "is not a regular file");
-    checkedOpen(command, shown, file, constants.O_RDONLY);
-  }
-}
-
-const NO_UMASK = -1;
-
-/** Sets the process umask and gives the old one; `NO_UMASK` where it cannot be set (worker threads). */
-export function swapUmask(mask: number): number {
-  try {
-    return process.umask(mask);
-  } catch {
-    return NO_UMASK;
-  }
-}
-
-/**
- * Runs `work` with a private umask (0077): the `.agboss` folder and `cli.sqlite` that SQLite creates while
- * the application is built are the user's alone, whatever the shell's umask (SQLite gives its `-wal` and
- * `-shm` files the main file's permissions). The umask is restored when `work` ends. Where it cannot be set
- * (an in-process run in a worker thread) nothing changes, and the next run's check still refuses a folder
- * or file that is not private.
- */
-export async function underPrivateUmask<T>(
-  work: () => Promise<T>,
-  swap: (mask: number) => number = swapUmask,
-): Promise<T> {
-  const previous = swap(0o077);
-  try {
-    return await work();
-  } finally {
-    if (previous !== NO_UMASK) swap(previous);
-  }
+    if (lstatSync(file, { throwIfNoEntry: false }) === undefined) return;
+    known.set(suffix, checkedEntry(command, shownOf(suffix), file, constants.O_RDONLY, afterLstat));
+  };
+  for (const suffix of ["", ...SIDE_FILES]) check(suffix);
+  return {
+    path: dbFile,
+    prepare: () => {
+      if (known.has("")) return;
+      const fd = openSync(
+        dbFile,
+        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
+        0o600,
+      );
+      closeSync(fd);
+      check("");
+    },
+    verify: () => {
+      const nowDir = lstatSync(stateDir, { throwIfNoEntry: false });
+      if (nowDir === undefined || !isSame(identityOf(nowDir), dirId)) {
+        throw stateLinkError(command, CLI_STATE_FOLDER, "was replaced while it was in use");
+      }
+      for (const suffix of ["", ...SIDE_FILES]) {
+        const file = `${dbFile}${suffix}`;
+        const now = lstatSync(file, { throwIfNoEntry: false });
+        verifyFile(command, shownOf(suffix), suffix === "", now, known.get(suffix), () => {
+          check(suffix);
+        });
+      }
+    },
+  };
 }
 
 /** The `.agboss/cli.sqlite` path for `run` / `chat`, or `undefined` when `--ephemeral` is set. */
 export function cliSqlitePathOf(context: CommandContext): string | undefined {
-  if (flagOption(context.values, "ephemeral")) return undefined;
-  const root = cliStateRootOf(context.io.cwd, context.io.env.HOME);
-  const stateDir = join(root, CLI_STATE_FOLDER);
-  const dbFile = join(stateDir, CLI_SQLITE_FILENAME);
-  assertSafeCliSqlitePath(context.command, stateDir, dbFile);
-  return dbFile;
+  return cliStateOf(context)?.path;
 }

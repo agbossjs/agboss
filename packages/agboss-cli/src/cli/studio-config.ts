@@ -130,8 +130,8 @@ export async function writeStudioFiles(
     source.workflows.map((workflow) => [workflow, `./${STUDIO_ENTRY}:${exportNameOf(workflow)}`]),
   );
   const dotEnv = existsSync(join(project, ".env")) ? "../.env" : undefined;
-  await mkdir(dirname(entry), { recursive: true });
-  await writeFile(entry, studioEntryText(source, await exportOf(source), folder));
-  await writeFile(config, studioConfigText(graphs, dotEnv));
+  await mkdir(dirname(entry), { recursive: true, mode: 0o700 });
+  await writeFile(entry, studioEntryText(source, await exportOf(source), folder), { mode: 0o600 });
+  await writeFile(config, studioConfigText(graphs, dotEnv), { mode: 0o600 });
   return { entry, config, graphs };
 }

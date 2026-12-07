@@ -5,6 +5,9 @@
  */
 import {
   chmodSync,
+  existsSync,
+  readFileSync,
+  renameSync,
   closeSync,
   openSync,
   readdirSync,
@@ -16,7 +19,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { isMainThread } from "node:worker_threads";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PauseRespondent } from "@agboss/core";
@@ -26,8 +28,8 @@ import {
   cliSqlitePathOf,
   assertOwnedPrivate,
   cliStateRootOf,
-  swapUmask,
-  underPrivateUmask,
+  cliStateOf,
+  isSame,
 } from "../../src/cli/cli-sqlite.js";
 import { resumeCommandFor } from "../../src/cli/run-pause.js";
 import { shellWordOf } from "../../src/cli/shell-quote.js";
@@ -135,47 +137,6 @@ describe("local CLI state trust", () => {
     return { root, state: join(root, ".agboss"), db: join(root, ".agboss", "cli.sqlite") };
   };
 
-  it("runs the work under umask 0077 and restores the old one, also when the work fails", async () => {
-    const calls: number[] = [];
-    const swap = (mask: number): number => {
-      calls.push(mask);
-      return 0o022;
-    };
-    expect(await underPrivateUmask(() => Promise.resolve("done"), swap)).toBe("done");
-    expect(calls).toEqual([0o077, 0o022]);
-    calls.length = 0;
-    await expect(underPrivateUmask(() => Promise.reject(new Error("boom")), swap)).rejects.toThrow(
-      "boom",
-    );
-    expect(calls).toEqual([0o077, 0o022]);
-  });
-
-  it("leaves the umask alone where it cannot be set, and sets and restores the real one otherwise", async () => {
-    const calls: number[] = [];
-    const cannot = (mask: number): number => {
-      calls.push(mask);
-      return -1;
-    };
-    expect(await underPrivateUmask(() => Promise.resolve(1), cannot)).toBe(1);
-    expect(calls).toEqual([0o077]);
-    if (isMainThread) {
-      const before = swapUmask(0o022);
-      swapUmask(before);
-      expect(before).toBe(swapUmask(before));
-      const root = tempDir();
-      await underPrivateUmask(() => {
-        mkdirSync(join(root, ".agboss"));
-        writeFileSync(join(root, ".agboss", "cli.sqlite"), "");
-        return Promise.resolve();
-      });
-      expect(lstatSync(join(root, ".agboss")).mode & 0o077).toBe(0);
-      expect(lstatSync(join(root, ".agboss", "cli.sqlite")).mode & 0o077).toBe(0);
-      expect(swapUmask(before)).toBe(before);
-    } else {
-      expect(swapUmask(0o022)).toBe(-1);
-    }
-  });
-
   it("accepts a private state, with the refusal's advice on the unsafe one, and leaks no descriptor", () => {
     const { root, state, db } = projectOf();
     mkdirSync(state, { mode: 0o700 });
@@ -185,6 +146,10 @@ describe("local CLI state trust", () => {
     for (let round = 0; round < 3; round += 1) {
       expect(cliSqlitePathOf(ctxOf("run", {}, root))).toBe(db);
     }
+    const fresh = projectOf();
+    const created = cliStateOf(ctxOf("run", {}, fresh.root));
+    for (let round = 0; round < 3; round += 1) created?.prepare();
+    created?.verify();
     chmodSync(db, 0o666);
     let advice: CliError["advice"] | undefined;
     for (let round = 0; round < 3; round += 1) {
@@ -195,7 +160,7 @@ describe("local CLI state trust", () => {
       }
     }
     expect(advice).toEqual({
-      hint: "make .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
+      hint: "make the project folder, .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
     });
     expect(open()).toBe(before);
   });
@@ -286,6 +251,138 @@ describe("local CLI state trust", () => {
     );
     writeFileSync(join(home, "package.json"), JSON.stringify({ agboss: {} }));
     expect(cliStateRootOf(work, home)).toBe(home);
-    expect(cliStateRootOf(work, join(home, "other"))).toBe(home);
+    expect(cliStateRootOf(work, join(home, "other"))).toBe(work);
+  });
+
+  it("stops the root walk at the first folder the user does not own, at $HOME and outside it", () => {
+    const above = tempDir();
+    writeFileSync(join(above, "package.json"), JSON.stringify({ agboss: {} }));
+    const work = join(above, "work", "deep");
+    mkdirSync(work, { recursive: true });
+    const uid = userInfo().uid;
+    // outside $HOME the walk stays at cwd, however high the project is
+    expect(cliStateRootOf(work, join(above, "elsewhere"), uid)).toBe(work);
+    // inside $HOME it climbs to the project...
+    expect(cliStateRootOf(work, above, uid)).toBe(above);
+    // ...unless a folder on the way is not the user's
+    expect(cliStateRootOf(work, above, uid + 1)).toBe(work);
+    expect(cliStateRootOf(work, above, -1)).toBe(above);
+  });
+
+  it("refuses a project folder or .agboss that others can write, and makes .agboss 0700 itself", () => {
+    const { root, state } = projectOf();
+    chmodSync(root, 0o777);
+    expect(refusalOf(() => cliStateOf(ctxOf("run", {}, root)))).toEqual({
+      code: "run.state-unsafe",
+      message:
+        ". is writable by its group or by others: refusing to open local CLI state \u2014 see agboss help run",
+    });
+    chmodSync(root, 0o700);
+    const made = cliStateOf(ctxOf("run", {}, root));
+    expect(made?.path).toBe(join(state, "cli.sqlite"));
+    expect(lstatSync(state).mode & 0o777).toBe(0o700);
+    expect(existsSync(join(state, "cli.sqlite"))).toBe(false);
+  });
+
+  it("creates cli.sqlite 0600 only when the store is used, and never over an existing one", () => {
+    const { root, db } = projectOf();
+    const state = cliStateOf(ctxOf("run", {}, root));
+    expect(existsSync(db)).toBe(false);
+    state?.prepare();
+    expect(lstatSync(db).mode & 0o777).toBe(0o600);
+    writeFileSync(db, "kept");
+    state?.prepare();
+    expect(readFileSync(db, "utf8")).toBe("kept");
+    state?.verify();
+  });
+
+  it("fails closed when the database file is swapped between the check and the use", () => {
+    const { root, db } = projectOf();
+    const state = cliStateOf(ctxOf("run", {}, root));
+    state?.prepare();
+    state?.verify();
+    rmSync(db);
+    writeFileSync(db, "", { mode: 0o600 });
+    expect(refusalOf(() => state?.verify())).toEqual({
+      code: "run.state-link",
+      message:
+        ".agboss/cli.sqlite was replaced while it was in use: refusing to open local CLI state \u2014 see agboss help run",
+    });
+    rmSync(db);
+    expect(refusalOf(() => state?.verify()).message).toContain("vanished while it was in use");
+  });
+
+  it("fails closed when an existing database or the .agboss folder is swapped", () => {
+    const { root, state, db } = projectOf();
+    mkdirSync(state, { mode: 0o700 });
+    writeFileSync(db, "", { mode: 0o600 });
+    const checked = cliStateOf(ctxOf("run", {}, root));
+    checked?.verify();
+    rmSync(db);
+    writeFileSync(db, "", { mode: 0o600 });
+    expect(refusalOf(() => checked?.verify()).code).toBe("run.state-link");
+    const again = cliStateOf(ctxOf("run", {}, root));
+    renameSync(state, `${state}-moved`);
+    mkdirSync(state, { mode: 0o700 });
+    expect(refusalOf(() => again?.verify())).toEqual({
+      code: "run.state-link",
+      message:
+        ".agboss was replaced while it was in use: refusing to open local CLI state \u2014 see agboss help run",
+    });
+  });
+
+  it("checks the -wal and -shm files that appear later, and a swap of them", () => {
+    const { root, db } = projectOf();
+    const state = cliStateOf(ctxOf("run", {}, root));
+    state?.prepare();
+    const wal = `${db}-wal`;
+    writeFileSync(wal, "", { mode: 0o600 });
+    state?.verify();
+    rmSync(wal);
+    writeFileSync(wal, "", { mode: 0o600 });
+    expect(refusalOf(() => state?.verify()).message).toContain(
+      ".agboss/cli.sqlite-wal was replaced while it was in use",
+    );
+    rmSync(wal);
+    state?.verify();
+    const shm = `${db}-shm`;
+    writeFileSync(shm, "", { mode: 0o600 });
+    chmodSync(shm, 0o666);
+    expect(refusalOf(() => state?.verify())).toEqual({
+      code: "run.state-unsafe",
+      message:
+        ".agboss/cli.sqlite-shm is writable by its group or by others: refusing to open local CLI state \u2014 see agboss help run",
+    });
+    rmSync(shm);
+    symlinkSync(join(root, "package.json"), shm);
+    expect(refusalOf(() => state?.verify()).code).toBe("run.state-link");
+  });
+
+  it("fails closed when an entry is swapped between its lstat and its open", () => {
+    const { root, state, db } = projectOf();
+    mkdirSync(state, { mode: 0o700 });
+    writeFileSync(db, "", { mode: 0o600 });
+    const swap = (path: string): void => {
+      if (path !== db) return;
+      rmSync(db);
+      writeFileSync(db, "", { mode: 0o600 });
+    };
+    expect(refusalOf(() => cliStateOf(ctxOf("run", {}, root), swap))).toEqual({
+      code: "run.state-link",
+      message:
+        ".agboss/cli.sqlite was replaced while it was checked: refusing to open local CLI state \u2014 see agboss help run",
+    });
+  });
+
+  it("fails closed when .agboss vanishes, and tells two objects of the same device apart by inode", () => {
+    const { root, state } = projectOf();
+    const checked = cliStateOf(ctxOf("run", {}, root));
+    rmSync(state, { recursive: true });
+    expect(refusalOf(() => checked?.verify()).message).toContain(
+      ".agboss was replaced while it was in use",
+    );
+    expect(isSame({ dev: 1, ino: 2 }, { dev: 1, ino: 2 })).toBe(true);
+    expect(isSame({ dev: 1, ino: 2 }, { dev: 2, ino: 2 })).toBe(false);
+    expect(isSame({ dev: 1, ino: 2 }, { dev: 1, ino: 3 })).toBe(false);
   });
 });

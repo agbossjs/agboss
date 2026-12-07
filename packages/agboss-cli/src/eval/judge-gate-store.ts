@@ -33,9 +33,9 @@ export function storeOf(
     },
     write: (key: string, entry: unknown): void => {
       if (attested !== undefined || isReadOnly) return;
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       const text = `${JSON.stringify(entry, null, 2)}\n`;
-      writeFileSync(join(dir, key), text);
+      writeFileSync(join(dir, key), text, { mode: 0o600 });
       noteWritten(root, key, text);
     },
   };

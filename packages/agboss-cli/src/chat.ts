@@ -16,7 +16,7 @@ import {
 } from "./cli/approve.js";
 import { askWith } from "./cli/ask.js";
 import { loadChosenStart } from "./cli/cli-application.js";
-import { cliSqlitePathOf } from "./cli/cli-sqlite.js";
+import { cliStateOf, type CliState } from "./cli/cli-sqlite.js";
 import { textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
 import { costSummary, costTotal, costTrace } from "./cli/finops.js";
 import { onInterruptKey } from "./cli/keys.js";
@@ -122,7 +122,7 @@ async function converse(session: Session): Promise<void> {
 async function appOf(
   context: CommandContext,
   application: Class,
-  cliSqlitePath: string | undefined,
+  state: CliState | undefined,
 ): Promise<AnyTenantApp> {
   const built = await builtApplicationOf(
     application,
@@ -130,8 +130,9 @@ async function appOf(
       profile: textOption(context.values, "profile"),
       processEnv: context.io.env,
     },
-    cliSqlitePath === undefined ? {} : { cliSqlitePath },
+    state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
   );
+  state?.verify();
   return built.app;
 }
 
@@ -139,10 +140,10 @@ async function appOf(
 export const handle: CommandHandler = async (context) => {
   assertChatTty(context);
   const runCtx = runContextOf(context);
-  const cliSqlitePath = cliSqlitePathOf(context);
+  const state = cliStateOf(context);
   const chosen = await loadChosenStart(context);
   const start = textStartOrFail(chosen.start);
-  const app = await appOf(context, chosen.application, cliSqlitePath);
+  const app = await appOf(context, chosen.application, state);
   const out = context.io.stdout;
   const rl = createInterface({ input: process.stdin, terminal: false });
   const say = (text: string): void => {
@@ -174,5 +175,6 @@ export const handle: CommandHandler = async (context) => {
     rl.close();
     await app.close();
   }
+  state?.verify();
   return { result: { thread: session.thread ?? null }, warnings: app.warnings };
 };

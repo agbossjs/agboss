@@ -109,7 +109,7 @@ export async function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypes
   const { errors, warnings, notes, text } = generated;
   if (text === undefined)
     return { status: FlowTypesStatus.Failed, outFile, errors, warnings, notes };
-  await mkdir(dirname(outFile), { recursive: true });
-  await writeFile(outFile, text);
+  await mkdir(dirname(outFile), { recursive: true, mode: 0o700 });
+  await writeFile(outFile, text, { mode: 0o600 });
   return { status: FlowTypesStatus.Written, outFile, errors, warnings, notes };
 }

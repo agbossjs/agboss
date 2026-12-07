@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { askWith } from "./ask.js";
 import { untilDone } from "./approve.js";
 import { loadChosenStart, loadCliApplication } from "./cli-application.js";
-import { cliSqlitePathOf, underPrivateUmask } from "./cli-sqlite.js";
+import { cliStateOf } from "./cli-sqlite.js";
 import { textOption, type CommandContext } from "./context.js";
 import type { KeptText } from "./kept-text.js";
 import { mapRunError, type RunExecutionContextOptions } from "./run-context.js";
@@ -59,19 +59,23 @@ export async function runPlanOf(
   };
 }
 
-/** The application of the plan, built on the CLI's own state file unless `--ephemeral`. */
-export function builtForPlan(
+/** The application of the plan, built on the CLI's own state file unless `--ephemeral`; `verifyState` checks it. */
+export async function builtForPlan(
   context: CommandContext,
   plan: RunPlan,
-): ReturnType<typeof builtApplicationOf> {
-  const cliSqlitePath = cliSqlitePathOf(context);
-  const build = (): ReturnType<typeof builtApplicationOf> =>
-    builtApplicationOf(
-      plan.application,
-      { profile: textOption(context.values, "profile"), processEnv: context.io.env },
-      cliSqlitePath === undefined ? {} : { cliSqlitePath },
-    );
-  return cliSqlitePath === undefined ? build() : underPrivateUmask(build);
+): Promise<{
+  readonly built: Awaited<ReturnType<typeof builtApplicationOf>>;
+  readonly verifyState: () => void;
+}> {
+  const state = cliStateOf(context);
+  const built = await builtApplicationOf(
+    plan.application,
+    { profile: textOption(context.values, "profile"), processEnv: context.io.env },
+    state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
+  );
+  const verifyState = state?.verify ?? ((): void => undefined);
+  verifyState();
+  return { built, verifyState };
 }
 
 async function promptUntilDone(

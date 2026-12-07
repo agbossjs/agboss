@@ -23,10 +23,11 @@ export async function profileCheckOf(
   const dir = packageDirOf(loaded.path.file);
   // only a project that has a src/config/ next to its application gets one
   if (dir !== undefined && existsSync(join(dirname(loaded.path.file), "config"))) {
-    mkdirSync(join(dir, ".agboss"), { recursive: true });
+    mkdirSync(join(dir, ".agboss"), { recursive: true, mode: 0o700 });
     writeFileSync(
       join(dir, CONFIG_SCHEMA),
       `${JSON.stringify(configJsonSchemaOf(assembled), null, 2)}\n`,
+      { mode: 0o600 },
     );
   }
   return found.map((problem) => ({

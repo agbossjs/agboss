@@ -171,7 +171,7 @@ export const migrateTurnDatabase = (db: DatabaseSync): void => {
  * use, so importing `@agboss/core` never loads it (#195).
  */
 export function openTurnDatabase(path: string): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
   const db = new Database(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");

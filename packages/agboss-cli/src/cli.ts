@@ -34,11 +34,12 @@ function streamTo(context: CommandContext, kept: KeptText): (event: ExecutionStr
 export const handle: CommandHandler = async (context) => {
   const runCtx = runContextOf(context);
   const plan = await runPlanOf(context, pauseResumeCallOf(context, runCtx));
-  const built = await builtForPlan(context, plan);
+  const { built, verifyState } = await builtForPlan(context, plan);
   const { app } = built;
   try {
     const kept = new KeptText();
     const result = await runPlanned(context, built, plan, runCtx, kept, streamTo(context, kept));
+    verifyState();
     return { result, warnings: app.warnings };
   } finally {
     await app.close();

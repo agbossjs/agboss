@@ -72,4 +72,6 @@ export interface InstanceSeams {
    * application's own database configuration.
    */
   readonly cliSqlitePath?: string | undefined;
+  /** Called once the CLI store is actually used (`cliSqlitePath` applies): the CLI creates `cli.sqlite` there. */
+  readonly cliSqlitePrepare?: (() => void) | undefined;
 }

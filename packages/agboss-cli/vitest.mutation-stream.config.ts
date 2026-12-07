@@ -18,8 +18,6 @@ export default defineConfig({
     ],
   },
   test: {
-    // process.umask() (the private umask of the local CLI state) is not available in worker threads
-    pool: "forks",
     include: [
       "tests/cli/run-answer.test.ts",
       "tests/cli/run-pause.test.ts",

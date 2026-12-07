@@ -228,7 +228,7 @@ describe("cli-sqlite unit branches", () => {
     const nested = join(project, "src", "workflows");
     mkdirSync(nested, { recursive: true });
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "app", agboss: {} }));
-    expect(cliStateRootOf(nested)).toBe(project);
+    expect(cliStateRootOf(nested, outer)).toBe(project);
   });
 
   it("cliSqlitePathOf respects --ephemeral and rejects non-directory .agboss and symlink/directory side files", () => {
