@@ -437,7 +437,7 @@ against, so it says what it is and the version of its shape (#396 S3):
 | `chaos?` | what `--chaos` injected (`EvalRunChaos`, below) |
 | `metamorphic?` | `true` when run with `--metamorphic` ([below](#under-rewordings---metamorphic)) |
 | `baseline?` | the run against `--baseline` (`EvalRunComparison`, below) |
-| `profile?`, `agbossVersion?`, `models?`, `piiPolicies?` | version 3 (#397 PR 3): what it ran on — the `--profile`, the AGBoss version, every agent's and model router's model and provider (`EvalModelUse`: `component`, `kind`, `model`, `provider`), and the application's and workflow's PII policies that masked its records and traces |
+| `profile?`, `agbossVersion?`, `models?`, `piiPolicies?` | version 3 (#397 PR 3): what it ran on — the `--profile`, the AGBoss version, every agent's and model router's model and provider (`EvalModelUse`: `component`, `kind`, `model`, `provider`, and an agent's explicit `modelSnapshot` when it has one), and the application's and workflow's PII policies that masked its records and traces |
 
 The artifact's types are public in `@agboss/core/eval` (#396 S6): `EvalRunReport`, `EvalCaseReport`,
 `EvalRunResult`, `EvalCheckResult`, `EvalRunError`, `EvalRunSummary`, `EvalRunComponent`,
@@ -643,7 +643,7 @@ fixed-input canaries, #1479):
 
 `drift` carries `sampleCount: { baseline, candidate }`, `confidenceLevel: 0.95`, the two `intervals`, the `reason`, the
 `correlatedProviders` when suites regressed together, and **`unpinnedDependencies`** — every other explanation that is
-still open: a model named by an unversioned alias (`model-alias`), a knowledge base with no version
+still open: a model named by an unversioned alias with no explicit `modelSnapshot` (`model-alias`; an agent pinned by a snapshot is not one, and a changed snapshot counts as a changed manifest), a knowledge base with no version
 (`rag`), and the boundaries of a `ToolEvalMode.Live` run (`live-tool`, `live-mcp`, `live-a2a`, `live-action`,
 `live-channel`). The rates are those of the executed runs (`passed / executed`) summed over the cases both runs
 have; a changed, new or removed case is left out. The classification never changes an exit code: a regression stays

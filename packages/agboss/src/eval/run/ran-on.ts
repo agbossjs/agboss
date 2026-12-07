@@ -16,6 +16,11 @@ export interface EvalModelUse {
   readonly kind: ComponentKind;
   readonly model: string;
   readonly provider: string;
+  /**
+   * The explicit `modelSnapshot` the model is pinned to (#866, decision 63); absent when it is named by a dated ID alone or
+   * by an alias. A model pinned by a snapshot is not an alias a provider can change behind the run's back.
+   */
+  readonly modelSnapshot?: string;
 }
 
 /** The header's facts of a run, read from its workflow as assembled (a profile applied). */
@@ -43,7 +48,17 @@ function modelUsesOf(bundle: AssembledWorkflow): EvalModelUse[] {
   return nodesOf(bundle).flatMap((node): EvalModelUse[] => {
     const used = node.agent ?? node.router;
     if (used?.model === undefined || used.provider === undefined) return [];
-    return [{ component: node.name, kind: node.kind, model: used.model, provider: used.provider }];
+    const modelSnapshot =
+      node.agent === undefined ? undefined : bundle.config.agents[node.name]?.modelSnapshot;
+    return [
+      {
+        component: node.name,
+        kind: node.kind,
+        model: used.model,
+        provider: used.provider,
+        ...(modelSnapshot === undefined ? {} : { modelSnapshot }),
+      },
+    ];
   });
 }
 

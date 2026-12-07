@@ -542,6 +542,7 @@ export interface EvalModelUse {
     readonly kind: ComponentKind;
     // (undocumented)
     readonly model: string;
+    readonly modelSnapshot?: string;
     // (undocumented)
     readonly provider: string;
 }
