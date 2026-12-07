@@ -113,7 +113,7 @@ function namedTargetOf(
   label: string,
 ): string | { readonly ok: string } {
   if (typeof raw !== "string" || raw === "") return `${label} needs a ${field} name`;
-  if (!valid.includes(raw)) return `${label} names an unknown ${field} "${raw}"`;
+  if (!valid.includes(raw)) return `${label} names an unknown ${field}`;
   return { ok: raw };
 }
 
@@ -125,7 +125,7 @@ function relationOf(raw: unknown, world: VariantWorld): EvalDraftVariantRelation
       ? world.allowedRelations.find((one) => (one as string) === raw.kind)
       : undefined;
   if (matched === undefined)
-    return `relation "${String(raw.kind)}" is not applicable to a ${world.suiteKind} suite`;
+    return `a relation kind that is not applicable to a ${world.suiteKind} suite`;
   if (matched === VariantRelationKind.ExpectedRoute) {
     const target = namedTargetOf(raw.target, "target", world.validRoutes, "expected-route");
     return typeof target === "string" ? target : { kind: matched, target: target.ok };

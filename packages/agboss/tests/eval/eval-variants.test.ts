@@ -202,9 +202,9 @@ describe("#870 AC1: generateVariantDrafts (pure)", () => {
       "an input the suite's schema does not accept",
       "an input the suite's schema does not accept",
       "a relation that is not an object",
-      'relation "custom" is not applicable to a workflow suite',
-      'expected-route names an unknown target "ghost"',
-      'expected-finish names an unknown finish "ghost-finish"',
+      "a relation kind that is not applicable to a workflow suite",
+      "expected-route names an unknown target",
+      "expected-finish names an unknown finish",
       "expected-route needs a target name",
       "expected-finish needs a finish name",
     ]);

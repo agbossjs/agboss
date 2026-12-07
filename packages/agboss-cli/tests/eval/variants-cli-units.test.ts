@@ -295,6 +295,21 @@ describe("eval variants", () => {
     expect(said[0]).toContain("0 variant drafts");
   });
 
+  it("never prints a refusal reason or case name with a raw control or escape character", async () => {
+    mocks.generateVariantDrafts.mockResolvedValue({
+      drafts: [],
+      refused: [{ caseName: "c\u001b[2Jx", reason: "bad \u001b]0;pwned\u0007 text\u0085" }],
+    });
+    await evalVariantsCommand(contextOf({}, root));
+    const line = said.find((one) => one.startsWith("not taken:")) ?? "";
+    expect(line).toBe("not taken: c\\u{1b}[2Jx — bad \\u{1b}]0;pwned\\u{7} text\\u{85}");
+    const raw = [...said.join("")].filter((char) => {
+      const code = char.codePointAt(0) ?? 0;
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+    });
+    expect(raw).toEqual([]);
+  });
+
   it("returns 0 drafts without calling the generator when the suite has no cases", async () => {
     mocks.variantCasesOf.mockReturnValue([]);
 

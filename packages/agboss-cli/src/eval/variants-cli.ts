@@ -81,7 +81,7 @@ function existingDraftsOf(file: string, suite: string): EvalDraftsFile | undefin
     throw new CliError(
       "language",
       "eval.drafts-invalid",
-      `${printable(file)} is not a drafts file for ${printable(suite)}: ${parsed.reason}`,
+      `${printable(file)} is not a drafts file for ${printable(suite)}: ${printable(parsed.reason)}`,
     );
   return parsed.file;
 }
@@ -109,7 +109,7 @@ function outcomeOf(
     `${String(made.drafts.length)} variant drafts of ${safe} written by ${printable(model)} → ${printable(file)} (spent $${spent.usd.toFixed(4)}, ${String(spent.tokens)} tokens); ${String(made.refused.length)} not taken`,
   );
   for (const one of made.refused)
-    context.say(`not taken: ${printable(one.caseName)} — ${one.reason}`);
+    context.say(`not taken: ${printable(one.caseName)} — ${printable(one.reason)}`);
   if (made.budgetExceeded !== undefined)
     context.say(`the ${made.budgetExceeded} limit was reached: remaining cases were skipped`);
   context.say(
