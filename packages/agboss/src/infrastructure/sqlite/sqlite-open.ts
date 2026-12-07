@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { closeSync, constants, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pauseThread } from "../clock.js";
@@ -44,13 +44,40 @@ function switchToWal(database: DatabaseSync, busyTimeout: number): void {
   }
 }
 
+/** The folder the framework makes for a database is the owner's alone, the file it creates too (#998). */
+const PRIVATE_FOLDER = 0o700;
+const PRIVATE_FILE = 0o600;
+
 /**
- * Opens (creating its folder) a database on `path` with the pragmas every SQLite store relies on.
+ * Creates the database file, owner-only, before SQLite opens it (#998): execution state can hold user data and
+ * SQLite would make the file with the process umask (022: readable by every local user). SQLite on unix gives its
+ * `-wal`, `-shm` and `-journal` files the mode of the main one. A file that exists is the user's and stays as it is
+ * (`O_EXCL` also refuses to follow a symbolic link planted at the path).
+ */
+function createPrivateFile(path: string): void {
+  try {
+    closeSync(
+      openSync(
+        path,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        PRIVATE_FILE,
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+  }
+}
+
+/**
+ * Opens (creating its folder, `0700`, and a new file, `0600`) a database on `path` with the pragmas every SQLite store relies on.
  * The whole open — every try of the WAL switch included — is bounded by `busyTimeout` (#911): the
  * switch runs with SQLite's own busy timeout at 0, which is set to `busyTimeout` once it is done.
  */
 export function openSqliteDatabase(path: string, busyTimeout: number = BUSY_TIMEOUT): DatabaseSync {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path !== ":memory:") {
+    mkdirSync(dirname(path), { recursive: true, mode: PRIVATE_FOLDER });
+    createPrivateFile(path);
+  }
   const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
   const database = new Database(path, { timeout: 0 });
   try {
