@@ -62,6 +62,10 @@ call makes — had one statement for both.
 6. **Fail closed, no text.** A refused call throws `IdempotencyError.UnprotectedWrite` (`idempotency.unprotected-write`)
    naming the component, the port, the service, the effect and the scope — never an argument or a result —
    before the service is called, so nothing was written.
+7. **Observers are outside the guard.** An `@Observer` is `at-least-once` by definition (Decisions 31 and 41): each hook
+   call runs outside the component and the `Idempotency` scope of the step that raised the event, so its telemetry
+   or audit write is neither refused nor counted in the step's external writes. A throwing observer stays a
+   non-fatal `observer.failed` warning (Decision 148).
 
 ## Consequences
 
