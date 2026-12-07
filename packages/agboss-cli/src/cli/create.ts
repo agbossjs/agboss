@@ -12,6 +12,7 @@ import { flagOption, textOption, type CommandContext, type CommandHandler } from
 import { CliError, usageError } from "./errors.js";
 import { graphifyHint } from "./graphify-hint.js";
 import { dryRun, write } from "./scaffold-outcome.js";
+import { assertCreateTty } from "./tty-guard.js";
 
 async function projectName(context: CommandContext): Promise<string> {
   const [given] = context.positionals;
@@ -51,11 +52,9 @@ function install(context: CommandContext, root: string): void {
 export const handle: CommandHandler = async (context) => {
   const name = await projectName(context);
   const flags = flagsOf(context);
+  assertCreateTty(context, name, flags.yes);
   const partial = specFromFlags(name, flags);
-  const spec =
-    isComplete(partial) && (flags.yes || flags.agents !== undefined)
-      ? partial
-      : await askMissing(partial);
+  const spec = isComplete(partial) && flags.yes ? partial : await askMissing(partial);
   const folder = namesOf(name).kebab;
   const plan = { create: planProject(spec), modify: [] };
   if (flagOption(context.values, "dry-run"))

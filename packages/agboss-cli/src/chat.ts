@@ -1,10 +1,9 @@
-import { type App, type Class, type ExecutionOutput } from "@agboss/core";
+import { type AnyTenantApp, type Class, type ExecutionOutput } from "@agboss/core";
 import {
-  createAppWith,
+  builtApplicationOf,
   executeWithoutInputCheck,
   type ApplicationStart,
 } from "@agboss/core/internal";
-import { stdin } from "node:process";
 import { createInterface } from "node:readline";
 import { styleText } from "node:util";
 import {
@@ -17,17 +16,21 @@ import {
 } from "./cli/approve.js";
 import { askWith } from "./cli/ask.js";
 import { loadChosenStart } from "./cli/cli-application.js";
+import { cliSqlitePathOf } from "./cli/cli-sqlite.js";
 import { textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
 import { costSummary, costTotal, costTrace } from "./cli/finops.js";
 import { onInterruptKey } from "./cli/keys.js";
 import { askMessage } from "./cli/multiline.js";
+import { runContextOf, type RunExecutionContextOptions } from "./cli/run-context.js";
 import { withSpinner, type SpinnerOutput } from "./cli/spinner.js";
 import { textStartOrFail } from "./cli/text-start.js";
+import { assertChatTty } from "./cli/tty-guard.js";
 
 /** One chat session: the app, how it asks, and the conversation it continues. */
 interface Session {
-  readonly app: App;
+  readonly app: AnyTenantApp;
   readonly start: ApplicationStart;
+  readonly runCtx: RunExecutionContextOptions;
   readonly ask: Ask;
   readonly say: (text: string) => void;
   readonly out: SpinnerOutput;
@@ -39,7 +42,7 @@ interface Session {
 function busyOf(session: Session) {
   return async <T>(work: (signal: AbortSignal | undefined) => Promise<T>): Promise<T> => {
     const controller = new AbortController();
-    const stopKeys = onInterruptKey(stdin, () => {
+    const stopKeys = onInterruptKey(process.stdin, () => {
       session.interrupted = true;
       controller.abort();
     });
@@ -71,16 +74,23 @@ async function turn(session: Session, line: string): Promise<void> {
   const busy = busyOf(session);
   try {
     const thread = session.thread === undefined ? {} : { threadId: session.thread };
+    const { ownerId, tenant, execution } = session.runCtx;
     session.interrupted = false;
     const first = await busy((signal) =>
       executeWithoutInputCheck(
         session.app,
         session.start.component,
         { text: line },
-        { ...thread, signal },
+        {
+          ...thread,
+          ...(ownerId === undefined ? {} : { ownerId }),
+          ...(tenant === undefined ? {} : { tenant }),
+          ...(execution === undefined ? {} : { execution }),
+          signal,
+        },
       ),
     );
-    const result = await untilDone(first, session.app, session.ask, busy);
+    const result = await untilDone(first, session.app, session.ask, busy, undefined, ownerId);
     session.thread = result.threadId;
     showResult(session, result);
   } catch (error) {
@@ -109,26 +119,39 @@ async function converse(session: Session): Promise<void> {
 }
 
 /** The app of the application (its instance for this session). */
-async function appOf(context: CommandContext, application: Class): Promise<App> {
-  return createAppWith(application, {
-    profile: textOption(context.values, "profile"),
-    processEnv: context.io.env,
-  });
+async function appOf(
+  context: CommandContext,
+  application: Class,
+  cliSqlitePath: string | undefined,
+): Promise<AnyTenantApp> {
+  const built = await builtApplicationOf(
+    application,
+    {
+      profile: textOption(context.values, "profile"),
+      processEnv: context.io.env,
+    },
+    cliSqlitePath === undefined ? {} : { cliSqlitePath },
+  );
+  return built.app;
 }
 
-/** `agboss chat [--start <name>] [--thread <id>] [--profile <p>]`. */
+/** `agboss chat [--start <name>] [--thread <id>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId>] [--ephemeral] [--profile <p>]`. */
 export const handle: CommandHandler = async (context) => {
+  assertChatTty(context);
+  const runCtx = runContextOf(context);
+  const cliSqlitePath = cliSqlitePathOf(context);
   const chosen = await loadChosenStart(context);
   const start = textStartOrFail(chosen.start);
-  const app = await appOf(context, chosen.application);
-  const out = context.json ? process.stderr : process.stdout;
-  const rl = createInterface({ input: stdin, terminal: false });
+  const app = await appOf(context, chosen.application, cliSqlitePath);
+  const out = context.io.stdout;
+  const rl = createInterface({ input: process.stdin, terminal: false });
   const say = (text: string): void => {
     out.write(`${text}\n`);
   };
   const session: Session = {
     app,
     start,
+    runCtx,
     ask: askWith(rl, (text) => out.write(text)),
     say,
     out,

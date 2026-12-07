@@ -9,7 +9,7 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Scaffolding",
     summary: "a new project from a short questionnaire (alias c)",
     description:
-      "Writes a new project: package.json, an application, its first workflow and tests, gates.yaml, eslint config and the skills. Asks a few questions on a terminal; --yes (or no terminal, or --json) takes the defaults for anything not given. An existing file is a conflict (exit 4), never overwritten.",
+      "Writes a new project: package.json, an application, its first workflow and tests, gates.yaml, eslint config and the skills. Asks a few questions on a terminal; pass --yes to take the defaults for anything not given (required without a terminal or with --json). An existing file is a conflict (exit 4), never overwritten.",
     usage:
       'agboss create <name> [--agents "<name>-agent:role,…"] [--tools "<name>-agent:<name>-tool,…"] [--mcp …] [--rag …] [--yes] [--skip-install]',
     positionals: "<name> (the project: <name>-application, its first workflow <name>-workflow)",

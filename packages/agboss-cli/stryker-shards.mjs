@@ -27,6 +27,11 @@ export const SHARDS = {
     configFile: "vitest.mutation-stream.config.ts",
     mutate: [
       "src/cli/kept-text.ts",
+      "src/cli/tty-guard.ts",
+      "src/cli/cli-sqlite.ts",
+      "src/cli/run-context.ts",
+      "src/cli/run-pause.ts",
+      "src/cli/run-pause-flags.ts",
       functionOf("src/cli/approve.ts", "export function unstreamedAnswer("),
       functionOf("src/cli.ts", "function streamTo("),
     ],

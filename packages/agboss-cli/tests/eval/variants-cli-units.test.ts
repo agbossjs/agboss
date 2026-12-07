@@ -303,11 +303,7 @@ describe("eval variants", () => {
     await evalVariantsCommand(contextOf({}, root));
     const line = said.find((one) => one.startsWith("not taken:")) ?? "";
     expect(line).toBe("not taken: c\\u{1b}[2Jx — bad \\u{1b}]0;pwned\\u{7} text\\u{85}");
-    const raw = [...said.join("")].filter((char) => {
-      const code = char.codePointAt(0) ?? 0;
-      return code < 0x20 || (code >= 0x7f && code <= 0x9f);
-    });
-    expect(raw).toEqual([]);
+    expect(/\p{Cc}/u.test(said.join(""))).toBe(false);
   });
 
   it("returns 0 drafts without calling the generator when the suite has no cases", async () => {

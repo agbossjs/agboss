@@ -65,4 +65,11 @@ export interface InstanceSeams {
   readonly isolatedLauncher?: ForkLauncher;
   /** A test's gate over the instance's lease (#471, `leases.freeze`): its store and its timers. */
   readonly leaseGate?: ExecutionLeaseGate;
+  /**
+   * The CLI's local SQLite file (`.agboss/cli.sqlite`, #998): backs the database stores only when the
+   * application uses default in-memory stores (no durable `@DatabaseStorage`, no `@ClusterStorage`, and
+   * no custom database store implementation listed in `providers`), so it never collides with an
+   * application's own database configuration.
+   */
+  readonly cliSqlitePath?: string | undefined;
 }

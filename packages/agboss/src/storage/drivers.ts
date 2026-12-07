@@ -44,7 +44,7 @@ export interface SqliteDriverOptions {
 }
 
 /** Every SQLite store, over the one connection of the database storage. */
-const SQLITE_STORES = [
+export const SQLITE_STORES = [
   SqliteCheckpointSaver,
   SqliteExecutionRecordRepository,
   SqliteCostLedgerRepository,

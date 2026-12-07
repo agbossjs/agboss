@@ -1,7 +1,7 @@
 /** `agboss hub show` (#401): one command of subcommands, each its own schema. */
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
-import { text } from "./options.js";
+import { HEADLESS, text } from "./options.js";
 
 export const HUB_COMMAND: CommandSpec = {
   category: "Runtime & Operations",
@@ -41,10 +41,13 @@ export const HUB_COMMAND: CommandSpec = {
       summary:
         "the same files served on 127.0.0.1 behind a token: the mesh, a search of the kept executions, a JSON API — read-only, nothing runs",
       description:
-        "Serves the mesh of the files given on 127.0.0.1 behind a token printed at start. Read-only; stops on SIGINT.",
-      usage: "agboss hub ui <path…> [--port N]",
+        "Serves the mesh of the files given on 127.0.0.1 behind a token printed at start. Read-only; requires a terminal unless --headless is given; stops on SIGINT.",
+      usage: "agboss hub ui <path…> [--port N] [--headless]",
       positionals: "<path…>",
-      options: [text("port", "N", "the port on 127.0.0.1; 0 for a free one", { default: "4318" })],
+      options: [
+        text("port", "N", "the port on 127.0.0.1; 0 for a free one", { default: "4318" }),
+        HEADLESS,
+      ],
       examples: [{ command: "agboss hub ui snapshots/ exports/ --port 4318" }],
       layer: "operations",
       cost: "free",

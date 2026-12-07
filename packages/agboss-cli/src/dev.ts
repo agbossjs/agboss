@@ -5,6 +5,7 @@ import { textOption, type CommandContext, type CommandHandler } from "./cli/cont
 import { checkCommandOf, watchedFolderOf, type PassOptions } from "./cli/dev.js";
 import type { CommandLine } from "./cli/studio.js";
 import { stopSignal } from "./cli/stop-signal.js";
+import { assertServerTty } from "./cli/tty-guard.js";
 import { watchSources } from "./cli/watch.js";
 
 /** Quiet time after the last change before a pass (an editor's save writes several files). */
@@ -34,6 +35,7 @@ function runChild(context: CommandContext, line: CommandLine): Promise<void> {
  * until Ctrl+C.
  */
 export const handle: CommandHandler = async (context) => {
+  assertServerTty(context, "dev");
   const path = applicationPathOf(context);
   const folder = watchedFolderOf(path.file);
   const pass: PassOptions = {

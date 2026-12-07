@@ -134,7 +134,7 @@ export const EVAL_DOCS = {
     interactive: "tty-optional",
     category: "Inspect & Plan",
     description:
-      "Serves a folder of run artifacts on 127.0.0.1 behind a token printed at start: the runs, each run's report, the labels and kappa, a run saved as a golden case. Writes labels where you label. Stops on SIGINT.",
+      "Serves a folder of run artifacts on 127.0.0.1 behind a token printed at start: the runs, each run's report, the labels and kappa, a run saved as a golden case. Writes labels where you label. Requires a terminal unless --headless is given. Stops on SIGINT.",
     examples: [{ command: "agboss eval ui --dir .agboss/eval --port 4317" }],
     cost: "free",
     network: "offline",

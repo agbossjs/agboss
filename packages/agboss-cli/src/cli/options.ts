@@ -51,6 +51,20 @@ export const DRY_RUN: OptionSpec = {
   help: "show what would be written, write nothing",
 };
 
+/** Long-lived local server or watcher (`dev`, `studio`, `eval ui`, `hub ui`) run without a terminal (#998). */
+export const HEADLESS: OptionSpec = {
+  name: "headless",
+  type: "boolean",
+  help: "run without an interactive terminal until SIGINT or SIGTERM",
+};
+
+/** Keep default in-memory stores in memory instead of persisting to `.agboss/cli.sqlite` (#998). */
+export const EPHEMERAL: OptionSpec = {
+  name: "ephemeral",
+  type: "boolean",
+  help: "keep default in-memory stores in memory for this run instead of persisting to .agboss/cli.sqlite",
+};
+
 /** `agboss rag index --tenant <id>`: the tenant a non-shared knowledge base is built for. */
 export const INDEX_TENANT: OptionSpec = {
   name: "tenant",
@@ -107,4 +121,12 @@ export const RAG_INDEX_OPTIONS: readonly OptionSpec[] = [
   INDEX_TENANT,
   INDEX_SCOPE,
   PROFILE,
+];
+
+/** Context and thread-owner options shared by `agboss run` and `agboss chat` (#998). */
+export const RUN_CONTEXT_OPTIONS: readonly OptionSpec[] = [
+  text("tenant", "<id|json>", "the tenant id, or a JSON object of TenantContext fields"),
+  text("execution", "<json>", "a JSON object of declared ExecutionContext fields"),
+  text("owner", "<ownerId>", "the thread owner id (binds new threads and checks existing ones)"),
+  EPHEMERAL,
 ];

@@ -163,7 +163,10 @@ describe("#268 AC7: the Studio config in .agboss/", () => {
   it("a profile that does not exist: exit 3 before any server, nothing written", async () => {
     const cwd = project();
 
-    const call = await agboss(["studio", "--application", STUDIO, "--profile", "nope"], cwd);
+    const call = await agboss(
+      ["studio", "--application", STUDIO, "--profile", "nope", "--headless"],
+      cwd,
+    );
 
     expect(call.code).toBe(3);
     expect(call.stderr).toContain("nope");

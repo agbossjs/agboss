@@ -103,6 +103,8 @@ export async function untilDone(
   busy: Busy = idle,
   /** Hears the stream of every resumed run too (#1123), as the first leg's. */
   onStream?: (event: ExecutionStreamEvent) => void,
+  /** The thread owner (`--owner`), forwarded to `app.resume` for owned threads (#998). */
+  ownerId?: string,
 ): Promise<ExecutionOutput> {
   let result = first;
   let retry = "";
@@ -121,6 +123,7 @@ export async function untilDone(
           signal,
           // the run's own tenant: a multi-tenant application never reads "default" for it
           tenantId: result.tenantId,
+          ...(ownerId === undefined ? {} : { ownerId }),
           ...(onStream === undefined ? {} : { onStream }),
         }),
       );

@@ -21,6 +21,9 @@ export default defineConfig({
     include: [
       "tests/cli/run-answer.test.ts",
       "tests/cli/run-pause.test.ts",
+      "tests/cli/run-headless-pause.test.ts",
+      "tests/cli/run-headless-units.test.ts",
+      "tests/cli/run-headless-refusals.test.ts",
       "tests/cli/approve.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)

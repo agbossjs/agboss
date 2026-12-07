@@ -11,7 +11,7 @@ import { EVAL_JUDGE_SUBCOMMANDS } from "./eval-judges-commands.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EVAL_DOCS, EVAL_GROUP_DESCRIPTION } from "./eval-docs.js";
-import { APPLICATION, flag, PROFILE, text } from "./options.js";
+import { APPLICATION, flag, HEADLESS, PROFILE, text } from "./options.js";
 
 const HTML = text("html", "<file>", "write the run as one self-contained HTML report to this file");
 
@@ -138,7 +138,7 @@ export const EVAL_COMMAND: CommandSpec = {
       summary:
         "a folder of run artifacts served on 127.0.0.1 behind a token: the runs, each run's report, labels and κ, a run saved as a draft (a draft gates nothing) — nothing runs",
       usage:
-        "agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--application <path>]",
+        "agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--headless] [--application <path>]",
       options: [
         text("dir", "<folder>", "the folder of run artifacts (*.json)", {
           default: ".agboss/eval",
@@ -151,6 +151,7 @@ export const EVAL_COMMAND: CommandSpec = {
           default: "eval/failure-taxonomy.yaml",
         }),
         text("labeler", "<name>", "who labels, as the forms start (default: the system user)"),
+        HEADLESS,
         APPLICATION,
       ],
     },

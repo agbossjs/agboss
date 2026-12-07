@@ -9,6 +9,7 @@ import {
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { stopSignal } from "../cli/stop-signal.js";
+import { assertServerTty } from "../cli/tty-guard.js";
 import { draftSourceOf, draftsLine } from "./ui/draft-case.js";
 import type { EvalUiOptions } from "./ui/ui-server.js";
 
@@ -69,8 +70,9 @@ async function served(
 }
 
 export async function evalUiCommand(context: CommandContext): Promise<CommandOutcome> {
-  const folder = folderOf(context);
   const port = uiPortOf(context);
+  assertServerTty(context, COMMAND, `--dir ${requiredText(context.values, "dir")}`);
+  const folder = folderOf(context);
   const labelsGiven = requiredText(context.values, "labels-dir");
   const taxonomyGiven = requiredText(context.values, "taxonomy");
   const { taxonomyTagsOf } = await import("./ui/taxonomy-file.js");

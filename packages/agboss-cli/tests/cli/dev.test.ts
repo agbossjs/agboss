@@ -161,7 +161,7 @@ describe("#268 AC6: agboss dev end to end", () => {
     let output = "";
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", main, "dev", "--application", application],
+      ["--import", "tsx", main, "dev", "--application", application, "--headless"],
       {
         cwd: projectDir,
         env: { ...process.env, NO_COLOR: "1" },

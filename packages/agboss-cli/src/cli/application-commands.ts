@@ -9,7 +9,14 @@ import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
-import { APPLICATION, flag, PROFILE_OPTIONS, RAG_INDEX_OPTIONS, text } from "./options.js";
+import {
+  APPLICATION,
+  flag,
+  HEADLESS,
+  PROFILE_OPTIONS,
+  RAG_INDEX_OPTIONS,
+  text,
+} from "./options.js";
 
 export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   describe: {
@@ -49,9 +56,9 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Language & Verification",
     summary: "watch mode: the types regenerated and the problems printed on every change",
     description:
-      "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. Stops on SIGINT.",
-    usage: "agboss dev [--profile <list>] [--application <path>]",
-    options: [APPLICATION, ...PROFILE_OPTIONS],
+      "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. Requires a terminal unless --headless is given. Stops on SIGINT.",
+    usage: "agboss dev [--headless] [--profile <list>] [--application <path>]",
+    options: [APPLICATION, HEADLESS, ...PROFILE_OPTIONS],
     examples: [{ command: "agboss dev --application src/desk.application.ts" }],
     layer: "language",
     cost: "free",
@@ -65,11 +72,12 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Runtime & Operations",
     summary: "LangGraph Studio on every workflow of the application, children inside their parent",
     description:
-      "Starts a local LangGraph server for the application and opens Studio on every workflow's graph. Runs from Studio call the application's models and spend. Stops on SIGTERM.",
-    usage: "agboss studio [--port N] [--profile <list>] [--application <path>]",
+      "Starts a local LangGraph server for the application and opens Studio on every workflow's graph. Runs from Studio call the application's models and spend. Requires a terminal unless --headless is given. Stops on SIGTERM.",
+    usage: "agboss studio [--port N] [--headless] [--profile <list>] [--application <path>]",
     options: [
       APPLICATION,
       text("port", "N", "the port of the local Studio server", { default: "2024" }),
+      HEADLESS,
       ...PROFILE_OPTIONS,
     ],
     examples: [{ command: "agboss studio --port 2024" }],

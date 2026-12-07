@@ -62,10 +62,18 @@ describe("#268 AC2: choosing a start", () => {
   it.each(BY_START)(
     "agboss %s: several starts, none given → exit 2 listing them; nothing starts",
     async (...argv) => {
-      const call = await agboss([...argv, "--application", DESK, "--json"]);
+      const isChat = argv[0] === "chat";
+      const call = await agboss(
+        [...argv, "--application", DESK, ...(isChat ? [] : ["--json"])],
+        process.cwd(),
+        {},
+        isChat,
+      );
 
       expect(call.code).toBe(2);
-      expect(envelope(call)).toMatchObject({ ok: false, error: { code: "start.required" } });
+      if (!isChat) {
+        expect(envelope(call)).toMatchObject({ ok: false, error: { code: "start.required" } });
+      }
       expect(call.stderr).toContain(LIST);
       expect(call.stderr).not.toContain("Started");
     },
@@ -74,7 +82,13 @@ describe("#268 AC2: choosing a start", () => {
   it.each(BY_START)(
     "agboss %s: an unknown --start → exit 2 with the hint; nothing starts",
     async (...argv) => {
-      const call = await agboss([...argv, "--application", DESK, "--start", "inbox"]);
+      const isChat = argv[0] === "chat";
+      const call = await agboss(
+        [...argv, "--application", DESK, "--start", "inbox"],
+        process.cwd(),
+        {},
+        isChat,
+      );
 
       expect(call.code).toBe(2);
       expect(call.stdout).toBe("");
@@ -94,13 +108,23 @@ describe("#268 AC2: choosing a start", () => {
         "screening-workflow-start",
         "--input",
         '{"name":"Acme"}',
+        "--ephemeral",
         "--json",
       ],
       process.cwd(),
       KEY,
     );
     const inbox = await agboss(
-      ["run", "--application", DESK, "--start", "inbox-workflow-start", "hello", "--json"],
+      [
+        "run",
+        "--application",
+        DESK,
+        "--start",
+        "inbox-workflow-start",
+        "--ephemeral",
+        "hello",
+        "--json",
+      ],
       process.cwd(),
       KEY,
     );

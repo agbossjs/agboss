@@ -65,7 +65,7 @@ async function servedGraphs(base, hasExited) {
 export async function studioProblem(agboss, project) {
   const port = await freePort();
   const base = `http://localhost:${port}`;
-  const child = spawn(agboss, ["studio", "--port", String(port)], {
+  const child = spawn(agboss, ["studio", "--port", String(port), "--headless"], {
     cwd: project,
     env: { ...process.env, CI: "1", BROWSER: "none", OPENROUTER_API_KEY: "sk-placeholder" },
     stdio: ["ignore", "pipe", "pipe"],

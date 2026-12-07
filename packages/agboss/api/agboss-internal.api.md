@@ -1607,6 +1607,9 @@ export interface ExecutionControl extends WorkflowExecutionControl {
 export const executionControlOf: (instance: Pick<AnyTenantApp, "execute"> | object) => ExecutionControl | undefined;
 
 // @public
+export const executionFieldsOf: (type: ExecutionContextClass, raw: unknown) => ContextFields;
+
+// @public
 export class ExecutionObserverManager extends ObserverHookCalls implements Required<ExecutionObserver> {
     constructor(observers: readonly ExecutionObserver[], onFailure?: ObserverFailure, mask?: EventMask, builtIn?: readonly ExecutionObserver[], unknownCosts?: UnknownCostTally | undefined);
     // (undocumented)
@@ -4446,6 +4449,9 @@ export interface TargetIdentity {
 
 // @public
 export function targetIdentityOf(world: TargetWorld, meta: EvalSuiteMeta): Promise<TargetIdentity | undefined>;
+
+// @public
+export function tenantFieldsOf(type: TenantContextClass, raw: unknown): TenantFields;
 
 // @public
 export function textRequestOf(graph: RuntimeGraph, text: string): StartRequest;
