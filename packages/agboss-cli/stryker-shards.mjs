@@ -166,6 +166,7 @@ export const SHARDS = {
       "src/cli/base-project.ts",
       "src/cli/check-approvals-source.ts",
       "src/cli/check-approvals.ts",
+      "src/cli/check-retention.ts",
       "src/cli/gate-build.ts",
       "src/cli/gate-check-data.ts",
       "src/cli/gate-check.ts",

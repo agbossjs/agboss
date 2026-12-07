@@ -19,7 +19,7 @@ import {
 } from "../../src/index.js";
 import { A2ATaskRepository } from "../../src/stores/index.js";
 import { testWith } from "../../src/testing/index.js";
-import { hours, minutes, seconds, type Milliseconds } from "../../src/units/index.js";
+import { hours, minutes, seconds, Ttl, type Milliseconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { ChargeWorkflow, resetFencedEffect } from "../app/fixtures/fenced-effect.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -55,7 +55,17 @@ describe("#834 AC1: one retention group", () => {
       meshAnswerRetention: minutes(30),
     });
     expect(assembled.executionRecordRetention).toBeUndefined();
+    expect(assembled.fullPayloadGraceWindow).toBeUndefined();
     expect(DEFAULT_RETENTION).not.toHaveProperty("executionRecords");
+    expect(DEFAULT_RETENTION).not.toHaveProperty("fullPayloadGraceWindow");
+  });
+
+  it("fullPayloadGraceWindow (#865 AC1) is opt-in: Ttl.Forever leaves it unset, a duration sets it", async () => {
+    const forever = await assembledWith({ fullPayloadGraceWindow: Ttl.Forever });
+    const configured = await assembledWith({ fullPayloadGraceWindow: hours(72) });
+
+    expect(forever.fullPayloadGraceWindow).toBeUndefined();
+    expect(configured.fullPayloadGraceWindow).toBe(hours(72));
   });
 });
 
@@ -89,7 +99,7 @@ describe("#834 AC2: [application.retention-invalid]", () => {
 
   it("a field it does not know is a typo, never a silent default", async () => {
     await expect(assembledWith({ ledgerEntries: hours(1) })).rejects.toThrow(
-      "[application.retention-invalid] its retention.ledgerEntries is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl)",
+      "[application.retention-invalid] its retention.ledgerEntries is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow)",
     );
   });
 
@@ -162,6 +172,7 @@ const RETENTION = {
   executionRecords: minutes(3),
   auditLog: minutes(4),
   costLedgerEntries: minutes(5),
+  fullPayloadGraceWindow: minutes(6),
 } as const satisfies RetentionOptions;
 
 @Application({
@@ -189,6 +200,11 @@ describe("#834 AC1: the recovery sweep removes each kind past its own retention"
         "executionRecords",
         vi.spyOn(app.resolve(ExecutionHistoryRepository), "deleteExpired"),
         RETENTION.executionRecords,
+      ],
+      [
+        "fullPayloadGraceWindow",
+        vi.spyOn(app.resolve(ExecutionHistoryRepository), "compactPayloadsBefore"),
+        RETENTION.fullPayloadGraceWindow,
       ],
       [
         "auditLog",

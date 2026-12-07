@@ -397,6 +397,40 @@ describe("agboss gate check on the application", () => {
     await gateCheck(contextOf(), "pull-request", undefined);
     expect(said).toEqual([]);
   });
+
+  it("#865 AC1: warns [retention.compaction-shorter-than-schedule] and records outcome.warnings when fullPayloadGraceWindow is shorter than gates.schedule.eval.every", async () => {
+    mocks.isApprovalGated.mockReturnValue(false);
+    mocks.hasTrackedEvalCache.mockReturnValue(false);
+    mocks.assemble.mockResolvedValue({
+      kind: "ok",
+      assembled: { name: "assembled", fullPayloadGraceWindow: 3_600_000 },
+    });
+    const policy = policyOf({ gates: { schedule: { eval: { every: "24h" } } } });
+
+    const warned = await gateCheck(contextOf(), "schedule", policy);
+
+    const expected =
+      "[retention.compaction-shorter-than-schedule] retention.fullPayloadGraceWindow (3600000 ms) is shorter than gates.schedule.eval.every (24h): unflagged execution payloads will be compacted before the scheduled eval can score or mine them";
+    expect(said).toEqual([`warning: ${expected}`]);
+    expect(warned).toStrictEqual({
+      kind: "checked",
+      file: "src/app.ts",
+      checks: ["environment"],
+      deferred: [],
+      deferredItems: [],
+      problems: [],
+      warnings: [expected],
+    });
+
+    said.length = 0;
+    mocks.assemble.mockResolvedValue({
+      kind: "ok",
+      assembled: { name: "assembled", fullPayloadGraceWindow: 86_400_000 },
+    });
+    const enough = await gateCheck(contextOf(), "schedule", policy);
+    expect(said).toEqual([]);
+    expect("warnings" in enough).toBe(false);
+  });
 });
 
 describe("what the gate prints and fails with", () => {

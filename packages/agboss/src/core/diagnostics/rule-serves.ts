@@ -123,7 +123,7 @@ other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
   environment.missing-variable eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema
   federation.missing-target federation.snapshot-schema federation.version-not-bumped
-  http.not-an-authenticator model.no-matching-endpoint skills.link-blocked skills.link-failed
+  http.not-an-authenticator model.no-matching-endpoint retention.compaction-shorter-than-schedule skills.link-blocked skills.link-failed
   skills.local-edit skills.no-framework skills.outside-project skills.setting-invalid
   skills.shadowed skills.sync-failed skills.unmanaged-file spend.outside-step types.no-flow
   test.agent-needs-test-agent test.incomplete test.missing types.not-written vcr.record-in-ci

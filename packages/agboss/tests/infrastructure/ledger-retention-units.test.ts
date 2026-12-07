@@ -5,7 +5,11 @@
  * and the others are still asked.
  */
 import { describe, expect, it, vi } from "vitest";
-import { removeExpired, type RetentionSources } from "../../src/infrastructure/retention-sweep.js";
+import {
+  PAYLOAD_COMPACTION_PER_LOOK,
+  removeExpired,
+  type RetentionSources,
+} from "../../src/infrastructure/retention-sweep.js";
 import { pauseKeyOf } from "../../src/infrastructure/pause-record.js";
 import { removeClosedPauses } from "../../src/infrastructure/pause-log-repair.js";
 
@@ -36,6 +40,7 @@ const sourcesOf = (changes: Partial<RetentionSources> = {}) => {
     meshRequests: store("deleteExpired"),
     executionHistory: {
       ...store("deleteExpired"),
+      compactPayloadsBefore: vi.fn(() => Promise.resolve(0)),
       // the header rows of executions that no longer run (#1030): none here
       query: vi.fn(() => Promise.resolve({ items: [] })),
     },
@@ -251,6 +256,62 @@ describe("#1366: the sweep removes each kind of rows past its retention", () => 
       "ledger",
       "own",
     ]);
+  });
+
+  it("#865 AC1: compacts unflagged execution payloads in bounded batches when fullPayloadGraceWindow is set, skips when unset or store absent, and reports failures without stopping later stores", async () => {
+    expect(PAYLOAD_COMPACTION_PER_LOOK).toBe(500);
+
+    // unset (Ttl.Forever / default): never compacts payloads
+    const unset = sourcesOf();
+    const unsetSwept = await sweep(unset.sources).done;
+    expect(unset.stores.executionHistory.compactPayloadsBefore).not.toHaveBeenCalled();
+    expect(
+      unsetSwept.find((one) => one.what === "the unflagged execution payloads"),
+    ).toBeUndefined();
+
+    // store absent with fullPayloadGraceWindow set: skipped cleanly
+    const noStore = sourcesOf({
+      executionHistory: undefined,
+      fullPayloadGraceWindow: milliseconds(4000),
+    });
+    const noStoreSwept = await sweep(noStore.sources).done;
+    expect(
+      noStoreSwept.find((one) => one.what === "the unflagged execution payloads"),
+    ).toBeUndefined();
+
+    // configured: called right after "the kept execution records" with cutoff and batch limit 500
+    const configured = sourcesOf({ fullPayloadGraceWindow: milliseconds(4000) });
+    configured.stores.executionHistory.compactPayloadsBefore.mockResolvedValue(7);
+    const configuredSwept = await sweep(configured.sources).done;
+    expect(configured.stores.executionHistory.compactPayloadsBefore).toHaveBeenCalledOnce();
+    expect(configured.stores.executionHistory.compactPayloadsBefore).toHaveBeenCalledWith(
+      cutoffOf(4000),
+      500,
+    );
+    const names = configuredSwept.map((one) => one.what);
+    expect(names.indexOf("the unflagged execution payloads")).toBe(
+      names.indexOf("the kept execution records") + 1,
+    );
+    expect(
+      configuredSwept.find((one) => one.what === "the unflagged execution payloads"),
+    ).toStrictEqual({ what: "the unflagged execution payloads", removed: 7 });
+
+    // failure: reported and subsequent expiries still run
+    const failing = sourcesOf({ fullPayloadGraceWindow: milliseconds(4000) });
+    failing.stores.executionHistory.compactPayloadsBefore.mockRejectedValue(new Error("down"));
+    const failingLook = sweep(failing.sources);
+    const failingSwept = await failingLook.done;
+    expect(failingLook.report).toHaveBeenCalledWith(
+      "the unflagged execution payloads could not be removed: Error: down",
+    );
+    expect(
+      failingSwept.find((one) => one.what === "the unflagged execution payloads"),
+    ).toStrictEqual({
+      what: "the unflagged execution payloads",
+      removed: undefined,
+      failure: { name: "Error", code: undefined },
+    });
+    expect(failing.ledgerOwn.deleteByMadeAtBefore).toHaveBeenCalledWith(cutoffOf(7000));
   });
 });
 

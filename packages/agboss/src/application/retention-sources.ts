@@ -32,6 +32,7 @@ export const retentionSourcesOf = (
   meshRequests: infrastructure.meshRequests,
   executionHistory: infrastructure.executionHistory,
   executionRecordRetention: assembled.executionRecordRetention,
+  fullPayloadGraceWindow: assembled.fullPayloadGraceWindow,
   fencedEffects: infrastructure.fencedEffects,
   auditLog: infrastructure.auditLog,
   treeRecords: infrastructure.records,

@@ -14,6 +14,7 @@ import { CliError } from "./errors.js";
 import { asksEval } from "./gate-eval-plan.js";
 import { coverageProblems, noBlindNodesRequired } from "./check-coverage.js";
 import { evalCacheTrackedProblems, hasTrackedEvalCache } from "./check-eval-cache.js";
+import { compactionScheduleWarningOf } from "./check-retention.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
 
@@ -160,6 +161,7 @@ export type GateCheckOutcome =
       /** Under `--pr`: the items whose code is outside the declarative subset, left to the protected gate (Decision 125). */
       readonly deferredItems: readonly DeferredItem[];
       readonly problems: readonly CheckProblem[];
+      readonly warnings?: readonly string[];
       /** The stage of the first check that found a problem. */
       readonly failedStage?: GateStage;
     };
@@ -211,6 +213,8 @@ export async function gateCheck(
   const root = rootOf(context, loaded.path.file);
   const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
   if (boundary !== undefined) context.say(`warning: ${boundary}`);
+  const compaction = compactionScheduleWarningOf(assembly.assembled, policy);
+  if (compaction !== undefined) context.say(`warning: ${compaction}`);
   const target: GateCheckTarget = {
     ...dataTargetOf(context, trigger, policy),
     file,
@@ -235,6 +239,7 @@ export async function gateCheck(
     deferred: [],
     deferredItems: [],
     problems,
+    ...(compaction === undefined ? {} : { warnings: [compaction] }),
     ...(failedStage === undefined ? {} : { failedStage }),
   };
 }

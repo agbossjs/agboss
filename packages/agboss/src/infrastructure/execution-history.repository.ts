@@ -99,14 +99,15 @@ export abstract class ExecutionHistoryRepository {
   ): Promise<boolean>;
 
   /**
-   * Strips the heavy payloads (`compactedRecordOf`, in `execution-history-compaction.ts`) of every record that ended before `cutoff`, has
-   * no feedback and no anomaly mark and is not compacted yet, each in one atomic step with its check,
+   * Strips the heavy payloads (`compactedRecordOf`, in `execution-history-compaction.ts`) of up to `limit` records (every
+   * matching record when `limit` is omitted) that ended before `cutoff`, have
+   * no feedback and no anomaly mark and are not compacted yet, each in one atomic step with its check,
    * and gives the number compacted. A record with feedback or a mark is never stripped, whichever of
    * the compaction and the `appendFeedback` or `markAnomaly` comes first: one that came first is seen
    * by the check, one that comes after finds the record compacted and adds to it.
-   * (The recovery sweep, `now - fullPayloadGraceWindow`.)
+   * (The recovery sweep, `now - fullPayloadGraceWindow`, bounded batches per look.)
    */
-  abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
+  abstract compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
 
   /**
    * Removes the header row of an execution that is still `Running` (the sweep reconciling a row a
@@ -199,8 +200,8 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     return Promise.resolve(true);
   }
 
-  compactPayloadsBefore(cutoff: Date): Promise<number> {
-    return Promise.resolve(compactRecords(this.database.executionHistory, cutoff));
+  compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number> {
+    return Promise.resolve(compactRecords(this.database.executionHistory, cutoff, limit));
   }
 
   deleteRunning(tenantId: string, executionId: string): Promise<boolean> {

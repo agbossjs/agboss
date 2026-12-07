@@ -46,6 +46,8 @@ export interface RetentionSources {
    */
   readonly executionHistory?: ExecutionHistoryRepository | undefined;
   readonly executionRecordRetention?: Milliseconds | undefined;
+  /** `@Application({ retention: { fullPayloadGraceWindow } })` (#865): unset (`Ttl.Forever`) = never compacted. */
+  readonly fullPayloadGraceWindow?: Milliseconds | undefined;
   /** The idempotent effects' results and marks (#500), each removed once its `expires_at` has come (#1317). */
   readonly fencedEffects?: FencedEffectRepository | undefined;
   /**
@@ -82,6 +84,9 @@ const DUE_NOW = 0;
 /** How many mailboxes of unknown receivers one look sets aside. */
 const UNKNOWN_PER_LOOK = 200;
 
+/** How many unflagged ended execution records one look compacts (#865 AC1, decision 114). */
+export const PAYLOAD_COMPACTION_PER_LOOK = 500;
+
 /**
  * A mailbox whose head notice is older than the retention and that no instance claims (a listener
  * a deploy removed, a rolling deploy's channel) is set aside and reported — the one way it ends:
@@ -102,6 +107,18 @@ async function setAsideUnknown(sources: RetentionSources, cutoff: Date): Promise
       { tenantId },
     );
 }
+
+/** The unflagged ended execution payloads (#865 AC1, decision 114): stripped in bounded batches per look. */
+const payloadCompactionExpiry = ({
+  executionHistory,
+  fullPayloadGraceWindow,
+}: RetentionSources): Expiry => ({
+  what: "the unflagged execution payloads",
+  remove:
+    executionHistory &&
+    ((cutoff) => executionHistory.compactPayloadsBefore(cutoff, PAYLOAD_COMPACTION_PER_LOOK)),
+  retention: fullPayloadGraceWindow,
+});
 
 /** The audit log's old rows of the trees that ended; with no records to tell it by, none (#1321b). */
 const auditLogExpiry = ({
@@ -193,6 +210,7 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
       remove: executionHistory && ((cutoff) => executionHistory.deleteExpired(cutoff)),
       retention: sources.executionRecordRetention,
     },
+    payloadCompactionExpiry(sources),
     runningHeadersExpiry(sources),
     {
       what: "the idempotent effects' expired results",

@@ -3,7 +3,10 @@ import type {
   ExecutionAnomalyMark,
   ExecutionHistoryRecord,
   ExecutionHistoryRepository,
+  RetentionOptions,
+  Ttl,
 } from "../../src/index.js";
+import type { Milliseconds } from "../../src/units/index.js";
 import type { TraceScore, TraceScoresSummary } from "../../src/eval/score/score-types.js";
 import type { MiningReport } from "../../src/eval/mine/mine-types.js";
 
@@ -21,10 +24,18 @@ describe("#865: the history's anomaly mark and payload compaction", () => {
     expectTypeOf<Repository["markAnomaly"]>().returns.toEqualTypeOf<Promise<boolean>>();
   });
 
-  it("compactPayloadsBefore takes a cutoff and gives how many records it compacted", () => {
+  it("compactPayloadsBefore takes a cutoff and an optional batch limit and gives how many records it compacted", () => {
     type Repository = ExecutionHistoryRepository;
-    expectTypeOf<Repository["compactPayloadsBefore"]>().parameters.toEqualTypeOf<[cutoff: Date]>();
+    expectTypeOf<Repository["compactPayloadsBefore"]>().parameters.toEqualTypeOf<
+      [cutoff: Date, limit?: number | undefined]
+    >();
     expectTypeOf<Repository["compactPayloadsBefore"]>().returns.toEqualTypeOf<Promise<number>>();
+  });
+
+  it("RetentionOptions.fullPayloadGraceWindow is opt-in: a duration or Ttl.Forever", () => {
+    expectTypeOf<RetentionOptions["fullPayloadGraceWindow"]>().toEqualTypeOf<
+      Milliseconds | Ttl.Forever | undefined
+    >();
   });
 
   it("a record is marked compacted with the literal true, or not at all", () => {

@@ -329,12 +329,13 @@ export class ClaimsWorkflow {} // a @Workflow of its own
     auditLog: hours(24), // the audit log (default hours(24))
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))
     idleThreadTtl: hours(24 * 90), // a memory thread idle this long, where its workflow has no @Memory of its own (default Ttl.Forever)
+    fullPayloadGraceWindow: hours(72), // strip unflagged heavy payloads of ended execution records after 72 h (opt-in; default Ttl.Forever, #865)
   },
 })
 export class ClaimsApplication {}
 ```
 
-Each is a positive, finite duration (`idleThreadTtl` may also be `Ttl.Forever`, its default: a workflow's own
+Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
 `@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are
 above the lease's 30 s (a mark, an intent or an entry removed sooner would let a zombie's late or
 retried write through); none is above a century; a key it does not know is a typo, never a

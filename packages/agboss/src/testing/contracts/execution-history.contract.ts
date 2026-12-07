@@ -6,7 +6,7 @@ import {
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 import type { ContractTarget } from "./instance-context.js";
-import { idsOf, recordOf } from "./execution-history-data.js";
+import { allOf, idsOf, recordOf } from "./execution-history-data.js";
 import { HISTORY_COMPACTION_CASES } from "./execution-history-compaction.cases.js";
 import { HISTORY_FEEDBACK_CASES } from "./execution-history-feedback.cases.js";
 import { HISTORY_QUERY_CASES } from "./execution-history-query.cases.js";
@@ -70,6 +70,30 @@ const HISTORY_CASES: readonly ContractCase<ExecutionHistoryRepository>[] = [
   },
 ];
 
+const BATCH_COMPACTION_CASE: ContractCase<ExecutionHistoryRepository> = {
+  name: "compactPayloadsBefore bounds each batch when limit is given, compacts nothing at 0 or below, and reaches the rest on the next look",
+  run: async ({ first, second }): Promise<void> => {
+    const after = new Date("2026-01-05T12:00:00.000Z");
+    for (const [index, id] of ["b1", "b2", "b3"].entries())
+      await first.save(
+        recordOf(id, {
+          input: { text: "where is order 7?" },
+          output: { text: "in the depot" },
+          startedAt: `2026-01-05T09:00:0${String(index)}.000Z`,
+          endedAt: `2026-01-05T09:00:0${String(index + 1)}.000Z`,
+        }),
+      );
+
+    expect(await second.compactPayloadsBefore(after, 0)).toBe(0);
+    expect(await second.compactPayloadsBefore(after, -2)).toBe(0);
+    expect(await second.compactPayloadsBefore(after, 2)).toBe(2);
+    expect((await allOf(first)).filter((one) => one.payloadCompacted === true)).toHaveLength(2);
+    expect(await second.compactPayloadsBefore(after, 2)).toBe(1);
+    expect((await allOf(first)).every((one) => one.payloadCompacted === true)).toBe(true);
+    expect(await second.compactPayloadsBefore(after, 2)).toBe(0);
+  },
+};
+
 /**
  * `ExecutionHistoryRepository` (#401 PR 1, #1030): the kept root executions. A save replaces the
  * record of its tenant and execution but keeps the feedback, the anomaly marks and the start the row
@@ -86,7 +110,7 @@ export function executionHistoryContract(target: ContractTarget<ExecutionHistory
       { cases: HISTORY_CASES },
       { title: "query", cases: HISTORY_QUERY_CASES },
       { title: "feedback", cases: HISTORY_FEEDBACK_CASES },
-      { title: "compaction", cases: HISTORY_COMPACTION_CASES },
+      { title: "compaction", cases: [...HISTORY_COMPACTION_CASES, BATCH_COMPACTION_CASE] },
     ],
     pingOf,
   );

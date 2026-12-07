@@ -51,6 +51,7 @@ describe("#1464 AC3: every code has one layer", () => {
       ["environment.missing-variable", "project-gate", 7],
       ["model.no-matching-endpoint", "project-gate", 7],
       ["skills.local-edit", "project-gate", 7],
+      ["retention.compaction-shorter-than-schedule", "project-gate", 7],
       ["skills.setting-invalid", "language", 3],
       ["limit.budget", "runtime", undefined],
     ];
