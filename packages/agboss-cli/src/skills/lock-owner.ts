@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
-import { ageOf, isRegular, SEEN_MARKER, unlinkEntry } from "./lock-files.js";
+import { isRegular, mtimeAgeOf, SEEN_MARKER, tryMtimeOf, unlinkEntry } from "./lock-files.js";
 import { z } from "zod";
 
 /**
@@ -83,10 +83,31 @@ export function isReused(owner: LockOwner): boolean {
 /** How far ahead of this clock a time on disk may lie before it is not a clock skew any more. */
 export const SKEW_MS = 60_000;
 
-/** A time ahead of this clock means the age on disk is not known (0): the caller watches the lock instead. */
-function judgedAge(ages: readonly number[]): { isFuture: boolean; ageMs: number } {
+/** Disk age verdict after whole-millisecond rounding. */
+export interface JudgedAge {
+  readonly isFuture: boolean;
+  readonly ageMs: number;
+}
+
+/**
+ * Judges `Stats.mtimeMs` values against `now` (whole-ms rounded): a time more than `SKEW_MS` ahead
+ * means the age on disk is not known (`isFuture: true`, `ageMs: 0`) so the caller watches the lock
+ * instead; otherwise the older non-negative age wins.
+ */
+export function judgedMtimes(mtimesMs: readonly number[], now: number): JudgedAge {
+  const ages = mtimesMs.map((mtimeMs) => mtimeAgeOf(mtimeMs, now));
   const isFuture = ages.some((age) => age < -SKEW_MS);
   return { isFuture, ageMs: isFuture ? 0 : Math.max(0, ...ages) };
+}
+
+/** Whole-millisecond mtimes of the paths in `paths` that still exist on disk. */
+export function existingMtimes(paths: readonly string[]): number[] {
+  const mtimes: number[] = [];
+  for (const path of paths) {
+    const mtime = tryMtimeOf(path);
+    if (mtime !== undefined) mtimes.push(mtime);
+  }
+  return mtimes;
 }
 
 /**
@@ -102,12 +123,12 @@ export function readHolder(lock: string, now: number = Date.now()): Holder | und
     return undefined;
   }
   const name = names.find((entry) => entry.startsWith(OWNER_PREFIX));
-  const folderAge = ageOf(lock, now) ?? 0;
-  const file = name === undefined ? undefined : join(lock, name);
-  const ages = file === undefined ? [folderAge] : [folderAge, ageOf(file, now) ?? 0];
-  const { isFuture, ageMs } = judgedAge(ages);
-  if (file === undefined || name === undefined)
+  if (name === undefined) {
+    const { isFuture, ageMs } = judgedMtimes(existingMtimes([lock]), now);
     return { token: undefined, owner: undefined, ageMs, isFuture };
+  }
+  const file = join(lock, name);
+  const { isFuture, ageMs } = judgedMtimes(existingMtimes([lock, file]), now);
   const token = name.slice(OWNER_PREFIX.length);
   // a link or a folder is not an owner file and is not read through
   if (!isRegular(file)) return { token, owner: undefined, ageMs, isFuture, isLinked: true };

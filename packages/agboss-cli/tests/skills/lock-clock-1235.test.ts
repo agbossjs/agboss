@@ -4,20 +4,37 @@
  * (waitMs 12 s, staleMs 10 min) on a fake clock: every `agboss check` is its own process (its
  * monotonic watch is forgotten), and ten minutes pass without waiting.
  */
-import { lstatSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LOCK } from "../../src/skills/lock.js";
 import type { LockClock } from "../../src/skills/lock-clock.js";
+import { isLeftoverIdle, LEFTOVER_AGE_MS } from "../../src/skills/leftovers.js";
 import {
+  existingMtimes,
   isStale,
+  judgedMtimes,
   OWNER_PREFIX,
   newOwner,
   readHolder,
   SKEW_MS,
 } from "../../src/skills/lock-owner.js";
-import { mtimeOf, SEEN_MARKER } from "../../src/skills/lock-files.js";
-import { fingerprintOf, forgetObserved, observedMs } from "../../src/skills/lock-watch.js";
+import {
+  ageOf,
+  mtimeAgeOf,
+  mtimeOf,
+  SEEN_MARKER,
+  tryMtimeOf,
+  wholeMsOf,
+  writeBeside,
+} from "../../src/skills/lock-files.js";
+import {
+  fingerprintOf,
+  forgetObserved,
+  observedMs,
+  trustedMarkerAge,
+} from "../../src/skills/lock-watch.js";
 import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { lockOf, noHome, oldProject, writeLock } from "./lock-helpers.js";
 
@@ -97,7 +114,7 @@ function untilTaken(
 }
 
 const stamp = (path: string, wallMs: number): void => {
-  const at = new Date(Math.round(wallMs));
+  const at = new Date(wholeMsOf(wallMs));
   utimesSync(path, at, at);
 };
 const stampLock = (root: string, wallMs: number): void => {
@@ -206,41 +223,61 @@ describe(
       expect(mtimeOf(markerOf(root))).toBe(before + 30_000);
     });
 
-    it("fractional sub-millisecond mtimes on disk use whole-millisecond Date precision consistently", () => {
-      const clock = new FakeClock();
-      // 1796582137672 ms: the CI timestamp where Node 22 utimesSync truncates to 1796582137671.999
-      const targetWall = 1_796_582_137_672;
-      clock.step(targetWall - clock.wall());
+    it("writes stamp whole milliseconds as Date objects and reads return that exact millisecond", () => {
+      const dir = mkdtempSync(join(tmpdir(), "agboss-mtime-"));
+      // 1796582137672 and 1796582221811: ~1.8e12 CI epochs (Node 22 Date futimes stores ms - 0.001)
+      for (const epoch of [1_000_000, 1_796_582_137_672, 1_796_582_221_811]) {
+        const file = join(dir, `stamp-${String(epoch)}`);
+        writeBeside(file, "body", epoch);
+        expect(mtimeOf(file)).toBe(epoch);
+        expect(ageOf(file, epoch)).toBe(0);
+        expect(ageOf(file, epoch + 250)).toBe(250);
+
+        writeBeside(file, "body", epoch - 0.4);
+        expect(mtimeOf(file)).toBe(epoch);
+        writeBeside(file, "body", epoch + 0.4);
+        expect(mtimeOf(file)).toBe(epoch);
+        writeBeside(file, "body", epoch + 0.5);
+        expect(mtimeOf(file)).toBe(epoch + 1);
+      }
+      const missing = join(dir, "missing");
+      expect(tryMtimeOf(missing)).toBeUndefined();
+      expect(ageOf(missing, 1_796_582_137_672)).toBeUndefined();
+      const kept = join(dir, "kept");
+      writeBeside(kept, "ok", 1_796_582_137_672);
+      expect(existingMtimes([kept, missing])).toEqual([1_796_582_137_672]);
+
+      let wallMs = 1_796_582_137_672;
+      let monoMs = 1_000_000;
+      const pinned: LockClock = {
+        wall: () => wallMs,
+        mono: () => monoMs,
+        sleep: (ms) => {
+          wallMs += ms;
+          monoMs += ms;
+        },
+      };
       const root = oldProject();
-      foreignLockAt(root, targetWall + HOUR);
-      expect(check(root, clock)).toBe(false);
-      const afterCheck = mtimeOf(markerOf(root));
-      utimesSync(markerOf(root), (afterCheck - 0.001) / 1000, (afterCheck - 0.001) / 1000);
-      expect(Number.isInteger(lstatSync(markerOf(root)).mtimeMs)).toBe(false);
-
-      const before = mtimeOf(markerOf(root));
-      expect(before).toBe(afterCheck);
-      stamp(markerOf(root), before + 30_000);
-      expect(check(root, clock)).toBe(false);
-      expect(mtimeOf(markerOf(root))).toBe(before + 30_000);
-
-      // at the exact +SKEW_MS bound, a +0.4 ms kernel fraction stays skew and is not rewritten
-      const skewSec = (clock.wall() + SKEW_MS + 0.4) / 1000;
-      utimesSync(markerOf(root), skewSec, skewSec);
-      expect(Number.isInteger(lstatSync(markerOf(root)).mtimeMs)).toBe(false);
-      const token = readHolder(lockOf(root), clock.wall())?.token;
+      foreignLockAt(root, wallMs + HOUR);
       forgetObserved();
-      expect(observedMs(lockOf(root), token, clock)).toBe(0);
-      expect(mtimeOf(markerOf(root))).toBe(clock.wall() + SKEW_MS);
+      const firstSight = wallMs;
+      const done = syncSkills({ root, isEnabled: true }, "check", {
+        ...noHome,
+        lock: { ...DEFAULT_LOCK, clock: pinned },
+      });
+      expect(done.warnings).toHaveLength(1);
+      expect(mtimeOf(markerOf(root))).toBe(firstSight);
 
-      // at the exact staleMs bound, a -0.001 ms fraction is age staleMs, not prematurely stale
+      stamp(markerOf(root), wallMs + SKEW_MS);
+      const token = readHolder(lockOf(root), wallMs)?.token;
+      forgetObserved();
+      expect(observedMs(lockOf(root), token, pinned)).toBe(0);
+      expect(mtimeOf(markerOf(root))).toBe(wallMs + SKEW_MS);
+
       const boundaryRoot = oldProject();
       writeLock(boundaryRoot, foreign);
-      const staleSec = (clock.wall() - staleMs - 0.001) / 1000;
-      for (const name of readdirSync(lockOf(boundaryRoot)))
-        utimesSync(join(lockOf(boundaryRoot), name), staleSec, staleSec);
-      utimesSync(lockOf(boundaryRoot), staleSec, staleSec);
-      const holder = readHolder(lockOf(boundaryRoot), clock.wall());
+      stampLock(boundaryRoot, wallMs - staleMs);
+      const holder = readHolder(lockOf(boundaryRoot), wallMs);
       expect(holder?.ageMs).toBe(staleMs);
       expect(holder !== undefined && isStale(holder, staleMs)).toBe(false);
     });
@@ -299,3 +336,106 @@ describe(
     });
   },
 );
+
+describe("#1235: sub-millisecond mtime precision and skew/stale boundaries (pure)", () => {
+  const EPOCHS: readonly number[] = [1_000_000, 1_796_582_137_672, 1_796_582_221_811];
+
+  it("wholeMsOf and mtimeAgeOf round exact fractional offsets across small and ~1.8e12 epochs", () => {
+    for (const x of EPOCHS) {
+      expect(wholeMsOf(x)).toBe(x);
+      expect(wholeMsOf(x - 0.001)).toBe(x);
+      expect(wholeMsOf(x + 0.4)).toBe(x);
+      expect(wholeMsOf(x + 0.5)).toBe(x + 1);
+      expect(wholeMsOf(x - 0.5)).toBe(x);
+      expect(wholeMsOf(x - 0.501)).toBe(x - 1);
+
+      expect(mtimeAgeOf(x, x)).toBe(0);
+      expect(mtimeAgeOf(x - 0.001, x)).toBe(0);
+      expect(mtimeAgeOf(x + 0.4, x)).toBe(0);
+      expect(mtimeAgeOf(x + 0.5, x)).toBe(-1);
+      expect(mtimeAgeOf(x - 0.5, x)).toBe(0);
+      expect(mtimeAgeOf(x - 0.501, x)).toBe(1);
+    }
+  });
+
+  it("trustedMarkerAge applies whole-ms rounding at the +SKEW_MS and monotonic bounds", () => {
+    const wallNow = 1_796_582_161_811;
+    const skewBound = wallNow + SKEW_MS; // 1_796_582_221_811 (~1.8e12)
+    const monoNow = 500_000;
+    const print = "1796582137672";
+    const sampleAt = (mtimeMs: number, content = `${print}\n450000`, expectedPrint = print) =>
+      trustedMarkerAge({ content, mtimeMs, print: expectedPrint, wallNow, monoNow });
+
+    expect(sampleAt(skewBound - 0.5)).toBe(0);
+    expect(sampleAt(skewBound - 0.001)).toBe(0);
+    expect(sampleAt(skewBound + 0.4)).toBe(0);
+    expect(sampleAt(skewBound + 0.5)).toBeUndefined();
+
+    const past = wallNow - 30_000;
+    expect(sampleAt(past - 0.001)).toBe(30_000);
+    expect(sampleAt(past + 0.4)).toBe(30_000);
+    expect(sampleAt(past + 0.5)).toBe(29_999);
+    expect(sampleAt(past - 0.5)).toBe(30_000);
+    expect(sampleAt(past - 0.501)).toBe(30_001);
+
+    expect(sampleAt(past, `${print}\n490000`)).toBe(10_000);
+    expect(sampleAt(past, `${print}\n${String(monoNow)}`)).toBe(0);
+    expect(sampleAt(past, `${print}\n${String(monoNow + 1)}`)).toBeUndefined();
+    expect(sampleAt(past, print)).toBeUndefined();
+    expect(sampleAt(past, `${print}\n450000`, "other")).toBeUndefined();
+  });
+
+  it("judgedMtimes and isStale apply whole-ms rounding at the +SKEW_MS and staleMs bounds", () => {
+    const now = 1_796_582_161_811;
+    const skewBound = now + SKEW_MS;
+    expect(judgedMtimes([], now)).toEqual({ isFuture: false, ageMs: 0 });
+    expect(judgedMtimes([now + 30_000], now)).toEqual({ isFuture: false, ageMs: 0 });
+    expect(judgedMtimes([skewBound - 0.5], now)).toEqual({ isFuture: false, ageMs: 0 });
+    expect(judgedMtimes([skewBound - 0.001], now)).toEqual({ isFuture: false, ageMs: 0 });
+    expect(judgedMtimes([skewBound + 0.4], now)).toEqual({ isFuture: false, ageMs: 0 });
+    expect(judgedMtimes([skewBound + 0.5], now)).toEqual({ isFuture: true, ageMs: 0 });
+    expect(judgedMtimes([now - 10_000, skewBound + 0.4], now)).toEqual({
+      isFuture: false,
+      ageMs: 10_000,
+    });
+    expect(judgedMtimes([now - 10_000, skewBound + 0.5], now)).toEqual({
+      isFuture: true,
+      ageMs: 0,
+    });
+
+    const foreignOwner = { ...newOwner(), host: "some-other-host" };
+    const holderAt = (mtimeMs: number) => ({
+      token: "a",
+      owner: foreignOwner,
+      ...judgedMtimes([mtimeMs], now),
+    });
+    const staleBound = now - staleMs;
+    expect(holderAt(staleBound + 0.5).ageMs).toBe(staleMs - 1);
+    expect(isStale(holderAt(staleBound + 0.5), staleMs)).toBe(false);
+    expect(holderAt(staleBound + 0.4).ageMs).toBe(staleMs);
+    expect(isStale(holderAt(staleBound + 0.4), staleMs)).toBe(false);
+    expect(holderAt(staleBound - 0.001).ageMs).toBe(staleMs);
+    expect(isStale(holderAt(staleBound - 0.001), staleMs)).toBe(false);
+    expect(holderAt(staleBound - 0.5).ageMs).toBe(staleMs);
+    expect(isStale(holderAt(staleBound - 0.5), staleMs)).toBe(false);
+    expect(holderAt(staleBound - 0.501).ageMs).toBe(staleMs + 1);
+    expect(isStale(holderAt(staleBound - 0.501), staleMs)).toBe(true);
+  });
+
+  it("isLeftoverIdle applies whole-ms rounding at both LEFTOVER_AGE_MS and +SKEW_MS bounds", () => {
+    const now = 1_796_582_161_811;
+    const idleBound = now - LEFTOVER_AGE_MS;
+    expect(isLeftoverIdle(now, now)).toBe(false);
+    expect(isLeftoverIdle(idleBound + 0.5, now)).toBe(false);
+    expect(isLeftoverIdle(idleBound + 0.4, now)).toBe(false);
+    expect(isLeftoverIdle(idleBound - 0.001, now)).toBe(false);
+    expect(isLeftoverIdle(idleBound - 0.5, now)).toBe(false);
+    expect(isLeftoverIdle(idleBound - 0.501, now)).toBe(true);
+
+    const skewBound = now + SKEW_MS;
+    expect(isLeftoverIdle(skewBound - 0.5, now)).toBe(false);
+    expect(isLeftoverIdle(skewBound - 0.001, now)).toBe(false);
+    expect(isLeftoverIdle(skewBound + 0.4, now)).toBe(false);
+    expect(isLeftoverIdle(skewBound + 0.5, now)).toBe(true);
+  });
+});
