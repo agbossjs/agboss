@@ -160,7 +160,7 @@ describe("local CLI state trust", () => {
       }
     }
     expect(advice).toEqual({
-      hint: "make the project folder, .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
+      hint: "make the project folder yours and not world-writable (chmod o-w), and .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
     });
     expect(open()).toBe(before);
   });
@@ -203,6 +203,16 @@ describe("local CLI state trust", () => {
       expect(() => {
         assertOwnedPrivate("run", "x", fd);
       }).not.toThrow();
+      chmodSync(file, 0o660);
+      expect(
+        refusalOf(() => {
+          assertOwnedPrivate("run", "x", fd, uid);
+        }).code,
+      ).toBe("run.state-unsafe");
+      expect(() => {
+        assertOwnedPrivate("run", "x", fd, uid, true);
+      }).not.toThrow();
+      chmodSync(file, 0o600);
       expect(
         refusalOf(() => {
           assertOwnedPrivate("run", "x", fd, uid + 1);
@@ -275,8 +285,10 @@ describe("local CLI state trust", () => {
     expect(refusalOf(() => cliStateOf(ctxOf("run", {}, root)))).toEqual({
       code: "run.state-unsafe",
       message:
-        ". is writable by its group or by others: refusing to open local CLI state \u2014 see agboss help run",
+        ". is writable by others: refusing to open local CLI state \u2014 see agboss help run",
     });
+    chmodSync(root, 0o775);
+    expect(cliStateOf(ctxOf("run", {}, root))?.path).toBe(join(state, "cli.sqlite"));
     chmodSync(root, 0o700);
     const made = cliStateOf(ctxOf("run", {}, root));
     expect(made?.path).toBe(join(state, "cli.sqlite"));
@@ -384,5 +396,18 @@ describe("local CLI state trust", () => {
     expect(isSame({ dev: 1, ino: 2 }, { dev: 1, ino: 2 })).toBe(true);
     expect(isSame({ dev: 1, ino: 2 }, { dev: 2, ino: 2 })).toBe(false);
     expect(isSame({ dev: 1, ino: 2 }, { dev: 1, ino: 3 })).toBe(false);
+  });
+
+  it("catches .agboss replaced by another directory in a group-writable root between check and use", () => {
+    const { root, state } = projectOf();
+    chmodSync(root, 0o775);
+    const checked = cliStateOf(ctxOf("run", {}, root));
+    renameSync(state, `${state}-old`);
+    mkdirSync(state, { mode: 0o700 });
+    expect(refusalOf(() => checked?.verify())).toEqual({
+      code: "run.state-link",
+      message:
+        ".agboss was replaced while it was in use: refusing to open local CLI state \u2014 see agboss help run",
+    });
   });
 });

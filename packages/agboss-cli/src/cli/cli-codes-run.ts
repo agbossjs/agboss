@@ -31,8 +31,8 @@ export const RUN_CODES: readonly CliCode[] = [
   ),
   usage(
     "run.state-unsafe",
-    ".agboss or .agboss/cli.sqlite is owned by another user or writable by its group or by others: local CLI state was not opened",
-    "make the project folder, .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
+    "the project folder is owned by another user or writable by others, or .agboss or .agboss/cli.sqlite is owned by another user or writable by its group or by others: local CLI state was not opened",
+    "make the project folder yours and not world-writable (chmod o-w), and .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
   ),
   usage(
     "run.tenant-required",

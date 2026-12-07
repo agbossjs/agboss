@@ -42,7 +42,7 @@ const stateLinkError = (command: string, shown: string, reason: string): CliErro
 
 const stateUnsafeError = (command: string, shown: string, reason: string): CliError =>
   usageError(command, "run.state-unsafe", `${shown} ${reason}: refusing to open local CLI state`, {
-    hint: "make the project folder, .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
+    hint: "make the project folder yours and not world-writable (chmod o-w), and .agboss/ and cli.sqlite yours alone (chmod go-w, chown to the current user), or pass --ephemeral",
   });
 
 /** Whether `dir` exists and is owned by `uid` (`NO_UID`: a system without user ids owns everything). */
@@ -74,19 +74,25 @@ export function cliStateRootOf(
 
 /**
  * Whether an opened entry is `uid`'s (the current user's; `NO_UID` where there are no user ids) and writable
- * by nobody else: `fstat` of its descriptor, so what was checked is what is opened.
+ * by nobody else (for the project root: by nobody outside its group): `fstat` of its descriptor, so what was
+ * checked is what is opened.
  */
 export function assertOwnedPrivate(
   command: string,
   shown: string,
   fd: number,
   uid: number = userInfo().uid,
+  isRoot = false,
 ): Stats {
   const stat = fstatSync(fd);
   if (uid !== NO_UID && stat.uid !== uid) {
     throw stateUnsafeError(command, shown, "is owned by another user");
   }
-  if ((stat.mode & 0o022) !== 0) {
+  // the project root may be group-writable (umask 002); `.agboss` and its files may not
+  if (isRoot && (stat.mode & 0o002) !== 0) {
+    throw stateUnsafeError(command, shown, "is writable by others");
+  }
+  if (!isRoot && (stat.mode & 0o022) !== 0) {
     throw stateUnsafeError(command, shown, "is writable by its group or by others");
   }
   return stat;
@@ -113,6 +119,7 @@ function checkedEntry(
   path: string,
   flags: number,
   afterLstat: (path: string) => void,
+  isRoot = false,
 ): Identity {
   const stat = lstatSync(path);
   afterLstat(path);
@@ -127,7 +134,7 @@ function checkedEntry(
     throw stateLinkError(command, shown, "cannot be opened safely (a link, or not readable)");
   }
   try {
-    const checked = identityOf(assertOwnedPrivate(command, shown, fd));
+    const checked = identityOf(assertOwnedPrivate(command, shown, fd, userInfo().uid, isRoot));
     if (!isSame(checked, identityOf(stat))) {
       throw stateLinkError(command, shown, "was replaced while it was checked");
     }
@@ -186,7 +193,7 @@ export function cliStateOf(
   const root = cliStateRootOf(context.io.cwd, context.io.env.HOME);
   const stateDir = join(root, CLI_STATE_FOLDER);
   const dbFile = join(stateDir, CLI_SQLITE_FILENAME);
-  checkedEntry(command, ".", root, DIR_FLAGS, afterLstat);
+  checkedEntry(command, ".", root, DIR_FLAGS, afterLstat, true);
   if (lstatSync(stateDir, { throwIfNoEntry: false }) === undefined) {
     mkdirSync(stateDir, { mode: 0o700 });
   }
