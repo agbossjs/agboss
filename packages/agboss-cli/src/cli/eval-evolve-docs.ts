@@ -12,19 +12,38 @@ export const EVAL_EVOLVE_DOCS = {
     ...EVAL_BASE,
     category: "Bootstrap & Review",
     description:
-      "Runs a script of yours over every record of the casesFrom datasets of a suite, a workflow or all suites and rewrites the datasets (JSONL lines it did not change stay byte for byte; YAML is written whole). It never signs and never keeps an approval over changed content: an item whose surface changed is stale until a person signs the batch with agboss eval approve, a renamed case is a new draft and the old one orphaned, a dropped case is orphaned until it is retired; a semantic change (expected, pauses, tools, judges, cohorts, ...) is signed under an approved intent change (#1449). The ledger, the signers' registry and gates.yaml are sealed for the run: a script that touches one is undone and the migration refused. Cases written in a suite's source are listed and not rewritten (agboss eval extract-cases makes them a dataset). Reports name cases and fields, never a value. --dry-run writes nothing.",
+      "Runs a script of yours over every record of the casesFrom datasets of a suite, a workflow or all suites and rewrites the datasets (JSONL lines it did not change stay byte for byte; YAML is written whole). It never signs and never keeps an approval over changed content: an item whose surface changed is stale until a person signs the batch with agboss eval approve, a renamed case is a new draft and the old one orphaned, a dropped case is orphaned until it is retired; a semantic change (expected, pauses, tools, judges, cohorts, ...) is signed under an approved intent change (#1449). With --holdout-only (for a custodian's workstation, #1468) it reads the verified hidden set pinned by holdoutReference from --holdout-store (or AGBOSS_HOLDOUT_STORE), runs --transform (or --rename / --rename-map), reports moved cases strictly by opaque id and any throw by error class name alone, and writes the unsigned migrated set (mode 0600) to --out for agboss holdout rotate. The ledger, the signers' registry and gates.yaml are sealed for the run: a script that touches one is undone and the migration refused. Cases written in a suite's source are listed and not rewritten (agboss eval extract-cases makes them a dataset). Reports name cases and fields, never a value. --dry-run writes nothing.",
     examples: [
       {
         command:
           "agboss eval migrate-cases --suite refunds-eval-suite --transform scripts/rename-field.ts --dry-run --json",
       },
       { command: "agboss eval migrate-cases --all --transform scripts/rename-field.ts --json" },
+      {
+        command:
+          "agboss eval migrate-cases --suite refunds-eval-suite --holdout-only --transform scripts/rename-field.ts --out ../custody/refunds-v2.jsonl --json",
+      },
     ],
     cost: "free",
     network: "offline",
     mutates: "writes-repo",
-    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
-    seeAlso: ["agboss eval extract-cases", "agboss eval review", "agboss eval approve"],
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.blocked],
+    environmentVariables: [
+      {
+        name: "AGBOSS_HOLDOUT_STORE",
+        description: "the holdout store for --holdout-only: a directory outside the working tree",
+      },
+      {
+        name: "AGBOSS_HOLDOUT_CHECKPOINT",
+        description: "<seq>:<recordId> of the holdout chain's head, pinned outside the store",
+      },
+    ],
+    seeAlso: [
+      "agboss eval extract-cases",
+      "agboss eval review",
+      "agboss eval approve",
+      "agboss holdout rotate",
+    ],
   },
   diff: {
     ...EVAL_BASE,

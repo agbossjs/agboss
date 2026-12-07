@@ -37,6 +37,7 @@ export default defineConfig({
       "tests/eval/intent-files-seal.test.ts",
       "tests/eval/intent-files-order.test.ts",
       "tests/eval/migrate-cases-transform-units.test.ts",
+      "tests/eval/migrate-cases-holdout-units.test.ts",
       "tests/eval/migrate-cases-files-units.test.ts",
       "tests/eval/migrate-cases-files-race.test.ts",
       "tests/cli/{approve-waiver,signers,trust-commands-inprocess}.test.ts",

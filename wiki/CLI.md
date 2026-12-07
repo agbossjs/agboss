@@ -544,7 +544,7 @@ an agent needs no skill and no guess:
   does not edit the `.ts`: you name the file with `casesFrom` and drop the cases from `cases`. A case that holds a class,
   a function or a hook (`toolCall(Tool)`, `agent: Refunds`, `beforeAttempt`) cannot be a line of data: it is listed
   (`left`, with where) and stays in the source. Moving a case between the source and a dataset changes no signature.
-- `agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) --transform <script.ts> [--dry-run] [--json]` (#1031) — a
+- `agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) [--holdout-only [--out <file>] [--holdout-store <dir>]] [--transform <script.ts>] [--rename <old=new>…] [--rename-map <file.json>] [--dry-run] [--json]` (#1031, #1468) — a
   script of yours (`export default (record, { suite, dataset, index }) => record | null`) run over every record of the
   `casesFrom` datasets (#888: JSONL or plain YAML, read by the reader the gate uses) of the chosen suites, and the datasets
   rewritten: a JSONL line the script did not change stays byte for byte, YAML is written whole (comments are not kept).
@@ -562,8 +562,7 @@ an agent needs no skill and no guess:
   `--rename-map <file.json>` move a graph node's name in the suites' baselines (`nodes`, `branches`) and model cassettes, and a
   suite's baseline file to its new name (a suite's or a judge's signed items move only by `eval approve --rename`, whose command is the
   rename's `nextCommand`);
-  the map is checked fail-closed (no empty name, no `a=a`, no name twice, no chain) and `--transform` is then optional. `--dry-run` writes nothing. The holdout set is kept by its custodian and
-  is not migrated here ([#1468](https://github.com/agbossjs/agboss/issues/1468)).
+  the map is checked fail-closed (no empty name, no `a=a`, no name twice, no chain) and `--transform` is then optional. `--dry-run` writes nothing. With `--holdout-only` (on the custodian's workstation, [#1468](https://github.com/agbossjs/agboss/issues/1468)), it reads each chosen suite's verified hidden set pinned by `holdoutReference` from `--holdout-store` (default `AGBOSS_HOLDOUT_STORE`, exit 8 `eval.holdout-unavailable` if missing or unverified), reports moved or dropped cases strictly by opaque `h-…` id and any throw strictly by the error's class name alone (zero case name, index, message or value leakage), and writes the unsigned migrated set at mode `0600` to `--out <file>` (required unless `--dry-run`, or a directory when migrating several suites) for the custodian to publish and sign with `agboss holdout rotate --suite <name> --cases <file> --replace --key <path>`.
 - `agboss eval diff <base.json> <candidate.json> [--base-snapshot <file> --candidate-snapshot <file>] [--json]` (#1031, #1465) —
   two saved runs or compact baselines of one suite compared at the workflow's boundary, so a refactoring that split or merged
   graph nodes still compares: each case by name, each cohort's pass rate (an invariant's may not fall), the cost, tokens,

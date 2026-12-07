@@ -10,9 +10,9 @@ export const EVAL_MIGRATE_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
   "migrate-cases": {
     ...EVAL_DOCS["migrate-cases"],
     summary:
-      "rewrite the casesFrom datasets of a suite, a workflow or every suite with a script of yours; nothing is signed: every case whose surface changed is stale until a person signs the batch, a renamed one is a new draft, a dropped one orphaned",
+      "rewrite the casesFrom datasets (or, with --holdout-only, the custodian's hidden holdout set into --out) of a suite, a workflow or every suite with a script of yours; nothing is signed",
     usage:
-      "agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) --transform <script.ts> [--rename <old=new>…] [--rename-map <file.json>] [--dry-run] [--application <path>] [--json]",
+      "agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) [--holdout-only [--out <file>] [--holdout-store <dir>]] [--transform <script.ts>] [--rename <old=new>…] [--rename-map <file.json>] [--dry-run] [--application <path>] [--json]",
     options: [
       text("suite", "<name>", "migrate the datasets of this @EvalSuite, by its full name"),
       text(
@@ -21,6 +21,20 @@ export const EVAL_MIGRATE_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
         "migrate the datasets of every suite of this workflow, its node suites too",
       ),
       flag("all", "migrate the datasets of every suite of the application"),
+      flag(
+        "holdout-only",
+        "migrate the verified hidden set pinned by holdoutReference in the holdout store instead of visible casesFrom datasets, writing the unsigned migrated set to --out for agboss holdout rotate",
+      ),
+      text(
+        "out",
+        "<file>",
+        "where --holdout-only writes the unsigned migrated hidden set (JSONL or YAML, mode 0600, or a directory when migrating several suites)",
+      ),
+      text(
+        "holdout-store",
+        "<dir>",
+        "the holdout store for --holdout-only, a directory outside the working tree (default AGBOSS_HOLDOUT_STORE)",
+      ),
       text(
         "transform",
         "<script.ts>",

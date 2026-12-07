@@ -72,6 +72,13 @@ function movedFields(before: Record<string, unknown>, after: Record<string, unkn
 
 const errorNameOf = (error: unknown): string => (error instanceof Error ? error.name : "a value");
 
+function classOnlyNameOf(error: unknown): string {
+  if (!(error instanceof Error)) return "a value";
+  const ctor: unknown = Reflect.get(Object.getPrototypeOf(error) as object, "constructor");
+  const name = typeof ctor === "function" ? ctor.name : undefined;
+  return name !== undefined && name !== "" ? name : "Error";
+}
+
 /**
  * How much of a throw the report tells (Decision 134): on a visible dataset the file, the case's name, the error's class and its
  * message (the person debugs their own script on files of the repository); for a custodian's secret holdout (#1468) the
@@ -86,8 +93,13 @@ const thrownText = (
   detail: ErrorDetail | undefined,
 ): string =>
   detail === "class-only"
-    ? `the transform threw ${errorNameOf(error)}`
+    ? `the transform threw ${classOnlyNameOf(error)}`
     : `the transform threw ${errorNameOf(error)}${error instanceof Error && error.message !== "" ? `: ${error.message}` : ""} on case "${name}" of ${dataset}`;
+
+const siteText = (site: RecordSite, detail: ErrorDetail | undefined): string =>
+  detail === "class-only"
+    ? `on ${site.dataset}`
+    : `for record ${String(site.index + 1)} of ${site.dataset}`;
 
 /** What the transform returned for one record: the record, `null` for a dropped one, or — as text — why it is neither. */
 type Returned = Record<string, unknown> | string | null;
@@ -99,7 +111,7 @@ async function returnedBy(
   site: RecordSite,
   detail: ErrorDetail | undefined,
 ): Promise<Returned> {
-  const at = `record ${String(site.index + 1)} of ${site.dataset}`;
+  const where = siteText(site, detail);
   let returned: unknown;
   try {
     returned = await transform(structuredClone(record), site);
@@ -107,12 +119,14 @@ async function returnedBy(
     return thrownText(error, name, site.dataset, detail);
   }
   if (returned === null) return null;
-  if (!isRecord(returned)) return `the transform returned no record and not null for ${at}`;
+  if (!isRecord(returned)) return `the transform returned no record and not null ${where}`;
   const notData = notDataAt(returned);
   if (notData !== undefined)
-    return `the transform returned something that is not data at ${notData} of ${at}`;
+    return detail === "class-only"
+      ? `the transform returned something that is not data on ${site.dataset}`
+      : `the transform returned something that is not data at ${notData} of record ${String(site.index + 1)} of ${site.dataset}`;
   if (nameOf(returned) === undefined)
-    return `the transform returned a record with no text name for ${at}`;
+    return `the transform returned a record with no text name ${where}`;
   return returned;
 }
 
@@ -150,7 +164,10 @@ export async function migrateRecords(
     const name = isRecord(record) ? nameOf(record) : undefined;
     if (!isRecord(record) || name === undefined)
       return {
-        problem: `record ${String(index + 1)} of ${at.dataset} is not a case with a text name`,
+        problem:
+          detail === "class-only"
+            ? `a hidden record of ${at.dataset} is not a case with a text name`
+            : `record ${String(index + 1)} of ${at.dataset} is not a case with a text name`,
       };
     const returned = await returnedBy(transform, record, name, site, detail);
     if (typeof returned === "string") return { problem: returned };

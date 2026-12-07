@@ -12,7 +12,9 @@ import {
 } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
 import { analyse } from "./approve-analysis.js";
+import { withRefusal } from "./holdout-access.js";
 import { textAfter, writeWhole } from "./migrate-cases-files.js";
+import { migrateHoldoutCases } from "./migrate-cases-holdout.js";
 import { plan, type PlannedDataset } from "./migrate-cases-plan.js";
 import { casesOf, linesOf } from "./migrate-cases-report.js";
 import { restoreSealed, seal } from "./migrate-cases-seal.js";
@@ -34,8 +36,9 @@ import { rootOf } from "./surfaces-cli.js";
  * intent change when it is signed. Cases written in a suite's source are not rewritten: `agboss eval extract-cases` makes them
  * a dataset first. Reports name cases and top-level fields, never a value.
  *
- * The seam of #1468: a dataset is what `plan` reads from a suite's `casesFrom`. The holdout set is not one — a custodian keeps
- * it and it is never read here — so `--holdout-only` has no place in this command until that ticket gives the custodian's reader.
+ * With `--holdout-only` (#1468, decisions 134 and 147), the custodian migrates the hidden set pinned by `holdoutReference` in
+ * the external holdout store (`--holdout-store` / `AGBOSS_HOLDOUT_STORE`) with class-only error reporting and opaque `h-…` case
+ * reporting, writing the unsigned migrated set to `--out` (mode 0600) for `agboss holdout rotate --replace`.
  */
 
 export type { MigrateCasesResult } from "./migrate-cases-types.js";
@@ -93,13 +96,29 @@ const datasetsOf = (
 const analysedAfter = (context: CommandContext, wrote: boolean) =>
   wrote ? analyse(context, MIGRATE_COMMAND) : Promise.resolve(undefined);
 
-export async function evalMigrateCasesCommand(context: CommandContext): Promise<CommandOutcome> {
+function assertMigrateFlags(context: CommandContext, holdoutOnly: boolean): void {
+  if (
+    !holdoutOnly &&
+    (textOption(context.values, "out") !== undefined ||
+      textOption(context.values, "holdout-store") !== undefined)
+  )
+    throw usageError(
+      MIGRATE_COMMAND,
+      "usage.option-value",
+      "--out and --holdout-store require --holdout-only",
+    );
   if (textOption(context.values, "transform") === undefined && !hasRenameFlags(context))
     throw usageError(
       MIGRATE_COMMAND,
       "usage.missing-argument",
       "option --transform <script.ts> is required (or --rename / --rename-map)",
     );
+}
+
+export async function evalMigrateCasesCommand(context: CommandContext): Promise<CommandOutcome> {
+  const holdoutOnly = flagOption(context.values, "holdout-only");
+  assertMigrateFlags(context, holdoutOnly);
+  if (holdoutOnly) return withRefusal(() => migrateHoldoutCases(context, transformOfCommand));
   const dryRun = flagOption(context.values, "dry-run");
   const loaded = await loadCliApplication(context);
   const found = await loadEvalSuites(loaded.application, loadOptions(context));

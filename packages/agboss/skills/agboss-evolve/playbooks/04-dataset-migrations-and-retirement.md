@@ -93,12 +93,26 @@ npx agboss holdout verify --json
 
 2. **Hand off to the custodian (human-only)**:
    - Give the custodian the PR-reviewed deterministic transform script (`eval-suites/migrations/dto-v2.ts`).
-   - On the custodian's trusted workstation, the custodian transforms the holdout dataset offline and
-     publishes a **new immutable `holdoutReference`** beside the previous one — leaving `main`'s
-     pinned reference unbroken while the PR is reviewed:
+   - On the custodian's trusted workstation (where `AGBOSS_HOLDOUT_STORE` / `--holdout-store` is accessible), the custodian runs `eval migrate-cases --holdout-only` (which verifies the pinned `holdoutReference` against `signers.jsonl` and `agboss.holdout.v1`, reports moved or dropped cases strictly by opaque `h-…` id, reports any throw by error class name alone, and writes the unsigned migrated dataset at mode `0600` to `--out`), then publishes and signs a **new immutable `holdoutReference`** beside the previous one — leaving `main`'s pinned reference unbroken while the PR is reviewed:
 
 ```bash
-# Human custodian only (requires terminal + custodian hardware key; exit 2 in non-TTY shells)
+# 1. Custodian dry-runs the holdout migration (0 case names/values printed; class-only on throw)
+npx agboss eval migrate-cases \
+  --suite desk-eval-suite \
+  --holdout-only \
+  --transform eval-suites/migrations/dto-v2.ts \
+  --dry-run \
+  --json
+
+# 2. Custodian writes the unsigned migrated holdout set (mode 0600) outside git
+npx agboss eval migrate-cases \
+  --suite desk-eval-suite \
+  --holdout-only \
+  --transform eval-suites/migrations/dto-v2.ts \
+  --out /secure/desk-holdout-v2.jsonl \
+  --json
+
+# 3. Human custodian publishes & signs the new immutable holdoutReference (exit 2 in non-TTY shells)
 npx agboss holdout rotate \
   --suite desk-eval-suite \
   --cases /secure/desk-holdout-v2.jsonl \

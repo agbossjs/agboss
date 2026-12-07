@@ -910,7 +910,7 @@ each stored set is the one the custodian signed) read and print no case and run 
 case that had to be opened to debug a failure leaves the hidden set: it is appended to the visible dataset, a new reference
 without it is signed, every set that held it is retired and **one replacement is owed** — and `agboss holdout rotate` (a fresh
 reference: added cases settle what is owed, `--replace` makes them the whole set, `--retire-previous` takes the old sets out of
-use) are **human-only**: a terminal and the custodian's key, `usage.human-touch-required` (exit 2) in a shell with none. Pin the
+use) are **human-only**: a terminal and the custodian's key, `usage.human-touch-required` (exit 2) in a shell with none. When a DTO or context schema changes, the custodian runs `agboss eval migrate-cases --suite <name> --holdout-only --transform <script.ts> --out <file>` (reporting opaque `h-…` ids only and, on a throw, strictly the error's class name; mode `0600`, unsigned) and then publishes and signs the migrated set with `agboss holdout rotate --suite <name> --cases <file> --replace --key <path>`. Pin the
 new reference in the suite in a pull request afterwards.
 
 | Code                         | Exit | Means                                                                                                  |
