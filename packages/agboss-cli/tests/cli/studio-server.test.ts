@@ -145,7 +145,17 @@ describe("#268 AC7, #791: agboss studio end to end", () => {
     let output = "";
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", main, "studio", "--application", application, "--port", String(port)],
+      [
+        "--import",
+        "tsx",
+        main,
+        "studio",
+        "--application",
+        application,
+        "--port",
+        String(port),
+        "--headless",
+      ],
       {
         cwd: projectDir,
         // BROWSER=none: no Studio tab opened, as with langgraphjs dev

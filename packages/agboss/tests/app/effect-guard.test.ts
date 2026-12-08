@@ -24,6 +24,9 @@ import { IdempotencyError } from "../../src/core/error-families/effect-errors.js
 import { hours, seconds } from "../../src/units/index.js";
 import { testUnit } from "../../src/testing/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
+import { callAll } from "../../src/core/observer-call.js";
+import type { ExecutionObserver } from "../../src/core/observer-hooks.js";
+import type { IdempotencyRunEvent } from "../../src/flow/observers/audit-log.js";
 import {
   assertNoEffectScope,
   guardCall,
@@ -597,5 +600,81 @@ describe("#1459 Decision 146: self-fenced facades and runtime read-only MCP insu
 
   it("Reconciliation stays imported and usable", () => {
     expect(Reconciliation.notExecuted()).toBeDefined();
+  });
+});
+
+describe("#1459 Decision 148: an observer is outside the step's effect scope", () => {
+  const failures: string[] = [];
+  const hit = (effect: Parameters<typeof guardCall>[0]["effect"]) => (): void => {
+    guardCall({ service: "ObserverSink", effect });
+  };
+  const writer: ExecutionObserver = {
+    onIdempotencyRun: () => {
+      hit("writes-db")();
+      hit("writes-external")();
+    },
+  };
+  const raise = (): Promise<void> =>
+    callAll(
+      [writer],
+      "onIdempotencyRun",
+      {},
+      (o) => o.onIdempotencyRun?.(asFixture<IdempotencyRunEvent>({})),
+      (name, _hook, error) => failures.push(`${name}: ${String(error)}`),
+    );
+
+  it.each(["body", "run-once", "send", "reconcile"] as const)(
+    "an observer writing through a writes-db and a writes-external service succeeds from the %s of an idempotent step",
+    async (where) => {
+      failures.length = 0;
+      await inComponent("step", "idempotent", () =>
+        where === "body" ? raise() : inEffectScope(where, "x", raise),
+      );
+
+      expect(failures).toEqual([]);
+    },
+  );
+
+  it("the step's externalWrites does not change: its own second external write in send is still the only one refused", async () => {
+    failures.length = 0;
+    await inComponent("step", "idempotent", () =>
+      inEffectScope("send", "x", async () => {
+        hit("writes-external")();
+        await raise();
+        expect(hit("writes-external")).toThrow(IdempotencyError.UnprotectedWrite);
+      }),
+    );
+
+    expect(failures).toEqual([]);
+  });
+
+  it("the step's own scope is intact after the observer ran", async () => {
+    await inComponent("step", "idempotent", async () => {
+      await raise();
+      expect(hit("writes-db")).toThrow(IdempotencyError.UnprotectedWrite);
+    });
+  });
+
+  it("an observer failure stays a non-fatal observer failure, and the next observer still runs", async () => {
+    const seen: string[] = [];
+    const boom: ExecutionObserver = {
+      onIdempotencyRun: () => {
+        throw new Error("sink down");
+      },
+    };
+    const next: ExecutionObserver = { onIdempotencyRun: () => void seen.push("next") };
+    failures.length = 0;
+    await inComponent("step", "idempotent", () =>
+      callAll(
+        [boom, next],
+        "onIdempotencyRun",
+        {},
+        (o) => o.onIdempotencyRun?.(asFixture<IdempotencyRunEvent>({})),
+        (name, hook, error) => failures.push(`${name} ${hook} ${String(error)}`),
+      ),
+    );
+
+    expect(failures).toEqual(["Object onIdempotencyRun Error: sink down"]);
+    expect(seen).toEqual(["next"]);
   });
 });

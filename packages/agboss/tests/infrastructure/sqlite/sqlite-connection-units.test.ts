@@ -5,7 +5,7 @@
  * the transaction (rolled back only when one is open), the environment's `sqlitePath`, the schema helpers and
  * the marks of a SQLite implementation.
  */
-import { mkdirSync } from "node:fs";
+import { closeSync, constants, mkdirSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ import {
 
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
-  return { ...real, mkdirSync: vi.fn() };
+  return { ...real, mkdirSync: vi.fn(), openSync: vi.fn(() => 42), closeSync: vi.fn() };
 });
 vi.mock("../../../src/infrastructure/sqlite/sqlite-outcome.js", async (original) => ({
   ...(await original<typeof import("../../../src/infrastructure/sqlite/sqlite-outcome.js")>()),
@@ -87,6 +87,8 @@ let real: typeof process.getBuiltinModule;
 
 beforeEach(() => {
   vi.mocked(mkdirSync).mockClear();
+  vi.mocked(openSync).mockClear();
+  vi.mocked(closeSync).mockClear();
   vi.mocked(afterFailedCommit).mockReset();
   FakeDatabase.made = [];
   FakeDatabase.behaviour = new Map();
@@ -120,13 +122,41 @@ describe("#1366: the open of a database", () => {
     expect(BUSY_TIMEOUT).toBe(5000);
   });
 
+  it("leaves a file that exists as it is, and fails on any other error of creating it", () => {
+    vi.mocked(openSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("exists"), { code: "EEXIST" });
+    });
+    expect(() => openSqliteDatabase(join("var", "app.sqlite"))).not.toThrow();
+    expect(closeSync).not.toHaveBeenCalled();
+
+    vi.mocked(openSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error("denied"), { code: "EACCES" });
+    });
+    expect(() => openSqliteDatabase(join("var", "app.sqlite"))).toThrow("denied");
+    vi.mocked(openSync).mockImplementationOnce(() => {
+      // not an Error (no prototype): no file system answer, never read as "the file exists"
+      throw Object.setPrototypeOf(Object.assign(new Error("odd"), { code: "EEXIST" }), null);
+    });
+    expect(() => openSqliteDatabase(join("var", "app.sqlite"))).toThrow();
+  });
+
   it("makes the folder of a file, with its parents, and none for a database in memory", () => {
     openSqliteDatabase(":memory:");
     expect(mkdirSync).not.toHaveBeenCalled();
+    expect(openSync).not.toHaveBeenCalled();
 
     openSqliteDatabase(join("var", "data", "app.sqlite"));
 
-    expect(mkdirSync).toHaveBeenCalledExactlyOnceWith(join("var", "data"), { recursive: true });
+    expect(mkdirSync).toHaveBeenCalledExactlyOnceWith(join("var", "data"), {
+      recursive: true,
+      mode: 0o700,
+    });
+    expect(openSync).toHaveBeenCalledExactlyOnceWith(
+      join("var", "data", "app.sqlite"),
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
+    );
+    expect(closeSync).toHaveBeenCalledExactlyOnceWith(42);
     expect(dirname(join("var", "data", "app.sqlite"))).toBe(join("var", "data"));
   });
 

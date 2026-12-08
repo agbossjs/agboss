@@ -22,12 +22,16 @@ import type {
  * changes an exit code: a regression stays 5.
  */
 
-/** `component → provider/model`, sorted: what a list of model uses ran on, as one text. */
+/** `component → provider/model/snapshot`, sorted: what a list of model uses ran on, as one text. */
 const usesText = (uses: readonly EvalModelUse[] | undefined): string | undefined =>
   uses === undefined
     ? undefined
     : JSON.stringify(
-        uses.map((one) => JSON.stringify([one.component, one.provider, one.model])).sort(),
+        uses
+          .map((one) =>
+            JSON.stringify([one.component, one.provider, one.model, one.modelSnapshot ?? null]),
+          )
+          .sort(),
       );
 
 /**

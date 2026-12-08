@@ -117,7 +117,7 @@ export function replayStoreOf(
       if (attested !== undefined || isReadOnly) return;
       if (!NAME.test(file)) throw new Error("not an entry's file name");
       checkedCacheDirOf(root);
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       checkedCacheDirOf(root);
       const path = join(dir, file);
       if (isLink(path)) throw new Error("a link stands in the entry's place");

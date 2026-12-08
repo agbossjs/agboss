@@ -48,16 +48,37 @@ npx agboss generate test --missing
 `generate test --missing` writes `it.todo` drafts (`[test.incomplete]`) so every component gets a
 real test before `gate check` passes. Never leave `it.todo` tests unimplemented.
 
-### 2. Optional headless smoke run
+### 2. Optional headless smoke run & pause resumption (`#998`)
 
-To smoke-test a start headlessly (never invoke interactive `agboss chat` in a subshell):
+To smoke-test a start headlessly (never invoke interactive `agboss chat` in a subshell — non-TTY or
+`--json` `agboss chat` fails fast with `[usage.tty-required]`, exit 2):
 
 ```bash
-npx agboss run --start support-desk-text-workflow-start --input '{"text":"Where is order 7?"}' --json
+npx agboss run \
+  --start support-desk-text-workflow-start \
+  --input '{"text":"Where is order 7?"}' \
+  --tenant acme \
+  --owner user-42 \
+  --json
 ```
 
-Use `--thread <id>` to continue a multi-turn thread, or `--profile <list>` to run under a named
-profile.
+- When the application uses default in-memory stores, `agboss run` persists threads and pending
+  pauses automatically to `.agboss/cli.sqlite` (pass `--ephemeral` for a throwaway in-memory run, or
+  `--tenant '<json>'` and `--execution '<json>'` when the application declares custom
+  `TenantContext` / `ExecutionContext` DTOs). Use `--thread <id>` to continue a multi-turn thread,
+  or `--profile <list>` to run under a named profile.
+- When a workflow pauses in `--json`, non-TTY, or `--non-interactive` mode, `agboss run` never
+  prompts on stdin: it exits `0` immediately with `result.status === "paused"` and
+  `result.pending[].pauseId` (including local channel pauses). Resume directly across invocations
+  without `--start`:
+
+```bash
+# Owner pause (typed --decision JSON or free-text --reply for a @ChannelInterpreter):
+npx agboss run --pause <pauseId> --decision '{"approved":true}' --tenant acme --owner user-42 --json
+
+# Delegate channel pause (pass --answered-by <actorId> or '{"id":"…","orgId":"…"}'):
+npx agboss run --pause <pauseId> --decision '{"approved":true}' --tenant acme --answered-by ops-lead --json
+```
 
 ### 3. Run the three verification layers in strict order (`#1464`)
 

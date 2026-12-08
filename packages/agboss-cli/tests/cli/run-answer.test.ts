@@ -20,7 +20,11 @@ async function run(argv: readonly string[], tokens: readonly string[]) {
   const server = await sseServer([streamOf(tokens, usage)], plainOf(tokens.join(""), usage));
   servers.push(server);
   const env = { OPENROUTER_API_KEY: "key", OPENROUTER_BASE_URL: `${server.url}/v1` };
-  const call = await agboss(["run", "--application", APPLICATION, ...argv], process.cwd(), env);
+  const call = await agboss(
+    ["run", "--application", APPLICATION, "--ephemeral", ...argv],
+    process.cwd(),
+    env,
+  );
   return { call, requests: server.requests };
 }
 

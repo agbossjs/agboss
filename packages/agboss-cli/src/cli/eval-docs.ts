@@ -129,24 +129,12 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage],
     seeAlso: ["agboss eval run", "agboss eval calibrate --report <run.json>"],
   },
-  calibrate: {
-    ...EVAL_BASE,
-    category: "Judges & Calibration",
-    description:
-      "Compares a saved run's judges with people's labels: Cohen's kappa, the confusion matrix and the disagreements by metric. Reads files only.",
-    examples: [{ command: "agboss eval calibrate --report runs/refunds-eval-suite.json --json" }],
-    cost: "free",
-    network: "offline",
-    mutates: "read-only",
-    exitCodes: [EXIT.ok, EXIT.usage],
-    seeAlso: ["agboss eval ui", "agboss eval show <run.json>"],
-  },
   ui: {
     ...EVAL_BASE,
     interactive: "tty-optional",
     category: "Inspect & Plan",
     description:
-      "Serves a folder of run artifacts on 127.0.0.1 behind a token printed at start: the runs, each run's report, the labels and kappa, a run saved as a golden case. Writes labels where you label. Stops on SIGINT.",
+      "Serves a folder of run artifacts on 127.0.0.1 behind a token printed at start: the runs, each run's report, the labels and kappa, a run saved as a golden case. Writes labels where you label. Requires a terminal unless --headless is given. Stops on SIGINT.",
     examples: [{ command: "agboss eval ui --dir .agboss/eval --port 4317" }],
     cost: "free",
     network: "offline",

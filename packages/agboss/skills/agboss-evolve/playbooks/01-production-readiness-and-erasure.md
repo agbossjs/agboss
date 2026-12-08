@@ -38,11 +38,15 @@ finished trees already leave no checkpoints):
   recovery sweep remove idle memory threads (never touching live or paused trees).
 - `pauseRecords`, `auditLog`, `costLedgerEntries` — defaults `hours(24)` (`costLedgerEntries` must
   exceed the 30 s lease).
-- **Rolling payload compaction (`#865`)** — Schedule `ExecutionHistoryRepository.compactPayloadsBefore(cutoff)`
-  after a grace window (e.g. `72h`, longer than your `gates.schedule.eval.every` cadence) so heavy
-  payloads are stripped (`payloadCompacted: true`) while keeping headers, paths, spend, errors,
-  feedback, and anomaly marks (`eval score-traces --mark-anomalies`). Compacted records are never
-  re-mined and are counted in `skippedCompacted`.
+- `fullPayloadGraceWindow` (`#865`) — opt-in, defaults to `Ttl.Forever` (unset / disabled;
+  recommended `hours(72)`). When set to a duration, the background retention sweep on the business
+  clock compacts ended execution records older than `fullPayloadGraceWindow` in bounded batches per
+  look (`ExecutionHistoryRepository.compactPayloadsBefore(cutoff, limit)`), stripping heavy payloads
+  (`payloadCompacted: true`) while keeping headers, paths, spend, errors, feedback, anomaly marks
+  (`eval score-traces --mark-anomalies`), and compacted memory summaries. Compacted records are never
+  re-mined and are counted in `skippedCompacted`. Keep `fullPayloadGraceWindow` at least as long as
+  `gates.schedule.eval.every` in `gates.yaml` — otherwise `npx agboss gate check <trigger>` warns
+  `[retention.compaction-shorter-than-schedule]`.
 
 ## 3. Post-Deploy Attestation & Hold Audit (`#1461`, `#1458`)
 

@@ -27,7 +27,12 @@ export function filesPiiShard() {
 export function effectGuardShard() {
   return {
     configFile: "vitest.mutation-effect-guard.config.ts",
-    mutate: ["src/app/effect-guard.ts", "src/core/error-families/effect-guard-facts.ts"],
+    mutate: [
+      "src/app/effect-guard.ts",
+      "src/core/error-families/effect-guard-facts.ts",
+      // an observer runs outside the step's component and scope (Decision 148)
+      "src/core/observer-call.ts",
+    ],
   };
 }
 

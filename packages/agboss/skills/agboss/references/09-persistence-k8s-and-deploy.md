@@ -264,6 +264,7 @@ import { ClaimWorkflow } from "./claims/workflows/claim/claim.workflow.js";
   retention: {
     pauseRecords: hours(24), // resolved pause records kept this long, then swept
     executionRecords: hours(24 * 30), // each root execution's history, 30 days after it ended
+    fullPayloadGraceWindow: hours(72), // opt-in (#865): strip unflagged heavy payloads after 72 h (default Ttl.Forever)
   },
   executionLimits: {
     shutdownTimeout: seconds(25), // under the platform's 30 s grace period and the 30 s lease

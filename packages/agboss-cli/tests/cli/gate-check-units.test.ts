@@ -149,7 +149,7 @@ describe("the checks of the gate", () => {
         data: false,
       },
       { name: "tests", stage: "gate", declared: true, active: false, data: true },
-      { name: "coverage", stage: "gate", declared: true, active: false, data: false },
+      { name: "coverage", stage: "gate", declared: true, active: true, data: false },
       { name: "eval-cache", stage: "gate", declared: false, active: true, data: true },
       {
         name: "models",
@@ -176,6 +176,22 @@ describe("the checks of the gate", () => {
     expect(mocks.hasTrackedEvalCache).toHaveBeenCalledWith(target);
     expect(checkOf("tests").run).toBe(checkOf("tests").runAsData);
     expect(checkOf("eval-cache").run).toBe(checkOf("eval-cache").runAsData);
+  });
+
+  it("leave the blind-node coverage to the end of the eval stage where `gate run` has one, and run it otherwise", () => {
+    const isActive = checkOf("coverage").isActive;
+    const asked = policyOf({ gates: { release: { eval: {} } } });
+    const target = (verb: string, policy: GatesPolicy | undefined) =>
+      asFixture<Parameters<NonNullable<typeof isActive>>[0]>({
+        context: { command: "gate", positionals: [verb, "release"] },
+        policy,
+        trigger: "release",
+      });
+
+    expect(isActive?.(target("run", asked))).toBe(false);
+    expect(isActive?.(target("check", asked))).toBe(true);
+    expect(isActive?.(target("run", policyOf({})))).toBe(true);
+    expect(isActive?.(target("run", undefined))).toBe(true);
   });
 
   it("declare themselves by the policy: cassettes by a cassettes line, tests and coverage by their own rules", () => {
@@ -380,6 +396,40 @@ describe("agboss gate check on the application", () => {
     mocks.runnerBoundaryWarningOf.mockReturnValue(undefined);
     await gateCheck(contextOf(), "pull-request", undefined);
     expect(said).toEqual([]);
+  });
+
+  it("#865 AC1: warns [retention.compaction-shorter-than-schedule] and records outcome.warnings when fullPayloadGraceWindow is shorter than gates.schedule.eval.every", async () => {
+    mocks.isApprovalGated.mockReturnValue(false);
+    mocks.hasTrackedEvalCache.mockReturnValue(false);
+    mocks.assemble.mockResolvedValue({
+      kind: "ok",
+      assembled: { name: "assembled", fullPayloadGraceWindow: 3_600_000 },
+    });
+    const policy = policyOf({ gates: { schedule: { eval: { every: "24h" } } } });
+
+    const warned = await gateCheck(contextOf(), "schedule", policy);
+
+    const expected =
+      "[retention.compaction-shorter-than-schedule] retention.fullPayloadGraceWindow (3600000 ms) is shorter than gates.schedule.eval.every (24h): unflagged execution payloads will be compacted before the scheduled eval can score or mine them";
+    expect(said).toEqual([`warning: ${expected}`]);
+    expect(warned).toStrictEqual({
+      kind: "checked",
+      file: "src/app.ts",
+      checks: ["environment"],
+      deferred: [],
+      deferredItems: [],
+      problems: [],
+      warnings: [expected],
+    });
+
+    said.length = 0;
+    mocks.assemble.mockResolvedValue({
+      kind: "ok",
+      assembled: { name: "assembled", fullPayloadGraceWindow: 86_400_000 },
+    });
+    const enough = await gateCheck(contextOf(), "schedule", policy);
+    expect(said).toEqual([]);
+    expect("warnings" in enough).toBe(false);
   });
 });
 

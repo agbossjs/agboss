@@ -131,7 +131,7 @@ describe("#401 PR 6: agboss hub ui's server and command", () => {
 
     const port = await agboss(["hub", "ui", "hub", "--port", "70000", "--json"], cwd);
     const none = await agboss(["hub", "ui", "--json"], cwd);
-    const bad = await agboss(["hub", "ui", "bad.json", "--json"], cwd);
+    const bad = await agboss(["hub", "ui", "bad.json", "--headless", "--json"], cwd);
 
     expect([port.code, none.code, bad.code]).toEqual([2, 2, 3]);
     expect(envelope(port)).toMatchObject({ error: { code: "usage.option-value" } });

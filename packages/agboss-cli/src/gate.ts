@@ -71,6 +71,7 @@ async function check(
     problems: found.problems,
   };
   const warnings = [
+    ...(found.warnings ?? []),
     ...found.deferred.map(deferredWarning),
     ...found.deferredItems.map(deferredItemWarning),
   ];

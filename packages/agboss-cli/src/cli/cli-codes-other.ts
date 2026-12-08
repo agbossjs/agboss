@@ -124,6 +124,7 @@ export const OTHER_CODES: readonly CliCode[] = [
     ],
     ["signers.already-initialized", "the registry was already started"],
     ["signers.pin-conflict", "the local pin and the registry's first record differ"],
+    ["run.pause-closed", "the pause was already answered, cancelled or expired"],
   ]),
   ...of("quality", [
     ["eval.baseline-broken", "a run with a case that did not pass every run is no baseline"],

@@ -210,7 +210,7 @@ describe("what makes a migration untrustworthy", () => {
     });
   });
 
-  it("is, on a custodian's dataset, the error's class alone: no message, no case, no place", async () => {
+  it("is, on a custodian's dataset, the error's class alone: no message, no case, no place, even if error.name was overwritten", async () => {
     const secret = () => {
       throw new RangeError("the secret case says hello");
     };
@@ -220,13 +220,75 @@ describe("what makes a migration untrustworthy", () => {
     expect(problem).toEqual({ problem: "the transform threw RangeError" });
     expect(
       await problemOf(
+        [{ name: "secret-case" }],
+        () => {
+          const poisoned = new TypeError("CANARY-message");
+          poisoned.name = "CANARY-name";
+          throw poisoned;
+        },
+        "class-only",
+      ),
+    ).toEqual({ problem: "the transform threw TypeError" });
+    expect(
+      await problemOf(
+        [{ name: "secret-case" }],
+        () => {
+          const proto = Object.create(Error.prototype) as object;
+          const anon = () => undefined;
+          Object.defineProperty(anon, "name", { value: "" });
+          Object.defineProperty(proto, "constructor", { value: anon });
+          throw Object.create(proto) as Error;
+        },
+        "class-only",
+      ),
+    ).toEqual({ problem: "the transform threw Error" });
+    expect(
+      await problemOf(
+        [{ name: "secret-case" }],
+        () => {
+          const proto = Object.create(Error.prototype) as object;
+          Object.defineProperty(proto, "constructor", { value: null });
+          throw Object.create(proto) as Error;
+        },
+        "class-only",
+      ),
+    ).toEqual({ problem: "the transform threw Error" });
+    expect(
+      await problemOf(
         [{ name: "s" }],
         () => {
-          throw asFixture<Error>({ note: "x" });
+          throw asFixture<Error>({ name: "CANARY-object", note: "x" });
         },
         "class-only",
       ),
     ).toEqual({ problem: "the transform threw a value" });
+  });
+
+  it("never names a record's index, case name or property path on a custodian's dataset when a record or return value is invalid", async () => {
+    expect(await problemOf([{ name: "ok" }, { name: "" }], keep, "class-only")).toEqual({
+      problem: "a hidden record of cases.jsonl is not a case with a text name",
+    });
+    expect(
+      await problemOf(
+        [{ name: "secret-a" }, { name: "secret-b" }],
+        (record) => (record.name === "secret-b" ? 5 : record),
+        "class-only",
+      ),
+    ).toEqual({
+      problem: "the transform returned no record and not null on cases.jsonl",
+    });
+    expect(
+      await problemOf(
+        [{ name: "secret-a" }],
+        (record) => ({ ...record, secretFieldCanary: () => 1 }),
+        "class-only",
+      ),
+    ).toEqual({
+      problem: "the transform returned something that is not data on cases.jsonl",
+    });
+    expect(await problemOf([{ name: "secret-a" }], () => ({ name: "" }), "class-only")).toEqual({
+      problem: "the transform returned a record with no text name on cases.jsonl",
+    });
   });
 
   it("is a transform that returned no record and not null, by the place of the record", async () => {

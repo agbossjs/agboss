@@ -69,13 +69,19 @@ export const markedRecordOf = (
     ? record
     : { ...record, anomalies: [...record.anomalies, mark] };
 
-/** Compacts, in place, every record of `rows` that `isCompactable` allows; how many (#865). */
-export function compactRecords(rows: Map<string, ExecutionHistoryRecord>, cutoff: Date): number {
+/** Compacts, in place, up to `limit` records of `rows` that `isCompactable` allows; how many (#865). */
+export function compactRecords(
+  rows: Map<string, ExecutionHistoryRecord>,
+  cutoff: Date,
+  limit?: number,
+): number {
+  if (limit !== undefined && limit <= 0) return 0;
   let compacted = 0;
   for (const [key, record] of rows)
     if (isCompactable(record, cutoff)) {
       rows.set(key, compactedRecordOf(record));
       compacted += 1;
+      if (limit !== undefined && compacted >= limit) break;
     }
   return compacted;
 }

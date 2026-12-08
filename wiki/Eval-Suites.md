@@ -437,7 +437,7 @@ against, so it says what it is and the version of its shape (#396 S3):
 | `chaos?` | what `--chaos` injected (`EvalRunChaos`, below) |
 | `metamorphic?` | `true` when run with `--metamorphic` ([below](#under-rewordings---metamorphic)) |
 | `baseline?` | the run against `--baseline` (`EvalRunComparison`, below) |
-| `profile?`, `agbossVersion?`, `models?`, `piiPolicies?` | version 3 (#397 PR 3): what it ran on — the `--profile`, the AGBoss version, every agent's and model router's model and provider (`EvalModelUse`: `component`, `kind`, `model`, `provider`), and the application's and workflow's PII policies that masked its records and traces |
+| `profile?`, `agbossVersion?`, `models?`, `piiPolicies?` | version 3 (#397 PR 3): what it ran on — the `--profile`, the AGBoss version, every agent's and model router's model and provider (`EvalModelUse`: `component`, `kind`, `model`, `provider`, and an agent's explicit `modelSnapshot` when it has one), and the application's and workflow's PII policies that masked its records and traces |
 
 The artifact's types are public in `@agboss/core/eval` (#396 S6): `EvalRunReport`, `EvalCaseReport`,
 `EvalRunResult`, `EvalCheckResult`, `EvalRunError`, `EvalRunSummary`, `EvalRunComponent`,
@@ -643,7 +643,7 @@ fixed-input canaries, #1479):
 
 `drift` carries `sampleCount: { baseline, candidate }`, `confidenceLevel: 0.95`, the two `intervals`, the `reason`, the
 `correlatedProviders` when suites regressed together, and **`unpinnedDependencies`** — every other explanation that is
-still open: a model named by an unversioned alias (`model-alias`), a knowledge base with no version
+still open: a model named by an unversioned alias with no explicit `modelSnapshot` (`model-alias`; an agent pinned by a snapshot is not one, and a changed snapshot counts as a changed manifest), a knowledge base with no version
 (`rag`), and the boundaries of a `ToolEvalMode.Live` run (`live-tool`, `live-mcp`, `live-a2a`, `live-action`,
 `live-channel`). The rates are those of the executed runs (`passed / executed`) summed over the cases both runs
 have; a changed, new or removed case is left out. The classification never changes an exit code: a regression stays
@@ -910,7 +910,7 @@ each stored set is the one the custodian signed) read and print no case and run 
 case that had to be opened to debug a failure leaves the hidden set: it is appended to the visible dataset, a new reference
 without it is signed, every set that held it is retired and **one replacement is owed** — and `agboss holdout rotate` (a fresh
 reference: added cases settle what is owed, `--replace` makes them the whole set, `--retire-previous` takes the old sets out of
-use) are **human-only**: a terminal and the custodian's key, `usage.human-touch-required` (exit 2) in a shell with none. Pin the
+use) are **human-only**: a terminal and the custodian's key, `usage.human-touch-required` (exit 2) in a shell with none. When a DTO or context schema changes, the custodian runs `agboss eval migrate-cases --suite <name> --holdout-only --transform <script.ts> --out <file>` (reporting opaque `h-…` ids only and, on a throw, strictly the error's class name; mode `0600`, unsigned) and then publishes and signs the migrated set with `agboss holdout rotate --suite <name> --cases <file> --replace --key <path>`. Pin the
 new reference in the suite in a pull request afterwards.
 
 | Code                         | Exit | Means                                                                                                  |
@@ -1019,6 +1019,24 @@ cases** — a draft gates nothing. Two sources, both free and model-free:
 
 A route of a router no recorded run reaches is listed under `unresolved` and gets no draft: nothing
 is invented for a branch nothing specifies.
+
+### Drafting metamorphic variants: `agboss eval variants`
+
+```bash
+agboss eval variants --suite desk-eval-suite --count 3 --max-spend 0.50 --max-tokens 100000 --json
+```
+
+synthesizes DTO-validated paraphrase and counterfactual variant drafts (`source: "variant"`,
+carrying `baseCase`, `relation` and any serialized `given` fixtures) for a workflow or node suite
+and merges them into `<suite>.eval-drafts.json` beside the suite without editing `.eval-suite.ts`
+(#870). Every generated input is checked against the start's or node's DTO schema, and only
+relations applicable to the suite kind are accepted (`same-decision`, `same-route`, `must-clarify`,
+`expected-route` naming a real node, `expected-finish` naming a real finish on workflow suites;
+`same-decision`, `same-route`, `expected-route` naming a declared route on router suites;
+`same-decision` on agent suites — never `custom`). `--case` filters specific cases (repeatable or
+comma-separated), `--model` / `--provider` select the generator model, and `--max-spend` /
+`--max-tokens` cap calls before exceeding the budget. Drafts gate nothing until promoted into the
+suite and signed with `agboss eval approve`.
 
 ### Drafts from production: `agboss eval mine-traces --promote-drafts`
 
@@ -1209,7 +1227,7 @@ A node is **`verified`** only by an approved case that ran it live with a check 
 `live, nothing asserted`, `replay only`, `declared, not run` (no evidence shows a visit) and `undeclared` (no approved case
 declares it: a draft, a stale item or a retired case never does). A node that an approved isolated suite verifies is not blind under
 `--workflow` or `--all`; under `--suite` only that suite's own evidence counts. `--no-blind-nodes` is the check of the
-project gate ([the three layers](ADR-0039-Three-layers-the-language-compatibility-and-the-project-gate)): **exit 7, `eval.blind-nodes`** while a node of the selection is not verified. The project gate asks for it with `eval: { noBlindNodes: true }` in `gates.yaml` (the project's, or `gates.<trigger>.eval.noBlindNodes`, which wins; off by default so a Day-0 project is not stopped before its first baseline): `agboss gate check` then runs a `coverage` check over the graph, the ledger and the committed baselines and fails with `[eval.blind-nodes]` (exit 7); under `--pr` it is deferred, as every check that loads the application.
+project gate ([the three layers](ADR-0039-Three-layers-the-language-compatibility-and-the-project-gate)): **exit 7, `eval.blind-nodes`** while a node of the selection is not verified. The project gate asks for it with `eval: { noBlindNodes: true }` in `gates.yaml` (the project's, or `gates.<trigger>.eval.noBlindNodes`, which wins; off by default so a Day-0 project is not stopped before its first baseline): `agboss gate check` then runs a `coverage` check over the graph, the ledger and the committed baselines and fails with `[eval.blind-nodes]` (exit 7); under `--pr` it is deferred, as every check that loads the application. In `agboss gate run <trigger>` a trigger that has an `eval` stage is checked at the end of that stage instead, over the stage's fresh run reports and the baselines of the suites it did not run (so a change that adds a node and its approved case is judged by the run that proves the case, not by the old baseline): the same `[eval.blind-nodes]`, exit 7, and `gate check` inside `gate run` does not repeat it; a trigger with no `eval` stage keeps the check in `gate check`.
 
 Beside the states, per node: spend, tokens, the p50 and p95 of the visit time (over the cases' mean visit time, nearest
 rank), the share of visits asked again for a DTO or a tool's arguments and the share a judge sent back; the pass rate of the executed runs
@@ -1377,6 +1395,9 @@ evalCase({
 ```bash
 agboss eval calibrate --report .artifacts/eval/main.json                    # labels: eval/labels/<suite>.jsonl
 agboss eval calibrate --report .artifacts/eval/main.json --labels labels/refunds.jsonl
+agboss eval calibrate --traces .agboss/scores.jsonl --labels eval/labels --json
+agboss eval calibrate --judge answer-grounded-judge --live --report .artifacts/eval/main.json --max-spend 0.50 --max-tokens 100000 --json
+agboss eval calibrate --judge answer-grounded-judge --live --fixtures eval-suites/judges/answer-grounded-judge.fixtures.jsonl --max-spend 0.50 --json
 ```
 
 A model judge in the cascade is only as good as its agreement with people. People label the judged
@@ -1398,12 +1419,14 @@ by default, a file that grows over many runs:
 | `failureTags` | why it failed, in the labeler's words (`[]` for none) |
 | `note?` | free text |
 
-`agboss eval calibrate` reads the artifact and the labels — it loads no application and calls no
-model — and prints, per judge that has labels:
+`agboss eval calibrate` supports three modes — offline saved runs (`--report`), offline production
+trace scores (`--traces`), and live judge-only recalibration (`--judge <J> --live`) — and prints,
+per judge that has labels:
 
 ```
 refunds-eval-suite against eval/labels/refunds-eval-suite.jsonl: 120 labels, 118 matched, 2 of other runs or unjudged
 answer-grounded-judge  n=60  κ(judge, anna)=0.71  κ(judge, ben)=0.64  κ(anna, ben)=0.78
+  rates: TPR=0.95  TNR=0.65
   anna          anna passed  anna failed
   judge passed  38           7
   judge failed  2            13
@@ -1415,6 +1438,8 @@ answer-grounded-judge  n=60  κ(judge, anna)=0.71  κ(judge, ben)=0.64  κ(anna,
   scores 1–4: judge passed 6·3·9·27, judge failed 10·4·1·0
 ```
 
+- **TPR & TNR** — pooled true-positive rate (`TP / (TP + FN)`) and true-negative rate
+  (`TN / (TN + FP)`) across the matched labels for each judge (`—` when the denominator is 0).
 - **κ** is Cohen's, pairwise (#396 S2 Q8): the judge with each labeler, then every two labelers on the
   runs both labelled — how far they agree beyond what their own pass rates give by chance; `κ=—`
   when a rater gave one verdict only. The labelers' κ is the ceiling: a judge cannot be held to more
@@ -1426,14 +1451,34 @@ answer-grounded-judge  n=60  κ(judge, anna)=0.71  κ(judge, ben)=0.64  κ(anna,
   each side — so the measure that goes with the judge being wrong stands out (above: long answers).
 - **Scores:** with a `score` in any label, how the scores spread over the runs the judge passed and
   failed.
+- **Offline `--traces <score-traces.jsonl> --labels <file-or-dir>`** (#871 AC3, #1030): `$0`, loads
+  no application. `--labels` accepts a single JSONL file or a directory of `.jsonl` files (symbolic
+  links are refused), containing either standard `EvalLabel` lines or `agboss.judge-human-disagreement`
+  lines exported by `agboss eval mine-traces --export-judge-labels`. Every non-skipped judge verdict
+  in `score-traces` is indexed by both `executionId` and `pseudonymOf(tenantId, executionId)` so
+  pseudonymized exports match with zero unmatched drops; `--judge <name>` filters to one judge.
+- **Live `--judge <name> --live`** (#871 AC3, decisions 96 & 107): loads the application (honoring
+  `--profile` judge model/provider overrides) and runs **only** the targeted `@Judge` at `$0`
+  workflow/agent cost, metered by `--max-spend` / `--max-tokens` (`eval.budget-exceeded`, exit 8):
+  - `--report <run.json> [--labels <file-or-dir>]` — re-runs the judge on each run's recorded masked
+    `EvalRunResult.judged` snapshot (fails closed with `eval.calibrate-no-judged`, exit 8, if any
+    finished run lacks `judged`).
+  - `--fixtures <path>` — runs the judge on a `JudgeFixture` JSONL file and scores against each
+    fixture's expected verdict (`mustPass` vs `mustFail`/`adversarial`); omit `--labels`.
+  - `--traces <export.jsonl> --labels <file-or-dir>` — runs the judge on exported `ExecutionHistoryRecord`s
+    (`agboss executions export`), failing closed (`eval.calibrate-no-judged`, exit 8) on verdict-only
+    `score-traces` files or compacted/missing-finish records.
 
 Labels of executions the artifact does not have, or of a judge that gave no verdict there (skipped
 by the cascade), are counted as unmatched — never an error. A line that is not a label, a second
 label of one run by one labeler for one judge, or a `runId` that is not its execution's run in this
-artifact is `eval.labels-invalid` (exit 2, the line named); no file is `eval.labels-not-found`.
+artifact is `eval.labels-invalid` (exit 2, the line named); no file is `eval.labels-not-found`; bad
+or missing `--traces` / `--fixtures` files are `eval.traces-not-found` / `eval.traces-invalid` /
+`eval.fixtures-not-found` / `eval.fixtures-invalid` (exit 2).
 `--json` carries the calibration — `EvalCalibration` (`suite`, `labels`, `matched`, `unmatched`,
 `judges`: each `EvalJudgeCalibration` with `n`, `labelers`, `agreements` (`EvalRaterAgreement`:
-`raters`, `n`, `observed`, `kappa?`), `confusion`, `disagreements`, `metrics`, `scores?`), all public
-types in `@agboss/core/eval`.
+`raters`, `n`, `observed`, `kappa?`), `confusion`, `disagreements`, `metrics`, `scores?`, `tpr?`,
+`tnr?`), all public types in `@agboss/core/eval` (plus `live: true`, `judge`, `evaluated`, and `spent`
+in `--live` mode).
 
 **Standalone executable proof:** [`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) (`src/eval-suites/refund-desk.eval-suite.ts`, compact `eval/baseline/main-baseline.json`, and `eval/human-labels/refund-desk-eval-suite.jsonl`) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).

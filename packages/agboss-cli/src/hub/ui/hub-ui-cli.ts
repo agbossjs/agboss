@@ -2,6 +2,7 @@ import { relative, resolve } from "node:path";
 import { requiredText, type CommandContext, type CommandOutcome } from "../../cli/context.js";
 import { usageError } from "../../cli/errors.js";
 import { stopSignal } from "../../cli/stop-signal.js";
+import { assertServerTty } from "../../cli/tty-guard.js";
 import { startLocalUi } from "../../eval/ui/ui-server.js";
 import { meshOf } from "../mesh.js";
 import { readHubInputs } from "../read-inputs.js";
@@ -28,6 +29,7 @@ export async function hubUiCommand(context: CommandContext): Promise<CommandOutc
   if (paths.length === 0)
     throw usageError(COMMAND, "usage.missing-argument", "expected agboss hub ui <path…>");
   const port = portOf(context);
+  assertServerTty(context, COMMAND, paths);
   const mesh = meshOf(readHubInputs(context.io.cwd, paths));
   const cwd = context.io.cwd;
   const ui = await startLocalUi({

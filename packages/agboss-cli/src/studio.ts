@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import type { CommandHandler, CommandContext } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
 import { studioServerOf, portOf, prepareStudio, type CommandLine } from "./cli/studio.js";
+import { assertServerTty } from "./cli/tty-guard.js";
 
 /**
  * Runs the LangGraph dev server until it exits: a SIGINT / SIGTERM of this process is passed on to
@@ -40,6 +41,7 @@ function serve(context: CommandContext, line: CommandLine): Promise<number> {
  */
 export const handle: CommandHandler = async (context) => {
   const port = portOf(context);
+  assertServerTty(context, "studio", ["--port", port]);
   const studio = await prepareStudio(context);
   const code = await serve(context, studioServerOf(studio, port));
   const result = { application: studio.application, config: studio.config, graphs: studio.graphs };

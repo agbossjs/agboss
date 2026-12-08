@@ -48,7 +48,14 @@ export const LAYER_OF_KIND: Readonly<Record<CliErrorKind, CodeLayer>> = {
 };
 
 /** Rule codes the project gate reports, by prefix: the repository, the process, the skills' sync. */
-const GATE_PREFIXES: readonly string[] = ["vcr.", "environment.", "skills.", "gates.", "gate."];
+const GATE_PREFIXES: readonly string[] = [
+  "vcr.",
+  "environment.",
+  "skills.",
+  "gates.",
+  "gate.",
+  "retention.",
+];
 
 /** Model codes only `gate check --models` finds: they come from what a provider lists. */
 /** The test-presence codes of the gate (#997): `[test.*]` of a component without a test. */

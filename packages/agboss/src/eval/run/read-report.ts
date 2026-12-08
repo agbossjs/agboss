@@ -149,6 +149,7 @@ const ModelUseSchema = z.looseObject({
   kind: z.enum(ComponentKind),
   model: z.string(),
   provider: z.string(),
+  modelSnapshot: z.string().optional(),
 });
 
 const ComponentSchema = z.looseObject({ name: z.string(), version: z.string() });

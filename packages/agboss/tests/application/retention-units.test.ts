@@ -58,8 +58,30 @@ describe("#1366: the retentions with their defaults", () => {
     expect(messagesOf("app", { idleThreadTtl: "forever-ish" })).toHaveLength(1);
   });
 
+  it("fullPayloadGraceWindow (#865) is opt-in: Ttl.Forever, its default, leaves it unset; a positive duration is kept", () => {
+    expect(retentionOf({ fullPayloadGraceWindow: hours(72) }).fullPayloadGraceWindow).toBe(
+      hours(72),
+    );
+    expect(Object.keys(retentionOf(undefined))).not.toContain("fullPayloadGraceWindow");
+    expect(Object.keys(retentionOf({ fullPayloadGraceWindow: Ttl.Forever }))).not.toContain(
+      "fullPayloadGraceWindow",
+    );
+    expect(
+      assembledRetentionsOf(retentionOf({ fullPayloadGraceWindow: hours(72) }))
+        .fullPayloadGraceWindow,
+    ).toBe(hours(72));
+    expect(Object.keys(assembledRetentionsOf(retentionOf(undefined)))).not.toContain(
+      "fullPayloadGraceWindow",
+    );
+    expect(retentionViolations("app", { fullPayloadGraceWindow: Ttl.Forever })).toEqual([]);
+    expect(messagesOf("app", { fullPayloadGraceWindow: 0 })).toEqual([
+      `its retention.fullPayloadGraceWindow is 0, not a positive duration — ${hint("fullPayloadGraceWindow")}`,
+    ]);
+    expect(messagesOf("app", { fullPayloadGraceWindow: "forever-ish" })).toHaveLength(1);
+  });
+
   it.each(["pauseRecords", "executionRecords", "auditLog", "costLedgerEntries"])(
-    "Ttl.Forever is refused on %s — only idleThreadTtl accepts it",
+    "Ttl.Forever is refused on %s — only idleThreadTtl and fullPayloadGraceWindow accept it",
     (field) => {
       expect(messagesOf("app", { [field]: Ttl.Forever })).toEqual([
         `its retention.${field} is "forever", not a positive duration — ${hint(field)}`,
@@ -157,7 +179,7 @@ describe("#1366: what a retention may not be", () => {
         pauseRecords: -1,
       }),
     ).toEqual([
-      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl) — ${DEFAULT_HINT}`,
+      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow) — ${DEFAULT_HINT}`,
       `its retention.leaseEvents is renamed: the audit log's rows are kept for retention.auditLog — ${DEFAULT_HINT}`,
       `its retention.meshAnswers is renamed: how long a trusted request's answer is kept is @Mesh({ deduplicationTtl }) — ${DEFAULT_HINT}`,
       `its retention.pauseRecords is -1, not a positive duration — ${hint("pauseRecords")}`,

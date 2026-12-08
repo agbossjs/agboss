@@ -11,8 +11,10 @@ import { flagOption, textOption, type CommandContext } from "./context.js";
 import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { CliError } from "./errors.js";
+import { asksEval } from "./gate-eval-plan.js";
 import { coverageProblems, noBlindNodesRequired } from "./check-coverage.js";
 import { evalCacheTrackedProblems, hasTrackedEvalCache } from "./check-eval-cache.js";
+import { compactionScheduleWarningOf } from "./check-retention.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
 
@@ -116,6 +118,11 @@ export const GATE_CHECKS: readonly GateCheck[] = [
     name: "coverage",
     stage: "gate",
     declaredBy: noBlindNodesRequired,
+    // in `gate run` a trigger with an eval stage is checked at the end of that stage, over the run's fresh reports
+    isActive: (target) =>
+      target.context.positionals[0] !== "run" ||
+      target.policy === undefined ||
+      !asksEval(target.policy, target.trigger),
     run: coverageProblems,
   },
   // the derived eval cache is never in the repository (#863, decisions 26 and 40): named where git tracks a file of it;
@@ -154,6 +161,7 @@ export type GateCheckOutcome =
       /** Under `--pr`: the items whose code is outside the declarative subset, left to the protected gate (Decision 125). */
       readonly deferredItems: readonly DeferredItem[];
       readonly problems: readonly CheckProblem[];
+      readonly warnings?: readonly string[];
       /** The stage of the first check that found a problem. */
       readonly failedStage?: GateStage;
     };
@@ -205,6 +213,8 @@ export async function gateCheck(
   const root = rootOf(context, loaded.path.file);
   const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
   if (boundary !== undefined) context.say(`warning: ${boundary}`);
+  const compaction = compactionScheduleWarningOf(assembly.assembled, policy);
+  if (compaction !== undefined) context.say(`warning: ${compaction}`);
   const target: GateCheckTarget = {
     ...dataTargetOf(context, trigger, policy),
     file,
@@ -229,6 +239,7 @@ export async function gateCheck(
     deferred: [],
     deferredItems: [],
     problems,
+    ...(compaction === undefined ? {} : { warnings: [compaction] }),
     ...(failedStage === undefined ? {} : { failedStage }),
   };
 }

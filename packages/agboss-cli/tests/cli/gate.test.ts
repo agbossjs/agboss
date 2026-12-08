@@ -14,6 +14,7 @@ const WORKFLOW = fixture("test-workflow/test.workflow.ts");
 const BROKEN = fixture("cli/broken.workflow.ts");
 const DEEP = fixture("cli/deep.workflow.ts");
 const NEEDS = fixture("cli/env-needs.application.ts");
+const COMPACTION_GRACE = fixture("cli/compaction-grace.application.ts");
 
 /** The four gates a lean Day-0 policy declares (#998, decision 49; the tests lines are in gate-tests.test.ts). */
 const GATES = `
@@ -146,6 +147,27 @@ describe("#1464: agboss gate check <trigger>", () => {
 
     expect(call.code).toBe(7);
     expect(envelope(call)).toMatchObject({ error: { code: "gates.invalid" } });
+  });
+
+  it("#865 AC1: emits [retention.compaction-shorter-than-schedule] when retention.fullPayloadGraceWindow is shorter than gates.schedule.eval.every", async () => {
+    const tooShort = await gate(
+      ["check", "schedule"],
+      COMPACTION_GRACE,
+      project("gates:\n  schedule:\n    eval:\n      every: 7d\n      maxTokens: 1000\n"),
+    );
+    const longEnough = await gate(
+      ["check", "schedule"],
+      COMPACTION_GRACE,
+      project("gates:\n  schedule:\n    eval:\n      every: 24h\n      maxTokens: 1000\n"),
+    );
+
+    expect(tooShort.code, tooShort.stderr).toBe(0);
+    expect(envelope(tooShort).warnings).toEqual([
+      "[retention.compaction-shorter-than-schedule] retention.fullPayloadGraceWindow (86400000 ms) is shorter than gates.schedule.eval.every (7d): unflagged execution payloads will be compacted before the scheduled eval can score or mine them",
+    ]);
+    expect(tooShort.stderr).toContain("warning: [retention.compaction-shorter-than-schedule]");
+    expect(longEnough.code, longEnough.stderr).toBe(0);
+    expect(envelope(longEnough).warnings).toEqual([]);
   });
 });
 

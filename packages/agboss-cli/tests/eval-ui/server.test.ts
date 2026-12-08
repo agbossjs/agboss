@@ -112,7 +112,7 @@ describe("#397 PR 3: the eval ui server", () => {
 
 describe("#397 PR 3: agboss eval ui refuses before it serves", () => {
   it("a folder that does not exist: eval.no-runs, exit 2", async () => {
-    const call = await agboss(["eval", "ui", "--dir", "nowhere", "--json"], FOLDER);
+    const call = await agboss(["eval", "ui", "--dir", "nowhere", "--headless", "--json"], FOLDER);
 
     expect(call.code).toBe(2);
     expect(envelope(call)).toMatchObject({ error: { code: "eval.no-runs" } });
@@ -129,7 +129,7 @@ describe("#397 PR 3: agboss eval ui refuses before it serves", () => {
     writeFileSync(join(FOLDER, "taxonomy.yaml"), "tags:\n  - tag: Not Kebab\n    description: x\n");
 
     const call = await agboss(
-      ["eval", "ui", "--dir", ".", "--taxonomy", "taxonomy.yaml", "--json"],
+      ["eval", "ui", "--dir", ".", "--taxonomy", "taxonomy.yaml", "--headless", "--json"],
       FOLDER,
     );
 

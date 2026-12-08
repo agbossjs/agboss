@@ -50,6 +50,16 @@ export interface RetentionOptions {
    * `Ttl.Forever`, its default) wins. Counted on the business clock. `Ttl.Forever` (the default): idle threads are kept.
    */
   readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
+  /**
+   * How long an ended execution record keeps its heavy payloads (`input`, `output`, `scope`, `steps`, `toolCalls`,
+   * `retrievals`, `children`, `pauses`, `compensations`, `contexts`, `auditLog`, `outboundCalls`) before the
+   * recovery sweep strips them in bounded batches (`payloadCompacted: true`), keeping headers, paths, spend,
+   * errors, feedback, anomaly marks and compacted memory summaries (#865 AC1, decisions 35 & 114). Opt-in:
+   * `Ttl.Forever` (the default, or unset) never compacts payloads; recommended `hours(72)` (at least
+   * `gates.schedule.eval.every`, else `agboss gate check` warns `[retention.compaction-shorter-than-schedule]`).
+   * Counted on the business clock.
+   */
+  readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
 }
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
@@ -61,6 +71,8 @@ export interface ApplicationRetention {
   readonly costLedgerEntries: Milliseconds;
   /** Unset: idle threads are kept (`Ttl.Forever`). */
   readonly idleThreadTtl?: Milliseconds;
+  /** Unset: execution payloads are kept uncompacted (`Ttl.Forever`). */
+  readonly fullPayloadGraceWindow?: Milliseconds;
 }
 
 /** The defaults of every retention but `executionRecords` (unset = nothing kept). */
@@ -80,7 +92,13 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "auditLog",
   "costLedgerEntries",
   "idleThreadTtl",
+  "fullPayloadGraceWindow",
 ];
+
+const FOREVER_ALLOWED: ReadonlySet<keyof RetentionOptions> = new Set([
+  "idleThreadTtl",
+  "fullPayloadGraceWindow",
+]);
 
 /**
  * The retentions of rows a fenced write relies on: removed sooner than the lease (30 s), a mark,
@@ -98,6 +116,9 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     auditLog: given.auditLog ?? DEFAULT_RETENTION.auditLog,
     costLedgerEntries: given.costLedgerEntries ?? DEFAULT_RETENTION.costLedgerEntries,
     ...(typeof given.idleThreadTtl === "number" ? { idleThreadTtl: given.idleThreadTtl } : {}),
+    ...(typeof given.fullPayloadGraceWindow === "number"
+      ? { fullPayloadGraceWindow: given.fullPayloadGraceWindow }
+      : {}),
   };
 }
 
@@ -109,7 +130,8 @@ const MAX_RETENTION = hours(24 * 365 * 100);
 
 /** What is wrong with one retention, or `undefined`. */
 function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
-  if (value === undefined || (field === "idleThreadTtl" && value === Ttl.Forever)) return undefined;
+  if (value === undefined || (FOREVER_ALLOWED.has(field) && value === Ttl.Forever))
+    return undefined;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_RETENTION)
@@ -207,6 +229,7 @@ export interface AssembledRetentions {
   readonly auditLogRetention: Milliseconds;
   readonly ledgerEntryRetention: Milliseconds;
   readonly idleThreadTtl?: Milliseconds;
+  readonly fullPayloadGraceWindow?: Milliseconds;
 }
 
 export const assembledRetentionsOf = (retention: ApplicationRetention): AssembledRetentions => ({
@@ -217,4 +240,7 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
   auditLogRetention: retention.auditLog,
   ledgerEntryRetention: retention.costLedgerEntries,
   ...(retention.idleThreadTtl === undefined ? {} : { idleThreadTtl: retention.idleThreadTtl }),
+  ...(retention.fullPayloadGraceWindow === undefined
+    ? {}
+    : { fullPayloadGraceWindow: retention.fullPayloadGraceWindow }),
 });

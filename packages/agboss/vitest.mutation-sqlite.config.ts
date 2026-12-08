@@ -31,6 +31,8 @@ export default defineConfig({
       "tests/infrastructure/tree-fence-stores.test.ts",
       // the open of a database: its path, its pragmas in order, the busy timeout last
       "tests/infrastructure/sqlite/sqlite-connection-units.test.ts",
+      // #998: the files it creates are private (real file system)
+      "tests/infrastructure/sqlite/sqlite-private-files.test.ts",
       // #1321e: the cluster lease mirror, on the in-memory pair and on SQLite
       "tests/infrastructure/cluster-lease.test.ts",
       "tests/application/cluster-fence-pairing.test.ts",

@@ -46,9 +46,10 @@ npx agboss eval seed-judge AnswerGroundedJudge --max-spend 1.50 --json
 - Output goes to `eval-suites/judges/<judge>.fixture-drafts.jsonl` — outside the judge's protected
   surface, so drafts never invalidate existing signatures.
 
-### 3. Seed `$0` eval case drafts (`eval seed`) & author variants
+### 3. Seed `$0` eval case drafts (`eval seed`) & draft metamorphic variants (`eval variants`)
 
-Generate `$0` drafts from recorded VCR cassettes or structural DTO boundaries:
+Generate `$0` drafts from recorded VCR cassettes or structural DTO boundaries, and optionally
+synthesize budget-capped paraphrase and counterfactual variant drafts:
 
 ```bash
 # From a recorded cassette (records observed route/tool calls/answer; no expectation invented)
@@ -56,17 +57,19 @@ npx agboss eval seed --suite desk-eval-suite --from-cassette __cassettes__/desk-
 
 # Structural DTO boundary drafts ($0, capped by --count)
 npx agboss eval seed --suite desk-eval-suite --count 5 --json
+
+# DTO-validated paraphrase and counterfactual variant drafts (budget-capped, writes <suite>.eval-drafts.json)
+npx agboss eval variants --suite desk-eval-suite --count 3 --max-spend 0.50 --max-tokens 100000 --json
 ```
 
 - Drafts are written to `<suite>.eval-drafts.json` beside the suite file — never mutating
   `*.eval-suite.ts` and never acting as active gates.
-- A draft contains `observed` behavior and **no expectation** (`needs: ["input"]` for cassette
-  drafts). Review the drafts, copy valid cases into the suite's `cases` (or a `casesFrom` JSONL/YAML
-  dataset), write explicit expectations (`expected`, `expectedStatus` or `expectedError`, `tools`,
-  `retrieval`, `judges`), and add metamorphic `variants` on `evalCase(...)` using `variant(input, relation)`
-  with `sameRoute()`, `sameDecision()`, `mustClarify()`, `expectedRoute(Target)`,
-  `expectedFinish(Finish)`, or `customRelation(fn)`.
-- Run `npx agboss check --json` to verify every new case compiles and validates against its DTOs
+- `eval seed` drafts contain `observed` behavior and **no expectation** (`needs: ["input"]` for
+  cassette drafts); `eval variants` drafts carry DTO-validated inputs, any serialized `given`
+  fixtures, and only the `VariantRelation`s applicable to the suite kind. Review the drafts, copy
+  valid cases and `variant(input, relation)` entries into the suite's `cases` (or a `casesFrom`
+  JSONL/YAML dataset), write explicit expectations (`expected`, `expectedStatus` or
+  `expectedError`, `tools`, `retrieval`, `judges`), and verify with `npx agboss check --json`
   (`[eval.case-invalid]`, `[eval.duplicate-case]`).
 
 ### 4. Inspect pending items headlessly & STOP for human approval
@@ -129,10 +132,13 @@ If `eval run` or `gate run` stops with:
 
 **STOP ALL `@Agent` EDITS IMMEDIATELY.** An unreliable judge cannot validate an agent:
 
-1. Check agreement against human labels offline at `$0`:
+1. Check agreement against human labels offline at `$0` (saved `--report` or `--traces` from
+   `eval score-traces`), and after editing the judge verify TPR, TNR, and Cohen's κ live at `$0`
+   agent cost (`--live` runs only the targeted `@Judge` on saved masked inputs):
 
 ```bash
 npx agboss eval calibrate --report .agboss/eval/latest.run.json --labels eval/labels/desk-eval-suite.jsonl --json
+npx agboss eval calibrate --judge <Judge> --live --report .agboss/eval/latest.run.json --labels eval/labels/desk-eval-suite.jsonl --max-spend 0.50 --max-tokens 100000 --json
 ```
 
 2. Fix the `@Judge` prompt rubric, model family (`[judge.same-model-family]`), threshold, or

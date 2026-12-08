@@ -11,7 +11,8 @@ export const COMMAND = "eval run";
 /** The command a usage error names: `eval plan` and `eval score-traces` read the same options as `eval run`. */
 const commandOf = (context: CommandContext): string => {
   const [verb] = context.positionals;
-  if (verb === "plan" || verb === "score-traces") return `eval ${verb}`;
+  if (verb === "plan" || verb === "score-traces" || verb === "variants" || verb === "calibrate")
+    return `eval ${verb}`;
   return COMMAND;
 };
 

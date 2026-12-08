@@ -68,10 +68,12 @@ async function run(typed: string, turns: readonly ReturnType<typeof toolTurn>[])
         APPLICATION,
         "--start",
         "pause-ask-workflow-start",
+        "--ephemeral",
         "Refund order 42",
       ],
       process.cwd(),
       env,
+      true,
     );
   } finally {
     if (stdin !== undefined) Object.defineProperty(process, "stdin", stdin);

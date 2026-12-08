@@ -4,6 +4,7 @@ import type { CommandContext, CommandHandler, CommandOutcome } from "../cli/cont
 const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<CommandOutcome>>> = {
   run: async (context) => (await import("./run-cli.js")).evalRunCommand(context),
   seed: async (context) => (await import("./seed-cli.js")).evalSeedCommand(context),
+  variants: async (context) => (await import("./variants-cli.js")).evalVariantsCommand(context),
   "seed-judge": async (context) =>
     (await import("./seed-judge-cli.js")).evalSeedJudgeCommand(context),
   "extract-cases": async (context) =>

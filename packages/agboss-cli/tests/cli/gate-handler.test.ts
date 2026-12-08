@@ -290,6 +290,28 @@ describe("agboss gate check", () => {
       "[eval.item-deferred] judge:j: calls a function: not vouched for under --pr (outside the declarative subset); the protected gate verifies it after human review",
     ]);
   });
+
+  it("#865 AC1: forwards warnings reported by gateCheck on both clean and failing outcomes", async () => {
+    const compactionWarning =
+      "[retention.compaction-shorter-than-schedule] retention.fullPayloadGraceWindow (3600000 ms) is shorter than gates.schedule.eval.every (24h): unflagged execution payloads will be compacted before the scheduled eval can score or mine them";
+    stages.gateCheck.mockResolvedValue(checked({ warnings: [compactionWarning] }));
+
+    const ok = await handle(contextOf(["check", "pull-request"]));
+    expect(ok.warnings).toEqual([compactionWarning]);
+
+    stages.gateCheck.mockResolvedValue(
+      checked({
+        warnings: [compactionWarning],
+        deferred: ["models"],
+        problems: [{ file: "a.ts", code: "gate.x", message: "m" }],
+      }),
+    );
+    const failed = await handle(contextOf(["check", "pull-request"]));
+    expect(failed.warnings).toEqual([
+      compactionWarning,
+      "[gate.stage-deferred] models needs the pull request's code or the network and is not run under --pr: it runs in the pull request's own checkout, after the trust checks",
+    ]);
+  });
 });
 
 describe("agboss gate run", () => {

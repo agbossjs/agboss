@@ -3394,7 +3394,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
 // @public
 export abstract class ExecutionHistoryRepository {
     abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
-    abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
+    abstract compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
     abstract deleteExpired(cutoff: Date): Promise<number>;
     abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     abstract findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
@@ -8737,6 +8737,7 @@ export interface RetentionOptions {
     readonly auditLog?: Milliseconds;
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
+    readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
     readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly pauseRecords?: Milliseconds;
 }
@@ -9177,7 +9178,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     // (undocumented)
     readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
-    compactPayloadsBefore(cutoff: Date): Promise<number>;
+    compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoff: Date): Promise<number>;

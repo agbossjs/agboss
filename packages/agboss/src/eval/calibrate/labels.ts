@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DISAGREEMENT_KIND } from "../mine/mine-outputs.js";
 import type { EvalLabel } from "./calibration.js";
 
 /**
@@ -96,4 +97,101 @@ export function evalLabelOf(value: unknown): EvalLabelRead {
   const [issue] = parsed.error.issues;
   const reason = issue === undefined ? "not a label" : `${issue.path.join(".")}: ${issue.message}`;
   return { kind: "invalid", reason };
+}
+
+const DisagreementSchema = z.looseObject({
+  kind: z.literal(DISAGREEMENT_KIND),
+  schemaVersion: z.literal(1),
+  runId: text,
+  workflow: text,
+  node: z.string(),
+  judge: text,
+  judgePassed: z.boolean(),
+  humans: z.array(z.string()),
+});
+
+type CalibrationLineRead =
+  { readonly label: EvalLabel; readonly fromDisagreement: boolean } | { readonly reason: string };
+
+function disagreementLineOf(value: unknown): CalibrationLineRead {
+  const parsed = DisagreementSchema.safeParse(value);
+  if (!parsed.success) {
+    const [issue] = parsed.error.issues;
+    const field = issue?.path.join(".") ?? "";
+    const reason =
+      issue === undefined
+        ? "not a disagreement label"
+        : field === ""
+          ? issue.message
+          : `${field}: ${issue.message}`;
+    return { reason };
+  }
+  const { runId, judge, judgePassed, humans } = parsed.data;
+  return {
+    fromDisagreement: true,
+    label: {
+      runId,
+      executionId: runId,
+      judge,
+      labeler: "production-humans",
+      passed: !judgePassed,
+      failureTags: humans,
+    },
+  };
+}
+
+function calibrationLineOf(line: string): CalibrationLineRead {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return { reason: "not JSON" };
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === DISAGREEMENT_KIND
+  )
+    return disagreementLineOf(value);
+  const regular = lineOf(line);
+  return "reason" in regular ? regular : { label: regular.label, fromDisagreement: false };
+}
+
+/**
+ * Reads either standard `EvalLabel` lines or `agboss.judge-human-disagreement` lines exported by
+ * `agboss eval mine-traces --export-judge-labels` (#871 AC3, #1030). Multiple disagreement lines
+ * from different nodes of the same execution and judge merge their `failureTags`.
+ */
+export function calibrationLabelsOf(content: string): EvalLabelsRead {
+  const labels: EvalLabel[] = [];
+  const seenAt = new Map<
+    string,
+    { readonly line: number; readonly index: number; readonly fromDisagreement: boolean }
+  >();
+  const lines = content.split("\n");
+  for (const [index, raw] of lines.entries()) {
+    const line = index + 1;
+    if (raw.trim() === "") continue;
+    const read = calibrationLineOf(raw);
+    if ("reason" in read) return { kind: "invalid", line, reason: read.reason };
+    const { label, fromDisagreement } = read;
+    const key = keyOf(label);
+    const prev = seenAt.get(key);
+    if (prev !== undefined) {
+      if (fromDisagreement && prev.fromDisagreement) {
+        const prior = labels[prev.index];
+        if (prior !== undefined)
+          labels[prev.index] = {
+            ...prior,
+            failureTags: [...new Set([...prior.failureTags, ...label.failureTags])],
+          };
+        continue;
+      }
+      const reason = `a second label by ${label.labeler} of ${label.executionId} for ${label.judge} (the first on line ${String(prev.line)})`;
+      return { kind: "invalid", line, reason };
+    }
+    seenAt.set(key, { line, index: labels.length, fromDisagreement });
+    labels.push(label);
+  }
+  return { kind: "read", labels };
 }

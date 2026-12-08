@@ -247,3 +247,60 @@ describe("#1468: the limits the hidden run is left", () => {
     expect(noReports.values).toMatchObject({ "max-tokens": "10" });
   });
 });
+
+describe("#867, decision 130: eval.noBlindNodes at the end of the stage", () => {
+  const LINE = "{ mode: fast-gate, maxTokens: 900000 }";
+  const withNoBlind = (cwd: string, extra: string): GatesPolicy => {
+    writeFileSync(join(cwd, "gates.yaml"), `gates:\n  pull-request:\n    eval: ${LINE}\n${extra}`);
+    const policy = readGatesPolicy(cwd);
+    if (policy === undefined) throw new Error("no policy");
+    return policy;
+  };
+
+  const baselined = async (cwd: string): Promise<void> => {
+    const saved = await agboss(
+      ["eval", "run", "--application", APPLICATION, "--all", "--save-baseline"],
+      cwd,
+    );
+    expect(saved.code, saved.stderr).toBe(0);
+  };
+
+  it("on Day 0 the stage's own fresh reports verify the node: the old baselines do not decide", async () => {
+    const { cwd } = policyOf("pull-request", LINE);
+    const policy = withNoBlind(cwd, "eval:\n  noBlindNodes: true\n");
+
+    const stage = await evalStage(contextOf(cwd, {}), "pull-request", policy);
+
+    expect(stage.report).toEqual({ stage: "eval", status: "passed", exitCode: 0 });
+  });
+
+  it("after the first baseline an unsigned case verifies nothing: [eval.blind-nodes], exit 7, once the suites passed", async () => {
+    const { cwd } = policyOf("pull-request", LINE);
+    await baselined(cwd);
+    const policy = withNoBlind(cwd, "eval:\n  noBlindNodes: true\n");
+    const context = contextOf(cwd, {});
+
+    const stage = await evalStage(context, "pull-request", policy);
+
+    expect(stage.report).toEqual({ stage: "eval", status: "failed", exitCode: 7 });
+    expect(stage.stop?.failure.code).toBe("eval.blind-nodes");
+    expect(stage.stop?.failedStage).toBe("eval");
+    expect(context.said.join("\n")).toContain("eval.blind-nodes");
+  });
+
+  it("is off unless asked, and a trigger's own line wins over the project's", async () => {
+    const { cwd } = policyOf("pull-request", LINE);
+    await baselined(cwd);
+    const off = await evalStage(contextOf(cwd, {}), "pull-request", withNoBlind(cwd, ""));
+    expect(off.report.status).toBe("passed");
+
+    writeFileSync(
+      join(cwd, "gates.yaml"),
+      "gates:\n  pull-request:\n    eval: { mode: fast-gate, maxTokens: 900000, noBlindNodes: false }\neval:\n  noBlindNodes: true\n",
+    );
+    const policy = readGatesPolicy(cwd);
+    if (policy === undefined) throw new Error("no policy");
+    const stage = await evalStage(contextOf(cwd, {}), "pull-request", policy);
+    expect(stage.report.status).toBe("passed");
+  });
+});

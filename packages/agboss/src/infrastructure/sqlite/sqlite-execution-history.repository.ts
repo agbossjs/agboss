@@ -112,15 +112,15 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     );
   }
 
-  compactPayloadsBefore(cutoff: Date): Promise<number> {
+  compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number> {
     // one transaction: each row's check and its write are one step, so a concurrent `appendFeedback` or `markAnomaly`
     // comes before it (the row is skipped) or after it (it adds to the compacted row)
+    const { database } = this.connection;
+    const write = (record: ExecutionHistoryRecord): void => {
+      this.#write(record);
+    };
     return Promise.resolve(
-      this.connection.transaction(() =>
-        compactRows(this.connection.database, cutoff, recordOf, (record) => {
-          this.#write(record);
-        }),
-      ),
+      this.connection.transaction(() => compactRows(database, cutoff, recordOf, write, limit)),
     );
   }
 
@@ -215,12 +215,8 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
         "INSERT OR REPLACE INTO execution_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(...columnsOf(record));
-    actors.index(
-      HISTORY_ACTORS,
-      record.tenantId,
-      [record.executionId],
-      actorIdsOf(ActorShape.History, record),
-    );
+    const ids = actorIdsOf(ActorShape.History, record);
+    actors.index(HISTORY_ACTORS, record.tenantId, [record.executionId], ids);
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */

@@ -448,6 +448,8 @@ export interface EvalJudgeCalibration {
     readonly metrics: readonly EvalMetricGroup[];
     readonly n: number;
     readonly scores?: EvalScoreCounts;
+    readonly tnr?: number;
+    readonly tpr?: number;
 }
 
 // @public
@@ -542,6 +544,7 @@ export interface EvalModelUse {
     readonly kind: ComponentKind;
     // (undocumented)
     readonly model: string;
+    readonly modelSnapshot?: string;
     // (undocumented)
     readonly provider: string;
 }

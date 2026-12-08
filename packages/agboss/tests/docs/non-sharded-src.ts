@@ -600,8 +600,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/core/stored-json.ts",
   ]),
   ...reviewed(
-    "fans out each execution event to the observers and logs observer failures; no rules",
-    ["src/core/observer-manager.ts", "src/core/observer-call.ts"],
+    "fans out each execution event to the observers and logs observer failures; no rules (the call itself is in the effect-guard shard)",
+    ["src/core/observer-manager.ts"],
   ),
   ...reviewed("the description of an application (docs and reports): read-only", [
     "src/describe/a2a-agents.ts",

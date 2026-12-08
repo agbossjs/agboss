@@ -84,21 +84,35 @@ npx agboss eval mine-traces \
   --export-judge-labels eval/labels/desk-eval-suite.jsonl \
   --json
 
-# 2. Compute Cohen's κ and disagreement breakdown offline at $0
+# 2. Compute TPR, TNR, Cohen's κ and disagreement breakdown offline against score-traces at $0
 npx agboss eval calibrate \
-  --report .agboss/eval/latest.run.json \
+  --traces .agboss/scores.jsonl \
   --labels eval/labels/desk-eval-suite.jsonl \
   --json
 ```
 
-3. Refine the `@Judge` prompt rubric, threshold, or model family (`[judge.same-model-family]`). If
-   more contrast or adversarial fixtures are needed, draft them with
-   `npx agboss eval seed-judge <Judge> --max-spend 1.50 --json` and inspect them via
-   `npx agboss eval review --judge <Judge> --list --json`.
-4. **STOP for human sign-off (`#1467`)**: hand the list to a human to run
-   `npx agboss eval approve --judge <Judge> --fixture <ids> --key <path>` and
-   `npx agboss eval approve --item judge:<name> --kind calibration --reason "Recalibrated against prod labels" --key <path>`.
-5. Re-score visible baselines at `$0` agent cost (`[eval.judge-changed]`):
+3. Refine the `@Judge` prompt rubric, threshold, or model family (`[judge.same-model-family]`).
+   Test the updated `@Judge` live against saved masked inputs at `$0` agent cost (capped by
+   `--max-spend` / `--max-tokens`; honors `--profile` judge overrides):
+
+```bash
+npx agboss eval calibrate \
+  --judge <Judge> \
+  --live \
+  --report .agboss/eval/latest.run.json \
+  --labels eval/labels/desk-eval-suite.jsonl \
+  --max-spend 0.50 \
+  --max-tokens 100000 \
+  --json
+# Or test directly against exported traces (--traces .agboss/acme-traces.jsonl --labels ...)
+# or held-out fixtures (--fixtures eval-suites/judges/<judge>.fixtures.jsonl)
+```
+
+If more contrast or adversarial fixtures are needed, draft them with
+`npx agboss eval seed-judge <Judge> --max-spend 1.50 --json` and inspect them via
+`npx agboss eval review --judge <Judge> --list --json`. 4. **STOP for human sign-off (`#1467`)**: hand the list to a human to run
+`npx agboss eval approve --judge <Judge> --fixture <ids> --key <path>` and
+`npx agboss eval approve --item judge:<name> --kind calibration --reason "Recalibrated against prod labels" --key <path>`. 5. Re-score visible baselines at `$0` agent cost (`[eval.judge-changed]`):
 
 ```bash
 npx agboss eval rescore-baseline \

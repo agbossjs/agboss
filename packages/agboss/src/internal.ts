@@ -151,6 +151,7 @@ export type { DescribedModelProvider } from "./describe/model-providers.js";
 export { describedLimitsOf, worstCaseLimitsOf, type DescribedLimits } from "./describe/limits.js";
 export { stepsRangeOf, type StepsRange } from "./flow/analyse/steps.js";
 export { executeWithoutInputCheck } from "./app/execute-without-input-check.js";
+export { executionFieldsOf, tenantFieldsOf } from "./flow/context/context-values.js";
 export { contextsOutsideExecution, type RuntimeContexts } from "./flow/context/runtime-contexts.js";
 export {
   defaultSourceOf,

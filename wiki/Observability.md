@@ -506,7 +506,9 @@ meter the app is given, by a built-in observer called before yours: [Metrics](Me
 The container creates observers at app start. Assembly rejects an observer with no hook
 (`[observer.no-hooks]`) or a misspelled one (`[observer.unknown-hook]`, `did you mean onToolEnd?`).
 An observer that throws is a warning in the application's log (`observer.failed`) and never fails
-the execution.
+the execution. An observer is `at-least-once` by definition: each hook runs outside the step that raised the event, so a write
+it makes (a metric, an audit mirror) is not held to that step's effect statements ([ADR-0041](ADR-0041-A-write-is-checked-twice))
+and does not count in its `sendOnce` external write (#1459).
 
 ## Example: a tracer
 

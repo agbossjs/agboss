@@ -6,11 +6,12 @@ import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { RUN_PROJECT_OPTIONS } from "./eval-run-project-options.js";
 import { EVAL_EXTRACT_SUBCOMMAND } from "./eval-extract-command.js";
 import { EVAL_MIGRATE_SUBCOMMAND } from "./eval-migrate-command.js";
+import { EVAL_CALIBRATE_SUBCOMMAND } from "./eval-calibrate-command.js";
 import { EVAL_JUDGE_SUBCOMMANDS } from "./eval-judges-commands.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EVAL_DOCS, EVAL_GROUP_DESCRIPTION } from "./eval-docs.js";
-import { APPLICATION, flag, PROFILE, text } from "./options.js";
+import { APPLICATION, flag, HEADLESS, PROFILE, text } from "./options.js";
 
 const HTML = text("html", "<file>", "write the run as one self-contained HTML report to this file");
 
@@ -20,9 +21,9 @@ export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces) or scored against the suites' checks without re-running a model (score-traces)",
   usage:
-    "agboss eval <run|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|variants|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
+    "run | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | variants | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -131,28 +132,13 @@ export const EVAL_COMMAND: CommandSpec = {
       positionals: "<run.json>",
       options: [HTML],
     },
-    calibrate: {
-      ...EVAL_DOCS.calibrate,
-      summary:
-        "a saved run's judges against people's labels: Cohen's κ, confusion, disagreements by metric",
-      usage: "agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]",
-      options: [
-        text("report", "<run.json>", "the run artifact whose judges are calibrated", {
-          required: true,
-        }),
-        text(
-          "labels",
-          "<labels.jsonl>",
-          "the labels, one JSON line each (default eval/labels/<suite>.jsonl)",
-        ),
-      ],
-    },
+    ...EVAL_CALIBRATE_SUBCOMMAND,
     ui: {
       ...EVAL_DOCS.ui,
       summary:
         "a folder of run artifacts served on 127.0.0.1 behind a token: the runs, each run's report, labels and κ, a run saved as a draft (a draft gates nothing) — nothing runs",
       usage:
-        "agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--application <path>]",
+        "agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--headless] [--application <path>]",
       options: [
         text("dir", "<folder>", "the folder of run artifacts (*.json)", {
           default: ".agboss/eval",
@@ -165,6 +151,7 @@ export const EVAL_COMMAND: CommandSpec = {
           default: "eval/failure-taxonomy.yaml",
         }),
         text("labeler", "<name>", "who labels, as the forms start (default: the system user)"),
+        HEADLESS,
         APPLICATION,
       ],
     },

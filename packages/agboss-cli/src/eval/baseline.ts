@@ -176,9 +176,11 @@ const slicesText = (slices: readonly EvalSliceComparison[], file: string): strin
 
 const paretoText = (one: EvalParetoBreach): string => one.metric;
 
-/** `provider/model`, how a use is named in a warning. */
+/** `provider/model` (and `@snapshot` when one is pinned), how a use is named in a warning. */
 const useText = (use: EvalModelUse | undefined): string =>
-  use === undefined ? "none" : `${use.provider}/${use.model}`;
+  use === undefined
+    ? "none"
+    : `${use.provider}/${use.model}${use.modelSnapshot === undefined ? "" : `@${use.modelSnapshot}`}`;
 
 /** The components whose model differs between two lists (a component in one only counts). */
 function drifted(before: readonly EvalModelUse[], now: readonly EvalModelUse[]) {

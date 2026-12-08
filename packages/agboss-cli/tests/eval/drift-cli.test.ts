@@ -73,6 +73,16 @@ describe("runIdentityChanged", () => {
     ).toBe(true);
     expect(runIdentityChanged(baseline, runOf({ cases: [], judges: [use("j", "m")] }))).toBe(true);
   });
+  it("is true when a model's explicit snapshot moved or appeared, and false when it is the same", () => {
+    const snap = (modelSnapshot: string): EvalModelUse => ({
+      ...use("agent", "gpt-4.1"),
+      modelSnapshot,
+    });
+    const pinned = runOf({ cases: [], models: [snap("s-1")] });
+    expect(runIdentityChanged(pinned, runOf({ cases: [], models: [snap("s-1")] }))).toBe(false);
+    expect(runIdentityChanged(pinned, runOf({ cases: [], models: [snap("s-2")] }))).toBe(true);
+    expect(runIdentityChanged(baseline, pinned)).toBe(true);
+  });
   it("fails closed: what a baseline did not keep cannot be told, so it counts as changed", () => {
     expect(runIdentityChanged(runOf({ cases: [], models: undefined }), runOf({ cases: [] }))).toBe(
       true,
@@ -101,6 +111,24 @@ describe("withDrift", () => {
     expect(found?.unpinnedDependencies.map((one) => [one.kind, one.name])).toEqual([
       ["model-alias", "agent"],
     ]);
+  });
+
+  it("a model pinned by an explicit snapshot is not listed as an alias", () => {
+    const pinnedRun = runOf({
+      cases: ran.cases,
+      models: [{ ...use("agent", "gpt-4.1"), modelSnapshot: "s-1" }],
+    });
+    const pinnedBase = runOf({
+      cases: baseline.cases,
+      models: [{ ...use("agent", "gpt-4.1"), modelSnapshot: "s-1" }],
+    });
+    const found = withDrift(
+      compareEvalRuns(pinnedBase, pinnedRun, "b"),
+      pinnedRun,
+      pinnedBase,
+      [],
+    ).drift;
+    expect(found?.unpinnedDependencies.map((one) => one.kind)).not.toContain("model-alias");
   });
 
   it("a changed model is a RegressionDetected: the provider is not blamed for a change the build made", () => {

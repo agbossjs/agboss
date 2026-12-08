@@ -1,5 +1,6 @@
 import { EVOLVE_CODES } from "./cli-codes-evolve.js";
 import { HOLDOUT_CODES } from "./cli-codes-holdout.js";
+import { RUN_CODES } from "./cli-codes-run.js";
 import { OTHER_CODES } from "./cli-codes-other.js";
 import { GATE_EVAL_CODES } from "./cli-codes-gate-eval.js";
 import { SOURCE_CODES } from "./cli-codes-source.js";
@@ -74,8 +75,8 @@ export const USAGE_CODES: readonly CliCode[] = [
   ),
   usage(
     "usage.tty-required",
-    "the command is for a person at a terminal, and there is none",
-    "use the read-only form for a script (agboss eval review --list --json)",
+    "the command needs an interactive terminal, and stdin is not one (or --json asked for machine output on an interactive command)",
+    "use the non-interactive form: agboss run --json (instead of chat), --yes (on create), --list --json (on eval review), or --headless (on dev, studio, eval ui, hub ui)",
   ),
   usage(
     "usage.human-touch-required",
@@ -193,12 +194,6 @@ export const USAGE_CODES: readonly CliCode[] = [
   ),
   usage("records.tenant-required", "the command needs --tenant <id> (or --all-tenants)"),
   usage("scaffold.usage", "the scaffold was asked for something it cannot write"),
-  usage(
-    "start.not-found",
-    "the workflow has no start of that name",
-    "agboss describe lists the starts",
-  ),
-  usage("start.required", "the application has several starts: name one", "--start <full name>"),
 ];
 
 /** Every code a command can end with. */
@@ -207,6 +202,7 @@ export const CLI_CODES: readonly CliCode[] = [
   ...EVOLVE_CODES,
   ...HOLDOUT_CODES,
   ...OTHER_CODES,
+  ...RUN_CODES,
   ...GATE_EVAL_CODES,
   ...SUPPLY_CHAIN_CODES,
   ...SOURCE_CODES,

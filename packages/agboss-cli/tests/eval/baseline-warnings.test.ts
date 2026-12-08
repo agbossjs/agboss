@@ -56,6 +56,27 @@ describe("#1328d: what a baseline ran on", () => {
     expect(environmentWarningsOf(noRecord, withJudge)).toEqual([]);
   });
 
+  it("a changed modelSnapshot is drift, of a model and of a judge, and is named with its @snapshot", () => {
+    const pinned = (component: string, snapshot?: string): EvalModelUse => ({
+      ...use(component, "m1"),
+      ...(snapshot === undefined ? {} : { modelSnapshot: snapshot }),
+    });
+    const baseline = reportOf({
+      models: [pinned("desk-agent", "m1-2026-01"), pinned("b")],
+      judges: [pinned("grounded-judge", "j1-2026-01")],
+    });
+    const run = reportOf({
+      models: [pinned("desk-agent", "m1-2026-02"), pinned("b")],
+      judges: [pinned("grounded-judge")],
+    });
+
+    expect(environmentWarningsOf(baseline, run)).toEqual([
+      "model drift: desk-agent ran on openrouter/m1@m1-2026-01 in the baseline, on openrouter/m1@m1-2026-02 now",
+      "judge drift: grounded-judge ran on openrouter/m1@j1-2026-01 in the baseline, on openrouter/m1 now — a changed verdict may be the judge's, not the candidate's",
+    ]);
+    expect(environmentWarningsOf(baseline, baseline)).toEqual([]);
+  });
+
   it("names each component that moved, not the first: a component that kept its model beside one that changed", () => {
     const baseline = reportOf({ models: [use("a", "m1"), use("b", "m1")], judges: [] });
     const run = reportOf({ models: [use("a", "m1"), use("b", "m2")], judges: [] });
