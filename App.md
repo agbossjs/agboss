@@ -224,6 +224,7 @@ pauses and leases live in the instance and are gone after a restart. Where the d
 ledger, pauses, leases, trees, rate limits, checkpoints, the child queue, history, …) is created by the
 driver over one connection; `{ database, cluster?, objects? }` adds a `@ClusterStorage` (Redis) and an
 `@ObjectStorage` (files) beside it ([Several instances → SQLite](Several-instances#sqlite--several-instances-on-one-machine)).
+A SQLite file the framework creates for the application is private: its new folders are `0700`, the new file (with its `-wal` and `-shm`) `0600`; a file that already exists keeps its mode (#998).
 A store of your own `extends` its contract and is a driver's store, written with `defineStorageDriver`
 ([Your own store](Your-own-store)). A workflow run on its own (`agboss eval`,
 `createAppDeps`) uses the infrastructure of the one application that lists it.

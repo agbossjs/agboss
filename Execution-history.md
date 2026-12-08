@@ -27,7 +27,10 @@ export class DeskDatabaseStorage {}
   version: "1.0.0",
   workflows: [DeskWorkflow],
   storage: DeskDatabaseStorage, // SQLite: its stores keep the history too
-  retention: { executionRecords: hours(24 * 30) }, // unset → nothing is kept (the default)
+  retention: {
+    executionRecords: hours(24 * 30), // unset → nothing is kept (the default)
+    fullPayloadGraceWindow: hours(72), // opt-in (#865): strip unflagged heavy payloads after 72 h (default Ttl.Forever)
+  },
 })
 export class DeskApplication {}
 ```
@@ -46,6 +49,14 @@ export class DeskApplication {}
 - **Removed** by the recovery sweep (every 30 s, on the `Clock`) once it ended longer ago than
   `retention.executionRecords`; a record still paused or running is never removed. A `Running` header whose root ended or is gone
   (a crash, a failed save) is pruned by the sweep once it is an hour old.
+- **Payload compaction (`retention.fullPayloadGraceWindow`, #865)**: opt-in (`Ttl.Forever` / unset by
+  default; recommended `hours(72)`). When set, the recovery sweep on the business clock strips the
+  heavy payloads of ended records older than `fullPayloadGraceWindow` that have neither `feedback`
+  nor `anomalies` in bounded batches per look (`compactPayloadsBefore(cutoff, 500)`), setting
+  `payloadCompacted: true` while keeping headers, `path`, `spend`, errors, `finish`, `feedback`,
+  `anomalies` and compacted memory summaries. When `retention.fullPayloadGraceWindow` is shorter than
+  `gates.schedule.eval.every` in `gates.yaml`, `agboss gate check` warns
+  `[retention.compaction-shorter-than-schedule]`.
 - On the built-in in-memory store it warns **`[application.in-memory-execution-history]`** — each
   instance keeps its own, another instance and `agboss executions export` do not see them, a restart
   loses them (an error under `language: { warnings: error }`). A `@DatabaseStorage` with a durable driver (`SqliteDriver`, PostgreSQL, MongoDB) keeps it in
@@ -95,7 +106,7 @@ created by its driver, Spring Data names:
 | `query(search)` | the records a search reads, oldest start first (then tenant, then execution id), a page by a **keyset cursor** (#1030): `{ tenantId?, from, to, workflow?, routeSignature?, status?, hasFeedback?, hasAnomaly?, cursor?, limit? }`, the filters run in the store over its indexes — a page holds `limit` records unless it is the last, and a record written or removed between two pages never makes another skipped or repeated |
 | `appendFeedback(tenantId, executionId, entry)` | appends one piece of feedback to a running, paused or ended record in one atomic step; `false`, no row made, when the store has no such record |
 | `markAnomaly(tenantId, executionId, mark)` | appends one anomaly mark to a record of any status in one atomic step (#865); a code the record already has is kept once; `false`, no row made, when the store has no such record |
-| `compactPayloadsBefore(cutoff)` | strips the payloads (`payloadCompacted: true`) of every ended record that ended before `cutoff` and has neither feedback nor an anomaly mark, each in one step with that check, and gives how many it compacted (#865): a record flagged by `appendFeedback` or `markAnomaly` is never stripped, in either order of the race |
+| `compactPayloadsBefore(cutoff, limit?)` | strips the payloads (`payloadCompacted: true`) of up to `limit` ended records (every matching record when `limit` is omitted) that ended before `cutoff` and have neither feedback nor an anomaly mark, each in one step with that check, and gives how many it compacted (#865): a record flagged by `appendFeedback` or `markAnomaly` is never stripped, in either order of the race |
 | `deleteRunning(tenantId, executionId)` | the sweep: removes a header row only while it is still `Running` |
 | `deleteByEndedAtBefore(cutoff)` | the sweep: removes what ended before `cutoff` |
 
