@@ -127,6 +127,12 @@ that holds an actor's identity. The fault cases freeze a writer inside each payl
 began, refuse a start meanwhile, ask twice and refuse an actor who is the one assignee of an open pause. A column the data map calls
 personal that no canary reaches fails by name, so a store that gains a field has to give it a case.
 
+A second case reads the same rows before and after an erasure and an actor's anonymisation and fails on any collection or
+column that no store's data map declares, so a backend with no column catalog (MongoDB, Redis) is held to its map on the
+documents the stores really wrote, an empty database included. `dataMapContract` takes `{ schema }` (SQLite, PostgreSQL: tables and
+columns proved 1 to 1 from the catalog) or `{ collections }` (MongoDB: the collection names proved 1 to 1; the fields are the erasure case's).
+A world's `rawRows()` leaves out the backend's own bookkeeping (the schema version, a test's scratch collection).
+
 The cases that need the application's layer run over the same stores: the `OrderedCheckpointSaver` a loop writes through when the
 host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
 (the request fails closed with nothing erased and its block kept; `abandonUndo` goes on and names the tree; a request asked again
