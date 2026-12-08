@@ -6,6 +6,8 @@ import type { ExecutionHistoryRecord } from "../../infrastructure/execution-hist
 import { newMessage, REPLY } from "./a2a-direct-message-data.js";
 import { COMPLETED, messageKeyOf, newTask, saved } from "./a2a-task-data.js";
 import { recordOf } from "./execution-history-data.js";
+import { answerOf } from "./pause-answer-data.js";
+import { actorOf } from "./erasure-plant-records.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { queuedChild } from "./queued-child.js";
 import { fileOf } from "./file-contract-support.js";
@@ -170,6 +172,13 @@ export async function plantHistory(
     tenantId: subject.tenantId,
     threadId: subject.threadId,
     input: { text: ledger.of(subject, "executionHistory.record") },
+    // the approval it embeds names who answered and who was asked: the identity a backend indexes a record by
+    pauses: [
+      {
+        ...answerOf(actorOf(subject.tenantId, "x"), true),
+        assignees: [actorOf(subject.tenantId, "x"), actorOf(subject.tenantId, "y")],
+      },
+    ],
   });
   await stores.executionHistory?.save(record);
   await stores.a2aFiles?.save(

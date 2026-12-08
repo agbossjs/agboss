@@ -62,6 +62,12 @@ export interface ErasureContractTarget {
   reset?(): void | Promise<void>;
   /** The set's stores over one backing store, built on the case's clocks and the instance's identity. */
   world(context: StoreInstanceContext): ErasureWorld | Promise<ErasureWorld>;
+  /**
+   * The raw-row columns of this backend the plan cannot reach through the stores' API, keyed `collection.column` by the
+   * backend's own collection names (the data map's), each with the reason: reviewed, never silent. The contract's own
+   * `UNPLANTABLE` names the SQLite collections; a backend whose collections are named otherwise lists its columns here.
+   */
+  readonly unplantable?: ReadonlyMap<string, string>;
 }
 
 /** Every text a canary starts with: what the sweep looks for. */

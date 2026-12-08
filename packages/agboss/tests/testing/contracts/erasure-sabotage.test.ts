@@ -3,7 +3,11 @@
  * that erases a neighbour's rows with its own, one that forgets to anonymise, one that never stores a field the plan planted.
  */
 import { describe, expect, it } from "vitest";
-import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
+import {
+  erasureCases,
+  UNPLANTABLE,
+  unplantableOf,
+} from "../../../src/testing/contracts/erasure-cases.js";
 import type {
   ErasureStores,
   ErasureContractTarget,
@@ -145,5 +149,20 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
     const target = holding(() => []);
     const text = await failureOf(target, "no rows");
     expect(text).toContain("proves nothing");
+  });
+});
+
+describe("#1472: the columns the plan is excused from", () => {
+  const target = (unplantable?: ReadonlyMap<string, string>): ErasureContractTarget => ({
+    ...sqliteErasureTarget(),
+    ...(unplantable === undefined ? {} : { unplantable }),
+  });
+
+  it("are the contract's own, and a backend's own by its own collection names", () => {
+    const own = new Map([["agboss_pause_notices.problem", "a fixed code"]]);
+    expect([...unplantableOf(target())].sort()).toStrictEqual([...UNPLANTABLE.keys()].sort());
+    expect(unplantableOf(target(own)).has("agboss_pause_notices.problem")).toBe(true);
+    for (const column of UNPLANTABLE.keys())
+      expect(unplantableOf(target(own)).has(column)).toBe(true);
   });
 });
