@@ -157,6 +157,12 @@ describe("#1470: the SQLite schema and the maps name the same tables and columns
   }
 
   dataMapContract({ name: "SQLite", stores: SQLITE_STORES, schema });
+  // the same stores through the catalog-less target: the collection names alone, 1 to 1
+  dataMapContract({
+    name: "SQLite, collections only",
+    stores: SQLITE_STORES,
+    collections: () => [...schema().keys()],
+  });
 
   it("a table is declared by one store only", () => {
     const names = SQLITE_STORES.flatMap((store) => Object.keys(mapOf(store).collections));

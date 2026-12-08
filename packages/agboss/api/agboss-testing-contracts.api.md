@@ -74,14 +74,26 @@ export interface ContractTarget<TStore> {
 export function costLedgerContract(target: ContractTarget<CostLedgerRepository>): void;
 
 // @public
+export interface DataMapCollectionsTarget {
+    // (undocumented)
+    readonly collections: () => readonly string[] | Promise<readonly string[]>;
+    readonly name: string;
+    readonly stores: readonly Class[];
+}
+
+// @public
 export function dataMapContract(target: DataMapTarget): void;
 
 // @public
-export interface DataMapTarget {
+export interface DataMapSchemaTarget {
     readonly name: string;
+    // (undocumented)
     readonly schema: () => ReadonlyMap<string, readonly string[]> | Promise<ReadonlyMap<string, readonly string[]>>;
     readonly stores: readonly Class[];
 }
+
+// @public
+export type DataMapTarget = DataMapSchemaTarget | DataMapCollectionsTarget;
 
 // @public
 export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & {
@@ -373,6 +385,8 @@ export interface VirtualClockOptions {
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "tasks".
+// src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "schema".
+// src/testing/contracts/data-map.contract.ts - (ae-undocumented) Missing documentation for "collections".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "leases".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "records".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "pausedExecutions".

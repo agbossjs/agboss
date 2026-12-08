@@ -7,6 +7,7 @@ import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
 import type {
   ErasureStores,
   ErasureContractTarget,
+  RawRow,
 } from "../../../src/testing/contracts/erasure-data.js";
 import type { StoreErasure } from "../../../src/infrastructure/execution-erasure.js";
 import { ErasureKind, isErasable } from "../../../src/infrastructure/execution-erasure.js";
@@ -34,6 +35,19 @@ const broken = (change: (stores: ErasureStores) => ErasureStores): ErasureContra
     world: async (context) => {
       const world = await real.world(context);
       return { ...world, stores: change(world.stores) };
+    },
+  };
+};
+
+/** The SQLite target whose raw rows `change` rewrites: a backend that holds more than its stores declare. */
+const holding = (change: (rows: readonly RawRow[]) => readonly RawRow[]): ErasureContractTarget => {
+  const real = sqliteErasureTarget();
+  return {
+    ...real,
+    name: "SQLite with an undeclared field",
+    world: async (context) => {
+      const world = await real.world(context);
+      return { ...world, rawRows: async () => change(await world.rawRows()) };
     },
   };
 };
@@ -108,5 +122,28 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
     });
     const text = await failureOf(target, "dropped field");
     expect(text).toContain("meshRequests.response of t-a/o-1");
+  });
+
+  it("a column no data map declares fails the no-undeclared case, named", async () => {
+    const target = holding((rows) =>
+      rows.map((row, index) =>
+        index === 0 ? { ...row, cells: { ...row.cells, surprise: "x" } } : row,
+      ),
+    );
+    const text = await failureOf(target, "undeclared column");
+    expect(text).toContain("no data map");
+    expect(text).toMatch(/\.surprise/);
+  });
+
+  it("a collection no data map declares fails the no-undeclared case, named", async () => {
+    const target = holding((rows) => [...rows, { collection: "shadow_table", cells: { a: "1" } }]);
+    const text = await failureOf(target, "undeclared collection");
+    expect(text).toContain("shadow_table");
+  });
+
+  it("an empty world fails the no-undeclared case: it proves nothing", async () => {
+    const target = holding(() => []);
+    const text = await failureOf(target, "no rows");
+    expect(text).toContain("proves nothing");
   });
 });

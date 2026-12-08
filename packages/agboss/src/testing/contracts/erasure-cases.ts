@@ -11,7 +11,7 @@ import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
 import { plantAll } from "./erasure-plant.js";
-import { actorBearingOf, gapsOf, hitsOf } from "./erasure-sweep.js";
+import { actorBearingOf, gapsOf, hitsOf, undeclaredIn } from "./erasure-sweep.js";
 import { erased, expectNone, expectSame, inWorld, treeCanaries, where } from "./erasure-world.js";
 
 /**
@@ -153,6 +153,29 @@ const planCase = (target: ErasureContractTarget): ErasureCase => ({
     }),
 });
 
+/**
+ * No raw row, before or after an erasure and an actor's anonymisation, is in a collection no data map declares or has a
+ * column no data map declares (a store that grows a column without a kind fails here, on a backend with no column catalog).
+ */
+const undeclaredCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "no undeclared collection or column: every raw row, before and after an erasure and an anonymisation, is in a declared collection and holds declared columns only",
+  run: () =>
+    inWorld(target, async (world) => {
+      await plantAll(world.world.stores, world.ledger);
+      const before = await world.world.rawRows();
+      expect(before.length, "the plan wrote nothing, the case proves nothing").toBeGreaterThan(0);
+      const [subject] = ACTORS;
+      if (subject === undefined) throw new Error("the contract has no actor");
+      await erased(world, { tenantId: "t-a", ownerId: "o-1" });
+      await erased(world, { tenantId: subject.tenantId, actorId: subject.actorId });
+      const after = await world.world.rawRows();
+      expectNone(
+        undeclaredIn(world.world.stores, [...before, ...after]),
+        "in the raw rows and in no data map",
+      );
+    }),
+});
+
 /** An instance frozen inside a write when its tree's owner is erased: when it thaws, the write leaves nothing in the rows. */
 const lateCase = (target: ErasureContractTarget, writer: LateWriter): ErasureCase => ({
   name: `${writer.name}, written by an instance frozen when its owner's erasure ran, leaves nothing in the rows when it thaws`,
@@ -182,6 +205,7 @@ export const erasureCases = (
   withFaults = true,
 ): readonly ErasureCase[] => [
   planCase(target),
+  undeclaredCase(target),
   ...SCOPES.map((scope) => scopeCase(target, scope)),
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),
   actorCase(target),

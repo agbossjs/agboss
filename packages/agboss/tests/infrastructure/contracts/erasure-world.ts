@@ -24,7 +24,7 @@ import { connectionTo, temporarySqlitePath } from "./store-kinds.js";
 
 /**
  * The core's SQLite stores as the target of the erasure contract (#1472): every store on one file, and every table of that
- * file read as it is (a blob as its text), never through a store.
+ * file (but the schema version's own) read as it is (a blob as its text), never through a store.
  */
 
 const textOf = (value: SQLOutputValue): string => {
@@ -36,7 +36,9 @@ const textOf = (value: SQLOutputValue): string => {
 /** Every row of every table of the connection's file. */
 function rowsOf(database: ReturnType<typeof connectionTo>["database"]): readonly RawRow[] {
   const tables = database
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'agboss_schema'",
+    )
     .all()
     .map((row) => String(row.name));
   return tables.flatMap((table) => {
