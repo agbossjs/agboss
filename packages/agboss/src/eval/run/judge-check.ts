@@ -24,8 +24,6 @@ import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import type { Class } from "../../components/injection.js";
 import { judgeBindingOf, type JudgeBinding } from "../../llm/registry.js";
-import { ModelKind } from "../../models/model-kind.js";
-import type { EvalModelUse } from "./ran-on.js";
 import { judgeThroughReplay, markVerdict, type JudgeReplayAsk } from "../replay/judge-replay.js";
 import { CheckStatus } from "../suite/checks.js";
 
@@ -94,7 +92,7 @@ function judgeModelSpecOf(
  * suite's, else the application's — never the candidate workflow's own binding of a judge, so a
  * candidate does not grade itself.
  */
-function bindingOf(
+export function bindingOf(
   deps: AppDeps,
   meta: JudgeRecord,
   suiteProvider: Class | undefined,
@@ -223,26 +221,4 @@ async function liveJudgeCheck(
     const reason = `${meta.name} threw: ${error instanceof Error ? error.message : String(error)}`;
     return { check: meta.name, kind: EvalCheckKind.Judge, status: CheckStatus.Failed, reason };
   }
-}
-
-/**
- * The model a model judge of the suite runs on, as the report's `judges` says (a code judge has
- * none): the judge's pinned provider, else the suite's, else the application's default (`default`).
- */
-export function judgeUseOf(
-  deps: AppDeps,
-  judge: Class<object>,
-  suiteProvider: Class | undefined,
-): EvalModelUse | undefined {
-  const { meta } = checkedJudgeOf(`eval judge`, judge);
-  const binding = bindingOf(deps, meta, suiteProvider);
-  if (binding === undefined) return undefined;
-  const pinned = meta.modelProvider ?? suiteProvider;
-  const provider =
-    pinned === undefined
-      ? binding.kind === ModelKind.Chat
-        ? (binding.chat.settings.modelProvider ?? "default")
-        : "default"
-      : modelProviderOf(pinned).name;
-  return { component: meta.name, kind: ComponentKind.Judge, model: binding.model, provider };
 }

@@ -14,7 +14,7 @@ import { caseHashOf } from "./case-hash.js";
 import { caseExpectationOf } from "./expectation.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
-import { judgeUseOf } from "./judge-check.js";
+import { judgeUseOf } from "./judge-use.js";
 import { budgetFieldOf, meterOfRun, type SpendMeter } from "./spend-meter.js";
 import { EvalWorkers, onWorkers, workersOf } from "./eval-workers.js";
 import { casesOfTier, labelsOf } from "./case-labels.js";
