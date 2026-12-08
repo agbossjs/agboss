@@ -100,3 +100,32 @@ export function actorBearingOf(stores: ErasureStores): ReadonlySet<string> {
   }
   return found;
 }
+
+/** Every collection a world's stores declare, with the columns each declares: the union of their data maps. */
+export function declaredColumnsOf(stores: ErasureStores): ReadonlyMap<string, ReadonlySet<string>> {
+  const found = new Map<string, Set<string>>();
+  for (const name of STORE_NAMES) {
+    const store = stores[name];
+    const map = store === undefined ? undefined : dataMapOf(store.constructor);
+    for (const [collection, declared] of Object.entries(map?.collections ?? {})) {
+      const columns = found.get(collection) ?? new Set<string>();
+      for (const column of Object.keys(declared.columns)) columns.add(column);
+      found.set(collection, columns);
+    }
+  }
+  return found;
+}
+
+/** The `collection` or `collection.column` of every raw row's collection and cell the data maps do not declare. */
+export function undeclaredIn(stores: ErasureStores, rows: readonly RawRow[]): readonly string[] {
+  const declared = declaredColumnsOf(stores);
+  const found = new Set<string>();
+  for (const { collection, cells } of rows) {
+    const columns = declared.get(collection);
+    if (columns === undefined) found.add(collection);
+    else
+      for (const column of Object.keys(cells))
+        if (!columns.has(column)) found.add(`${collection}.${column}`);
+  }
+  return [...found].sort();
+}

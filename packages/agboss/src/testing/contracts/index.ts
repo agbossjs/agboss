@@ -21,7 +21,12 @@ export type {
   ContractTarget,
   StoreInstanceContext,
 } from "./instance-context.js";
-export { dataMapContract, type DataMapTarget } from "./data-map.contract.js";
+export {
+  dataMapContract,
+  type DataMapCollectionsTarget,
+  type DataMapSchemaTarget,
+  type DataMapTarget,
+} from "./data-map.contract.js";
 export { erasureContract } from "./erasure.contract.js";
 export type { ErasureStores, ErasureContractTarget, ErasureWorld, RawRow } from "./erasure-data.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
