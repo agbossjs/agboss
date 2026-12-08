@@ -53,7 +53,7 @@ export async function cancelledPaused(
   // a cancel of a tree whose checkpoint no key opens (#1401, #1458) fails closed before its mark is written
   await assertUndoReadable(deps, { ...tree, startedVersion }, command);
   await requestedBy(parts, requested, thread, command);
-  const take = rootTakeOf(deps.pause, tree.runId, LeaseTakeoverReason.Cancelled);
+  const take = rootTakeOf(deps.pause, tree, LeaseTakeoverReason.Cancelled);
   const lease = await leases.hold(treeOf({ ...tree, startedVersion }), undefined, take);
   try {
     // a holder moved it meanwhile — not paused any more, or another run of the thread paused

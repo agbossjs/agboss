@@ -194,7 +194,13 @@ export async function atLeafCheckpoint(
   const parents = new Set<string>();
   const threadId: unknown = config.configurable?.thread_id;
   const namespace: unknown = config.configurable?.checkpoint_ns ?? "";
-  const thread = { configurable: { thread_id: threadId, checkpoint_ns: namespace } };
+  const thread = {
+    configurable: {
+      thread_id: threadId,
+      checkpoint_ns: namespace,
+      ...tenantAndRootOf(config.configurable),
+    },
+  };
   for await (const tuple of saver.list(thread)) {
     ids.add(tuple.checkpoint.id);
     const parent: unknown = tuple.parentConfig?.configurable?.checkpoint_id;

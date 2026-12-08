@@ -339,10 +339,10 @@ describe("#1366: a paused run", () => {
     await finishRun(made.ctx, stateOf({ finish: "" }));
 
     const tree = { tenantId: "tenant-1", runId: "run-1" };
-    expect(isWaiting).toHaveBeenCalledWith(made.graph, "run-1");
+    expect(isWaiting).toHaveBeenCalledWith(made.graph, tree);
     expect(waitingPausesOf).toHaveBeenCalledWith(made.graph, made.pauses, tree);
     expect(openPausesOf).toHaveBeenCalledWith(made.pauses, tree, { taken: new Set(["taken"]) });
-    expect(pausedLoopsOf).toHaveBeenCalledWith(made.graph, made.checkpointer, "run-1", made.isOpen);
+    expect(pausedLoopsOf).toHaveBeenCalledWith(made.graph, made.checkpointer, tree, made.isOpen);
   });
 
   it("is paused with its spend so far, waits where its pause is and has no finish; no memory is updated", async () => {

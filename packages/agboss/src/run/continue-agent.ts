@@ -52,11 +52,11 @@ export function withInitial(
 /** The initial state the run was started with, as its first checkpoint keeps it; none when it has none. */
 async function initialOf<TName extends string>(
   deps: AgentExecutionDeps<TName>,
-  runId: string,
+  run: { readonly runId: string; readonly tenantId: string },
 ): Promise<Partial<ExecutionStateType> | undefined> {
   const saver = readingGraphOf(deps).checkpointer;
   if (typeof saver !== "object") return undefined;
-  const tuple = await saver.getTuple(runConfig(runId));
+  const tuple = await saver.getTuple(runConfig(run.runId, run.tenantId));
   const initial: unknown = tuple?.checkpoint.channel_values[START_CHANNEL];
   // LangGraph boundary: the channel holds the update the run was started with (every field optional)
   return typeof initial === "object" ? (initial ?? undefined) : undefined;
@@ -75,12 +75,14 @@ export async function continueAgent<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   options: ContinueOptions = {},
 ): Promise<AgentExecutionOutput> {
-  const snapshot = await readingGraphOf(deps).getState(runConfig(interrupted.runId));
+  const snapshot = await readingGraphOf(deps).getState(
+    runConfig(interrupted.runId, interrupted.tenantId),
+  );
   // LangGraph boundary: a checkpoint's values are the flow's own state
   const read = snapshot.values as Partial<ExecutionStateType>;
   // saved before the hidden start task's writes (#1090): its input is still in the checkpoint's `__start__` channel
   const before = isInitialUnapplied(read)
-    ? withInitial(read, await initialOf(deps, interrupted.runId))
+    ? withInitial(read, await initialOf(deps, interrupted))
     : read;
   if (before.start === undefined || before.start === "" || before.usage === undefined) {
     const error = new NothingToRecoverError({

@@ -54,7 +54,7 @@ export async function sendReplacement(parts: ResendParts, pause: PauseRecord): P
   if (channel === undefined)
     throw new TypeError(`no channel ${pause.channel}: a reassigned pause cannot be asked`);
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
-  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId));
+  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree);
   const outcome = await callInFrame(
     { frame, timeout, clock, interruption: parts.interruption },

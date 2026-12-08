@@ -42,6 +42,7 @@ function partsOf(
   } = {},
 ) {
   const takes: LeaseTake[] = [];
+  const getTuple = vi.fn(() => Promise.resolve({ checkpoint: { id: "c-9" } }));
   const released = vi.fn(() => Promise.resolve());
   const completeIfStatus = vi.fn(() => Promise.resolve(true));
   const marks = [...(options.marks ?? [{}])];
@@ -63,7 +64,10 @@ function partsOf(
       pause:
         options.isWithoutPauses === true
           ? undefined
-          : { pauses: { findAllByTenantIdAndRootExecutionId: mocks.pauses } },
+          : {
+              pauses: { findAllByTenantIdAndRootExecutionId: mocks.pauses },
+              checkpointer: { getTuple },
+            },
       turns: {
         statusHistory: () =>
           Promise.resolve(options.history ?? [{ toStatus: "externally-paused" }]),
@@ -77,7 +81,17 @@ function partsOf(
     } as never,
   };
   const records = { statusHistory } as never;
-  return { parts, records, takes, released, completeIfStatus, tryHold, byIds, statusHistory };
+  return {
+    parts,
+    records,
+    takes,
+    released,
+    completeIfStatus,
+    tryHold,
+    byIds,
+    statusHistory,
+    getTuple,
+  };
 }
 
 beforeEach(() => {
@@ -86,6 +100,17 @@ beforeEach(() => {
 });
 
 describe("#1341c: the wake of a parked root", () => {
+  it("its take reads the head checkpoint of the root's thread under the record's tenant", async () => {
+    const { parts, records, takes, getTuple } = partsOf();
+
+    await wakeParkedOf(parts, records)(recordOf(ExecutionRecordStatus.Paused));
+
+    expect(await takes[0]?.checkpointIdOf?.()).toBe("c-9");
+    expect(getTuple).toHaveBeenCalledWith({
+      configurable: { thread_id: "root-1", tenant_id: "acme" },
+    });
+  });
+
   it("a parked orphan — paused, unfrozen, waiting at no pause — is marked running from the record under its lease, with the Unpause history row", async () => {
     const { parts, records, completeIfStatus, released, takes } = partsOf();
 

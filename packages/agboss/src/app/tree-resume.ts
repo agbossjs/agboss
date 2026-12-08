@@ -27,7 +27,7 @@ export async function treeResumeNow(
   passed?: ReadonlySet<string>,
 ): Promise<TreeResume | undefined> {
   if (deps.pause === undefined) return undefined;
-  const interrupts = await waitingInterruptsOf(readingGraphOf(deps), tree.runId);
+  const interrupts = await waitingInterruptsOf(readingGraphOf(deps), tree);
   if (interrupts.length === 0) return undefined;
   const records = await deps.pause.pauses.findAllByTenantIdAndRootExecutionId(
     tree.tenantId,

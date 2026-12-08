@@ -111,7 +111,9 @@ describe("#1366: recovery continues an execution from its last checkpoint", () =
 
     await continueAgent(interrupted, deps, { signal: undefined });
 
-    expect(getState).toHaveBeenCalledWith({ configurable: { thread_id: "run-1" } });
+    expect(getState).toHaveBeenCalledWith({
+      configurable: { thread_id: "run-1", tenant_id: "tenant-1" },
+    });
     expect(continued().run).toEqual({
       ...interrupted,
       start: "chat",
@@ -151,7 +153,9 @@ describe("#1366: recovery continues an execution from its last checkpoint", () =
 
     await continueAgent(interrupted, deps);
 
-    expect(getTuple).toHaveBeenCalledWith({ configurable: { thread_id: "run-1" } });
+    expect(getTuple).toHaveBeenCalledWith({
+      configurable: { thread_id: "run-1", tenant_id: "tenant-1" },
+    });
     expect(continued().run).toMatchObject({
       start: "chat",
       startInput: { text: "hi" },
@@ -358,14 +362,16 @@ describe("#1366: a resume continues a paused run with what it has spent", () => 
 
     await resumeAgent(paused as never, resume, deps);
 
-    expect(isWaiting).toHaveBeenCalledWith(graph, "run-1");
+    expect(isWaiting).toHaveBeenCalledWith(graph, paused);
     expect(openPausesOf).toHaveBeenCalledWith(
       pauses,
       { tenantId: "tenant-1", runId: "run-1" },
       { answering: new Set(["a", "b"]) },
     );
-    expect(pausedLoopsOf).toHaveBeenCalledWith(graph, checkpointer, "run-1", isOpen);
-    expect(graph.getState).toHaveBeenCalledWith({ configurable: { thread_id: "run-1" } });
+    expect(pausedLoopsOf).toHaveBeenCalledWith(graph, checkpointer, paused, isOpen);
+    expect(graph.getState).toHaveBeenCalledWith({
+      configurable: { thread_id: "run-1", tenant_id: "tenant-1" },
+    });
   });
 
   it("a run that is not paused, or has no pause seam, is refused", async () => {

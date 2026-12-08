@@ -197,7 +197,7 @@ describe("#1366: the channel's decision on an expiry", () => {
 
     expect(await expirePauses(parts, [pause() as never], signal)).toBe(1);
 
-    expect(mocks.treeStateOf).toHaveBeenCalledWith(expect.anything(), "root-1");
+    expect(mocks.treeStateOf).toHaveBeenCalledWith(expect.anything(), pause());
     expect(mocks.pauseTreeOf).toHaveBeenCalledWith(expect.anything(), pause(), { state: true });
     expect(mocks.pauseFrameOf).toHaveBeenCalledWith(expect.anything(), pause(), "the tree");
     expect(tools).toHaveBeenCalledWith("refund");

@@ -53,7 +53,10 @@ export interface ReplyAnsweringParts {
   readonly budgets?: ApplicationBudgets | undefined;
   readonly tracing?: ExecutionTracing | undefined;
   /** The tree's state by its root's id: its budgets, contexts and PII tokens. */
-  readonly treeStateOf: (rootExecutionId: string) => Promise<TreeState>;
+  readonly treeStateOf: (pause: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+  }) => Promise<TreeState>;
   /** The frame of the pause's execution and waiting step. */
   readonly frameOf: (pause: PauseRecord, state: TreeState) => Promise<FrameSpec>;
   /** What the interpreter's model reads through: the policies and the execution's tokens. */
@@ -88,7 +91,7 @@ export const replyAnsweringPartsOf = (deps: AppDeps): ReplyAnsweringParts => ({
     }
     return own?.observer;
   },
-  treeStateOf: (rootExecutionId) => treeStateOf(deps, rootExecutionId),
+  treeStateOf: (pause) => treeStateOf(deps, pause),
   frameOf: async (pause, state) => pauseFrameOf(deps, pause, await pauseTreeOf(deps, pause, state)),
   piiOf: (state, pause) => {
     const known = state.piiTokens ?? {};
@@ -106,7 +109,7 @@ export const replyAnsweringPartsOf = (deps: AppDeps): ReplyAnsweringParts => ({
 export function replyAnsweringOf(parts: ReplyAnsweringParts, reader: ReplyReader): ReplyAnswering {
   return async (pause, reply, run, validate) => {
     const spent = run?.cost.totalUsd ?? 0;
-    const state = await parts.treeStateOf(pause.rootExecutionId);
+    const state = await parts.treeStateOf(pause);
     const meter = treeMeterOf(parts, state, spent);
     const trace = {
       bundle: parts.workflow,

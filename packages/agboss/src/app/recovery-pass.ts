@@ -64,7 +64,7 @@ export async function stalledPassOf(
 ): Promise<RecoveryPass | undefined> {
   const record = await deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
   if (record?.status !== ExecutionRecordStatus.Running) return undefined;
-  if ((await waitingInterruptsOf(readingGraphOf(deps), state.runId)).length > 0) return undefined;
+  if ((await waitingInterruptsOf(readingGraphOf(deps), state)).length > 0) return undefined;
   const interrupted = { ...state, turnId: record.id };
   return {
     pass: (moving, signal) => continueAgent(interrupted, moving, runOptionsOf(call, signal)),

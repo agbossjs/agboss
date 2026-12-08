@@ -75,29 +75,39 @@ function setup(snapshot: object, tuples: Record<string, object | undefined> = {}
   return { graph: { getState } as never, saver: { getTuple } as never, getState, getTuple };
 }
 
+/** The run of the cases: a tenant other than the default one, whose checkpoints a tenant-scoped saver keeps apart. */
+const RUN = { runId: "run-1", tenantId: "acme" };
+
 beforeEach(() => {
   vi.resetAllMocks();
 });
 
 describe("#1366: the config of a run and whether it waits", () => {
   it("the checkpoint thread is the run id, over the caller's own keys and the run's services", () => {
-    const config = runConfig("run-1", { run: "ctx" } as never, {
+    const config = runConfig("run-1", "acme", { run: "ctx" } as never, {
       a: 1,
       thread_id: "other",
+      tenant_id: "other-tenant",
       run: "own",
     });
 
-    expect(config).toEqual({ configurable: { a: 1, run: "ctx", thread_id: "run-1" } });
-    expect(runConfig("run-1")).toEqual({ configurable: { thread_id: "run-1" } });
+    expect(config).toEqual({
+      configurable: { a: 1, run: "ctx", tenant_id: "acme", thread_id: "run-1" },
+    });
+    expect(runConfig("run-1", "acme")).toEqual({
+      configurable: { tenant_id: "acme", thread_id: "run-1" },
+    });
   });
 
   it("a run with nodes left in its checkpoint waits for a decision", async () => {
     const waiting = setup({ next: ["agent"] });
     const done = setup({ next: [] });
 
-    expect(await isWaiting(waiting.graph, "run-1")).toBe(true);
-    expect(await isWaiting(done.graph, "run-1")).toBe(false);
-    expect(waiting.getState).toHaveBeenCalledWith({ configurable: { thread_id: "run-1" } });
+    expect(await isWaiting(waiting.graph, RUN)).toBe(true);
+    expect(await isWaiting(done.graph, RUN)).toBe(false);
+    expect(waiting.getState).toHaveBeenCalledWith({
+      configurable: { tenant_id: "acme", thread_id: "run-1" },
+    });
   });
 });
 
@@ -116,17 +126,19 @@ describe("#1366: the tasks that finished while their siblings still wait", () =>
       },
     );
 
-    expect([...(await finishedTaskIdsOf(saver, "run-1"))]).toEqual(["t-done", "t-also"]);
-    expect(getTuple).toHaveBeenCalledWith({ configurable: { thread_id: "run-1" } });
+    expect([...(await finishedTaskIdsOf(saver, RUN))]).toEqual(["t-done", "t-also"]);
+    expect(getTuple).toHaveBeenCalledWith({
+      configurable: { tenant_id: "acme", thread_id: "run-1" },
+    });
   });
 
   it("are none without a checkpointer, a checkpoint, or its pending writes", async () => {
     const { saver } = setup({}, { "run-1/": tupleOf({}) });
 
-    expect((await finishedTaskIdsOf(undefined, "run-1")).size).toBe(0);
-    expect((await finishedTaskIdsOf(true, "run-1")).size).toBe(0);
-    expect((await finishedTaskIdsOf(saver, "run-1")).size).toBe(0);
-    expect((await finishedTaskIdsOf(setup({}).saver, "run-1")).size).toBe(0);
+    expect((await finishedTaskIdsOf(undefined, RUN)).size).toBe(0);
+    expect((await finishedTaskIdsOf(true, RUN)).size).toBe(0);
+    expect((await finishedTaskIdsOf(saver, RUN)).size).toBe(0);
+    expect((await finishedTaskIdsOf(setup({}).saver, RUN)).size).toBe(0);
   });
 });
 
@@ -137,15 +149,19 @@ describe("#1366: the loops a paused run waits in", () => {
       "run-1/agent:t1": tupleOf(loopState(2, record(0.25, "a"), record(0.5, "b"))),
     });
 
-    const loops = await pausedLoopsOf(graph, saver, "run-1", isOpen);
+    const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
 
     expect(loops).toEqual([{ usage: [record(0.25, "a"), record(0.5, "b")] }]);
     expect(getState).toHaveBeenCalledWith(
-      { configurable: { thread_id: "run-1" } },
+      { configurable: { tenant_id: "acme", thread_id: "run-1" } },
       { subgraphs: true },
     );
     expect(getTuple).toHaveBeenCalledWith({
-      configurable: { thread_id: "run-1", checkpoint_ns: "agent:t1" },
+      configurable: {
+        tenant_id: "acme",
+        thread_id: "run-1",
+        checkpoint_ns: "agent:t1",
+      },
     });
   });
 
@@ -155,7 +171,7 @@ describe("#1366: the loops a paused run waits in", () => {
       "run-1/flow:p1|agent:t1": tupleOf(loopState(0, record(0.25))),
     });
 
-    expect(await pausedLoopsOf(graph, saver, "run-1", isOpen)).toEqual([{ usage: [record(0.25)] }]);
+    expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([{ usage: [record(0.25)] }]);
   });
 
   it.each([
@@ -168,9 +184,7 @@ describe("#1366: the loops a paused run waits in", () => {
         "run-1/agent:t1": tupleOf(loopState(0, record(0.25))),
       });
 
-      expect(await pausedLoopsOf(graph, saver, "run-1", isOpen)).toEqual([
-        { usage: [record(0.25)] },
-      ]);
+      expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([{ usage: [record(0.25)] }]);
     },
   );
 
@@ -193,7 +207,7 @@ describe("#1366: the loops a paused run waits in", () => {
       },
     );
 
-    const loops = await pausedLoopsOf(graph, saver, "run-1", isOpen);
+    const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
 
     expect(loops.flatMap((loop) => loop.usage.map((u) => u.caller))).toEqual(["open", "mixed"]);
   });
@@ -201,7 +215,7 @@ describe("#1366: the loops a paused run waits in", () => {
   it("a step that waits at its own interrupt has a loop of no spend", async () => {
     const { graph, saver } = setup(snapshotOf([taskOf("t1")]), { "run-1/": tupleOf({}) });
 
-    expect(await pausedLoopsOf(graph, saver, "run-1", isOpen)).toEqual([{ usage: [] }]);
+    expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([{ usage: [] }]);
   });
 
   it("a child workflow's node is read through its own snapshot: the loops are below it", async () => {
@@ -211,7 +225,7 @@ describe("#1366: the loops a paused run waits in", () => {
       "run-1/child:c1|inner:t2": tupleOf(loopState(0, record(0.25, "inner"))),
     });
 
-    expect(await pausedLoopsOf(graph, saver, "run-1", isOpen)).toEqual([
+    expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([
       { usage: [record(0.25, "inner")] },
     ]);
   });
@@ -226,11 +240,17 @@ describe("#1366: the loops a paused run waits in", () => {
     getState.mockResolvedValueOnce(snapshotOf([taskOf("t1")]));
     getState.mockResolvedValueOnce(inner);
 
-    const loops = await pausedLoopsOf(graph, saver, "run-1", isOpen);
+    const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
 
     expect(loops).toEqual([{ usage: [record(0.25, "inner")] }]);
     expect(getState).toHaveBeenLastCalledWith(
-      { configurable: { thread_id: "run-1", checkpoint_ns: "agent:t1" } },
+      {
+        configurable: {
+          tenant_id: "acme",
+          thread_id: "run-1",
+          checkpoint_ns: "agent:t1",
+        },
+      },
       { subgraphs: true },
     );
   });
@@ -249,9 +269,7 @@ describe("#1366: the loops a paused run waits in", () => {
         "run-1/agent:t1": tupleOf(loopState(0, record(0.25))),
       });
 
-      expect(await pausedLoopsOf(graph, saver, "run-1", isOpen)).toEqual([
-        { usage: [record(0.25)] },
-      ]);
+      expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([{ usage: [record(0.25)] }]);
     },
   );
 
@@ -261,7 +279,7 @@ describe("#1366: the loops a paused run waits in", () => {
       "run-1/agent:t1": { checkpoint: { channel_values: null } },
     });
 
-    await expect(pausedLoopsOf(graph, saver, "run-1", isOpen)).rejects.toThrow(/usage/);
+    await expect(pausedLoopsOf(graph, saver, RUN, isOpen)).rejects.toThrow(/usage/);
   });
 
   it("a checkpoint whose child is unset is an agent loop's own", async () => {
@@ -270,7 +288,7 @@ describe("#1366: the loops a paused run waits in", () => {
       "run-1/agent:t1": tupleOf({ ...loopState(0, record(0.25)), child: undefined }),
     });
 
-    expect(await pausedLoopsOf(graph, saver, "run-1", isOpen)).toEqual([{ usage: [record(0.25)] }]);
+    expect(await pausedLoopsOf(graph, saver, RUN, isOpen)).toEqual([{ usage: [record(0.25)] }]);
   });
 
   it("a child waited for on its own thread: its loops are read on its graph and thread, after the parent's own", async () => {
@@ -299,11 +317,11 @@ describe("#1366: the loops a paused run waits in", () => {
       ),
     };
 
-    const loops = await pausedLoopsOf(parent.graph, saver as never, "run-1", isOpen);
+    const loops = await pausedLoopsOf(parent.graph, saver as never, RUN, isOpen);
 
     expect(loops.flatMap((loop) => loop.usage.map((u) => u.caller))).toEqual(["parent", "child"]);
     expect(child.getState).toHaveBeenCalledWith(
-      { configurable: { thread_id: "child-thread" } },
+      { configurable: { tenant_id: "acme", thread_id: "child-thread" } },
       { subgraphs: true },
     );
   });
@@ -316,7 +334,7 @@ describe("#1366: the loops a paused run waits in", () => {
       { "run-1/": tupleOf({}) },
     );
 
-    const loops = await pausedLoopsOf(graph, saver, "run-1", isOpen);
+    const loops = await pausedLoopsOf(graph, saver, RUN, isOpen);
 
     expect(childGraphOf).toHaveBeenCalledTimes(1);
     expect(loops.length).toBeLessThanOrEqual(1);

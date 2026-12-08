@@ -13,7 +13,7 @@ export async function restingPointOfRoot(
   deps: AppDeps,
   root: { readonly tenantId: string; readonly runId: string; readonly workflow: string },
 ): Promise<RestingPoint | undefined> {
-  const snapshot = await readingGraphOf(deps).getState(runConfig(root.runId));
+  const snapshot = await readingGraphOf(deps).getState(runConfig(root.runId, root.tenantId));
   // LangGraph boundary: a checkpoint's values are the flow's own state
   const { next, path } = snapshot.values as Partial<ExecutionStateType>;
   const node = next === undefined || next === "" ? path?.at(-1) : next;

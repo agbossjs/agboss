@@ -297,7 +297,7 @@ export const reclaimedOf = (take: LeaseTake | undefined): LeaseTake => ({
 
 /** A root thread's checkpoint config, as the head checkpoint is read with it. */
 export interface RootThreadConfig {
-  readonly configurable: { readonly thread_id: string };
+  readonly configurable: { readonly thread_id: string; readonly tenant_id: string };
 }
 
 /** The part of a checkpoint tuple a takeover reads: the checkpoint's id. */
@@ -319,11 +319,11 @@ export interface RootCheckpoints {
 
 /**
  * The take of a root's lease for `reason`, its head checkpoint read only when the take is reported
- * (the root's own thread: its `runId`).
+ * (the root's own thread: its `runId`, under the tree's tenant: a tenant-scoped saver reads nothing under another).
  */
 export const rootTakeOf = (
   checkpoints: RootCheckpoints | undefined,
-  runId: string,
+  tree: { readonly runId: string; readonly tenantId: string },
   reason: LeaseTakeoverReason,
   isTakeover = false,
 ): LeaseTake => ({
@@ -332,8 +332,9 @@ export const rootTakeOf = (
   ...(checkpoints === undefined
     ? {}
     : {
-        checkpointIdOf: async () =>
-          (await checkpoints.checkpointer.getTuple({ configurable: { thread_id: runId } }))
-            ?.checkpoint.id,
+        checkpointIdOf: async () => {
+          const configurable = { thread_id: tree.runId, tenant_id: tree.tenantId };
+          return (await checkpoints.checkpointer.getTuple({ configurable }))?.checkpoint.id;
+        },
       }),
 });

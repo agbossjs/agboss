@@ -58,12 +58,12 @@ const PauseInterrupt = z.object({ pauseId: z.string() });
 /** Every pause interrupt of one thread's pending superstep, a waiting marker followed to its child. */
 async function interruptsIn(
   graph: ExecutionGraph,
-  threadId: string,
+  run: { readonly runId: string; readonly tenantId: string },
   via: readonly string[],
   found: Map<string, WaitingInterrupt>,
 ): Promise<void> {
-  const snapshot = await graph.getState(runConfig(threadId));
-  const finished = await finishedTaskIdsOf(graph.checkpointer, threadId);
+  const snapshot = await graph.getState(runConfig(run.runId, run.tenantId));
+  const finished = await finishedTaskIdsOf(graph.checkpointer, run);
   const waitingTasks = snapshot.tasks.filter((task) => !finished.has(task.id));
   for (const { id, value } of waitingTasks.flatMap((task) => task.interrupts)) {
     if (id === undefined) continue;
@@ -75,7 +75,12 @@ async function interruptsIn(
     const waiting = waitingForOf(value);
     const child = waiting === undefined ? undefined : await childGraphOf(graph, waiting);
     if (waiting !== undefined && child !== undefined)
-      await interruptsIn(child, waiting.thread, [...via, id], found);
+      await interruptsIn(
+        child,
+        { runId: waiting.thread, tenantId: run.tenantId },
+        [...via, id],
+        found,
+      );
   }
 }
 
@@ -85,10 +90,10 @@ async function interruptsIn(
  */
 export async function waitingInterruptsOf(
   graph: ExecutionGraph,
-  runId: string,
+  run: { readonly runId: string; readonly tenantId: string },
 ): Promise<readonly WaitingInterrupt[]> {
   const found = new Map<string, WaitingInterrupt>();
-  await interruptsIn(graph, runId, [], found);
+  await interruptsIn(graph, run, [], found);
   return [...found.values()];
 }
 
@@ -119,7 +124,7 @@ export async function waitingPausesOf(
   pauses: PausedExecutionRepository,
   tree: { readonly tenantId: string; readonly runId: string },
 ): Promise<readonly WaitingPause[]> {
-  const interrupts = await waitingInterruptsOf(graph, tree.runId);
+  const interrupts = await waitingInterruptsOf(graph, tree);
   const records = await pauses.findAllByTenantIdAndRootExecutionId(tree.tenantId, tree.runId);
   const byId = new Map(records.map((record) => [record.pauseId, record]));
   return interrupts.flatMap(({ pauseId }) => {

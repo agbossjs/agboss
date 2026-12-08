@@ -33,7 +33,9 @@ describe("restingPointOfRoot (#1465)", () => {
   it("reads the checkpoint of the run's thread with the app's own deps", async () => {
     await restsAt({ next: "approve" });
     expect(readingGraphOf).toHaveBeenCalledWith(DEPS);
-    expect(getState).toHaveBeenCalledWith({ configurable: { thread_id: "run-7" } });
+    expect(getState).toHaveBeenCalledWith({
+      configurable: { thread_id: "run-7", tenant_id: "default" },
+    });
   });
 
   it("is the node the checkpoint goes to next, under the root's workflow", async () => {

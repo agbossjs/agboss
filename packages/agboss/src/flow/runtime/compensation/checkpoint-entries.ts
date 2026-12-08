@@ -5,6 +5,7 @@ import {
   mergeCompensations,
   type CompensationEntry,
 } from "../../compensation.js";
+import { tenantAndRootOf } from "../../../infrastructure/checkpoint-threads.js";
 import { childThreadIn } from "../child-thread.js";
 
 /**
@@ -86,7 +87,9 @@ export async function entriesInCheckpoint(
     const childThread = childThreadIn(values);
     if (childThread !== undefined) {
       // the child's namespaces read as if it ran under its task: the path of child nodes down
-      const own = { configurable: { thread_id: childThread } };
+      const own = {
+        configurable: { thread_id: childThread, ...tenantAndRootOf(config.configurable) },
+      };
       const inChild = await entriesInCheckpoint(saver, own, rootExecutionId);
       for (const each of inChild) {
         const below = each.namespace === "" ? namespace : `${namespace}|${each.namespace}`;

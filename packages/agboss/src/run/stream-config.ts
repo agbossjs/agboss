@@ -100,9 +100,8 @@ export function streamConfig<TName extends string>(
     // the checkpoint thread is the run; its rows are tagged with the run's tenant (#261 AC6)
     // and its tree's root, which every checkpoint and write of the tree stores (#1321d): the run's
     // own id; a child's config inherits it, a queued child's is set from its identity
-    ...runConfig(runId, services, {
+    ...runConfig(runId, tenantId, services, {
       ...options.configurable,
-      tenant_id: tenantId,
       [ROOT_EXECUTION_ID_KEY]: runId,
     }),
     streamMode: "values",

@@ -255,7 +255,7 @@ describe("#1356: a resting tree whose cancel died half way", () => {
 
     expect(await take.checkpointIdOf()).toBe("c-1");
     expect(deps.pause?.checkpointer.getTuple).toHaveBeenCalledWith({
-      configurable: { thread_id: "run-1" },
+      configurable: { thread_id: "run-1", tenant_id: "acme" },
     });
   });
 });

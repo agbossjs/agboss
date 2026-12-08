@@ -149,7 +149,7 @@ export async function expiredMove(
 ): Promise<void> {
   const { runId, threadId, tenantId, startedVersion } = interrupted;
   const state = { runId, threadId, tenantId, startedVersion };
-  const take = rootTakeOf(parts.deps.pause, runId, LeaseTakeoverReason.Expired);
+  const take = rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Expired);
   const lease = await parts.leases.tryHold(treeOf(state), take);
   if (lease === undefined) return;
   try {

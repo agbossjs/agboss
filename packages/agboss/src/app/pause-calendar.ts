@@ -37,11 +37,7 @@ export function calendarOfTarget(
   const { deps, clock } = parts;
   let framed: Promise<FrameSpec> | undefined;
   const frameOf = async (): Promise<FrameSpec> =>
-    pauseFrameOf(
-      deps,
-      pause,
-      await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId)),
-    );
+    pauseFrameOf(deps, pause, await pauseTreeOf(deps, pause, await treeStateOf(deps, pause)));
   const siteOf = async (): Promise<CalendarSite> => {
     if (target.calendar === undefined)
       throw new PauseError.WorkingCalendar({

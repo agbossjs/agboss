@@ -54,12 +54,13 @@ function partsOf(
   } = {},
 ) {
   const takes: LeaseTake[] = [];
+  const getTuple = vi.fn(() => Promise.resolve({ checkpoint: { id: "c-9" } }));
   const released = vi.fn(() => Promise.resolve());
   const completeIfStatus = vi.fn(() => Promise.resolve(true));
   const status = options.status ?? ExecutionRecordStatus.Paused;
   const deps: AppDeps = {
     config: { version: "2.0.0" },
-    pause: undefined,
+    pause: { checkpointer: { getTuple } },
     turns: {
       completeIfStatus,
       byIds: () => Promise.resolve(options.isGone === true ? [] : [recordOf(status)]),
@@ -77,7 +78,7 @@ function partsOf(
       },
     },
   } as never;
-  return { parts, takes, released, completeIfStatus };
+  return { parts, takes, released, completeIfStatus, getTuple };
 }
 
 const ROOT_STATE = { runId: "root-1" } as never;
@@ -146,6 +147,18 @@ describe("#1187: the wake of a paused root beside an untaken answer", () => {
     );
     expect(released).toHaveBeenCalledOnce();
     expect(takes[0]?.isTakeover).toBe(true);
+  });
+
+  it("its take reads the head checkpoint of the root's thread under the record's tenant", async () => {
+    mocks.treeResumeNow.mockResolvedValueOnce(RESUME);
+    const { parts, takes, getTuple } = partsOf();
+
+    await wakeAnsweredOf(parts)(recordOf(ExecutionRecordStatus.Paused));
+
+    expect(await takes[0]?.checkpointIdOf?.()).toBe("c-9");
+    expect(getTuple).toHaveBeenCalledWith({
+      configurable: { thread_id: "root-1", tenant_id: "acme" },
+    });
   });
 
   it("trap 1: no paused run kept (the holder died between its rest and keeping it) — the answer still wakes the root", async () => {

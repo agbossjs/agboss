@@ -181,7 +181,7 @@ export async function endHeld(
   // the sweep's take (not waiting) is a takeover of a root another pass was moving (#501), none
   // once its record ended (#520)
   const take = {
-    ...rootTakeOf(parts.deps.pause, state.runId, LeaseTakeoverReason.Cancelled, !isWaiting),
+    ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Cancelled, !isWaiting),
     ...(sweep === undefined ? {} : { isOver: recordEndedOf(parts.deps.turns, sweep.turnId) }),
   };
   const lease = isWaiting

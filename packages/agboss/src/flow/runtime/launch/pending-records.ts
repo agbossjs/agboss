@@ -1,5 +1,6 @@
 import type { RunnableConfig } from "@langchain/core/runnables";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import { tenantAndRootOf } from "../../../infrastructure/checkpoint-threads.js";
 import { BranchStatus, type BranchOutcomeRecord } from "./records.js";
 
 /**
@@ -58,7 +59,11 @@ export async function pendingRecordsOf(
   const threadId = threadOf(config);
   if (checkpointer === undefined || threadId === undefined) return [];
   const tuple = await checkpointer.getTuple({
-    configurable: { thread_id: threadId, checkpoint_ns: graphNamespaceOf(config) },
+    configurable: {
+      thread_id: threadId,
+      checkpoint_ns: graphNamespaceOf(config),
+      ...tenantAndRootOf(config?.configurable),
+    },
   });
   return (tuple?.pendingWrites ?? []).flatMap(([, channel, value]) =>
     channel === CHANNEL ? addedBy(value).filter((record) => record.launchId === launchId) : [],

@@ -51,8 +51,13 @@ async function checkedTree<T>(tree: ExecutionTreeOfThread, read: () => Promise<T
 }
 
 /** Whether the tree's own checkpoint thread (its root execution id) has a checkpoint. */
-async function hasCheckpoint(parts: CancelParts, runId: string): Promise<boolean> {
-  const snapshot = await readingGraphOf(parts.deps).getState(runConfig(runId));
+async function hasCheckpoint(
+  parts: CancelParts,
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+): Promise<boolean> {
+  const snapshot = await readingGraphOf(parts.deps).getState(
+    runConfig(tree.rootExecutionId, tree.tenantId),
+  );
   return snapshot.createdAt !== undefined;
 }
 
@@ -137,7 +142,7 @@ export async function executionStateOf(
     const record = await rootRecordOf(parts.deps, state);
     const known = recordStateOf(parts, record) ?? (await restStateOf(parts, state));
     if (known !== undefined) return known;
-    const isBegun = record !== undefined || (await hasCheckpoint(parts, tree.rootExecutionId));
+    const isBegun = record !== undefined || (await hasCheckpoint(parts, tree));
     return { status: isBegun ? DurableExecutionStatus.Running : DurableExecutionStatus.NotStarted };
   });
 }

@@ -78,7 +78,11 @@ describe("#1366: the reading is counted in the tree's budgets", () => {
 
     await answering(pause as never, "yes", run as never, (d) => d);
 
-    expect(parts.treeStateOf).toHaveBeenCalledWith("root-1");
+    expect(parts.treeStateOf).toHaveBeenCalledWith({
+      rootExecutionId: "root-1",
+      tenantId: "tenant-1",
+      threadId: "thread-1",
+    });
     expect(meterOf).toHaveBeenCalledWith({ name: "application" }, [{ budget: "b" }], 1.5);
   });
 

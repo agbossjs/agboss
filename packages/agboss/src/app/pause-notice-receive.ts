@@ -198,7 +198,7 @@ export async function receive(
     mask === undefined ? value : mask.value(value);
   const deliveryId = deliveryIdOf(pause, recipient, notice);
   const run = await hook({ pause, notice, deliveryId, masked });
-  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId));
+  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree);
   await callInFrame(
     { frame, timeout, clock: parts.clock, interruption: parts.interruption() },
