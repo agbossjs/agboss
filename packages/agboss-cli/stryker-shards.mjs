@@ -29,6 +29,7 @@ export const SHARDS = {
       "src/cli/kept-text.ts",
       "src/cli/tty-guard.ts",
       "src/cli/cli-sqlite.ts",
+      "src/cli/cli-sqlite-entry.ts",
       "src/cli/run-context.ts",
       "src/cli/run-pause.ts",
       "src/cli/run-pause-flags.ts",

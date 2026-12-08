@@ -141,40 +141,44 @@ export const handle: CommandHandler = async (context) => {
   assertChatTty(context);
   const runCtx = runContextOf(context);
   const state = cliStateOf(context);
-  const chosen = await loadChosenStart(context);
-  const start = textStartOrFail(chosen.start);
-  const app = await appOf(context, chosen.application, state);
-  const out = context.io.stdout;
-  const rl = createInterface({ input: process.stdin, terminal: false });
-  const say = (text: string): void => {
-    out.write(`${text}\n`);
-  };
-  const session: Session = {
-    app,
-    start,
-    runCtx,
-    ask: askWith(rl, (text) => out.write(text)),
-    say,
-    out,
-    thread: textOption(context.values, "thread"),
-    interrupted: false,
-  };
-  app.models.forEach((line) => {
-    say(styleText("dim", `model ${line}`));
-  });
-  const profile = textOption(context.values, "profile");
-  say(
-    styleText(
-      "dim",
-      `Chat with "${start.workflow}" of "${app.name}" through ${start.name}${profile === undefined ? "" : ` (profile ${profile})`} ${app.version}. /new — new conversation, /exit — quit, \\ + Enter — new line, Esc — interrupt.`,
-    ),
-  );
   try {
-    await converse(session);
+    const chosen = await loadChosenStart(context);
+    const start = textStartOrFail(chosen.start);
+    const app = await appOf(context, chosen.application, state);
+    const out = context.io.stdout;
+    const rl = createInterface({ input: process.stdin, terminal: false });
+    const say = (text: string): void => {
+      out.write(`${text}\n`);
+    };
+    const session: Session = {
+      app,
+      start,
+      runCtx,
+      ask: askWith(rl, (text) => out.write(text)),
+      say,
+      out,
+      thread: textOption(context.values, "thread"),
+      interrupted: false,
+    };
+    app.models.forEach((line) => {
+      say(styleText("dim", `model ${line}`));
+    });
+    const profile = textOption(context.values, "profile");
+    say(
+      styleText(
+        "dim",
+        `Chat with "${start.workflow}" of "${app.name}" through ${start.name}${profile === undefined ? "" : ` (profile ${profile})`} ${app.version}. /new — new conversation, /exit — quit, \\ + Enter — new line, Esc — interrupt.`,
+      ),
+    );
+    try {
+      await converse(session);
+    } finally {
+      rl.close();
+      await app.close();
+    }
+    state?.verify();
+    return { result: { thread: session.thread ?? null }, warnings: app.warnings };
   } finally {
-    rl.close();
-    await app.close();
+    state?.release();
   }
-  state?.verify();
-  return { result: { thread: session.thread ?? null }, warnings: app.warnings };
 };

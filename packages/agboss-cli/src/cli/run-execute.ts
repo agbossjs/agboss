@@ -66,6 +66,7 @@ export async function builtForPlan(
 ): Promise<{
   readonly built: Awaited<ReturnType<typeof builtApplicationOf>>;
   readonly verifyState: () => void;
+  readonly releaseState: () => void;
 }> {
   const state = cliStateOf(context);
   const built = await builtApplicationOf(
@@ -74,8 +75,15 @@ export async function builtForPlan(
     state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
   );
   const verifyState = state?.verify ?? ((): void => undefined);
-  verifyState();
-  return { built, verifyState };
+  const releaseState = state?.release ?? ((): void => undefined);
+  try {
+    verifyState();
+  } catch (error) {
+    await built.app.close();
+    releaseState();
+    throw error;
+  }
+  return { built, verifyState, releaseState };
 }
 
 async function promptUntilDone(

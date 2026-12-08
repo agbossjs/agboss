@@ -26,16 +26,27 @@ import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import {
   cliSqlitePathOf,
-  assertOwnedPrivate,
   cliStateRootOf,
-  cliStateOf,
-  isSame,
+  cliStateOf as openCliState,
+  type CliState,
 } from "../../src/cli/cli-sqlite.js";
+import { assertOwnedPrivate, isSame } from "../../src/cli/cli-sqlite-entry.js";
 import { resumeCommandFor } from "../../src/cli/run-pause.js";
 import { shellWordOf } from "../../src/cli/shell-quote.js";
 import { assertChatTty, assertCreateTty, assertServerTty } from "../../src/cli/tty-guard.js";
 
 const dirs: string[] = [];
+const states: CliState[] = [];
+
+/** `cliStateOf`, its descriptors closed after the test. */
+const cliStateOf = (
+  context: CommandContext,
+  afterOpen?: (path: string) => void,
+): CliState | undefined => {
+  const state = openCliState(context, afterOpen);
+  if (state !== undefined) states.push(state);
+  return state;
+};
 const tempDir = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "agboss-998-sec-"));
   dirs.push(dir);
@@ -44,6 +55,7 @@ const tempDir = (): string => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  for (const state of states.splice(0)) state.release();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -150,6 +162,7 @@ describe("local CLI state trust", () => {
     const created = cliStateOf(ctxOf("run", {}, fresh.root));
     for (let round = 0; round < 3; round += 1) created?.prepare();
     created?.verify();
+    created?.release();
     chmodSync(db, 0o666);
     let advice: CliError["advice"] | undefined;
     for (let round = 0; round < 3; round += 1) {
@@ -370,7 +383,7 @@ describe("local CLI state trust", () => {
     expect(refusalOf(() => state?.verify()).code).toBe("run.state-link");
   });
 
-  it("fails closed when an entry is swapped between its lstat and its open", () => {
+  it("fails closed when an entry is swapped between its open and its recheck", () => {
     const { root, state, db } = projectOf();
     mkdirSync(state, { mode: 0o700 });
     writeFileSync(db, "", { mode: 0o600 });
@@ -380,6 +393,20 @@ describe("local CLI state trust", () => {
       writeFileSync(db, "", { mode: 0o600 });
     };
     expect(refusalOf(() => cliStateOf(ctxOf("run", {}, root), swap))).toEqual({
+      code: "run.state-link",
+      message:
+        ".agboss/cli.sqlite was replaced while it was checked: refusing to open local CLI state \u2014 see agboss help run",
+    });
+  });
+
+  it("fails closed when an entry vanishes between its open and its recheck", () => {
+    const { root, state, db } = projectOf();
+    mkdirSync(state, { mode: 0o700 });
+    writeFileSync(db, "", { mode: 0o600 });
+    const vanish = (path: string): void => {
+      if (path === db) rmSync(db);
+    };
+    expect(refusalOf(() => cliStateOf(ctxOf("run", {}, root), vanish))).toEqual({
       code: "run.state-link",
       message:
         ".agboss/cli.sqlite was replaced while it was checked: refusing to open local CLI state \u2014 see agboss help run",
