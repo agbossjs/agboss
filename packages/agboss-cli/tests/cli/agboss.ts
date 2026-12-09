@@ -18,9 +18,14 @@ export const fixture = (name: string): string =>
 
 /**
  * The config-folder variables of this test (set to a temp folder by `tests/isolate-config.ts`), so a call never
- * reaches the developer's real `~/.config/agboss`; the `env` of a test overrides them.
+ * reaches the developer's real `~/.config/agboss`; the `env` of a test overrides them. The temp folder
+ * variables go too (`tests/setup/private-tmpdir.ts` of the core: the folder of this test file, removed with
+ * it), so what a child process makes in its temp folder is removed with the file.
  */
 export const isolatedConfigEnv = (): NodeJS.ProcessEnv => ({
+  TMPDIR: process.env.TMPDIR,
+  TEMP: process.env.TEMP,
+  TMP: process.env.TMP,
   HOME: process.env.HOME,
   USERPROFILE: process.env.USERPROFILE,
   XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,

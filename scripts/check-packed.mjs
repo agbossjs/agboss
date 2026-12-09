@@ -182,16 +182,20 @@ async function check(options) {
       ? mkdtempSync(join(tmpdir(), "agboss-packed-"))
       : resolve(options.dir);
   mkdirSync(work, { recursive: true });
-  const tarballs = pack(work);
-  const project = createProject(work, tarballs);
-  install(project, tarballs);
-  positive(project);
-  console.log("check:packed › positive: agboss studio serves the project's graphs");
-  const problem = await studioProblem(binOf(project, "agboss"), project);
-  if (problem !== undefined) throw new CheckFailed(`agboss studio: ${problem}`);
-  negative(project);
-  if (options.keep) console.log(`check:packed › kept ${work}`);
-  else rmSync(work, { recursive: true, force: true });
+  try {
+    const tarballs = pack(work);
+    const project = createProject(work, tarballs);
+    install(project, tarballs);
+    positive(project);
+    console.log("check:packed › positive: agboss studio serves the project's graphs");
+    const problem = await studioProblem(binOf(project, "agboss"), project);
+    if (problem !== undefined) throw new CheckFailed(`agboss studio: ${problem}`);
+    negative(project);
+  } finally {
+    // `--keep` leaves the folder for a look; otherwise it goes, a failed run's too
+    if (options.keep) console.log(`check:packed › kept ${work}`);
+    else rmSync(work, { recursive: true, force: true });
+  }
   console.log("check:packed › the packed package works in a project of its own");
 }
 

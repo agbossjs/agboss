@@ -11,7 +11,7 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
-    setupFiles: ["./src/testing/setup.ts"],
+    setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/app/{pause-poll,pause-poll-faults,pause-poll-units,poll-gate-units}.test.ts",
       "tests/application/pause-poll-look.test.ts",

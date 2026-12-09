@@ -30,6 +30,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: [
       `${framework}testing/setup.ts`,
+      new URL("../agboss/tests/setup/private-tmpdir.ts", import.meta.url).pathname,
       new URL("./tests/isolate-config.ts", import.meta.url).pathname,
     ],
   },

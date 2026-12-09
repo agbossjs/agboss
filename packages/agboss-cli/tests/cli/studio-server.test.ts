@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { STUDIO_HOST, studioBaseUrlOf } from "../../src/cli/studio-server.js";
 
 /**
  * #268 AC7, #791: `agboss studio` end to end, as a user runs it — the LangGraph dev server started
@@ -23,7 +24,7 @@ afterEach(() => {
 async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve) => {
-    server.listen(0, "localhost", resolve);
+    server.listen(0, STUDIO_HOST, resolve);
   });
   const address = server.address();
   await new Promise<void>((resolve) => {
@@ -140,7 +141,7 @@ describe("#268 AC7, #791: agboss studio end to end", () => {
     const application = join(projectDir, "src/echo.application.ts");
     writeFileSync(application, APPLICATION);
     const port = await freePort();
-    const base = `http://localhost:${String(port)}`;
+    const base = studioBaseUrlOf(port);
 
     let output = "";
     const child = spawn(

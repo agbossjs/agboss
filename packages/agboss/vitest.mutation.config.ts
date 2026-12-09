@@ -13,7 +13,7 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
-    setupFiles: ["./src/testing/setup.ts"],
+    setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     // #1242: the in-memory explorer one step less deep than the regular suite's 10 (see the test)
     env: { AGBOSS_MUTATION_EXPLORER_DEPTH: "9" },
     include: [

@@ -31,6 +31,8 @@ gh auth setup-git >/dev/null 2>&1 || true
 # else the published Wiki — the choice CI makes. Sets SHARED; the caller removes it.
 shared_wiki() {
   SHARED="$(mktemp -d)"
+  # removed whatever happens, a failed clone included
+  trap 'rm -rf "${SHARED}"' EXIT
   git clone -q --depth 1 --branch docs/wiki-pending "https://github.com/${REPO}.git" "${SHARED}" 2>/dev/null ||
     git clone -q --depth 1 "${URL}" "${SHARED}" || first_page_hint
 }
@@ -46,7 +48,6 @@ case "${1:-}" in
     shift
     [[ $# -gt 0 ]] || { echo "usage: scripts/wiki.sh stage <Page.md…>" >&2; exit 1; }
     shared_wiki
-    trap 'rm -rf "${SHARED}"' EXIT
     mkdir -p "${ROOT}/wiki"
     for page in "$@"; do
       page="${page%.md}.md"
@@ -96,6 +97,7 @@ case "${1:-}" in
   seed)
     SOURCE="${2:?source repo required, e.g. agbossjs/agboss}"
     TMP="$(mktemp -d)"
+    trap 'rm -rf "${TMP}"' EXIT
     git clone -q "https://github.com/${SOURCE}.wiki.git" "${TMP}"
     rm -rf "${DIR}" && mkdir -p "${DIR}"
     rsync -a --exclude .git "${TMP}/" "${DIR}/" && rm -rf "${TMP}"

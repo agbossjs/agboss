@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve, isAbsolute } from "node:path";
 import { getTrustedRoot } from "@sigstore/tuf";
@@ -65,11 +65,19 @@ export function tufCacheOf(
 /** The ports of a project at `root`. */
 export const networkPorts = (root: string): SupplyChainPorts => ({
   fetchAttestations,
-  trustedRoot: () =>
-    getTrustedRoot({
-      cachePath: tufCacheOf(root, process.env, homedir(), () =>
-        mkdtempSync(join(tmpdir(), "agboss-tuf-")),
-      ),
-    }),
+  trustedRoot: async () => {
+    // the fresh temporary cache lives for this one fetch: the root it returns is a value, not a path
+    let temporary: string | undefined;
+    try {
+      return await getTrustedRoot({
+        cachePath: tufCacheOf(root, process.env, homedir(), () => {
+          temporary = mkdtempSync(join(tmpdir(), "agboss-tuf-"));
+          return temporary;
+        }),
+      });
+    } finally {
+      if (temporary !== undefined) rmSync(temporary, { recursive: true, force: true });
+    }
+  },
   now: () => new Date(),
 });

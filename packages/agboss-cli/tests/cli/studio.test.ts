@@ -8,6 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,6 +20,9 @@ import { listenForServer, pipePathOf } from "../../src/cli/studio-ipc.js";
 import {
   DEFAULT_STUDIO_URL,
   serverEnvOf,
+  STUDIO_HOST,
+  studioBaseUrlOf,
+  studioLaunchOf,
   studioServerOptionsOf,
   watchedFilesOf,
 } from "../../src/cli/studio-server.js";
@@ -287,5 +291,38 @@ describe("#268 AC7, #791: the LangGraph dev server on the written config", () =>
     ["2fa-workflow", "_2faWorkflow"],
   ])("the graph of %s is the export %s", (workflow, exported) => {
     expect(exportNameOf(workflow)).toBe(exported);
+  });
+
+  describe("the address of the server and of its clients (a container maps `::1 localhost`)", () => {
+    it("binds an explicit IPv4 loopback address, not the name localhost", () => {
+      expect(STUDIO_HOST).toBe("127.0.0.1");
+      expect(studioLaunchOf("2024").host).toBe(STUDIO_HOST);
+    });
+
+    it("the client URL names the very host the server binds", () => {
+      const url = new URL(studioBaseUrlOf("2024"));
+      expect(url.hostname).toBe(studioLaunchOf("2024").host);
+      expect(url.port).toBe("2024");
+      expect(studioBaseUrlOf(2024)).toBe(studioBaseUrlOf("2024"));
+    });
+
+    it("a server bound as launched answers a client of the printed URL", async () => {
+      const server = createServer((_request, response) => response.end("ok"));
+      await new Promise<void>((done) => {
+        server.listen(0, studioLaunchOf("0").host, done);
+      });
+      try {
+        const address = server.address();
+        if (address === null || typeof address === "string") throw new Error("no port");
+        const response = await fetch(`${studioBaseUrlOf(address.port)}/ok`);
+        expect(await response.text()).toBe("ok");
+      } finally {
+        await new Promise<void>((done) => {
+          server.close(() => {
+            done();
+          });
+        });
+      }
+    });
   });
 });
