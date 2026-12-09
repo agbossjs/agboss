@@ -129,11 +129,17 @@ const soleCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an actor who is the one assignee of an open pause is refused fail-closed, nothing anonymised, unless the pauses are reassigned",
   run: () =>
     inWorld(target, async (world) => {
+      const pauses = world.world.stores.pausedExecutions;
+      if (pauses === undefined) {
+        // no pause store: no pause to be the sole assignee of
+        expect(pauses).toBeUndefined();
+        return;
+      }
       await plantAll(world.world.stores, world.ledger);
       const [actor] = ACTORS;
       const [subject] = SUBJECTS;
       if (actor === undefined || subject === undefined) throw new Error("the plan has none");
-      await world.world.stores.pausedExecutions?.findOrCreateByStepKey({
+      await pauses.findOrCreateByStepKey({
         ...pauseOf("pause-sole", `${subject.rootExecutionId}:sole:1:call-1`),
         tenantId: subject.tenantId,
         threadId: subject.threadId,

@@ -158,10 +158,17 @@ async function plantPause(
     executionId: rootExecutionId,
     kind: PauseKind.Approval,
     status: PauseStatus.Pending,
-    isSent: true,
+    isSent: false,
     assignees: [actorOf(tenantId, "x"), actorOf(tenantId, "y")],
     input: { text: ledger.of(subject, "pausedExecutions.pause") },
   });
+  // the channel's own name for the pause, kept by the write that marks it sent
+  await pauses.markSentByTenantIdAndPauseId(
+    tenantId,
+    pauseId,
+    { ...RECIPIENTS, listeners: [ledger.of(subject, "pausedExecutions.recipient")] },
+    ledger.of(subject, "pausedExecutions.externalRef"),
+  );
   await plantNotices(pauses, subject, pauseId, ledger);
   const found = await pauses.findByTenantIdAndPauseId(tenantId, pauseId);
   if (found === undefined) throw new Error(`the pause of ${pauseId} was not saved`);

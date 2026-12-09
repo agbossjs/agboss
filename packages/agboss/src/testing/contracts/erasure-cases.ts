@@ -117,6 +117,12 @@ const actorCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an actor's anonymisation leaves its id nowhere in the raw rows, every other actor's id and every other canary where they were",
   run: () =>
     inWorld(target, async (world) => {
+      const { pausedExecutions, executionHistory } = world.world.stores;
+      if (pausedExecutions === undefined && executionHistory === undefined) {
+        // no pause and no history: nothing the plan can name an actor in, and the case proves nothing
+        expect(pausedExecutions).toBeUndefined();
+        return;
+      }
       await plantAll(world.world.stores, world.ledger);
       const [subject] = ACTORS;
       if (subject === undefined) throw new Error("the contract has no actor");
