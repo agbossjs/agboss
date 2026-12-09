@@ -18,7 +18,7 @@ export async function assertRestoredValuesFitOf(deps: AppDeps, state: TreeState)
   const written = record?.configHash;
   if (written === undefined || written === null || written === executionVersions(deps).configHash)
     return;
-  const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId));
+  const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId, state.tenantId));
   // LangGraph boundary: a checkpoint's values are the flow's own state
   const { scope } = snapshot.values as Partial<ExecutionStateType>;
   if (scope !== undefined) assertRestoredValuesFit(deps.graph, scope);

@@ -202,15 +202,24 @@ describe("#501: which takes are takeovers", () => {
     };
     const checkpoints = { checkpointer };
 
-    const take = rootTakeOf(checkpoints, "root-1", LeaseTakeoverReason.Cancelled, true);
-    const none = rootTakeOf(undefined, "root-1", LeaseTakeoverReason.Resumed);
+    const take = rootTakeOf(
+      checkpoints,
+      { runId: "root-1", tenantId: "acme" },
+      LeaseTakeoverReason.Cancelled,
+      true,
+    );
+    const none = rootTakeOf(
+      undefined,
+      { runId: "root-1", tenantId: "acme" },
+      LeaseTakeoverReason.Resumed,
+    );
 
     expect(take).toMatchObject({ reason: LeaseTakeoverReason.Cancelled, isTakeover: true });
     expect(await take.checkpointIdOf?.()).toBe("checkpoint-3");
     expect(await take.checkpointIdOf?.()).toBeUndefined();
     expect(threads).toEqual([
-      { configurable: { thread_id: "root-1" } },
-      { configurable: { thread_id: "root-1" } },
+      { configurable: { thread_id: "root-1", tenant_id: "acme" } },
+      { configurable: { thread_id: "root-1", tenant_id: "acme" } },
     ]);
     expect(none).toEqual({ reason: LeaseTakeoverReason.Resumed, isTakeover: false });
   });

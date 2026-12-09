@@ -91,7 +91,7 @@ export const historyEndOf = (
 
 /** The root's last checkpoint state, every channel a record reads present. */
 export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promise<RecordedState> {
-  const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId));
+  const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId, state.tenantId));
   // LangGraph boundary: a checkpoint's values are the flow's own state
   return { ...EMPTY_STATE, ...(snapshot.values as Partial<ExecutionStateType>) };
 }

@@ -11,18 +11,24 @@ export type RunConfigurable = Record<string, unknown> & { readonly thread_id: st
 /**
  * LangGraph checkpoint thread = the run id (not the conversation thread); with services, the run's
  * `RunContext` (`configurable.run`) and the services its nodes read — over the caller's `configurable`.
+ * The tenant is never optional: a tenant-scoped saver (decision 61) reads under the config's tenant, a config
+ * that names none reads under "default" and misses every other tenant's run, so every read and write names it.
  */
 export const runConfig = (
   runId: string,
+  tenantId: string,
   services?: RunServices,
   configurable: Readonly<Record<string, unknown>> = {},
 ): { configurable: RunConfigurable } => ({
-  configurable: { ...configurable, ...services, thread_id: runId },
+  configurable: { ...configurable, ...services, tenant_id: tenantId, thread_id: runId },
 });
 
 /** A run with nodes left in its checkpoint is waiting for an approval. */
-export async function isWaiting(graph: ExecutionGraph, runId: string): Promise<boolean> {
-  return (await graph.getState(runConfig(runId))).next.length > 0;
+export async function isWaiting(
+  graph: ExecutionGraph,
+  run: { readonly runId: string; readonly tenantId: string },
+): Promise<boolean> {
+  return (await graph.getState(runConfig(run.runId, run.tenantId))).next.length > 0;
 }
 
 /**
@@ -55,6 +61,7 @@ interface PausedSearch {
   readonly graph: ExecutionGraph;
   readonly checkpointer: BaseCheckpointSaver;
   readonly runId: string;
+  readonly tenantId: string;
   readonly isOpen: (interruptValue: unknown) => boolean;
 }
 
@@ -68,10 +75,10 @@ const UNFINISHED_WRITES: ReadonlySet<string> = new Set([INTERRUPT, "__resume__",
  */
 export async function finishedTaskIdsOf(
   saver: BaseCheckpointSaver | boolean | undefined,
-  threadId: string,
+  run: { readonly runId: string; readonly tenantId: string },
 ): Promise<ReadonlySet<string>> {
   if (typeof saver !== "object") return new Set();
-  const tuple = await saver.getTuple(runConfig(threadId));
+  const tuple = await saver.getTuple(runConfig(run.runId, run.tenantId));
   const writes = tuple?.pendingWrites ?? [];
   return new Set(
     writes.filter(([, channel]) => !UNFINISHED_WRITES.has(channel)).map(([taskId]) => taskId),
@@ -92,7 +99,9 @@ async function waitedChildOf(
     if (waiting === undefined) continue;
     const graph = await childGraphOf(search.graph, waiting);
     if (graph === undefined) return undefined;
-    const snapshot = await graph.getState(runConfig(waiting.thread), { subgraphs: true });
+    const snapshot = await graph.getState(runConfig(waiting.thread, search.tenantId), {
+      subgraphs: true,
+    });
     return { snapshot, search: { ...search, graph, runId: waiting.thread } };
   }
   return undefined;
@@ -100,12 +109,12 @@ async function waitedChildOf(
 
 /** The agent loops the open interrupts of `snapshot` wait in — inside a child, the child's own. */
 async function loopsIn(snapshot: Snapshot, search: PausedSearch): Promise<readonly PausedLoop[]> {
-  const { checkpointer, runId, isOpen } = search;
+  const { checkpointer, runId, tenantId, isOpen } = search;
   const waited = await Promise.all(snapshot.tasks.map((task) => waitedChildOf(task, search)));
   const inChildren = await Promise.all(
     waited.flatMap((child) => (child === undefined ? [] : [loopsIn(child.snapshot, child.search)])),
   );
-  const finished = await finishedTaskIdsOf(checkpointer, runId);
+  const finished = await finishedTaskIdsOf(checkpointer, { runId, tenantId });
   const tasks = snapshot.tasks.filter(
     (candidate) =>
       !finished.has(candidate.id) && candidate.interrupts.some((pending) => isOpen(pending.value)),
@@ -117,7 +126,9 @@ async function loopsIn(snapshot: Snapshot, search: PausedSearch): Promise<readon
       if (isSnapshot(task.state)) return loopsIn(task.state, search);
       const own = `${task.name}:${task.id}`;
       const namespace = parent === "" ? own : `${parent}|${own}`;
-      const config = { configurable: { thread_id: runId, checkpoint_ns: namespace } };
+      const config = {
+        configurable: { tenant_id: tenantId, thread_id: runId, checkpoint_ns: namespace },
+      };
       const tuple = await checkpointer.getTuple(config);
       // A recursion (#264): the workflow's own graph, run from the registry — read it the same way
       if (isChildState(tuple?.checkpoint.channel_values))
@@ -143,11 +154,12 @@ async function loopsIn(snapshot: Snapshot, search: PausedSearch): Promise<readon
 export async function pausedLoopsOf(
   graph: ExecutionGraph,
   checkpointer: BaseCheckpointSaver,
-  runId: string,
+  run: { readonly runId: string; readonly tenantId: string },
   isOpen: (interruptValue: unknown) => boolean,
 ): Promise<readonly PausedLoop[]> {
-  const snapshot = await graph.getState(runConfig(runId), { subgraphs: true });
-  return loopsIn(snapshot, { graph, checkpointer, runId, isOpen });
+  const { runId, tenantId } = run;
+  const snapshot = await graph.getState(runConfig(runId, tenantId), { subgraphs: true });
+  return loopsIn(snapshot, { graph, checkpointer, runId, tenantId, isOpen });
 }
 
 /**

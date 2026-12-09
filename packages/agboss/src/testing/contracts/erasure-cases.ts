@@ -31,7 +31,7 @@ export interface ErasureCase {
 
 /**
  * A raw-row column the contract's plan cannot reach through the stores' API, with the reason — reviewed, never silent. A
- * store's own set may add its own (`erasure.unplantable`).
+ * target's own set (`ErasureContractTarget.unplantable`) adds the columns of a backend whose collections are named otherwise.
  */
 export const UNPLANTABLE: ReadonlyMap<string, string> = new Map([
   [
@@ -43,6 +43,10 @@ export const UNPLANTABLE: ReadonlyMap<string, string> = new Map([
     "the fixed code of the last failure (never a message): set by a failed delivery of a notice, no text a person wrote can be in it",
   ],
 ]);
+
+/** The columns the plan of `target` is excused from: the contract's own (SQLite names) and the target's, by its own names. */
+export const unplantableOf = (target: ErasureContractTarget): ReadonlySet<string> =>
+  new Set([...UNPLANTABLE.keys(), ...(target.unplantable?.keys() ?? [])]);
 
 /** Where each scope's canaries are expected gone: a tenant's, an owner's (one owner id of two tenants), a thread's. */
 const SCOPES: readonly {
@@ -113,6 +117,12 @@ const actorCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an actor's anonymisation leaves its id nowhere in the raw rows, every other actor's id and every other canary where they were",
   run: () =>
     inWorld(target, async (world) => {
+      const { pausedExecutions, executionHistory } = world.world.stores;
+      if (pausedExecutions === undefined && executionHistory === undefined) {
+        // no pause and no history: nothing the plan can name an actor in, and the case proves nothing
+        expect(pausedExecutions).toBeUndefined();
+        return;
+      }
       await plantAll(world.world.stores, world.ledger);
       const [subject] = ACTORS;
       if (subject === undefined) throw new Error("the contract has no actor");
@@ -147,7 +157,7 @@ const planCase = (target: ErasureContractTarget): ErasureCase => ({
         .map((canary) => `${canary.field} of ${canary.subject}`);
       expectNone(unseen, "planted through the API and not in any raw row");
       expectNone(
-        gapsOf(world.world.stores, rows, new Set(UNPLANTABLE.keys())),
+        gapsOf(world.world.stores, rows, unplantableOf(target)),
         "the data map calls these columns personal and the plan plants nothing in them",
       );
     }),

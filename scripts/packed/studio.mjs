@@ -5,6 +5,9 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
+/** The address `agboss studio` binds (studio-server.ts `STUDIO_HOST`): probes use the same one. */
+const STUDIO_HOST = "127.0.0.1";
+
 /** How long the server may take to answer: the first start compiles the project with tsx. */
 const STARTUP_MS = 180_000;
 
@@ -12,7 +15,7 @@ const STARTUP_MS = 180_000;
 async function freePort() {
   const server = createServer();
   await new Promise((done) => {
-    server.listen(0, "localhost", done);
+    server.listen(0, STUDIO_HOST, done);
   });
   const { port } = server.address();
   await new Promise((done) => {
@@ -64,7 +67,7 @@ async function servedGraphs(base, hasExited) {
  */
 export async function studioProblem(agboss, project) {
   const port = await freePort();
-  const base = `http://localhost:${port}`;
+  const base = `http://${STUDIO_HOST}:${port}`;
   const child = spawn(agboss, ["studio", "--port", String(port), "--headless"], {
     cwd: project,
     env: { ...process.env, CI: "1", BROWSER: "none", OPENROUTER_API_KEY: "sk-placeholder" },

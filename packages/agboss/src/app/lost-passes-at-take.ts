@@ -42,7 +42,7 @@ export async function lostPassesAtTake(
   if (checkpoints === undefined || auditLog === undefined) return undefined;
   try {
     const head = await checkpoints.checkpointer.getTuple({
-      configurable: { thread_id: state.runId },
+      configurable: { thread_id: state.runId, tenant_id: state.tenantId },
     });
     if (head === undefined) return undefined;
     const rows = await auditLog.findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(

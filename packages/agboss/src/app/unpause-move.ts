@@ -95,7 +95,7 @@ export async function unpausedMove(
   const lease = await leases.hold(
     tree,
     call.signal,
-    rootTakeOf(deps.pause, state.runId, LeaseTakeoverReason.Resumed),
+    rootTakeOf(deps.pause, state, LeaseTakeoverReason.Resumed),
   );
   try {
     const ended = await hooks.endedAtTake(state, lease);

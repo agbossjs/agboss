@@ -88,6 +88,8 @@ const linkTargets =
     : [...docs, ...wikiPages(resolve(values["wiki-links"]))];
 const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), "agboss-docs-"));
 mkdirSync(out, { recursive: true });
+// a throwaway folder is removed whatever ends the run: the end, a failed check, an exception
+if (!values.out) process.once("exit", () => rmSync(out, { recursive: true, force: true }));
 const root = realpathSync(out);
 prepareRoot(root, REPO);
 const known = knownOf(REPO, cliCommands(REPO));
@@ -114,7 +116,6 @@ if (!values["no-cli-sources"] && values.wiki === undefined)
     for (const problem of commandProblems(text, known).filter((line) => line.includes("agboss ")))
       problems.push(`${place}: ${problem}`);
 
-if (!values.out) rmSync(out, { recursive: true, force: true });
 if (problems.length > 0) {
   console.error(
     `Docs out of date with the code (${String(problems.length)}):\n  ${problems.join("\n  ")}`,

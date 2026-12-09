@@ -69,7 +69,7 @@ export async function currentOutputOf(
       runResultOf(await stillPending(deps, stored.run), false, (name) => nodeRecordIn(deps, name)),
       deps,
     );
-  const snapshot = await readingGraphOf(deps).getState(runConfig(tree.runId));
+  const snapshot = await readingGraphOf(deps).getState(runConfig(tree.runId, tree.tenantId));
   // LangGraph boundary: a checkpoint's values are the flow's own state
   const state = snapshot.values as Partial<ExecutionStateType>;
   if (!hasGraphEnded(snapshot) || state.finish === undefined || state.finish === "") {

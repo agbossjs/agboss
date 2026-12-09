@@ -1,6 +1,8 @@
 import { usd } from "../../units/index.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { PauseKind } from "../../infrastructure/pause-record.js";
+import { PauseRespondent } from "../../pause/respondent.js";
+import type { WaitingPause } from "../../pause/types.js";
 import { PauseNoticeKind } from "../../infrastructure/pause-notices.js";
 import {
   PauseStatus,
@@ -17,7 +19,8 @@ import { ACTORS, CanaryLedger, type ErasureStores, type Subject } from "./erasur
  * a summary, a pause answer and a status change, and a paused run, a pause with its assignee, answer and notices.
  */
 
-const actorOf = (tenantId: string, which: "x" | "y"): string => {
+/** The id of the actor `which` of `tenantId`: the identity the plan puts in the records that name one. */
+export const actorOf = (tenantId: string, which: "x" | "y"): string => {
   const found = ACTORS.find(
     (one) => one.tenantId === tenantId && one.actorId.includes(`~${which}~`),
   );
@@ -107,10 +110,35 @@ export async function plantPauses(
       ...run.run,
       tenantId,
       startInput: { text: ledger.of(subject, "pausedExecutions.run") },
+      // the run that waits names its pause's assignees: the identity a backend indexes a paused run by
+      pending: [pendingOf(subject, ledger)],
     },
   });
   await plantPause(stores, subject, ledger);
 }
+
+/** The pause a paused run waits for, assigned to two actors (what the run's `pending` carries). */
+const pendingOf = (subject: Subject, ledger: CanaryLedger): WaitingPause => ({
+  pauseId: `pause-${subject.tenantId}-${subject.ownerId}`,
+  kind: PauseKind.Approval,
+  respondent: PauseRespondent.Delegate,
+  step: "clerk-agent",
+  target: "refund-tool-approval",
+  channel: "refund-approval-channel",
+  input: { text: ledger.of(subject, "pausedExecutions.run.pending") },
+  toolCall: { callId: "call-1", tool: "charge", summary: "charge" },
+  assignees: [actorOf(subject.tenantId, "x"), actorOf(subject.tenantId, "y")],
+  trail: [
+    {
+      action: "opened",
+      at: new Date("2026-01-05T09:00:00.000Z"),
+      target: "refund-tool-approval",
+      channel: "refund-approval-channel",
+    },
+  ],
+  childExecutionId: undefined,
+  itemIndex: undefined,
+});
 
 /** The pause (assigned to two actors, answered by one) and its notices. */
 async function plantPause(
@@ -130,10 +158,17 @@ async function plantPause(
     executionId: rootExecutionId,
     kind: PauseKind.Approval,
     status: PauseStatus.Pending,
-    isSent: true,
+    isSent: false,
     assignees: [actorOf(tenantId, "x"), actorOf(tenantId, "y")],
     input: { text: ledger.of(subject, "pausedExecutions.pause") },
   });
+  // the channel's own name for the pause, kept by the write that marks it sent
+  await pauses.markSentByTenantIdAndPauseId(
+    tenantId,
+    pauseId,
+    { ...RECIPIENTS, listeners: [ledger.of(subject, "pausedExecutions.recipient")] },
+    ledger.of(subject, "pausedExecutions.externalRef"),
+  );
   await plantNotices(pauses, subject, pauseId, ledger);
   const found = await pauses.findByTenantIdAndPauseId(tenantId, pauseId);
   if (found === undefined) throw new Error(`the pause of ${pauseId} was not saved`);

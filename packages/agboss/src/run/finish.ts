@@ -76,13 +76,16 @@ async function stoppedState<TName extends string>(
   readonly pending: readonly WaitingPause[];
 }> {
   const pause = ctx.deps.pause;
-  if (pause === undefined || !(await isWaiting(ctx.graph, ctx.runId))) {
+  if (
+    pause === undefined ||
+    !(await isWaiting(ctx.graph, { runId: ctx.runId, tenantId: ctx.base.tenantId }))
+  ) {
     return { usage: state.usage, paused: false, pending: [] };
   }
   const tree = { tenantId: ctx.base.tenantId, runId: ctx.runId };
   const pending = await waitingPausesOf(ctx.graph, pause.pauses, tree);
   const isOpen = await openPausesOf(pause.pauses, tree, { taken: ctx.takenPauseIds });
-  const loops = await pausedLoopsOf(ctx.graph, pause.checkpointer, ctx.runId, isOpen);
+  const loops = await pausedLoopsOf(ctx.graph, pause.checkpointer, tree, isOpen);
   const usage = pausedUsageOf(state.usage, loops);
   // the paused loops' spend goes to the ledger now, not on resume — every loop's, once
   await ctx.record(unrecordedOf(usage, ctx.recorded));

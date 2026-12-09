@@ -16,6 +16,7 @@ import {
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { finishedTaskIdsOf } from "../../run/paused.js";
+import { runTenantIdOf } from "../../infrastructure/checkpoint-threads.js";
 import { parsedStoredJson } from "../../infrastructure/stored-step.js";
 
 /**
@@ -121,7 +122,10 @@ async function snapshotOf(run: OwnThreadRun, config: RunnableConfig, seen: Strea
   const snapshot = await run.graph.getState(at);
   // a task that already saved its result waits for nothing: LangGraph lists its old interrupt until
   // the superstep ends (#1090: a holder that took the answer lost the tree before its checkpoint)
-  const finished = await finishedTaskIdsOf(run.graph.checkpointer, run.thread);
+  const finished = await finishedTaskIdsOf(run.graph.checkpointer, {
+    runId: run.thread,
+    tenantId: runTenantIdOf(config.configurable),
+  });
   const interrupts = snapshot.tasks
     .filter((task) => !finished.has(task.id))
     .flatMap((task) => task.interrupts.flatMap((each) => (each.id === undefined ? [] : [each.id])));

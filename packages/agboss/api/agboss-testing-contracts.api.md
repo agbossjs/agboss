@@ -107,6 +107,7 @@ export function erasureContract(target: ErasureContractTarget): void;
 export interface ErasureContractTarget {
     readonly name: string;
     reset?(): void | Promise<void>;
+    readonly unplantable?: ReadonlyMap<string, string>;
     world(context: StoreInstanceContext): ErasureWorld | Promise<ErasureWorld>;
 }
 

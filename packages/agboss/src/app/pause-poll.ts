@@ -137,7 +137,7 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
   const { deps, clock } = parts;
   const { pause, polling, signal } = claim;
   const { channel } = polling;
-  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId));
+  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree, signal);
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
   return callInFrame({ frame, timeout, clock, interruption: signal }, () =>

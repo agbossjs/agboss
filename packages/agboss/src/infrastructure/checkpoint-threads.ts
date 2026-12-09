@@ -49,6 +49,17 @@ export function tenantIdOf(
   throw new TypeError("a checkpoint config's configurable.tenant_id must be a non-empty string");
 }
 
+/**
+ * The tenant a run's own config names, which it must: a run's config is made with its tenant (`runConfig`), and one
+ * that names none would read under "default" in a tenant-scoped saver — it fails closed instead.
+ */
+export function runTenantIdOf(configurable: Readonly<Record<string, unknown>> | undefined): string {
+  const tenant = tenantIdOf(configurable);
+  if (tenant === undefined)
+    throw new TypeError("a run's checkpoint config must name its configurable.tenant_id");
+  return tenant;
+}
+
 /** The tenant and root a config names, as the keys a returned config carries on (absent ones are not added). */
 export function tenantAndRootOf(
   configurable: Readonly<Record<string, unknown>> | undefined,

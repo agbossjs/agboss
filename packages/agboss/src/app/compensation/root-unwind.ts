@@ -65,7 +65,11 @@ async function checkpointOf(deps: AppDeps, state: TreeState) {
   const namespaces = new Map<string, string>();
   const saver = deps.pause?.checkpointer;
   if (saver === undefined) return { entries: [], namespaces };
-  const found = await entriesInCheckpoint(saver, runConfig(state.runId), state.runId);
+  const found = await entriesInCheckpoint(
+    saver,
+    runConfig(state.runId, state.tenantId),
+    state.runId,
+  );
   for (const each of found) namespaces.set(each.executionId, each.namespace);
   return { entries: found.flatMap((each) => each.entries), namespaces };
 }
@@ -132,7 +136,10 @@ export async function unwoundTree<TCause>(
   const tree = treeOf(state);
   const marks = marksOf(deps, state);
   await markTreeUnwinding(deps, state, call.cause);
-  const checkpoint = await treeStateOf(deps, state.runId);
+  const checkpoint = await treeStateOf(deps, {
+    tenantId: state.tenantId,
+    rootExecutionId: state.runId,
+  });
   const stored = await checkpointOf(deps, state);
   const known = await withUndoneMarks(marks, stored.entries);
   // Stryker disable next-line ArrayDeclaration: the records list the root's own entries only, and a stray string names no execution

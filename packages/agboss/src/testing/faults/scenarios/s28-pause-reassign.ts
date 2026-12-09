@@ -4,7 +4,7 @@ import { HoldPhase } from "../hold-points.js";
 import type { FaultPod } from "../pod.js";
 import type { RunnableFaultScenario } from "../scenario.js";
 import { StoreHoldPoint } from "../store-points.js";
-import { endedOn, eventsOf, expectThat, heldAt, holdStore } from "./kit.js";
+import { endedOn, eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
 import { answerOn, pausedOrderOn, resumeFinished, type PausedOrder } from "./pause-kit.js";
 
 /**
@@ -45,7 +45,12 @@ async function reassignedThenKilled(cluster: Cluster, a: FaultPod, order: Paused
   );
 }
 
-/** Another pod's timers send the replacement within a minute: the event of that send. */
+/**
+ * Another pod's timers send the replacement within a minute: the event of that send. The event is told when the channel's
+ * `send` returned, before the store marked the replacement asked: an answer in that window is refused with
+ * `PauseError.UpdateContended` (the permit was read over a pause not yet sent; nothing was written, a retry is safe). The
+ * pod is held right after the mark's transaction answered and the answer is given after it, so no store's speed decides.
+ */
 async function resentBy(cluster: Cluster, b: FaultPod, order: PausedOrder): Promise<string> {
   const resent = await cluster.next(
     "the replacement sent again by another pod",
@@ -58,6 +63,8 @@ async function resentBy(cluster: Cluster, b: FaultPod, order: PausedOrder): Prom
     `the replacement was to be sent by b for deputy-3, replacing ${oldKey}; it was ${JSON.stringify(resent)}`,
   );
   expectThat(cluster, resent.pauseId !== order.pauseId, "the replacement had the old pause's id");
+  const marked = await heldAt(cluster, b, StoreHoldPoint.PauseMarkSent, String(resent.pauseId));
+  await release(b, marked);
   return String(resent.pauseId);
 }
 
@@ -69,6 +76,8 @@ export const s28ReassignKill: RunnableFaultScenario = {
     const a = await cluster.pod("a");
     const b = await cluster.pod("b");
     const order = await pausedOrderOn(cluster, a, "o-28");
+    // b marks the replacement asked only once: its mark is the one held (nothing else of b's marks a pause)
+    await holdStore(b, StoreHoldPoint.PauseMarkSent, undefined, { phase: HoldPhase.After });
     await reassignedThenKilled(cluster, a, order);
     const newId = await resentBy(cluster, b, order);
 

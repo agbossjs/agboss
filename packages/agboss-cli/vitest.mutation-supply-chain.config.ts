@@ -22,5 +22,7 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     expect: { requireAssertions: true },
+    // every test file's own TMPDIR, removed with it (the folder of the framework's tests)
+    setupFiles: [new URL("../agboss/tests/setup/private-tmpdir.ts", import.meta.url).pathname],
   },
 });

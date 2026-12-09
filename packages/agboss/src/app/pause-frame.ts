@@ -30,8 +30,13 @@ export interface PauseTree {
 export type TreeState = Partial<ExecutionStateType>;
 
 /** The root's state read from its checkpoint (its contexts, budgets, PII tokens). */
-export async function treeStateOf(deps: AppDeps, rootExecutionId: string): Promise<TreeState> {
-  const snapshot = await readingGraphOf(deps).getState(runConfig(rootExecutionId));
+export async function treeStateOf(
+  deps: AppDeps,
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+): Promise<TreeState> {
+  const snapshot = await readingGraphOf(deps).getState(
+    runConfig(tree.rootExecutionId, tree.tenantId),
+  );
   // LangGraph boundary: a checkpoint's values are the flow's own state
   return snapshot.values as TreeState;
 }

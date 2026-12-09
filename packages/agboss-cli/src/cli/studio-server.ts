@@ -17,7 +17,7 @@ import { listenForServer } from "./studio-ipc.js";
  * `node studio-server.js --config .agboss/langgraph.json --port N`.
  *
  * As `langgraphjs dev`: the config's `env` file read into the server's environment, the server
- * started by `spawnServer` on `localhost` (10 jobs per worker, reloaded by tsx on a source change),
+ * started by `spawnServer` on `127.0.0.1` (10 jobs per worker, reloaded by tsx on a source change),
  * restarted when the config or its env file changes, `.langgraph_api` added to the config folder's
  * `.gitignore`, and LangGraph Studio opened in the browser once the server is up (not when
  * `BROWSER=none`). Unlike it: no usage analytics are sent, and a server that exits on its own ends
@@ -26,6 +26,33 @@ import { listenForServer } from "./studio-ipc.js";
 
 /** The Studio host when the LangSmith endpoint gives none (`langgraphjs dev`'s default). */
 export const DEFAULT_STUDIO_URL = "https://smith.langchain.com";
+
+/**
+ * The address the server binds and every client (readiness probe, browser, tests) connects to.
+ * Explicit, not `localhost`: in a container whose `/etc/hosts` maps `::1 localhost` the server would
+ * listen on `::1` only, while Node's `fetch` and `net.connect("localhost")` go to `127.0.0.1`.
+ */
+export const STUDIO_HOST = "127.0.0.1";
+
+/** The base URL of the server on `port`: the very address `studioLaunchOf` binds. */
+export const studioBaseUrlOf = (port: string | number): string =>
+  `http://${STUDIO_HOST}:${String(port)}`;
+
+/** The `spawnServer` options of the server. */
+export interface StudioLaunch {
+  readonly host: string;
+  readonly port: string;
+  readonly nJobsPerWorker: string;
+  readonly reload: boolean;
+}
+
+/** The `spawnServer` options: the server on `STUDIO_HOST` and `port`. */
+export const studioLaunchOf = (port: string): StudioLaunch => ({
+  host: STUDIO_HOST,
+  port,
+  nJobsPerWorker: "10",
+  reload: true,
+});
 
 /** How long a stopped server may take to exit before it is killed. */
 const STOP_GRACE_MS = 10_000;
@@ -182,7 +209,7 @@ class StudioServer {
     if (previous !== undefined) await stopped(previous);
     if (this.isStopping) return;
     const started = await spawnServer(
-      { host: "localhost", port: this.options.port, nJobsPerWorker: "10", reload: true },
+      studioLaunchOf(this.options.port),
       { config, env, hostUrl: this.hostUrl },
       { pid: process.pid, projectCwd: this.folder },
     );

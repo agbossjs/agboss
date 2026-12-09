@@ -15,6 +15,8 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     // a test that asserts nothing proves nothing (#180)
     expect: { requireAssertions: true },
+    // every test file's own TMPDIR, removed with it
+    setupFiles: [new URL("../agboss/tests/setup/private-tmpdir.ts", import.meta.url).pathname],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

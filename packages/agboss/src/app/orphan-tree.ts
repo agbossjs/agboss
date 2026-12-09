@@ -43,7 +43,7 @@ const closeOrphanTreeOf =
       const { endRestingCancelled } = await lazyLoad(import("./cancel-resting.js"));
       return await endRestingCancelled(parts, { ...state, turnId: record.id });
     }
-    const take = rootTakeOf(parts.deps.pause, runId, LeaseTakeoverReason.Recovered);
+    const take = rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Recovered);
     const lease = await parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return false;
     try {

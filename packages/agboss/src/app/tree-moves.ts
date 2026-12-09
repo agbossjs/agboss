@@ -76,7 +76,7 @@ class TreeMover implements TreeMoves {
       // a mark again, for a recovery that rested it meanwhile, is made under the lease, once the
       // answer is known to be there to take (`takenPassOf`): a write before the lease could land on
       // the rest a holder wrote after taking this very answer (#1179)
-      const take = rootTakeOf(deps.pause, state.runId, LeaseTakeoverReason.Resumed);
+      const take = rootTakeOf(deps.pause, state, LeaseTakeoverReason.Resumed);
       const lease = await leases.hold(treeOf(state), given.signal, take);
       // ended at the take: a cancelled tree resolves cancelled (#1341); one whose undo failed, or
       // that failed, rejects with its final error (#340 S7 1)
@@ -117,7 +117,7 @@ class TreeMover implements TreeMoves {
     const state = { runId, threadId, tenantId, startedVersion };
     const { Recovered } = LeaseTakeoverReason;
     const take = {
-      ...rootTakeOf(this.parts.deps.pause, state.runId, Recovered, true),
+      ...rootTakeOf(this.parts.deps.pause, state, Recovered, true),
       isOver: recordEndedOf(this.parts.deps.turns, interrupted.turnId),
     };
     const lease = await this.parts.leases.tryHold(treeOf(state), take);

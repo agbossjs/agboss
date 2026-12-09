@@ -2,10 +2,11 @@ import { InterruptMode } from "../../app/interrupt-types.js";
 import { usd } from "../../units/index.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { A2ATaskState } from "../../infrastructure/a2a-task.repository.js";
-import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
 import { newMessage, REPLY } from "./a2a-direct-message-data.js";
 import { COMPLETED, messageKeyOf, newTask, saved } from "./a2a-task-data.js";
-import { recordOf } from "./execution-history-data.js";
+import { feedbackOf, recordOf } from "./execution-history-data.js";
+import { answerOf } from "./pause-answer-data.js";
+import { actorOf } from "./erasure-plant-records.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { queuedChild } from "./queued-child.js";
 import { fileOf } from "./file-contract-support.js";
@@ -160,18 +161,50 @@ export async function plantMessages(
   await plantDirect(stores, subject, ledger);
 }
 
+/** The history record, with a feedback entry and an anomaly mark, in a set that has a history store; no canary without one. */
+async function plantHistoryRecord(
+  history: ErasureStores["executionHistory"],
+  subject: Subject,
+  ledger: CanaryLedger,
+): Promise<void> {
+  if (history === undefined) return;
+  const { tenantId, rootExecutionId } = subject;
+  await history.save(
+    recordOf(rootExecutionId, {
+      tenantId,
+      threadId: subject.threadId,
+      input: { text: ledger.of(subject, "executionHistory.record") },
+      // the approval it embeds names who answered and who was asked: the identity a backend indexes a record by
+      pauses: [
+        {
+          ...answerOf(actorOf(tenantId, "x"), true),
+          assignees: [actorOf(tenantId, "x"), actorOf(tenantId, "y")],
+        },
+      ],
+    }),
+  );
+  // a `save` keeps no feedback or mark of its own: they are written through their own calls
+  await history.appendFeedback(
+    tenantId,
+    rootExecutionId,
+    feedbackOf(1, {
+      comment: ledger.of(subject, "executionHistory.feedback"),
+      tags: [ledger.of(subject, "executionHistory.feedback.tag")],
+    }),
+  );
+  await history.markAnomaly(tenantId, rootExecutionId, {
+    code: ledger.of(subject, "executionHistory.anomaly"),
+    markedAt: "2026-01-05T10:00:00.000Z",
+  });
+}
+
 /** The finished execution's history record and the tree's file. */
 export async function plantHistory(
   stores: ErasureStores,
   subject: Subject,
   ledger: CanaryLedger,
 ): Promise<void> {
-  const record: ExecutionHistoryRecord = recordOf(subject.rootExecutionId, {
-    tenantId: subject.tenantId,
-    threadId: subject.threadId,
-    input: { text: ledger.of(subject, "executionHistory.record") },
-  });
-  await stores.executionHistory?.save(record);
+  await plantHistoryRecord(stores.executionHistory, subject, ledger);
   await stores.a2aFiles?.save(
     fileOf({
       tenantId: subject.tenantId,

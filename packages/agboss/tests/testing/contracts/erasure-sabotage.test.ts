@@ -3,7 +3,11 @@
  * that erases a neighbour's rows with its own, one that forgets to anonymise, one that never stores a field the plan planted.
  */
 import { describe, expect, it } from "vitest";
-import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
+import {
+  erasureCases,
+  UNPLANTABLE,
+  unplantableOf,
+} from "../../../src/testing/contracts/erasure-cases.js";
 import type {
   ErasureStores,
   ErasureContractTarget,
@@ -124,6 +128,32 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
     expect(text).toContain("meshRequests.response of t-a/o-1");
   });
 
+  it("one that never keeps a feedback entry, an anomaly mark or a pause's externalRef: the plan names each", async () => {
+    const target = broken((stores) => {
+      const { executionHistory, pausedExecutions } = stores;
+      if (executionHistory === undefined || pausedExecutions === undefined) return stores;
+      const real = pausedExecutions.markSentByTenantIdAndPauseId.bind(pausedExecutions);
+      return {
+        ...stores,
+        executionHistory: overriding(
+          overriding(executionHistory, "appendFeedback", () => Promise.resolve(true)),
+          "markAnomaly",
+          () => Promise.resolve(true),
+        ),
+        pausedExecutions: overriding(
+          pausedExecutions,
+          "markSentByTenantIdAndPauseId",
+          (tenantId: string, pauseId: string, recipients: Parameters<typeof real>[2]) =>
+            real(tenantId, pauseId, recipients),
+        ),
+      };
+    });
+    const text = await failureOf(target, "unkept feedback, anomaly and externalRef");
+    expect(text).toContain("executionHistory.feedback of t-a/o-1");
+    expect(text).toContain("executionHistory.anomaly of t-a/o-1");
+    expect(text).toContain("pausedExecutions.externalRef of t-a/o-1");
+  });
+
   it("a column no data map declares fails the no-undeclared case, named", async () => {
     const target = holding((rows) =>
       rows.map((row, index) =>
@@ -145,5 +175,45 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
     const target = holding(() => []);
     const text = await failureOf(target, "no rows");
     expect(text).toContain("proves nothing");
+  });
+});
+
+describe("#1472: a set with fewer stores skips honestly", () => {
+  const without = (drop: readonly ("executionHistory" | "pausedExecutions")[]) =>
+    broken(({ executionHistory, pausedExecutions, ...rest }) => ({
+      ...rest,
+      ...(drop.includes("executionHistory") ? {} : { executionHistory }),
+      ...(drop.includes("pausedExecutions") ? {} : { pausedExecutions }),
+    }));
+
+  it("no history store: no history canary is planted, so none is missing from the rows", async () => {
+    const plan = erasureCases(without(["executionHistory"]), false).find((one) =>
+      one.name.startsWith("the plan plants a canary"),
+    );
+    expect(plan).toBeDefined();
+    await plan?.run();
+  });
+
+  it("neither pauses nor history: the actor and the sole-assignee cases skip, they do not prove", async () => {
+    const cases = erasureCases(without(["executionHistory", "pausedExecutions"])).filter((one) =>
+      /anonymisation leaves|one assignee/.test(one.name),
+    );
+    expect(cases.length).toBe(2);
+    for (const one of cases) await one.run();
+  });
+});
+
+describe("#1472: the columns the plan is excused from", () => {
+  const target = (unplantable?: ReadonlyMap<string, string>): ErasureContractTarget => ({
+    ...sqliteErasureTarget(),
+    ...(unplantable === undefined ? {} : { unplantable }),
+  });
+
+  it("are the contract's own, and a backend's own by its own collection names", () => {
+    const own = new Map([["agboss_pause_notices.problem", "a fixed code"]]);
+    expect([...unplantableOf(target())].sort()).toStrictEqual([...UNPLANTABLE.keys()].sort());
+    expect(unplantableOf(target(own)).has("agboss_pause_notices.problem")).toBe(true);
+    for (const column of UNPLANTABLE.keys())
+      expect(unplantableOf(target(own)).has(column)).toBe(true);
   });
 });

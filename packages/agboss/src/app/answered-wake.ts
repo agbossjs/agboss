@@ -43,7 +43,7 @@ export const wakeAnsweredOf =
     const startedVersion = record.configVersion ?? deps.config.version;
     const state = { runId, threadId, tenantId, startedVersion };
     const take = {
-      ...rootTakeOf(deps.pause, runId, LeaseTakeoverReason.Recovered, true),
+      ...rootTakeOf(deps.pause, { runId, tenantId }, LeaseTakeoverReason.Recovered, true),
       isOver: async (): Promise<boolean> =>
         (await deps.turns.byIds([record.id]))[0]?.status !== RESTING,
     };
@@ -125,7 +125,7 @@ export const wakeParkedOf =
     // pause rows is no proof (a restarted application with in-memory pauses has none of anyone's)
     if (!(await isUnpausing(records, state))) return false;
     const take = {
-      ...rootTakeOf(deps.pause, runId, LeaseTakeoverReason.Recovered, true),
+      ...rootTakeOf(deps.pause, { runId, tenantId }, LeaseTakeoverReason.Recovered, true),
       isOver: async (): Promise<boolean> =>
         (await deps.turns.byIds([record.id]))[0]?.status !== RESTING,
     };

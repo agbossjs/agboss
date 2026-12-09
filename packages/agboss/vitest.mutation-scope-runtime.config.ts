@@ -9,7 +9,7 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
-    setupFiles: ["./src/testing/setup.ts"],
+    setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/flow/runtime/{outdating*,slices-*,required-input-hold,history*,thread-scope,metadata,child-outdating,scope-units-1457}.test.ts",
       "tests/flow/variadic-list-of-1288.test.ts",

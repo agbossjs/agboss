@@ -98,7 +98,7 @@ async function askedTarget(
     : DEFAULT_TOOL_TIMEOUT;
   // the frame is read from the stores outside the handler's try: a store that fails is the look's
   // to retry, never a decision recorded against the target
-  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId));
+  const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree);
   try {
     const context = expiredContextOf(pause);

@@ -20,7 +20,9 @@ export async function resumedSpendOf(
   const answering = new Set(Object.values(resume));
   const tree = { tenantId: row.tenantId, runId: row.rootExecutionId };
   const isOpen = await openPausesOf(pause.pauses, tree, { answering });
-  const loops = await asRootRun(() => pausedLoopsOf(graph, pause.checkpointer, thread, isOpen));
+  const loops = await asRootRun(() =>
+    pausedLoopsOf(graph, pause.checkpointer, { runId: thread, tenantId: row.tenantId }, isOpen),
+  );
   const records = await pause.pauses.findAllByTenantIdAndRootExecutionId(
     row.tenantId,
     row.rootExecutionId,

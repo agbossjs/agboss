@@ -45,11 +45,11 @@ async function pausedRun<TName extends string>(
     });
   }
   const graph = readingGraphOf(deps);
-  const loops = (await isWaiting(graph, paused.runId))
+  const loops = (await isWaiting(graph, paused))
     ? await pausedLoopsOf(
         graph,
         pause.checkpointer,
-        paused.runId,
+        paused,
         await openPausesOf(
           pause.pauses,
           { tenantId: paused.tenantId, runId: paused.runId },
@@ -60,7 +60,7 @@ async function pausedRun<TName extends string>(
   if (loops.length === 0) {
     throw new NotPausedError({ message: `Run ${paused.runId} is not waiting for an approval` });
   }
-  const snapshot = await graph.getState(runConfig(paused.runId));
+  const snapshot = await graph.getState(runConfig(paused.runId, paused.tenantId));
   // LangGraph boundary: a checkpoint's values are the flow's own state
   const { budgets, usage, contexts } = snapshot.values as Partial<ExecutionStateType>;
   // reading a free-text reply (#267 PR 3) is in the ledger already: its step adds it to the spend

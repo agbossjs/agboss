@@ -33,7 +33,7 @@ export async function endRestingCancelled(
   // moved it: no lease asked for, or the one given released at once (the take reads it before and
   // after the store), so the end is never run twice
   const take = {
-    ...rootTakeOf(deps.pause, state.runId, LeaseTakeoverReason.Cancelled),
+    ...rootTakeOf(deps.pause, state, LeaseTakeoverReason.Cancelled),
     isOver: async () => !(await isResting()),
   };
   const lease = await leases.tryHold(tree, take);

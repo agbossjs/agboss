@@ -15,7 +15,7 @@ export async function withTreeOrigin<TState extends ObservedExecution>(
   state: TState,
 ): Promise<TState> {
   try {
-    const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId));
+    const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId, state.tenantId));
     // LangGraph boundary: a checkpoint's values are the flow's own state
     const values = snapshot.values as Partial<ExecutionStateType>;
     const origin = values.contexts?.mesh?.trusted?.origin;
