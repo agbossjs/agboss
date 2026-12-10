@@ -1,7 +1,8 @@
 name: Mutation shards (reusable)
 
-# One Stryker job per shard, called by ci.yml (the shards a pull request touches, incremental) and by
-# mutation-nightly.yml (every shard every night, or the shards a dispatch names, cold). #626, #1356.
+# One Stryker job per shard, called by mutation-nightly.yml only (every shard every night, or the shards a dispatch names,
+# cold). A pull request's CI runs no mutation: the author runs the shards the change touches locally (`npm run
+# mutation:touched`) before the merge. #626, #1356.
 # Every shard job writes its result as a job summary (survived / no-coverage file:line list) and uploads its JSON report;
 # the `summary` job at the end puts all shards in one table. scripts/mutation-summary.mjs reads the reports.
 # A shard of the CLI (packages/agboss-cli/stryker-shards.mjs) is named `cli-<shard>`: its job runs the CLI's own Stryker

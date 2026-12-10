@@ -1,8 +1,8 @@
 /**
  * Nightly root cause 2026-11-27 (#1356): a shard's tests must reach what the shard mutates, or its mutants are
  * NoCoverage and the shard is red at its first run. `scripts/check-mutation-reach.mjs` runs a shard's tests under
- * coverage (a dry run, minutes for all, so it runs in the PR's mutation job, the nightly and
- * `npm run test:mutation:changed`, not in `check:static`); this test holds what is static and cheap: the include
+ * coverage (a dry run, minutes for all, so it runs in the nightly and
+ * `npm run mutation:touched`, not in `check:static`); this test holds what is static and cheap: the include
  * lists name tests that exist, and the reader of the coverage flags what no test ran.
  */
 import { join } from "node:path";

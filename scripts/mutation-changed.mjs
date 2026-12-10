@@ -7,9 +7,13 @@
 //   node scripts/mutation-changed.mjs --all            every shard (a manual dispatch)
 //   node scripts/mutation-changed.mjs --shards a,b|all the shards named (a dispatch: `-f shards=a,b`); an unknown name fails
 //   node scripts/mutation-changed.mjs --github-output  `shards=<json>` and `any=<bool>` for a workflow's matrix
-//   node scripts/mutation-changed.mjs --run [--workers n]   per shard: the reach check (check-mutation-reach.mjs),
-//                                                      then its incremental Stryker run (`npm run test:mutation`)
-// `npm run test:mutation:changed` is `--run`. Changes to shared test helpers (tests/helpers, src/testing) are
+//   node scripts/mutation-changed.mjs --run [--workers n] [--dry-run]   per shard, as CI's shard job did: the reach check
+//                                                      (check-mutation-reach.mjs), its incremental Stryker run
+//                                                      (`npm run test:mutation`), the Timeout check (stryker-timeouts.mjs
+//                                                      --rerun); exits 1 when a shard is below 100 % or a mutant is
+//                                                      unjustified, 0 when none is touched; --dry-run prints the commands
+// `npm run mutation:touched` is `--run`, the local gate before a merge: a pull request's CI runs no mutation (the nightly,
+// mutation-nightly.yml, runs every shard cold). `npm run mutation:touched -- --base <ref>` takes another base. Changes to shared test helpers (tests/helpers, src/testing) are
 // not followed: run the shard by hand (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`, or
 // `-w @agboss/cli` for a shard named `cli-<shard>`: the CLI's, packages/agboss-cli/stryker-shards.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
@@ -55,31 +59,64 @@ if (process.argv.includes("--github-output")) {
   else appendFileSync(process.env.GITHUB_OUTPUT, out);
 } else console.log(names.length === 0 ? "no mutation shard is touched" : names.join("\n"));
 
-if (process.argv.includes("--run")) {
-  let status = 0;
-  for (const shard of names) {
-    console.log(`\n== mutation shard ${shard}`);
-    const reach = spawnSync(
-      "node",
-      [
-        "scripts/check-mutation-reach.mjs",
-        "--shard",
-        shard,
-        "--workers",
-        option("--workers") ?? "1",
+if (process.argv.includes("--run")) process.exit(runShards(names));
+
+/**
+ * What CI's shard job ran (mutation-shards.yml), in the order it ran it: the reach check, the incremental Stryker run
+ * (below 100 % killed or justified fails), then the check that no Timeout is an unproven hang (#1367, rerun alone).
+ * A shard of the CLI (`cli-<shard>`) runs in the CLI's package; its report is `reports/mutation/<shard>.json` there.
+ */
+function stepsOf(shard, definition, workers = "1") {
+  const dir = definition.package;
+  return [
+    {
+      command: "node",
+      args: ["scripts/check-mutation-reach.mjs", "--shard", shard, "--workers", workers],
+    },
+    {
+      command: "npm",
+      args: ["run", "test:mutation", "-w", definition.workspace],
+      env: { MUTATION_SHARD: shard },
+    },
+    {
+      command: "node",
+      args: [
+        "scripts/stryker-timeouts.mjs",
+        "--rerun",
+        "--rerun-dir",
+        dir,
+        `${dir}/reports/mutation/${shard}.json`,
       ],
-      { cwd: ROOT, stdio: "inherit" },
-    );
-    if (reach.status !== 0) {
-      status = 1;
-      continue; // a file no test reaches is NoCoverage at the run's end: do not spend the run
+    },
+  ];
+}
+
+/** `--run`: the touched shards one after another; 0 when every one is at 100 % (or none is touched), else 1. */
+function runShards(list) {
+  if (list.length === 0) return 0; // "no mutation shard is touched" is printed above
+  const dry = process.argv.includes("--dry-run");
+  let status = 0;
+  for (const shard of list) {
+    console.log(`\n== mutation shard ${shard}`);
+    for (const { command, args, env } of stepsOf(
+      shard,
+      shards[shard],
+      option("--workers") ?? "1",
+    )) {
+      if (dry) {
+        console.log(`${env ? `MUTATION_SHARD=${shard} ` : ""}${command} ${args.join(" ")}`);
+        continue;
+      }
+      const run = spawnSync(command, args, {
+        cwd: ROOT,
+        stdio: "inherit",
+        env: { ...process.env, ...env },
+      });
+      if (run.status !== 0) {
+        status = 1;
+        break; // a file no test reaches is NoCoverage at the run's end: do not spend the run; a red shard has no verdict to rerun
+      }
     }
-    const run = spawnSync("npm", ["run", "test:mutation", "-w", shards[shard].workspace], {
-      cwd: ROOT,
-      stdio: "inherit",
-      env: { ...process.env, MUTATION_SHARD: shard },
-    });
-    if (run.status !== 0) status = 1;
   }
-  process.exit(status);
+  return status;
 }

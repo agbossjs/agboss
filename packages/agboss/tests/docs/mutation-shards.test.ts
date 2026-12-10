@@ -82,7 +82,7 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
   });
 
   it("both workflows take their shards from the plan, in the reusable job, never from a list of their own", () => {
-    for (const file of ["ci.yml", "mutation-nightly.yml"]) {
+    for (const file of ["mutation-nightly.yml"]) {
       const workflow = read(`.github/workflows/${file}`);
 
       expect(workflow).toContain("uses: ./.github/workflows/mutation-shards.yml");
@@ -110,13 +110,42 @@ describe("#1186: the mutation workflows run the shards stryker.config.mjs define
     expect(job).not.toContain("matrix.shard == 'stream'");
   });
 
-  it("a pull request's `check` waits for the shards, and they block it only when MUTATION_BLOCKING is true", () => {
+  it("a pull request's CI runs no mutation: `check` waits for five jobs, and only the nightly calls the shards' job", () => {
     const pull = read(".github/workflows/ci.yml");
 
-    expect(pull).toContain(
-      "needs: [static, tests, coverage, packages, engines-floor, mutation-plan, mutation]",
+    expect(pull).toContain("needs: [static, tests, coverage, packages, engines-floor]");
+    expect(pull).toContain('length == 5 and all(.[]; .result == "success")');
+    expect(pull).not.toMatch(/MUTATION_BLOCKING|mutation-plan|workflow_dispatch/);
+    expect(pull).not.toContain("uses: ./.github/workflows/mutation-shards.yml");
+    expect(pull).not.toMatch(/^ {2}mutation[\w-]*:/m);
+    expect(read(".github/workflows/mutation-nightly.yml")).toContain("cold: true");
+  });
+});
+
+describe("`npm run mutation:touched` (the local gate before a merge)", () => {
+  it("is `mutation-changed.mjs --run`", () => {
+    const scripts = (JSON.parse(read("package.json")) as { scripts: Record<string, string> })
+      .scripts;
+
+    expect(scripts["mutation:touched"]).toBe("node scripts/mutation-changed.mjs --run");
+  });
+
+  it("runs per shard what CI's shard job ran: the reach check, the incremental run, the Timeout check; a CLI shard in the CLI's package", async () => {
+    const run = await plan("--shards", "fence-tree,cli-stream", "--run", "--dry-run");
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("== mutation shard fence-tree");
+    expect(run.stdout).toContain(
+      "node scripts/check-mutation-reach.mjs --shard fence-tree --workers 1",
     );
-    expect(pull).toContain("MUTATION_BLOCKING: ${{ vars.MUTATION_BLOCKING }}");
+    expect(run.stdout).toContain("MUTATION_SHARD=fence-tree npm run test:mutation -w @agboss/core");
+    expect(run.stdout).toContain(
+      "node scripts/stryker-timeouts.mjs --rerun --rerun-dir packages/agboss packages/agboss/reports/mutation/fence-tree.json",
+    );
+    expect(run.stdout).toContain("MUTATION_SHARD=cli-stream npm run test:mutation -w @agboss/cli");
+    expect(run.stdout).toContain(
+      "--rerun-dir packages/agboss-cli packages/agboss-cli/reports/mutation/cli-stream.json",
+    );
   });
 });
 
