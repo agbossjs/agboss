@@ -116,4 +116,21 @@ describe("#864: workersOf", () => {
     );
     expect(workersOf({ concurrency: 1, isolateAttempts: false }).size).toBe(1);
   });
+
+  it("the event loop turns between attempts that await nothing but promises, so AbortSignal.any is cleaned up (a 5000-case run died at 4 GB)", async () => {
+    const workers = new EvalWorkers(1);
+    let turns = 0;
+    let running = true;
+    const tick = (): void => {
+      turns += 1;
+      if (running) setImmediate(tick);
+    };
+    setImmediate(tick);
+
+    for (let at = 0; at < 20; at += 1) await workers.run(() => Promise.resolve());
+    running = false;
+
+    // a loop that only ran microtasks would have had no turn at all in the twenty attempts
+    expect(turns).toBeGreaterThanOrEqual(10);
+  });
 });

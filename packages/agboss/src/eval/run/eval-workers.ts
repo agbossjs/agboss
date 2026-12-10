@@ -9,6 +9,14 @@
 /** The id of the n-th worker (from 1). */
 export const workerIdOf = (n: number): string => `worker-${String(n)}`;
 
+/**
+ * A turn of the event loop, not only of the microtasks. A run on in-memory stubs awaits nothing but promises, so
+ * without it the loop never turns for the whole run: the cleanup of every `AbortSignal.any` (a callback of a
+ * `FinalizationRegistry`) never runs, each composed signal stays on its long-lived source, and the heap grows with
+ * the number of attempts until V8 stops the process (a 5000-case benchmark died at 4 GB).
+ */
+const turnOfTheLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 export class EvalWorkers {
   readonly #free: string[];
   readonly #waiting: ((workerId: string) => void)[] = [];
@@ -25,6 +33,7 @@ export class EvalWorkers {
     try {
       return await task(workerId);
     } finally {
+      await turnOfTheLoop();
       this.#give(workerId);
     }
   }

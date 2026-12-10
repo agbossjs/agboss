@@ -1,7 +1,8 @@
 name: Mutation (nightly, cold)
 
 # #626: every shard of stryker.config.mjs from scratch (`--force`), every night and on
-# demand — the PRs' runs are incremental (ci.yml), and an incremental run trusts the results it
+# demand. This is the only mutation run in GitHub: a pull request's CI runs none (the author runs the touched shards
+# locally before the merge, `npm run mutation:touched`), and an incremental local run trusts the results it
 # cached for code and tests it sees unchanged; this run trusts none.
 # On demand, from any branch, for the shards you name (up to 20 run at once on the Free plan):
 #   gh workflow run mutation-nightly.yml --ref <branch> -f shards=fence-tree,mesh-charge     (or -f shards=all)

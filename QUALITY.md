@@ -241,14 +241,18 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   test's own timeout. `npm run check:real-time` fails on one; a rewritten timing test is proven with
   `node scripts/flaky-probe.mjs <file> 50` (50/50).
 - Real-model checks go to `tests/smoke/` and run only via `make smoke`.
-- **The nightly mutation run (`mutation-nightly.yml`, every shard cold) is green on the release head, and red nights are
-  fixed, not waited out** (#1356): run the shards your change touches with
-  `npm run test:mutation:changed` before you push, and a shard's tests must run every file it mutates
-  (`scripts/check-mutation-reach.mjs`). A pull request runs the shards it touches in GitHub (`mutation` in ci.yml): the
-  result is informational — a red shard does not fail `check` — until the repository variable `MUTATION_BLOCKING` is set
-  to `true` (Settings → Secrets and variables → Actions → Variables); then `check` fails on a red shard. Any branch can run
-  chosen shards: `gh workflow run mutation-nightly.yml --ref <branch> -f shards=a,b`; read the result with `gh run view <id> --log`
-  (every shard's survivors and lines no test runs, file:line, in its job summary and the `summary` job).
+- **Mutation testing runs on your machine before the merge and in the nightly run, never in a pull request's CI** (#1356):
+  before you merge, run `npm run mutation:touched`: the shards your change touches since `origin/main` (a mutated src file,
+  a test of the shard, its vitest config or its definition; `-- --base <ref>` takes another base; `scripts/mutation-changed.mjs`
+  lists them), each as CI's shard job ran it: the reach check (`scripts/check-mutation-reach.mjs`: a shard's tests must run
+  every file it mutates), the incremental Stryker run (its last run's results are kept in `reports/stryker-incremental-<shard>.json`,
+  so a second run costs a few minutes), and the Timeout check (`scripts/stryker-timeouts.mjs --rerun`). It exits 1 when a shard
+  is below 100 % killed or justified, or a mutant is unjustified; with no shard touched it says so and exits 0. Changes to shared
+  test helpers (`tests/helpers`, `src/testing`) are not followed: run those shards by hand
+  (`MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`, or `-w @agboss/cli` for `cli-<shard>`). The nightly run
+  (`mutation-nightly.yml`, every shard cold) is green on the release head, and a red night is fixed, not waited out. Any branch
+  can run chosen shards there: `gh workflow run mutation-nightly.yml --ref <branch> -f shards=a,b`; read the result with
+  `gh run view <id> --log` (every shard's survivors and lines no test runs, file:line, in its job summary and the `summary` job).
 - Each spec test case → one test. Name tests by behaviour:
   `it("returns a fallback answer when the model output is empty")`.
 - Arrange / Act / Assert, one behaviour per test, no logic in tests.

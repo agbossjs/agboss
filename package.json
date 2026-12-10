@@ -66,7 +66,7 @@
     "check:drain-bytes": "node scripts/check-drain-bytes.mjs",
     "check:knip": "knip",
     "check:mutation-reach": "node scripts/check-mutation-reach.mjs --changed",
-    "test:mutation:changed": "node scripts/mutation-changed.mjs --run",
+    "mutation:touched": "node scripts/mutation-changed.mjs --run",
     "check:root": "node scripts/check-root.mjs",
     "check:types": "node scripts/check-types.mjs",
     "check:api": "node scripts/api-report.mjs",
