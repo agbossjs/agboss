@@ -1,6 +1,6 @@
 {
   "name": "agboss-monorepo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The AGBoss monorepo: the agboss package, the agboss CLI and their examples. A typed language for agent harnesses, embedded in TypeScript and compiled to LangGraph: the compiler rejects harnesses that would break in production, the runtime keeps its guarantees under failure.",
   "keywords": [
     "agboss",

@@ -3,10 +3,10 @@ name: agboss-pipeline
 description: Procedural verification, eval, Judge Gate, human approval handoff, and CI gating workflow for AGBoss projects from Day 0 through release. Use when running checks, fixing red gates, seeding or running evals, or configuring CI workflows.
 license: Apache-2.0
 metadata:
-  agboss-version: "0.1.1"
+  agboss-version: "0.1.2"
 ---
 
-<!-- agboss-skills-version: 0.1.1 — managed by `agboss check`; edits here are replaced -->
+<!-- agboss-skills-version: 0.1.2 — managed by `agboss check`; edits here are replaced -->
 
 # AGBoss Pipeline (`agboss-pipeline`)
 

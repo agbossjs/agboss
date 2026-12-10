@@ -1,6 +1,6 @@
 {
   "name": "@agboss/core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A typed language for agent harnesses, embedded in TypeScript and compiled to LangGraph: the compiler rejects harnesses that would break in production, the runtime keeps its guarantees under failure.",
   "type": "module",
   "license": "Apache-2.0",

@@ -6,19 +6,19 @@
 
 `@agboss/cli` is the command line of [**AGBoss**](https://agboss.dev) — HarnessDSL, a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). It provides the `agboss` (short alias `agb`) command: the compiler check (`agboss check`) that rejects the harness that would break in production before any model is called, the project scaffolder (`agboss create`), the code generator (`agboss generate`), the evaluation runner (`agboss eval`), and the local Mesh Hub UI (`agboss hub`).
 
-> **Current release (`v0.1.1`):** [`@agboss/core@0.1.1`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.1`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
+> **Current release (`v0.1.2`):** [`@agboss/core@0.1.2`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.2`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
 
 ## How to install and start (Quick Start)
 
 ### Option 1 — Create a new project
 
 ```bash
-npm exec --yes --package=@agboss/cli@0.1.1 -- agboss create my-app
+npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app
 cd my-app
 npm install
 ```
 
-`npm exec --yes --package=@agboss/cli@0.1.1 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.1 agboss create my-app`) creates a project with [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies`, [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, `AGENTS.md`, and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts`, and unpacks 13 version-matched reference guides into `.claude/skills/agboss/` (`SKILL.md` + `references/01..13`) for your AI coding agent.
+`npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.2 agboss create my-app`) creates a project with [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies`, [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, `AGENTS.md`, and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts`, and unpacks 13 version-matched reference guides into `.claude/skills/agboss/` (`SKILL.md` + `references/01..13`) for your AI coding agent.
 
 ### Option 2 — Add to an existing project
 

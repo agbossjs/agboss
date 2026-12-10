@@ -1,6 +1,0 @@
----
-section: Added
-issue: 1471
----
-
-**An erasure request can be read and, while it is blocked, called off** (#1471, #1453 decision 116): `app.erasureStatus(jobId)` gives the final report of a completed request or the progress of an unfinished or cancelled one (`undefined` for an id nobody opened), and `app.cancelErasure(jobId)` atomically sets a request that is still in phase 1 (`blocked`, for instance `blocked-by-undo`) to the new status `ErasureStatus.Cancelled` / `EraseStatus.Cancelled` and releases its block, so new starts for the selector are accepted again; the trees it already cancelled stay cancelled, and a runner still draining finds its next save refused. In phase 2 (`erasing`) or after completion it fails closed with `erasure.cannot-cancel` (`erased_at` is irreversible), an unknown id with `erasure.unknown-job`. `agboss erase status <jobId>` and `agboss erase cancel <jobId> (--dry-run | --yes)` run them (`erase.cannot-cancel` exits 4, `erase.unknown-job` exits 3). A completed request is never reopened: a repeated `app.eraseData` for the same selector opens a new job. SQLite schema 106. Store follow-up: `ExecutionLeaseRepository.cancelErasure(jobId)` returning `{ kind: "cancelled" | "refused" | "unknown" }`, the unfinished-job queries and the one-active-job-per-selector index excluding `cancelled`.
