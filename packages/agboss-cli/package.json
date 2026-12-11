@@ -1,6 +1,6 @@
 {
   "name": "@agboss/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "CLI for AGBoss HarnessDSL: agboss check rejects an agent harness that would break in production before any model is called; also create, generate, describe, chat and eval.",
   "type": "module",
   "license": "Apache-2.0",
@@ -55,7 +55,7 @@
     "test:mutation": "stryker run"
   },
   "dependencies": {
-    "@agboss/core": "0.1.1",
+    "@agboss/core": "0.1.2",
     "@apidevtools/swagger-parser": "^13.1.0",
     "@inquirer/prompts": "^8.7.2",
     "@langchain/langgraph-api": "1.5.5",

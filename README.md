@@ -9,7 +9,7 @@
 
 **AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
-> **Current release (`v0.1.1`):** [`@agboss/core@0.1.1`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.1`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
+> **Current release (`v0.1.2`):** [`@agboss/core@0.1.2`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.2`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
 
@@ -30,12 +30,12 @@
 
 | Package                                                              | Version | Role                                                                                                                               |
 | -------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.1   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
-| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.1   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
-| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.1   | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
-| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.1   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
-| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.1   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
-| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.1   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.2   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.2   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
+| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.2   | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.2   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.2   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.2   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
 
 ## Frequently asked questions
 
@@ -53,7 +53,7 @@ Node.js 22.16 or newer and TypeScript. Models come through a model provider you 
 
 ### How do I start?
 
-Run `npm exec --yes --package=@agboss/cli@0.1.1 -- agboss create my-app`, then `cd my-app && npm install`. The project comes with a working agent, a test that runs offline, and reference guides for AI coding agents.
+Run `npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app`, then `cd my-app && npm install`. The project comes with a working agent, a test that runs offline, and reference guides for AI coding agents.
 
 ### What is the licence?
 
@@ -64,12 +64,12 @@ Apache-2.0.
 ### Option 1 — Create a new project
 
 ```bash
-npm exec --yes --package=@agboss/cli@0.1.1 -- agboss create my-app
+npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app
 cd my-app
 npm install
 ```
 
-`npm exec --yes --package=@agboss/cli@0.1.1 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.1 agboss create my-app`) scaffolds a complete project where `package.json` already lists [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies` and [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, alongside `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts` for TypeScript, and unpacks 13 version-matched reference guides into `.claude/skills/agboss/` (`SKILL.md` + `references/01..13`) for your AI coding agent.
+`npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.2 agboss create my-app`) scaffolds a complete project where `package.json` already lists [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies` and [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, alongside `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts` for TypeScript, and unpacks 13 version-matched reference guides into `.claude/skills/agboss/` (`SKILL.md` + `references/01..13`) for your AI coding agent.
 
 ```bash
 cp .env.example .env && npx agboss chat

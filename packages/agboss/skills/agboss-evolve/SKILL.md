@@ -3,10 +3,10 @@ name: agboss-evolve
 description: Procedural Day-2+ operations playbook for live AGBoss applications covering GDPR erasure, production trace mining, Judge-First recalibration, rolling-deploy graph refactoring, held executions, dataset migration, policy retirement, model upgrades, and prompt diets.
 license: Apache-2.0
 metadata:
-  agboss-version: "0.1.1"
+  agboss-version: "0.1.2"
 ---
 
-<!-- agboss-skills-version: 0.1.1 — managed by `agboss check`; edits here are replaced -->
+<!-- agboss-skills-version: 0.1.2 — managed by `agboss check`; edits here are replaced -->
 
 # AGBoss Evolve (`agboss-evolve`)
 

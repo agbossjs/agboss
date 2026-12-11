@@ -1,6 +1,0 @@
----
-section: Added
-issue: 863
----
-
-**`agboss eval status`, `[eval.cache-tracked-in-git]` and `@Rag({ version })` / `RagSource.fingerprint()`** (#863, spec decisions 26, 34 and 109). `agboss eval status [--profile <name>] [--json]` says, at $0 and with no key, where the evaluation stands: the CLI, core and skills versions, whether the application checks, each suite (kind, cases, whether its baseline is `fresh`, `stale` with the reasons, `missing` or `unreadable`), what waits for a signature, the drafts, the size of the derived cache and the exact next command (`--json` is `agboss.eval-status`). `agboss gate check` (also under `--pr`) fails with exit 7 and `[eval.cache-tracked-in-git]` while git tracks a file of `.agboss/eval-cache/`: the cache is derived from one machine's runs and is never committed. `@Rag` takes an optional `version` (the version of the data it serves), and `RagSource` an optional `fingerprint(): Promise<string>`; `SqliteFtsRagSource` has one, a digest of its indexed documents, the chunk length and the schema version. A source with neither is an unpinned external dependency that an eval replay never replays (the replay itself follows). New public names: `RagOptions.version`, `RagSource.fingerprint`.

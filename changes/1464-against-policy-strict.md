@@ -1,6 +1,0 @@
----
-section: Breaking
-issue: 1464
----
-
-**`--against` is a repeatable string option, the compatibility stage is wired into `agboss gate run`, and `AnalyseOptions.strict` is gone** (#1464): `agboss check --against <path>` takes one file or folder of `agboss describe --json` snapshots per option and repeats (`--against a.json --against dir/`); a snapshot path with no `--against` before it is a usage error (`usage.unexpected-argument`, exit `2`), as is `--against` with no value. `gates.yaml` names the same snapshots as `compatibility: { warnings: error, against: [snapshots/] }`, and `agboss gate run <trigger>` runs them between the language and `gate check`: an incompatible contract is exit `6`, `[federation.version-not-bumped]` (a warning of that layer) is exit `7` under `warnings: error`. `agboss gate check <trigger> --cassettes` checks the VCR cassettes once, without `cassettes: {}` in the policy. The `strict` option of `checkWorkflow` / `analyseWorkflow` (`AnalyseOptions`, internal) is removed: the analyser has one verdict (`errors`, `warnings`), and only the gate promotes a warning. Migration: pass each snapshot with its own `--against`; read `result.warnings` where `{ strict: true }` moved warnings into `errors`.

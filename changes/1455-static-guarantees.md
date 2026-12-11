@@ -1,6 +1,0 @@
----
-section: Added
-issue: 1455
----
-
-**The static guarantees S1–S9 are stated, and `agboss explain` says which one a rule serves** (#1455, #1453 decisions 32 and 43): [Wiki → Guarantees](https://github.com/agbossjs/agboss/blob/main/wiki/Guarantees.md#the-static-guarantees) gives, for each of S1–S9, what holds, the rules that establish it, what it assumes (C1–C5), the tests that prove it today and what no checker reaches; it also names the points the code does not hold yet (time and token bounds, #1462; the hold on a rollback overrun, #1458). `agboss explain <rule>` prints `Serves:` (a guarantee, or "a rule of shape", "a rule of naming", "advice", or a code another layer reports), `Grade:` (error or warning) and `Since:` (the release the code appeared in), and `explain --json` carries the same as `statement`. A test fails for a rule code of the catalog or of `RuleCode` that says none of these, and for a warning that a guarantee names. The policy for adding, tightening and removing rules is on the page. New internal names (`@agboss/core/internal`): `ruleStatementOf`, `rulesServing`, `statedRuleCodes`, `GUARANTEE_TITLES`. The catalog now lists `[limits.history-ttl-required]` and `[context.reserved-field]`, and `[pii.secret-required]` is no longer listed under Warnings: it is an error.
