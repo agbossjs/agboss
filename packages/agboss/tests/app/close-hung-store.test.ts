@@ -9,7 +9,12 @@ import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { logged, resetLogged } from "../helpers/log.js";
 import { passLive } from "../helpers/live-time.js";
-import { hung, HungStoreApplication, resetHung } from "./fixtures/hung-store.application.js";
+import {
+  hangFrom,
+  hung,
+  HungStoreApplication,
+  resetHung,
+} from "./fixtures/hung-store.application.js";
 
 const test = testWith(HungStoreApplication, { concurrency: TestConcurrency.Real });
 
@@ -25,6 +30,7 @@ describe("#923 AC3: close() within its timeout with a store call that never answ
     await app.ready();
     await settle();
     hung.claim = true;
+    hangFrom(new Date(clock.now().getTime() + seconds(30))); // the first look, late, is answered
     await clock.advance(seconds(30)); // the next sweep's look claims
     await settle();
     expect(hung.calls).toBeGreaterThan(0);
@@ -40,6 +46,7 @@ describe("#923 AC3: close() within its timeout with a store call that never answ
     await app.ready();
     await settle();
     hung.records = true;
+    hangFrom(new Date(clock.now().getTime() + seconds(30))); // the first look, late, is answered
     await clock.advance(seconds(30)); // the next sweep asks the records store
     await settle();
     expect(hung.calls).toBeGreaterThan(0);
