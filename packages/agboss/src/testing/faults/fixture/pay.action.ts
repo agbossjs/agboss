@@ -41,12 +41,22 @@ export const FAULT_ORDER_AMOUNT = 10;
 
 /**
  * The key retention a replay-only payment declares (#658): shorter than any takeover, which waits
- * for a lease to expire — so a pending call reconciled by another pod is always past it.
+ * for a lease to expire — so a pending call reconciled by another pod is always past it. A send
+ * renews the lease right before it goes (`outbound-call-attempt.ts`), so a takeover comes at
+ * least `EXECUTION_LEASE` (30 s) after the key's first attempt: 10 s keeps a 20 s margin (2 s of
+ * real time at the core's timeScale of 10), and with the attempt bound it is still refused then
+ * (`keyRetentionRefusalOf`: age + timeout ≥ retention).
  */
-export const FAULT_REPLAY_KEY_RETENTION = seconds(1);
+export const FAULT_REPLAY_KEY_RETENTION = seconds(10);
 
-/** The attempt bound of a payment: below the replay-only key retention, so a crash can be reconciled inside it. */
-const FAULT_PAYMENT_TIMEOUT = 500 as Milliseconds;
+/**
+ * The attempt bound of a payment: below the replay-only key retention, so a crash can be
+ * reconciled inside it. #484 s07 (CI run 48747700027): 500 ms of the pods' clock was 50 ms of
+ * real time at timeScale 10 — a round trip to the test's gateway in another process, which a
+ * loaded runner exceeded while a pod was starting, failing a payment the scenario needs. 5 s is
+ * 500 ms of real time there, half the retention.
+ */
+const FAULT_PAYMENT_TIMEOUT: Milliseconds = seconds(5);
 
 /** The order's `payment` text as the pod's enum. */
 const PAYMENT_OF: Readonly<Record<FaultOrderDto["payment"], FaultPayment>> = {

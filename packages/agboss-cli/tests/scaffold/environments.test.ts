@@ -43,12 +43,12 @@ describe("#239: the environment and the test profile, read through deps: [appEnv
     // #891: the service's test runs on the application as testWith builds it, on its test profile
     expect(read("tests/services/api.service.test.ts")).toContain("testWith(ShopApplication)");
     expect(read("src/tools/find-order.tool.ts")).toContain("deps: [ExecutionContext, ApiService]");
-    expectStaticChecks(project, ["src"]);
-    const tests = vitestOf(project);
+    await expectStaticChecks(project, ["src"]);
+    const tests = await vitestOf(project);
     expect(tests.ok, tests.out).toBe(true);
     expect(tests.out).toContain("api.service.test.ts");
     expect(tests.out).toContain("shop.workflow.test.ts");
-    const check = agbossIn(project, ["check"]);
+    const check = await agbossIn(project, ["check"]);
     // the report (#268 AC5) between the types and the warnings: the application, each start's worst case
     expect(check.out).toMatch(
       /^types: \.agboss\/types\.d\.ts\nshop-application 0\.1\.0, profiles dev\n\nWorst case of one [a-z-]+-workflow-start call\n/,
@@ -56,7 +56,7 @@ describe("#239: the environment and the test profile, read through deps: [appEnv
     expect(
       check.out.endsWith(`\n\n${ledgerWarning(application)}ok: ${application} — ${CHECKS_RUN}\n`),
     ).toBe(true);
-    const described = agbossIn(project, ["describe"]);
+    const described = await agbossIn(project, ["describe"]);
     expect(described.out).toContain(
       "· find-order-tool (local) ← ExecutionContext, ApiService (defineEnv({ apiUrl }))",
     );

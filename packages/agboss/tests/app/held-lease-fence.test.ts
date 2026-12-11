@@ -281,6 +281,37 @@ describe.each(kinds)(
     );
 
     it(
+      "#484 s07: an undo is entered as a step — the yielded lease taken back first — even after an AfterStep stop, which refuses a step",
+      withTarget(target, async ({ clock, first }) => {
+        const { lease } = await heldOn(first, clock);
+        const stop = new Error("stopped after the step");
+        lease.stopAfterStep(stop);
+        let release = (): void => undefined;
+        const waiting = lease.yieldWhile(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve;
+            }),
+        );
+        for (let tick = 0; tick < 20; tick += 1)
+          await new Promise((resolve) => setImmediate(resolve));
+        expect(lease.isYielded).toBe(true);
+
+        await expect(lease.enterStep()).rejects.toBe(stop);
+        await expect(lease.enterStep({ isUndo: false })).rejects.toBe(stop);
+        expect(lease.isYielded).toBe(true);
+        const leave = await lease.enterStep({ isUndo: true });
+
+        expect(lease.isYielded).toBe(false);
+        expect(lease.token).toBe(2);
+        leave();
+        release();
+        await waiting;
+        await lease.release();
+      }),
+    );
+
+    it(
       "a step that starts while the lease is yielded takes it back first, under a new token",
       withTarget(target, async ({ clock, first, second }) => {
         const { lease } = await heldOn(first, clock);

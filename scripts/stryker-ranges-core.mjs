@@ -180,7 +180,7 @@ export function undoShard() {
   return {
     configFile: "vitest.mutation-undo.config.ts",
     mutate: [
-      "src/flow/runtime/compensation/{undo,undo-timeout,held-undo,registry,durable-order,unwinding-marks,visit-entries,checkpoint-entries}.ts",
+      "src/flow/runtime/compensation/{undo,undo-lease,undo-timeout,held-undo,registry,durable-order,unwinding-marks,visit-entries,checkpoint-entries}.ts",
     ],
   };
 }

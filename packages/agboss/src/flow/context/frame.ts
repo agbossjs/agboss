@@ -111,8 +111,12 @@ export interface FrameLease {
   assertHeld(): void;
   /** Renews in the store now: confirmed → the after-renewal checks; anything else → lost, rejected. */
   renewNow(): Promise<void>;
-  /** A step of the tree runs (#471): the lease is not yielded under it; the function leaves. */
-  enterStep(): Promise<() => void>;
+  /**
+   * A step of the tree runs (#471): the lease is not yielded under it — taken back first when it
+   * was — and the function leaves. An undo (#484 s07) is entered so too, `{ isUndo: true }`: a
+   * clean-up, which an `AfterStep` stop does not refuse.
+   */
+  enterStep(options?: { readonly isUndo?: boolean }): Promise<() => void>;
   /**
    * A step under it was handed over (#501): its row of the audit log and `onStepHandedOver`,
    * recorded before the lease is released; absent where no audit log is kept (a unit runner).

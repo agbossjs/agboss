@@ -30,6 +30,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run types -w flow-patterns-example
+      # Node 22.16 runs a .ts file only with the flag (24 and 26 strip types by default) and warns that node:sqlite is
+      # experimental, on a stderr some tests hold empty: the same options as ci.yml's engines-floor, on 22 only.
       - name: Run the project
+        env:
+          NODE_OPTIONS: ${{ startsWith(matrix.node, '22.') && '--experimental-strip-types --disable-warning=ExperimentalWarning' || '' }}
         run: ../../node_modules/.bin/vitest run --project ${{ matrix.project }}
         working-directory: packages/agboss

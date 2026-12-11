@@ -80,8 +80,8 @@ describe("#268 AC5: the worst case per start, decorators only", () => {
 });
 
 describe("#489 AC2: #268 AC5 the process variables are listed by name, never a value", () => {
-  it("flow-patterns' dev: the storage's and the providers' (defineEnv), secret, optional and defaulted, no values (M1)", () => {
-    const call = agbossProcess(["check"], FLOW_PATTERNS, {
+  it("flow-patterns' dev: the storage's and the providers' (defineEnv), secret, optional and defaulted, no values (M1)", async () => {
+    const call = await agbossProcess(["check"], FLOW_PATTERNS, {
       OPENROUTER_API_KEY: "sk-or-not-printed",
       AGBOSS_SQLITE_PATH: ":memory:",
       PII_PSEUDONYM_KEY: "pii-key-not-printed",
@@ -123,8 +123,8 @@ describe("#489 AC2: #268 AC5 the process variables are listed by name, never a v
     expect(call.stdout).not.toContain(".agboss/flow-patterns.sqlite");
   });
 
-  it("--json: the variables as data", () => {
-    const call = agbossProcess(["check", "--json"], FLOW_PATTERNS);
+  it("--json: the variables as data", async () => {
+    const call = await agbossProcess(["check", "--json"], FLOW_PATTERNS);
 
     expect(envelope(call)).toMatchObject({
       ok: true,
@@ -144,8 +144,8 @@ describe("#489 AC2: #268 AC5 the process variables are listed by name, never a v
     });
   });
 
-  it("the title names the profiles the application runs with", () => {
-    const call = agbossProcess(["check"], FLOW_PATTERNS);
+  it("the title names the profiles the application runs with", async () => {
+    const call = await agbossProcess(["check"], FLOW_PATTERNS);
 
     expect(call.code).toBe(0);
     expect(call.stdout).toContain("flow-patterns-application 1.0.0, profiles dev\n");
