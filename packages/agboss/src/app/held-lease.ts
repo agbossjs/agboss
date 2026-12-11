@@ -164,9 +164,10 @@ export class HeldLease extends ReportingLease implements HeldExecutionLease {
     if (typeof renewal.renewed === "number") for (const check of this.#checks) await check();
   }
 
-  enterStep(): Promise<() => void> {
-    // an `AfterStep` stop (#1341b): the step in flight finishes, no new one starts
-    const stopped = this.stoppedAfterStep;
+  enterStep(options?: { readonly isUndo?: boolean }): Promise<() => void> {
+    // an `AfterStep` stop (#1341b): the step in flight finishes, no new one starts — an undo,
+    // the clean-up of what ran, still takes the lease back (#484 s07)
+    const stopped = options?.isUndo === true ? undefined : this.stoppedAfterStep;
     return stopped === undefined ? this.#yields.enterStep() : Promise.reject(stopped);
   }
 

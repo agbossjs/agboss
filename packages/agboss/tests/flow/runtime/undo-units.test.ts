@@ -355,6 +355,7 @@ describe("#633: the holder's fence before the undo", () => {
     const lease = {
       scopeKey: scopeKeyOf("acme", "root-1"),
       recordHandOver,
+      enterStep: () => Promise.resolve(() => undefined),
       assertHeld: () => {
         run.abort(lost);
         throw new Error("expired here");
@@ -375,9 +376,92 @@ describe("#633: the holder's fence before the undo", () => {
     const lease = {
       scopeKey: scopeKeyOf("acme", "root-1"),
       recordHandOver,
+      enterStep: () => Promise.resolve(() => undefined),
       assertHeld: () => {
         throw broken;
       },
+    };
+
+    await expect(undone(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
+    expect(recordHandOver).not.toHaveBeenCalled();
+  });
+});
+
+describe("#484 s07: the undo entered as a step of its tree's lease", () => {
+  it("enters as an undo before its fence is read, and leaves once the undo returned", async () => {
+    const seen: string[] = [];
+    const lease = {
+      scopeKey: scopeKeyOf("acme", "root-1"),
+      enterStep: (options?: { readonly isUndo?: boolean }) => {
+        seen.push(`enter ${JSON.stringify(options)}`);
+        return Promise.resolve(() => {
+          seen.push("leave");
+        });
+      },
+      assertHeld: () => {
+        seen.push("fence");
+      },
+    };
+    behaviour.run = () => {
+      seen.push("undo");
+      return Promise.resolve();
+    };
+
+    await undone(BOOKED, siteOf({ lease: lease as never }));
+
+    expect(seen).toEqual(['enter {"isUndo":true}', "fence", "fence", "undo", "leave"]);
+  });
+
+  it("leaves when the undo throws", async () => {
+    const leave = vi.fn();
+    const broken = new Error("fence broken");
+    const lease = {
+      scopeKey: scopeKeyOf("acme", "root-1"),
+      enterStep: () => Promise.resolve(leave),
+      assertHeld: () => {
+        throw broken;
+      },
+    };
+
+    await expect(undone(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lease taken over while yielded: its loss thrown and recorded as a hand-over, nothing undone", async () => {
+    const run = new AbortController();
+    const lost = new ExecutionLeaseLostError({ rootExecutionId: "root-1" });
+    const recordHandOver = vi.fn();
+    const assertHeld = vi.fn();
+    const lease = {
+      scopeKey: scopeKeyOf("acme", "root-1"),
+      recordHandOver,
+      assertHeld,
+      enterStep: () => {
+        run.abort(lost);
+        return Promise.reject(new Error("taken while yielded"));
+      },
+    };
+    const undo = vi.fn(() => Promise.resolve());
+    behaviour.run = undo;
+
+    await expect(
+      undone(BOOKED, siteOf({ signal: run.signal, lease: lease as never })),
+    ).rejects.toBe(lost);
+    expect(recordHandOver).toHaveBeenCalledWith(
+      expect.objectContaining({ error: lost, site: HandOverSite.Compensation }),
+    );
+    expect(assertHeld).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("an entry refused for another reason: thrown as it is, no hand-over recorded", async () => {
+    const recordHandOver = vi.fn();
+    const broken = new Error("store unreachable");
+    const lease = {
+      scopeKey: scopeKeyOf("acme", "root-1"),
+      recordHandOver,
+      assertHeld: vi.fn(),
+      enterStep: () => Promise.reject(broken),
     };
 
     await expect(undone(BOOKED, siteOf({ lease: lease as never }))).rejects.toBe(broken);

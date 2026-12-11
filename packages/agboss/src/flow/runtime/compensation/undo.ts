@@ -1,5 +1,6 @@
 import { inComponent } from "../../../app/effect-guard.js";
 import { handedOverOf, handedOverReason, recordedHandOver } from "../../../app/handed-over.js";
+import { assertUndoing, enteredUndo } from "./undo-lease.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
 import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
 import type { ExecutionObserverManager } from "../../../core/observer-manager.js";
@@ -179,26 +180,6 @@ async function ranUndo(
 }
 
 /**
- * The undo runs only while its holder still holds the tree (#605): its own fence (#533, local, on
- * its monotonic clock), checked before the undo starts — a holder already past its lease reports no
- * `onCompensationStart` — and again right before the undo action (#640), after the awaited
- * observers, with nothing awaited between that check and `execute`, as before an outbound call's
- * `send`. A holder past its lease — frozen, its tree taken over, its expiry timer not fired yet —
- * undoes nothing: a hand-over at the undo, the new holder's undo the only one. What is left is the
- * undo action itself: from its start to its own write, which only a fenced write closes.
- */
-function assertUndoing(site: UndoSite, frame: FrameSpec): void {
-  try {
-    site.execution.lease?.assertHeld();
-  } catch (error) {
-    const handedOver = handedOverOf(error, site.execution.signal);
-    if (handedOver !== undefined)
-      throw recordedHandOver(handedOver, HandOverSite.Compensation, frame);
-    throw error;
-  }
-}
-
-/**
  * Undoes one open entry: its undo action run, its entry closed with the record of it. A lost lease
  * or the app's stop meanwhile is no outcome of the undo: it is thrown as it is (another instance
  * goes on).
@@ -216,7 +197,11 @@ export async function undone(entry: CompensationEntry, site: UndoSite): Promise<
     },
   };
   const startedAt = site.clock.now();
+  let leave: (() => void) | undefined;
   try {
+    // a step of the tree (#484 s07): its lease taken back first when it is yielded for a
+    // sibling's remote child, so the undo's fence reads a held token, never the yielded lease
+    leave = await enteredUndo(site, frame);
     assertUndoing(site, frame);
     const error = await inStepEntry(site.stepEntries, frame, () =>
       runInFrame(frame, () => ranUndo(site, entry, frame, cleanUp.expired)),
@@ -239,6 +224,7 @@ export async function undone(entry: CompensationEntry, site: UndoSite): Promise<
       usage,
     };
   } finally {
+    leave?.();
     cleanUp.release();
   }
 }
