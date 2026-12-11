@@ -18,7 +18,7 @@ cd my-app
 npm install
 ```
 
-`npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.2 agboss create my-app`) creates a project with [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies`, [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, `AGENTS.md`, and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts`, and unpacks 13 version-matched reference guides into `.claude/skills/agboss/` (`SKILL.md` + `references/01..13`) for your AI coding agent.
+`npm exec --yes --package=@agboss/cli@0.1.2 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.2 agboss create my-app`) creates a project with [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies`, [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, `AGENTS.md`, and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts`, and unpacks 13 version-matched reference guides into `.agents/skills/agboss/` (`SKILL.md` + `references/01..13`, linked as `.claude/skills/agboss`) for your AI coding agent.
 
 ### Option 2 — Add to an existing project
 
