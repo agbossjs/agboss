@@ -115,6 +115,16 @@ Module dependency rules: [Architecture](Architecture).
 
 ---
 
+## Reference sections of the `@agboss/core` README
+
+Moved here from the npm README: [Storage, the Clock and ids](Core-Storage-Clock-And-Ids) ·
+[Routing, parallel and sub-workflows](Core-Routing-Parallel-And-Sub-workflows) ·
+[CLI on an application](Core-CLI-On-An-Application) · [The examples](Core-Examples) ·
+[Environments](Core-Environments) · [Quality gates](Core-Quality-Gates) ·
+[Execution context and observers](Core-Execution-Context-And-Observers) ·
+[PII policies](Core-PII-Policies) · [Guardrails](Core-Guardrails) ·
+[Memory and compaction](Core-Memory-And-Compaction)
+
 ## Working in this repo
 
 | Kind of knowledge                                      | Place                                                  |
