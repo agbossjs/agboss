@@ -22,23 +22,23 @@ const tmp = new URL("../../.scaffold-tmp", import.meta.url).pathname;
 const project = join(tmp, `desk-${String(process.pid)}`);
 
 /** tsc, the framework's ESLint rules, prettier, the project's own tests, `agboss describe` of its application. */
-function check(withGate = true): string {
+async function check(withGate = true): Promise<string> {
   // `agboss check` writes the generated types the project compiles against (#272 S7); the
   // application is package.json's (#268 AC1)
-  const checked = agbossIn(project, ["check"]);
+  const checked = await agbossIn(project, ["check"]);
   expect(checked.ok, checked.out).toBe(true);
-  expectStaticChecks(project, ["src"]);
+  await expectStaticChecks(project, ["src"]);
   // #388 AC1: the project's own `npm run lint` passes, on its generated config
-  const lint = lintOf(project);
+  const lint = await lintOf(project);
   expect(lint.ok, lint.out).toBe(true);
-  const tests = vitestOf(project);
+  const tests = await vitestOf(project);
   expect(tests.ok, tests.out).toBe(true);
   // #997: the project gate — every component has a test that asserts something, and `npm test` passes
   if (withGate) {
-    const gate = agbossIn(project, ["gate", "run", "pull-request"]);
+    const gate = await agbossIn(project, ["gate", "run", "pull-request"]);
     expect(gate.ok, gate.out).toBe(true);
   }
-  const describeOut = agbossIn(project, ["describe"]);
+  const describeOut = await agbossIn(project, ["describe"]);
   expect(describeOut.ok, describeOut.out).toBe(true);
   return describeOut.out;
 }
@@ -77,7 +77,7 @@ describe("agboss create / agboss generate end to end", () => {
     await applyChanges(project, { create: planProject(spec), modify: [] });
     const linkWarnings = linkProjectSkills(project); // what `agboss create` does after writing
 
-    const out = check();
+    const out = await check();
 
     // #305 AC3: the coding agents' files; the skills create wrote are current for agboss check
     for (const file of [
@@ -101,7 +101,7 @@ describe("agboss create / agboss generate end to end", () => {
         skill,
       ).toBe(1);
     }
-    expect(agbossIn(project, ["check"]).out).not.toContain("skills:");
+    expect((await agbossIn(project, ["check"])).out).not.toContain("skills:");
     expect(out).toContain("desk-workflow 0.1.0");
     // #272: the generated workflow is one path — start → main router → an agent → the finish
     expect(out).toContain(FLOW_OF(["TriageAgent", "AnswererAgent"]));
@@ -158,11 +158,11 @@ describe("agboss create / agboss generate end to end", () => {
     expect(scripts().lint).toBe("eslint .");
     expect(scripts()["rag:index"]).toBe("agboss rag index");
     // #135 AC12: the workflow test on testWith runs offline in the unit project; empty projects pass
-    const unit = vitestOf(project, ["--project", "unit"]);
+    const unit = await vitestOf(project, ["--project", "unit"]);
     expect(unit.ok, unit.out).toBe(true);
     expect(unit.out).toContain("desk.workflow.test.ts");
-    expect(vitestOf(project, ["--project", "integration"]).ok).toBe(true);
-    expect(vitestOf(project, ["--project", "suites"]).ok).toBe(true);
+    expect((await vitestOf(project, ["--project", "integration"])).ok).toBe(true);
+    expect((await vitestOf(project, ["--project", "suites"])).ok).toBe(true);
     expect(scripts().test).toBe("vitest run --project unit --project integration");
     // `check --models` on a fresh project, against a listing of chat models only (offline): the
     // router's Jev model is the decisions provider's, no chat provider is asked for it
@@ -218,8 +218,8 @@ describe("agboss create / agboss generate end to end", () => {
 
     // #998: what `generate` writes is compiled, linted and run — and drafted: its tests are todos, which
     // the project gate counts as no test until they assert something (#997)
-    const out = check(false);
-    const gate = agbossIn(project, ["gate", "check", "pull-request"]);
+    const out = await check(false);
+    const gate = await agbossIn(project, ["gate", "check", "pull-request"]);
     expect(gate.ok, gate.out).toBe(false);
     expect(gate.out).toContain("test.incomplete BillingAgent");
     expect(gate.out).toContain("test.incomplete TicketsSearchTool");
@@ -229,7 +229,7 @@ describe("agboss create / agboss generate end to end", () => {
     expect(gate.out).not.toContain("DeskEvalSuite");
     expect(gate.out).not.toContain("test.missing");
     // `generate test --missing` has nothing to add: every draft is written
-    const missing = agbossIn(project, ["generate", "test", "--missing", "--json"]);
+    const missing = await agbossIn(project, ["generate", "test", "--missing", "--json"]);
     expect(missing.ok, missing.out).toBe(true);
     expect((JSON.parse(missing.stdout) as { created?: string[] }).created ?? []).toEqual([]);
 
@@ -279,6 +279,6 @@ describe("agboss create / agboss generate end to end", () => {
 
     expect([module, "src/routers/main/main.router.ts"].map(read)).toEqual(before);
     expect(read("src/routers/escalation/escalation.router.ts")).toContain(FINISH_ROUTE_TEXT);
-    check(false);
+    await check(false);
   }, 240_000);
 });
