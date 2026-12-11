@@ -29,7 +29,10 @@
     "typescript",
     "scaffolding",
     "codegen",
-    "llm-evaluation"
+    "llm-evaluation",
+    "agent-workflow",
+    "workflow",
+    "mcp"
   ],
   "engines": {
     "node": ">=22.16.0"
