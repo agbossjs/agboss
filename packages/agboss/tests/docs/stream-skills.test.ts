@@ -67,10 +67,11 @@ describe("#1050: the skills' streaming reference", () => {
   });
 });
 
-describe("#1050 AC3: the READMEs and the error catalog name `stream.listener-failed`", () => {
+describe("#1050 AC3: the README, its wiki page and the error catalog name `stream.listener-failed`", () => {
   it.each([
     "README.md",
-    "packages/agboss/README.md",
+    // the npm README links the section; its text lives in this wiki page
+    "wiki/Core-Execution-Context-And-Observers.md",
     "packages/agboss/skills/agboss/references/11-cli-studio-and-error-catalog.md",
   ])("%s", (file) => {
     expect(readFileSync(join(repo, file), "utf8")).toContain("stream.listener-failed");

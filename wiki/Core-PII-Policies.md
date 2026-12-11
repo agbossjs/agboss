@@ -1,0 +1,98 @@
+# PII policies
+
+This page holds a reference section of the `@agboss/core` README, moved here so the npm page stays short. Back to the [overview](https://www.npmjs.com/package/@agboss/core) · [Home](Home).
+
+A `@PiiPolicy` says which personal data the models never see as is (#120). Policies are listed in
+`piiPolicies` of `@Application`, `@Workflow`, `@Agent` and `@Router`: the lists add up, and an agent
+or a router removes an inherited one with `excludePiiPolicies` — for its own model and tools only;
+logs, traces, observer events and `result.record` stay masked by the application's and the
+workflow's lists. Masking happens only at the model boundary: what a model reads is masked, what
+it gives back is revealed before any DTO is validated, so the scope, the checkpoint, every tool,
+action and finish see real values. `tokenize()` is the reversible one — a tool gets the
+address the model only saw as `<email:7f3a91>` (an HMAC of the value with the policy's `secret`, else the storage's `piiSecret`; the
+token map is kept in the execution's checkpoint). A `block` rule fails the execution
+with `PiiError.Refused` (`kind`, `refusal`) when the value comes in or is in an answer, and rejects
+only the call when it is in tool arguments or a tool result.
+
+<!-- snippet-context
+import {
+  Injectable,
+  PiiAction,
+  PiiGroup,
+  PiiKind,
+  PiiPolicy,
+  secret,
+  type PiiMatch,
+  type PiiPolicyHandler,
+  type PiiRefusal,
+} from "@agboss/core";
+import { Text } from "@agboss/core/dto";
+-->
+
+```ts
+@PiiPolicy({
+  name: "customer-pii-policy",
+  description: "Contact details hidden, cards refused, names found by a model",
+  rules: [
+    PiiGroup.Contact.mask(), // phones, addresses, postal codes
+    PiiKind.Email.tokenize(), // a kind rule beats its group's
+    PiiKind.PersonName.mask(),
+    PiiKind.CardNumber.block(), // the text from refusal(kind)
+  ],
+  model: "moonshotai/kimi-k2.6",
+  secret: secret("PII_PSEUDONYM_KEY"),
+  previousSecret: secret.optional("PII_PSEUDONYM_KEY_PREVIOUS"),
+})
+export class CustomerPiiPolicy implements PiiRefusal {
+  refusal(kind: PiiKind): string {
+    return `Please do not send a ${kind.id} here.`;
+  }
+}
+
+@Injectable()
+export class EmployeeDirectory {
+  readonly ids: readonly string[] = ["EMP-0042"];
+}
+
+// a project's own detector: the framework applies `action` to every range it finds
+@PiiPolicy({
+  name: "employee-id-pii-policy",
+  action: PiiAction.tokenize(),
+  deps: [EmployeeDirectory],
+})
+export class EmployeeIdPiiPolicy implements PiiPolicyHandler {
+  constructor(private readonly employeeDirectory: EmployeeDirectory) {}
+
+  findMatches(text: string): readonly PiiMatch[] {
+    return this.employeeDirectory.ids.flatMap((id) => {
+      const start = text.indexOf(id);
+      return start < 0 ? [] : [{ start, end: start + id.length }];
+    });
+  }
+}
+
+// a field without a format of its own: the same actions (masking ones only)
+export class TicketDto {
+  @Text({ prompt: "the customer's account", sensitive: PiiAction.mask({ keepLast: 4 }) })
+  account!: string;
+}
+```
+
+Assembly checks the lists: `[pii.conflicting-rules]` (two policies with different actions for one
+kind, naming both), `[pii.duplicate-target]` (one policy naming a kind or a group in two rules), `[pii.exclude-not-inherited]`, `[pii.missing-refusal]`, `[pii.unused-refusal]`,
+`[pii.kind-needs-model]` (a name or an address without the policy's `model`), `[pii.not-a-policy]`,
+`[pii.secret-required]` (something tokenizes and no key is named: the start fails). A policy's
+`secret` and `previousSecret` are read from their process variables when the app starts (a missing
+`secret`, or a `previousSecret` that is not `secret.optional(...)`, fails the start, naming the
+variable). The application's own key is `@DatabaseStorage({ piiSecret: secret("PII_PSEUDONYM_KEY"),
+previousPiiSecret })`: the key of `tokenize()` fields and of every policy without its own — so one
+value is one token on every instance, and logs and traces from several machines agree. A `tokenize()`
+rule or a `sensitive: PiiAction.tokenize()` field with no key to make its token fails the start with
+`[pii.secret-required]`; no storage, not even the built-in `InMemoryDatabaseStorage`, supplies one (`testWith` has a fixed test key, refused under `NODE_ENV=production`), and
+nothing tokenizes by a key of the instance (the built-in `WorkflowStartTextDto.author` is `mask()`).
+Rotating a key: name the old one as `previousSecret` / `previousPiiSecret`, and a value a thread has
+already tokenized under it keeps its token, so a resumed execution shows the model one token per
+value; the token map is in the checkpoint, so every old token still reveals. The `Logger` a
+component injects is masked as the framework's own log is. Under `testWith` an unset key gets a
+fixed test key, and `mockModel(CustomerPiiPolicy)` scripts its model detection (`pii:<policy>` in
+the spend). Wiki → Guards (PII).

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { repo } from "./docs-check.js";
 
-const READMES = ["README.md", "packages/agboss/README.md"];
+// the npm README (packages/agboss) links the section; its text lives in this wiki page (#1004)
+const READMES = ["README.md", "wiki/Core-Execution-Context-And-Observers.md"];
 const HEADING = "#### What `onStream` carries";
 
 /** The section's text: from its heading to the next heading. */
