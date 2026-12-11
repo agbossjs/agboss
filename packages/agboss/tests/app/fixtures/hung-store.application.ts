@@ -14,7 +14,10 @@ import {
 } from "../../../src/infrastructure/execution-record.repository.js";
 import type { Turn } from "../../../src/turns/index.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
+import {
+  IN_MEMORY_DATABASE,
+  type InMemoryDatabase,
+} from "../../../src/infrastructure/in-memory-database.js";
 import { StoreClock } from "../../../src/infrastructure/clock.js";
 import { Application } from "../../../src/application/application.js";
 import { seconds } from "../../../src/units/index.js";
@@ -29,13 +32,32 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
  * child queue's claim and the record store's look at the running executions return a promise that
  * never settles, as a call to a server that went quiet does.
  */
-export const hung = { claim: false, records: false, lease: false, destroy: false, calls: 0 };
+export const hung = {
+  claim: false,
+  records: false,
+  lease: false,
+  destroy: false,
+  /** The Clock time from which `claim` and `records` hang: a call before it is answered. */
+  from: 0,
+  calls: 0,
+};
+
+/**
+ * Hangs the claim and the records' look from the application clock's `at`, not from the moment of
+ * the call: the first look of a worker or a sweep may still be on its way when a test arms the
+ * hang (real time), and it must not be the one that hangs — its call would give up at the store
+ * call bound on the clock before the stop, leaving nothing pending.
+ */
+export const hangFrom = (at: Date): void => {
+  hung.from = at.getTime();
+};
 
 export const resetHung = (): void => {
   hung.claim = false;
   hung.records = false;
   hung.lease = false;
   hung.destroy = false;
+  hung.from = 0;
   hung.calls = 0;
 };
 
@@ -61,15 +83,33 @@ export const answerHung = (): void => {
 
 @Injectable({ deps: [Clock, ApplicationContext, IN_MEMORY_DATABASE] })
 export class HungQueueRepository extends InMemoryChildExecutionQueueRepository {
+  readonly #now: Clock;
+
+  constructor(clock: Clock, context: ApplicationContext, database: InMemoryDatabase) {
+    super(clock, context, database);
+    this.#now = clock;
+  }
+
   override claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined> {
-    return hung.claim ? never() : super.claimFirstByStatusQueuedOrderByDepthDesc();
+    return hung.claim && this.#now.now().getTime() >= hung.from
+      ? never()
+      : super.claimFirstByStatusQueuedOrderByDepthDesc();
   }
 }
 
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class HungRecordRepository extends InMemoryExecutionRecordRepository {
+  readonly #now: Clock;
+
+  constructor(clock: Clock, idGenerator: IdGenerator, database: InMemoryDatabase) {
+    super(clock, idGenerator, database);
+    this.#now = clock;
+  }
+
   override findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>> {
-    return hung.records ? never() : super.findByStatus(query);
+    return hung.records && this.#now.now().getTime() >= hung.from
+      ? never()
+      : super.findByStatus(query);
   }
 }
 
