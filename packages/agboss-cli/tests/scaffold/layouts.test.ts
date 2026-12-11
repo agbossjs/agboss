@@ -85,14 +85,14 @@ describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
       'import { GetPetTool } from "../../../src/credit/tools/get-pet.tool.js";',
     );
 
-    expectStaticChecks(project, ["src", "tests"]);
-    const tests = vitestOf(project);
+    await expectStaticChecks(project, ["src", "tests"]);
+    const tests = await vitestOf(project);
     expect(tests.ok, tests.out).toBe(true);
     expect(tests.out).toContain("billing-check.test.ts");
     expect(tests.out).toContain("refund.tool.test.ts");
     expect(tests.out).toContain("get-pet.tool.test.ts");
     // the application's path is the example's package.json's (#268 AC1): no --application
-    const described = agbossIn(project, ["describe"]);
+    const described = await agbossIn(project, ["describe"]);
     expect(described.ok, described.out).toBe(true);
     expect(described.out).toContain(
       "    .onRoute(toAgent(OnboardingAssistantAgent)\n      .toFinish(TextWorkflowFinish))\n    .onRoute(toAgent(BillingAgent)\n      .toFinish(TextWorkflowFinish))",
@@ -124,7 +124,7 @@ describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
       ),
     );
 
-    const forced = agbossIn(project, [
+    const forced = await agbossIn(project, [
       "generate",
       "agent",
       "billing-agent",
@@ -161,7 +161,7 @@ describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
     // #1319a: the server is found through its tool's deps, the workflow lists none; the tool is wired once
     expect(text(module)).not.toContain("TicketsServer");
     expect(text("src/agents/billing/billing.agent.ts").match(/ReadTicketsTool/g)).toHaveLength(2);
-    const tsc = agbossIn(project, ["describe"]);
+    const tsc = await agbossIn(project, ["describe"]);
     expect(tsc.ok, tsc.out).toBe(true);
   }, 120_000);
 });

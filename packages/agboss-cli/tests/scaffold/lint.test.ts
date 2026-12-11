@@ -46,7 +46,7 @@ beforeAll(async () => {
   const spec = specFromFlags("lint-app", { yes: true }) as WorkflowSpec;
   await applyChanges(project, { create: planProject(spec), modify: [] });
   // the generated types the type-aware rules read (`npm install` runs it: postinstall)
-  const checked = agbossIn(project, ["check"]);
+  const checked = await agbossIn(project, ["check"]);
   expect(checked.ok, checked.out).toBe(true);
 }, 120_000);
 
@@ -54,14 +54,14 @@ afterAll(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("#388: agboss create ships a working ESLint config", () => {
-  it("AC1: the new project passes npm run lint, its script and dev dependencies in package.json", () => {
+describe("#388: agboss create ships a working ESLint config", async () => {
+  it("AC1: the new project passes npm run lint, its script and dev dependencies in package.json", async () => {
     const manifest = JSON.parse(read("package.json")) as {
       scripts: Record<string, string>;
       devDependencies: Record<string, string>;
     };
 
-    const lint = lintOf(project);
+    const lint = await lintOf(project);
 
     expect(lint.ok, lint.out).toBe(true);
     expect(manifest.scripts.lint).toBe("eslint .");
@@ -77,7 +77,7 @@ describe("#388: agboss create ships a working ESLint config", () => {
     expect(read("eslint.config.js")).toContain('from "@agboss/core/eslint"');
   }, 60_000);
 
-  it("AC2: state on a component, direct time and two chained calls on one line fail it, the rules named", () => {
+  it("AC2: state on a component, direct time and two chained calls on one line fail it, the rules named", async () => {
     const service = read(SERVICE);
     const workflow = read(WORKFLOW);
     write(SERVICE, service.replace("  /** The full URL", `${STATEFUL_METHOD}\n  /** The full URL`));
@@ -89,7 +89,7 @@ describe("#388: agboss create ships a working ESLint config", () => {
       ),
     );
 
-    const lint = lintOf(project);
+    const lint = await lintOf(project);
     write(SERVICE, service);
     write(WORKFLOW, workflow);
 
@@ -101,23 +101,23 @@ describe("#388: agboss create ships a working ESLint config", () => {
     expect(lint.out).toMatch(
       /lint-app\.workflow\.ts\n\s+\d+:\d+\s+error\s+Expected line break before `\.toFinish`\s+@stylistic\/newline-per-chained-call/,
     );
-    expect(lintOf(project).ok).toBe(true);
+    expect((await lintOf(project)).ok).toBe(true);
   }, 60_000);
 
-  it("direct time is allowed in the project's tests, which move the test clock instead", () => {
+  it("direct time is allowed in the project's tests, which move the test clock instead", async () => {
     const path = "tests/workflows/lint-app/time.test.ts";
     write(
       path,
       'import { expect, it } from "vitest";\n\nit("reads the time", () => {\n  expect(Date.now()).toBeGreaterThan(0);\n});\n',
     );
 
-    const lint = lintOf(project);
+    const lint = await lintOf(project);
     rmSync(join(project, path));
 
     expect(lint.ok, lint.out).toBe(true);
   }, 60_000);
 
-  it("#1330: an object literal where a DTO class is the parameter type lints clean", () => {
+  it("#1330: an object literal where a DTO class is the parameter type lints clean", async () => {
     const path = "src/literal-for-class.ts";
     write(
       path,
@@ -135,7 +135,7 @@ describe("#388: agboss create ships a working ESLint config", () => {
       ].join("\n"),
     );
 
-    const lint = lintOf(project);
+    const lint = await lintOf(project);
     rmSync(join(project, path));
 
     expect(lint.ok, lint.out).toBe(true);

@@ -17,14 +17,15 @@ const project = join(tmp, `forced-${String(process.pid)}`);
 const workflow = "desk-workflow";
 const agent = "src/agents/billing/billing.agent.ts";
 const read = (path: string): string => readFileSync(join(project, path), "utf8");
-const agboss = (...args: string[]): Ran => agbossIn(project, args);
-const generate = (...args: string[]): Ran => agboss("generate", ...args, "--workflow", workflow);
+const agboss = (...args: string[]): Promise<Ran> => agbossIn(project, args);
+const generate = (...args: string[]): Promise<Ran> =>
+  agboss("generate", ...args, "--workflow", workflow);
 
-afterAll(() => {
+afterAll(async () => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("#237: --force keeps the wiring", () => {
+describe("#237: --force keeps the wiring", async () => {
   it("AC1: agent with a tool, a knowledge base and an MCP tool, regenerated with --force → all still wired, the project green", async () => {
     mkdirSync(tmp, { recursive: true });
     const spec = specFromFlags("desk", {
@@ -34,10 +35,10 @@ describe("#237: --force keeps the wiring", () => {
     }) as WorkflowSpec;
     await applyChanges(project, { create: planProject(spec), modify: [] });
     for (const step of [
-      generate("agent", "billing-agent", "--description", "Handles invoices"),
-      generate("tool", "quote-tool", "--agent", "billing-agent"),
-      generate("rag", "policies-rag", "--folder", "policies", "--agent", "billing-agent"),
-      generate(
+      await generate("agent", "billing-agent", "--description", "Handles invoices"),
+      await generate("tool", "quote-tool", "--agent", "billing-agent"),
+      await generate("rag", "policies-rag", "--folder", "policies", "--agent", "billing-agent"),
+      await generate(
         "mcp",
         "tickets",
         "--command",
@@ -51,7 +52,7 @@ describe("#237: --force keeps the wiring", () => {
       expect(step.ok, step.out).toBe(true);
     const wired = read(agent);
 
-    const forced = generate(
+    const forced = await generate(
       "agent",
       "billing-agent",
       "--description",
@@ -70,12 +71,12 @@ describe("#237: --force keeps the wiring", () => {
     expect(regenerated).toContain("tools: [QuoteTool, TicketsSearchTool]");
     expect(regenerated).toContain("rag: [PoliciesRag]");
     expect(regenerated).toContain('import { QuoteTool } from "../../tools/quote.tool.js";');
-    expectStaticChecks(project, ["src"]);
-    const tests = vitestOf(project);
+    await expectStaticChecks(project, ["src"]);
+    const tests = await vitestOf(project);
     expect(tests.ok, tests.out).toBe(true);
     // the application of package.json (#268 AC1)
-    expect(agboss("check").out).toContain("ok: src/desk.application.ts");
-    const described = agboss("describe");
+    expect((await agboss("check")).out).toContain("ok: src/desk.application.ts");
+    const described = await agboss("describe");
     expect(described.out).toMatch(
       /billing-agent .*\n\s+Bills customers\n\s+limits: .*\n\s+rag: policies-rag/,
     );
@@ -84,8 +85,8 @@ describe("#237: --force keeps the wiring", () => {
     expect(described.out).toContain("· tickets-search-tool (local) ← TicketsServer");
   }, 240_000);
 
-  it("AC2: the conflict suggests --force, which keeps the wiring; wiring --force cannot keep is refused, --force --reset drops it", () => {
-    const again = generate("agent", "billing-agent");
+  it("AC2: the conflict suggests --force, which keeps the wiring; wiring --force cannot keep is refused, --force --reset drops it", async () => {
+    const again = await generate("agent", "billing-agent");
     expect(again.status, again.out).toBe(4);
     expect(again.out).toContain(
       "Nothing was written — rerun with --force to regenerate the files and keep the existing wiring",
@@ -95,14 +96,20 @@ describe("#237: --force keeps the wiring", () => {
     // `agboss create`'s tool injects ApiService through its constructor, which the template rewrites
     const tool = "src/tools/search-orders.tool.ts";
     const before = read(tool);
-    const refused = generate("tool", "search-orders-tool", "--agent", "answerer-agent", "--force");
+    const refused = await generate(
+      "tool",
+      "search-orders-tool",
+      "--agent",
+      "answerer-agent",
+      "--force",
+    );
     expect(refused.status, refused.out).toBe(4);
     expect(refused.out).toContain(
       `${tool}: deps [ApiService] cannot be kept: the regenerated file rewrites the constructor they go with. Nothing was written`,
     );
     expect(read(tool)).toBe(before);
 
-    const reset = generate(
+    const reset = await generate(
       "tool",
       "search-orders-tool",
       "--agent",
@@ -113,7 +120,7 @@ describe("#237: --force keeps the wiring", () => {
     expect(reset.ok, reset.out).toBe(true);
     expect(read(tool)).not.toContain("ApiService");
     expect(read("src/agents/answerer/answerer.agent.ts")).toContain("tools: [SearchOrdersTool]");
-    expect(tscOf(project).out).toBe("");
-    expect(agboss("help", "generate").out).toContain("--reset");
+    expect((await tscOf(project)).out).toBe("");
+    expect((await agboss("help", "generate")).out).toContain("--reset");
   }, 120_000);
 });

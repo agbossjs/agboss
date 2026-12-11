@@ -20,8 +20,10 @@ interface Created {
   readonly created?: readonly string[];
   readonly warnings?: readonly string[];
 }
-const generated = (args: readonly string[]): { code: boolean; json: Created; out: string } => {
-  const call = agbossIn(project, ["generate", "test", ...args, "--json"]);
+const generated = async (
+  args: readonly string[],
+): Promise<{ code: boolean; json: Created; out: string }> => {
+  const call = await agbossIn(project, ["generate", "test", ...args, "--json"]);
   return { code: call.ok, json: JSON.parse(call.stdout) as Created, out: call.out };
 };
 
@@ -42,8 +44,8 @@ afterAll(() => {
 });
 
 describe("agboss generate test", () => {
-  it("--dry-run lists the drafts and writes nothing", () => {
-    const call = agbossIn(project, ["generate", "test", "--missing", "--dry-run"]);
+  it("--dry-run lists the drafts and writes nothing", async () => {
+    const call = await agbossIn(project, ["generate", "test", "--missing", "--dry-run"]);
 
     expect(call.ok, call.out).toBe(true);
     expect(call.out).toContain(TOOL_TEST);
@@ -51,8 +53,8 @@ describe("agboss generate test", () => {
     expect(existsSync(join(project, TOOL_TEST))).toBe(false);
   });
 
-  it("--missing writes a draft of todos for each component without a test: no assertion, no tautology", () => {
-    const made = generated(["--missing"]);
+  it("--missing writes a draft of todos for each component without a test: no assertion, no tautology", async () => {
+    const made = await generated(["--missing"]);
 
     expect(made.code, made.out).toBe(true);
     expect(made.json.created).toEqual(expect.arrayContaining([TOOL_TEST, AGENT_TEST]));
@@ -63,9 +65,9 @@ describe("agboss generate test", () => {
     expect(readFileSync(join(project, AGENT_TEST), "utf8")).toContain("testAgent");
   });
 
-  it("the gate calls a draft incomplete, and a second --missing has nothing to add", () => {
-    const gate = agbossIn(project, ["gate", "check", "pull-request"]);
-    const again = generated(["--missing"]);
+  it("the gate calls a draft incomplete, and a second --missing has nothing to add", async () => {
+    const gate = await agbossIn(project, ["gate", "check", "pull-request"]);
+    const again = await generated(["--missing"]);
 
     expect(gate.ok).toBe(false);
     expect(gate.out).toContain("test.incomplete SearchOrdersTool");
@@ -75,23 +77,23 @@ describe("agboss generate test", () => {
     expect(again.json.created ?? []).toEqual([]);
   });
 
-  it("a file the draft would overwrite is left as it is, and said", () => {
-    const named = generated(["src/tools/search-orders.tool.ts"]);
+  it("a file the draft would overwrite is left as it is, and said", async () => {
+    const named = await generated(["src/tools/search-orders.tool.ts"]);
 
     expect(named.code, named.out).toBe(true);
     expect(named.json.created ?? []).toEqual([]);
     expect(named.out).toContain(`left out: ${TOOL_TEST} exists`);
   });
 
-  it("<src-file> and --missing together, a file no component is in, and neither are usage errors", () => {
-    const both = agbossIn(project, [
+  it("<src-file> and --missing together, a file no component is in, and neither are usage errors", async () => {
+    const both = await agbossIn(project, [
       "generate",
       "test",
       "--missing",
       "src/tools/search-orders.tool.ts",
     ]);
-    const none = agbossIn(project, ["generate", "test"]);
-    const unknown = agbossIn(project, ["generate", "test", "src/nowhere.ts"]);
+    const none = await agbossIn(project, ["generate", "test"]);
+    const unknown = await agbossIn(project, ["generate", "test", "src/nowhere.ts"]);
 
     expect(both.ok).toBe(false);
     expect(none.ok).toBe(false);
