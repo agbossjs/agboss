@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { CliIo } from "../../src/cli/context.js";
 import { runCli } from "../../src/cli/run-cli.js";
 
@@ -66,13 +66,29 @@ export function agbossProcess(
   argv: readonly string[],
   cwd: string,
   env: NodeJS.ProcessEnv = {},
-): AgbossCall {
-  const result = spawnSync(process.execPath, ["--import", "tsx", main, ...argv], {
-    cwd,
-    encoding: "utf8",
-    env: { PATH: process.env.PATH, NO_COLOR: "1", ...isolatedConfigEnv(), ...env },
+): Promise<AgbossCall> {
+  // asynchronous on purpose: a synchronous child holds the test worker's event loop for its whole run, and
+  // vitest's fixed 60 s worker-to-main RPC timeout fails the run ("Timeout calling onTaskUpdate") once a few
+  // such calls follow one another without the loop turning
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--import", "tsx", main, ...argv], {
+      cwd,
+      env: { PATH: process.env.PATH, NO_COLOR: "1", ...isolatedConfigEnv(), ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.on("error", reject);
+    child.on("close", (status) => {
+      resolve({
+        code: status ?? -1,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+      });
+    });
   });
-  return { code: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
 }
 
 /** The `--json` envelope on stdout (throws when stdout is not exactly one JSON value). */
