@@ -546,7 +546,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -3404,6 +3404,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly startedAt: string;
     // (undocumented)
     readonly status: ExecutionHistoryStatus;
+    readonly steers?: readonly ExecutionSteerEntry[] | undefined;
     // (undocumented)
     readonly tenantId: string;
     // (undocumented)
@@ -3424,6 +3425,7 @@ export abstract class ExecutionHistoryRepository {
     abstract markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
+    abstract recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
 }
 
@@ -3476,7 +3478,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "recordSteer" | "pendingSteerOf" | "claimSteer" | "clearSteer" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3519,7 +3521,9 @@ export abstract class ExecutionLeaseRepository {
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+    abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
@@ -3529,9 +3533,11 @@ export abstract class ExecutionLeaseRepository {
     abstract markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
+    abstract pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
     abstract ping(): Promise<void>;
     abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
     abstract release(executionLease: ExecutionLease): Promise<void>;
     abstract renew(executionLease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
     abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
@@ -3571,7 +3577,7 @@ export interface ExecutionLeaseTakeoverEvent {
 }
 
 // @public
-export interface ExecutionObserver {
+export interface ExecutionObserver extends SteerObserverHooks {
     // (undocumented)
     onActionEnd?(event: ActionEndEvent): void | Promise<void>;
     // (undocumented)
@@ -3650,6 +3656,7 @@ export enum ExecutionOperation {
     Pause = "pause",
     // (undocumented)
     Resume = "resume",
+    Steer = "steer",
     Stop = "stop",
     Unpause = "unpause"
 }
@@ -3840,6 +3847,41 @@ export enum ExecutionStatus {
     Paused = "paused",
     // (undocumented)
     Stopped = "stopped"
+}
+
+// @public
+export interface ExecutionSteeredEvent extends ExecutionEvent {
+    readonly consumedBy?: string | undefined;
+    // (undocumented)
+    readonly consumedByExecutionId?: string | undefined;
+    // (undocumented)
+    readonly outcome: SteerOutcome;
+    // (undocumented)
+    readonly steerId: string;
+    readonly targetAgent?: string | undefined;
+}
+
+// @public
+export interface ExecutionSteerEntry {
+    readonly actor?: PauseActor | undefined;
+    readonly consumedBy?: string | undefined;
+    // (undocumented)
+    readonly consumedByExecutionId?: string | undefined;
+    readonly createdAt?: string | undefined;
+    readonly settledAt?: string | undefined;
+    // (undocumented)
+    readonly status: ExecutionSteerStatus;
+    // (undocumented)
+    readonly steerId: string;
+    readonly targetAgent?: string | undefined;
+}
+
+// @public
+export enum ExecutionSteerStatus {
+    Consumed = "consumed",
+    MissedTargetAgent = "missed-target-agent",
+    Pending = "pending",
+    Superseded = "superseded"
 }
 
 // @public
@@ -7937,6 +7979,16 @@ export interface PendingQuestion extends PendingPauseBase {
 }
 
 // @public
+export interface PendingSteer {
+    readonly claimKey?: string | undefined;
+    readonly createdAt: string;
+    readonly maskedInstruction: string;
+    readonly sealedInstruction?: string | undefined;
+    readonly steerId: string;
+    readonly targetAgent?: string | undefined;
+}
+
+// @public
 export interface PeriodBudgetOptions<TDeps extends readonly Token[]> extends DeclaredLimits {
     // (undocumented)
     readonly deps?: TDeps;
@@ -9264,6 +9316,8 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     // (undocumented)
     query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
+    recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
+    // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
     readonly scrubStorage: () => Promise<StorageScrub>;
 }
@@ -9630,8 +9684,80 @@ export enum StatusTrigger {
     Pause = "pause",
     Resume = "resume",
     Start = "start",
+    Steer = "steer",
     Stop = "stop",
     Unpause = "unpause"
+}
+
+// @public
+export type SteerArgs<TApp> = HasTenantContext<TApp> extends false ? [options: SteerOptions] : [options: SteerOptions & TenantIdOption];
+
+// @public
+export interface SteerClaim {
+    // (undocumented)
+    readonly isFirst: boolean;
+    // (undocumented)
+    readonly steer: PendingSteer;
+}
+
+// @public
+export interface SteerCommands<TApp> {
+    steer(threadId: string, ...options: SteerArgs<TApp>): Promise<SteerOutput>;
+}
+
+// @public
+export interface SteerObserverHooks {
+    onExecutionSteered?(event: ExecutionSteeredEvent): void | Promise<void>;
+}
+
+// @public
+export interface SteerOptions {
+    readonly actor: PauseActor;
+    readonly agent?: Class | string;
+    readonly instruction: string;
+    readonly ownerId?: string;
+    // (undocumented)
+    readonly tenantId?: string;
+    readonly unpause?: boolean;
+}
+
+// @public
+export enum SteerOutcome {
+    Consumed = "consumed",
+    MissedTargetAgent = "missed-target-agent",
+    Recorded = "recorded",
+    Superseded = "superseded"
+}
+
+// @public
+export interface SteerOutput {
+    readonly executionId: string;
+    readonly steerId: string;
+    readonly unpaused: boolean;
+}
+
+// @public
+export interface SteerRecorded {
+    // (undocumented)
+    readonly superseded?: PendingSteer | undefined;
+}
+
+// @public
+export interface SteerRecording {
+    readonly ownerId?: string | undefined;
+    readonly steer: Omit<PendingSteer, "claimKey">;
+    // (undocumented)
+    readonly transition: SteerTransition;
+}
+
+// @public
+export interface SteerTransition {
+    readonly actor: string;
+    readonly reason: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
 }
 
 // @public (undocumented)
@@ -11316,6 +11442,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
 // src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
+// src/app/steer-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Finished".
@@ -12120,6 +12247,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/observers/pause-changes.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/flow/observers/rerank.ts - (ae-undocumented) Missing documentation for "topK".
 // src/flow/observers/rerank.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/flow/observers/steer-events.ts - (ae-undocumented) Missing documentation for "steerId".
+// src/flow/observers/steer-events.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/flow/observers/steer-events.ts - (ae-undocumented) Missing documentation for "consumedByExecutionId".
 // src/flow/observers/ttl-sweep.ts - (ae-undocumented) Missing documentation for "categories".
 // src/flow/one-of-types.ts - (ae-undocumented) Missing documentation for "PlainDto".
 // src/flow/one-of-types.ts - (ae-undocumented) Missing documentation for "OneOfError".
@@ -12285,6 +12415,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "instanceId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "execution".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "steerId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "consumedByExecutionId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -12317,6 +12450,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/execution-record-status-page.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "transition".
+// src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "superseded".
+// src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "steer".
+// src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "isFirst".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "result".
 // src/infrastructure/file.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -12395,6 +12534,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "markAnomaly".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "compactPayloadsBefore".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteRunning".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
