@@ -465,8 +465,8 @@ then raised again, so the process ends as it would have without the app. `testWi
 The instance's probes (#300) → `HealthReport { status, components, isBusy, isAlive, isReady }`, never a rejection
 (`isBusy`: every step slot taken; `isAlive`: not `Unhealthy`; `isReady`: alive and not busy — 200, else 503).
 Liveness reads only the instance itself: `Unhealthy` (`stopping`) from `app.close()` on, and when
-its recovery loop is stuck. Readiness adds one `ping()` per storage component, the model providers' circuit
-breakers (open → `Degraded`) and the project's `@HealthCheck`s of `@Application({ healthChecks })`.
+its recovery loop or pause timers are stuck. Readiness adds one `ping()` per storage component, the model providers' circuit
+breakers (open or half-open → `Degraded`), the held executions (`Degraded` while any) and the project's `@HealthCheck`s of `@Application({ healthChecks })`.
 The project's server exposes them ([Health checks](Health-checks)).
 
 ## Lifecycle hooks

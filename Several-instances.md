@@ -1762,11 +1762,12 @@ Each instance answers its orchestrator's probes through `app.checkLiveness()` an
 Liveness does no I/O: an instance that is stopping (`app.close()`, SIGTERM) is `Unhealthy`
 (`stopping`) so the orchestrator stops sending it traffic while it drains, and a recovery loop whose
 last sweep ended more than three sweep intervals (90 s) ago is `Unhealthy` (`stuck: …`) — a store it
-waits on that never answers. Readiness adds every store's `ping()` and the circuit breakers of the
+waits on that never answers. Readiness adds one `ping()` per storage component and the circuit breakers of the
 model providers as `RateLimitRepository` keeps them for every instance: an open breaker makes every
 instance `Degraded` at once (it still serves; calls go to the fallback or fail fast), never
-`Unhealthy`. An instance that caps its steps ([below](#an-instances-cap-on-steps-332)) is `Degraded`
-while every step slot is busy.
+`Unhealthy`. An instance that caps its steps ([below](#an-instances-cap-on-steps-332)) reports
+`isBusy: true` (and `isReady: false`) while every step slot is busy; its `status` stays what its
+components say.
 
 ## An instance's cap on steps (#332)
 

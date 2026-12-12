@@ -567,10 +567,11 @@ await app.close({ timeout: seconds(10) });
 **Health checks** (#300): `app.checkLiveness()` and `app.checkReadiness()` are the instance's probes
 for an orchestrator (Kubernetes, Cloud Run) — the project's own server exposes them, the framework
 opens no endpoint. Liveness does no I/O: the instance (`Unhealthy`, `stopping`, from `app.close()`
-on) and its recovery loop (`Unhealthy` when its last sweep ended more than three sweep intervals ago
-on the `Clock`). Readiness adds one `ping()` per storage component (each #265 contract has one — a project's own
+on), its recovery loop and its pause timers (`Unhealthy` when stopped, or when the last sweep or
+tick ended more than three intervals ago on the `Clock`). Readiness adds one `ping()` per storage component (each #265 contract has one — a project's own
 implementation adds it; the SQLite ones run `SELECT 1`), every model provider's circuit breaker as
-`RateLimitRepository` keeps it (open → `Degraded`; never a model call) and the project's
+`RateLimitRepository` keeps it (open or half-open → `Degraded`; never a model call), the executions
+the framework holds (`Degraded` while any) and the project's
 `@HealthCheck`s, listed in `@Application({ healthChecks })` — all at once, each under its timeout
 (stores and providers `seconds(2)`). A check that throws or passes its timeout is that component's
 `Unhealthy` with its `reason`; neither call ever rejects. The report's `status` is its worst
