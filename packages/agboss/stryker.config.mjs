@@ -123,6 +123,8 @@ export const SHARDS = {
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
   replay: replay.replayShard(),
+  // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
+  steer: ranges.steerShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";
