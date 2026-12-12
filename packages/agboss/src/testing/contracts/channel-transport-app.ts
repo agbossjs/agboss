@@ -4,6 +4,16 @@ import { PauseError } from "../../core/error-families/pause-errors.js";
 import { PauseClosedReason, PauseKind, PauseStatus } from "../../infrastructure/pause-record.js";
 import { pauseKeyOf } from "../../infrastructure/pause-key.js";
 import { PauseRespondent } from "../../pause/respondent.js";
+import { Clock } from "../../infrastructure/clock.js";
+import { InMemoryDatabase } from "../../infrastructure/in-memory-database.js";
+import { Logger, type LogEntry } from "../../infrastructure/logger.js";
+import {
+  InMemoryRateLimitRepository,
+  RateLimitRepository,
+} from "../../infrastructure/rate-limit.repository.js";
+import { applicationContextOf } from "../../flow/context/application-context.js";
+import type { Class } from "../../components/injection.js";
+import { TEST_START, VirtualClock } from "../clock.js";
 import {
   type ChannelTransportScope,
   TRANSPORT_PAUSE,
@@ -11,13 +21,6 @@ import {
   type ChannelTransportApp,
   type SeenResume,
 } from "./channel-transport-data.js";
-
-/**
- * The application a `channelTransportContract` case gives its transport (#1520): one delegate pause of a tenanted
- * application, as `app.listPauses` and `app.resume` answer for it. It answers a resume as the core does — the first one
- * with the right tenant and an allowed actor recorded, a second `PauseError.Closed`, another tenant's
- * `PauseError.UnknownPause`, the refused actor `PauseError.PermissionDenied` — and remembers every call it saw.
- */
 
 /** The listed pause: a channel's approval, pending, with its tenant (what a transport looks up by the id it carries). */
 const LISTED: ListedPause = {
@@ -39,9 +42,54 @@ const LISTED: ListedPause = {
   askedAt: new Date("2026-01-05T09:00:00.000Z"),
 };
 
+/** The application's `Logger` of the contract: every entry kept, in order. */
+class KeptLog extends Logger {
+  constructor(private readonly entries: LogEntry[]) {
+    super();
+  }
+
+  write(entry: LogEntry): void {
+    this.entries.push(entry);
+  }
+}
+
+/**
+ * The application a `channelTransportContract` case gives its transport (#1520): one delegate pause of a tenanted
+ * application, as `app.listPauses` and `app.resume` answer for it. It answers a resume as the core does — the first one
+ * with the right tenant and an allowed actor recorded, a second `PauseError.Closed`, another tenant's
+ * `PauseError.UnknownPause`, the refused actor `PauseError.PermissionDenied` — and remembers every call it saw. It
+ * lists the pause with the `externalRef` the harness's channel sent it with (`recordExternalRef`), so a transport binds an
+ * answer to that card, and `resolve`s the runtime services a listener or a poller reads: the `Clock`, a `Logger` that keeps
+ * its entries (`logged`) and an in-memory `RateLimitRepository`.
+ *
+ * `channelTransportContract` gives every case one; a satellite's own tests build it the same way:
+ * `new FakeTransportApp(clock)`.
+ */
 export class FakeTransportApp implements ChannelTransportApp {
   readonly #seen: SeenResume[] = [];
   readonly #queries: ((PausesQuery & ChannelTransportScope) | undefined)[] = [];
+  readonly #logged: LogEntry[] = [];
+  readonly #clock: Clock;
+  #rateLimits: RateLimitRepository | undefined;
+  #logger: Logger | undefined;
+
+  /** The delivery ref the pause's channel recorded; none until the harness names it: the pause lists with none (fail closed). */
+  #externalRef: string | undefined;
+
+  /** `clock`: the application's, as `resolve(Clock)` answers; a virtual one at the test epoch by default. */
+  constructor(clock: Clock = new VirtualClock(new Date(TEST_START))) {
+    this.#clock = clock;
+  }
+
+  /** Records the ref the channel's `send` returned for the pause (what the core keeps as its `externalRef`). */
+  recordExternalRef(externalRef: string): void {
+    this.#externalRef = externalRef;
+  }
+
+  /** The entries the application's `Logger` was written. */
+  get logged(): readonly LogEntry[] {
+    return this.#logged;
+  }
 
   /** The actor whose answers the target's `permitAnswer` refuses; until it is named, every answer is refused. */
   #refusedActorId: string | undefined;
@@ -66,13 +114,46 @@ export class FakeTransportApp implements ChannelTransportApp {
     return this.#queries;
   }
 
+  /** The contract's pause when `query` names its tenant (or every tenant) and its id or no id; with the recorded `externalRef`. */
   listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>> {
     this.#queries.push(query);
     const scoped = query?.allTenants === true || query?.tenantId === TRANSPORT_TENANT;
     const matches = scoped && (query.pauseId === undefined || query.pauseId === TRANSPORT_PAUSE);
-    return Promise.resolve({ items: matches ? [LISTED] : [] });
+    const pause: ListedPause =
+      this.#externalRef === undefined ? LISTED : { ...LISTED, externalRef: this.#externalRef };
+    return Promise.resolve({ items: matches ? [pause] : [] });
   }
 
+  /** The `Clock`, the `Logger` and the `RateLimitRepository` of the application; any other token is a mistake of the test. */
+  resolve<T>(token: Class<T>): T {
+    if (token === (Clock as Class)) return this.#clock as T;
+    if (token === (Logger as Class)) return this.#loggerOf() as T;
+    if (token === (RateLimitRepository as Class)) return this.#rateLimitsOf() as T;
+    throw new TypeError(
+      `the contract's fake application resolves Clock, Logger and RateLimitRepository, not ${token.name}`,
+    );
+  }
+
+  #loggerOf(): Logger {
+    this.#logger ??= new KeptLog(this.#logged);
+    return this.#logger;
+  }
+
+  #rateLimitsOf(): RateLimitRepository {
+    this.#rateLimits ??= new InMemoryRateLimitRepository(
+      this.#clock,
+      applicationContextOf({
+        name: "transport-contract-application",
+        version: "1.0.0",
+        instanceId: "transport-contract-instance",
+        startedAt: this.#clock.now(),
+      }),
+      new InMemoryDatabase(),
+    );
+    return this.#rateLimits;
+  }
+
+  /** Answers as the core does: refused for another tenant or id, for the refused actor, and once recorded, a second one is `Closed`. */
   resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown> {
     const refusal = this.#refusalOf(request, options);
     this.#seen.push({ request, options, isRecorded: refusal === undefined });

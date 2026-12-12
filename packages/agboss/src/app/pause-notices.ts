@@ -7,7 +7,13 @@ import {
   type PauseRecipients,
   type PauseRecord,
 } from "../infrastructure/pause-record.js";
-import { askedOf, deadlineOf, listenedOf, maskedActor } from "./pause-notice-shape.js";
+import {
+  askedOf,
+  deadlineOf,
+  listenedOf,
+  maskedActor,
+  referencedOf,
+} from "./pause-notice-shape.js";
 import type { PauseNotice } from "../infrastructure/pause-notices.js";
 import { copyOf } from "../infrastructure/instants.js";
 import type {
@@ -107,7 +113,13 @@ const hasAnswer = (reason: PauseClosedReason, pause: PauseRecord): boolean =>
 export async function channelClosedOf(sources: EventSources): Promise<ChannelSenderClosed> {
   const { pause, notice, deliveryId } = sources;
   const reason = notice.reason ?? PauseClosedReason.Cancelled;
-  const base = { deliveryId, pauseId: pause.pauseId, ...askedOf(pause), reason };
+  const base = {
+    deliveryId,
+    pauseId: pause.pauseId,
+    ...askedOf(pause),
+    ...referencedOf(pause),
+    reason,
+  };
   const closedAt = copyOf(notice.closedAt ?? notice.writtenAt);
   if (!hasAnswer(reason, pause)) return { ...base, closedAt };
   const answer = await sources.masked(pause.answer?.decision);
@@ -123,6 +135,7 @@ export async function channelNotTakenOf(sources: EventSources): Promise<ChannelS
     deliveryId,
     pauseId: pause.pauseId,
     ...askedOf(pause),
+    ...referencedOf(pause),
     reason: untakenReasonOf(notice),
     at: copyOf(notice.closedAt ?? notice.writtenAt),
     ...(by === undefined ? {} : { actor: by }),
@@ -133,7 +146,13 @@ export async function channelNotTakenOf(sources: EventSources): Promise<ChannelS
 /** The `expiring` event of a channel (#942). */
 export function channelExpiringOf(sources: EventSources): ChannelSenderExpiring {
   const { pause, notice, deliveryId } = sources;
-  return { deliveryId, pauseId: pause.pauseId, ...askedOf(pause), expiresAt: deadlineOf(notice) };
+  return {
+    deliveryId,
+    pauseId: pause.pauseId,
+    ...askedOf(pause),
+    ...referencedOf(pause),
+    expiresAt: deadlineOf(notice),
+  };
 }
 
 /** What a listener reads of every pause: the safe context; the id only when it may answer. */

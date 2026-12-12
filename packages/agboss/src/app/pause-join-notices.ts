@@ -2,6 +2,7 @@ import type { ChannelSenderJoinFailed } from "../channels/channel-sender.js";
 import { copyOf } from "../infrastructure/instants.js";
 import type { PauseNotice } from "../infrastructure/pause-notices.js";
 import type { ChannelListenerJoinFailedEvent } from "../pause/notice-events.js";
+import { referencedOf } from "./pause-notice-shape.js";
 import { listenerBaseOf, type EventSources } from "./pause-notices.js";
 
 /** The `joinFailed` notice's events (#945): split from `pause-notices.ts`. */
@@ -21,6 +22,7 @@ export function channelJoinFailedOf(sources: EventSources): ChannelSenderJoinFai
     pauseId: pause.pauseId,
     input: pause.input,
     ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
+    ...referencedOf(pause),
     ...joinFailureOf(notice),
     at: copyOf(notice.writtenAt),
   };
