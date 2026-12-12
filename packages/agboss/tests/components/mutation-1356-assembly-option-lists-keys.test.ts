@@ -27,6 +27,15 @@ const shapeOf = (list: OptionKeys): Shape => ({
 const shapesOf = (lists: Readonly<Record<string, OptionKeys>>): Readonly<Record<string, Shape>> =>
   Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, shapeOf(list)]));
 
+/** A loop policy's keys (#1525): on an agent's `executionLimits` and in `defaults.tools`. */
+const LOOP_POLICY: Shape = {
+  keys: ["identicalCalls", "consecutiveErrors", "windowSize", "ignoreTools"],
+  nested: {
+    identicalCalls: { keys: ["remindAt", "failAt"] },
+    consecutiveErrors: { keys: ["remindAt", "failAt"] },
+  },
+};
+
 const APPLICATION: Readonly<Record<string, Shape>> = {
   APPLICATION_KEYS: {
     keys: [
@@ -93,7 +102,8 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
             keys: ["model"],
           },
           tools: {
-            keys: ["maxToolCalls", "maxResultSize"],
+            keys: ["maxToolCalls", "maxResultSize", "loopPolicy"],
+            nested: { loopPolicy: LOOP_POLICY },
           },
           actions: {
             keys: ["timeout"],
@@ -157,7 +167,8 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
             keys: ["model"],
           },
           tools: {
-            keys: ["maxToolCalls", "maxResultSize"],
+            keys: ["maxToolCalls", "maxResultSize", "loopPolicy"],
+            nested: { loopPolicy: LOOP_POLICY },
           },
           actions: {
             keys: ["timeout"],
@@ -284,6 +295,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
   },
 };
 const FLOW: Readonly<Record<string, Shape>> = {
+  LOOP_POLICY_KEYS: LOOP_POLICY,
   ACTION_KEYS: {
     keys: [
       "name",
@@ -327,7 +339,8 @@ const FLOW: Readonly<Record<string, Shape>> = {
     ],
     nested: {
       executionLimits: {
-        keys: ["maxVisits", "maxModelCalls", "maxToolCalls", "maxRetries"],
+        keys: ["maxVisits", "maxModelCalls", "maxToolCalls", "maxRetries", "loopPolicy"],
+        nested: { loopPolicy: LOOP_POLICY },
       },
     },
   },
