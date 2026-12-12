@@ -19,3 +19,5 @@ sibling tools to prefer; `agboss check` refuses a sibling the agent does not bin
 (`[tool.missing-preferred-tool]`) and a key no input field has (`[tool.unknown-parameter-prompt]`);
 both are in `configHash`, the manifest's `<workflow>/tool:<name>` prompt slot and `agboss describe`.
 The agent loop's frame texts changed, so every workflow's `configHash` changes once on upgrade.
+A tool's outcome (`app.runTool`, `ToolOutput`) gains the variant `{ kind: "refused", reason, guide? }`:
+code that narrows on `kind` handles it beside `ok` and `error`.
