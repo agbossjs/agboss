@@ -92,6 +92,8 @@ export function sqliteGateShard() {
       "src/infrastructure/sqlite/sqlite-cluster-mirror.ts",
       "src/infrastructure/in-memory-cluster-mirror.ts",
       "src/infrastructure/cluster-lease{,-types}.ts",
+      // what the cluster composition hands the database as it is: the erasure's rows, an operator's directive (#1529)
+      "src/infrastructure/cluster-fence-rows.ts",
       "src/application/id-store-class.ts",
     ],
   };

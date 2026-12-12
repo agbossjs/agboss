@@ -1883,6 +1883,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the shapes of an operator's directive (#1529): interfaces and a type of the call's arguments, no logic — the fence row's directive and its recording (execution-steer.ts), the seam a tree reads it through (steer-seam.ts), `app.steer`'s options and output (steer-types.ts); everything that reads or writes them is in the shard `steer`; covered by tests/app/steer.test.ts and the lease contract's #1529 cases",
+    [
+      "src/app/steer-types.ts",
+      "src/graph/agent-loop/steer-seam.ts",
+      "src/infrastructure/execution-steer.ts",
+    ],
+  ),
+  ...reviewed(
     "the shapes of the held executions' commands (#1458): interfaces and one enum of outcomes, no logic; the commands that use them are sharded (fence-checkpoint); covered by tests/app/lift-hold.test.ts",
     ["src/app/hold-types.ts"],
   ),
