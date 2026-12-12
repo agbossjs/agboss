@@ -210,4 +210,20 @@ export const SHARDS = {
       "!src/eval/holdout-child.ts",
     ],
   },
+  // #1476: `agboss eval matrix` — the one cap every profile draws on and what it does to the profiles (a profile it cut short
+  // or never started is a failure and is never compared), where a candidate stands against the base, the report and the
+  // table, the profiles taken, the judge's family per profile: a mutant no test kills is a matrix that spends past its cap or
+  // compares a profile that did not finish
+  "eval-matrix": {
+    configFile: "vitest.mutation-eval-matrix.config.ts",
+    mutate: [
+      "src/eval/matrix-budget.ts",
+      "src/eval/matrix-family.ts",
+      "src/eval/matrix-lines.ts",
+      "src/eval/matrix-pareto.ts",
+      "src/eval/matrix-profiles.ts",
+      "src/eval/matrix-report.ts",
+      "src/eval/run-matrix.ts",
+    ],
+  },
 };

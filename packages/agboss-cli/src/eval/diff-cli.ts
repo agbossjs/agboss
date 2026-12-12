@@ -53,7 +53,7 @@ function percentile(values: readonly number[], p: number): number | null {
 }
 
 /** The figures of a run over the cases that ran, each case's mean counted once per run it executed. */
-export function figuresOf(report: EvalRunReport): BoundaryFigures {
+export function figuresOf(report: Pick<EvalRunReport, "cases">): BoundaryFigures {
   const ran = report.cases.filter(
     (one): one is EvalCaseReport & { metrics: NonNullable<EvalCaseReport["metrics"]> } =>
       one.metrics !== undefined && one.executed > 0,

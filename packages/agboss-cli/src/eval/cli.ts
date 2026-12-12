@@ -27,6 +27,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
     (await import("./find-provenance-cli.js")).evalFindProvenanceCommand(context),
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
   diff: async (context) => (await import("./diff-cli.js")).evalDiffCommand(context),
+  matrix: async (context) => (await import("./matrix-cli.js")).evalMatrixCommand(context),
   ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
   "rescore-baseline": async (context) =>
     (await import("./rescore-cli.js")).evalRescoreBaselineCommand(context),
