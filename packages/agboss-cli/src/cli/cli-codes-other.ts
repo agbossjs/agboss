@@ -94,6 +94,7 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.fixtures-changed-after-review", "a judge's fixtures changed after they were reviewed"],
     ["eval.surface-changed", "a protected surface changed under a signature in progress"],
     ["holds.change-failed", "some held executions could not be changed: their holds stand"],
+    ["steer.refused", "the thread takes no directive now (see details.cause): nothing written"],
     [
       "erase.cannot-cancel",
       "an erasure past phase 1 (erasing or completed) is not called off: erased_at is irreversible",
