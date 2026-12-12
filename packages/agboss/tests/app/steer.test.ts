@@ -29,6 +29,8 @@ import {
   ResearchAgent,
   SteerApplication,
   SteerGate,
+  SteerParentApplication,
+  SteerParentStart,
   steerSeen,
   SteerStart,
   SummaryAgent,
@@ -375,6 +377,41 @@ describe("#1529: a directive given on another instance", () => {
       expect(textOf(mockModel(ResearchAgent).requests[1])).toContain(
         `Operator directive: ${DIRECTIVE}`,
       );
+    },
+  );
+});
+
+const parented = testWith(SteerParentApplication);
+
+describe("#1529: a child workflow's agents read their root's directive", () => {
+  parented(
+    "a directive on the root's thread naming the child's agent is read by it, attributed to the child's execution",
+    async ({ app, mockModel }) => {
+      scripted(mockModel);
+      const started = begun();
+      const run = execute(app, SteerParentStart, { text: "research it" });
+      const thread = await started;
+
+      const steered = await app.steer(thread, {
+        actor: ACTOR,
+        instruction: DIRECTIVE,
+        agent: SummaryAgent,
+      });
+      steerSeen.open?.();
+      const done = await run;
+
+      expect(done.status).toBe(ExecutionStatus.Finished);
+      expect(steered.executionId).toBe(done.executionId);
+      expect(textOf(mockModel(ResearchAgent).requests)).not.toContain("Operator directive");
+      expect(textOf(mockModel(SummaryAgent).requests)).toContain(
+        `Operator directive: ${DIRECTIVE}`,
+      );
+      const consumed = steerSeen.events.find((event) => event.outcome === SteerOutcome.Consumed);
+      expect(consumed).toMatchObject({
+        consumedBy: "summary-agent",
+        rootExecutionId: done.executionId,
+      });
+      expect(consumed?.consumedByExecutionId).not.toBe(done.executionId);
     },
   );
 });

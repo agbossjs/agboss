@@ -147,3 +147,39 @@ export class SteerApplication {}
   retention: { executionRecords: hours(24) },
 })
 export class SqliteSteerApplication {}
+
+@WorkflowStart({
+  name: "steer-parent-workflow-start",
+  description: "A request for the child",
+  input: WorkflowStartTextDto,
+})
+export class SteerParentStart {}
+
+@WorkflowFinish({
+  name: "steer-parent-workflow-finish",
+  description: "The child's summary",
+  output: NoteDto,
+})
+export class SteerParentFinish {}
+
+/** The steer workflow as a child: its agents read their root's directive. */
+@Workflow({
+  name: "steer-parent-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: [onStart(SteerParentStart)
+    .toWorkflow(SteerWorkflow)
+    .toFinish(SteerParentFinish)],
+})
+export class SteerParentWorkflow {}
+
+@Application({
+  name: "steer-parent-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  workflows: [SteerParentWorkflow],
+  observers: [SteerObserver],
+  budgets: TEST_BUDGETS,
+  retention: { executionRecords: hours(24) },
+})
+export class SteerParentApplication {}
