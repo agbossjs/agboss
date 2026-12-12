@@ -3,9 +3,14 @@ import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 
 export const COMMAND = "eval mine-traces";
 
-/** The command a usage error names: `eval score-traces` reads the same history options as `eval mine-traces`. */
-export const commandOf = (context: CommandContext): string =>
-  context.positionals[0] === "score-traces" ? "eval score-traces" : COMMAND;
+/** The commands that read the same history options as `eval mine-traces`. */
+const READERS: ReadonlySet<string> = new Set(["score-traces", "shadow-replay"]);
+
+/** The command a usage error names: `eval score-traces` and `eval shadow-replay` read the history options of `eval mine-traces`. */
+export const commandOf = (context: CommandContext): string => {
+  const [verb = ""] = context.positionals;
+  return READERS.has(verb) ? `eval ${verb}` : COMMAND;
+};
 const DAY = 24 * 60 * 60 * 1000;
 const DEFAULT_SINCE = 30 * DAY;
 const DEFAULT_LIMIT = 20;

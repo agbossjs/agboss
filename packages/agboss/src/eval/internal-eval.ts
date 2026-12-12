@@ -183,3 +183,4 @@ export {
   type ShadowSide,
   type ShadowSkipped,
 } from "./shadow/shadow-kinds.js";
+export { ShadowBoundaryError } from "./shadow/shadow-boundary-error.js";

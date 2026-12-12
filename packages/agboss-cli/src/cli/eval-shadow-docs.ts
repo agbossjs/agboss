@@ -1,0 +1,41 @@
+/** What `agboss help eval shadow-replay` says beyond the options (#1477, #1494). */
+import type { Category, CommandDoc } from "./command-spec.js";
+import { EXIT } from "./command-spec.js";
+
+export const EVAL_SHADOW_DOCS: {
+  readonly "shadow-replay": CommandDoc & { readonly category: Category };
+} = {
+  "shadow-replay": {
+    layer: "eval",
+    interactive: "headless",
+    category: "Production Flywheel",
+    description:
+      "Replays kept production executions — an agboss executions export (--records) or, read-only, the live history (--tenant, --all-tenants) — through a candidate build (--profile) before a cutover, without firing a single live tool, MCP call, knowledge-base fetch, action, A2A request, channel message or database write: every boundary answers from a cassette of what that execution did (a call it never made with those arguments halts the replay as diverged-boundary), only a @ModelProvider's own requests reach the network (anything else is diverged-boundary, eval.network-blocked), the stores are in memory, the business clock is pinned at the execution's start, and masked PII is replaced by deterministic surrogates under the project's salt (never the production key). Each replay is matched, route-changed, diverged-boundary, new-pause, missing-pause, new-error or resolved-error; the report adds the shifts by route and by start and production's cost, tokens and latency against the candidate's — structure only, no input, output or argument. Compacted, running, operator-stopped executions and starts the candidate lacks are skipped and counted. A cap is required: --max-spend or --max-tokens (exit 2 without one); reaching it before every selected execution ran is exit 8.",
+    examples: [
+      {
+        command:
+          "agboss eval shadow-replay --records traces.jsonl --profile gemini-flash --max-spend 1.00 --json",
+      },
+      {
+        command:
+          "agboss eval shadow-replay --tenant acme --since 7d --sample 0.2 --profile candidate --max-tokens 400000 --report runs/shadow.json",
+        description: "a fifth of a week of one tenant's traffic, read-only from the live history",
+      },
+      {
+        command:
+          "agboss eval shadow-replay --all-tenants --workflow refunds-workflow --limit 500 --concurrency 4 --max-spend 5",
+      },
+    ],
+    cost: "llm",
+    network: "optional",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.blocked],
+    environmentVariables: [
+      {
+        name: "OPENROUTER_API_KEY",
+        description: "the key of the model provider the candidate's profile uses",
+      },
+    ],
+    seeAlso: ["agboss executions export", "agboss eval matrix", "agboss eval score-traces"],
+  },
+};
