@@ -256,8 +256,11 @@ describe("#1555: SqliteQueueWatch", () => {
 
     mine.onDestroy();
     waits.release();
-    await watch.close(); // the loop has ended by itself: closing waits for it, and it does not wait
+    // the look that finds the file closed ends the loop: it does not wait again, and is not closed yet
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(waits.delays).toHaveLength(1);
 
+    await watch.close(); // the loop is over: closing has nothing to wait for
     expect(waits.delays).toHaveLength(1);
   });
 });
