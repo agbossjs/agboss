@@ -3,7 +3,7 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import { recordReportedCost, type UsageRecord } from "../../finops/usage.js";
 import { callerOfSpend } from "../../finops/explicit-caller.js";
 import type { AnyTool, ToolInvocationContext, ToolOutput } from "../../tools/index.js";
-import { readingAgent, closedResult, type ClosedResult } from "./tool-pii.js";
+import { readingAgent, type ClosedResult } from "./tool-pii.js";
 import { toolNamed, type AgentLoopDeps } from "./deps.js";
 import { reportCallEnd } from "./call-end-events.js";
 import { callStepOf, endedCallRecordOf, type CallTimes } from "./call-records.js";
@@ -18,6 +18,7 @@ import { callSearchesOf } from "./call-searches.js";
 import { afterCall, interceptorsOf } from "./tool-interception.js";
 import { keepStopCause, type ToolCallStop } from "./tool-stops.js";
 import { storedCallOf } from "./stored-call.js";
+import { closedCallOf, refusedByPolicyData, type CallReminders } from "./call-reminders.js";
 import { toolMeshCallOf, type ToolMeshCall } from "./mesh-call.js";
 import type { AgentLoopUpdate, StoredToolFiles, ToolTask } from "./state.js";
 import { inLoopFrame, inToolCallFrame } from "../../flow/context/frame.js";
@@ -43,6 +44,8 @@ interface GuardedCall {
   /** An interceptor's `reply` message: the tool never ran. */
   readonly replied?: string;
   readonly stop?: ToolCallStop;
+  /** Its trusted guides and its data's frame (#1527); none for a stopped call (the step fails). */
+  readonly reminders?: CallReminders;
 }
 
 /** What the model would read of a stopped call: the loop fails the step before it reads it. */
@@ -67,8 +70,8 @@ async function guardedCall(
   const { prepared } = task;
   const none = { piiTokens: {}, piiMasked: {}, isTruncated: false, usage: [] };
   if (prepared.kind === "refused") {
-    const refusal = prepared.refusal;
-    return { closed: { ...none, content: prepared.content, refusal }, step };
+    const closed = { ...none, content: prepared.content, refusal: prepared.refusal };
+    return { closed, step, reminders: { data: refusedByPolicyData(tool) } };
   }
   if (prepared.kind === "stopped") {
     const content = stoppedContent(prepared.stop);
@@ -78,8 +81,9 @@ async function guardedCall(
   const maxResultSize = tool.maxResultSize ?? deps.agent.maxResultSize;
   if (prepared.kind === "replied") {
     const reply = { kind: "ok", value: prepared.message } as const;
-    const closed = await closedResult(set, undefined, reply, maxResultSize);
-    return { closed, step, replied: prepared.message };
+    const closing = { set, tool, prepared, maxResultSize };
+    const { closed, reminders } = await closedCallOf(closing, { output: reply, isReply: true });
+    return { closed, step, replied: prepared.message, reminders };
   }
   const chain = interceptorsOf(deps, tool);
   const keep = (error: unknown): void => {
@@ -89,14 +93,16 @@ async function guardedCall(
   const scope = { agent: deps.agent.name, callId: task.callId };
   const call =
     prepared.kind === "invalid"
-      ? ({ kind: "ran", output } as const)
+      ? ({ kind: "ran", output, guides: [] } as const)
       : await afterCall(chain, tool, { input: task.args, output }, keep, scope);
   if (call.kind === "stopped") {
     const content = stoppedContent(call.stop);
     return { closed: { ...none, content }, step, stop: call.stop };
   }
-  const closed = await closedResult(set, tool, call.output, maxResultSize);
-  return { closed, step, output: call.output };
+  const closing = { set, tool, prepared, maxResultSize };
+  const ran = { output: call.output, hookGuides: call.guides, isReply: false };
+  const { closed, reminders } = await closedCallOf(closing, ran);
+  return { closed, step, output: call.output, reminders };
 }
 
 /** The record of a guarded call (#395). */

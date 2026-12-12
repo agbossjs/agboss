@@ -1,5 +1,7 @@
 import type { MessageContent } from "@langchain/core/messages";
 import { mergeContent } from "../graph/multimodal.js";
+import { preferInsteadText, toolRefusalText } from "../tools/index.js";
+import { reminderAnnouncement, systemReminderBlock, toolDataBlock } from "./reminders.js";
 
 /** The agent's user message: the task and what other agents already contributed. */
 export const renderAgentInput = (
@@ -52,4 +54,10 @@ export const agentLoopPromptTexts: readonly string[] = [
   unknownToolMessage(""),
   invalidArgumentsMessage([]),
   truncatedResultMarker(0, 0),
+  // the business refusal, the sibling-tool links and the trust frame (#1527)
+  toolRefusalText(""),
+  preferInsteadText("", ""),
+  systemReminderBlock("", ""),
+  toolDataBlock("", "", ""),
+  reminderAnnouncement(""),
 ];

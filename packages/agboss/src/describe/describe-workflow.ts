@@ -58,7 +58,12 @@ function toolLine(tool: AnyTool, bundle: AssembledWorkflow): string {
   const approval = tool.approval;
   const waits = approval ? ", waits for approval" : "";
   const deps = bundle.toolDependencies?.[tool.name];
-  return `${tool.name} (${approval ? `approval:${approval}, ` : ""}${kind}${waits})${deps === undefined ? "" : ` ← ${deps}`} — ${tool.description} · ${maxResultSizeLabel(bundle, tool)}`;
+  const prefers = (tool.preferInstead ?? []).map(
+    (link) => ` · prefers ${link.tool} when ${link.when}`,
+  );
+  const prompted = Object.keys(tool.parameterPrompts ?? {});
+  const prompts = prompted.length === 0 ? "" : ` · parameter prompts: ${prompted.join(", ")}`;
+  return `${tool.name} (${approval ? `approval:${approval}, ` : ""}${kind}${waits})${deps === undefined ? "" : ` ← ${deps}`} — ${tool.description} · ${maxResultSizeLabel(bundle, tool)}${prefers.join("")}${prompts}`;
 }
 
 /** The start each edge into a child workflow enters through (#263), when the workflow has one. */

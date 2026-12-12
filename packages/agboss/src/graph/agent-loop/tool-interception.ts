@@ -6,6 +6,7 @@ import type { AgentLoopDeps } from "./deps.js";
 import type { ToolTask } from "./state.js";
 import type { AnyTool, ToolOutput } from "../../tools/index.js";
 import { before, after, InterceptorFailure, messageOf } from "./tool-hooks.js";
+import { afterError } from "./tool-error-hooks.js";
 import { ToolCallStopKind, type ToolCallStop } from "./tool-stops.js";
 
 /**
@@ -16,14 +17,21 @@ import { ToolCallStopKind, type ToolCallStop } from "./tool-stops.js";
  * `allow({ input })` replaces the arguments (validated against the tool's input again) for the hooks
  * after it and for the tool; then the tool; then, in reverse order (inner first), each
  * interceptor's `@AfterTool` method, then its `afterAnyTool`, on a successful result, each output
- * validated against the tool's output before the next reads it. A tool error goes to the model as
- * it is, past the after hooks. An interceptor that throws, returns no decision or an input or an
+ * validated against the tool's output before the next reads it. A tool error or refusal goes past
+ * the after hooks to the error hooks (#1527: `@AfterToolError`, then `afterAnyToolError`, inner
+ * first), which may reword it, add a guide or block the step. Guides — of `allow({ guide })`, of an
+ * output given `withToolGuide`, of an error hook — are kept with the call, never in its data. An interceptor that throws, returns no decision or an input or an
  * output its tool does not take stops the call: the step fails.
  */
 
 /** What became of a call: the tool ran, an interceptor answered the model, or one stopped it. */
 export type InterceptedCall =
-  | { readonly kind: "ran"; readonly output: ToolOutput<unknown> }
+  | {
+      readonly kind: "ran";
+      readonly output: ToolOutput<unknown>;
+      /** The guides the hooks attached (#1527), in the order they ran. */
+      readonly guides: readonly string[];
+    }
   | { readonly kind: "replied"; readonly message: string }
   | { readonly kind: "stopped"; readonly stop: ToolCallStop };
 
@@ -36,11 +44,11 @@ export interface InterceptedCallScope {
 /** What the `before` hooks gave: the call's end, or the arguments the tool is to get. */
 export type Before =
   | { readonly ended: Exclude<InterceptedCall, { readonly kind: "ran" }> }
-  | { readonly ended?: undefined; readonly input: unknown };
+  | { readonly ended?: undefined; readonly input: unknown; readonly guides: readonly string[] };
 
 /** What the `before` hooks decided: the arguments the tool is to get, or the call's end. */
 export type BeforeCall =
-  | { readonly kind: "proceed"; readonly input: unknown }
+  | { readonly kind: "proceed"; readonly input: unknown; readonly guides: readonly string[] }
   | Exclude<InterceptedCall, { readonly kind: "ran" }>;
 
 /** The failure of an interceptor as the call's stop; any other error goes on. */
@@ -66,16 +74,19 @@ export async function beforeCall(
   scope: InterceptedCallScope,
 ): Promise<BeforeCall> {
   const [first] = chain;
-  if (first === undefined) return { kind: "proceed", input };
+  if (first === undefined) return { kind: "proceed", input, guides: [] };
   try {
     const decided = await before(chain, { tool, scope, type: first.toolType }, input);
-    return decided.ended ?? { kind: "proceed", input: decided.input };
+    return decided.ended ?? { kind: "proceed", input: decided.input, guides: decided.guides };
   } catch (error) {
     return { kind: "stopped", stop: stoppedBy(error, keep) };
   }
 }
 
-/** The `after` hooks of a call's chain on what its tool gave; a tool error goes on as it is. */
+/**
+ * The `after` hooks of a call's chain on what its tool gave, or its error hooks on a failure or a
+ * refusal (#1527). The tool's own guide stays on its output; the hooks' guides come back beside it.
+ */
 export async function afterCall(
   chain: readonly RuntimeToolInterceptor[],
   tool: AnyTool,
@@ -85,11 +96,21 @@ export async function afterCall(
 ): Promise<Extract<InterceptedCall, { readonly kind: "ran" | "stopped" }>> {
   const [first] = chain;
   const { output } = call;
-  if (first === undefined || output.kind === "error") return { kind: "ran", output };
+  if (first === undefined) return { kind: "ran", output, guides: [] };
+  const site = { tool, scope, type: first.toolType };
   try {
-    const site = { tool, scope, type: first.toolType };
-    const value = await after(chain, site, call.input, output.value);
-    return { kind: "ran", output: { kind: "ok", value } };
+    if (output.kind !== "ok") {
+      const read = await afterError(chain, site, call.input, output);
+      return read.kind === "stopped"
+        ? read
+        : { kind: "ran", output: read.output, guides: read.guides };
+    }
+    const { value, guides } = await after(chain, site, call.input, output.value);
+    const ran =
+      output.guide === undefined
+        ? { kind: "ok" as const, value }
+        : { kind: "ok" as const, value, guide: output.guide };
+    return { kind: "ran", output: ran, guides };
   } catch (error) {
     return { kind: "stopped", stop: stoppedBy(error, keep) };
   }
@@ -107,7 +128,8 @@ export async function interceptedCall(
   const decided = await beforeCall(chain, tool, input, keep, scope);
   if (decided.kind !== "proceed") return decided;
   const output = await run(decided.input);
-  return afterCall(chain, tool, { input: decided.input, output }, keep, scope);
+  const ended = await afterCall(chain, tool, { input: decided.input, output }, keep, scope);
+  return ended.kind === "ran" ? { ...ended, guides: [...decided.guides, ...ended.guides] } : ended;
 }
 
 /** A call's tool interceptors: a question call (#712) runs no tool, its answer was asked already. */

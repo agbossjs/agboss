@@ -1,6 +1,7 @@
 import { meshLimitBodyOf } from "../../mesh/mesh-wire.js";
 import type { ToolOutput } from "../../tools/index.js";
 import type { StoredToolCall, StoredToolFiles, ToolTask } from "./state.js";
+import type { CallReminders } from "./call-reminders.js";
 import type { ToolCallStop } from "./tool-stops.js";
 import type { RagCallBody } from "../../flow/runtime/rag-calls.js";
 
@@ -14,6 +15,8 @@ export interface EndedToolCall {
   readonly files?: StoredToolFiles;
   /** The searches of knowledge bases it made (#887). */
   readonly searches?: readonly RagCallBody[];
+  /** Its trusted guides and its data's frame (#1527). */
+  readonly reminders?: CallReminders;
 }
 
 /**
@@ -37,5 +40,17 @@ export function storedCallOf(
     ...(ended.searches === undefined || ended.searches.length === 0
       ? {}
       : { searches: ended.searches }),
+    ...remindersOf(ended.reminders),
   };
 }
+
+/** A call's guides and its data's frame as stored (#1527): only what it has. */
+const remindersOf = (
+  reminders: CallReminders | undefined,
+): Pick<StoredToolCall, "reminders" | "data"> =>
+  reminders === undefined
+    ? {}
+    : {
+        data: reminders.data,
+        ...(reminders.reminders === undefined ? {} : { reminders: reminders.reminders }),
+      };

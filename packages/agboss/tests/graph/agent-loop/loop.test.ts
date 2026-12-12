@@ -19,6 +19,9 @@ import {
 } from "./fixtures.js";
 import { ExecutionStatus } from "../../../src/app/types.js";
 
+/** How a read ended, as its `<tool-data>` frame would say (#1527). */
+const readOk = { origin: "tool:read-file-tool", status: "ok" };
+
 describe("AC1: a model turn runs its tool calls, stores each result by callId, the model sees them in call order", () => {
   it("runs the calls, stores every result under its callId and answers with the next turn", async () => {
     const h = harness({
@@ -30,8 +33,8 @@ describe("AC1: a model turn runs its tool calls, stores each result by callId, t
     expect(end).toEqual({ kind: "answered", reply: "done" });
     expect([...h.effects].sort()).toEqual(["read a.ts", "read b.ts"]);
     expect((await stateOf(h.graph, "t")).results).toEqual({
-      c1: { callId: "c1", tool: "read-file-tool", content: "contents of a.ts" },
-      c2: { callId: "c2", tool: "read-file-tool", content: "contents of b.ts" },
+      c1: { callId: "c1", tool: "read-file-tool", content: "contents of a.ts", data: readOk },
+      c2: { callId: "c2", tool: "read-file-tool", content: "contents of b.ts", data: readOk },
     });
     expect(toolMessagesOf(h.model.sent[1])).toEqual([
       ["c1", "contents of a.ts"],

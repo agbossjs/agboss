@@ -11,6 +11,7 @@ import { promptTextOf } from "../components/prompt-render.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { plainDataOf } from "./plain-data.js";
+import { toolPromptFactsOf } from "../components/tool-prompt-facts.js";
 import {
   SnapshotKind,
   type ManifestModel,
@@ -150,6 +151,17 @@ export function promptSlotsOf(workflow: AssembledWorkflow): [string, ManifestPro
             option,
             condition: textOf(condition),
           })),
+        }),
+      },
+    ]);
+  // the words a tool declares for its model (#1527): its description and parameters as read
+  for (const facts of toolPromptFactsOf(workflow.graph))
+    slots.push([
+      `${name}/tool:${facts.tool}`,
+      {
+        renderedPromptDigest: canonicalDigest({
+          description: facts.description,
+          parameters: facts.parameters,
         }),
       },
     ]);

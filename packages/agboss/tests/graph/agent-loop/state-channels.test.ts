@@ -43,6 +43,7 @@ const REPLACED: readonly (readonly [string, unknown])[] = [
   ["answeredWith", []],
   ["piiValues", []],
   ["piiKey", null],
+  ["reminderToken", ""],
 ];
 
 const APPENDED = [

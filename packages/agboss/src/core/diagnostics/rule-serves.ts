@@ -103,8 +103,8 @@ shape:
   router.no-prompt storage.ttl-invalid tool-interceptor.duplicate-hook
   tool-interceptor.duplicate-tool-name tool-interceptor.exclude-not-inherited
   tool-interceptor.missing-handler tool-interceptor.override-drops-target
-  tool-interceptor.unknown-hook tools.max-result-size-invalid types.unexported-class
-  working-calendar.invalid
+  tool-interceptor.unknown-hook tool.missing-preferred-tool tool.unknown-parameter-prompt
+  tools.max-result-size-invalid types.unexported-class working-calendar.invalid
 naming:
   a2a.duplicate-skill agent.duplicate-rag application.duplicate-endpoint
   application.duplicate-workflow budget.duplicate-default-execution-budget

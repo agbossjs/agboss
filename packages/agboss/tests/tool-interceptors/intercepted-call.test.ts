@@ -108,6 +108,7 @@ describe("#1295: a call through @BeforeTool / @AfterTool and the catch-alls", ()
     expect(result).toEqual({
       kind: "ran",
       output: { kind: "ok", value: { status: "status of 7" } },
+      guides: [],
     });
     expect(seen).toEqual([
       "any:order-status:desk-agent:call-1:OrderStatusTool",

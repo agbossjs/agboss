@@ -144,6 +144,9 @@ export type RuleCode =
   | "dto.ambiguous-one-of"
   | "tool.name-too-long"
   | "tool.name-invalid"
+  // a tool's model-facing links (#1527)
+  | "tool.missing-preferred-tool"
+  | "tool.unknown-parameter-prompt"
   // a bound on tool results (#336), reported at assembly by `src/components/assemble-tools.ts`
   | "tools.max-result-size-invalid"
   | "limits.max-steps-too-low"

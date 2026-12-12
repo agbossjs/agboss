@@ -43,8 +43,9 @@ export {
   type GuardrailHandler,
 } from "../components/guardrail-handler.js";
 export { ToolInterceptor, type ToolInterceptorOptions } from "../tool-interceptors/decorator.js";
-export { AfterTool, BeforeTool } from "../tool-interceptors/hooks.js";
-export { ToolCall, ToolCallDecision } from "../tool-interceptors/decision.js";
+export { AfterTool, AfterToolError, BeforeTool } from "../tool-interceptors/hooks.js";
+export { ToolCall, ToolCallDecision, ToolFailureKind } from "../tool-interceptors/decision.js";
+export { ToolRefusal, withToolGuide, type ToolRefusalOptions } from "../tools/index.js";
 export { TurnLimit } from "../config/types.js";
 export {
   Memory,

@@ -5,12 +5,14 @@ import { HandOverSite } from "../infrastructure/execution-audit-log.repository.j
 import { AGBossError } from "../core/errors.js";
 import type { z } from "zod";
 import { pathOf } from "../dto/errors.js";
-import type { Tool, ToolInvocationContext, ToolOutput } from "./types.js";
+import type { Tool, ToolInvocationContext, ToolOutput, ToolPromptLink } from "./types.js";
 import { isGraphInterrupt } from "@langchain/langgraph";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { timeoutOn } from "../infrastructure/clock.js";
 import { kilobytes, seconds, type Bytes, type Milliseconds } from "../units/index.js";
 import { inCurrentStepEntry } from "../flow/runtime/step-entries.js";
+import { isToolRefusal, type ToolRefusal } from "./refusal.js";
+import { takenGuideOf } from "./guide.js";
 
 /** How long a tool call may run when its tool sets no `timeout`. */
 export const DEFAULT_TOOL_TIMEOUT: Milliseconds = seconds(30);
@@ -58,7 +60,10 @@ export interface ToolDefinition<TName extends string, TInput, TOutput> {
   readonly approval?: string;
   readonly timeout?: Milliseconds;
   readonly maxResultSize?: Bytes;
-  readonly run: (input: TInput, ctx: ToolInvocationContext) => Promise<TOutput>;
+  readonly preferInstead?: readonly ToolPromptLink[];
+  readonly parameterPrompts?: Readonly<Record<string, string>>;
+  /** The tool's run: its output, or its business refusal (#1527) — returned or thrown. */
+  readonly run: (input: TInput, ctx: ToolInvocationContext) => Promise<TOutput | ToolRefusal>;
 }
 
 const describeIssues = (error: z.ZodError): string =>
@@ -124,10 +129,47 @@ const isPause = (error: unknown): boolean =>
  * write (#471) stops the loop, nothing goes back to the model —, any other failure is an error result.
  */
 function failedRun(error: unknown, signal: AbortSignal | undefined): ToolOutput<never> {
+  if (isToolRefusal(error)) return refusedOf(error);
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Tool);
   return failure(errorMessage(error), error);
 }
+
+/** A refusal as the tool's outcome (#1527): its reason, and its guide when it has one. */
+const refusedOf = (refusal: ToolRefusal): ToolOutput<never> =>
+  refusal.guide === undefined
+    ? { kind: "refused", reason: refusal.reason }
+    : { kind: "refused", reason: refusal.reason, guide: refusal.guide };
+
+/**
+ * What a run produced, as the tool's outcome: a refusal as it is, an output validated against the
+ * output schema with its guide (`withToolGuide`) taken off it first — the value is the pure DTO.
+ */
+function producedOutput<TOutput>(
+  produced: unknown,
+  schema: z.ZodType<TOutput>,
+): ToolOutput<TOutput> {
+  if (isToolRefusal(produced)) return refusedOf(produced);
+  const { value, guide } = takenGuideOf(produced);
+  const output = schema.safeParse(value);
+  if (!output.success) return failure(`invalid output: ${describeIssues(output.error)}`);
+  return guide === undefined
+    ? { kind: "ok", value: output.data }
+    : { kind: "ok", value: output.data, guide };
+}
+
+/** A definition's `preferInstead` and `parameterPrompts` (#1527), only those it declares. */
+const promptPartsOf = (
+  definition: Pick<ToolDefinition<string, unknown, unknown>, "preferInstead" | "parameterPrompts">,
+): Pick<Tool, "preferInstead" | "parameterPrompts"> => ({
+  ...(definition.preferInstead === undefined || definition.preferInstead.length === 0
+    ? {}
+    : { preferInstead: definition.preferInstead }),
+  ...(definition.parameterPrompts === undefined ||
+  Object.keys(definition.parameterPrompts).length === 0
+    ? {}
+    : { parameterPrompts: definition.parameterPrompts }),
+});
 
 /** Declares a tool once: zod input/output, typed `run`, failures turned into error results. */
 export function defineTool<TName extends string, TInput, TOutput>(
@@ -160,9 +202,7 @@ export function defineTool<TName extends string, TInput, TOutput>(
       if (isPause(error)) throw error;
       return failedRun(error, ctx.signal);
     }
-    const output = definition.output.safeParse(produced);
-    if (!output.success) return failure(`invalid output: ${describeIssues(output.error)}`);
-    return { kind: "ok", value: output.data };
+    return producedOutput(produced, definition.output);
   };
   return {
     name: definition.name,
@@ -170,6 +210,7 @@ export function defineTool<TName extends string, TInput, TOutput>(
     ...(definition.approval === undefined ? {} : { approval: definition.approval }),
     timeout,
     ...(definition.maxResultSize === undefined ? {} : { maxResultSize: definition.maxResultSize }),
+    ...promptPartsOf(definition),
     input: definition.input,
     output: definition.output,
     invoke,

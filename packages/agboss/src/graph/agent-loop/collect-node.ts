@@ -1,5 +1,5 @@
 import { StepError } from "../../core/error-families/step-errors.js";
-import { HumanMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { HumanMessage } from "@langchain/core/messages";
 import type { ApprovalRecord } from "../../pause/index.js";
 import { invalidArgumentsMessage, rejectionMessage } from "../../prompts/agents.js";
 import { contentWithPieces } from "../../files/file-pieces.js";
@@ -21,6 +21,7 @@ import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { totalCost } from "../../finops/usage.js";
 import { meshLimitAt, type MeshLimitPlace } from "../../mesh/mesh-errors.js";
 import { meshLimitErrorOf } from "../../mesh/mesh-wire.js";
+import { moveToolMessagesOf } from "./reminder-envelope.js";
 
 /** What the model reads for a call: its stored result, or who rejected it and why. */
 function contentOf(state: AgentLoopStateType, call: ToolCallRequest): string {
@@ -189,8 +190,9 @@ export function makeCollectNode(
     const stopped = stoppedErrorOf(state, calls, deps.agent.name);
     if (stopped !== undefined) throw stopped;
     const unread = invalidCallsOf(state.move);
-    const messages: BaseMessage[] = calls.map(
-      (call) => new ToolMessage({ tool_call_id: call.callId, content: contentOf(state, call) }),
+    // the run's reminder token: kept, else minted by the move that brings its first guide (#1527)
+    const { messages, token } = moveToolMessagesOf(state, calls, deps, (call) =>
+      contentOf(state, call),
     );
     // calls whose arguments were no JSON have no place in the move the model is sent back (#395)
     if (unread.length > 0) messages.push(new HumanMessage(invalidArgumentsMessage(unread)));
@@ -210,6 +212,7 @@ export function makeCollectNode(
     return {
       messages,
       move: null,
+      ...(token === state.reminderToken ? {} : { reminderToken: token }),
       approvals: decidedCalls(state, calls, deps),
       trajectory,
       retrievals,

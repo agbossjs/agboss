@@ -12,6 +12,7 @@ import { DetectionMode } from "../../pii/runtime-policy.js";
 import { mappedStringsAsync } from "../../pii/strings.js";
 import type { PiiPolicySet } from "../../pii/policy-set.js";
 import { unknownTokenMessage } from "../../prompts/pii.js";
+import { reminderAnnouncement } from "../../prompts/reminders.js";
 import { normalisePromptText } from "../../components/prompt-render.js";
 import { invalidAnswer } from "./answer-node.js";
 import { callsOf, isAnswerCall, type AgentLoopDeps } from "./deps.js";
@@ -33,15 +34,20 @@ export const loopPoliciesOf = (
   deps: AgentLoopDeps,
 ): PiiPolicySet | undefined => deps.pii?.withValues(state.piiValues).withFieldKey(state.piiKey);
 
+/** The agent's instructions, and the run's reminder token announced once it has one (#1527). */
+const systemPromptOf = (state: AgentLoopStateType, deps: AgentLoopDeps): string => {
+  const instructions = normalisePromptText(deps.agent.instructions);
+  return state.reminderToken === ""
+    ? instructions
+    : `${instructions}\n\n${reminderAnnouncement(state.reminderToken)}`;
+};
+
 /** The request as the model reads it: instructions, then the conversation, masked. */
 export async function maskedRequest(
   state: AgentLoopStateType,
   deps: AgentLoopDeps,
 ): Promise<MaskedRequest> {
-  const messages = [
-    new SystemMessage(normalisePromptText(deps.agent.instructions)),
-    ...state.messages,
-  ];
+  const messages = [new SystemMessage(systemPromptOf(state, deps)), ...state.messages];
   const set = loopPoliciesOf(state, deps);
   if (set === undefined) return { messages, tokens: {}, cache: {}, blocked: [], usage: [] };
   const request = await maskForModel(set, messages, state.piiTokens, state.piiMasked);

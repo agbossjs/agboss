@@ -1,3 +1,4 @@
+import { checkedToolNames } from "./tool-link-rules.js";
 import { withAgentFiles } from "../files/assemble-files.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import {
@@ -18,18 +19,12 @@ import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { loadRouters } from "../flow/runtime/routers.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { providerModulesOf, ragParts, toolBuilder } from "./runtime.js";
-import {
-  mcpOf,
-  mcpPartsOf,
-  mcpServerClassesOf,
-  resultSizeViolations,
-  toolsOf,
-} from "./assemble-tools.js";
+import { mcpOf, mcpPartsOf, mcpServerClassesOf, toolsOf } from "./assemble-tools.js";
 import { checkedRagClassesOf } from "./rag.js";
 import type { Class, Provider, Token } from "./injection.js";
 import type { ProviderModule } from "./container/registrations.js";
 import { containerPartsOf, toolDependenciesOf } from "./assemble-parts.js";
-import { checkComponents, componentClassesOf, promptsOf, toolNames } from "./assemble-checks.js";
+import { checkComponents, componentClassesOf, promptsOf } from "./assemble-checks.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import type { ApplicationStorage } from "../storage/storage-assembly.js";
 import { channelPartsOf, questionRolesOf } from "./channel-parts.js";
@@ -209,7 +204,7 @@ export async function workflowOf(
   const files = { ...sources, pii: policies.assembled.pii, options: optionsOf(owner?.patch) };
   const mcp = mcpOf(mcpServerClassesOf(components, modules), files.options);
   checkComponents(bundle, { components, modules, mcp, contexts });
-  const names = toolNames(tools, resultSizeViolations(bundle, tools));
+  const names = checkedToolNames(bundle, tools, agents);
   const plain = withAgentFiles(configOf(bundle, agents, names, judges, memories), files);
   const config = cascadedConfigOf(patchedConfig(plain, owner?.patch), bundle, agents, resolver);
   validatedConfig(config, [...names.values()]);

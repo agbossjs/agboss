@@ -83,6 +83,12 @@ export interface AgentLoopDeps {
   readonly fileRuntime?: FileRuntime | undefined;
   /** Brings the inline files of a tool's output under the inline cap (#1316); absent: nothing is held to it. */
   readonly inlineFiles?: ((value: unknown) => Promise<void>) | undefined;
+  /**
+   * Mints the run's `<system-reminder>` token (#1527), at its first guide: from the application's
+   * `IdGenerator` (random in production, sequential under `testWith` and an eval attempt, so a
+   * replay reads the same bytes); random bytes for a loop of no application.
+   */
+  readonly reminderTokens?: (() => string) | undefined;
 }
 
 /** One tool call of a move, with its id (assigned by the loop when the model gives none). */

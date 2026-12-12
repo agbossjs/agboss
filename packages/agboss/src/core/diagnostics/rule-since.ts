@@ -1,6 +1,6 @@
 /**
  * The release each rule code first appeared in (#1455): the first release whose source holds the code,
- * read from the tags `v0.1.0` and `v0.1.1`; a code in neither is new in 0.1.2. One block per release,
+ * read from the tags `v0.1.0` and `v0.1.1`; a code in neither and not in the `0.1.3` block is new in 0.1.2. One block per release,
  * codes separated by spaces; read by `rule-statements.ts`. The block `promoted` lists the warnings of
  * 0.1.1 that are errors since 0.1.2, because a guarantee rests on each (#1455, decision 32).
  */
@@ -98,6 +98,8 @@ export const SINCE_TEXT = `
   tool-interceptor.override-drops-target tool-interceptor.target-not-a-tool
   tool-interceptor.unknown-hook tool-interceptor.unresolved-tool vcr.record-in-ci
   workflow.file-policy-required working-calendar.duplicate-name working-calendar.invalid
+0.1.3:
+  tool.missing-preferred-tool tool.unknown-parameter-prompt
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

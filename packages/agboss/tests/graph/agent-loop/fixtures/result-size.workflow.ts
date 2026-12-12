@@ -54,7 +54,8 @@ export class PageContent {
 @Tool({
   name: "fetch-page-tool",
   description: "Fetches a web page as text",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   maxResultSize: kilobytes(256),
@@ -72,7 +73,8 @@ export class FetchPageTool {
 @Tool({
   name: "read-notes-tool",
   description: "Reads the notes of a page",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   deps: [PageReader],
@@ -89,7 +91,8 @@ export class ReadNotesTool {
 @Tool({
   name: "broken-page-tool",
   description: "Fails",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   deps: [PageReader],
@@ -181,12 +184,8 @@ export class PageFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [
-    onStart(PageStart)
-      .toAgent(ResearchAgent)
-      .toFinish(PageFinish),
-    onStart(ContextStart)
-      .toAgent(ContextAgent)
-      .toFinish(PageFinish),
+    onStart(PageStart).toAgent(ResearchAgent).toFinish(PageFinish),
+    onStart(ContextStart).toAgent(ContextAgent).toFinish(PageFinish),
   ],
   providers: [PageReader],
 })
@@ -250,9 +249,7 @@ export class ZeroBoundStart {}
   name: "zero-bound-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(ZeroBoundStart)
-    .toAgent(ZeroBoundAgent)
-    .toFinish(PageFinish)],
+  flow: [onStart(ZeroBoundStart).toAgent(ZeroBoundAgent).toFinish(PageFinish)],
   defaults: {
     models: { maxTokens: 1000 },
     actions: { timeout: seconds(30) },

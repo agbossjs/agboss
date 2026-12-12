@@ -67,6 +67,8 @@ export function loopInputOf(
     from: { usage: state.usage.length, approvals: state.approvals.length },
     messages: [],
     move: null,
+    // a run's reminder token is its own (#1527): minted at its first guide, never handed over
+    reminderToken: "",
     results: {},
     decisions: {},
     prepared: {},
