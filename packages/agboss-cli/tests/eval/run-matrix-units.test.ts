@@ -5,7 +5,12 @@
  */
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { Class } from "@agboss/core";
-import { ProfileError, ProfileErrorReason, SpendMeter } from "@agboss/core/internal";
+import {
+  JudgeGateTrigger,
+  ProfileError,
+  ProfileErrorReason,
+  SpendMeter,
+} from "@agboss/core/internal";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { ProfileStatus } from "../../src/eval/matrix-budget.js";
@@ -75,7 +80,7 @@ const inputOf = (
   builds,
   suites: suites.map(suiteOf),
   concurrency: 1,
-  trigger: asFixture("local"),
+  trigger: JudgeGateTrigger.Local,
   replay,
 });
 
