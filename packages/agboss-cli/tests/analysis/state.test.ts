@@ -1,3 +1,4 @@
+import { LIFECYCLE_HOOKS } from "@agboss/core/internal";
 import { describe, expect, it } from "vitest";
 import { componentsOf } from "../../src/analysis/components.js";
 import { allowsInProcessState, stateOf } from "../../src/analysis/state.js";
@@ -95,6 +96,25 @@ export class T {
     );
 
     expect(stateIn(project, "T")).toEqual([]);
+  });
+
+  it.each(LIFECYCLE_HOOKS)(
+    "%s, a lifecycle hook the container calls, may set a field; a static one of that name may not",
+    (hook) => {
+      const project = toolWith(
+        `  y = 0;\n  ${hook}() { this.y = 1; }\n  static ${hook}() { Object.assign(this, {}); }`,
+      );
+
+      expect(stateIn(project, "T")).toEqual([]);
+    },
+  );
+
+  it("a method that only looks like a hook (onStarted, onStopped) is state", () => {
+    const project = toolWith(
+      "  a = 0; b = 0;\n  onStarted() { this.a = 1; }\n  onStopped() { this.b = 1; }",
+    );
+
+    expect(stateIn(project, "T").map((one) => one.split(" ")[1])).toEqual(["a", "b"]);
   });
 
   it("an arrow function inside a method writes the instance; a plain function has a this of its own", () => {

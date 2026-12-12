@@ -1,3 +1,4 @@
+import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 import type { Class } from "../components/injection.js";
 import { isStoreOutcomeUnknown } from "../infrastructure/store-call-timeout.js";
 import {
@@ -152,7 +153,7 @@ function boundedCall(parts: StoreCallParts, facts: CallFacts, apply: () => unkno
 }
 
 /** Lifecycle hooks the container calls: never a store call. */
-const HOOKS: ReadonlySet<string> = new Set(["onInit", "onStart", "onStop", "onDestroy"]);
+const HOOKS: ReadonlySet<string> = new Set(LIFECYCLE_HOOKS);
 
 /**
  * `store`, an instance of a class of `contract`, with every call bounded. The store's own `this`

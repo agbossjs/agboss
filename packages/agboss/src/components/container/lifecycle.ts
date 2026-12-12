@@ -1,4 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import type { LifecycleHookName } from "./lifecycle-hooks.js";
 
 /**
  * The four lifecycle hooks (#261), per application instance, of every component the container
@@ -63,7 +64,7 @@ export interface OnAbandon {
   onAbandon(): void;
 }
 
-type HookName = "onInit" | "onStart" | "onReady" | "onStop" | "onBeforeDestroy" | "onDestroy";
+type HookName = LifecycleHookName;
 
 const hasHook = <THook extends HookName>(
   instance: unknown,
