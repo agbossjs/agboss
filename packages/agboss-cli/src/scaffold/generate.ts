@@ -63,6 +63,8 @@ export interface GenerateOptions {
   readonly folder?: string | undefined;
   readonly url?: string | undefined;
   readonly operations?: string | undefined;
+  /** `openapi`: the request header that carries an operation's idempotency key. */
+  readonly idempotencyHeader?: string | undefined;
   /** `channel`: the `@ToolApproval` / `@ExternalTask` class it serves. */
   readonly target?: string | undefined;
 }

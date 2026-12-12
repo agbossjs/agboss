@@ -149,6 +149,27 @@ export function addToArray(
   return `${text.slice(0, insert.at)}${insert.text}${text.slice(insert.at)}`;
 }
 
+/** Adds `property: value` to the file's `@<decorator>({…})` options; one already there → the text unchanged. */
+export function addProperty(
+  text: string,
+  file: string,
+  decorator: Decorator,
+  property: string,
+  value: string,
+): string {
+  const source = parse(text, file);
+  const options = decoratorCall(source, decorator);
+  if (options === undefined)
+    throw new ScaffoldError(`${file}: no @${decorator}({ … }) found — add ${property} by hand`);
+  const has = options.properties.some(
+    (p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === property,
+  );
+  if (has) return text;
+  const last = options.properties.at(-1);
+  const at = last === undefined ? options.getStart(source) + 1 : last.getEnd();
+  return `${text.slice(0, at)}${last === undefined ? "" : ","}\n  ${property}: ${value}${text.slice(at)}`;
+}
+
 const importFrom = (source: ts.SourceFile, from: string): ts.NamedImports | undefined => {
   const declaration = source.statements
     .filter(ts.isImportDeclaration)

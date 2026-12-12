@@ -144,7 +144,9 @@ Every `@Tool` says what a repeat of its call does — the one required option `e
 - `effect: "at-least-once", reason: "a duplicate notice is acceptable"` — the call may repeat and its
   author accepts it, in words `agboss describe` prints; a blank reason is `[effect.reason-required]`.
 
-A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. The
+A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. `agboss generate openapi`
+writes tools in exactly these three shapes: one per HTTP method, over a port split by what the method does
+([CLI](CLI#create-and-generate-angular-like)) — a bare `POST` is `at-least-once` with its reason, never `idempotent`. The
 same option, with the same three values, is on `@Action`.
 
 ### What a service says it does

@@ -38,6 +38,24 @@ export interface OperationModel {
   readonly params: readonly ParamModel[];
   readonly body: FieldModel | undefined;
   readonly output: OutputModel;
+  /** The header that carries the operation's idempotency key, when the document declares one. */
+  readonly idempotencyHeader: string | undefined;
+}
+
+/** The headers that key a request by default. */
+const KEY_HEADERS: readonly string[] = ["idempotency-key", "x-idempotency-key"];
+
+/** The operation's key header: a header parameter named like one of `extra` (or the defaults), as the document spells it. */
+function keyHeaderOf(
+  extra: string | undefined,
+  ...lists: (readonly unknown[] | undefined)[]
+): string | undefined {
+  const wanted = [...KEY_HEADERS, ...(extra === undefined ? [] : [extra.toLowerCase()])];
+  for (const parameter of lists.flatMap((list) => list ?? [])) {
+    const p = parameter as OpenAPIV3.ParameterObject;
+    if (p.in === "header" && wanted.includes(p.name.toLowerCase())) return p.name;
+  }
+  return undefined;
 }
 
 const isHttp = (url: string): boolean => /^https?:\/\//i.test(url);
@@ -166,6 +184,7 @@ function operationOf(
   method: string,
   op: OpenAPIV3.OperationObject,
   shared: readonly unknown[] | undefined,
+  keyHeader: string | undefined,
 ): OperationModel {
   const names = namesOf(op.operationId ?? `${method} ${path}`);
   const summary = comment(op.summary ?? op.description ?? names.title);
@@ -189,15 +208,18 @@ function operationOf(
     params,
     body,
     output,
+    idempotencyHeader:
+      keyHeaderOf(keyHeader, shared, op.parameters) ??
+      (["post", "patch"].includes(method) ? keyHeader : undefined),
   };
 }
 
 /** Every operation of the document, one tool each. */
-export function operationsOf(document: OpenAPIV3.Document): OperationModel[] {
+export function operationsOf(document: OpenAPIV3.Document, keyHeader?: string): OperationModel[] {
   return Object.entries(document.paths).flatMap(([path, item]) =>
     METHODS.flatMap((method) => {
       const op = item?.[method];
-      return op === undefined ? [] : [operationOf(path, method, op, item?.parameters)];
+      return op === undefined ? [] : [operationOf(path, method, op, item?.parameters, keyHeader)];
     }),
   );
 }
