@@ -2,6 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { types } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LIFECYCLE_HOOKS } from "../../../src/components/container/lifecycle-hooks.js";
 import { CleanAttempt } from "../../../src/infrastructure/sqlite/sqlite-attempt.js";
 import { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 import { gatedSqliteImplementation } from "../../../src/infrastructure/sqlite/sqlite-gate.js";
@@ -69,52 +70,51 @@ describe("#1356: the gate of an implementation", () => {
     expect(Reflect.get(Impl.prototype, "ahead").name).toBe("ahead");
   });
 
-  it("never wraps the constructor, the lifecycle hooks and the methods the options leave ungated", () => {
+  it("never wraps the constructor and the methods the options leave ungated", () => {
     class Impl {
       constructor(readonly connection: SqliteConnection) {}
-      onDestroy(): string {
-        return "destroy";
-      }
-      onInit(): string {
-        return "init";
-      }
-      onStart(): string {
-        return "start";
-      }
-      onStop(): string {
-        return "stop";
-      }
       queues(): string {
         return "queues";
       }
     }
-    const originals = [
-      Reflect.get(Impl.prototype, "onDestroy"),
-      Reflect.get(Impl.prototype, "onInit"),
-      Reflect.get(Impl.prototype, "onStart"),
-      Reflect.get(Impl.prototype, "onStop"),
-      Reflect.get(Impl.prototype, "queues"),
-    ];
+    const original = Reflect.get(Impl.prototype, "queues");
     const held = connection();
     const gate = vi.spyOn(held, "gate");
     gatedSqliteImplementation(Impl, { ungated: ["queues"] }, (instance) =>
       instance instanceof Impl ? instance.connection : undefined,
     );
-    const impl = new Impl(held);
 
-    expect([impl.onDestroy(), impl.onInit(), impl.onStart(), impl.onStop(), impl.queues()]).toEqual(
-      ["destroy", "init", "start", "stop", "queues"],
-    );
+    expect(new Impl(held).queues()).toBe("queues");
     expect(gate).not.toHaveBeenCalled();
     expect(Impl.prototype.constructor).toBe(Impl);
-    expect([
-      Reflect.get(Impl.prototype, "onDestroy"),
-      Reflect.get(Impl.prototype, "onInit"),
-      Reflect.get(Impl.prototype, "onStart"),
-      Reflect.get(Impl.prototype, "onStop"),
-      Reflect.get(Impl.prototype, "queues"),
-    ]).toEqual(originals);
+    expect(Reflect.get(Impl.prototype, "queues")).toBe(original);
   });
+
+  it.each(LIFECYCLE_HOOKS)(
+    "never queues the lifecycle hook %s on the connection's mutex (#1324)",
+    (hook) => {
+      class Impl {
+        constructor(readonly connection: SqliteConnection) {}
+        queues(): string {
+          return "queues";
+        }
+      }
+      Reflect.set(Impl.prototype, hook, () => hook);
+      const original: unknown = Reflect.get(Impl.prototype, hook);
+      const held = connection();
+      const gate = vi.spyOn(held, "gate");
+      gatedSqliteImplementation(Impl, {}, (instance) =>
+        instance instanceof Impl ? instance.connection : undefined,
+      );
+      const impl = new Impl(held);
+
+      expect(Reflect.apply(Reflect.get(impl, hook) as () => string, impl, [])).toBe(hook);
+      expect(gate).not.toHaveBeenCalled();
+      expect(Reflect.get(Impl.prototype, hook)).toBe(original);
+      expect(impl.queues()).toBe("queues");
+      expect(gate).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("skips what is no method, and a method that is a gate already is not wrapped twice", () => {
     class Impl {
