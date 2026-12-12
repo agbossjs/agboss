@@ -142,6 +142,44 @@ ledger. `agboss describe` shows them: `limits: modelCalls 12 (default) · toolCa
 budget of the execution (#261: its own, its tenant's or the application's) ends the loop before the
 next model call with `LimitError.Budget` ([FinOps](FinOps#at-run-time)).
 
+## Spin protection: `loopPolicy` (#1525)
+
+An agent's loop never stops or reminds its model for repeating itself unless the agent declares it:
+`@Agent({ executionLimits: { loopPolicy } })`, or `defaults.tools.loopPolicy` of its workflow or
+application (an agent's own replaces it whole). Without one the loop runs as it always did, up to
+`toolCalls`.
+
+| Field | What it counts | At `remindAt` | At `failAt` |
+| --- | --- | --- | --- |
+| `identicalCalls` | calls of one tool with the same arguments among the visit's latest `windowSize` calls (default `maxToolCalls`: the whole visit) | the call is **not run**: the model reads `Not run: …` and a trusted `<system-reminder>`; its record is `ToolCallStatus.Replied` | `LimitError.ToolSpin` (`reason: identical-call`) before the move's approvals are asked |
+| `consecutiveErrors` | calls of one tool in a row that were refused, failed or had invalid arguments (an ok call of it resets) | the tool runs; its own guide is kept and a spin reminder follows | `LimitError.ToolSpin` (`reason: consecutive-errors`) |
+
+The arguments are compared after the `before` hooks settled them, as a SHA-256 digest of their
+key-sorted JSON (`{ a: 1, b: 2 }` and `{ b: 2, a: 1 }` are one call; no value is kept), in the move's
+order — `A(x) → A(x)`, `A(x) → B(y) → A(x)` and a move `[A(x), A(x)]` alike. A call the policy answers
+or fails is never sent to its `@ToolApproval`. The visit's calls are kept in the loop's state
+(`spinLog`: tool, digest, outcome) only for an agent that declares a policy, so a resume after a pause
+or a crash counts on. `ignoreTools` lists the tools never counted. The reminders are the framework's
+texts, read only by an agent that declared the policy, in the run's `<system-reminder token>` frame
+(#1527).
+
+Thresholds are whole numbers from 2, `remindAt` (optional) below `failAt`, `failAt` at most the agent's
+`maxToolCalls`; `windowSize` from 1; an ignored tool must be one of the agent's; a policy declares at
+least one threshold — else `[limits.loop-policy-invalid]` at `agboss check`. `agboss describe` prints
+`loopPolicy: identicalCalls remind 2, fail 3 · consecutiveErrors remind 3, fail 4 · window 20`, the
+policy is in `configHash` and in the resume contract: adding it, lowering a threshold, widening the
+window or counting a tool it ignored is `[resume.tightened-limit]` for an execution resting at or
+before the agent.
+
+`LimitError.ToolSpin` (`limit.tool-spin`) carries `agent`, `tool`, `reason`, `count`, `limit`,
+`key` (`agents.<name>.loopPolicy.identicalCalls`), the path and the loop's whole spend
+(`usage`, `spentUsd`) — [FinOps](FinOps#at-run-time). `.onError(LimitError.ToolSpin, toFinish(…))`
+takes it.
+
+`agboss eval mine-traces`, `eval score-traces` and `eval run` look for the same patterns in kept
+executions and eval cases at $0 — on agents with or without a policy — and report `agent.tool-spin`
+(`spinDetected`, `findings`), naming `loopPolicy` ([CLI](CLI)).
+
 ## Approval
 
 A tool declared with an `approval` (`@Tool({ approval: RefundToolApproval })`, a `@ToolApproval` target whose

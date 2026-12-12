@@ -172,7 +172,9 @@ The time a step waits in a queue is not part of it.
 
 **Not held yet (rest of #1462):** a declared ceiling in seconds or tokens that a start must stay under (AC3: the form of the declaration is an open question to the specification), `compensationTimeout >= worstCaseRollbackTime` as a rule (the rollback figure is printed as `rollback seconds`; whether `compensationTimeout` bounds the whole rollback or each undo is an open question), and the model calls of judges, guardrails, compaction and PII detection in the figures.
 
-**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [limits.timeout-required].
+**Declared spin protection (#1525):** an `@Agent` that declares `executionLimits.loopPolicy` stops a tool loop that repeats itself — the same tool with the same arguments, or one tool refused or failing in a row — before `maxToolCalls`, with `LimitError.ToolSpin`; its thresholds are checked at assembly ([limits.loop-policy-invalid]). An agent that declares none is bounded by `maxToolCalls` alone.
+
+**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.loop-policy-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [limits.timeout-required].
 
 **Assumes:** C1; that a step's own code ends — the framework cuts it at its declared timeout.
 
