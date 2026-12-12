@@ -55,6 +55,7 @@ export interface DecidedOutcome<TDecision> {
 /** A person's free-text reply `poll` found (#1520): read by the pause's `@ChannelInterpreter`, as `app.resume({ reply })`. */
 export interface RepliedOutcome {
   readonly kind: ChannelOutcomeKind.Replied;
+  /** The person's text, as the vendor gave it. */
   readonly reply: string;
   /** Who wrote it, as the channel's system verified it; absent: no person. */
   readonly actor?: PauseActor;

@@ -44,6 +44,19 @@ const actorOf = (user: TransportUser) => ({ id: `vendor:${user}` });
 /** The decision a refund approval takes, in the vendor's words. */
 const decisionOf = (approve: boolean) => ({ approved: approve });
 
+/** Whether the request's signature is the vendor's over its timestamp and body. */
+function isSigned(request: TransportWebhookRequest, timestamp: string): boolean {
+  const given = Buffer.from(request.headers["x-signature"] ?? "", "hex");
+  const expected = Buffer.from(sign(timestamp, request.body), "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/** Whether the request was stamped within the replay window, on the application's clock. */
+function isFresh(clock: VirtualClock, timestamp: string): boolean {
+  const age = clock.now().getTime() - Number(timestamp);
+  return age >= 0 && age <= REPLAY_WINDOW;
+}
+
 export function referenceHarness(
   app: ChannelTransportApp,
   clock: VirtualClock,
@@ -108,12 +121,8 @@ export function referenceHarness(
     },
     handle: async (request: TransportWebhookRequest) => {
       const timestamp = request.headers["x-timestamp"] ?? "";
-      const given = Buffer.from(request.headers["x-signature"] ?? "", "hex");
-      const expected = Buffer.from(sign(timestamp, request.body), "hex");
-      const isSigned = given.length === expected.length && timingSafeEqual(given, expected);
-      if (!flaws.skipsSignature && !isSigned) return 401;
-      const age = clock.now().getTime() - Number(timestamp);
-      if (!flaws.skipsWindow && !(age >= 0 && age <= REPLAY_WINDOW)) return 401;
+      if (!flaws.skipsSignature && !isSigned(request, timestamp)) return 401;
+      if (!flaws.skipsWindow && !isFresh(clock, timestamp)) return 401;
       const delivery = request.headers["x-delivery"] ?? "";
       if (!flaws.skipsDeliveryDedupe && deliveries.has(delivery)) return 200;
       deliveries.add(delivery);

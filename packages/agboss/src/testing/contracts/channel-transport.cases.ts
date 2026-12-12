@@ -69,7 +69,7 @@ const twiceOnce = (
 ): ChannelTransportCase => ({
   name: `${hook} delivered twice with one deliveryId edits the vendor's message once`,
   hook,
-  run: async ({ harness }) => {
+  run: async ({ harness }: TransportCase): Promise<void> => {
     await deliver(harness.channel, "delivery-1");
     await deliver(harness.channel, "delivery-1");
     expect(harness.upstreamEdits(TRANSPORT_PAUSE)).toBe(1);
@@ -79,7 +79,7 @@ const twiceOnce = (
 export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   {
     name: "a tampered request is refused with 401 and nothing is resumed",
-    run: async ({ harness, app }) => {
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
       const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
       const status = await harness.handle({ ...signed, body: `${signed.body} ` });
       expect(status).toBe(401);
@@ -88,7 +88,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   },
   {
     name: "a replayed request is refused: past the replay window with 401 on the application's clock, never resumed twice",
-    run: async ({ harness, app, clock, target }) => {
+    run: async ({ harness, app, clock, target }: TransportCase): Promise<void> => {
       const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
       if (target.replayWindow === undefined) {
         // a vendor that stamps no time: its redelivery is refused by its delivery id
@@ -104,7 +104,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   },
   {
     name: "a valid webhook answer finds the pause's tenant by its id and resumes it once, as the verified actor",
-    run: async (one) => {
+    run: async (one: TransportCase): Promise<void> => {
       const signed = await one.harness.webhookRequest(answerBy(TransportUser.Authorized));
       const status = await one.harness.handle(signed);
       await one.harness.handle(signed);
@@ -116,7 +116,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   },
   {
     name: "an answer of a person the target refuses is refused (a 4xx, never a 5xx) and nothing is recorded",
-    run: async ({ harness, app }) => {
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
       const signed = await harness.webhookRequest(answerBy(TransportUser.Unauthorized));
       const status = await harness.handle(signed);
       expect(isClientError(status), `status ${String(status)}`).toBe(true);
@@ -125,7 +125,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   },
   {
     name: "NAT-free: an answer read with no inbound port reaches the application once, as the verified actor",
-    run: async (one) => {
+    run: async (one: TransportCase): Promise<void> => {
       const outcome = await one.harness.natFree(answerBy(TransportUser.Authorized));
       if (outcome === undefined) {
         expectAnsweredBy(one, TransportUser.Authorized);
@@ -139,7 +139,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   },
   {
     name: "NAT-free: the refused person's answer is refused by the application, or carried as that person for the core to refuse",
-    run: async ({ harness, app }) => {
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
       const outcome = await harness.natFree(answerBy(TransportUser.Unauthorized));
       expect(app.recorded).toStrictEqual([]);
       if (outcome !== undefined)
@@ -150,7 +150,7 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   },
   {
     name: "a send that replaces a pause (ask.replaces) waits for its reply and takes the old message's buttons off",
-    run: async ({ harness }) => {
+    run: async ({ harness }: TransportCase): Promise<void> => {
       const outcome = await harness.channel.send({
         pauseId: TRANSPORT_PAUSE,
         input: { amount: 10 },

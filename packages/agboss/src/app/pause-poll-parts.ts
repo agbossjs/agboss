@@ -37,7 +37,8 @@ export interface Claimed {
   readonly signal: AbortSignal;
 }
 
-export const treeOf = (pause: PauseRecord) => ({
+/** The tree a pause belongs to: its tenant and root execution. */
+export const treeOf = (pause: PauseRecord): Pick<PauseRecord, "tenantId" | "rootExecutionId"> => ({
   tenantId: pause.tenantId,
   rootExecutionId: pause.rootExecutionId,
 });

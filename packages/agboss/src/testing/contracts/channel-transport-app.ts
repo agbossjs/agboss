@@ -69,7 +69,7 @@ export class FakeTransportApp implements ChannelTransportApp {
   listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>> {
     this.#queries.push(query);
     const scoped = query?.allTenants === true || query?.tenantId === TRANSPORT_TENANT;
-    const matches = scoped && (query?.pauseId === undefined || query.pauseId === TRANSPORT_PAUSE);
+    const matches = scoped && (query.pauseId === undefined || query.pauseId === TRANSPORT_PAUSE);
     return Promise.resolve({ items: matches ? [LISTED] : [] });
   }
 

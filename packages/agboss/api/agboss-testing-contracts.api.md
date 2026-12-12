@@ -21,6 +21,49 @@ export interface A2ADirectMessageStores {
 export function a2aTaskContract(target: ContractTarget<A2ATaskRepository>): void;
 
 // @public
+export interface ChannelTransportApp {
+    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
+}
+
+// @public
+export interface ChannelTransportContext {
+    readonly app: ChannelTransportApp;
+    readonly clock: VirtualClock;
+}
+
+// @public
+export function channelTransportContract(target: ChannelTransportTarget): void;
+
+// @public
+export interface ChannelTransportHarness {
+    actorOf(user: TransportUser): PauseActor;
+    readonly channel: TransportChannel;
+    close?(): void | Promise<void>;
+    handle(request: TransportWebhookRequest): Promise<number>;
+    isReplaced(pauseId: string): boolean;
+    natFree(answer: TransportAnswer): Promise<ChannelPollOutcome<unknown> | undefined>;
+    upstreamEdits(pauseId: string): number;
+    webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
+}
+
+// @public
+export type ChannelTransportScope = {
+    readonly tenantId?: string;
+    readonly allTenants?: never;
+} | {
+    readonly allTenants: true;
+    readonly tenantId?: never;
+};
+
+// @public
+export interface ChannelTransportTarget {
+    harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
+    readonly name: string;
+    readonly replayWindow?: Milliseconds;
+}
+
+// @public
 export function checkpointSaverContract(target: ContractTarget<BaseCheckpointSaver>): void;
 
 // @public
@@ -365,6 +408,67 @@ export interface StoreSet {
     readonly pausedExecution?: StoreEntry<PausedExecutionRepository>;
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
+}
+
+// @public
+export interface TransportAnswer {
+    readonly approve: boolean;
+    readonly pauseId: string;
+    readonly user: TransportUser;
+}
+
+// @public
+export interface TransportChannel {
+    onPauseClosed?(event: TransportNotice & {
+        readonly reason: PauseClosedReason;
+        readonly closedAt: Date;
+        readonly actor?: PauseActor;
+        readonly answer?: unknown;
+    }): Promise<void>;
+    onPauseExpiring?(event: TransportNotice & {
+        readonly expiresAt: Date;
+    }): Promise<void>;
+    onPauseReassigned?(event: TransportNotice & {
+        readonly previousTarget: string;
+        readonly previousChannel: string;
+        readonly channel: string;
+    }): Promise<void>;
+    onPauseTimeoutChanged?(event: TransportNotice & {
+        readonly expiresAt?: Date;
+        readonly previousExpiresAt?: Date;
+    }): Promise<void>;
+    send(ask: TransportSendAsk): Promise<unknown>;
+}
+
+// @public
+export interface TransportNotice {
+    readonly deliveryId: string;
+    readonly input: unknown;
+    readonly pauseId: string;
+}
+
+// @public
+export interface TransportSendAsk {
+    readonly assignees?: readonly string[];
+    readonly expiresAt?: Date;
+    readonly input: unknown;
+    readonly pauseId: string;
+    readonly replaces?: {
+        readonly pauseId: string;
+    };
+    readonly trail: readonly PauseTrailEntry[];
+}
+
+// @public
+export enum TransportUser {
+    Authorized = "authorized",
+    Unauthorized = "unauthorized"
+}
+
+// @public
+export interface TransportWebhookRequest {
+    readonly body: string;
+    readonly headers: Readonly<Record<string, string>>;
 }
 
 // @public

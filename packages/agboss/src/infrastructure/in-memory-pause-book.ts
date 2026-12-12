@@ -74,10 +74,9 @@ export class InMemoryPauseBook {
     // an anonymised actor never comes back under its id (#1471)
     const pause = guardedPause(this.actors.guard, written);
     assertPauseInstants(pause);
-    this.#sequence += 1;
     this.#pauses.set(JSON.stringify([pause.tenantId, pause.pauseId]), {
       pause: copiedPause(pause),
-      seq: this.#sequence,
+      seq: (this.#sequence += 1),
     });
     return pause;
   }

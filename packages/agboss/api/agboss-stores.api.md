@@ -2342,6 +2342,7 @@ export interface PauseFilter {
     readonly channel?: string;
     readonly expiresBefore?: Date;
     readonly externalRef?: string;
+    readonly pauseId?: string;
     readonly statuses: readonly PauseStatus[];
     readonly target?: string;
 }
@@ -2479,7 +2480,7 @@ export abstract class PausePollRepository {
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -2864,7 +2865,7 @@ export interface ResolvedSettings {
 }
 
 // @public
-export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
+export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, actor?: PauseActor): PauseTransition | undefined;
 
 // @public
 export interface ResumeVersions {

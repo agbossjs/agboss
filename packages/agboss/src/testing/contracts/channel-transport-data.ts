@@ -24,24 +24,35 @@ export type ChannelTransportScope =
  * application it learns a pause's tenant with `listPauses({ allTenants: true, pauseId, includePauseIds: true })` (#1520).
  */
 export interface ChannelTransportApp {
+  /** Answers the pause as the person the vendor verified (`options.actor`), in its tenant (`options.tenantId`). */
   resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
+  /** Lists pauses: with `pauseId` the one a button or a comment names, and its `tenantId`. */
   listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
 }
 
 /** What every notice the contract delivers carries: the pause, its question, and the id a redelivery repeats. */
 export interface TransportNotice {
+  /** The pause the notice is about. */
   readonly pauseId: string;
+  /** The same on every redelivery: what a transport deduplicates by. */
   readonly deliveryId: string;
+  /** What the pause asks. */
   readonly input: unknown;
 }
 
 /** A send as the contract makes it: a first one, or one that replaces an older pause (`replaces`, #946). */
 export interface TransportSendAsk {
+  /** The pause to send: the id the message carries. */
   readonly pauseId: string;
+  /** What it asks. */
   readonly input: unknown;
+  /** Its chain of custody so far. */
   readonly trail: readonly PauseTrailEntry[];
+  /** When it expires; absent: no deadline. */
   readonly expiresAt?: Date;
+  /** Who it is for; absent: nobody in particular. */
   readonly assignees?: readonly string[];
+  /** The pause this send replaces: its message's buttons come off. */
   readonly replaces?: { readonly pauseId: string };
 }
 
@@ -50,7 +61,9 @@ export interface TransportSendAsk {
  * its target is one (its methods take the target's `input`, read here as data).
  */
 export interface TransportChannel {
+  /** Sends the pause to the vendor. */
   send(ask: TransportSendAsk): Promise<unknown>;
+  /** The pause closed: its message updated once per delivery. */
   onPauseClosed?(
     event: TransportNotice & {
       readonly reason: PauseClosedReason;
@@ -59,10 +72,13 @@ export interface TransportChannel {
       readonly answer?: unknown;
     },
   ): Promise<void>;
+  /** The pause has another deadline. */
   onPauseTimeoutChanged?(
     event: TransportNotice & { readonly expiresAt?: Date; readonly previousExpiresAt?: Date },
   ): Promise<void>;
+  /** The pause's deadline is near. */
   onPauseExpiring?(event: TransportNotice & { readonly expiresAt: Date }): Promise<void>;
+  /** The pause was reassigned in place. */
   onPauseReassigned?(
     event: TransportNotice & {
       readonly previousTarget: string;
@@ -74,7 +90,9 @@ export interface TransportChannel {
 
 /** Who answers in a case: a person the transport's fake vendor knows as allowed to answer, or one the target refuses. */
 export enum TransportUser {
+  /** The target's `permitAnswer` lets this person answer. */
   Authorized = "authorized",
+  /** The target's `permitAnswer` refuses this person. */
   Unauthorized = "unauthorized",
 }
 
@@ -84,18 +102,23 @@ export interface TransportAnswer {
   readonly pauseId: string;
   /** Approve or refuse: the harness writes it in its vendor's words. */
   readonly approve: boolean;
+  /** Who answers. */
   readonly user: TransportUser;
 }
 
 /** A signed request as the vendor sends it to the webhook: its headers and its raw body. */
 export interface TransportWebhookRequest {
+  /** The request's headers, the signature and the timestamp among them. */
   readonly headers: Readonly<Record<string, string>>;
+  /** The raw body the signature covers. */
   readonly body: string;
 }
 
 /** What a case gives the harness: the application the transport calls, and the clock its replay window is read on. */
 export interface ChannelTransportContext {
+  /** The fake tenanted application the transport calls. */
   readonly app: ChannelTransportApp;
+  /** The application's clock: the replay window is read on it. */
   readonly clock: VirtualClock;
 }
 
@@ -121,6 +144,7 @@ export interface ChannelTransportHarness {
   upstreamEdits(pauseId: string): number;
   /** Whether the transport took the message of `pauseId` down (or its buttons off) as replaced by a later send. */
   isReplaced(pauseId: string): boolean;
+  /** After the case: close what the harness opened. */
   close?(): void | Promise<void>;
 }
 
@@ -133,6 +157,7 @@ export interface ChannelTransportTarget {
    * (GitHub): its replays are refused by their delivery id instead.
    */
   readonly replayWindow?: Milliseconds;
+  /** A fresh harness for one case, over the case's application and clock. */
   harness(
     context: ChannelTransportContext,
   ): ChannelTransportHarness | Promise<ChannelTransportHarness>;
