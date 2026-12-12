@@ -1641,6 +1641,59 @@ cleared.
   `ExecutionError.HoldUndoBlocked` — its hold and checkpoint untouched, `forgetTree` never called. When a key is lost for good,
   `app.stop` overrides the hold, undoes nothing and keeps a header-only `Stopped` record flagged `checkpointUnreadable`.
 
+## Steering an execution: `app.steer` (#1529)
+
+An operator who watches a long run may see an `@Agent` heading the wrong way. `app.steer(threadId, { actor,
+instruction, agent?, unpause?, tenantId?, ownerId? })` records a **directive** on the thread's live execution — running
+on any instance, frozen by `app.pause`, or resting at a `@ToolApproval` or an `@ExternalTask` — and the next `@Agent`
+model call of the tree reads it once, inside the run's trusted `<system-reminder token="…">` as
+`Operator directive: …`. Nothing that ran runs again, no checkpoint is touched, no step DTO, path scope, budget, router
+branch or approval rule changes.
+
+```ts
+import type { App, SteerOutput } from "@agboss/core";
+
+export function steerResearch(app: App, threadId: string): Promise<SteerOutput> {
+  return app.steer(threadId, {
+    tenantId: "acme",
+    actor: { id: "ops-lead", orgId: "ops" }, // required: who steers
+    instruction: "Answer in bullet points",
+    agent: "research-agent", // optional: only this agent reads it (its class or its name)
+    unpause: true, // optional: lift app.pause once the directive is durable
+  });
+}
+```
+
+- **Where it is kept.** At most one directive is pending per tree, on the tree's fence row (`agboss_tree_fences.pending_steer`,
+  beside the operator's pause and the framework's hold — never in a cluster's lease marks): the instruction masked by the
+  workflow's PII policies and, when the application names `piiSecret`, AES-256-GCM sealed (bound to the tree and the
+  directive; read with `previousPiiSecret` after a rotation, its masked text when no key opens it — `steer.unsealable`).
+  The row carries **no actor**. A second directive before any agent read the first replaces it (`steer-superseded`).
+- **Who steered** is recorded, not shown: a `steer` row of the thread's status history (`StatusTrigger.Steer`, the status
+  unchanged, `actor` = the actor's id, `reason` = `steer <steerId>`) written in the directive's own transaction, and an
+  entry of the execution history's `steers[]` (`{ steerId, status, actor, targetAgent?, createdAt, settledAt?,
+  consumedBy?, consumedByExecutionId? }` — never the instruction). Both are under the actor write guard and anonymised by
+  `app.eraseData({ actorId })`; a tenant's, owner's or thread's erasure clears `pending_steer`.
+- **Who reads it.** Before each model call an agent of the tree claims a directive that names no agent or names it, under
+  the call's own key: a step replayed after a crash or a takeover reads it again, no other call or agent does. When a model
+  call answered — text or an answer tool — while a directive for that agent waited and `maxModelCalls` leaves a call, the
+  answer is set aside, the directive follows it and the model is asked again. A child workflow's agents read their root's
+  directive.
+- **A directive for an agent that never runs again** is delivered to no other: when the tree ends (finished, failed,
+  cancelled, stopped) an unread directive is cleared and recorded `missed-target-agent` (a warning
+  `steer.missed-target-agent`, the history entry, `onExecutionSteered`) — the workflow does not fail. A steer that lands
+  as its tree ends is cleared the same way and refused.
+- **Refused, nothing written:** no `actor` or a blank id, an empty instruction (or one over 16 KiB of UTF-8), an agent the
+  workflow and its children do not run (`ValidationError.DtoInvalid`); another owner's thread
+  (`ExecutionError.ThreadOwnerMismatch`); a thread with no live execution or one being cancelled or stopped
+  (`ExecutionError.AlreadyTerminal`); a held tree (`ExecutionError.Held` — lift the hold first); an erased tree
+  (`ExecutionError.Erased`); a tree an erasure blocks (`ErasureInProgressError`).
+- **`unpause: true`** lifts an operator's pause only after the directive is durable, through `app.unpause` (the call returns
+  once the tree rests or ends, `unpaused: true`); a thread not frozen from outside is left as it is (`unpaused: false`).
+
+On the command line: `agboss steer <threadId> "<instruction>" --actor <id> [--agent <name>] [--unpause]` ([CLI](CLI)).
+Every outcome is told to observers ([Observability](Observability#operator-directives-1529)).
+
 ## Concurrent answers
 
 A resume has two phases (Q58): **1. record the decision** — after the credential check and the
