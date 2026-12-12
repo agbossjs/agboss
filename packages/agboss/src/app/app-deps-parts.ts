@@ -1,3 +1,4 @@
+import { reminderTokenOf } from "../graph/agent-loop/deps.js";
 import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import { ExecutionObserverManager } from "../core/observer-manager.js";
@@ -128,8 +129,11 @@ export const treeDepsOf = (
   | "compensation"
   | "remoteChildren"
   | "fingerprintKeys"
+  | "reminderTokens"
 > => ({
   executionIds: executionIdsOf(idGenerator, executionLeases),
+  // the agents' <system-reminder> tokens (#1527): from the ids, so a test or an eval replays them
+  reminderTokens: () => reminderTokenOf(idGenerator.newThreadId()),
   ...(childDepsOf === undefined ? {} : { childDepsOf }),
   ...(stepSlots === undefined ? {} : { stepSlots }),
   ...(stepEntries === undefined ? {} : { stepEntries }),

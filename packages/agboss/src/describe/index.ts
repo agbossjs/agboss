@@ -74,6 +74,7 @@ export type {
   DescribedImplementation,
   DescribedRouter,
   DescribedTool,
+  DescribedToolLink,
   DescribedWorkflow,
 } from "./describe-data.js";
 export type {

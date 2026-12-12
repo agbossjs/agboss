@@ -29,11 +29,12 @@ import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import { contextSources, ragMeta } from "./rag.js";
 import { buildRagRuntime } from "./rag-retrieval.js";
 import { externalTaskOf } from "../channels/discovery.js";
-import { targetNameOf, type ExternalTaskOptions } from "../channels/pause-targets.js";
+import type { ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
 import { inComponent } from "../app/effect-guard.js";
 import { IDEMPOTENCY_OUTSIDE_APPLICATION, Idempotency } from "../app/idempotency.js";
 import { standaloneStorageEntriesOf } from "../storage/standalone-storage.js";
+import { declaredToolPartsOf } from "./tool-links.js";
 
 /** What a workflow creates per run of the app: the container, tool instances, knowledge sources. */
 
@@ -76,9 +77,7 @@ export const adapt = (handler: ToolHandler<any, any>, meta: ToolMeta): AnyTool =
     description: meta.description,
     input: schemaOf(meta.input),
     output: schemaOf(meta.output),
-    ...(meta.approval === undefined ? {} : { approval: targetNameOf(meta.approval) }),
-    ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
-    ...(meta.maxResultSize === undefined ? {} : { maxResultSize: meta.maxResultSize }),
+    ...declaredToolPartsOf(meta),
     // one tool call counts its own decisions (#1462): `maxModelCalls`, declared by a tool with `DecisionModel`
     run: async (input): Promise<unknown> =>
       withModelCalls(meta.name, meta.maxModelCalls, (): unknown =>

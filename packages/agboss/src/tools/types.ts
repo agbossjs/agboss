@@ -17,9 +17,14 @@ export interface ToolInvocationContext {
   readonly reportCost: (usd: number) => void;
 }
 
-/** Tool failures are values, not exceptions: the model sees them and can recover. */
+/**
+ * Tool failures are values, not exceptions: the model sees them and can recover. A tool's business
+ * refusal (#1527, `ToolRefusal`) is its own outcome, never an error; `guide` is trusted advice the
+ * tool's developer wrote for the agent's model (a `<system-reminder>`), never part of the value.
+ */
 export type ToolOutput<TOutput> =
-  | { readonly kind: "ok"; readonly value: TOutput }
+  | { readonly kind: "ok"; readonly value: TOutput; readonly guide?: string }
+  | { readonly kind: "refused"; readonly reason: string; readonly guide?: string }
   | {
       readonly kind: "error";
       readonly message: string;
@@ -40,6 +45,12 @@ export interface QuestionToolFacts {
   readonly maxVisits?: number;
 }
 
+/** A `preferInstead` link as its model reads it (#1527): the sibling tool's name and when to prefer it. */
+export interface ToolPromptLink {
+  readonly tool: string;
+  readonly when: string;
+}
+
 /** One shape for every tool — own functions and MCP facades alike. */
 export interface Tool<TName extends string = string, TInput = unknown, TOutput = unknown> {
   readonly name: TName;
@@ -55,6 +66,10 @@ export interface Tool<TName extends string = string, TInput = unknown, TOutput =
   readonly invoke: (raw: unknown, ctx?: ToolInvocationContext) => Promise<ToolOutput<TOutput>>;
   /** Set when the tool is a question role (#712): the call is asked, never run. */
   readonly question?: QuestionToolFacts;
+  /** Its sibling tools to prefer, each with when (#1527): lines after its description. */
+  readonly preferInstead?: readonly ToolPromptLink[];
+  /** Its own words per top-level input field (#1527): after that parameter's description. */
+  readonly parameterPrompts?: Readonly<Record<string, string>>;
   /** Who reported costs are billed to (default `tool:<name>`), e.g. `rag:<name>` → category retrieval. */
   readonly costCaller?: string;
 }

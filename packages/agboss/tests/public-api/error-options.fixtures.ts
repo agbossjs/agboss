@@ -48,6 +48,7 @@ export const fixtures: Readonly<Record<string, object>> = Object.fromEntries([
   fx(root.ModelCallError, { code: "model.circuit-open", provider: "openai", message }),
   fx(models.ModelProviderInputError, { kind: "image", mediaType: "image/png" }),
   fx(root.ToolTimeoutError, { timeout: seconds(1) }),
+  fx(root.ToolRefusal, { reason: "outside the workspace", guide: "Use read-file-tool" }),
   fx(root.SpendOutsideStepError, { message }),
   fx(root.ExecutionContextUnavailableError, { message }),
   ...Object.entries(flowFixtures),

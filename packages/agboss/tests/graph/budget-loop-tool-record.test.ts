@@ -99,7 +99,7 @@ function setup(remote?: object) {
   };
   vi.mocked(runTool).mockResolvedValue({ kind: "ok", value: { ok: true } } as never);
   vi.mocked(afterCall).mockImplementation((_chain, _tool, call) =>
-    Promise.resolve({ kind: "ran" as const, output: call.output }),
+    Promise.resolve({ kind: "ran" as const, output: call.output, guides: [] }),
   );
   return makeToolNode(deps as never);
 }

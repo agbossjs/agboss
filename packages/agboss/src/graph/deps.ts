@@ -125,6 +125,8 @@ export interface GraphDeps<TName extends string> {
    * kept nowhere (a workflow run on its own).
    */
   readonly executionIds?: ExecutionIds | undefined;
+  /** Mints an agent run's `<system-reminder>` token (#1527) from the application's `IdGenerator`; absent: random. */
+  readonly reminderTokens?: (() => string) | undefined;
   /**
    * The application instance's step slots (#332, `@Application({ maxConcurrentSteps })`): one for
    * every workflow of the instance; absent = no cap.

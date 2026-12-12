@@ -84,6 +84,16 @@ export interface DescribedTool {
   readonly server?: string;
   /** The pause target it waits on (a `@ToolApproval`'s name). */
   readonly approval?: string;
+  /** The sibling tools its model should prefer, each with when (#1527). */
+  readonly preferInstead?: readonly DescribedToolLink[];
+  /** Its own words per top-level input field (#1527). */
+  readonly parameterPrompts?: Readonly<Record<string, string>>;
+}
+
+/** A `preferInstead` link of a described tool (#1527): the sibling's name and when to prefer it. */
+export interface DescribedToolLink {
+  readonly tool: string;
+  readonly when: string;
 }
 
 /** A router of a described workflow. */
@@ -170,6 +180,8 @@ function workflowFactsOf(
     kind: isMcpFacade(tool) ? "mcp" : "local",
     ...(isMcpFacade(tool) ? { server: tool.mcp.server } : {}),
     ...(tool.approval === undefined ? {} : { approval: tool.approval }),
+    ...(tool.preferInstead === undefined ? {} : { preferInstead: tool.preferInstead }),
+    ...(tool.parameterPrompts === undefined ? {} : { parameterPrompts: tool.parameterPrompts }),
   }));
   const assigned = new Set(Object.values(c.agents).flatMap((agent) => agent.tools ?? []));
   return {

@@ -27,6 +27,8 @@ export const TOOL_KEYS = optionKeys<ToolOptions<DtoClass, DtoClass, readonly Tok
   "maxModelCalls",
   "toolInterceptors",
   "excludeToolInterceptors",
+  "parameterPrompts",
+  "preferInstead",
   "input",
   "output",
   "deps",

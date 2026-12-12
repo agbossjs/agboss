@@ -1,3 +1,5 @@
+import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
+import { toolPromptFactsOf } from "../components/tool-links.js";
 import { isModelGuardrail, type LoadedGuardrail } from "../guardrails/loaded.js";
 import type { AssembledToolInterceptors } from "../tool-interceptors/assembly.js";
 
@@ -14,6 +16,23 @@ export function toolInterceptorSnapshot(assembled: AssembledToolInterceptors | u
     ]),
   );
   return { toolInterceptors: { interceptors, chains } };
+}
+
+/**
+ * The words a workflow's tools declare for their models (#1527): `preferInstead` and
+ * `parameterPrompts`, as the model reads them — only a workflow that has one, so the others keep
+ * their hash.
+ */
+export function toolPromptSnapshot(graph: RuntimeGraph): object {
+  const facts = toolPromptFactsOf(graph);
+  if (facts.length === 0) return {};
+  return {
+    toolPrompts: facts.map(({ tool, description, parameters }) => ({
+      tool,
+      description,
+      parameters,
+    })),
+  };
 }
 
 /** One guardrail as hashed: a model one's question, threshold and model; a code one's `kind`. */

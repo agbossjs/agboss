@@ -10,6 +10,7 @@ import type { AssembledToolInterceptors } from "./assembly.js";
 export interface ToolInterceptorInstance {
   readonly beforeAnyTool?: (call: unknown) => unknown;
   readonly afterAnyTool?: (call: unknown) => unknown;
+  readonly afterAnyToolError?: (error: unknown) => unknown;
 }
 
 /** One interceptor of a chain: its name, its instance and which method serves the chain's tool. */
@@ -21,6 +22,8 @@ export interface RuntimeToolInterceptor {
   /** The names of the `@BeforeTool` / `@AfterTool` methods of this tool, if it has them. */
   readonly beforeMethod: string | undefined;
   readonly afterMethod: string | undefined;
+  /** The name of its `@AfterToolError` method of this tool (#1527), if it has one. */
+  readonly afterErrorMethod: string | undefined;
 }
 
 /** An agent's chains: the interceptors of its calls to one tool, outer first. */
@@ -57,6 +60,7 @@ export function toolInterceptorRuntimeOf(
           toolType: undefined,
           beforeMethod: undefined,
           afterMethod: undefined,
+          afterErrorMethod: undefined,
         }),
       );
       return (tool) => {
@@ -70,6 +74,7 @@ export function toolInterceptorRuntimeOf(
           toolType,
           beforeMethod: loaded.methods.before.get(toolType),
           afterMethod: loaded.methods.after.get(toolType),
+          afterErrorMethod: loaded.methods.afterError.get(toolType),
         }));
       };
     },

@@ -20,6 +20,9 @@ import type { ErrorRecord } from "../../core/error-record.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
 import type { MeshLimitBody } from "../../mesh/mesh-wire.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { StoredToolData, StoredToolFiles } from "./tool-data.js";
+
+export type { StoredToolFiles } from "./tool-data.js";
 import type { RagCallBody, RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type {
   GuardrailDecisionRecord,
@@ -57,17 +60,14 @@ export interface StoredToolCall {
   readonly files?: StoredToolFiles;
   /** The searches of knowledge bases the call made (#887): the collect node adds them to the visit's retrievals. */
   readonly searches?: readonly RagCallBody[];
-}
-
-/**
- * A tool result's files as the loop stores them (#899): references and digests, never bytes — what the
- * checkpoint and every record hold. The collect node reads them again, pinned to the digests.
- */
-export interface StoredToolFiles {
-  readonly sources: readonly SourceFile[];
-  readonly digests: readonly string[];
-  readonly count: number;
-  readonly bytes: number;
+  /**
+   * The trusted guides of the call (#1527) — a `before` hook's `allow({ guide })`, the tool's
+   * `withToolGuide` / `ToolRefusal` guide, an `after` or error hook's —, each bounded by the tool's
+   * `maxResultSize`: the collect node wraps each in the run's `<system-reminder>`, once.
+   */
+  readonly reminders?: readonly string[];
+  /** How the call ended as data (#1527): the collect node's `<tool-data>` frame; absent in an old call. */
+  readonly data?: StoredToolData;
 }
 
 /**
@@ -100,6 +100,11 @@ export type PreparedCallEnd =
       readonly kind: "ready";
       /** The arguments as an approver may see them: the PII policies' masks and `sensitive` fields applied. */
       readonly shown: Readonly<Record<string, unknown>>;
+      /**
+       * The guides of the `before` hooks' `allow({ guide })` (#1527): kept with the call, so a pause at its
+       * approval and a resume on another instance read them back; absent when none gave one.
+       */
+      readonly guides?: readonly string[];
     }
   | {
       /** Its arguments are no input of the tool: never asked about, the tool's own error is the result. */
@@ -254,6 +259,12 @@ export const AgentLoopState = Annotation.Root({
   piiValues: Annotation<readonly SensitiveValue[]>({ reducer: replace, default: () => [] }),
   /** The execution's key of field tokens (#334); null = the policies' own (the application's). */
   piiKey: Annotation<string | null>({ reducer: replace, default: () => null }),
+  /**
+   * The run's `<system-reminder>` token (#1527): `""` until the loop's first trusted reminder, then
+   * minted once by the collect node and kept — the system prompt announces it from then on, so a
+   * reminder a tool's data forges without it is never the harness's. Checkpointed: a resume keeps it.
+   */
+  reminderToken: Annotation<string>({ reducer: replace, default: () => "" }),
 });
 
 export type AgentLoopStateType = typeof AgentLoopState.State;

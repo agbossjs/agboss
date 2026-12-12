@@ -1,3 +1,4 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { withAgentFiles } from "../files/assemble-files.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import {
@@ -18,18 +19,12 @@ import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { loadRouters } from "../flow/runtime/routers.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { providerModulesOf, ragParts, toolBuilder } from "./runtime.js";
-import {
-  mcpOf,
-  mcpPartsOf,
-  mcpServerClassesOf,
-  resultSizeViolations,
-  toolsOf,
-} from "./assemble-tools.js";
+import { mcpOf, mcpPartsOf, mcpServerClassesOf, toolsOf } from "./assemble-tools.js";
 import { checkedRagClassesOf } from "./rag.js";
 import type { Class, Provider, Token } from "./injection.js";
 import type { ProviderModule } from "./container/registrations.js";
 import { containerPartsOf, toolDependenciesOf } from "./assemble-parts.js";
-import { checkComponents, componentClassesOf, promptsOf, toolNames } from "./assemble-checks.js";
+import { checkComponents, componentClassesOf, promptsOf } from "./assemble-checks.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import type { ApplicationStorage } from "../storage/storage-assembly.js";
 import { channelPartsOf, questionRolesOf } from "./channel-parts.js";
@@ -177,6 +172,12 @@ function graphedModule(workflow: Class, owner: WorkflowOwner | undefined) {
   return { bundle, graph, agents: agentMetasOf(graph) };
 }
 
+/** The tools' names with every rule of them checked (#336, #1527); its rules load with the first assembly. */
+const checkedToolNamesOf = async (
+  ...args: Parameters<typeof import("./tool-link-rules.js").checkedToolNames>
+): Promise<Map<Class, string>> =>
+  (await lazyLoad(import("./tool-link-rules.js"))).checkedToolNames(...args);
+
 /**
  * Assembles a v2 `@Workflow` class into the workflow the core runs (#272): its paths analysed (every
  * rule, all violations at once — before any model call), router and agent texts loaded, config,
@@ -209,7 +210,7 @@ export async function workflowOf(
   const files = { ...sources, pii: policies.assembled.pii, options: optionsOf(owner?.patch) };
   const mcp = mcpOf(mcpServerClassesOf(components, modules), files.options);
   checkComponents(bundle, { components, modules, mcp, contexts });
-  const names = toolNames(tools, resultSizeViolations(bundle, tools));
+  const names = await checkedToolNamesOf(bundle, tools, agents);
   const plain = withAgentFiles(configOf(bundle, agents, names, judges, memories), files);
   const config = cascadedConfigOf(patchedConfig(plain, owner?.patch), bundle, agents, resolver);
   validatedConfig(config, [...names.values()]);

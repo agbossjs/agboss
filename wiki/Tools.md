@@ -62,8 +62,61 @@ JSON Schema, with each field's `prompt` as its description.
 | `execute` under its `timeout` and the run's `AbortSignal` | `error: timed out after 10 s` / `error: <message>`                                |
 | output validated against the output DTO                   | `error: invalid output: …` — a contract bug of the tool                           |
 
-Results are values — `ToolResult = { kind: "ok", value } | { kind: "error", message }` — never
-exceptions: the model sees `Tool error: …` and can recover.
+Results are values — `{ kind: "ok", value, guide? } | { kind: "refused", reason, guide? } |
+{ kind: "error", message }` — never exceptions: the model sees `Tool error: …` and can recover.
+
+## Refusals and guides
+
+A tool may **decline** a call — a business answer, never its failure (#1527): `execute` returns or
+throws `ToolRefusal.of({ reason, guide? })`. The model reads `Tool refused the call: <reason>`, the call's
+record is `ToolCallStatus.Refused`, and `guide` — the developer's own advice — reaches the model as a
+trusted reminder. A valid output may carry advice too: `withToolGuide(output, guide)` rides on the DTO
+under a non-enumerable symbol that the framework takes off before the output is validated, so every
+reader of the output — a caller, a record, a judge, an `@AfterTool` hook — sees the pure DTO.
+
+```ts file=src/files/shell.tool.ts
+import { Tool, ToolRefusal, withToolGuide } from "@agboss/core";
+import { Text } from "@agboss/core/dto";
+
+export class ShellCommandDto {
+  @Text({ prompt: "a shell command" })
+  command!: string;
+}
+
+export class ShellOutputDto {
+  @Text({ prompt: "what it printed" })
+  stdout!: string;
+}
+
+@Tool({
+  name: "shell-tool",
+  description: "Runs a shell command",
+  effect: "read-only",
+  input: ShellCommandDto,
+  output: ShellOutputDto,
+})
+export class ShellTool {
+  execute({ command }: ShellCommandDto): ShellOutputDto | ToolRefusal {
+    if (command.startsWith("cat ")) return ToolRefusal.of({ reason: "file read", guide: "Use read-file-tool" });
+    if (command.startsWith("rm ")) throw ToolRefusal.of({ reason: "deleting is not allowed" });
+    const output = Object.assign(new ShellOutputDto(), { stdout: `ran ${command}` });
+    return command.startsWith("tail ") ? withToolGuide(output, "Logs rotate hourly.") : output;
+  }
+}
+```
+
+**What the model reads.** A guide is never a hidden default: nothing changes in a loop where no tool
+and no interceptor gives one. The move that brings a run's first guide mints its token (64 bits, from
+the application's `IdGenerator` — random in production, sequential under `testWith` and an eval
+attempt, so a replay reads the same bytes; kept in the loop's checkpoint) and the system prompt
+announces it from then on; each guide is read exactly once, after its call's result, as
+`<system-reminder token="…">…</system-reminder>`, and every tool result from that move on is framed as
+data — `<tool-data origin="tool:shell-tool" status="refused">…</tool-data>` (`mcp:` / `a2a:` when an
+`McpError` / `A2AError` is behind a failure). Inside any tool data — a result, an error, an interceptor's
+`reply`, a guide — the frame tags `<system-reminder`, `<tool-data` and their closings are always
+neutralized (`<` → `&lt;`), so a server's payload can open no reminder and close no frame. A guide is
+bounded by the tool's `maxResultSize` and masked by the PII policies like every text its model reads;
+a result the PII policies refuse keeps no guide. Wiki → [Guards](Guards#trusted-guidance-and-tool-data).
 
 `execute` gets only its input (#280 — there is no `ToolContext`). The execution it runs in comes through
 the constructor: `deps: [ExecutionContext]` gives `executionId`, `threadId`, `ownerId`, `signal`,
@@ -399,6 +452,40 @@ export class ResultStampToolInterceptor {
 }
 ```
 
+**Guides and failures (#1527).** A `before` hook guides a call with `ToolCallDecision.allow({ guide })`
+(with `input` too) — kept with the prepared call, so it survives the call's approval pause and a resume
+on another instance —, an `after` hook with `withToolGuide(output, guide)`. A call its tool refused or
+that failed goes past the `after` hooks to the **error hooks**: `@AfterToolError(Tool)` then
+`afterAnyToolError(error)`, inner interceptor first, each reading `ToolErrorContext` — `kind`
+(`ToolFailureKind.Refused` / `.Error`), `message` (what the model would read), `isRemote` (an
+`McpError` or an `A2AError` behind it) — and returning `{ message, guide? }` (the text the model reads
+instead, and a trusted guide) or `ToolCallDecision.block(reason)`, which fails the step; anything else
+stops the call.
+
+```ts file=src/files/explain.tool-interceptor.ts
+import {
+  AfterToolError,
+  ToolInterceptor,
+  type ToolErrorContext,
+  type ToolErrorResult,
+} from "@agboss/core";
+import { ShellTool } from "./shell.tool.js";
+
+@ToolInterceptor({ name: "explain-tool-interceptor", description: "Explains failures to the model" })
+export class ExplainToolInterceptor {
+  @AfterToolError(ShellTool)
+  explainShell(error: ToolErrorContext): ToolErrorResult {
+    return { message: error.message, guide: "Read files with read-file-tool." };
+  }
+
+  afterAnyToolError(error: ToolErrorContext): ToolErrorResult {
+    return error.isRemote
+      ? { message: "the service did not answer", guide: "Answer without it." }
+      : { message: error.message };
+  }
+}
+```
+
 **Target-bound hooks.** `@BeforeTool(OrderStatusTool)` decides on that tool's calls with its
 validated input DTO in hand, `@AfterTool(OrderStatusTool)` reads or replaces its output (and sees the
 input); `@BeforeTool(A, B)` shares one method between tools — it takes the union of their inputs and
@@ -546,6 +633,42 @@ class does not have is a `TestSetupError`, a broken rule a `ConfigError.GraphRul
 
 `toolDefinitionOf(tool)` describes a tool to the agent's chat model (`bindTools`): name, description
 and the JSON Schema of the input; validation, timeout and error mapping stay in `invoke`.
+
+**A tool's own words (#1527).** `parameterPrompts` lays the tool's words over a top-level parameter's
+description — a shared input DTO keeps its own `prompt`s, nothing is cloned; a key that is no field of
+the input does not compile (`[tool.unknown-parameter-prompt]` for a JavaScript caller or an empty
+text). `preferInstead` names sibling tools the model should prefer, each with when — a line after the
+description, `Prefer the tool read-file-tool instead when reading a file`; `tool` is a class or a thunk
+of one declared below. A sibling an agent that lists the tool does not bind is
+`[tool.missing-preferred-tool]` at assembly and in `agboss check` (exit 3). Both are in `configHash`,
+the manifest's `<workflow>/tool:<name>` prompt slot and `agboss describe` (`· prefers read-file-tool
+when reading a file`); a tool that declares neither changes nothing.
+
+```ts file=src/files/grep.tool.ts
+import { Tool } from "@agboss/core";
+import { Text } from "@agboss/core/dto";
+import { ShellOutputDto, ShellTool } from "./shell.tool.js";
+
+export class GrepQueryDto {
+  @Text({ prompt: "a pattern" })
+  pattern!: string;
+}
+
+@Tool({
+  name: "grep-tool",
+  description: "Searches the workspace",
+  effect: "read-only",
+  input: GrepQueryDto,
+  output: ShellOutputDto,
+  parameterPrompts: { pattern: "an extended regular expression, never a file name" },
+  preferInstead: [{ tool: ShellTool, when: "running anything but a search" }],
+})
+export class GrepTool {
+  execute({ pattern }: GrepQueryDto): ShellOutputDto {
+    return Object.assign(new ShellOutputDto(), { stdout: `searched ${pattern}` });
+  }
+}
+```
 
 ## Isolation and tests
 

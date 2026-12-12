@@ -8,10 +8,17 @@ export {
   type AgentToolClass,
   type ChannelOptions,
   type ExternalTaskClass,
+  type PreferredToolLink,
   type ToolHandlerClass,
 } from "../components/decorators.js";
-export { type ToolCallContext, type ToolCallResultContext } from "../tool-interceptors/decision.js";
 export {
+  type ToolCallContext,
+  type ToolCallResultContext,
+  type ToolErrorContext,
+  type ToolErrorResult,
+} from "../tool-interceptors/decision.js";
+export {
+  type AfterToolErrorMethod,
   type AfterToolMethod,
   type BeforeToolMethod,
   type ToolTargets,

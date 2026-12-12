@@ -190,7 +190,8 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
       : await screenedArguments(loopPoliciesOf(site.state, deps), input, target.known);
   const refusedFinal =
     input === checked ? undefined : await refusedBy(loopPoliciesOf(state, deps), final);
-  const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked };
+  const guides = end.guides.length === 0 ? {} : { guides: end.guides };
+  const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked, ...guides };
   const usage = input === checked ? spent : [...spent, ...final.usage];
   const result = own.end(ready, { usage, tokens: { ...screened.tokens, ...final.tokens } });
   return withRemote({ ...result, call: { ...result.call, args: input } }, remote);

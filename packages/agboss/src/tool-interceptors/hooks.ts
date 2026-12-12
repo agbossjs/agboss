@@ -3,7 +3,7 @@ import type { Class } from "../components/injection.js";
 import { METADATA_KEY } from "../polyfills/symbol-metadata.js";
 import type { ToolHandlerClass } from "../components/decorators.js";
 import type { ToolInputOf, ToolOutputOf, UnionToIntersection } from "../tools/index.js";
-import type { ToolCallDecision } from "./decision.js";
+import type { ToolCallDecision, ToolErrorContext, ToolErrorResult } from "./decision.js";
 
 /**
  * The target-bound hooks of a `@ToolInterceptor` (#1295): `@BeforeTool(OrderStatusTool)` decides on
@@ -18,6 +18,8 @@ import type { ToolCallDecision } from "./decision.js";
 export enum ToolHookPhase {
   Before = "before",
   After = "after",
+  /** On a call that failed or that its tool refused (#1527): `@AfterToolError`. */
+  AfterError = "after-error",
 }
 
 /** One decorated method as recorded: its name, its phase and the tools it serves. */
@@ -48,6 +50,15 @@ export type AfterToolMethod<This, TTools extends ToolTargets> = (
 ) =>
   | UnionToIntersection<ToolOutputOf<InstanceType<TTools[number]>>>
   | Promise<UnionToIntersection<ToolOutputOf<InstanceType<TTools[number]>>>>;
+
+/**
+ * What an `@AfterToolError` method is (#1527): the failure in, the text its model reads (with a guide)
+ * out — or `ToolCallDecision.block(reason)`, which fails the step.
+ */
+export type AfterToolErrorMethod<This> = (
+  this: This,
+  error: ToolErrorContext,
+) => ToolErrorResult | ToolCallDecision | Promise<ToolErrorResult | ToolCallDecision>;
 
 /** What a method decorator's context gives the recorder. */
 interface HookContext {
@@ -102,6 +113,20 @@ export function AfterTool<const TTools extends ToolTargets>(
   },
 ) => void {
   return recorder(ToolHookPhase.After, "AfterTool", tools);
+}
+
+/**
+ * `@AfterToolError(OrderStatusTool) explain(error: ToolErrorContext): ToolErrorResult` (#1527) — the
+ * method that reads a failed or refused call of those tools before its model does: it may mask or
+ * reword the message, add a trusted `guide`, or `block(reason)` the step. Inner interceptor first.
+ */
+export function AfterToolError(...tools: ToolTargets): <This>(
+  value: AfterToolErrorMethod<This>,
+  context: ClassMethodDecoratorContext<This, AfterToolErrorMethod<This>> & {
+    readonly static: false;
+  },
+) => void {
+  return recorder(ToolHookPhase.AfterError, "AfterToolError", tools);
 }
 
 /** A subclass's hook that replaced a parent's one of the same phase and method, and its parent's targets it dropped. */
