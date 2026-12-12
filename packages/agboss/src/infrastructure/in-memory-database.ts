@@ -24,6 +24,7 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
+import type { PendingSteer } from "./execution-steer.js";
 import { InMemoryActors } from "./in-memory-actors.js";
 
 /**
@@ -295,6 +296,8 @@ export interface TreeFenceRow {
   readonly threadId?: string;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
+  /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
+  readonly pendingSteer?: PendingSteer;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

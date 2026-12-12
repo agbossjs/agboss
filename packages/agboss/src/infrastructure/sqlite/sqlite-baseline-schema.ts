@@ -67,6 +67,20 @@ const BASELINE_DDL: readonly string[] = [
   BASELINE_ACTOR_TRIGGERS,
 ];
 
+/** The columns a later release added to a baseline table, by the file's shape (#1529: `pending_steer` of a 0.1.2 file). */
+const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
+  ["agboss_tree_fences", "pending_steer", "TEXT"],
+];
+
+/** Each column of `ADDED_COLUMNS` the file's table lacks, added: keyed by `PRAGMA table_info`, never by the stamp. */
+function addedColumns(database: DatabaseSync): void {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some((row) => row.name === column))
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+
 /**
  * Creates the whole baseline schema on `database`, in one `BEGIN IMMEDIATE` transaction taken
  * first, so of two connections one creates and the other finds it done. Run by `SqliteConnection`
@@ -76,6 +90,7 @@ export function ensureBaselineSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE");
   try {
     for (const ddl of BASELINE_DDL) database.exec(ddl);
+    addedColumns(database);
     database.exec("COMMIT");
   } catch (error) {
     if (database.isTransaction) database.exec("ROLLBACK");

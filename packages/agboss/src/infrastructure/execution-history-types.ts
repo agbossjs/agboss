@@ -1,3 +1,4 @@
+import type { PauseActor } from "../channels/pause-contexts.js";
 import type { ErrorRecord } from "../core/error-record.js";
 import type { WorkflowRecord } from "../flow/context/execution-context.js";
 import type { ExecutionRecord } from "../flow/runtime/execution-record.js";
@@ -58,6 +59,40 @@ export interface ExecutionAnomalyMark {
   readonly markedAt: string;
 }
 
+/** Where an operator's directive stands (#1529, `app.steer`), as the history keeps it. */
+export enum ExecutionSteerStatus {
+  /** Recorded on the tree's fence row; no `@Agent` has read it yet. */
+  Pending = "pending",
+  /** A later directive replaced it before any agent read it: never delivered. */
+  Superseded = "superseded",
+  /** An `@Agent`'s model call read it as a trusted reminder. */
+  Consumed = "consumed",
+  /** The tree ended (or moved past the agent it named) without that agent reading it: never delivered elsewhere. */
+  MissedTargetAgent = "missed-target-agent",
+}
+
+/**
+ * One operator directive of an execution (#1529): who gave it and what became of it — never its
+ * instruction, which only the tree's fence row and the agent's model call carry. The entry is merged by
+ * `steerId` (`ExecutionHistoryRepository.recordSteer`): a settled status (anything but `Pending`) is
+ * never moved again, and the fields of the recording are kept whichever write landed first.
+ */
+export interface ExecutionSteerEntry {
+  readonly steerId: string;
+  readonly status: ExecutionSteerStatus;
+  /** Who steered: indexed and anonymised like every actor of the history (#1471). */
+  readonly actor?: PauseActor | undefined;
+  /** The `@Agent` it was for; absent: the next agent of the tree. */
+  readonly targetAgent?: string | undefined;
+  /** When it was recorded (ISO 8601, the application's `Clock`). */
+  readonly createdAt?: string | undefined;
+  /** When it settled (ISO 8601, the application's `Clock`). */
+  readonly settledAt?: string | undefined;
+  /** The `@Agent` that read it, and the execution it ran in (a child's id when a child's agent did). */
+  readonly consumedBy?: string | undefined;
+  readonly consumedByExecutionId?: string | undefined;
+}
+
 /** One root execution as the history keeps it: its record and its identity. */
 export interface ExecutionHistoryRecord extends ExecutionRecord {
   readonly executionId: string;
@@ -106,6 +141,11 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
   readonly feedback: readonly ExecutionFeedbackEntry[];
   /** Its anomaly marks; a `save` keeps those the row already has. */
   readonly anomalies: readonly ExecutionAnomalyMark[];
+  /**
+   * Its operators' directives (#1529), oldest first. Written only by `recordSteer`: a `save` keeps the
+   * entries the row already has, and a payload compaction keeps them too. Absent while it has none.
+   */
+  readonly steers?: readonly ExecutionSteerEntry[] | undefined;
   /**
    * `true` when a payload compaction (#865, `compactPayloadsBefore`) stripped its heavy payloads: the
    * record is the header, the path, the spend, the error, the finish, `feedback` and `anomalies` only —
