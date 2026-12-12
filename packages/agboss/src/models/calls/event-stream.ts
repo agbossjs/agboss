@@ -1,10 +1,12 @@
 import { EventReader } from "../event-stream-lines.js";
 import { failureOfStatus, ModelFailure } from "../model-failure.js";
+import { geminiFailureOf, geminiSignalsOf } from "../gemini/gemini-signals.js";
 
 /**
  * What a provider's server-sent events say (#1005): OpenAI-compatible `data: {…}` lines. A stream
  * is complete only when it said so (`[DONE]` or a `finish_reason`); an `{error}` inside an HTTP 200
- * is a failed call, never a success.
+ * is a failed call, never a success. Gemini's events (#1518) are read by `gemini/gemini-signals.ts`:
+ * a candidate's `finishReason` ends them.
  */
 
 /** One signal of the stream, in order. */
@@ -29,6 +31,8 @@ const CLIENT_ERROR =
  * error is a server's.
  */
 export function failureOfErrorObject(error: Record<string, unknown>): ModelFailure | undefined {
+  const gemini = geminiFailureOf(error);
+  if (gemini !== null) return gemini;
   const { code } = error;
   if (typeof code === "number") return failureOfStatus(code) ?? undefined;
   const name = typeof code === "string" ? code : "";
@@ -69,6 +73,8 @@ function signalsOfEvent(event: unknown): StreamSignal[] {
     const message = typeof detail.message === "string" ? detail.message : "the stream failed";
     return [{ kind: "error", message, failure: failureOfErrorObject(detail) }];
   }
+  const gemini = geminiSignalsOf(event);
+  if (gemini !== undefined) return gemini;
   const content = list.some((choice) => isRecord(choice) && carriesContent(choice.delta));
   return [...(content ? [CONTENT] : []), ...(finish ? [END] : [])];
 }

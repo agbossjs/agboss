@@ -1,5 +1,6 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ResolvedModelSettings } from "../config/types.js";
+import type { Clock } from "../infrastructure/clock.js";
 import type { DecisionQuestions, DecisionState } from "../llm/decisions.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import type { PromptCaching } from "./prompt-caching.js";
@@ -20,6 +21,10 @@ export interface ProviderConnection {
   readonly apiKey: string | undefined;
   /** Headers its driver adds to every request (#1313), references resolved; none for the older providers. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** The driver's further settings (`settings.parameters`) read from the process; none for a driver without. */
+  readonly parameters?: Readonly<Record<string, string>>;
+  /** The application's runtime clock (retry waits, a token's expiry); absent: the system's. */
+  readonly clock?: Clock;
   /** `fetch` with the provider's timeout, retry policy and circuit breaker. */
   readonly fetch: typeof fetch;
 }

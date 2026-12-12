@@ -6,5 +6,6 @@
 export * from "./option-lists/application.js";
 export * from "./option-lists/flow.js";
 export * from "./option-lists/components.js";
+export * from "./option-lists/gemini.js";
 export * from "./option-lists/infrastructure.js";
 export * from "./option-lists/pauses.js";

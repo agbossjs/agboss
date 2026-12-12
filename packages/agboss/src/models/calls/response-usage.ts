@@ -1,7 +1,9 @@
+import { geminiTokensIn } from "../gemini/gemini-pricing.js";
+
 /**
  * The real usage of a call, read from its answer as it is streamed to the caller (#266: a
  * provider's `perMinute.tokens`): OpenAI-compatible bodies — JSON or server-sent events — end with
- * a `usage` object. Only the tail of the body is kept.
+ * a `usage` object, Gemini's (#1518) with a `usageMetadata`. Only the tail of the body is kept.
  */
 
 /** How much of a body's end is kept to read its usage from. */
@@ -13,11 +15,17 @@ const lastNumber = (text: string, field: string): number | undefined => {
   return last === undefined ? undefined : Number(last);
 };
 
-/** The tokens a body's usage reports: `total_tokens`, else prompt + completion; 0 when none. */
+/**
+ * The tokens a body's usage reports: `total_tokens`, else prompt + completion; a Gemini body's
+ * `totalTokenCount`, else its prompt, candidates and thinking; 0 when none.
+ */
 export function tokensIn(text: string): number {
   const total = lastNumber(text, "total_tokens");
   if (total !== undefined) return total;
-  return (lastNumber(text, "prompt_tokens") ?? 0) + (lastNumber(text, "completion_tokens") ?? 0);
+  const openAi =
+    (lastNumber(text, "prompt_tokens") ?? 0) + (lastNumber(text, "completion_tokens") ?? 0);
+  // a body has the usage of one dialect only: the other adds nothing
+  return openAi + geminiTokensIn(text);
 }
 
 /**

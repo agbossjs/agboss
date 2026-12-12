@@ -1,6 +1,11 @@
 import type { Clock } from "../infrastructure/clock.js";
 import type { ProviderCalls } from "./calls/provider-calls.js";
-import { providerBaseUrlOf, providerHeadersOf, providerKeyOf } from "./provider-environment.js";
+import {
+  providerBaseUrlOf,
+  providerHeadersOf,
+  providerKeyOf,
+  providerParametersOf,
+} from "./provider-environment.js";
 import type { ProviderConnection } from "./handler.js";
 import type { KeptModelProviderOptions } from "./model-provider.decorator.js";
 import { resilientFetch, type ProviderFetch, type ResilienceOptions } from "./resilient-fetch.js";
@@ -59,11 +64,14 @@ export function connectionOf(
   connection: ConnectionOptions,
 ): ProviderConnection {
   const headers = providerHeadersOf(options, connection);
+  const parameters = providerParametersOf(options, connection);
   return {
     provider: options.name,
     baseUrl: providerBaseUrlOf(options, connection),
     apiKey: providerKeyOf(options, connection, connection.requireKeys),
     ...(headers === undefined ? {} : { headers }),
+    ...(parameters === undefined ? {} : { parameters }),
+    ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     fetch: resilientFetch(
       resilienceOf(options, connection),
       connection.send ?? ((input, init) => fetch(input, init)),
