@@ -6,6 +6,7 @@ import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { RUN_PROJECT_OPTIONS } from "./eval-run-project-options.js";
 import { EVAL_EXTRACT_SUBCOMMAND } from "./eval-extract-command.js";
 import { EVAL_MIGRATE_SUBCOMMAND } from "./eval-migrate-command.js";
+import { EVAL_MATRIX_SUBCOMMAND } from "./eval-matrix-command.js";
 import { EVAL_CALIBRATE_SUBCOMMAND } from "./eval-calibrate-command.js";
 import { EVAL_JUDGE_SUBCOMMANDS } from "./eval-judges-commands.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
@@ -21,9 +22,9 @@ export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces) or scored against the suites' checks without re-running a model (score-traces)",
   usage:
-    "agboss eval <run|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|variants|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|matrix|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|variants|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | variants | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
+    "run | matrix | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | variants | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -123,6 +124,7 @@ export const EVAL_COMMAND: CommandSpec = {
         PROFILE,
       ],
     },
+    ...EVAL_MATRIX_SUBCOMMAND,
     ...EVAL_PLAN_SUBCOMMANDS,
     ...EVAL_COVERAGE_SUBCOMMAND,
     show: {

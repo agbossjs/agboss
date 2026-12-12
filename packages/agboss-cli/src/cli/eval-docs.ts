@@ -2,6 +2,7 @@
 import type { Category, CommandDoc, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { EVAL_EVOLVE_DOCS } from "./eval-evolve-docs.js";
+import { EVAL_MATRIX_DOCS } from "./eval-matrix-docs.js";
 
 /** A verb's documentation and the group `agboss help eval` lists it under. */
 export type EvalVerbDoc = CommandDoc & { readonly category: Category };
@@ -25,6 +26,7 @@ const EVAL_BASE = { layer: "eval", interactive: "headless" } as const;
 
 export const EVAL_DOCS = {
   ...EVAL_EVOLVE_DOCS,
+  ...EVAL_MATRIX_DOCS,
   run: {
     ...EVAL_BASE,
     category: "Run & Compare",

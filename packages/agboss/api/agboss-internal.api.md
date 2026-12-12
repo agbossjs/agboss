@@ -2999,6 +2999,9 @@ export interface MiningReport {
 }
 
 // @public
+export function modelFamilyOf(model: string): string | undefined;
+
+// @public
 export interface ModelHop {
     // (undocumented)
     readonly dialect?: string;
