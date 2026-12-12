@@ -51,7 +51,7 @@ function guarded<TFn extends AnyFunction>(original: TFn, via: string, isAsync: b
   const stand = function shadowGuarded(): void {
     // never called: the proxy's traps call the original
   };
-  const proxy: TFn = new Proxy(stand as unknown as TFn, {
+  const proxy = new Proxy<AnyFunction>(stand, {
     apply(_stand, thisArg: unknown, args: unknown[]): unknown {
       const refused = refusalOf(via);
       return refused === undefined
@@ -74,7 +74,7 @@ function guarded<TFn extends AnyFunction>(original: TFn, via: string, isAsync: b
         : value;
     },
   });
-  return proxy;
+  return proxy as TFn;
 }
 
 /** One function that reaches outside the process: where it lives, its name, how a refusal reaches its caller. */
