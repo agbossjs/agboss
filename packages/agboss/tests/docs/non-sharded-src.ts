@@ -1879,4 +1879,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",
     ["src/app/workflow-app.ts"],
   ),
+  ...reviewed(
+    "the names of the six lifecycle hooks the container calls (#1324): one `as const` array and its type, no logic and no import; every consumer of it (the SQLite gate and the bounded store calls are sharded, the lint rule and the `agboss check` rule read it) is pinned per hook by tests/infrastructure/sqlite/mutation-1356-sqlite-gate-guard.test.ts and tests/container/lint.test.ts",
+    ["src/components/container/lifecycle-hooks.ts"],
+  ),
 ]);
