@@ -2,6 +2,9 @@ import childProcess from "node:child_process";
 import dgram from "node:dgram";
 import dns from "node:dns";
 import http from "node:http";
+import http2 from "node:http2";
+import { promisify } from "node:util";
+import workerThreads from "node:worker_threads";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
@@ -13,9 +16,13 @@ import { currentShadowScope } from "./shadow-scope.js";
 /**
  * The network block of a shadow replay (#1477): inside a replay's scope (and the build's) only an attempt of a
  * `@ModelProvider` call (`isInsideModelCall`) may reach outside the process — `fetch`, `node:http(s)` `request` / `get`,
- * `net.connect` / `createConnection`, a socket's own `connect`, `tls.connect`, a UDP socket, a DNS query (callback and
- * promise forms) and a child process (which could make any of them) are refused before anything is sent, the replay's
- * tripwire told first (`eval.network-blocked`, diverged-boundary). Code outside every scope — the CLI reading the live
+ * `net.connect` / `createConnection`, a socket's own `connect`, `tls.connect`, `http2.connect`, a UDP socket (new, or
+ * one made before: its `send` / `bind` / `connect`), a DNS query (the module's, a `Resolver`'s, callback and promise forms),
+ * a child process (its `promisify`d form too) and a worker thread (it would run outside the replay's async context) are
+ * refused before anything is sent, the replay's tripwire told first (`eval.network-blocked`, diverged-boundary). An agent's
+ * connection and a library's own client (`undici`) go through `net` / `tls`, guarded here. This is defence in depth
+ * for a stray call of code the replay does not freeze; what guarantees a declared boundary never runs live is the
+ * cassette (`shadow-boundaries.ts`: fail closed on a miss). Code outside every scope — the CLI reading the live
  * history — is left as it is. Installed for the command's run only; nested runs share it.
  */
 
@@ -28,15 +35,46 @@ function refusalOf(via: string): Error | undefined {
   return scope.tripwire.trip({ boundary: ShadowBoundary.Network, name: via });
 }
 
+/** What a refused call does: a promise form rejects, anything else throws. */
+function refuse(refused: Error, isAsync: boolean): Promise<never> {
+  if (isAsync) return Promise.reject(refused);
+  throw refused;
+}
+
+/**
+ * The same function, checked before every call and every `new` (a worker); its own promise form
+ * (`util.promisify.custom`, which `promisify(exec)` takes over the function) is guarded the same way. The proxy
+ * stands over a fresh function, not the original: the original's promise form is a read-only property a proxy
+ * of it would have to hand out as it is.
+ */
 function guarded<TFn extends AnyFunction>(original: TFn, via: string, isAsync: boolean): TFn {
-  return new Proxy(original, {
-    apply(target, thisArg: unknown, args: unknown[]): unknown {
+  const stand = function shadowGuarded(): void {
+    // never called: the proxy's traps call the original
+  };
+  const proxy: TFn = new Proxy(stand as unknown as TFn, {
+    apply(_stand, thisArg: unknown, args: unknown[]): unknown {
       const refused = refusalOf(via);
-      if (refused === undefined) return Reflect.apply(target, thisArg, args);
-      if (isAsync) return Promise.reject(refused);
-      throw refused;
+      return refused === undefined
+        ? Reflect.apply(original, thisArg, args)
+        : refuse(refused, isAsync);
+    },
+    construct(_stand, args: unknown[], newTarget: AnyFunction): object {
+      const refused = refusalOf(via);
+      if (refused !== undefined) throw refused;
+      return Reflect.construct(
+        original,
+        args,
+        newTarget === proxy ? original : newTarget,
+      ) as object;
+    },
+    get(_stand, key): unknown {
+      const value: unknown = Reflect.get(original, key);
+      return key === promisify.custom && typeof value === "function"
+        ? guarded(value as AnyFunction, via, true)
+        : value;
     },
   });
+  return proxy;
 }
 
 /** One function that reaches outside the process: where it lives, its name, how a refusal reaches its caller. */
@@ -87,11 +125,33 @@ const EXITS: readonly Exit[] = [
   { owner: net, method: "createConnection", via: "net.createConnection", isAsync: false },
   { owner: net.Socket.prototype, method: "connect", via: "socket.connect", isAsync: false },
   { owner: tls, method: "connect", via: "tls.connect", isAsync: false },
+  { owner: http2, method: "connect", via: "http2.connect", isAsync: false },
   { owner: dgram, method: "createSocket", via: "dgram.createSocket", isAsync: false },
+  // a socket made before the block, or one a library holds, still sends, binds and connects through its prototype
+  ...(["send", "bind", "connect"] as const).map((method) => ({
+    owner: dgram.Socket.prototype,
+    method,
+    via: `dgram.${method}`,
+    isAsync: false,
+  })),
+  // a worker runs outside the async context: nothing it does would answer to the replay
+  { owner: workerThreads, method: "Worker", via: "worker_threads.Worker", isAsync: false },
   ...DNS_METHODS.flatMap((method) => [
     { owner: dns, method, via: `dns.${method}`, isAsync: false },
     { owner: dns.promises, method, via: `dns.promises.${method}`, isAsync: true },
   ]),
+  // a resolver of its own: its methods are its prototype's, the module's functions never called
+  ...DNS_METHODS.filter((method) => method.startsWith("resolve") || method === "reverse").flatMap(
+    (method) => [
+      { owner: dns.Resolver.prototype, method, via: `dns.Resolver.${method}`, isAsync: false },
+      {
+        owner: dns.promises.Resolver.prototype,
+        method,
+        via: `dns.promises.Resolver.${method}`,
+        isAsync: true,
+      },
+    ],
+  ),
   ...PROCESS_METHODS.map((method) => ({
     owner: childProcess,
     method,

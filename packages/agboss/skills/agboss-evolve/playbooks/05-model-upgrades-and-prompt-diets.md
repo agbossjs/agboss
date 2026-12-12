@@ -105,6 +105,10 @@ npx agboss eval shadow-replay --tenant acme --since 7d --sample 0.2 --profile ca
 - Exit `8` (`eval.budget-exceeded`) means the cap stopped it before every selected execution ran (`result.notReplayed`):
   raise the cap or narrow the window (`--workflow`, `--since`, `--limit`, `--sample`), never read a partial breakdown as
   the whole. Compacted, running and operator-stopped executions are skipped and counted in `result.skipped`.
+- What guarantees no declared boundary runs live is the cassette (a frozen tool, action, knowledge base or MCP call never
+  runs its own code; a miss halts the replay). The network block is defence in depth for stray calls of code the replay does
+  not freeze — an in-process guard over Node's modules, not a sandbox: native code or a module that kept a function from
+  before the block is outside it.
 - It is a diagnostic: it never writes to the production history or ledger, never writes a profile or a baseline.
 
 ### Step C — Budget-capped stability run & boundary comparison of the chosen candidate

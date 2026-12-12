@@ -767,11 +767,19 @@ the live history, read-only) and replays each kept execution on an instance of t
   clock is pinned at the execution's `startedAt`, the thread's earlier finished turns of the export are written into its
   memory, and masked PII is replaced everywhere — input, contexts, thread, tool calls, retrievals, pauses — by the same
   deterministic surrogates (#885, the project's `eval/surrogate.salt` or its default; never the production key).
-- **Fail closed.** A call the kept execution never made with those arguments is a miss (`eval.cassette-miss`): it is
-  recorded on the replay before the error is thrown — a component that catches it cannot turn the replay into a match — and
-  the replay is halted. Inside a replay only an attempt of a `@ModelProvider` call may open a connection: `fetch`,
-  `node:http(s)`, `net` and `tls` connections, a socket's `connect`, a UDP socket, a DNS query and a child process (which
-  could make any of them) from anything else are refused before a byte is sent (`eval.network-blocked`). A candidate that calls out while it is built (a start hook) replays nothing (exit 8).
+- **Fail closed — the guarantee.** What keeps a declared boundary from running live is the cassette: a `@Tool`, `@Action`,
+  `@Rag`, `@McpServer` or MCP facade the replay freezes never runs its own code, and a call the kept execution never made
+  with those arguments is a miss (`eval.cassette-miss`) — recorded on the replay before the error is thrown (a component
+  that catches it cannot turn the replay into a match), and the replay is halted.
+- **The network block — defence in depth.** For a stray call of code the replay does not freeze (a code router, a tool
+  interceptor, a service of the project's), inside a replay only an attempt of a `@ModelProvider` call may reach outside the
+  process: `fetch`, `node:http(s)`, `http2.connect`, `net` / `tls` connections and a socket's `connect` (an agent's and a
+  library client's such as `undici` go through them), a UDP socket (new, or one made before: `send` / `bind` / `connect`),
+  a DNS query (the module's or a `Resolver`'s, callback and promise forms), a child process (its `promisify`d form too) and
+  a worker thread (it would run outside the replay's async context) are refused before a byte is sent
+  (`eval.network-blocked`). It is an in-process guard over Node's own modules, not a sandbox: native code, a module that
+  kept a reference to a function before the block, or a write to a local file is outside it. A candidate that calls out
+  while it is built (a start hook) replays nothing (exit 8).
 - **The verdicts.** `matched` (same end, finish and route signature), `route-changed`, `diverged-boundary` (with the boundary
   and the component's name, or `network fetch` / `net.connect`), `new-pause` (a pause production was not resting at, with its
   target), `missing-pause` (a kept answer no pause took), `new-error`, `resolved-error`. A kept execution that failed keeps no

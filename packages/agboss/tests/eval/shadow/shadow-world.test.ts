@@ -10,6 +10,9 @@ import http, { request } from "node:http";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
+import http2 from "node:http2";
+import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ShadowCassette, type ShadowCall } from "../../../src/eval/shadow/shadow-cassette.js";
 import { ShadowTripwire } from "../../../src/eval/shadow/shadow-tripwire.js";
@@ -468,11 +471,11 @@ describe("every way out of the process", () => {
     ["socket.connect", () => new net.Socket().connect(9, "127.0.0.1")],
     ["tls.connect", () => tls.connect(9, "127.0.0.1")],
     ["dgram.createSocket", () => dgram.createSocket("udp4")],
-    ["dns.lookup", () => dns.lookup("example.com", () => undefined)],
-    ["dns.resolve4", () => dns.resolve4("example.com", () => undefined)],
-    ["dns.reverse", () => dns.reverse("127.0.0.1", () => undefined)],
+    ["dns.lookup", () => { dns.lookup("example.com", () => undefined); }],
+    ["dns.resolve4", () => { dns.resolve4("example.com", () => undefined); }],
+    ["dns.reverse", () => { dns.reverse("127.0.0.1", () => undefined); }],
     ["child_process.spawn", () => childProcess.spawn(process.execPath, ["-e", ""])],
-    ["child_process.execFileSync", () => childProcess.execFileSync(process.execPath, ["-e", ""])],
+    ["child_process.execFile", () => childProcess.execFile(process.execPath, ["-e", ""])],
     ["child_process.exec", () => childProcess.exec("true")],
     ["child_process.fork", () => childProcess.fork("-e")],
   ];
@@ -519,6 +522,87 @@ describe("every way out of the process", () => {
       dns.promises.resolve,
       childProcess.spawn,
     ]).toEqual(before);
+  });
+});
+
+describe("the ways around the block (security review of #1477)", () => {
+  const refusedIn = async (work: () => Promise<unknown>): Promise<ShadowTripwire> => {
+    const scope = scopeOf([]);
+    await withShadowNetworkBlock(() => inShadowScope(scope, work));
+    return scope.tripwire;
+  };
+
+  it.each([
+    ["child_process.exec", () => promisify(childProcess.exec)("true")],
+    [
+      "child_process.execFile",
+      () => promisify(childProcess.execFile)(process.execPath, ["-e", ""]),
+    ],
+  ])(
+    "refuses the promisified %s, whose own promise form skips a plain wrapper",
+    async (via, call) => {
+      const tripwire = await refusedIn(async () => {
+        await expect(call()).rejects.toThrow(ShadowBoundaryError);
+      });
+      expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: via });
+    },
+  );
+
+  it("refuses a UDP socket made before the block: its send, bind and connect", async () => {
+    const socket = dgram.createSocket("udp4");
+    try {
+      const tripwire = await refusedIn(() => {
+        expect(() => { socket.send("x", 9, "127.0.0.1"); }).toThrow(ShadowBoundaryError);
+        expect(() => socket.bind(0)).toThrow(ShadowBoundaryError);
+        expect(() => { socket.connect(9, "127.0.0.1"); }).toThrow(ShadowBoundaryError);
+        return Promise.resolve();
+      });
+      expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "dgram.send" });
+    } finally {
+      socket.close();
+    }
+  });
+
+  it("refuses a DNS query through a resolver of its own, callback and promise forms", async () => {
+    const tripwire = await refusedIn(async () => {
+      expect(() => { new dns.Resolver().resolve4("example.com", () => undefined); }).toThrow(
+        ShadowBoundaryError,
+      );
+      await expect(new dns.promises.Resolver().resolve4("example.com")).rejects.toThrow(
+        ShadowBoundaryError,
+      );
+      expect(() => { new dns.Resolver().reverse("127.0.0.1", () => undefined); }).toThrow(
+        ShadowBoundaryError,
+      );
+    });
+    expect(tripwire.first).toEqual({
+      boundary: ShadowBoundary.Network,
+      name: "dns.Resolver.resolve4",
+    });
+  });
+
+  it("refuses a worker thread: it would run outside the replay's scope", async () => {
+    const tripwire = await refusedIn(() => {
+      expect(() => new Worker("process.exit(0)", { eval: true })).toThrow(ShadowBoundaryError);
+      return Promise.resolve();
+    });
+    expect(tripwire.first).toEqual({
+      boundary: ShadowBoundary.Network,
+      name: "worker_threads.Worker",
+    });
+  });
+
+  it("refuses an HTTP/2 session and an agent's own connection", async () => {
+    const tripwire = await refusedIn(() => {
+      expect(() => http2.connect("http://127.0.0.1:9")).toThrow(ShadowBoundaryError);
+      const agent = new http.Agent();
+      expect(() => agent.createConnection({ host: "127.0.0.1", port: 9 })).toThrow(
+        ShadowBoundaryError,
+      );
+      agent.destroy();
+      return Promise.resolve();
+    });
+    expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "http2.connect" });
   });
 });
 
