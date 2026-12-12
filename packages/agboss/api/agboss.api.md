@@ -292,6 +292,7 @@ export type AgentEndEvent = EndEvent<NodeValue>;
 
 // @public
 export interface AgentExecutionLimits {
+    readonly loopPolicy?: AgentLoopPolicy;
     readonly maxModelCalls?: number;
     readonly maxRetries?: number;
     readonly maxToolCalls?: number;
@@ -324,6 +325,17 @@ export interface AgentExecutionOutput {
     readonly traceUrl?: string;
     // (undocumented)
     readonly turnId: string;
+}
+
+// @public
+export interface AgentLoopPolicy {
+    // (undocumented)
+    readonly consecutiveErrors?: SpinThreshold;
+    // (undocumented)
+    readonly identicalCalls?: SpinThreshold;
+    // (undocumented)
+    readonly ignoreTools?: readonly AgentToolClass[];
+    readonly windowSize?: number;
 }
 
 // @public
@@ -424,6 +436,7 @@ export interface AgentSettings extends ModelSettings {
     description: string;
     files?: ResolvedModelFiles | undefined;
     judges?: string[] | undefined;
+    loopPolicy?: LoopPolicySettings | undefined;
     maxModelCalls?: number | undefined;
     // (undocumented)
     maxRetries?: number | undefined;
@@ -3967,7 +3980,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5857,11 +5870,13 @@ export interface LimitDefaulted {
     // (undocumented)
     Steps: ("limit" | "actual" | "key" | "path" | "spentUsd") | "workflow";
     // (undocumented)
+    ToolSpin: ("limit" | "actual" | "key" | "path" | "spentUsd") | "agent" | "tool" | "reason" | "count";
+    // (undocumented)
     Visits: ("limit" | "actual" | "key" | "path" | "spentUsd") | "nodeId";
 }
 
 // @public
-export type LimitError = LimitError.Budget | LimitError.Agent | LimitError.Deadline | LimitError.Items | LimitError.Steps | LimitError.Visits | LimitError.Depth | LimitError.Hops | LimitError.MeshLoop;
+export type LimitError = LimitError.Budget | LimitError.Agent | LimitError.Deadline | LimitError.Items | LimitError.Steps | LimitError.Visits | LimitError.Depth | LimitError.Hops | LimitError.MeshLoop | LimitError.ToolSpin;
 
 // @public
 export namespace LimitError {
@@ -5915,6 +5930,13 @@ export namespace LimitError {
         readonly maxSteps?: number | undefined;
         readonly steps?: number | undefined;
     };
+    export type ToolSpin = PaidErrorVariant<LimitErrorKind.ToolSpin, "limit.tool-spin"> & Where & Counted & {
+        readonly agent: string;
+        readonly tool: string;
+        readonly reason: ToolSpinReason;
+        readonly count: number;
+        readonly failAt?: number | undefined;
+    };
     export type Visits = PaidErrorVariant<LimitErrorKind.Visits, "limit.visits"> & Where & Counted & {
         readonly nodeId: string;
         readonly component?: ComponentRecord | undefined;
@@ -5940,6 +5962,7 @@ export const LimitError: FamilyConstructor<LimitError, {
     Depth: LimitError.Depth;
     Hops: LimitError.Hops;
     MeshLoop: LimitError.MeshLoop;
+    ToolSpin: LimitError.ToolSpin;
 }, LimitDefaulted>;
 
 // @public
@@ -5959,6 +5982,7 @@ export enum LimitErrorKind {
     MeshLoop = "mesh-loop",
     // (undocumented)
     Steps = "steps",
+    ToolSpin = "tool-spin",
     // (undocumented)
     Visits = "visits"
 }
@@ -6072,6 +6096,18 @@ export interface LookupRecovery<out TResult> {
     readonly kind: "permanent-lookup" | "lookup-within";
     // (undocumented)
     readonly reconcile: (call: OutboundCallLookup) => Reconciliation<TResult> | Promise<Reconciliation<TResult>>;
+}
+
+// @public
+export interface LoopPolicySettings {
+    // (undocumented)
+    consecutiveErrors?: SpinThresholdSettings | undefined;
+    // (undocumented)
+    identicalCalls?: SpinThresholdSettings | undefined;
+    // (undocumented)
+    ignoreTools?: string[] | undefined;
+    // (undocumented)
+    windowSize?: number | undefined;
 }
 
 // @public
@@ -9110,6 +9146,22 @@ export abstract class SpendRecorder {
 }
 
 // @public
+export interface SpinThreshold {
+    // (undocumented)
+    readonly failAt: number;
+    // (undocumented)
+    readonly remindAt?: number;
+}
+
+// @public
+export interface SpinThresholdSettings {
+    // (undocumented)
+    failAt: number;
+    // (undocumented)
+    remindAt?: number | undefined;
+}
+
+// @public
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
@@ -10390,6 +10442,7 @@ export enum ToolCallStatus {
 
 // @public (undocumented)
 export interface ToolDefaults {
+    readonly loopPolicy?: AgentLoopPolicy;
     readonly maxResultSize?: Bytes;
     // (undocumented)
     readonly maxToolCalls?: number;
@@ -10491,6 +10544,12 @@ export interface ToolRefusalErrorOptions extends ToolRefusalOptions {
 export interface ToolRefusalOptions {
     readonly guide?: string;
     readonly reason: string;
+}
+
+// @public
+export enum ToolSpinReason {
+    ConsecutiveErrors = "consecutive-errors",
+    IdenticalCall = "identical-call"
 }
 
 // @public
@@ -11493,6 +11552,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "model".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "turnsBetweenCompactions".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "summaryQueueLength".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "remindAt".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "failAt".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "windowSize".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "description".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "maxRetries".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "defaults".
@@ -11594,6 +11659,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Depth".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Hops".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "MeshLoop".
+// src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "ToolSpin".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "InFlight".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Superseded".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Unreconciled".
@@ -11924,6 +11990,11 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "temperature".
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "cache".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "remindAt".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "failAt".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "prompt".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "description".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "deps".

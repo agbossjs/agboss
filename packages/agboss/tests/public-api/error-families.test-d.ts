@@ -44,6 +44,11 @@ describe("#1325a: a family is a discriminated union", () => {
       case LimitErrorKind.Visits:
         expectTypeOf(thrown.limit).toEqualTypeOf<number>();
         break;
+      case LimitErrorKind.ToolSpin:
+        // #1525: an agent's declared loop policy, its tool and why
+        expectTypeOf(thrown.tool).toEqualTypeOf<string>();
+        expectTypeOf(thrown.reason).toEqualTypeOf<root.ToolSpinReason>();
+        break;
       default:
         // the rest: a deadline, a depth, a mesh hop or loop
         expectTypeOf(thrown.kind).toEqualTypeOf<

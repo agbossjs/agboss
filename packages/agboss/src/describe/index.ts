@@ -114,6 +114,7 @@ export type { WorstCase, WorstCaseChild } from "../flow/analyse/worst-case.js";
 export type { TreeBounds } from "./worst-bounds.js";
 export type {
   AgentSnapshot,
+  LoopPolicySnapshot,
   NodeSnapshot,
   RagSnapshot,
   RouteSnapshot,

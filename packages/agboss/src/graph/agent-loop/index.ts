@@ -11,9 +11,11 @@ export {
 export {
   DEFAULT_AGENT_LIMITS,
   resolveAgentLimits,
+  resolveLoopPolicy,
   type AgentLimit,
   type AgentLoopLimits,
   type ResolvedAgentLimits,
+  type ResolvedLoopPolicy,
 } from "./limits.js";
 export { agentLoopGraph, type AgentLoopGraph } from "./loop-graph.js";
 export { loopInputOf, loopResultOf, type LoopResult } from "./runner.js";

@@ -31,6 +31,7 @@ import {
 import { COMMAND, concurrencyOf, runOptionsOf, runsOf, tierOf } from "./run-options.js";
 import type { Settled } from "./run-settle.js";
 import { settledAllOf } from "./run-all-settle.js";
+import { reportSpinsOf, spinPartOf } from "./spin-findings.js";
 import { gateWarningsOf } from "./judge-gate-cli.js";
 import { checkJudgesUnchanged } from "./judge-changed.js";
 import { sharedOfRun } from "./replay-cli.js";
@@ -182,6 +183,7 @@ export async function runAllOf(
     return {
       result: {
         suites: settled.map((one) => one.report),
+        ...spinPartOf(settled.flatMap((one) => reportSpinsOf(one.report))),
         ...(skipped === undefined ? {} : { skipped }),
       },
       ...(files.length === 0 ? {} : { created: files }),

@@ -83,6 +83,37 @@ export interface AgentExecutionLimits {
   readonly maxToolCalls?: number;
   /** How often a reply a judge rejected is sent back to the model. Default 0. */
   readonly maxRetries?: number;
+  /**
+   * Spin protection of the agent's tool loop (#1525), explicit only: left out, the loop never stops or
+   * reminds the model for repeating itself (its workflow's `defaults.tools.loopPolicy` applies, else none).
+   */
+  readonly loopPolicy?: AgentLoopPolicy;
+}
+
+/**
+ * When a spin counts (#1525): at `remindAt` the model reads a trusted `<system-reminder>`, at `failAt` the run
+ * fails with `LimitError.ToolSpin`. Whole numbers from 2, `remindAt` below `failAt`, `failAt` at most
+ * `maxToolCalls` (`[limits.loop-policy-invalid]`).
+ */
+export interface SpinThreshold {
+  readonly remindAt?: number;
+  readonly failAt: number;
+}
+
+/**
+ * An agent's declared spin protection (#1525). `identicalCalls` counts calls of one tool with the same
+ * arguments (after the `before` hooks, key order ignored) among the last `windowSize` calls of the visit —
+ * `A(x) → A(x)` and `A(x) → B(y) → A(x)` alike: the call at `remindAt` is not run, the model reads a
+ * reminder instead; the one at `failAt` fails the run before any approval is asked. `consecutiveErrors`
+ * counts the calls of one tool in a row that were refused, failed or had invalid arguments (an ok call of
+ * it starts again from 0). The tools in `ignoreTools` are never counted.
+ */
+export interface AgentLoopPolicy {
+  readonly identicalCalls?: SpinThreshold;
+  readonly consecutiveErrors?: SpinThreshold;
+  /** How many of the visit's latest calls `identicalCalls` looks at; default `maxToolCalls` (the whole visit). */
+  readonly windowSize?: number;
+  readonly ignoreTools?: readonly AgentToolClass[];
 }
 
 /**

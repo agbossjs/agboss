@@ -101,7 +101,7 @@ export const EVAL_TRUST_DOCS = {
     ...EVAL_BASE,
     category: "Production Flywheel",
     description:
-      "Mines the kept executions at $0, live from the history or offline from an executions export, into five buckets: judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads. Structure only: counts, clusters, component names, codes; free text of production only with --show-text. --promote-drafts writes a draft per cluster, never an approved case; --propose-intents writes a draft intent change per cohort that agrees in direction, never signed.",
+      "Mines the kept executions at $0, live from the history or offline from an executions export, into five buckets: judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads. Structure only: counts, clusters, component names, codes; free text of production only with --show-text. --promote-drafts writes a draft per cluster, never an approved case; --propose-intents writes a draft intent change per cohort that agrees in direction, never signed. Each record's tool calls are read for tool spins (#1525): the same call three times in an agent visit, back to back or between other calls, or one tool failing four times in a row is agent.tool-spin — spinDetected and findings in the JSON, a line naming loopPolicy, never the arguments.",
     examples: [
       { command: "agboss eval mine-traces --records exports/week-12.jsonl --json" },
       { command: "agboss eval mine-traces --tenant acme --since 7d --limit 10 --json" },
@@ -131,7 +131,7 @@ export const EVAL_TRUST_DOCS = {
     ...EVAL_BASE,
     category: "Production Flywheel",
     description:
-      "Scores the kept executions against the checks of the @EvalSuites, live from the history or offline from an executions export, without re-running a model: the suite's tools expectations and its code judges at $0 on every execution; a model judge only on the --sample of executions, only under --max-spend or --max-tokens, and only through the Judge Gate (an unreliable judge stops the command, exit 8). Structure only; the reason a check failed is shown with --show-text, in an envelope marked untrusted. --mark-anomalies, on the live history, marks an execution that failed a check so a payload compaction never strips it.",
+      "Scores the kept executions against the checks of the @EvalSuites, live from the history or offline from an executions export, without re-running a model: the suite's tools expectations and its code judges at $0 on every execution; a model judge only on the --sample of executions, only under --max-spend or --max-tokens, and only through the Judge Gate (an unreliable judge stops the command, exit 8). Structure only; the reason a check failed is shown with --show-text, in an envelope marked untrusted. --mark-anomalies, on the live history, marks an execution that failed a check so a payload compaction never strips it. Each scored execution is read for tool spins too (#1525): spinDetected, findings and spinExecutions in the JSON, a line naming loopPolicy, and with --mark-anomalies the mark agent.tool-spin.",
     examples: [
       { command: "agboss eval score-traces --records exports/week-12.jsonl --json" },
       {

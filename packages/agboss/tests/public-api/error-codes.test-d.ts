@@ -73,6 +73,7 @@ describe("#906 AC2: the instance code is the class's literal", () => {
       | "limit.deadline"
       | "limit.mesh-loop"
       | "limit.hops"
+      | "limit.tool-spin"
     >();
     expectTypeOf<StepError["code"]>().toExtend<StepError["code"]>();
     expectTypeOf<StepError.Agent["code"]>().toExtend<StepError["code"]>();
