@@ -15,7 +15,12 @@ for (const stores of [inMemoryStores(), sqliteStores()]) {
   registerContract(
     "lease contract",
     stores.executionLease as never,
-    [{ title: "an operator's pending directive (#1529)", cases: [...LEASE_STEER_CASES, ...LEASE_STEER_ERASURE_CASES] }],
+    [
+      {
+        title: "an operator's pending directive (#1529)",
+        cases: [...LEASE_STEER_CASES, ...LEASE_STEER_ERASURE_CASES],
+      },
+    ],
     pingOf,
   );
 }
