@@ -60,6 +60,14 @@ export interface EndedCallGuides {
   readonly isRefusedByPolicy: boolean;
 }
 
+/** The guides a prepared call keeps: a ready call's `before` hooks', a spin's reminder (#1525). */
+const preparedGuidesOf = (prepared: PreparedCall): readonly string[] =>
+  prepared.kind === "ready" || prepared.kind === "replied" ? (prepared.guides ?? []) : [];
+
+/** How the call's data ended: a call the loop did not run for a spin (#1525) is refused, as a tool's own refusal reads. */
+const endedStatusOf = (prepared: PreparedCall, output: ToolOutput<unknown> | undefined) =>
+  prepared.kind === "replied" && prepared.spin === true ? ToolDataStatus.Refused : statusOf(output);
+
 /** The guides and the frame of an ended call. */
 export async function callRemindersOf(
   tool: Pick<AnyTool, "name">,
@@ -68,10 +76,10 @@ export async function callRemindersOf(
 ): Promise<CallReminders> {
   const { prepared, output, isRefusedByPolicy } = ended;
   if (isRefusedByPolicy) return { data: refusedByPolicyData(tool) };
-  const data = { origin: originOf(tool, output), status: statusOf(output) };
+  const data = { origin: originOf(tool, output), status: endedStatusOf(prepared, output) };
   const own = output !== undefined && output.kind !== "error" ? output.guide : undefined;
   const guides = [
-    ...(prepared.kind === "ready" ? (prepared.guides ?? []) : []),
+    ...preparedGuidesOf(prepared),
     ...(own === undefined ? [] : [own]),
     ...(ended.hookGuides ?? []),
   ];

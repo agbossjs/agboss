@@ -12,6 +12,7 @@ import {
 import { validateAgentsConfig } from "../config/types.js";
 import { throwIfViolated } from "../graph/rule-error.js";
 import { configBoundViolations } from "../models/token-bound-rules.js";
+import { loopPolicyViolations } from "../graph/agent-loop/limits.js";
 import { analyseWorkflow, type FlowAnalysis } from "../flow/analyse/analyse.js";
 import { maxStepsOf as stepsLimitOf } from "../flow/analyse/steps.js";
 import { agentMetasOf } from "../flow/runtime/agents.js";
@@ -86,7 +87,10 @@ function configOf(
     ...(Object.keys(memories.settings).length === 0 ? {} : { memories: memories.settings }),
     ...judgeSettingsOf(judges.classes),
     agents: Object.fromEntries(
-      agents.map((agent) => [agent.name, agentSettings(agent, names, bundle.memoryOverrides)]),
+      agents.map((agent) => [
+        agent.name,
+        agentSettings(agent, names, bundle.memoryOverrides, bundle.loopPolicy),
+      ]),
     ),
   };
 }
@@ -107,7 +111,7 @@ function toolClassesOf(
 
 /** The config's bounds — a ceiling that is no whole number, a thinking with no budget (#1462) — before its schema reads it. */
 function validatedConfig(config: AgentsConfigOf<string>, names: readonly string[]): void {
-  throwIfViolated(configBoundViolations(config));
+  throwIfViolated([...configBoundViolations(config), ...loopPolicyViolations(config)]);
   validateAgentsConfig(config, names);
 }
 
@@ -145,6 +149,7 @@ function withApplicationDefaults(
       defaults,
       workflowWindowOf(memoryOf(options, owner.patch), owner.patch?.memoryOverrides),
     ),
+    ...(defaults?.tools?.loopPolicy === undefined ? {} : { loopPolicy: defaults.tools.loopPolicy }),
     modelCascade,
   };
 }

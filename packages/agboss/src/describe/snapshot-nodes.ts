@@ -13,7 +13,7 @@ import {
   type DescribedShape,
 } from "../flow/runtime/join-keys.js";
 import { ComponentKind } from "../flow/runtime/records.js";
-import { resolveAgentLimits } from "../graph/agent-loop/index.js";
+import { resolveAgentLimits, resolveLoopPolicy } from "../graph/agent-loop/index.js";
 import { reasoningLabel, reasoningOfThinking } from "../models/reasoning.js";
 import { resolvedModelUsesOf } from "../models/resolution.js";
 import { piiPolicyMetaOf } from "../pii/policy-checks.js";
@@ -44,6 +44,14 @@ export interface RagSnapshot {
   readonly scope: RagScope;
 }
 
+/** An agent's spin protection as its loop reads it (#1525): the thresholds, the window, the tools never counted. */
+export interface LoopPolicySnapshot {
+  readonly identicalCalls?: { readonly remindAt?: number; readonly failAt: number };
+  readonly consecutiveErrors?: { readonly remindAt?: number; readonly failAt: number };
+  readonly windowSize: number;
+  readonly ignoreTools: readonly string[];
+}
+
 /** An agent's internals. */
 export interface AgentSnapshot {
   readonly model: string;
@@ -54,6 +62,8 @@ export interface AgentSnapshot {
   readonly maxTokens: number | undefined;
   readonly maxModelCalls: number;
   readonly maxToolCalls: number;
+  /** Its declared spin protection, resolved (#1525): only an agent that declares one. */
+  readonly loopPolicy?: LoopPolicySnapshot;
   /** What its model reads of one tool result (a tool without its own) and knowledge block, in bytes (#336). */
   readonly maxResultSize: number;
   readonly uncompactedTurns: UncompactedTurns;
@@ -129,8 +139,18 @@ function modelSettingsOf(
     maxTokens: agent.maxTokens ?? defaults.models.maxTokens,
     maxModelCalls: limits.modelCalls,
     maxToolCalls: limits.toolCalls,
+    ...loopPolicyOf(agent, limits.toolCalls),
     maxResultSize: defaultMaxResultSizeOf(defaults.tools?.maxResultSize),
   };
+}
+
+/** An agent's resolved loop policy, when it declares one (#1525). */
+function loopPolicyOf(
+  agent: AgentSettings,
+  toolCalls: number,
+): { readonly loopPolicy?: LoopPolicySnapshot } {
+  const loopPolicy = resolveLoopPolicy(agent.loopPolicy, toolCalls);
+  return loopPolicy === undefined ? {} : { loopPolicy };
 }
 
 function agentOf(

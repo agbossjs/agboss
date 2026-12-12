@@ -9,6 +9,7 @@ import {
 } from "./deps.js";
 import type { AgentLoopStateType, StoredToolCall } from "./state.js";
 import { ToolDataStatus } from "./tool-data.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 
 /**
  * The tool messages of one move as its model reads them (#1527). Every content — a result, an error,
@@ -76,4 +77,19 @@ export function moveToolMessagesOf(
     return new ToolMessage({ tool_call_id: call.callId, content });
   });
   return { messages, token };
+}
+
+/**
+ * The move under the agent's `loopPolicy` (#1525): its results with the `consecutiveErrors`
+ * reminders and its entries for the visit's `spinLog`; none for an agent that declares none — the
+ * policy's module is never loaded and the loop's state never written.
+ */
+export async function collectedSpinsOf(
+  state: AgentLoopStateType,
+  deps: Pick<AgentLoopDeps, "agent">,
+): Promise<ReturnType<typeof import("./loop-policy.js").collectedSpins> | undefined> {
+  const policy = deps.agent.loopPolicy;
+  if (policy === undefined) return undefined;
+  const { collectedSpins } = await lazyLoad(import("./loop-policy.js"));
+  return collectedSpins(policy, { state, agent: deps.agent.name, spent: [] });
 }

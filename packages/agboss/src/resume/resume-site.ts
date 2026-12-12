@@ -53,3 +53,60 @@ export const schemaReasons = (
   sent: JsonSchema,
 ): readonly string[] =>
   received === undefined ? ["it is gone"] : incompatibilitiesOf(received, sent);
+
+/**
+ * An agent's declared loop policy across a resume (#1525, channel 6 of ADR-0043): a policy added or
+ * tightened on an agent the execution may still reach is a ceiling it may already be past.
+ */
+
+type LoopPolicy = NonNullable<NonNullable<Site["old"]["nodes"][string]["agent"]>["loopPolicy"]>;
+
+/**
+ * An agent's loop policy as ceilings (#1525): each threshold a count the visit may already be past —
+ * added or lowered, it is tightened —, and the window as how few calls it spares (a wider window
+ * counts more of them). Only a policy that is there now tightens anything.
+ */
+export function loopPolicyCeilings(
+  name: string,
+  was: LoopPolicy | undefined,
+  now: LoopPolicy | undefined,
+): (readonly [string, string, number | undefined, number | undefined])[] {
+  if (now === undefined) return [];
+  const prefix = `${name}: `;
+  return (["identicalCalls", "consecutiveErrors"] as const).flatMap((threshold) => [
+    [
+      prefix,
+      `loopPolicy.${threshold}.failAt`,
+      was?.[threshold]?.failAt,
+      now[threshold]?.failAt,
+    ] as const,
+    [
+      prefix,
+      `loopPolicy.${threshold}.remindAt`,
+      was?.[threshold]?.remindAt,
+      now[threshold]?.remindAt,
+    ] as const,
+  ]);
+}
+
+/**
+ * What else of a kept loop policy tightens it (#1525): a wider window counts more of the visit's
+ * calls, and a tool no longer ignored is counted now.
+ */
+export function loopPolicyWidened(
+  name: string,
+  was: LoopPolicy | undefined,
+  now: LoopPolicy | undefined,
+): string[] {
+  if (was === undefined || now === undefined) return [];
+  const window =
+    now.windowSize > was.windowSize
+      ? [
+          `${name}: loopPolicy.windowSize is ${String(now.windowSize)} now, was ${String(was.windowSize)}`,
+        ]
+      : [];
+  const counted = was.ignoreTools
+    .filter((tool) => !now.ignoreTools.includes(tool))
+    .map((tool) => `${name}: loopPolicy counts ${tool} now, it ignored it`);
+  return [...window, ...counted];
+}

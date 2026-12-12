@@ -101,6 +101,7 @@ export interface AgentSnapshot {
     readonly instructions: string;
     // (undocumented)
     readonly judges: readonly string[];
+    readonly loopPolicy?: LoopPolicySnapshot;
     // (undocumented)
     readonly maxModelCalls: number;
     readonly maxResultSize: number;
@@ -596,6 +597,24 @@ export interface LaunchSnapshot {
 }
 
 // @public
+export interface LoopPolicySnapshot {
+    // (undocumented)
+    readonly consecutiveErrors?: {
+        readonly remindAt?: number;
+        readonly failAt: number;
+    };
+    // (undocumented)
+    readonly identicalCalls?: {
+        readonly remindAt?: number;
+        readonly failAt: number;
+    };
+    // (undocumented)
+    readonly ignoreTools: readonly string[];
+    // (undocumented)
+    readonly windowSize: number;
+}
+
+// @public
 export interface McpExportContract {
     // (undocumented)
     readonly endpoint: string;
@@ -733,6 +752,7 @@ export const restingVerdicts: (old: ResumeSnapshot, next: ResumeSnapshot) => rea
 // @public
 export interface ResumeAgentLoop {
     readonly answerTools: readonly string[];
+    readonly loopPolicy?: LoopPolicySnapshot;
     // (undocumented)
     readonly maxModelCalls: number;
     // (undocumented)
@@ -1187,6 +1207,10 @@ export interface WorstCaseChild {
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "topK".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "scope".
+// src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "windowSize".
+// src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "model".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "reasoning".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "maxModelCalls".

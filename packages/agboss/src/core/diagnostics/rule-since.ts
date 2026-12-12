@@ -99,7 +99,7 @@ export const SINCE_TEXT = `
   tool-interceptor.unknown-hook tool-interceptor.unresolved-tool vcr.record-in-ci
   workflow.file-policy-required working-calendar.duplicate-name working-calendar.invalid
 0.1.3:
-  tool.missing-preferred-tool tool.unknown-parameter-prompt
+  tool.missing-preferred-tool tool.unknown-parameter-prompt limits.loop-policy-invalid
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

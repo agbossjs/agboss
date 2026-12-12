@@ -8,6 +8,7 @@ import type { Class, Provider, ServiceEntry } from "../../components/injection.j
 import type { CacheSetting, MaxTokens } from "../../config/settings-types.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type { Reasoning } from "../../models/reasoning.js";
+import type { AgentLoopPolicy } from "./agent.js";
 import type { Bytes, Milliseconds, Ttl } from "../../units/index.js";
 import type { FlowPath } from "../ast.js";
 import type { ChildPlacement } from "../child-placement.js";
@@ -63,6 +64,11 @@ export interface ToolDefaults {
    * a tool's own `maxResultSize` wins; nothing set → 128 KB.
    */
   readonly maxResultSize?: Bytes;
+  /**
+   * The spin protection of every agent of the workflow that declares none of its own (#1525): an
+   * agent's `executionLimits.loopPolicy` replaces it whole. Left out everywhere, no loop is guarded.
+   */
+  readonly loopPolicy?: AgentLoopPolicy;
 }
 
 /**

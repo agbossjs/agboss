@@ -18,6 +18,7 @@ import type {
   WorkflowOptions,
 } from "../../flow/decorators/workflow.js";
 import { optionKeys } from "../option-keys.js";
+import { LOOP_POLICY_KEYS } from "./flow.js";
 
 const MODEL_DEFAULTS = optionKeys<ModelDefaults>()([
   "model",
@@ -33,7 +34,9 @@ const GUARDRAIL_DEFAULTS = optionKeys<GuardrailDefaults>()(["model"]);
 
 const ACTION_DEFAULTS = optionKeys<ActionDefaults>()(["timeout"]);
 
-const TOOL_DEFAULTS = optionKeys<ToolDefaults>()(["maxToolCalls", "maxResultSize"]);
+const TOOL_DEFAULTS = optionKeys<ToolDefaults>()(["maxToolCalls", "maxResultSize", "loopPolicy"], {
+  loopPolicy: LOOP_POLICY_KEYS,
+});
 
 const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "sources",
