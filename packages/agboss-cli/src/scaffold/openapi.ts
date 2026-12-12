@@ -1,11 +1,15 @@
 import { ScaffoldError, ScaffoldUsageError } from "./errors.js";
 import { camelOf, namesOf } from "./names.js";
 import { dtoClassSource, dtoFileStem } from "./openapi-dto.js";
+import { authOf, type AuthModel } from "./openapi-auth.js";
 import { baseUrlOf, loadDocument, operationsOf, type OperationModel } from "./openapi-spec.js";
-import { testSource } from "./openapi-test.js";
-import { serviceSource, toolSource, type ApiNames } from "./openapi-tool.js";
+import { serviceTestSource, testSource } from "./openapi-test.js";
+import { effectOf, type ApiNames, type OperationEffect } from "./openapi-effect.js";
+import { serviceSource } from "./openapi-service.js";
+import { toolSource } from "./openapi-tool.js";
 import { need, read } from "./project-files.js";
 import { agentOf, importPath, srcDirOf, workflowGraph } from "./workflow-graph.js";
+import { projectChanges } from "./openapi-project.js";
 import { wire } from "./wire.js";
 import type { Changes, FileToWrite } from "./write.js";
 
@@ -16,6 +20,8 @@ export interface OpenApiOptions {
   readonly application?: string | undefined;
   /** Comma-separated operationIds (or full tool names); every operation when missing. */
   readonly operations?: string | undefined;
+  /** The header that keys a POST/PATCH (besides `Idempotency-Key` and `X-Idempotency-Key`). */
+  readonly idempotencyHeader?: string | undefined;
 }
 
 /** `pets` → `PetsApiService` in `services/pets-api.service.ts` (a name already ending in "api" keeps it). */
@@ -28,6 +34,7 @@ function apiNamesOf(name: string): ApiNames {
     className: service.pascal,
     field: camelOf(service),
     module: api.kebab,
+    port: api.pascal,
   };
 }
 
@@ -59,6 +66,7 @@ function operationFiles(
   op: OperationModel,
   api: ApiNames,
   baseUrl: string,
+  auth: readonly AuthModel[],
 ): FileToWrite[] {
   const base = `${dir}/tools/${op.names.kebab}`;
   return [
@@ -67,9 +75,44 @@ function operationFiles(
       content: dtoClassSource(model, op.classes),
     })),
     { path: `${base}.tool.ts`, content: toolSource(op, api) },
-    { path: `${base}.tool.test.ts`, content: testSource(op, baseUrl) },
+    { path: `${base}.tool.test.ts`, content: testSource(op, baseUrl, api, auth) },
   ];
 }
+
+/** The API's client and its test, side by side. */
+function clientFiles(
+  servicePath: string,
+  api: ApiNames,
+  of: {
+    readonly baseUrl: string;
+    readonly source: string;
+    readonly kinds: ReadonlySet<OperationEffect>;
+    readonly auth: readonly AuthModel[];
+  },
+): FileToWrite[] {
+  return [
+    { path: servicePath, content: serviceSource(api, of.baseUrl, of.source, of.kinds, of.auth) },
+    {
+      path: servicePath.replace(/\.ts$/, ".test.ts"),
+      content: serviceTestSource(api, of.baseUrl, of.auth),
+    },
+  ];
+}
+
+/** The agent with every operation's tool in its `tools`. */
+const wireTools = (agent: FileToWrite, operations: readonly OperationModel[], dir: string) =>
+  operations.reduce(
+    (file, op) =>
+      wire(
+        file,
+        "Agent",
+        "tools",
+        `${op.names.pascal}Tool`,
+        `${op.names.pascal}Tool`,
+        importPath(agent.path, `${dir}/tools/${op.names.kebab}.tool.ts`),
+      ),
+    agent,
+  );
 
 /**
  * `agboss generate openapi <name> --url <document> --workflow <name>-workflow --agent <name>-agent`: one tool per
@@ -90,29 +133,32 @@ export async function planOpenApi(
   const agent = read(root, agentPath);
   const api = apiNamesOf(name);
   const document = await loadDocument(root, url);
-  const operations = selected(operationsOf(document), options.operations);
+  const operations = selected(
+    operationsOf(document, options.idempotencyHeader),
+    options.operations,
+  );
   if (operations.length === 0) throw new ScaffoldError(`${url}: the document has no operations`);
   const baseUrl = baseUrlOf(document, url);
-  const wired = operations.reduce(
-    (file, op) =>
-      wire(
-        file,
-        "Agent",
-        "tools",
-        `${op.names.pascal}Tool`,
-        `${op.names.pascal}Tool`,
-        importPath(agent.path, `${dir}/tools/${op.names.kebab}.tool.ts`),
-      ),
-    agent,
-  );
+  const auth = authOf(document, name);
+  const kinds = new Set(operations.map(effectOf));
   const servicePath = `${dir}/services/${api.module}.service.ts`;
+  const project = projectChanges(root, {
+    dir,
+    application: options.application,
+    auth,
+    kinds,
+    agentPath,
+    client: { className: api.className, path: servicePath },
+  });
   return {
     create: [
-      { path: servicePath, content: serviceSource(api, baseUrl, url) },
-      ...operations.flatMap((op) => operationFiles(dir, op, api, baseUrl)),
+      ...project.create,
+      ...clientFiles(servicePath, api, { baseUrl, source: url, kinds, auth }),
+      ...operations.flatMap((op) => operationFiles(dir, op, api, baseUrl, auth)),
     ],
     modify: [
-      wired,
+      ...project.modify,
+      wireTools(agent, operations, dir),
       wire(
         module,
         "Workflow",

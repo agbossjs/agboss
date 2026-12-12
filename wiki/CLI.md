@@ -131,7 +131,17 @@ end `agboss generate` regenerates `.agboss/types.d.ts`. Nothing existing is over
 an unexpected file shape is an error, and nothing is written; `--force` regenerates the files and
 keeps the existing wiring. `agboss g openapi <name> --url <spec>` writes one tool per OpenAPI 3
 operation (DTOs, a client `services/<name>-api.service.ts`, tests; each tool `<operation>-tool`), wired
-into `--agent`. `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
+into `--agent`, and written to pass `agboss check` as it is (#1526): the client is one
+`@AllowAmbientEffects` `@Injectable({ effect: "writes-external" })` class served by up to three `@Port`s
+(`<Name>ApiReadPort`, `<Name>ApiIdempotentWritePort`, `<Name>ApiExternalWritePort`), and each tool takes
+the port its HTTP method needs with `timeout: seconds(30)` — `GET` / `HEAD` / `OPTIONS` are
+`effect: "read-only"`, `PUT` / `DELETE` `effect: "idempotent"` inside `Idempotency.fenced`, a `POST` /
+`PATCH` that declares an `Idempotency-Key` / `X-Idempotency-Key` header (or the one named by
+`--idempotency-header <Name>`) `effect: "idempotent"` inside `Idempotency.sendOnce` with
+`OutboundRecovery.replayWithin(hours(24))`, and any other write `effect: "at-least-once"` with a
+`reason` (never called idempotent). The document's global `security` (`http` bearer or basic, `apiKey`
+in a header or the query) becomes a `secret("<NAME>_API_KEY")` key of `src/config/app.env.ts`; a test per
+tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)). `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
 kept execution to an eval suite ([Eval suites](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)).
 
 ## Project skills for coding agents (#305)

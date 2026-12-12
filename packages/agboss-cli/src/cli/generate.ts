@@ -19,6 +19,7 @@ const GENERATE_OPTIONS = [
   "folder",
   "url",
   "operations",
+  "idempotency-header",
   "target",
 ] as const;
 
@@ -77,7 +78,10 @@ async function plannedBy(context: CommandContext): Promise<Planned> {
       missing ? "--missing belongs to generate test" : `unexpected argument ${more[0] ?? ""}`,
     );
   const options = Object.fromEntries(
-    GENERATE_OPTIONS.map((option) => [option, textOption(context.values, option)]),
+    GENERATE_OPTIONS.map((option) => [
+      option.replace(/-(\w)/g, (_match, letter: string) => letter.toUpperCase()),
+      textOption(context.values, option),
+    ]),
   );
   return planOf(context, kind, name, options);
 }
