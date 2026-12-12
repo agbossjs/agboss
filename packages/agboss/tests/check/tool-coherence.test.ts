@@ -52,7 +52,7 @@ class TextDto {
   text!: string;
 }
 
-const untypedTool = Tool as unknown as (options: object) => (cls: Class) => AgentToolClass;
+const untypedTool = Tool as (options: object) => (cls: Class) => AgentToolClass;
 
 const readFileTool = (): AgentToolClass =>
   untypedTool({
