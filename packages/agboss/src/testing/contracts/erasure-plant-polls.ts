@@ -21,13 +21,16 @@ export const polledActorOf = (tenantId: string): string =>
 /** The claim token of the plan's polls. */
 const TOKEN = "erasure-contract-poll";
 
-/** A sent pause of `subject`, its poll due at nine and claimed then until ten: what `resolveOnPoll` answers under `TOKEN`. */
+/**
+ * A sent pause of `subject`, its poll due at nine and claimed then until ten: what `resolveOnPoll` answers under `TOKEN`.
+ * `undefined` when the store did not claim it (a broken store: the cases that read the poll's actor then name the gap).
+ */
 export async function claimedPoll(
   pauses: PausedExecutionRepository,
   subject: Subject,
   pauseId: string,
   input: string,
-): Promise<PauseRecord> {
+): Promise<PauseRecord | undefined> {
   const { tenantId, threadId, rootExecutionId } = subject;
   await pauses.findOrCreateByStepKey({
     ...pauseOf(pauseId, `${rootExecutionId}:poll-agent:1:${pauseId}`),
@@ -38,9 +41,7 @@ export async function claimedPoll(
     input: { text: input },
   });
   await pauses.markSentByTenantIdAndPauseId(tenantId, pauseId, RECIPIENTS, undefined, NINE);
-  const claimed = await pauses.claimPoll(tenantId, pauseId, NINE, TEN, TOKEN);
-  if (claimed === undefined) throw new Error(`the poll of ${pauseId} was not claimed`);
-  return claimed;
+  return pauses.claimPoll(tenantId, pauseId, NINE, TEN, TOKEN);
 }
 
 /** Answers the claimed poll of `pauseId` as the store is asked to by the core: with the actor the channel verified. */
@@ -69,7 +70,13 @@ export async function plantPolledPause(
   const pauses = stores.pausedExecutions;
   if (pauses === undefined) return;
   const pauseId = `polled-${subject.tenantId}-${subject.ownerId}`;
-  await claimedPoll(pauses, subject, pauseId, ledger.of(subject, "pausedExecutions.polled"));
-  const answered = await answeredPoll(pauses, subject, pauseId, polledActorOf(subject.tenantId));
-  if (answered === undefined) throw new Error(`the poll of ${pauseId} was not answered`);
+  const claimed = await claimedPoll(
+    pauses,
+    subject,
+    pauseId,
+    ledger.of(subject, "pausedExecutions.polled"),
+  );
+  // a store that did not claim it keeps no polled actor: the polled actor's case names the gap
+  if (claimed !== undefined)
+    await answeredPoll(pauses, subject, pauseId, polledActorOf(subject.tenantId));
 }

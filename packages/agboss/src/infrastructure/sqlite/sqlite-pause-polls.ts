@@ -79,7 +79,7 @@ export abstract class SqlitePausePollStore extends SqlitePauseQueryRepository {
 
   /**
    * One transaction: the pause read, the change planned, written over the status it was read at
-   * and its notices appended — all or nothing. The changed record, or `undefined`.
+   * and its notices appended — all or nothing. The changed record as written (the actor guard applied), or `undefined`.
    */
   protected change(
     tenantId: string,
@@ -93,7 +93,8 @@ export abstract class SqlitePausePollStore extends SqlitePauseQueryRepository {
       if (change === undefined) return undefined;
       oneRowChanged(this.pauses.write(change.pause, current.status) ? 1 : 0);
       this.notices.append(change.pause, change.notices);
-      return change.pause;
+      // the row as written: an anonymised actor as its pseudonym (#1471), never the plan's raw id
+      return this.pauses.guarded(change.pause);
     });
   }
 }

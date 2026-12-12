@@ -44,8 +44,9 @@ export function reassignedIn(
     oneRowChanged(rows.pauses.write(change.pause, current.status) ? 1 : 0);
     rows.notices.append(change.pause, change.notices);
     // in place: the changed pause itself; otherwise the replacement is inserted
-    if (change.inserted === undefined) return change.pause;
+    // the rows as written: an anonymised actor as its pseudonym (#1471)
+    if (change.inserted === undefined) return rows.pauses.guarded(change.pause);
     rows.pauses.insert(change.inserted);
-    return change.inserted;
+    return rows.pauses.guarded(change.inserted);
   });
 }

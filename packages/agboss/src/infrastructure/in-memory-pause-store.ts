@@ -51,8 +51,8 @@ export class InMemoryPauseStore extends InMemoryPausePollStore {
         pause.stepKey,
       );
       if (found !== undefined) return copiedPause(found);
-      this.book.insert(pause);
-      return copiedPause(pause);
+      // the record as kept: an assignee anonymised before the pause opened as its pseudonym (#1471)
+      return copiedPause(this.book.insert(pause));
     });
   }
 

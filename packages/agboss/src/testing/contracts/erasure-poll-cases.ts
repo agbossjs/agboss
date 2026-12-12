@@ -30,7 +30,7 @@ const othersThan = (tenantId: string): Canary[] => [
 ];
 
 const anonymisedCase = (target: ErasureContractTarget): ErasureCase => ({
-  name: "a poll's actor (resolveOnPoll…, #1520) is kept in the raw rows, and its anonymisation leaves it nowhere — every other actor and canary where they were",
+  name: "a poll's actor (resolveOnPoll…, #1520) is kept in the raw rows, and erasing that actor removes it from every row — every other actor and canary where they were",
   run: () =>
     inWorld(target, async (world) => {
       const { pausedExecutions } = world.world.stores;
@@ -67,7 +67,8 @@ const guardedCase = (target: ErasureContractTarget): ErasureCase => ({
       await plantAll(world.world.stores, world.ledger);
       const actorId = polledActorOf(subject.tenantId);
       // a poll claimed before the erasure and answered after it: the instance had read the actor from its channel
-      await claimedPoll(pausedExecutions, subject, "polled-late", "polled late");
+      const claimed = await claimedPoll(pausedExecutions, subject, "polled-late", "polled late");
+      expect(claimed, "the store claims a due poll (or the case proves nothing)").toBeDefined();
       await erased(world, { tenantId: subject.tenantId, actorId });
       const answered = await answeredPoll(pausedExecutions, subject, "polled-late", actorId);
       expect(answered?.answer?.actor?.id).toBeTypeOf("string");
