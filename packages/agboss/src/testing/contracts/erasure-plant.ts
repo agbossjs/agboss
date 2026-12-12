@@ -7,6 +7,7 @@ import {
   plantOutboundCalls,
 } from "./erasure-plant-effects.js";
 import { plantPauses, plantRecords } from "./erasure-plant-records.js";
+import { plantPolledPause } from "./erasure-plant-polls.js";
 import {
   plantChildQueue,
   plantHistory,
@@ -39,6 +40,7 @@ export async function plantSubject(
   await plantCheckpoints(stores, subject, ledger);
   await plantRecords(stores, subject, ledger);
   await plantPauses(stores, subject, ledger);
+  await plantPolledPause(stores, subject, ledger);
   await plantTree(stores, subject, ledger);
   await plantChildQueue(stores, subject, ledger);
   await plantMessages(stores, subject, ledger);

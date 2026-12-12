@@ -13,7 +13,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
-      "tests/app/{pause-poll,pause-poll-faults,pause-poll-units,poll-gate-units}.test.ts",
+      "tests/app/{pause-poll,pause-poll-faults,pause-poll-units,poll-gate-units,poll-actor-units}.test.ts",
+      "tests/channels/poll-actor.test.ts",
       "tests/application/pause-poll-look.test.ts",
       "tests/channels/channel-poll-rules.test.ts",
       "tests/infrastructure/pause-poll-transitions.test.ts",
