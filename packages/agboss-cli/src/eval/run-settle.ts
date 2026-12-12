@@ -30,6 +30,7 @@ import { printRunTable } from "./run-report.js";
 import { replayLinesOf } from "./replay-lines.js";
 import { attributedOf } from "./intent-attribution.js";
 import { withDrift } from "./drift-cli.js";
+import { reportSpinsOf, spinLinesOf, spinPartOf } from "./spin-findings.js";
 
 /** What is done with a suite's run once it ran (#396, #864): its table, the baseline's verdicts, the files. */
 
@@ -91,6 +92,9 @@ export async function settledOf(
 ): Promise<Settled> {
   const baseline = baselineOf(context, found.name, tier);
   printRunTable(context, ran);
+  // a failed run whose trace shows a tool spin (#1525): advice, never a verdict
+  const spins = reportSpinsOf(ran);
+  spinLinesOf(spins, spins.length).forEach(context.say);
   replayLinesOf(ran).forEach(context.say);
   if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
   const comparison = comparedOf(baseline, ran, correlated);
@@ -137,7 +141,7 @@ export async function finishedOf(
     saved.failure;
   const files = [...settled.files, ...saved.files];
   return {
-    result: settled.report,
+    result: { ...settled.report, ...spinPartOf(reportSpinsOf(settled.report)) },
     ...(files.length === 0 ? {} : { created: files }),
     warnings: [...warnings, ...settled.warnings, ...saved.notes],
     ...(failure === undefined ? {} : { failure }),
