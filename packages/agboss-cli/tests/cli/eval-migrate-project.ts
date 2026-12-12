@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect } from "vitest";
 import { agboss, envelope } from "./agboss.js";
+import { copyFolderBesideFixture } from "./eval-dataset-copy.js";
 
 /** A project for the migration tests (#1031): a copy of the casesFrom fixture whose cases a person signed (real ssh-keygen). */
 
@@ -75,7 +76,7 @@ function toolsOf(dir: string, key: string, env: NodeJS.ProcessEnv) {
 export async function signedProject(): Promise<
   ReturnType<typeof toolsOf> & { elsewhere: () => ReturnType<typeof toolsOf> }
 > {
-  const dir = mkdtempSync(join(FIXTURE, "..", "eval-dataset-copy-"));
+  const dir = copyFolderBesideFixture(FIXTURE, "eval-dataset-copy-");
   copies.push(dir);
   cpSync(FIXTURE, dir, { recursive: true });
   writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
@@ -95,7 +96,7 @@ export async function signedProject(): Promise<
   );
   expect(first.code, first.stderr).toBe(0);
   const elsewhere = (): ReturnType<typeof toolsOf> => {
-    const copy = mkdtempSync(join(FIXTURE, "..", "eval-dataset-copy-"));
+    const copy = copyFolderBesideFixture(FIXTURE, "eval-dataset-copy-");
     copies.push(copy);
     cpSync(dir, copy, { recursive: true });
     return toolsOf(copy, key, env);

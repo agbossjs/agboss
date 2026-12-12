@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { bundleOfRecords, canarySweep } from "@agboss/core/internal";
 import { afterAll, describe, expect, it } from "vitest";
 import { agboss, envelope } from "./agboss.js";
+import { copyFolderBesideFixture } from "./eval-dataset-copy.js";
 import type { Result } from "./eval-migrate-project.js";
 
 const FIXTURE = new URL("../fixtures/cli/eval-dataset", import.meta.url).pathname;
@@ -23,10 +24,13 @@ afterAll(() => {
   for (const dir of copies) rmSync(dir, { recursive: true, force: true });
 });
 
-function tempDir(base: string, prefix: string): string {
-  const dir = mkdtempSync(join(base, prefix));
+function tracked(dir: string): string {
   copies.push(dir);
   return dir;
+}
+
+function tempDir(base: string, prefix: string): string {
+  return tracked(mkdtempSync(join(base, prefix)));
 }
 
 const hiddenRecords = [
@@ -36,7 +40,7 @@ const hiddenRecords = [
 ];
 
 async function custodianProject() {
-  const dir = tempDir(join(FIXTURE, ".."), "eval-holdout-copy-");
+  const dir = tracked(copyFolderBesideFixture(FIXTURE, "eval-holdout-copy-"));
   cpSync(FIXTURE, dir, { recursive: true });
   writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
 
