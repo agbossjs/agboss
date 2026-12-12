@@ -7,8 +7,8 @@ endpoint: the project's own server exposes the two methods.
 
 | Probe | What it checks | I/O |
 | --- | --- | --- |
-| `app.checkLiveness()` | the application — `Unhealthy` (`stopping`) from `app.close()` on; the recovery loop — `Unhealthy` (`stuck: …`) when its last sweep ended more than three sweep intervals (90 s) ago on the `Clock` | none |
-| `app.checkReadiness()` | liveness's components; every store's `ping()`; every model provider's circuit breaker (open → `Degraded`); every `@HealthCheck` of `@Application({ healthChecks })` | one round trip per store, the breakers' state, the project's checks |
+| `app.checkLiveness()` | the application — `Unhealthy` (`stopping`) from `app.close()` on; the recovery loop and the pause timers — `Unhealthy` (`stopped`, or `stuck: …` when the last sweep or tick ended more than three intervals ago on the `Clock`); the build and the sealed packages, when the instance checks them | none |
+| `app.checkReadiness()` | liveness's components; one `ping()` per storage component; every model provider's circuit breaker (open or half-open → `Degraded`); the executions the framework holds (`Degraded` while any); every `@HealthCheck` of `@Application({ healthChecks })` | one round trip per storage component, the breakers' state, one read of the holds, the project's checks |
 
 Neither call ever rejects. Readiness runs its checks at once, each under its own timeout on the
 application's `Clock` (stores and model providers `seconds(2)`, a project check its `timeout`); a
@@ -17,19 +17,24 @@ message or `timed out after 2 s`. No check calls a model: a provider's breaker i
 `RateLimitRepository`, where every instance keeps it ([Model providers](Model-providers#retry-rate-limit-and-circuit-breaker)).
 
 
-Probes say whether an instance can serve; how busy it is — its step slots, held leases, the
-queued work of the whole application — are its [metrics](Metrics) (#485).
+Probes say whether an instance can serve. How full it is — every step slot of
+`@Application({ maxConcurrentSteps })` taken — is no component: it is `isBusy` on the report
+(below), and the numbers (step slots, held leases, the queued work of the whole application) are its
+[metrics](Metrics) (#485).
 
 ## The report
 
 ```json
 {
   "status": "degraded",
+  "isBusy": false,
+  "isAlive": true,
+  "isReady": true,
   "components": [
     { "name": "shop-application", "kind": "application", "status": "healthy", "duration": 0 },
     { "name": "recovery-loop", "kind": "recovery-loop", "status": "healthy", "duration": 0 },
-    { "name": "SqliteCostLedgerRepository", "kind": "store", "status": "healthy", "duration": 1 },
-    { "name": "SqliteCheckpointSaver", "kind": "store", "status": "healthy", "duration": 0 },
+    { "name": "pause-timers", "kind": "pause-timers", "status": "healthy", "duration": 0 },
+    { "name": "shop-database-storage", "kind": "storage", "status": "healthy", "duration": 1 },
     {
       "name": "openrouter-model-provider",
       "kind": "model-provider",
@@ -37,28 +42,37 @@ queued work of the whole application — are its [metrics](Metrics) (#485).
       "reason": "circuit breaker open until 2026-10-21T09:01:00.000Z",
       "duration": 0
     },
-    { "name": "crm-health-check", "kind": "project", "status": "healthy", "duration": 42 },
-    {
-      "name": "step-slots",
-      "kind": "step-slots",
-      "status": "degraded",
-      "reason": "32 of 32 step slots busy, 7 steps waiting",
-      "duration": 0
-    }
+    { "name": "held-executions", "kind": "held-executions", "status": "healthy", "duration": 3 },
+    { "name": "crm-health-check", "kind": "health-check", "status": "healthy", "duration": 42 }
   ]
 }
 ```
 
-- `HealthReport { status, components }` — `status` is the worst component's:
-  `HealthStatus.Healthy` < `Degraded` < `Unhealthy`.
+- `HealthReport { status, components, isBusy, isAlive, isReady }` — `status` is the worst
+  component's: `HealthStatus.Healthy` < `Degraded` < `Unhealthy`. `isAlive` is `status` not
+  `Unhealthy`; `isBusy` is `true` while every step slot of the instance is taken (#332, only with
+  `@Application({ maxConcurrentSteps })`; never `true` without a cap) — orthogonal to `status`, so
+  a full queue never hides a `Degraded` component; `isReady` is alive and not busy
+  ([Several instances](Several-instances#an-instances-cap-on-steps-332)). Both probes carry them.
 - `HealthComponentReport { name, kind, status, reason?, duration }` — `kind` a
-  `HealthComponentKind`: `Application` (its `name` the application's), `RecoveryLoop`
-  (`recovery-loop`), `Store` (the implementation's class: one per #265 contract and the checkpoint
-  saver), `ModelProvider` (the provider's `name`), `Project` (the check's `name`), `StepSlots`
-  (`step-slots`, #332: only when `@Application({ maxConcurrentSteps })` is set — readiness only,
-  `Degraded` while every step slot of the instance is busy, its `reason` the busy, the cap and the
-  waiting steps; [Several instances](Several-instances#an-instances-cap-on-steps-332)); `duration` in
-  milliseconds on the `Clock`.
+  `HealthComponentKind`; `duration` in milliseconds on the `Clock`. The kinds, and which probe has
+  them:
+  - `Application` (`application`; liveness and readiness) — its `name` the application's.
+  - `RecoveryLoop` (`recovery-loop`; both) — `Unhealthy` when `stopped` or stuck.
+  - `PauseTimers` (`pause-timers`; both, #940) — the same for the pause timers' ticks.
+  - `Build` (`build`; both, #1461) — its `name` the build id; only when the instance checks its
+    build, and `Degraded` when it started unattested on purpose, its `reason` why.
+  - `PackageProvenance` (`package-provenance`; both, #1485) — one per sealed `@agboss/*` package,
+    `name` `<package>@<version> <commit>`; `Degraded` while a signed override stands.
+  - `Storage` (`storage`; readiness) — one per storage component (`@DatabaseStorage`,
+    `@ClusterStorage`, `@ObjectStorage`, #1321), its `name` the component's: the stores its driver
+    creates share a connection, so one `ping()` reaches them all. A store the application replaced
+    or brought itself is its own component, named by its class.
+  - `ModelProvider` (`model-provider`; readiness) — the provider's `name`; `Degraded` while its
+    breaker is open or half-open, `Healthy` for a provider with no breaker.
+  - `HeldExecutions` (`held-executions`; readiness, #1458) — `Degraded` while the framework holds
+    any execution, its `reason` the count and the reasons.
+  - `HealthCheck` (`health-check`; readiness) — a project's `@HealthCheck`, its `name`.
 
 ## A project's own check
 
@@ -147,9 +161,9 @@ Every store contract of #265 — `CostLedgerRepository`, `ExecutionRecordReposit
 the store answers and rejects with why when it does not, never a scan. The in-memory defaults
 resolve; the SQLite ones run `SELECT 1` on their connection (a closed connection or an unreadable
 file rejects). A project's own implementation adds it — a Redis one `PING`, a SQL one `SELECT 1`.
-The checkpoint saver is LangGraph's contract: the framework's own (the in-memory default,
-`SqliteCheckpointSaver`) have a `ping()`; any other saver is asked for the latest checkpoint of a
-thread that does not exist — one read, nothing written.
+The checkpoint saver is LangGraph's contract: one with a `ping()` (the in-memory default,
+`SqliteCheckpointSaver`) is pinged as part of its storage component; a saver without one is not
+probed.
 
 ## Testing
 
@@ -195,5 +209,3 @@ test("a CRM that does not answer within its timeout counts as failed", async ({
   expect((await pending).status).toBe(HealthStatus.Unhealthy); // "timed out after 2 s"
 });
 ```
-
-Later (#332): the instance's free execution slots join the components (`Degraded` when full).

@@ -7,13 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { agboss, envelope } from "./agboss.js";
+import { copyFolderBesideFixture } from "./eval-dataset-copy.js";
 
 const FIXTURE = new URL("../fixtures/cli/eval-dataset", import.meta.url).pathname;
 const project = (): string => mkdtempSync(join(tmpdir(), "agboss-eval-dataset-"));
 /** A copy of the fixture beside it (its imports are relative to its depth), removed after the file. */
 const copies: string[] = [];
 const copyOfFixture = (): string => {
-  const copy = mkdtempSync(join(FIXTURE, "..", "eval-dataset-copy-"));
+  const copy = copyFolderBesideFixture(FIXTURE, "eval-dataset-copy-");
   cpSync(FIXTURE, copy, { recursive: true });
   copies.push(copy);
   return copy;

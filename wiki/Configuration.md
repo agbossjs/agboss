@@ -253,8 +253,8 @@ method — see [Memory Management](Memory-Management).
 ## `healthChecks` — the project's readiness checks (#300)
 
 `@Application({ healthChecks: [CrmHealthCheck] })` lists the `@HealthCheck` classes
-`app.checkReadiness()` runs besides the framework's own (the stores, the model providers' breakers,
-the recovery loop) — the only place they are listed; each has its own `timeout`
+`app.checkReadiness()` runs besides the framework's own (the storage components, the model providers' breakers,
+the recovery loop and pause timers, the held executions) — the only place they are listed; each has its own `timeout`
 ([Health checks](Health-checks)). `[health.not-a-health-check]`, `[health.duplicate-name]` and
 `[name.not-kebab-case]` at assembly.
 

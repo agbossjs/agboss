@@ -1,3 +1,4 @@
+import { LIFECYCLE_HOOKS } from "../../components/container/lifecycle-hooks.js";
 import type { Class } from "../../components/injection.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 import { inSqliteOperation } from "./sqlite-served.js";
@@ -13,13 +14,7 @@ export interface SqliteGateOptions {
 }
 
 /** Members that are lifecycle hooks or the constructor: never queued. */
-const NEVER_GATED: ReadonlySet<string> = new Set([
-  "constructor",
-  "onDestroy",
-  "onInit",
-  "onStart",
-  "onStop",
-]);
+const NEVER_GATED: ReadonlySet<string> = new Set(["constructor", ...LIFECYCLE_HOOKS]);
 
 type AnyFunction = (this: object, ...args: unknown[]) => unknown;
 

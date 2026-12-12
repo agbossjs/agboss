@@ -1,12 +1,13 @@
 // Lint rule `agboss/no-component-state` (#261, #388): a component is one instance for the whole
 // application instance, and one execution is not tied to one instance (after a pause another
 // instance may continue it), so a component keeps no state. Flags `this.x = …` (and `this.x++`,
-// `this.x += …`) outside the constructor and the lifecycle hooks (`onInit`, `onReady`, `onBeforeDestroy`, `onDestroy`) of a class decorated with a framework component decorator
+// `this.x += …`) outside the constructor and the lifecycle hooks (`onInit`, `onStart`, `onReady`, `onStop`, `onBeforeDestroy`, `onDestroy`) of a class decorated with a framework component decorator
 // — unless the class carries `@AllowInProcessState({ reason })` (#1460).
 // A component reads the execution from the live `ExecutionContext`; data that outlive a step live
 // in the graph state; caches and deduplication are the project's own service over external storage.
 import { AST_NODE_TYPES, type TSESLint, type TSESTree } from "@typescript-eslint/utils";
 import { COMPONENT_DECORATORS } from "../components/component-decorators.js";
+import { LIFECYCLE_HOOKS } from "../components/container/lifecycle-hooks.js";
 
 /** The decorators that make a class a component the container creates once (#402: one list). */
 const COMPONENT_DECORATOR_NAMES: ReadonlySet<string> = new Set(COMPONENT_DECORATORS);
@@ -51,18 +52,13 @@ function allowsInProcessState(cls: ClassNode): boolean {
 }
 
 /** The container's lifecycle hooks: a field set only there is wired once, before or after the work (#1324). */
-const LIFECYCLE_HOOKS: ReadonlySet<string> = new Set([
-  "onInit",
-  "onReady",
-  "onBeforeDestroy",
-  "onDestroy",
-]);
+const LIFECYCLE_HOOK_NAMES: ReadonlySet<string> = new Set(LIFECYCLE_HOOKS);
 
 const isLifecycleHook = (node: TSESTree.Node): boolean =>
   node.type === AST_NODE_TYPES.MethodDefinition &&
   node.key.type === AST_NODE_TYPES.Identifier &&
   !node.computed &&
-  LIFECYCLE_HOOKS.has(node.key.name);
+  LIFECYCLE_HOOK_NAMES.has(node.key.name);
 
 const isConstructor = (node: TSESTree.Node): boolean =>
   (node.type === AST_NODE_TYPES.MethodDefinition && node.kind === "constructor") ||

@@ -2,15 +2,11 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import { OBSERVER_HOOKS, type ObserverHook } from "../core/observer-hooks.js";
 import { observerOf } from "../core/observer-hooks.js";
 import { kebabNameProblem } from "../flow/names.js";
+import { LIFECYCLE_HOOKS } from "./container/lifecycle-hooks.js";
 import { tokenName, type Class } from "./injection.js";
 
 /** Component lifecycle hooks (`OnReady`, …): an observer may have them, they are not observer hooks. */
-const LIFECYCLE_HOOKS: ReadonlySet<string> = new Set([
-  "onInit",
-  "onReady",
-  "onBeforeDestroy",
-  "onDestroy",
-]);
+const LIFECYCLE_HOOK_NAMES: ReadonlySet<string> = new Set(LIFECYCLE_HOOKS);
 const HOOKS: ReadonlySet<string> = new Set(OBSERVER_HOOKS);
 const HOOK_LIKE = /^on[A-Z]/;
 
@@ -58,7 +54,7 @@ export function closestHook(name: string): ObserverHook {
 function observerViolations(cls: Class): string[] {
   const methods = methodNamesOf(cls);
   const unknown = methods.filter(
-    (name) => HOOK_LIKE.test(name) && !HOOKS.has(name) && !LIFECYCLE_HOOKS.has(name),
+    (name) => HOOK_LIKE.test(name) && !HOOKS.has(name) && !LIFECYCLE_HOOK_NAMES.has(name),
   );
   const violations = unknown.map(
     (name) =>

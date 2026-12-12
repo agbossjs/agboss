@@ -1,3 +1,4 @@
+import { LIFECYCLE_HOOKS } from "@agboss/core/internal";
 import ts from "typescript";
 import { closureOfStatement } from "./closure.js";
 import { decoratorNamed } from "./effects/declared.js";
@@ -38,12 +39,7 @@ export interface StateFinding {
 }
 
 /** The container's lifecycle hooks: a field set only there is wired once, before or after the work. */
-const LIFECYCLE_HOOKS: ReadonlySet<string> = new Set([
-  "onInit",
-  "onReady",
-  "onBeforeDestroy",
-  "onDestroy",
-]);
+const LIFECYCLE_HOOK_NAMES: ReadonlySet<string> = new Set(LIFECYCLE_HOOKS);
 
 const isStatic = (node: ts.Node): boolean =>
   (ts.getModifiers(node as ts.HasModifiers) ?? []).some(
@@ -89,7 +85,7 @@ function methodBody(
   const hook =
     !wantStatic &&
     !ts.isComputedPropertyName(member.name) &&
-    LIFECYCLE_HOOKS.has(member.name.getText());
+    LIFECYCLE_HOOK_NAMES.has(member.name.getText());
   return hook || member.body === undefined ? [] : [member.body];
 }
 

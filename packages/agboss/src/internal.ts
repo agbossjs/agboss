@@ -14,6 +14,7 @@ export {
   COMPONENT_DECORATORS,
   type ComponentDecoratorName,
 } from "./components/component-decorators.js";
+export { LIFECYCLE_HOOKS } from "./components/container/lifecycle-hooks.js";
 export { ProfileError, ProfileErrorReason } from "./config/profile-error.js";
 export { profileProblemsOf, type ProfileProblem } from "./config/check-profiles.js";
 export { configJsonSchemaOf } from "./config/config-json-schema.js";

@@ -35,7 +35,22 @@ class OnlyTypo {
 /** Lifecycle hooks are not observer hooks, and not typos either. */
 @Observer()
 class LifecycleObserver {
+  onInit(): void {
+    /* lifecycle */
+  }
+  onStart(): void {
+    /* lifecycle */
+  }
   onReady(): void {
+    /* lifecycle */
+  }
+  onStop(): void {
+    /* lifecycle */
+  }
+  onBeforeDestroy(): void {
+    /* lifecycle */
+  }
+  onDestroy(): void {
     /* lifecycle */
   }
   onAgentStart(): void {

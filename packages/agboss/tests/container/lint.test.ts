@@ -1,6 +1,7 @@
 import { ESLint } from "eslint";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { LIFECYCLE_HOOKS } from "../../src/components/container/lifecycle-hooks.js";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const RULE = "agboss/no-component-state";
@@ -60,6 +61,23 @@ describe("#261 AC2: `this.x = …` outside the constructor of a component is a l
 
     expect([onInit, arrow, callback].map((found) => found.length)).toEqual([0, 1, 1]);
     expect(arrow[0]).toContain("outside the constructor of a @Injectable");
+  }, 180_000);
+
+  it.each(LIFECYCLE_HOOKS)(
+    "allows it in %s: every hook the container calls is wired once, not state (#1324)",
+    async (hook) => {
+      const found = await findings(service(`  ${hook}(): void {\n    this.cache = ['a'];\n  }`));
+
+      expect(found).toEqual([]);
+    },
+    180_000,
+  );
+
+  it("flags a method that only looks like a hook (`onStarted`, `onStopped`)", async () => {
+    const started = await findings(service("  onStarted(): void {\n    this.cache = [];\n  }"));
+    const stopped = await findings(service("  onStopped(): void {\n    this.cache = [];\n  }"));
+
+    expect([started.length, stopped.length]).toEqual([1, 1]);
   }, 180_000);
 
   it("allows it in the constructor, in locals, in a function with its own `this` and outside components", async () => {
