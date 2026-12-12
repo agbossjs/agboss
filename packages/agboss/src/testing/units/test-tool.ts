@@ -1,3 +1,4 @@
+import { isToolRefusal } from "../../tools/index.js";
 import { inComponent } from "../../app/effect-guard.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
@@ -40,7 +41,7 @@ const toolMetaOf = (tool: Class): ToolMeta => requireComponent(tool, "tool", "te
  * `timeout` (default the tool's `timeout`) on the runner's clock, `SpendRecorder` records into
  * the call's `spend` as `tool:<name>` — and validates the output. A failure rejects as it was
  * thrown: the tool's own error, `ToolTimeoutError`, or `ValidationError.DtoInvalid` for an input or output
- * that does not fit.
+ * that does not fit; a `ToolRefusal` (#1527), returned or thrown, rejects as that refusal.
  */
 export function toolUnit<
   TTool extends Class<ToolInstance>,
@@ -70,6 +71,8 @@ export function toolUnit<
     const instance = site.instanceOf(tool) as RunnableTool;
     return site.run(frame, async () => {
       const produced = await inComponent(meta.name, meta.effect, () => instance.execute(valid));
+      // a refusal (#1527) rejects as a thrown one does: the test reads it with `rejects`
+      if (isToolRefusal(produced)) throw produced;
       return validate(meta.output, produced) as ToolOutputOf<InstanceType<TTool>>;
     });
   };

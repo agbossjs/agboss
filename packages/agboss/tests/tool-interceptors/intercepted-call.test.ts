@@ -75,6 +75,7 @@ const chainOf = (type: Class, instance: object): RuntimeToolInterceptor[] => [
     toolType: OrderStatusTool,
     beforeMethod: methodsOf(type).before.get(OrderStatusTool),
     afterMethod: methodsOf(type).after.get(OrderStatusTool),
+    afterErrorMethod: undefined,
   },
 ];
 

@@ -33,7 +33,8 @@ import { configSnapshot } from "../../src/run/versions.js";
 import { versionOf } from "../../src/turns/index.js";
 import { toolDefinitionOf } from "../../src/tools/index.js";
 import type { Class } from "../../src/components/injection.js";
-import type { AssembledWorkflow } from "../../src/workflow.js";
+import { resolveTools, type AssembledWorkflow } from "../../src/workflow.js";
+import type { AgentToolClass } from "../../src/components/decorators.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
@@ -50,9 +51,9 @@ class TextDto {
   text!: string;
 }
 
-const untypedTool = Tool as unknown as (options: object) => (cls: Class) => Class;
+const untypedTool = Tool as unknown as (options: object) => (cls: Class) => AgentToolClass;
 
-const readFileTool = (): Class =>
+const readFileTool = (): AgentToolClass =>
   untypedTool({
     name: "read-file-tool",
     description: "Reads one file",
@@ -67,7 +68,7 @@ const readFileTool = (): Class =>
     },
   );
 
-const shellTool = (options: object): Class =>
+const shellTool = (options: object): AgentToolClass =>
   untypedTool({
     name: "shell-tool",
     description: "Runs a command on a path",
@@ -94,7 +95,7 @@ class FilesStart {}
 class FilesAnswer {}
 
 /** An application whose one agent binds `tools`. */
-function applicationWith(tools: readonly Class[]): object {
+function applicationWith(tools: readonly AgentToolClass[]): object {
   @Agent({
     name: "files-agent",
     description: "Works with files",
@@ -145,7 +146,7 @@ const configHashOf = (workflow: AssembledWorkflow): string => versionOf(configSn
 
 /** The tool as the agent's model sees it, built as a run builds it. */
 function definitionOf(workflow: AssembledWorkflow, name: string) {
-  const tool = workflow.tools(describeServices).find((one) => one.name === name);
+  const tool = resolveTools(workflow, describeServices).find((one) => one.name === name);
   if (tool === undefined) throw new Error(`no ${name}`);
   return toolDefinitionOf(tool).function;
 }
@@ -166,7 +167,9 @@ describe("#1527 AC2: checks preferInstead & parameterPrompts on @Tool", () => {
 
   it("[tool.missing-preferred-tool]: a link with no `when`, or to a class that is no tool", async () => {
     const read = readFileTool();
-    class NotATool {}
+    class NotATool {
+      readonly kind = "none";
+    }
     const shell = shellTool({
       preferInstead: [
         { tool: read, when: " " },

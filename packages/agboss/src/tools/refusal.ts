@@ -13,14 +13,20 @@ export interface ToolRefusalOptions {
   readonly guide?: string;
 }
 
-/** A refusal built by `ToolRefusal.of` — nominal: a plain object with a `reason` is no refusal. */
-export class ToolRefusal {
+/**
+ * A refusal built by `ToolRefusal.of` — nominal: a plain object with a `reason` is no refusal. An
+ * `Error`, so `throw ToolRefusal.of(…)` is a proper throw; its message is the reason. Never an
+ * `AGBossError`: it is the tool's answer, not a failure of the framework or of the tool.
+ */
+export class ToolRefusal extends Error {
   declare private readonly built: true;
+  override readonly name = "ToolRefusal";
 
   private constructor(
     readonly reason: string,
     readonly guide: string | undefined,
   ) {
+    super(reason);
     Object.freeze(this);
   }
 

@@ -19,6 +19,7 @@ import {
   BoardServer,
   BoardTool,
   DeployTool,
+  MaskedTrustApplication,
   ReadFileTool,
   ShellTool,
   TrustAgent,
@@ -29,6 +30,7 @@ import {
 
 const test = testWith(TrustApplication);
 const twoInstances = testWith(TrustApplication, { instances: 2 });
+const masked = testWith(MaskedTrustApplication);
 
 /** The token of a test's first reminder: the second id its generator mints (the thread is the first). */
 const TOKEN = reminderTokenOf("thread-2");
@@ -232,4 +234,24 @@ describe("#1527: a before hook's guide across an approval's pause", () => {
       expect(sent.split("Tell the person what was deployed.").length).toBe(2);
     },
   );
+});
+
+describe("#1527: a guide is masked by the PII policies like any text its model reads", () => {
+  masked("an email in a tool's guide reaches the model as a token", async ({ app, mockModel }) => {
+    const agent = mockModel(TrustAgent).thenReturn(
+      callTool(ReadFileTool, { path: "owner.log" }),
+      replyWith("Asked."),
+    );
+
+    await execute(app, TrustStart, { text: "who owns it" });
+
+    const sent = sentTextOf(agent.requests, 1);
+    expect(sent).not.toContain("ann@acme.io");
+    expect(toolTextsOf(agent.requests, 1)[0]).toMatch(
+      new RegExp(
+        `<system-reminder token="${TOKEN}">\\nAsk its owner, <email:[0-9a-f]+>\\.\\n</system-reminder>$`,
+        "u",
+      ),
+    );
+  });
 });

@@ -275,6 +275,8 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "maxModelCalls",
       "toolInterceptors",
       "excludeToolInterceptors",
+      "parameterPrompts",
+      "preferInstead",
       "input",
       "output",
       "deps",

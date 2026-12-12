@@ -8,6 +8,8 @@ import { McpTransport } from "../../../../src/config/mcp-server-config.js";
 import {
   AfterToolError,
   Agent,
+  PiiKind,
+  PiiPolicy,
   BeforeTool,
   PauseRespondent,
   Tool,
@@ -66,6 +68,7 @@ export class ShellOutput {
 export class ReadFileTool {
   execute({ path }: PathQuery): FileText {
     const text = Object.assign(new FileText(), { text: `contents of ${path}` });
+    if (path === "owner.log") return withToolGuide(text, "Ask its owner, ann@acme.io.");
     return path.endsWith(".log")
       ? withToolGuide(text, "Logs are long: read only their tail.")
       : text;
@@ -208,3 +211,21 @@ export class TrustWorkflow {}
   budgets: TEST_BUDGETS,
 })
 export class TrustApplication {}
+
+@PiiPolicy({
+  name: "trust-contact-pii-policy",
+  description: "Hides email addresses from models",
+  rules: [PiiKind.Email.tokenize()],
+})
+export class TrustContactPiiPolicy {}
+
+/** The same workflow under a PII policy: a guide is masked like every text its model reads. */
+@Application({
+  name: "masked-trust-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  workflows: [TrustWorkflow],
+  piiPolicies: [TrustContactPiiPolicy],
+  budgets: TEST_BUDGETS,
+})
+export class MaskedTrustApplication {}
