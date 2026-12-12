@@ -612,11 +612,8 @@ describe("#1520 a poll that names who answered, or brings a person's reply", () 
 
     await run(unit);
 
-    expect(unit.decide).toHaveBeenCalledWith(
-      claimed(),
-      { kind: "reply", reply: "build green" },
-      token(unit),
-    );
+    // no actor key at all, not one that holds undefined: what the store is handed names no one
+    expect(unit.decide.mock.calls[0]?.[1]).toStrictEqual({ kind: "reply", reply: "build green" });
   });
 
   it.each([

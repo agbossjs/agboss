@@ -1,12 +1,7 @@
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../core/key-text-rule.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
-import {
-  pauseKeyOf,
-  pauseRespondentOf,
-  PauseResolution,
-  type PauseRecord,
-} from "../infrastructure/pause-record.js";
+import { pauseKeyOf, PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseRespondent } from "../pause/respondent.js";
 
 /**
@@ -39,15 +34,11 @@ function actorProblemOf(actor: unknown): string | undefined {
   );
 }
 
-/** Whether only a channel's own person may answer `pause`: a delegate's pause (an owner's is answered by `ownerId`). */
-function isDelegated(pause: PauseRecord): boolean {
-  try {
-    return pauseRespondentOf(pause) === PauseRespondent.Delegate;
-  } catch {
-    // a record that names no respondent: who may answer it is unknown, so nobody's answer is kept
-    return false;
-  }
-}
+/**
+ * Whether only a channel's own person may answer `pause`: a delegate's pause (an owner's is answered by `ownerId`). A
+ * record that names no respondent is none: who may answer it is unknown, so nobody's answer is kept.
+ */
+const isDelegated = (pause: PauseRecord): boolean => pause.respondent === PauseRespondent.Delegate;
 
 /**
  * The actor a poll's outcome names, checked and copied: `undefined` when it names none (a CI run, a batch job).
