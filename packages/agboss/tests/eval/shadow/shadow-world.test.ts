@@ -471,9 +471,24 @@ describe("every way out of the process", () => {
     ["socket.connect", () => new net.Socket().connect(9, "127.0.0.1")],
     ["tls.connect", () => tls.connect(9, "127.0.0.1")],
     ["dgram.createSocket", () => dgram.createSocket("udp4")],
-    ["dns.lookup", () => { dns.lookup("example.com", () => undefined); }],
-    ["dns.resolve4", () => { dns.resolve4("example.com", () => undefined); }],
-    ["dns.reverse", () => { dns.reverse("127.0.0.1", () => undefined); }],
+    [
+      "dns.lookup",
+      () => {
+        dns.lookup("example.com", () => undefined);
+      },
+    ],
+    [
+      "dns.resolve4",
+      () => {
+        dns.resolve4("example.com", () => undefined);
+      },
+    ],
+    [
+      "dns.reverse",
+      () => {
+        dns.reverse("127.0.0.1", () => undefined);
+      },
+    ],
     ["child_process.spawn", () => childProcess.spawn(process.execPath, ["-e", ""])],
     ["child_process.execFile", () => childProcess.execFile(process.execPath, ["-e", ""])],
     ["child_process.exec", () => childProcess.exec("true")],
@@ -552,9 +567,13 @@ describe("the ways around the block (security review of #1477)", () => {
     const socket = dgram.createSocket("udp4");
     try {
       const tripwire = await refusedIn(() => {
-        expect(() => { socket.send("x", 9, "127.0.0.1"); }).toThrow(ShadowBoundaryError);
+        expect(() => {
+          socket.send("x", 9, "127.0.0.1");
+        }).toThrow(ShadowBoundaryError);
         expect(() => socket.bind(0)).toThrow(ShadowBoundaryError);
-        expect(() => { socket.connect(9, "127.0.0.1"); }).toThrow(ShadowBoundaryError);
+        expect(() => {
+          socket.connect(9, "127.0.0.1");
+        }).toThrow(ShadowBoundaryError);
         return Promise.resolve();
       });
       expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "dgram.send" });
@@ -565,15 +584,15 @@ describe("the ways around the block (security review of #1477)", () => {
 
   it("refuses a DNS query through a resolver of its own, callback and promise forms", async () => {
     const tripwire = await refusedIn(async () => {
-      expect(() => { new dns.Resolver().resolve4("example.com", () => undefined); }).toThrow(
-        ShadowBoundaryError,
-      );
+      expect(() => {
+        new dns.Resolver().resolve4("example.com", () => undefined);
+      }).toThrow(ShadowBoundaryError);
       await expect(new dns.promises.Resolver().resolve4("example.com")).rejects.toThrow(
         ShadowBoundaryError,
       );
-      expect(() => { new dns.Resolver().reverse("127.0.0.1", () => undefined); }).toThrow(
-        ShadowBoundaryError,
-      );
+      expect(() => {
+        new dns.Resolver().reverse("127.0.0.1", () => undefined);
+      }).toThrow(ShadowBoundaryError);
     });
     expect(tripwire.first).toEqual({
       boundary: ShadowBoundary.Network,
