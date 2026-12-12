@@ -8,6 +8,7 @@ import {
   logPauseAnswer,
   PauseResolution,
   PauseStatus,
+  type PauseAnswer,
   type PauseKind,
   type PauseRecord,
 } from "../../infrastructure/pause-record.js";
@@ -95,10 +96,10 @@ export const channelOfPause = (
  * Whether its channel decided the pause's answer: at once, when its deadline passed (#941), or on a poll that names no
  * person (#1492). A poll's answer with an actor (#1520) is that person's: its decider is the delegate's fixed label.
  */
-const isDecidedByChannel = ({ resolution, answer }: PauseRecord): boolean =>
+const isDecidedByChannel = ({ resolution }: PauseRecord, answer: PauseAnswer): boolean =>
   resolution === PauseResolution.Decided ||
   resolution === PauseResolution.DecidedOnExpiry ||
-  (resolution === PauseResolution.DecidedOnPoll && answer?.actor === undefined);
+  (resolution === PauseResolution.DecidedOnPoll && answer.actor === undefined);
 
 /** Whether the answer's spend was counted already: a channel's decision at once or at the deadline read no reply. */
 const isSpendCounted = ({ resolution }: PauseRecord): boolean =>
@@ -136,7 +137,7 @@ async function settledAnswer(
   // a re-entry of a step its channel decided at once, or on the pause's expiry (#941): the
   // channel's decision, its spend counted already; a poll's reply read by its interpreter (#1520) brings its spend
   const usage = isSpendCounted(pause) ? [] : (answer.usage ?? []);
-  if (isDecidedByChannel(pause))
+  if (isDecidedByChannel(pause, answer))
     return { decision: answer.decision, by: pause.channel ?? pause.target, usage };
   const by = deciderOf(pause, answer.actor, THREAD_OWNER);
   return { decision: answer.decision, by, usage };
