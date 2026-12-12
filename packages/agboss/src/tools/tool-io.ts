@@ -1,4 +1,4 @@
-import type { ToolRefusal } from "./refusal.js";
+import type { ToolRefusal } from "./tool-trust.js";
 
 /**
  * The types a tool class gives its input and its output (#1294, #1295): read from its `execute`.

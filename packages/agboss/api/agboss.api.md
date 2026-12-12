@@ -10471,10 +10471,20 @@ export type ToolOutputOf<TTool> = TTool extends {
 
 // @public
 export class ToolRefusal extends Error {
+    constructor(options: ToolRefusalErrorOptions);
+    // (undocumented)
+    static readonly code: "tool.refused";
+    readonly code: typeof ToolRefusal.code;
     readonly guide: string | undefined;
     readonly name = "ToolRefusal";
     static of(options: ToolRefusalOptions): ToolRefusal;
     readonly reason: string;
+}
+
+// @public
+export interface ToolRefusalErrorOptions extends ToolRefusalOptions {
+    // (undocumented)
+    readonly cause?: unknown;
 }
 
 // @public
@@ -12612,6 +12622,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "code".
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "code".
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "name".
+// src/tools/tool-trust.ts - (ae-undocumented) Missing documentation for "cause".
+// src/tools/tool-trust.ts - (ae-undocumented) Missing documentation for "code".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "version".

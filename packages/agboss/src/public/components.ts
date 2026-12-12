@@ -45,7 +45,12 @@ export {
 export { ToolInterceptor, type ToolInterceptorOptions } from "../tool-interceptors/decorator.js";
 export { AfterTool, AfterToolError, BeforeTool } from "../tool-interceptors/hooks.js";
 export { ToolCall, ToolCallDecision, ToolFailureKind } from "../tool-interceptors/decision.js";
-export { ToolRefusal, withToolGuide, type ToolRefusalOptions } from "../tools/index.js";
+export {
+  ToolRefusal,
+  withToolGuide,
+  type ToolRefusalErrorOptions,
+  type ToolRefusalOptions,
+} from "../tools/index.js";
 export { TurnLimit } from "../config/types.js";
 export {
   Memory,

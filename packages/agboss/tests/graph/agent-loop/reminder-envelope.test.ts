@@ -7,10 +7,9 @@
 import { describe, expect, it } from "vitest";
 import {
   moveTokenOf,
-  randomReminderToken,
-  reminderTokenOf,
   toolMessageContentOf,
 } from "../../../src/graph/agent-loop/reminder-envelope.js";
+import { randomReminderToken, reminderTokenOf } from "../../../src/graph/agent-loop/deps.js";
 import {
   callRemindersOf,
   refusedByPolicyData,

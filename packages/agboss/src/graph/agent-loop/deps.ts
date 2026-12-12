@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { Milliseconds } from "../../units/index.js";
 import type { DeclaredCriterion } from "../../judges/declarative-judge.js";
 import { UNREADABLE_ARGUMENTS } from "../../prompts/agents.js";
@@ -136,3 +137,10 @@ export const isAnswerCall = (
   agent: AgentDefinition,
   call: Pick<ToolCallRequest, "tool">,
 ): boolean => agent.answerTools.tools.some((tool) => tool.name === call.tool);
+
+/** The run's token of 64 bits, as 16 hex digits, from a fresh id or random bytes. */
+export const reminderTokenOf = (seed: string): string =>
+  createHash("sha256").update(`agboss/system-reminder/v1:${seed}`).digest("hex").slice(0, 16);
+
+/** A token of random bytes: what a loop with no id source mints. */
+export const randomReminderToken = (): string => randomBytes(8).toString("hex");

@@ -12,8 +12,8 @@ import { ToolCallStatus } from "../../../src/index.js";
 import type { ShownContent } from "../../../src/models/messages.js";
 import { callTool, callTools, replyWith, testWith } from "../../../src/testing/index.js";
 import type { ModelRequest } from "../../../src/testing/model-script.js";
-import { reminderAnnouncement } from "../../../src/prompts/reminders.js";
-import { reminderTokenOf } from "../../../src/graph/agent-loop/reminder-envelope.js";
+import { reminderAnnouncement } from "../../../src/prompts/agents.js";
+import { reminderTokenOf } from "../../../src/graph/agent-loop/deps.js";
 import { answerOf, execute } from "../../helpers/flow.js";
 import {
   BoardServer,

@@ -11,8 +11,7 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { timeoutOn } from "../infrastructure/clock.js";
 import { kilobytes, seconds, type Bytes, type Milliseconds } from "../units/index.js";
 import { inCurrentStepEntry } from "../flow/runtime/step-entries.js";
-import { isToolRefusal, type ToolRefusal } from "./refusal.js";
-import { takenGuideOf } from "./guide.js";
+import { isToolRefusal, takenGuideOf, type ToolRefusal } from "./tool-trust.js";
 
 /** How long a tool call may run when its tool sets no `timeout`. */
 export const DEFAULT_TOOL_TIMEOUT: Milliseconds = seconds(30);

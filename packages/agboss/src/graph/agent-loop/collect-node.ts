@@ -21,7 +21,7 @@ import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import { totalCost } from "../../finops/usage.js";
 import { meshLimitAt, type MeshLimitPlace } from "../../mesh/mesh-errors.js";
 import { meshLimitErrorOf } from "../../mesh/mesh-wire.js";
-import { moveToolMessagesOf } from "./reminder-envelope.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 
 /** What the model reads for a call: its stored result, or who rejected it and why. */
 function contentOf(state: AgentLoopStateType, call: ToolCallRequest): string {
@@ -191,6 +191,7 @@ export function makeCollectNode(
     if (stopped !== undefined) throw stopped;
     const unread = invalidCallsOf(state.move);
     // the run's reminder token: kept, else minted by the move that brings its first guide (#1527)
+    const { moveToolMessagesOf } = await lazyLoad(import("./reminder-envelope.js"));
     const { messages, token } = moveToolMessagesOf(state, calls, deps, (call) =>
       contentOf(state, call),
     );

@@ -1,4 +1,4 @@
-import { reminderTokenOf } from "../graph/agent-loop/reminder-envelope.js";
+import { reminderTokenOf } from "../graph/agent-loop/deps.js";
 import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import { ExecutionObserverManager } from "../core/observer-manager.js";

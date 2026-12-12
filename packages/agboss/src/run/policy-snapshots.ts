@@ -1,5 +1,5 @@
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
-import { toolPromptFactsOf } from "../components/tool-prompt-facts.js";
+import { toolPromptFactsOf } from "../components/tool-links.js";
 import { isModelGuardrail, type LoadedGuardrail } from "../guardrails/loaded.js";
 import type { AssembledToolInterceptors } from "../tool-interceptors/assembly.js";
 

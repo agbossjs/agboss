@@ -11,7 +11,7 @@ import { promptTextOf } from "../components/prompt-render.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { plainDataOf } from "./plain-data.js";
-import { toolPromptFactsOf } from "../components/tool-prompt-facts.js";
+import { toolPromptFactsOf } from "../components/tool-links.js";
 import {
   SnapshotKind,
   type ManifestModel,

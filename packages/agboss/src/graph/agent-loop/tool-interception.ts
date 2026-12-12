@@ -6,7 +6,7 @@ import type { AgentLoopDeps } from "./deps.js";
 import type { ToolTask } from "./state.js";
 import type { AnyTool, ToolOutput } from "../../tools/index.js";
 import { before, after, InterceptorFailure, messageOf } from "./tool-hooks.js";
-import { afterError } from "./tool-error-hooks.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 import { ToolCallStopKind, type ToolCallStop } from "./tool-stops.js";
 
 /**
@@ -100,6 +100,7 @@ export async function afterCall(
   const site = { tool, scope, type: first.toolType };
   try {
     if (output.kind !== "ok") {
+      const { afterError } = await lazyLoad(import("./tool-error-hooks.js"));
       const read = await afterError(chain, site, call.input, output);
       return read.kind === "stopped"
         ? read

@@ -18,7 +18,8 @@ import { callSearchesOf } from "./call-searches.js";
 import { afterCall, interceptorsOf } from "./tool-interception.js";
 import { keepStopCause, type ToolCallStop } from "./tool-stops.js";
 import { storedCallOf } from "./stored-call.js";
-import { closedCallOf, refusedByPolicyData, type CallReminders } from "./call-reminders.js";
+import type { CallReminders } from "./call-reminders.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 import { toolMeshCallOf, type ToolMeshCall } from "./mesh-call.js";
 import type { AgentLoopUpdate, StoredToolFiles, ToolTask } from "./state.js";
 import { inLoopFrame, inToolCallFrame } from "../../flow/context/frame.js";
@@ -69,6 +70,7 @@ async function guardedCall(
   const set = deps.pii?.withFieldKey(task.piiKey);
   const { prepared } = task;
   const none = { piiTokens: {}, piiMasked: {}, isTruncated: false, usage: [] };
+  const { closedCallOf, refusedByPolicyData } = await lazyLoad(import("./call-reminders.js"));
   if (prepared.kind === "refused") {
     const closed = { ...none, content: prepared.content, refusal: prepared.refusal };
     return { closed, step, reminders: { data: refusedByPolicyData(tool) } };

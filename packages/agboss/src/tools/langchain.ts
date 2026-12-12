@@ -1,8 +1,7 @@
 import type { ToolDefinition } from "@langchain/core/language_models/base";
 import { inputJsonSchema } from "../dto/schema.js";
 import type { AnyTool, ToolOutput } from "./types.js";
-import { toolRefusalText } from "./tool-texts.js";
-import { describedToolOf, toolParametersOf } from "./tool-prompts.js";
+import { describedToolOf, toolParametersOf, toolRefusalText } from "./tool-trust.js";
 
 /** What the model reads back: JSON of the value, a readable error or the tool's refusal. */
 export function renderToolResult(result: ToolOutput<unknown>): string {

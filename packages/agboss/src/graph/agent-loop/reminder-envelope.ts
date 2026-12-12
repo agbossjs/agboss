@@ -1,8 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
 import { neutralizedToolText } from "../../tools/index.js";
-import { systemReminderBlock, toolDataBlock } from "../../prompts/reminders.js";
+import { systemReminderBlock, toolDataBlock } from "../../prompts/agents.js";
 import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import type { AgentLoopDeps, ToolCallRequest } from "./deps.js";
+import { randomReminderToken, type AgentLoopDeps, type ToolCallRequest } from "./deps.js";
 import type { AgentLoopStateType, StoredToolCall } from "./state.js";
 import { ToolDataStatus } from "./tool-data.js";
 
@@ -16,13 +15,6 @@ import { ToolDataStatus } from "./tool-data.js";
  * move's tool messages, so a guide is read exactly once, whatever pause, resume or restart came
  * between the call and its collection.
  */
-
-/** The run's token of 64 bits, as 16 hex digits, from a fresh id or random bytes. */
-export const reminderTokenOf = (seed: string): string =>
-  createHash("sha256").update(`agboss/system-reminder/v1:${seed}`).digest("hex").slice(0, 16);
-
-/** A token of random bytes: what a loop with no id source mints. */
-export const randomReminderToken = (): string => randomBytes(8).toString("hex");
 
 /** Whether any call of the move carries a guide. */
 const hasGuide = (

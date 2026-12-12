@@ -38,6 +38,21 @@ describe("#1527: ToolRefusal", () => {
     expect(isToolRefusal({ reason: "file read" })).toBe(false);
   });
 
+  it("is an Error of code tool.refused whose message is its reason; a thrown one keeps its cause", () => {
+    const cause = new Error("disk");
+    const refusal = new ToolRefusal({ reason: "outside the workspace", cause });
+
+    expect([
+      refusal instanceof Error,
+      refusal.name,
+      refusal.code,
+      refusal.message,
+      refusal.cause,
+    ]).toEqual([true, "ToolRefusal", "tool.refused", "outside the workspace", cause]);
+    expect(ToolRefusal.code).toBe("tool.refused");
+    expect(ToolRefusal.of({ reason: "no" }).cause).toBeUndefined();
+  });
+
   it.each([
     [{ reason: "" }, "ToolRefusal.of: reason must be a non-empty string"],
     [{ reason: 7 }, "ToolRefusal.of: reason must be a non-empty string"],
