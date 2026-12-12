@@ -1,4 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
 import type { NewStatusTransition } from "../../turns/index.js";
 import { lazyLoad, type StoreClock } from "../clock.js";
 import type {
@@ -60,7 +59,11 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
   async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {
     const { recordedSqliteSteer } = await steers();
     const now = this.clock.now().getTime();
-    return this.#served((database) => recordedSqliteSteer(database, tree, recording, now));
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        recordedSqliteSteer(this.connection.database, tree, recording, now),
+      ),
+    );
   }
 
   async pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined> {
@@ -74,18 +77,19 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     claimKey: string,
   ): Promise<SteerClaim | undefined> {
     const { claimedSqliteSteer } = await steers();
-    return this.#served((database) => claimedSqliteSteer(database, tree, steerId, claimKey));
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        claimedSqliteSteer(this.connection.database, tree, steerId, claimKey),
+      ),
+    );
   }
 
   async clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined> {
     const { clearedSqliteSteer } = await steers();
-    return this.#served((database) => clearedSqliteSteer(database, tree, steerId));
-  }
-
-  /** `work` in a `BEGIN IMMEDIATE` of its own, served again after the module's `await`. */
-  #served<TValue>(work: (database: DatabaseSync) => TValue): Promise<Awaited<TValue>> {
     return this.connection.serve(() =>
-      this.connection.transaction(() => work(this.connection.database)),
+      this.connection.transaction(() =>
+        clearedSqliteSteer(this.connection.database, tree, steerId),
+      ),
     );
   }
 }
