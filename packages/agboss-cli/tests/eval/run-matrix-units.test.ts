@@ -13,6 +13,7 @@ import {
 } from "@agboss/core/internal";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
+import { NOT_ATTESTED } from "../../src/eval/cache-attestation.js";
 import { ProfileStatus } from "../../src/eval/matrix-budget.js";
 import {
   buildProfiles,
@@ -53,7 +54,7 @@ const contextOf = (values: OptionValues = {}): CommandContext =>
 
 const appOf = (warnings: string[] = []) => ({ close: vi.fn(() => Promise.resolve()), warnings });
 /** The `close` spy of a built application of `buildOfProfile`. */
-const closeOf = (built: unknown): Mock => asFixture<{ app: { close: Mock } }>(built).app.close;
+const closeOf = (built: object): Mock => asFixture<{ app: { close: Mock } }>(built).app.close;
 const buildOfProfile = (profile: string, warnings: string[] = []) => ({
   profile,
   built: asFixture<MatrixInput["builds"][number]["built"]>({ app: appOf(warnings) }),
@@ -64,19 +65,24 @@ const suiteOf = (name: string) =>
 /** A suite's run that spends `usd` on the meter it was handed. */
 const spending =
   (usd: number, tokens = 0, extra: object = {}) =>
-  (_built: unknown, suite: unknown, options: { meter?: SpendMeter }) => {
+  (...args: unknown[]): Promise<unknown> => {
+    const [, suite, options] = asFixture<[unknown, { name: string }, { meter?: SpendMeter }]>(args);
     options.meter?.charge({ usd, tokens });
-    return Promise.resolve({ suite: (suite as { name: string }).name, cases: [], ...extra });
+    return Promise.resolve({ suite: suite.name, cases: [], ...extra });
   };
 
 const inputOf = (
   values: OptionValues,
   builds: MatrixInput["builds"],
   suites: string[],
-  replay: MatrixInput["replay"] = { ttlMs: 0, attested: asFixture({ isAttested: false }) },
+  replay: MatrixInput["replay"] = { ttlMs: 0, attested: NOT_ATTESTED },
 ): MatrixInput => ({
   context: contextOf(values),
-  loaded: asFixture({ application: Object, path: { file: "/app.ts" } }),
+  loaded: asFixture<MatrixInput["loaded"]>({
+    application: Object,
+    path: { file: "/app.ts" },
+    starts: [],
+  }),
   builds,
   suites: suites.map(suiteOf),
   concurrency: 1,
