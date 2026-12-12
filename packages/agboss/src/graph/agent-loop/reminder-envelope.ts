@@ -1,7 +1,12 @@
 import { neutralizedToolText } from "../../tools/index.js";
 import { systemReminderBlock, toolDataBlock } from "../../prompts/agents.js";
 import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import { randomReminderToken, type AgentLoopDeps, type ToolCallRequest } from "./deps.js";
+import {
+  keptReminderTokenOf,
+  randomReminderToken,
+  type AgentLoopDeps,
+  type ToolCallRequest,
+} from "./deps.js";
 import type { AgentLoopStateType, StoredToolCall } from "./state.js";
 import { ToolDataStatus } from "./tool-data.js";
 
@@ -65,7 +70,7 @@ export function moveToolMessagesOf(
   contentOf: (call: ToolCallRequest) => string,
 ): MoveToolMessages {
   const mint = deps.reminderTokens ?? randomReminderToken;
-  const token = moveTokenOf(state.reminderToken, state.results, calls, mint);
+  const token = moveTokenOf(keptReminderTokenOf(state), state.results, calls, mint);
   const messages = calls.map((call) => {
     const content = toolMessageContentOf(token, call, state.results[call.callId], contentOf(call));
     return new ToolMessage({ tool_call_id: call.callId, content });

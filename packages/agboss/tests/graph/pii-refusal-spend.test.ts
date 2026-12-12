@@ -53,7 +53,6 @@ const stateOf = (messages: readonly unknown[] = []) =>
     piiValues: [],
     piiKey: null,
     piiMasked: {},
-    reminderToken: "",
     invalidAnswers: 0,
     messages,
     usage: [record(0.25, "before the loop"), record(0.5, "in the loop")],

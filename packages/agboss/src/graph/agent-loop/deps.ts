@@ -144,3 +144,10 @@ export const reminderTokenOf = (seed: string): string =>
 
 /** A token of random bytes: what a loop with no id source mints. */
 export const randomReminderToken = (): string => randomBytes(8).toString("hex");
+
+/**
+ * The run's reminder token as kept (#1527): its text, or `""` — none yet, and a state that holds no
+ * text there (a loop state built before the channel) has none either: never framed with a stray value.
+ */
+export const keptReminderTokenOf = (state: { readonly reminderToken?: unknown }): string =>
+  typeof state.reminderToken === "string" ? state.reminderToken : "";

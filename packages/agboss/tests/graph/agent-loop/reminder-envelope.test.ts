@@ -9,7 +9,11 @@ import {
   moveTokenOf,
   toolMessageContentOf,
 } from "../../../src/graph/agent-loop/reminder-envelope.js";
-import { randomReminderToken, reminderTokenOf } from "../../../src/graph/agent-loop/deps.js";
+import {
+  keptReminderTokenOf,
+  randomReminderToken,
+  reminderTokenOf,
+} from "../../../src/graph/agent-loop/deps.js";
 import {
   callRemindersOf,
   refusedByPolicyData,
@@ -49,6 +53,13 @@ describe("#1527: the run's token", () => {
     expect(reminderTokenOf("thread-2")).not.toBe(reminderTokenOf("thread-3"));
     expect(randomReminderToken()).toMatch(/^[0-9a-f]{16}$/u);
     expect(randomReminderToken()).not.toBe(randomReminderToken());
+  });
+
+  it("as kept: the state's text, else none — a state that holds no text there has no token", () => {
+    expect(keptReminderTokenOf({ reminderToken: "t" })).toBe("t");
+    expect(keptReminderTokenOf({ reminderToken: "" })).toBe("");
+    expect(keptReminderTokenOf({})).toBe("");
+    expect(keptReminderTokenOf({ reminderToken: 7 })).toBe("");
   });
 
   it("is kept once minted, minted by a move that brings a guide, else none", () => {

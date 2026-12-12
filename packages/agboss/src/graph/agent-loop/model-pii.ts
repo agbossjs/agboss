@@ -15,7 +15,7 @@ import { unknownTokenMessage } from "../../prompts/pii.js";
 import { reminderAnnouncement } from "../../prompts/agents.js";
 import { normalisePromptText } from "../../components/prompt-render.js";
 import { invalidAnswer } from "./answer-node.js";
-import { callsOf, isAnswerCall, type AgentLoopDeps } from "./deps.js";
+import { callsOf, isAnswerCall, keptReminderTokenOf, type AgentLoopDeps } from "./deps.js";
 import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./state.js";
 
 /**
@@ -37,9 +37,8 @@ export const loopPoliciesOf = (
 /** The agent's instructions, and the run's reminder token announced once it has one (#1527). */
 const systemPromptOf = (state: AgentLoopStateType, deps: AgentLoopDeps): string => {
   const instructions = normalisePromptText(deps.agent.instructions);
-  return state.reminderToken === ""
-    ? instructions
-    : `${instructions}\n\n${reminderAnnouncement(state.reminderToken)}`;
+  const token = keptReminderTokenOf(state);
+  return token === "" ? instructions : `${instructions}\n\n${reminderAnnouncement(token)}`;
 };
 
 /** The request as the model reads it: instructions, then the conversation, masked. */

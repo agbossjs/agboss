@@ -9,7 +9,13 @@ import { NO_FILES, filePiecesOf, type FileTally, type SeenFile } from "../../fil
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import type { AsyncNode } from "../types.js";
-import { callsOf, invalidCallsOf, type AgentLoopDeps, type ToolCallRequest } from "./deps.js";
+import {
+  callsOf,
+  invalidCallsOf,
+  keptReminderTokenOf,
+  type AgentLoopDeps,
+  type ToolCallRequest,
+} from "./deps.js";
 import {
   loopUsage,
   type AgentLoopStateType,
@@ -213,7 +219,7 @@ export function makeCollectNode(
     return {
       messages,
       move: null,
-      ...(token === state.reminderToken ? {} : { reminderToken: token }),
+      ...(token === keptReminderTokenOf(state) ? {} : { reminderToken: token }),
       approvals: decidedCalls(state, calls, deps),
       trajectory,
       retrievals,
