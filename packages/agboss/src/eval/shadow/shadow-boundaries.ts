@@ -24,7 +24,8 @@ import { currentShadowScope } from "./shadow-scope.js";
 /** The answer of a call, or the refusal outside any replay (a boundary may not run unscoped). */
 function answered(boundary: ShadowBoundary, name: string, input: unknown): Promise<unknown> {
   const scope = currentShadowScope();
-  if (scope === undefined) return Promise.reject(new ShadowBoundaryError({ boundary, name }));
+  if (scope === undefined)
+    return Promise.reject(new ShadowBoundaryError({ miss: { boundary, name } }));
   try {
     return settled(scope.cassette.take(boundary, name, input));
   } catch (error) {
@@ -43,7 +44,7 @@ function refused(boundary: ShadowBoundary, name: string): Promise<never> {
   const scope = currentShadowScope();
   const error =
     scope === undefined
-      ? new ShadowBoundaryError({ boundary, name })
+      ? new ShadowBoundaryError({ miss: { boundary, name } })
       : scope.tripwire.trip({ boundary, name });
   return Promise.reject(error);
 }

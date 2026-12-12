@@ -22,6 +22,6 @@ export class ShadowTripwire {
       this.#first = miss;
       this.onTrip();
     }
-    return new ShadowBoundaryError(miss);
+    return new ShadowBoundaryError({ miss });
   }
 }

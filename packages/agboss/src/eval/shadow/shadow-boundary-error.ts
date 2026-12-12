@@ -1,3 +1,4 @@
+import { causeOptionOf } from "../../core/errors.js";
 import { ShadowBoundary, type ShadowBoundaryMiss } from "./shadow-kinds.js";
 
 /** The codes a replay's leak is stopped with (#1477). */
@@ -12,10 +13,17 @@ export class ShadowBoundaryError extends Error {
   override readonly name = "ShadowBoundaryError";
   readonly code: ShadowBoundaryCode;
 
-  constructor(readonly miss: ShadowBoundaryMiss) {
+  readonly miss: ShadowBoundaryMiss;
+
+  constructor(options: { readonly miss: ShadowBoundaryMiss; readonly cause?: unknown }) {
+    const { miss } = options;
     const code =
       miss.boundary === ShadowBoundary.Network ? "eval.network-blocked" : "eval.cassette-miss";
-    super(`${code}: ${miss.boundary} ${miss.name} is outside the replay's frozen world`);
+    super(
+      `${code}: ${miss.boundary} ${miss.name} is outside the replay's frozen world`,
+      causeOptionOf(options.cause),
+    );
+    this.miss = miss;
     this.code = code;
   }
 }

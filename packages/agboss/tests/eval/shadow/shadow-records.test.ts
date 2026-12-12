@@ -107,8 +107,12 @@ describe("the cassette", () => {
   });
 
   it("names a network leak eval.network-blocked and any other eval.cassette-miss", () => {
-    const network = new ShadowBoundaryError({ boundary: ShadowBoundary.Network, name: "fetch" });
-    const rag = new ShadowBoundaryError({ boundary: ShadowBoundary.Rag, name: "docs-rag" });
+    const network = new ShadowBoundaryError({
+      miss: { boundary: ShadowBoundary.Network, name: "fetch" },
+    });
+    const rag = new ShadowBoundaryError({
+      miss: { boundary: ShadowBoundary.Rag, name: "docs-rag" },
+    });
 
     expect([network.code, network.name, network.message]).toEqual([
       "eval.network-blocked",
