@@ -4,7 +4,8 @@
  * text; which refusals leave a polled pause pending; and whose answer asks the target's `permitAnswer`.
  */
 import { describe, expect, it } from "vitest";
-import { isPersonsAnswer, isPollRejection, polledActorOf } from "../../src/app/poll-actor.js";
+import { isPersonsAnswer } from "../../src/app/answer-permit.js";
+import { isPollRejection, polledActorOf } from "../../src/app/poll-actor.js";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { pauseKeyOf, PauseResolution } from "../../src/infrastructure/pause-record.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";

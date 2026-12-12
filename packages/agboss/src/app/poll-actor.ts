@@ -1,7 +1,7 @@
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { KEY_TEXT_RULE_TEXT, keyTextRuleOf } from "../core/key-text-rule.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
-import { pauseKeyOf, PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
+import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseRespondent } from "../pause/respondent.js";
 
 /**
@@ -64,12 +64,3 @@ export function polledActorOf(pause: PauseRecord, outcome: object): PauseActor |
 /** Whether a poll's answer was refused (who answered, or what the reply said): told as `pause.poll-rejected`, the pause left pending. */
 export const isPollRejection = (error: unknown): boolean =>
   error instanceof PauseError.PermissionDenied || error instanceof PauseError.UninterpretableReply;
-
-/**
- * Whether a person gave the answer, so its target's `permitAnswer` is asked before anything is recorded (#1307c): a reply,
- * or a poll's answer that names who gave it (#1520). A channel's own decision (at once, at the deadline, or a poll that names
- * no one) is the application's.
- */
-export const isPersonsAnswer = (source: PauseResolution, actor: PauseActor | undefined): boolean =>
-  source === PauseResolution.Replied ||
-  (source === PauseResolution.DecidedOnPoll && actor !== undefined);
