@@ -4082,7 +4082,10 @@ export enum ShadowBoundary {
 
 // @public
 export class ShadowBoundaryError extends Error {
-    constructor(miss: ShadowBoundaryMiss);
+    constructor(options: {
+        readonly miss: ShadowBoundaryMiss;
+        readonly cause?: unknown;
+    });
     // (undocumented)
     readonly code: ShadowBoundaryCode;
     // (undocumented)
