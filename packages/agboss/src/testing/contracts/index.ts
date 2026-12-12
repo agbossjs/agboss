@@ -88,6 +88,7 @@ export {
   type TransportAnswer,
   type TransportChannel,
   type TransportNotice,
+  type TransportPollOutcome,
   type TransportSendAsk,
   type TransportWebhookRequest,
 } from "./channel-transport-data.js";

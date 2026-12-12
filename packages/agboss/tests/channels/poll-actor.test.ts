@@ -13,6 +13,7 @@ import { PausedExecutionRepository, PauseResolution, PauseStatus } from "../../s
 import type { PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
+import type { VirtualClock } from "../../src/testing/clock.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import { span } from "../flow/fixtures/pause-extension.fixture.js";
 import { execute } from "../helpers/flow.js";
@@ -96,7 +97,7 @@ const pauseOf = async (app: TestApp): Promise<PauseRecord> => {
 };
 
 /** Lets the first poll run: its interval, the claim and the outcome's write. */
-async function polled(clock: { advance: (by: number) => Promise<void> }, count = 1): Promise<void> {
+async function polled(clock: VirtualClock, count = 1): Promise<void> {
   await clock.advance(span(minutes(2), seconds(10)));
   await until(() => vendor.asked.length >= count, "the channel's poll");
   await clock.advance(seconds(1));

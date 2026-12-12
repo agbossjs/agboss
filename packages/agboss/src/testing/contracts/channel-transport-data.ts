@@ -1,4 +1,8 @@
-import type { ChannelPollOutcome } from "../../channels/channel-outcome.js";
+import type {
+  AwaitReplyOutcome,
+  DecidedOutcome,
+  RepliedOutcome,
+} from "../../channels/channel-outcome.js";
 import type { PauseActor, PauseTrailEntry } from "../../channels/pause-contexts.js";
 import type { PauseClosedReason } from "../../infrastructure/pause-record.js";
 import type { Page } from "../../app/page.js";
@@ -88,6 +92,9 @@ export interface TransportChannel {
   ): Promise<void>;
 }
 
+/** What a channel's `poll` returns, its target erased: the decision (or reply) as data, read by the contract. */
+export type TransportPollOutcome = AwaitReplyOutcome | DecidedOutcome<unknown> | RepliedOutcome;
+
 /** Who answers in a case: a person the transport's fake vendor knows as allowed to answer, or one the target refuses. */
 export enum TransportUser {
   /** The target's `permitAnswer` lets this person answer. */
@@ -139,7 +146,7 @@ export interface ChannelTransportHarness {
    * (`start*Polling`, `start*SocketMode`, or its channel's `poll`). A transport that polls through `poll()` returns its
    * outcome for `ask`; one that calls `app.resume` itself returns `undefined`.
    */
-  natFree(answer: TransportAnswer): Promise<ChannelPollOutcome<unknown> | undefined>;
+  natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
   /** How many edits of its message for `pauseId` the transport made at the vendor (button removal, a status line). */
   upstreamEdits(pauseId: string): number;
   /** Whether the transport took the message of `pauseId` down (or its buttons off) as replaced by a later send. */

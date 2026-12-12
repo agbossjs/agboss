@@ -42,7 +42,7 @@ export interface ChannelTransportHarness {
     close?(): void | Promise<void>;
     handle(request: TransportWebhookRequest): Promise<number>;
     isReplaced(pauseId: string): boolean;
-    natFree(answer: TransportAnswer): Promise<ChannelPollOutcome<unknown> | undefined>;
+    natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
     upstreamEdits(pauseId: string): number;
     webhookRequest(answer: TransportAnswer): TransportWebhookRequest | Promise<TransportWebhookRequest>;
 }
@@ -446,6 +446,9 @@ export interface TransportNotice {
     readonly input: unknown;
     readonly pauseId: string;
 }
+
+// @public
+export type TransportPollOutcome = AwaitReplyOutcome | DecidedOutcome<unknown> | RepliedOutcome;
 
 // @public
 export interface TransportSendAsk {

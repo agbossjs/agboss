@@ -4,6 +4,9 @@ import {
   type AwaitReplyOutcome,
   type ChannelHandler,
   type ChannelPollAsk,
+  type ChannelPollOutcome,
+  type DecidedOutcome,
+  type RepliedOutcome,
 } from "../../src/index.js";
 import type { ChannelOptions } from "../../src/components/decorators.js";
 import { PauseResolution } from "../../src/infrastructure/pause-record.js";
@@ -37,10 +40,20 @@ describe("#1492: the options and the ask of a poll", () => {
     expectTypeOf<ChannelPollAsk<unknown>["lastPolledAt"]>().toEqualTypeOf<Date | undefined>();
   });
 
-  it("poll is an optional method of a channel, returning the outcome send returns", () => {
+  it("poll is an optional method of a channel, returning an outcome of send or a person's reply (#1520)", () => {
     expectTypeOf<ChannelHandler<unknown>["poll"]>().toEqualTypeOf<
-      ((ask: ChannelPollAsk<unknown>) => ReturnType<ChannelHandler<unknown>["send"]>) | undefined
+      ((ask: ChannelPollAsk<unknown>) => Promise<ChannelPollOutcome<unknown>>) | undefined
     >();
+  });
+
+  it("decided and replied take who answered, a PauseActor, and only from poll is a reply an outcome (#1520)", () => {
+    expectTypeOf(
+      ChannelOutcome.decided({ approved: true }, { actor: { id: "github:octocat" } }),
+    ).toEqualTypeOf<DecidedOutcome<{ approved: boolean }>>();
+    expectTypeOf(ChannelOutcome.replied("lgtm")).toEqualTypeOf<RepliedOutcome>();
+    expectTypeOf<RepliedOutcome>().not.toExtend<ReturnType<ChannelHandler<unknown>["send"]>>();
+    // @ts-expect-error — an actor names who answered by its id
+    ChannelOutcome.decided({ approved: true }, { actor: { name: "octocat" } });
   });
 });
 
