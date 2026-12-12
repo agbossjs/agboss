@@ -30,7 +30,42 @@ npx agboss gate check pull-request --profile candidate-model --models --json
 npx agboss eval plan --all --mode stability --profile candidate-model --json
 ```
 
-### Step B — Budget-capped stability run & boundary comparison
+### Step B — One matrix run: the base and the candidates side by side (`eval matrix`)
+
+Name the base profile first and every candidate after it. `eval matrix` runs the same suites under each profile in one
+invocation, on **one** spend cap shared by every profile, suite, judge and variant (`--max-spend`, `--max-tokens`;
+`eval.budget-exceeded`, exit `8`), and prints pass@k, pass^k, USD, tokens, latency p50/p95, the Pareto standing of each
+candidate against the base (`dominates`, `dominated`, `tradeoff`, `equal`) and each cohort's pass rate:
+
+```bash
+# $0 first: what a stability run costs at most, per profile
+npx agboss eval plan --all --mode stability --profile candidate-model --json
+
+# every suite under the base and two candidates, one $8.00 cap for all three
+npx agboss eval matrix \
+  --profiles prod,claude-haiku,gemini-flash \
+  --all \
+  --mode stability \
+  --concurrency 4 \
+  --max-spend 8.00 \
+  --max-tokens 2000000 \
+  --report .agboss/eval/matrix.json \
+  --json
+```
+
+- It is a **diagnostic**: exit `0` with the regressions in `result.comparisons` (each candidate's suites against the
+  base, case by case) and `result.slices` (each cohort). Exit `8` means the cap stopped it: a profile it cut short or
+  never started (`status: "cut-short"` / `"skipped"`) is **never compared** — raise the cap or narrow the suites
+  (`--suite`, `--workflow`, `--affected`), never read a partial row.
+- Read `result.profiles[].pareto`: `dominates` is no worse on pass^k, cost, tokens and latency and better on one;
+  `tradeoff` needs a person's choice. An invariant cohort that fell (`isRegressed: true`) disqualifies a candidate.
+- A candidate's run is never served from the base's cache: the replay cache is keyed by each profile's resolved models
+  and prompts, and the Judge Gate verifies each profile's judges on that profile's own models (its verdict cache off).
+  `[judge.same-model-family]` is reported per profile in `warnings`, from the models and judges each profile ran on.
+- It never writes a profile file or a baseline. To block on a regression use `agboss eval diff` (exit `5`) or
+  `agboss gate run`; to adopt the winner, change `src/config/` or the base decorators in a reviewed change.
+
+### Step C — Budget-capped stability run & boundary comparison of the chosen candidate
 
 ```bash
 npx agboss eval run \

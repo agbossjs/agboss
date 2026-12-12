@@ -712,6 +712,45 @@ overshoot is at most the attempts in flight. `--max-tokens` counts what `--max-s
 turns, each model judge's calls and each variant's turns (#884) — never the turns alone. A regression found in what did run is still exit 5, and
 nothing is saved as a baseline. An unpriced provider never reaches a spend limit: give the tokens' twin.
 
+### Profiles side by side: `agboss eval matrix` (#1476)
+
+Choosing a new model generation means the same suites under the profile you run and one or more candidates, read side by
+side. `agboss eval matrix --profiles prod,claude-haiku,gemini-flash --all --max-spend 2.00` runs every suite under each
+profile of `src/config/` (the first is the base) in one invocation — `--suite <name>`, `--workflow <name>` or `--affected
+[<ref>]` choose fewer suites, `--runs`, `--mode`, `--tier` and `--concurrency` mean what they mean for `eval run`; a suite
+of one node runs on no application, so no profile changes it and the matrix says it skipped it:
+
+```text
+profile         status    pass@k  pass^k  USD      tokens  p50    p95    pareto
+prod (base)     complete  18/20   16/20   $0.8120  412000  2100ms 5200ms base
+claude-haiku    complete  17/20   15/20   $0.1740  398000  900ms  2100ms tradeoff
+gemini-flash    complete  18/20   16/20   $0.2210  405000  1100ms 2900ms dominates
+slice intent:refund · claude-haiku: pass rate 1.00 → 0.80 over 5 cases (regressed)
+regressed · claude-haiku · refunds-eval-suite: refund-within-policy
+```
+
+- **One cap.** `--max-spend` and `--max-tokens` are one `SpendMeter` shared by every profile, suite, model judge and
+  variant: the base runs first, and once the cap is reached no run, suite or profile starts (`eval.budget-exceeded`, exit
+  **8**). A profile it cut short or never started has `status: "cut-short"` or `"skipped"` and is **not compared** — its
+  `pareto` is `incomplete` and no `comparisons` or `slices` are drawn from part of its data, the base's included. The Judge
+  Gate's own verification calls are outside the cap, as in `eval run`.
+- **Each candidate against the base.** `result.profiles` has the table's figures (pass@k and pass^k as counts of cases, the
+  runs' USD with the judges', tokens, latency p50 and p95 over every executed run), and `pareto` says where the candidate
+  stands on pass^k, cost, tokens and p50 latency: `dominates` (no worse on any, better on one), `dominated`, `equal` or
+  `tradeoff`. `result.comparisons` is `compareEvalRuns` of each suite — the cases, the cohorts' `slices` against the suite's
+  tolerance (an invariant's is 0) and the Pareto budgets the suite declares — and `result.slices` is each cohort over every
+  suite, its rates weighed by the cases each suite holds.
+- **A diagnostic.** It exits 0 with the regressions in `comparisons`; what blocks a change is `agboss eval diff` (exit 5) or
+  `agboss gate run`. It reads no baseline, writes no baseline (there is no `--save-baseline`) and never writes a profile file;
+  `--report <file.json>` writes the matrix with every run's artifact (`runs`), as `eval show` reads one.
+- **No leak across profiles.** Each profile's application is built before a model is called — a name that is no profile
+  is exit 2 and costs $0 —, each profile's run reads and writes `.agboss/eval-cache/` under its own resolved models and
+  prompts (`--replay-unchanged`, #863: a changed model is another entry) and each case's `(runIndex, variantIndex)`, so
+  `--runs 3` never reuses run 1 for runs 2 and 3. The Judge Gate's verdict cache is keyed by the judge's source, not by the model
+  a profile gives it, so the matrix turns it off (the judges verify on each profile's own models).
+  `[judge.same-model-family]` is checked for each profile against the models and judges its runs ran on, and said in the
+  warnings.
+
 ## Under failures: `--chaos`
 
 ```bash
