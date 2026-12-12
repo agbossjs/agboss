@@ -10,6 +10,7 @@ import type {
   PauseReassignedEvent,
   PauseTimeoutChangedEvent,
 } from "../flow/observers/pause-changes.js";
+import type { ExecutionSteeredEvent } from "../flow/observers/steer-events.js";
 import { AuditObserverHooks } from "./observer-audit-hooks.js";
 
 /**
@@ -48,5 +49,8 @@ export abstract class ObserverHookCalls extends AuditObserverHooks {
   }
   onPauseReassigned(event: PauseReassignedEvent): Promise<void> {
     return this.each("onPauseReassigned", event, (o, e) => o.onPauseReassigned?.(e));
+  }
+  onExecutionSteered(event: ExecutionSteeredEvent): Promise<void> {
+    return this.each("onExecutionSteered", event, (o, e) => o.onExecutionSteered?.(e));
   }
 }

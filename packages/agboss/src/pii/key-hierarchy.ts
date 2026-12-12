@@ -31,6 +31,8 @@ export enum PiiKeyPurpose {
   ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
   /** What seals an actor id in the erasure job that anonymises it, for as long as the job runs (#1471): AES-256-GCM. */
   ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
+  /** What seals an operator's directive on its tree's fence row (#1529): AES-256-GCM, for as long as it is pending. */
+  SteerSeal = "agboss/pii/steer-seal/v1",
 }
 
 /** The HKDF salt: fixed, the hierarchy's own name (RFC 5869 §3.1 — a salt is optional; a fixed one separates it from other uses of the root). */

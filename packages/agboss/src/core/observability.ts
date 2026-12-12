@@ -211,6 +211,18 @@ export interface ExecutionPauseEvent extends ExecutionEvent {
   readonly holdReason?: HoldReason;
 }
 
+/** What happened to an operator's directive (#1529, `onExecutionSteered`). */
+export enum SteerOutcome {
+  /** `app.steer` recorded it on the tree. */
+  Recorded = "recorded",
+  /** A later directive replaced it before any agent read it. */
+  Superseded = "superseded",
+  /** An `@Agent`'s model call read it. */
+  Consumed = "consumed",
+  /** The tree ended without the agent it named reading it: never delivered to another (`steer-missed-target-agent`). */
+  MissedTargetAgent = "missed-target-agent",
+}
+
 /** Why an execution continues (#265 S30). */
 export enum ResumeReason {
   /** `app.resume` answered its pause with a decision. */
@@ -316,6 +328,8 @@ export enum ExecutionOperation {
   Pause = "pause",
   /** `app.unpause` (#1341c). */
   Unpause = "unpause",
+  /** `app.steer` (#1529). */
+  Steer = "steer",
 }
 
 /**

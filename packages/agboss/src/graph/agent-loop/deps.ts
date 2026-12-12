@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { SteerSeam } from "./steer-seam.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { DeclaredCriterion } from "../../judges/declarative-judge.js";
 import { UNREADABLE_ARGUMENTS } from "../../prompts/agents.js";
@@ -92,6 +93,8 @@ export interface AgentLoopDeps {
    * replay reads the same bytes); random bytes for a loop of no application.
    */
   readonly reminderTokens?: (() => string) | undefined;
+  /** Where it reads an operator's directive before each model call (#1529); absent: none is read. */
+  readonly steering?: SteerSeam | undefined;
 }
 
 /** One tool call of a move, with its id (assigned by the loop when the model gives none). */

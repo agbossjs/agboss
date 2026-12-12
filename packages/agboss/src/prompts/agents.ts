@@ -96,6 +96,13 @@ export const spinIdenticalReminder = (tool: string, count: number, failAt: numbe
 export const spinErrorsReminder = (tool: string, count: number, failAt: number): string =>
   `${tool} was refused or failed ${String(count)} times in a row. Do not retry it the same way: read why it failed, change the arguments or the approach, or answer. ${moreOf(failAt - count, "failure in a row", "failures in a row")}`;
 
+/**
+ * An operator's directive (#1529, `app.steer`) as the model reads it, inside a trusted `<system-reminder>`:
+ * the instruction as recorded, never who gave it.
+ */
+export const operatorDirectiveText = (instruction: string): string =>
+  `Operator directive: ${instruction}`;
+
 /** Texts the agent's loop shows the model — part of the prompt version. */
 export const agentLoopPromptTexts: readonly string[] = [
   rejectionMessage("", ""),
@@ -112,4 +119,6 @@ export const agentLoopPromptTexts: readonly string[] = [
   spinSkippedMessage("", 0),
   spinIdenticalReminder("", 0, 0),
   spinErrorsReminder("", 0, 0),
+  // an operator's directive (#1529)
+  operatorDirectiveText(""),
 ];

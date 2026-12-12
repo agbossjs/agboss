@@ -52,4 +52,10 @@ export const HOOKS: Readonly<Record<ObserverHook, true>> = {
   onInterruptCleanupError: true,
   onIdempotencyRun: true,
   onOutboundCall: true,
+  onExecutionSteered: true,
 };
+
+/** Every hook name, as a list. */
+export const OBSERVER_HOOKS: readonly ObserverHook[] = Object.keys(HOOKS).filter(
+  (name): name is ObserverHook => name in HOOKS,
+);

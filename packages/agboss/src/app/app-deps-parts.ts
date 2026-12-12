@@ -1,3 +1,4 @@
+import { steeringOf } from "./lease-marks.js";
 import { reminderTokenOf } from "../graph/agent-loop/deps.js";
 import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
@@ -118,7 +119,10 @@ export interface TreeParts {
  * the instance's step slots when the application caps them (#332), its running step bodies (#367).
  */
 export const treeDepsOf = (
-  { idGenerator, executionLeases }: Pick<Infrastructure, "idGenerator" | "executionLeases">,
+  infrastructure: Pick<
+    Infrastructure,
+    "idGenerator" | "executionLeases" | "executionHistory" | "steerSeal" | "clock" | "logger"
+  >,
   { childDepsOf, stepSlots, stepEntries, compensation, remoteChildren, fingerprintKeys }: TreeParts,
 ): Pick<
   GraphDeps<string>,
@@ -130,10 +134,12 @@ export const treeDepsOf = (
   | "remoteChildren"
   | "fingerprintKeys"
   | "reminderTokens"
+  | "steering"
 > => ({
-  executionIds: executionIdsOf(idGenerator, executionLeases),
+  executionIds: executionIdsOf(infrastructure.idGenerator, infrastructure.executionLeases),
+  steering: steeringOf(infrastructure),
   // the agents' <system-reminder> tokens (#1527): from the ids, so a test or an eval replays them
-  reminderTokens: () => reminderTokenOf(idGenerator.newThreadId()),
+  reminderTokens: () => reminderTokenOf(infrastructure.idGenerator.newThreadId()),
   ...(childDepsOf === undefined ? {} : { childDepsOf }),
   ...(stepSlots === undefined ? {} : { stepSlots }),
   ...(stepEntries === undefined ? {} : { stepEntries }),

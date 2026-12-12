@@ -23,6 +23,7 @@ export type {
   PauseReassignedEvent,
   PauseTimeoutChangedEvent,
 } from "../flow/observers/pause-changes.js";
+export type { ExecutionSteeredEvent, SteerObserverHooks } from "../flow/observers/steer-events.js";
 export type { ObservedFailure } from "../flow/observers/failure.js";
 export type { CircuitStateChangeEvent } from "../flow/observers/circuit-state.js";
 export type { CircuitState } from "../models/circuit-breaker.js";
