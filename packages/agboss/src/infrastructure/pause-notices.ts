@@ -136,6 +136,11 @@ export interface PauseFilter {
   readonly assignee?: string;
   /** Only the pause with this `externalRef`. */
   readonly externalRef?: string;
+  /**
+   * Only the pause of this id (#1520): with no tenant (`allTenants`) the one lookup a channel transport makes to learn
+   * a pause's tenant from the id its button or comment carries — read on an index of the id, never a scan.
+   */
+  readonly pauseId?: string;
 }
 
 /** How many mailboxes wait for delivery and how many were set aside. */

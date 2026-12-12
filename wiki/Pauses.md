@@ -1297,7 +1297,10 @@ by default one tenant's `Pending` ones, by target (a class or its name), assigne
 and `tenantId` always and its `pauseId` only when `includePauseIds: true` is asked (default `false`: the id of
 any pause is the right to answer it; the thread's owner reads his from `result.pending`); its `input` is masked by its workflow's policies; a
 closed one carries `reason`, `closedAt` and who answered. "What expires in the next hour":
-`app.listPauses({ tenantId, expiringBefore: new Date(Date.now() + 3600e3) })`.
+`app.listPauses({ tenantId, expiringBefore: new Date(Date.now() + 3600e3) })`. `pauseId` (#1520) narrows it to the pause
+of that id: a channel transport whose button or comment carries only the id (a Telegram `callback_data` is 64 bytes) learns
+the pause's tenant on a tenanted application with `app.listPauses({ allTenants: true, pauseId, includePauseIds: true })` — one
+read on an index of the id, never `ValidationError.TenantRequired` — and then calls `app.resume` with that `tenantId`.
 
 The instance's meter counts them ([Metrics](Metrics)): `agboss.instance.pauses.opened`, `.closed` by
 `reason`, `.timeout_changed`, `.reassigned`, `.answers_not_taken`, the histogram `.time_to_answer` (human answers only, in
@@ -1578,6 +1581,22 @@ export class GithubCiChannel {
   `result.record.pauses` and in `agboss eval` cases beside a person's, and the workflow goes on as if a webhook had answered.
   A webhook's `app.resume` and a poll's answer record **exactly once** — they are compare-and-sets of the one pause, like an
   expiry and a cancel: the loser changes nothing and no step runs twice.
+- **Who answered, as the channel's system verified it** (#1520): `ChannelOutcome.decided(answer, { actor })` names the person
+  a NAT-free poll found (a GitHub comment's author, a Slack button's user), and `ChannelOutcome.replied(text, { actor? })` hands
+  a person's free-text reply to the target's `@ChannelInterpreter`, read exactly as `app.resume({ reply })` reads one (its model
+  call counted the same way, the spend carried to the step). The actor is checked before anything reads or writes it —
+  `{ id, orgId? }` of key texts (a zero-width space, a control character, a text not in NFC is refused), on a pause a
+  delegate answers (an owner's pause is answered by `ownerId`, never through a poll), and the target's `permitAnswer` asked
+  with it, fail closed. A refusal — the actor, `permitAnswer`, or a reply no interpreter could read
+  (`PauseError.UninterpretableReply`) — leaves the pause **pending**: nothing is marked or recorded, the log says
+  `pause.poll-rejected` (the error's names only, never the actor or the reply), no failure is counted, and the next poll
+  comes at `pollInterval`. A recorded actor is the answer's `actor`, kept only in the pause and history rows an
+  anonymisation reaches (`pauses`, `paused_executions`, `pause_notices`, `pause_answers`, `execution_history.pauses[]`,
+  indexed in `agboss_actor_index`, written through the `agboss_actor_rewrites` guard: an actor anonymised while its poll was in
+  flight is written as its pseudonym) — never the audit log, a checkpoint or a prompt: an approval's `by` is `"an approver"`.
+  `app.eraseData({ actorId })` removes it with every other place the actor is named. No `actor` (a CI run, a batch job) is
+  the default: the channel decided, nobody's permit is asked, its name is the approval's `by`. An `actor` on an outcome
+  `send` returns is ignored (a first send decides as the channel); `replied` is a `poll` outcome only.
 - **When it fails**: a throw, a call past the `timeout`, a value that is no outcome, a `nextPollIn` that is no positive
   finite duration, an `externalRef` that is no key's text or an answer that fits no DTO — none fails the workflow. The log says
   `pause.poll-failed` or `pause.poll-invalid-outcome` (no payload, no message), `agboss.instance.pauses.poll_failures` counts it,
@@ -1606,6 +1625,22 @@ export class GithubCiChannel {
 - **Not in scope**: a cron or `@Schedule` that starts workflows (start them from outside with a deterministic `executionId`, which
   makes the start exactly-once), and a poll with no instance alive: with every instance stopped nothing polls until one
   starts — it then polls every overdue pause that is not past its deadline at once.
+
+### Official channel packages and their contract (#1520)
+
+`@agboss/github`, `@agboss/telegram` and `@agboss/slack` (repositories `agbossjs/github`, `agbossjs/telegram`,
+`agbossjs/slack`; no vendor SDK) are channel transports: a `@Channel` for your target, a signed webhook listener
+(`githubWebhookListener`, `telegramWebhookListener`, `slackWebhookListener`, beside `mcpHttpListener`) and a mode with no
+inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
+proves itself with `channelTransportContract({ name, replayWindow?, harness })` from `@agboss/core/testing/contracts`: over
+its own fake of the vendor and a fake tenanted application the contract gives it (`ChannelTransportApp` — what a listener
+takes; an application of `createApp` is one), a tampered request is `401`, one older than `replayWindow` on the application's
+clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id), a valid answer resumes the pause once
+as the verified actor with its tenant found by `listPauses({ pauseId })`, a person the target refuses gets a `4xx` and nothing
+is recorded, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor, or `app.resume`), each
+of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice with one `deliveryId`
+edits the vendor's message once, and a send with `ask.replaces` takes the old message's buttons off. Their releases are in the
+CLI's provenance table, so `agboss gate run protected` verifies them like the stores.
 
 In a test, `testWith(App)`'s clock drives the polls: `await clock.advance(minutes(2))` runs the due ones and waits for them
 to settle; `testUnit(GithubCiChannel).run((channel) => channel.poll(ask))` calls `poll` on its own.

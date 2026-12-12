@@ -1,0 +1,49 @@
+import { describe, it } from "vitest";
+import { TEST_START, VirtualClock } from "../clock.js";
+import { FakeTransportApp } from "./channel-transport-app.js";
+import { CHANNEL_TRANSPORT_CASES, type ChannelTransportCase } from "./channel-transport.cases.js";
+import { TransportUser, type ChannelTransportTarget } from "./channel-transport-data.js";
+
+/**
+ * `channelTransportContract(target)` (#1520): the rules every channel transport package keeps — registered as
+ * `channel transport contract (<name>)`, each case on a fresh harness over the transport's own fake vendor, a fake
+ * tenanted application (one delegate pause, answered as the core answers) and a `VirtualClock`: a tampered request 401,
+ * a replay 401 past the window on the application's clock (or refused by its delivery id), a valid answer resumed once as the
+ * verified actor with its tenant found by the pause's id, a refused person refused with a 4xx and nothing recorded, the
+ * NAT-free mode doing the same with no inbound port, each lifecycle notice one vendor edit per `deliveryId`, and a replacing
+ * send taking the old message's buttons off. A channel without a notice hook shows that case skipped, with the reason.
+ *
+ * `channelTransportContract({ name: "Telegram", replayWindow: minutes(5), harness: ({ app, clock }) => telegramHarness(app, clock) })`
+ */
+export function channelTransportContract(target: ChannelTransportTarget): void {
+  describe(`channel transport contract (${target.name})`, () => {
+    for (const transportCase of CHANNEL_TRANSPORT_CASES)
+      it(transportCase.name, async (context) => {
+        await runCase(target, transportCase, (reason) => {
+          context.skip(reason);
+        });
+      });
+  });
+}
+
+/** One case on a fresh harness, closed after it. */
+async function runCase(
+  target: ChannelTransportTarget,
+  transportCase: ChannelTransportCase,
+  skip: (reason: string) => void,
+): Promise<void> {
+  const clock = new VirtualClock(new Date(TEST_START));
+  const app = new FakeTransportApp();
+  const harness = await target.harness({ app, clock });
+  try {
+    app.refuse(harness.actorOf(TransportUser.Unauthorized).id);
+    const { hook } = transportCase;
+    if (hook !== undefined && typeof harness.channel[hook] !== "function") {
+      skip(`the channel has no ${hook}: the transport is not told of it`);
+      return;
+    }
+    await transportCase.run({ harness, app, clock, target });
+  } finally {
+    await harness.close?.();
+  }
+}

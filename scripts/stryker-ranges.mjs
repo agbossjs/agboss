@@ -161,7 +161,8 @@ export function pausePollShard() {
   return {
     configFile: "vitest.mutation-pause-poll.config.ts",
     mutate: [
-      "src/app/{pause-poll,poll-gate,workflow-poll}.ts",
+      // #1520: the actor and the reply a poll found — checked, refused, written — and whose answer asks permitAnswer
+      "src/app/{pause-poll,pause-poll-parts,pause-poll-answer,poll-actor,poll-gate,workflow-poll}.ts",
       "src/application/pause-poll-look.ts",
       "src/flow/runtime/pause-first-poll.ts",
       "src/channels/{channel-polling,channel-poll-rules}.ts",

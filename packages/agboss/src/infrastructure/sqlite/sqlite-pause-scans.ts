@@ -47,6 +47,7 @@ function filterClauses(filter: PauseFilter): {
     );
   if (filter.assignee !== undefined)
     add("p.seq IN (SELECT seq FROM pause_assignees WHERE assignee = ?)", filter.assignee);
+  if (filter.pauseId !== undefined) add("p.pause_id = ?", filter.pauseId);
   if (filter.externalRef !== undefined)
     add(
       `CASE WHEN json_valid(p.pause) THEN json_extract(p.pause, '$.externalRef') END = ?`,

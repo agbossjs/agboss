@@ -8,6 +8,10 @@
  * `storeConformance({ name, stores: { executionLease, fencedEffect, … } })` (#526) runs every
  * contract a store set claims in one call and refuses a set that leaves a fencing contract out.
  *
+ * `channelTransportContract({ name, replayWindow?, harness })` (#1520) is a channel transport package's: forged and
+ * replayed webhooks refused, an answer resumed once as the verified actor (by webhook and with no inbound port), a refused
+ * person refused, each lifecycle notice applied once per delivery, a replacing send.
+ *
  * `ragSourceContract({ name, source, documents })` is a knowledge base source's:
  * scope isolation, re-indexing that replaces, `topK`, the signal, the cost.
  *
@@ -73,6 +77,21 @@ export {
 export type { FencingContractOptions } from "./fencing-gate.js";
 export type { InterleavingOptions } from "./explorer/register.js";
 export { ragSourceContract } from "./rag-source.contract.js";
+export { channelTransportContract } from "./channel-transport.contract.js";
+export {
+  TransportUser,
+  type ChannelTransportApp,
+  type ChannelTransportContext,
+  type ChannelTransportHarness,
+  type ChannelTransportScope,
+  type ChannelTransportTarget,
+  type TransportAnswer,
+  type TransportChannel,
+  type TransportNotice,
+  type TransportPollOutcome,
+  type TransportSendAsk,
+  type TransportWebhookRequest,
+} from "./channel-transport-data.js";
 export { StoreCapability } from "./store-capability.js";
 export {
   runConformanceSabotage,

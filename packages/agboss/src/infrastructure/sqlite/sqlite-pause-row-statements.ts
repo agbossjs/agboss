@@ -148,7 +148,12 @@ const updatedColumnsOf = (pause: PauseRecord): (string | number | null)[] => [
 export class SqlitePauseRows {
   constructor(private readonly database: DatabaseSync) {}
 
-  #guarded(pause: PauseRecord): PauseRecord {
+  /**
+   * `pause` as the actor write guard keeps it (#1471): an anonymised actor as its pseudonym. What a change returns to its
+   * caller is this record, the row written, never the one it planned (#1520: a poll's answer naming an actor erased while
+   * the poll ran reads back as the pseudonym, as the in-memory store's does).
+   */
+  guarded(pause: PauseRecord): PauseRecord {
     return guardedPause(actorsOf(this.database).guard, pause);
   }
 
@@ -177,7 +182,7 @@ export class SqlitePauseRows {
   }
 
   insert(written: PauseRecord): void {
-    const pause = this.#guarded(written);
+    const pause = this.guarded(written);
     this.database
       .prepare(
         "INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, expires_at, remind_at, target, next_poll_at, poll_claimed_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -219,7 +224,7 @@ export class SqlitePauseRows {
    * row another writer changed is never overwritten. `false` when it is no longer `was`.
    */
   write(requested: PauseRecord, was: PauseStatus): boolean {
-    const changed = this.#guarded(requested);
+    const changed = this.guarded(requested);
     const { changes } = this.database
       .prepare(
         "UPDATE pauses SET status = ?, is_sent = ?, pause = ?, answer = ?, resolution = ?, resolved_at = ?, expires_at = ?, remind_at = ?, next_poll_at = ?, poll_claimed_until = ? WHERE tenant_id = ? AND pause_id = ? AND status = ?",

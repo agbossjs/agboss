@@ -41,10 +41,11 @@ export const matchesFilter = (pause: PauseRecord, filter: PauseFilter): boolean 
     (pause.expiresAt !== undefined && isBefore(pause.expiresAt, filter.expiresBefore))) &&
   heldAs(pause, filter);
 
-/** Whether `pause` is the one `filter`'s assignee and external reference name (those it names). */
-const heldAs = (pause: PauseRecord, { assignee, externalRef }: PauseFilter): boolean =>
+/** Whether `pause` is the one `filter`'s assignee, external reference and id name (those it names). */
+const heldAs = (pause: PauseRecord, { assignee, externalRef, pauseId }: PauseFilter): boolean =>
   (assignee === undefined || (pause.assignees?.includes(assignee) ?? false)) &&
-  (externalRef === undefined || pause.externalRef === externalRef);
+  (externalRef === undefined || pause.externalRef === externalRef) &&
+  (pauseId === undefined || pause.pauseId === pauseId);
 
 /** What a page selects: the pauses `filter` selects, of `tenantId` or (none given) of every tenant. */
 export const inScope =

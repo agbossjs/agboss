@@ -1,3 +1,4 @@
+import type { PauseActor } from "../channels/pause-contexts.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
 import { InMemoryPauseQueryRepository } from "./in-memory-pause-queries.js";
@@ -75,10 +76,11 @@ export abstract class InMemoryPausePollStore extends InMemoryPauseQueryRepositor
     at: Date,
     recipients: PauseRecipients,
     claimToken: string,
+    actor?: PauseActor,
   ): Promise<PauseRecord | undefined> {
     return stepOf(() =>
       this.book.change(tenantId, pauseId, (pause) =>
-        resolveOnPollChange(pause, claimToken, answer, at, recipients),
+        resolveOnPollChange(pause, claimToken, answer, at, recipients, actor),
       ),
     );
   }

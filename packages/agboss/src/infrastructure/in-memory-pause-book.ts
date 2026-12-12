@@ -69,16 +69,16 @@ export class InMemoryPauseBook {
     return [...this.#pauses.values()];
   }
 
-  /** Adds a pause as the newest one. */
-  insert(written: PauseRecord): void {
+  /** Adds a pause as the newest one; the record as kept (an anonymised actor as its pseudonym). */
+  insert(written: PauseRecord): PauseRecord {
     // an anonymised actor never comes back under its id (#1471)
     const pause = guardedPause(this.actors.guard, written);
     assertPauseInstants(pause);
-    this.#sequence += 1;
     this.#pauses.set(JSON.stringify([pause.tenantId, pause.pauseId]), {
       pause: copiedPause(pause),
-      seq: this.#sequence,
+      seq: (this.#sequence += 1),
     });
+    return pause;
   }
 
   /** Plans a change of the pause, applies it with its notices; the changed record, or `undefined`. */

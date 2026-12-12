@@ -1174,7 +1174,7 @@ export interface ChannelHandler<TTarget> {
     readonly onPauseJoinFailed?: (event: ChannelPauseJoinFailedEvent<TTarget>) => Promise<void>;
     readonly onPauseReassigned?: (event: ChannelPauseReassignedEvent<TTarget>) => Promise<void>;
     readonly onPauseTimeoutChanged?: (event: ChannelPauseTimeoutChangedEvent<TTarget>) => Promise<void>;
-    readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
+    readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelPollOutcome<TTarget>>;
     // (undocumented)
     readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
 }
@@ -1381,13 +1381,20 @@ export const ChannelOutcome: {
         readonly externalRef?: string;
         readonly nextPollIn?: Milliseconds;
     }) => AwaitReplyOutcome;
-    readonly decided: <TDecision>(decision: TDecision) => DecidedOutcome<TDecision>;
+    readonly decided: <TDecision>(decision: TDecision, options?: ChannelOutcomeOptions) => DecidedOutcome<TDecision>;
+    readonly replied: (reply: string, options?: ChannelOutcomeOptions) => RepliedOutcome;
 };
 
 // @public
 export enum ChannelOutcomeKind {
     AwaitReply = "await-reply",
-    Decided = "decided"
+    Decided = "decided",
+    Replied = "replied"
+}
+
+// @public
+export interface ChannelOutcomeOptions {
+    readonly actor?: PauseActor;
 }
 
 // @public
@@ -1488,6 +1495,9 @@ export interface ChannelPollAsk<TTarget> {
     readonly signal: AbortSignal;
     readonly toolCall?: PauseToolCallSummary;
 }
+
+// @public
+export type ChannelPollOutcome<TTarget> = ChannelOutcome<TTarget> | RepliedOutcome;
 
 // @public
 export interface ChannelSelectContext<TTarget> {
@@ -2455,6 +2465,7 @@ export enum DecidedBy {
 
 // @public
 export interface DecidedOutcome<TDecision> {
+    readonly actor?: PauseActor;
     // (undocumented)
     readonly decision: TDecision;
     // (undocumented)
@@ -7670,7 +7681,7 @@ export abstract class PausePollRepository {
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -7764,6 +7775,7 @@ export interface PausesQuery extends PageQuery {
     readonly expiringBefore?: Date | string;
     readonly externalRef?: string;
     readonly includePauseIds?: boolean;
+    readonly pauseId?: string;
     readonly status?: PauseStatus | readonly PauseStatus[];
     readonly target?: Class | string;
 }
@@ -8561,6 +8573,14 @@ export interface ReplayRecovery {
     readonly keyTtl: Milliseconds;
     // (undocumented)
     readonly kind: "replay-within";
+}
+
+// @public
+export interface RepliedOutcome {
+    readonly actor?: PauseActor;
+    // (undocumented)
+    readonly kind: ChannelOutcomeKind.Replied;
+    readonly reply: string;
 }
 
 // @public
@@ -11335,6 +11355,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "decision".
+// src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "ChannelOutcome".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "description".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "selectChannel".
