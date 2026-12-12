@@ -65,6 +65,26 @@ function written(database: DatabaseSync, tree: ExecutionTree, steer: PendingStee
     .run(tree.tenantId, tree.rootExecutionId, steer === null ? null : JSON.stringify(steer));
 }
 
+/**
+ * The owner and thread the steer names, kept on the tree's row where it has none (a seed row the steer
+ * makes): an erasure by owner or thread finds the tree by them, so its directive never outlives it.
+ */
+function keyed(database: DatabaseSync, tree: ExecutionTree, recording: SteerRecording): void {
+  database
+    .prepare(
+      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, owner_id, thread_id) VALUES (?, ?, ?, ?)
+       ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
+         owner_id = COALESCE(agboss_tree_fences.owner_id, excluded.owner_id),
+         thread_id = COALESCE(agboss_tree_fences.thread_id, excluded.thread_id)`,
+    )
+    .run(
+      tree.tenantId,
+      tree.rootExecutionId,
+      recording.ownerId ?? null,
+      recording.transition.threadId,
+    );
+}
+
 /** `recordSteer` in the caller's transaction, its history row at `now` (ms). */
 export function recordedSqliteSteer(
   database: DatabaseSync,
@@ -86,6 +106,7 @@ export function recordedSqliteSteer(
         };
   assertSteerable(tree, recording, facts, (keys) => isStartBlocked(database, keys));
   const stored = pendingSteerOfJson(row?.pending_steer ?? null, tree);
+  keyed(database, tree, recording);
   written(database, tree, { ...recording.steer });
   const log = sqliteStatusLog(database);
   log.appended(steerStatusRowOf(log, recording.transition), new Date(now));

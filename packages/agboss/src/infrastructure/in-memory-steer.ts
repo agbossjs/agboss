@@ -36,7 +36,14 @@ export function recordedInMemorySteer(
   assertSteerable(tree, recording, factsOf(stored), (keys) =>
     isStartBlockedInMemory(database, keys),
   );
-  database.treeFences.set(key, { ...stored, pendingSteer: { ...recording.steer } });
+  // the owner and thread the steer names, kept where the row has none: an erasure by either finds the tree
+  const ownerId = stored?.ownerId ?? recording.ownerId;
+  database.treeFences.set(key, {
+    ...stored,
+    ...(ownerId === undefined ? {} : { ownerId }),
+    threadId: stored?.threadId ?? recording.transition.threadId,
+    pendingSteer: { ...recording.steer },
+  });
   const log = memoryStatusLog(database.statusTransitions, database.actors.guard);
   log.appended(steerStatusRowOf(log, recording.transition), new Date(now));
   const superseded = supersededOf(stored?.pendingSteer);

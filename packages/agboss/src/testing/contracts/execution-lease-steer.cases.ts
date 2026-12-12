@@ -174,4 +174,39 @@ export const LEASE_STEER_ERASURE_CASES: readonly ContractCase<ExecutionLeaseRepo
       await refusedWithNothingWritten(first, ExecutionError.Erased);
     },
   },
+  {
+    name: "#1529: a steer on a tree with no fence row yet keeps the owner and thread it names — an erasure by owner and by thread finds the tree, and its directive goes with markErased; a row's own keys are never replaced",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      await first.recordSteer(TREE, recordingOf("s-1"));
+
+      const byOwner = await second.treesOfScope(
+        { kind: ErasureKind.Owner, tenantId: TREE.tenantId, ownerId: "owner-1" },
+        { limit: 10 },
+      );
+      const byThread = await second.treesOfScope(
+        { kind: ErasureKind.Thread, tenantId: TREE.tenantId, threadId: "thread-1" },
+        { limit: 10 },
+      );
+      expect(byOwner.items.map((tree) => tree.rootExecutionId)).toEqual([TREE.rootExecutionId]);
+      expect(byThread.items.map((tree) => tree.rootExecutionId)).toEqual([TREE.rootExecutionId]);
+      await second.markErased({ ...TREE, ownerId: "owner-1", threadId: "thread-1" });
+      expect(await first.pendingSteerOf(TREE)).toBeUndefined();
+
+      const claimed = { ...TREE, rootExecutionId: "root-2" };
+      await first.claimExecutionId({
+        executionId: claimed.rootExecutionId,
+        tenantId: TREE.tenantId,
+        ownerId: "owner-0",
+        threadId: "thread-0",
+      });
+      await first.recordSteer(claimed, recordingOf("s-2"));
+      const kept = await second.treesOfScope(
+        { kind: ErasureKind.Owner, tenantId: TREE.tenantId, ownerId: "owner-0" },
+        { limit: 10 },
+      );
+      expect(kept.items).toEqual([
+        expect.objectContaining({ ...claimed, ownerId: "owner-0", threadId: "thread-0" }),
+      ]);
+    },
+  },
 ];
