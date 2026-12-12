@@ -38,7 +38,8 @@ import type { AgentToolClass } from "../../src/components/decorators.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
-import { describeServices } from "../../src/describe/describe-workflow.js";
+import { describeServices, describeWorkflow } from "../../src/describe/describe-workflow.js";
+import { workflowDataOf } from "../../src/describe/describe-data.js";
 
 /** One input DTO shared by two tools: neither may change the other's words. */
 class PathDto {
@@ -275,5 +276,33 @@ describe("#1527 AC2: the links and prompts in configHash and the manifest", () =
 
     expect(Object.keys(configSnapshot(workflow) as object)).not.toContain("toolPrompts");
     expect(slotsOf(workflow)).toEqual({});
+  });
+});
+
+describe("#1527: agboss describe shows a tool's links and prompted parameters", () => {
+  it("the text says which sibling it prefers and when, and which parameters carry its words; --json carries both", async () => {
+    const read = readFileTool();
+    const shell = shellTool({
+      preferInstead: [{ tool: read, when: "reading a file" }],
+      parameterPrompts: { path: "never a file under .git" },
+    });
+    const assembled = await applicationOf(applicationWith([shell, read]) as never);
+    const [workflow] = assembled.workflows;
+    if (workflow === undefined) throw new Error("one workflow");
+
+    const lines = describeWorkflow(workflow);
+    const data = workflowDataOf(workflow, "base", undefined, assembled);
+
+    expect(lines.find((line) => line.includes("shell-tool ("))).toMatch(
+      / · prefers read-file-tool when reading a file · parameter prompts: path$/u,
+    );
+    expect(lines.find((line) => line.includes("read-file-tool ("))).not.toContain("prefers");
+    expect(data.tools.find((tool) => tool.name === "shell-tool")).toMatchObject({
+      preferInstead: [{ tool: "read-file-tool", when: "reading a file" }],
+      parameterPrompts: { path: "never a file under .git" },
+    });
+    expect(data.tools.find((tool) => tool.name === "read-file-tool")).not.toHaveProperty(
+      "preferInstead",
+    );
   });
 });
