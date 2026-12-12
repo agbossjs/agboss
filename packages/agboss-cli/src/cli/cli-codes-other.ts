@@ -183,11 +183,6 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.budget-exceeded", "--max-spend or --max-tokens stopped the run; nothing was saved"],
     ["eval.judge-fixtures-unsigned", "a judge's fixtures are not signed"],
     [
-      "eval.network-blocked",
-      "agboss eval shadow-replay: the candidate reached the network or a frozen boundary while it was built, before any replay; nothing was replayed",
-      "keep the component that calls out at start (an onStart, a provider's own client) from doing so in the candidate's profile",
-    ],
-    [
       "eval.judge-inconclusive",
       "the Judge Gate could not tell whether a judge is reliable (too few fixtures, a spend limit)",
     ],
