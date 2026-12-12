@@ -227,3 +227,59 @@ describe("#1518: the model check reads what the models of the name are, and fail
     expect(driverHandlerOf(modelProviderOf(VertexProvider).driver as never)).toBeDefined();
   });
 });
+
+describe("#1518: what a driver keeps of its options", () => {
+  it("a Vertex driver keeps its headers beside its parameters, and none when it has none", () => {
+    const withHeaders = VertexGeminiDriver({
+      project: "p",
+      location: "global",
+      credentials: secret("C"),
+      headers: { "x-team": "payments" },
+    });
+    const without = VertexGeminiDriver({
+      project: "p",
+      location: "global",
+      credentials: secret("C"),
+    });
+
+    expect(withHeaders.settings.headers).toEqual({ "x-team": "payments" });
+    expect(without.settings).not.toHaveProperty("headers");
+  });
+
+  it("an AI Studio driver keeps its headers, and none when it has none", () => {
+    const withHeaders = GeminiDriver({ apiKey: secret("K"), headers: { "x-team": "payments" } });
+
+    expect(withHeaders.settings.headers).toEqual({ "x-team": "payments" });
+    expect(GeminiDriver({ apiKey: secret("K") }).settings).not.toHaveProperty("headers");
+  });
+
+  it("a project or a location that is not there is named", () => {
+    expect(() => vertexEndpointOf({ location: "global" })).toThrow(
+      "VertexGeminiDriver: project is not a plain identifier",
+    );
+    expect(() => vertexEndpointOf({ project: "p" })).toThrow(
+      "VertexGeminiDriver: location is not a plain identifier",
+    );
+    expect(() => vertexEndpointOf({ project: "p", location: "bad/loc" })).toThrow(
+      "VertexGeminiDriver: location is not a plain identifier",
+    );
+  });
+
+  it("each driver makes a handler of its own flavour: AI Studio never reads its key as a service account, Vertex does", async () => {
+    const studio = driverHandlerOf(GeminiDriver({ apiKey: secret("K") }));
+    const vertex = driverHandlerOf(
+      VertexGeminiDriver({ project: "p", location: "global", credentials: secret("C") }),
+    );
+    const connection = {
+      provider: "p",
+      baseUrl: "https://x.test",
+      apiKey: "not json",
+      fetch,
+    } as never;
+
+    expect(await studio.capabilities?.("gemini-2.5-flash", connection)).toBeDefined();
+    await expect(
+      Promise.resolve().then(() => vertex.capabilities?.("gemini-2.5-flash", connection)),
+    ).rejects.toThrow("the secret is not JSON");
+  });
+});

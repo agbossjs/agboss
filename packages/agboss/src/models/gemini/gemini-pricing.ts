@@ -28,14 +28,18 @@ export class GeminiUsageError extends Error {
   }
 }
 
+/** Whether a usage is one a call can have made: it reads no more from the cache than it sent. */
+export const isPossibleUsage = (usage: GeminiUsage): boolean =>
+  (usage.cachedContentTokenCount ?? 0) <= (usage.promptTokenCount ?? 0);
+
 /**
  * What the call used, in the ledger's terms.
  * @throws GeminiUsageError for a report that reads more from the cache than it sent.
  */
 export function tokenUsageOf(usage: GeminiUsage): TokenUsage {
+  if (!isPossibleUsage(usage)) throw new GeminiUsageError();
   const inputTokens = usage.promptTokenCount ?? 0;
   const cacheReadTokens = usage.cachedContentTokenCount ?? 0;
-  if (cacheReadTokens > inputTokens) throw new GeminiUsageError();
   return {
     inputTokens,
     outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
@@ -54,26 +58,4 @@ export function usageMetadataOf(usage: GeminiUsage): UsageMetadata {
     input_token_details: { cache_read: cacheReadTokens, cache_creation: 0 },
     output_token_details: { reasoning: usage.thoughtsTokenCount ?? 0 },
   };
-}
-
-/** The last number a body names `field`, `undefined` when it names none. */
-const lastOf = (text: string, field: string): number | undefined => {
-  const matches = [...text.matchAll(new RegExp(`"${field}"\\s*:\\s*(\\d+)`, "g"))];
-  const last = matches.at(-1)?.[1];
-  return last === undefined ? undefined : Number(last);
-};
-
-/**
- * The tokens a Gemini body's usage reports, for the provider's token rate limit: `totalTokenCount`,
- * else the prompt, the candidates and the thinking; 0 when it reports none. Only the tail of the body
- * is read, where its last (running) report is.
- */
-export function geminiTokensIn(text: string): number {
-  const total = lastOf(text, "totalTokenCount");
-  if (total !== undefined) return total;
-  return (
-    (lastOf(text, "promptTokenCount") ?? 0) +
-    (lastOf(text, "candidatesTokenCount") ?? 0) +
-    (lastOf(text, "thoughtsTokenCount") ?? 0)
-  );
 }

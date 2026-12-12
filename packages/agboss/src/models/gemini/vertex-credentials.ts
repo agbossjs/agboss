@@ -1,5 +1,6 @@
-import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
+import { createPrivateKey, type KeyObject } from "node:crypto";
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { isRecord } from "./gemini-json.js";
 
 /**
  * A Google service-account key (#1518) as `VertexGeminiDriver({ credentials })` reads it: the JSON the
@@ -20,9 +21,6 @@ const refused = (reason: string): ConfigError.ModelProvider =>
   new ConfigError.ModelProvider({
     message: `VertexGeminiDriver credentials: ${reason} (the secret is not shown)`,
   });
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The JSON object of the secret; the parser's own message quotes its input, so it is dropped. */
 function objectOf(text: string): Record<string, unknown> {
@@ -61,19 +59,6 @@ function rsaKeyOf(pem: string): KeyObject {
   return key;
 }
 
-const PROBE = Buffer.from("agboss/vertex-credentials/probe");
-
-/** Signs a probe and verifies it with the key's public half: a key that cannot sign is refused here, before any call. */
-function assertSigns(key: KeyObject): void {
-  let signed = false;
-  try {
-    signed = verify("RSA-SHA256", PROBE, createPublicKey(key), sign("RSA-SHA256", PROBE, key));
-  } catch {
-    signed = false;
-  }
-  if (!signed) throw refused("private_key cannot produce a valid RS256 signature");
-}
-
 /**
  * The service account of the secret's JSON: `client_email`, an RSA `private_key` that signs, and the
  * optional `private_key_id` and `token_uri`.
@@ -83,7 +68,6 @@ export function serviceAccountOf(text: string): ServiceAccount {
   const key = objectOf(text);
   const clientEmail = textOf(key, "client_email");
   const privateKey = rsaKeyOf(textOf(key, "private_key"));
-  assertSigns(privateKey);
   return {
     clientEmail,
     privateKey,

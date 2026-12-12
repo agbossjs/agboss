@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { EventScanner, failureOfErrorObject } from "../../../src/models/calls/event-stream.js";
+import { geminiFailureOf, geminiSignalsOf } from "../../../src/models/gemini/gemini-signals.js";
 import { ModelFailure } from "../../../src/models/model-failure.js";
 
 const encoder = new TextEncoder();
@@ -97,5 +98,53 @@ describe("#1518: a Gemini stream is complete when a candidate says why it ended"
     );
     expect(failureOfErrorObject({ status: "toString", code: 503 })).toBe(ModelFailure.ServerError);
     expect(failureOfErrorObject({ code: "rate_limit" })).toBe(ModelFailure.RateLimited);
+  });
+});
+
+describe("#1518: Gemini's signals read directly", () => {
+  it.each([
+    "INVALID_ARGUMENT",
+    "FAILED_PRECONDITION",
+    "OUT_OF_RANGE",
+    "UNAUTHENTICATED",
+    "PERMISSION_DENIED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "CANCELLED",
+  ])("%s is a request's refusal whatever the code says: no failure of the provider", (status) => {
+    expect(geminiFailureOf({ status, code: 503 })).toBeUndefined();
+    expect(failureOfErrorObject({ status, code: 503 })).toBeUndefined();
+  });
+
+  it.each([
+    ["no status", {}],
+    ["a status that is no text", { status: 503 }],
+    ["a status that is none known", { status: "SOMETHING_NEW" }],
+    ["a status of an object's own property", { status: "toString" }],
+  ])("%s is read by its code, as the other dialects do", (_name, error) => {
+    expect(geminiFailureOf(error)).toBeNull();
+    expect(failureOfErrorObject({ ...error, code: 503 })).toBe(ModelFailure.ServerError);
+  });
+
+  it("a candidate's parts that are no objects say nothing and are not read as objects", () => {
+    expect(
+      geminiSignalsOf({
+        candidates: [{ content: { parts: [null, 5, "text", [], { text: "x" }] } }],
+      }),
+    ).toEqual([{ kind: "content" }]);
+    expect(geminiSignalsOf({ candidates: [{ content: { parts: [null] } }] })).toEqual([]);
+  });
+
+  it("a candidate has content when any of its parts has, not only when all do", () => {
+    expect(
+      geminiSignalsOf({
+        candidates: [{ content: { parts: [{ text: "x" }, { inlineData: { data: "A" } }] } }],
+      }),
+    ).toEqual([{ kind: "content" }]);
+  });
+
+  it("an event with usage only has no candidates to read", () => {
+    expect(geminiSignalsOf({ usageMetadata: { totalTokenCount: 1 } })).toEqual([]);
+    expect(geminiSignalsOf({ usageMetadata: { totalTokenCount: 1 }, candidates: "x" })).toEqual([]);
   });
 });

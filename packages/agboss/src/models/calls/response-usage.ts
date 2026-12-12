@@ -1,5 +1,3 @@
-import { geminiTokensIn } from "../gemini/gemini-pricing.js";
-
 /**
  * The real usage of a call, read from its answer as it is streamed to the caller (#266: a
  * provider's `perMinute.tokens`): OpenAI-compatible bodies — JSON or server-sent events — end with
@@ -14,6 +12,21 @@ const lastNumber = (text: string, field: string): number | undefined => {
   const last = matches.at(-1)?.[1];
   return last === undefined ? undefined : Number(last);
 };
+
+/**
+ * The tokens a Gemini body's usage reports (#1518), for the provider's token rate limit: `totalTokenCount`,
+ * else the prompt, the candidates and the thinking; 0 when it reports none. The thinking is billed as
+ * output but is not in `candidatesTokenCount`, so it is counted beside it.
+ */
+export function geminiTokensIn(text: string): number {
+  const total = lastNumber(text, "totalTokenCount");
+  if (total !== undefined) return total;
+  return (
+    (lastNumber(text, "promptTokenCount") ?? 0) +
+    (lastNumber(text, "candidatesTokenCount") ?? 0) +
+    (lastNumber(text, "thoughtsTokenCount") ?? 0)
+  );
+}
 
 /**
  * The tokens a body's usage reports: `total_tokens`, else prompt + completion; a Gemini body's

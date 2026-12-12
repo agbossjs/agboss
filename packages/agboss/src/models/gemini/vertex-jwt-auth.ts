@@ -2,6 +2,7 @@ import { sign } from "node:crypto";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import { GeminiApiError } from "./gemini-api.js";
 import type { ServiceAccount } from "./vertex-credentials.js";
+import { isRecord } from "./gemini-json.js";
 
 /**
  * The OAuth2 access token of a service account (#1518), with no SDK: an RS256 JWT assertion signed with
@@ -26,11 +27,8 @@ export function signedAssertion(
   audience: string,
   issuedAt: number,
 ): string {
-  const header = {
-    alg: "RS256",
-    typ: "JWT",
-    ...(account.keyId === undefined ? {} : { kid: account.keyId }),
-  };
+  // a key with no id has no `kid`: `JSON.stringify` leaves out what is `undefined`
+  const header = { alg: "RS256", typ: "JWT", kid: account.keyId };
   const claims = {
     iss: account.clientEmail,
     scope: CLOUD_PLATFORM_SCOPE,
@@ -54,9 +52,6 @@ interface Token {
   /** When it expires, on the clock's monotonic time. */
   readonly expiresAt: number;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export class VertexTokenSource {
   readonly #account: ServiceAccount;
@@ -134,7 +129,8 @@ function tokenOf(body: unknown, clock: Clock): Token {
   const lifetime = isRecord(body) ? body.expires_in : undefined;
   if (typeof value !== "string" || value === "")
     throw new GeminiApiError(502, "the token endpoint answered no access_token");
-  if (typeof lifetime !== "number" || !Number.isFinite(lifetime) || lifetime <= 0)
+  // `Number.isFinite` is false for what is no number (a text, none), and for the infinite: a token that never expires
+  if (!Number.isFinite(lifetime) || Number(lifetime) <= 0)
     throw new GeminiApiError(502, "the token endpoint answered no usable expires_in");
-  return { value, expiresAt: clock.monotonicNow() + lifetime * 1000 };
+  return { value, expiresAt: clock.monotonicNow() + Number(lifetime) * 1000 };
 }

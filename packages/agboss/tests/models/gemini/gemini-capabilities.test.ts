@@ -191,3 +191,50 @@ describe("#1518: explicit prompt caching on a model that has none to set", () =>
     ).toEqual([]);
   });
 });
+
+describe("#1518: where a model's name is read", () => {
+  it.each([
+    ["gemini-10-flash", 10],
+    ["gemini-2.10-flash", 2.1],
+    ["gemini-2.5", 2.5],
+    ["gemini-3", 3],
+  ])("%s is version %s", (model, version) => {
+    expect(geminiVersionOf(model)).toBe(version);
+  });
+
+  it.each([
+    "xgemini-2.5-flash",
+    "my-gemini-2.5-flash",
+    "gemini-2.5flash",
+    "gemini-.5-flash",
+    "gemini-x-flash",
+    "gemini-",
+  ])("%s is no Gemini chat model", (model) => {
+    expect(geminiVersionOf(model)).toBeUndefined();
+  });
+
+  it("each family says all it supports, and what it does not", () => {
+    expect(reasoningSupportOf("gemini-3-pro", 3)).toStrictEqual({
+      supported: true,
+      efforts: ["minimal", "low", "medium", "high"],
+      budget: false,
+      effortWithBudget: false,
+      canTurnOff: false,
+    });
+    expect(reasoningSupportOf("gemini-2.5-flash", 2.5)).toStrictEqual({
+      supported: true,
+      efforts: [],
+      budget: true,
+      effortWithBudget: false,
+      canTurnOff: true,
+    });
+    expect(reasoningSupportOf("models/gemini-2.5-pro", 2.5).canTurnOff).toBe(false);
+    expect(reasoningSupportOf("gemini-2.0-flash", 2)).toStrictEqual({
+      supported: false,
+      efforts: [],
+      budget: false,
+      effortWithBudget: false,
+      canTurnOff: true,
+    });
+  });
+});

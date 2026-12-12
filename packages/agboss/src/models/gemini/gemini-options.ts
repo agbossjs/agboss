@@ -1,13 +1,11 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { isRecord } from "./gemini-json.js";
 
 /**
  * The call options a caller binds (#1518): `tool_choice` as `toolConfig`, and a JSON-schema
  * `response_format` as `responseJsonSchema`, in the forms LangChain's `bindTools` and structured output
  * give them.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const config = (
   mode: string,
@@ -21,9 +19,9 @@ const config = (
   },
 });
 
-/** The name a `tool_choice` object (`{ type: "function", function: { name } }`) forces. */
+/** The name a `tool_choice` forces: the text itself, or the name of the object (`{ type: "function", function: { name } }`). */
 function forcedNameOf(choice: unknown): string | undefined {
-  if (typeof choice === "string") return undefined;
+  if (typeof choice === "string") return choice;
   if (!isRecord(choice)) return undefined;
   const fn = choice.function;
   if (isRecord(fn) && typeof fn.name === "string") return fn.name;
@@ -36,7 +34,7 @@ export function toolConfigOf(options: Readonly<Record<string, unknown>>): Record
   if (choice === undefined || choice === "auto") return {};
   if (choice === "none") return config("NONE");
   if (choice === "any" || choice === "required") return config("ANY");
-  const forced = forcedNameOf(choice) ?? (typeof choice === "string" ? choice : undefined);
+  const forced = forcedNameOf(choice);
   if (forced === undefined)
     throw new ConfigError.ModelProvider({ message: "a Gemini call cannot read its tool_choice" });
   return config("ANY", [forced]);

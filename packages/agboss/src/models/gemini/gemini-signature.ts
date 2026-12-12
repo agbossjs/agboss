@@ -1,5 +1,6 @@
 import type { ToolCall } from "@langchain/core/messages";
 import { modelIdOf } from "./gemini-capabilities.js";
+import { isRecord } from "./gemini-json.js";
 
 /**
  * A Gemini 3 answer signs the thinking behind each function call (`thoughtSignature`) and wants it back
@@ -9,30 +10,17 @@ import { modelIdOf } from "./gemini-capabilities.js";
  * another model made, or a Gemini of another name signed, is sent without one — never with a foreign one.
  */
 
-/** What a tool call keeps of the signature. */
+/** What a tool call keeps of the signature: the text, and the model id that signed it. */
 export interface ThoughtSignature {
   readonly thoughtSignature: string;
-  /** The model id that signed it. */
   readonly model: string;
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** The signature a tool call carries, for any model. */
-function carriedBy(call: ToolCall): ThoughtSignature | undefined {
-  const held: unknown = Reflect.get(call, "gemini");
-  if (!isRecord(held)) return undefined;
-  const { thoughtSignature, model } = held;
-  return typeof thoughtSignature === "string" && typeof model === "string"
-    ? { thoughtSignature, model }
-    : undefined;
 }
 
 /** The signature to send with `call` to `model`: the one `model` signed, none for a call of any other. */
 export function signatureFor(call: ToolCall, model: string): string | undefined {
-  const carried = carriedBy(call);
-  return carried?.model === modelIdOf(model) ? carried.thoughtSignature : undefined;
+  const held: unknown = Reflect.get(call, "gemini");
+  if (!isRecord(held) || held.model !== modelIdOf(model)) return undefined;
+  return typeof held.thoughtSignature === "string" ? held.thoughtSignature : undefined;
 }
 
 /** `call` carrying `signature` signed by `model`; `call` itself when the part had none. */

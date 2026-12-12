@@ -1,0 +1,47 @@
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { ModelCapabilities } from "../capabilities.js";
+import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
+import { LateModel, LazyChatModel } from "../lazy-chat-model.js";
+import type { GeminiHandler } from "./gemini-handler.js";
+
+/** The flavour of each way to reach Gemini, by its name in the real handler's module. */
+const FLAVOURS = { "ai-studio": "AI_STUDIO", vertex: "VERTEX" } as const;
+
+/**
+ * The handler a Gemini driver makes (#1518): the one that speaks Gemini (`gemini-handler.ts`, with its wire,
+ * its token source and its parts) is loaded on the first call, so the root import of the package does not
+ * load a client no application uses — the module budget of `tests/public-api/side-effects.test.ts` counts
+ * what the root loads. One real handler for this one, so the models it makes share one token source.
+ */
+export class LazyGeminiHandler implements ProviderHandler {
+  #real: Promise<GeminiHandler> | undefined;
+
+  constructor(private readonly flavour: "ai-studio" | "vertex") {}
+
+  /** The real handler, made once. */
+  #load(): Promise<GeminiHandler> {
+    this.#real ??= import("./gemini-handler.js").then(
+      (module) => new module.GeminiHandler(module[FLAVOURS[this.flavour]]),
+    );
+    return this.#real;
+  }
+
+  /** A chat model that is the real one on its first call. */
+  chat(request: ChatRequest): BaseChatModel {
+    const { settings, connection } = request;
+    return new LazyChatModel(new LateModel(async () => (await this.#load()).chat(request)), {
+      ls_provider: connection.provider,
+      ls_model_type: "chat",
+      ls_model_name: settings.model,
+      ls_temperature: settings.temperature,
+      ls_max_tokens: settings.maxTokens,
+    });
+  }
+
+  async capabilities(
+    model: string,
+    connection: ProviderConnection,
+  ): Promise<ModelCapabilities | undefined> {
+    return (await this.#load()).capabilities(model, connection);
+  }
+}

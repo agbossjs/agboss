@@ -68,9 +68,12 @@ function partsOfContent(content: MessageContent, who: string): readonly GeminiPa
 const textsOf = (parts: readonly GeminiPart[]): string =>
   parts.map((part) => ("text" in part ? part.text : "")).join("");
 
+/** The tool calls of a model message: none when the message has none. */
+const callsOf = (message: AIMessage): readonly ToolCall[] => message.tool_calls ?? [];
+
 /** A model turn's parts: its text, then each tool call with the signature its model made. */
 function modelPartsOf(message: AIMessage, model: string): readonly GeminiPart[] {
-  const calls = (message.tool_calls ?? []).map((call): GeminiPart => {
+  const calls = callsOf(message).map((call): GeminiPart => {
     const thoughtSignature = signatureFor(call, model);
     return {
       functionCall: { name: call.name, args: call.args },
@@ -104,7 +107,7 @@ export function conversationOf(
   };
   for (const message of messages) {
     if (AIMessage.isInstance(message)) {
-      (message.tool_calls ?? []).forEach((call: ToolCall) => names.set(call.id ?? "", call.name));
+      callsOf(message).forEach((call) => names.set(call.id ?? "", call.name));
       add("model", modelPartsOf(message, model));
     } else if (ToolMessage.isInstance(message)) {
       const name = message.name ?? names.get(message.tool_call_id);

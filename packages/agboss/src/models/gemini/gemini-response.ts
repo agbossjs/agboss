@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { ToolCall } from "@langchain/core/messages";
 import { FinishReason } from "../finish-reason.js";
 import { signedCall } from "./gemini-signature.js";
-import type { GeminiUsage } from "./gemini-pricing.js";
 
 /** What the Gemini API answers (#1518), as far as the driver reads it; any other field passes. */
 const count = z.number().int().nonnegative();
@@ -57,7 +56,8 @@ export class GeminiResponseError extends Error {
 export function responseOf(body: unknown): GeminiResponse {
   const parsed = ResponseSchema.safeParse(body);
   if (parsed.success) return parsed.data;
-  throw new GeminiResponseError(parsed.error.issues[0]?.path.join(".") ?? "body");
+  const fields = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+  throw new GeminiResponseError(fields === "" ? "body" : fields);
 }
 
 /** What the answer says the model said: its text and its tool calls, the thinking left out. */
@@ -74,7 +74,7 @@ export interface CallNumbering {
 
 /** The text of a part that is no thinking. */
 const spokenOf = (part: z.infer<typeof PartSchema>): string =>
-  part.thought === true || part.text === undefined ? "" : part.text;
+  part.thought === true ? "" : (part.text ?? "");
 
 /** The delta of one answer or event, its tool calls numbered after those before it and carrying their signatures. */
 export function deltaOf(
@@ -82,6 +82,7 @@ export function deltaOf(
   numbering: CallNumbering,
   model: string,
 ): GeminiDelta {
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no parts is no part: no call, no text
   const parts = response.candidates?.[0]?.content?.parts ?? [];
   const calls = parts.flatMap((part) => {
     const call = part.functionCall;
@@ -93,10 +94,6 @@ export function deltaOf(
   });
   return { text: parts.map(spokenOf).join(""), calls };
 }
-
-/** What the answer used, as `usageMetadata` reports it. */
-export const usageOf = (response: GeminiResponse): GeminiUsage | undefined =>
-  response.usageMetadata;
 
 /** How a candidate's `finishReason` reads in the framework's words, or why the answer cannot be used. */
 export type Finish =
@@ -126,8 +123,7 @@ export function finishOf(
   if (reason === "STOP")
     return { kind: "finished", reason: hasCalls ? FinishReason.ToolCalls : FinishReason.Stop };
   if (reason === "MAX_TOKENS") return { kind: "finished", reason: FinishReason.Length };
-  if (reason !== undefined && FILTERED.has(reason))
-    return { kind: "finished", reason: FinishReason.ContentFilter };
+  if (FILTERED.has(String(reason))) return { kind: "finished", reason: FinishReason.ContentFilter };
   return { kind: "failed", name: reason === undefined || reason === "" ? "missing" : reason };
 }
 

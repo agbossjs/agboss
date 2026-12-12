@@ -1,5 +1,6 @@
 import { EventReader } from "../event-stream-lines.js";
 import { failureOfStatus, ModelFailure } from "../model-failure.js";
+import { isRecord, parsedJson } from "../gemini/gemini-json.js";
 import { geminiFailureOf, geminiSignalsOf } from "../gemini/gemini-signals.js";
 
 /**
@@ -19,9 +20,6 @@ export type StreamSignal =
       readonly failure: ModelFailure | undefined;
     };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const CLIENT_ERROR =
   /invalid|unauthori|forbidden|not.?found|context.?length|bad.?request|permission/i;
 
@@ -35,7 +33,8 @@ export function failureOfErrorObject(error: Record<string, unknown>): ModelFailu
   if (gemini !== null) return gemini;
   const { code } = error;
   if (typeof code === "number") return failureOfStatus(code) ?? undefined;
-  const name = typeof code === "string" ? code : "";
+  // a code that is no text (none, an object) names no failure: its text matches none of the words below
+  const name = String(code);
   if (/rate|too.?many|quota/i.test(name)) return ModelFailure.RateLimited;
   if (/timeout|timed.?out/i.test(name)) return ModelFailure.Timeout;
   return CLIENT_ERROR.test(name) ? undefined : ModelFailure.ServerError;
@@ -63,6 +62,7 @@ function carriesContent(delta: unknown): boolean {
 function signalsOfEvent(event: unknown): StreamSignal[] {
   if (!isRecord(event)) return [];
   const { error, choices } = event;
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no choices is no choice (no record): it finishes nothing and says nothing
   const list: unknown[] = Array.isArray(choices) ? choices : [];
   const finish = list.some(
     (choice) => isRecord(choice) && typeof choice.finish_reason === "string",
@@ -83,19 +83,16 @@ function signalsOfEvent(event: unknown): StreamSignal[] {
 function signalsOfData(payload: string): StreamSignal[] {
   // as the OpenAI client reads it: a payload that starts with it, never a trimmed one
   if (payload.startsWith("[DONE]")) return [END];
-  try {
-    return signalsOfEvent(JSON.parse(payload));
-  } catch {
-    return []; // not JSON: a keep-alive or a server's own line, says nothing
-  }
+  // not JSON: a keep-alive or a server's own line, says nothing
+  return signalsOfEvent(parsedJson(payload));
 }
 
 /** Reads a stream's bytes as events: the signals of every complete event's payload (its `data:` lines joined, #1329), a partial one kept. */
 export class EventScanner {
   readonly #events = new EventReader();
   readonly #decoder = new TextDecoder();
-  /** The kind of the line being read: `undefined` until its first character. */
-  #line: "comment" | "field" | undefined;
+  /** Whether the line being read is a comment: `undefined` until its first character. */
+  #isComment: boolean | undefined;
   #progressed = false;
 
   /**
@@ -131,10 +128,10 @@ export class EventScanner {
     parts.forEach((part, index) => {
       const content = part.replace(/\r$/, "");
       if (content !== "") {
-        this.#line ??= content.startsWith(":") ? "comment" : "field";
-        if (this.#line === "field") progressed = true;
+        this.#isComment ??= content.startsWith(":");
+        if (!this.#isComment) progressed = true;
       }
-      if (index < parts.length - 1) this.#line = undefined; // a newline ends the line
+      if (index < parts.length - 1) this.#isComment = undefined; // a newline ends the line
     });
     return progressed;
   }

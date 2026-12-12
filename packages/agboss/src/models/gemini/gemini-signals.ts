@@ -1,14 +1,12 @@
 import type { StreamSignal } from "../calls/event-stream.js";
 import { ModelFailure } from "../model-failure.js";
+import { isRecord } from "./gemini-json.js";
 
 /**
  * What a Gemini stream's events say (#1518), for the guard that reads every streamed answer: an event
  * carries content (text, thinking or a function call), a `finishReason` ends the answer — Gemini's stream
  * has no `[DONE]` —, and a prompt the model refused (`promptFeedback.blockReason`) ends it as well.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const CONTENT: StreamSignal = { kind: "content" };
 const END: StreamSignal = { kind: "end" };
@@ -48,6 +46,7 @@ export function geminiSignalsOf(event: Record<string, unknown>): StreamSignal[] 
   const isGemini =
     Array.isArray(candidates) || isRecord(event.promptFeedback) || isRecord(event.usageMetadata);
   if (!isGemini) return undefined;
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no candidates is no candidate: neither content nor a finish
   const list: unknown[] = Array.isArray(candidates) ? candidates : [];
   return [
     ...(list.some(hasContent) ? [CONTENT] : []),
@@ -82,8 +81,7 @@ const REQUEST_STATUSES: ReadonlySet<string> = new Set([
  * for an error that names no Google status, which the other dialects read by its code.
  */
 export function geminiFailureOf(error: Record<string, unknown>): ModelFailure | undefined | null {
-  const { status } = error;
-  if (typeof status !== "string") return null;
+  const status = String(error.status);
   if (Object.hasOwn(FAILURE_OF_STATUS, status)) return FAILURE_OF_STATUS[status];
   return REQUEST_STATUSES.has(status) ? undefined : null;
 }

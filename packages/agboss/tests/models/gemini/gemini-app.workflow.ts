@@ -75,9 +75,7 @@ export class GeminiFinish {}
   name: "gemini-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(GeminiStart)
-    .toAgent(GeminiReaderAgent)
-    .toFinish(GeminiFinish)],
+  flow: [onStart(GeminiStart).toAgent(GeminiReaderAgent).toFinish(GeminiFinish)],
 })
 export class GeminiWorkflow {}
 
@@ -96,9 +94,7 @@ export class GeminiTalkAgent {}
   name: "gemini-talk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(ChatStart)
-    .toAgent(GeminiTalkAgent)
-    .toFinish(Reply)],
+  flow: [onStart(ChatStart).toAgent(GeminiTalkAgent).toFinish(Reply)],
 })
 export class GeminiTalkWorkflow {}
 

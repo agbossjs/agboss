@@ -13,10 +13,11 @@ import { withPartialSpend } from "../transport/stream-partial.js";
 import type { ModelProviderToolDefinition } from "../transport/transport.js";
 import { GeminiAnswer, type GeminiEnd } from "./gemini-answer.js";
 import { requestBodyOf } from "./gemini-request.js";
+import { parsedJson } from "./gemini-json.js";
 import { GeminiResponseError, responseOf } from "./gemini-response.js";
 import { eventsOf } from "./gemini-stream.js";
 import type { GeminiMethod, GeminiTransport } from "./gemini-transport.js";
-import { tokenUsageOf, usageMetadataOf } from "./gemini-pricing.js";
+import { usageMetadataOf } from "./gemini-pricing.js";
 
 /** What a Gemini chat model is made of: the call's settings and the connection's transport. */
 export interface GeminiChatParts {
@@ -114,10 +115,8 @@ export class GeminiChatModel extends BaseChatModel {
     const answer = new GeminiAnswer(this.parts.request.settings.model);
     try {
       const response = await this.send("generateContent", messages, options);
-      const body: unknown = await response.json().catch(() => {
-        throw new GeminiResponseError("body");
-      });
-      const delta = answer.add(responseOf(body));
+      // a body that is no JSON is no object either: the answer that names no field
+      const delta = answer.add(responseOf(parsedJson(await response.text())));
       const end = answer.end();
       const message = new AIMessage({
         content: delta.text,
@@ -152,7 +151,7 @@ export class GeminiChatModel extends BaseChatModel {
         yield chunk;
       }
       const message = new AIMessageChunk({ content: "", ...endFieldsOf(answer.end()) });
-      yield new ChatGenerationChunk({ message, text: "" });
+      yield new ChatGenerationChunk({ message, text: message.text });
     } catch (error) {
       throw spendOf(error, answer);
     }
@@ -161,11 +160,6 @@ export class GeminiChatModel extends BaseChatModel {
 
 /** `error` carrying what the call used so far: the provider bills a call that failed after it was answered. */
 function spendOf(error: unknown, answer: GeminiAnswer): unknown {
-  const { usage } = answer;
-  if (usage === undefined) return error;
-  try {
-    return withPartialSpend(error, { usage: tokenUsageOf(usage) });
-  } catch {
-    return error; // a report that is no usage (more cached than sent): the error stays the original
-  }
+  const { spent } = answer;
+  return spent === undefined ? error : withPartialSpend(error, { usage: spent });
 }

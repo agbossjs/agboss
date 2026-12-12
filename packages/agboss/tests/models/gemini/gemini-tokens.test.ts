@@ -3,12 +3,12 @@
  * parts of the usage; the OpenAI dialect's reading is as it was.
  */
 import { describe, expect, it } from "vitest";
-import { tokensIn, releasedAtBodyEnd } from "../../../src/models/calls/response-usage.js";
 import {
   geminiTokensIn,
-  tokenUsageOf,
-  usageMetadataOf,
-} from "../../../src/models/gemini/gemini-pricing.js";
+  tokensIn,
+  releasedAtBodyEnd,
+} from "../../../src/models/calls/response-usage.js";
+import { tokenUsageOf, usageMetadataOf } from "../../../src/models/gemini/gemini-pricing.js";
 
 describe("#1518: tokensIn reads Gemini's usageMetadata", () => {
   it("the last totalTokenCount of a stream is the call's: every event reports a running one", () => {

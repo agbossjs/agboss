@@ -8,7 +8,8 @@ import {
   type GeminiDelta,
   type GeminiResponse,
 } from "./gemini-response.js";
-import type { GeminiUsage } from "./gemini-pricing.js";
+import { isPossibleUsage, tokenUsageOf, type GeminiUsage } from "./gemini-pricing.js";
+import type { TokenUsage } from "../../finops/usage.js";
 
 /** How an answer ended: why the model stopped, what it used, and the model version that served it. */
 export interface GeminiEnd {
@@ -36,9 +37,14 @@ export class GeminiAnswer {
     this.#model = model;
   }
 
-  /** What the answer used so far: carried by a failure, which the provider bills as it bills a completed call. */
-  get usage(): GeminiUsage | undefined {
-    return this.#usage;
+  /**
+   * What the answer used so far, in the ledger's terms: carried by a failure, which the provider bills as
+   * it bills a completed call. None when it reported none, or a report that is no usage (more cached
+   * than sent).
+   */
+  get spent(): TokenUsage | undefined {
+    const usage = this.#usage;
+    return usage !== undefined && isPossibleUsage(usage) ? tokenUsageOf(usage) : undefined;
   }
 
   /** The delta of one answer or event. */

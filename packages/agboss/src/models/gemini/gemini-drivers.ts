@@ -12,7 +12,7 @@ import {
   type TextSetting,
 } from "../model-driver.js";
 import { ModelKind } from "../model-kind.js";
-import { GeminiHandler } from "./gemini-handler.js";
+import { LazyGeminiHandler } from "./gemini-lazy.js";
 
 /** Gemini on Google AI Studio, the default of `GeminiDriver`. */
 export const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -44,8 +44,8 @@ const describesSetting = (setting: TextSetting): string =>
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 /** The text of a setting that is one URL segment: a value with a `/`, a `?` or a space would change the URL it is put in. */
-function segmentOf(setting: string, name: string): string {
-  if (!SEGMENT.test(setting))
+function segmentOf(setting: string | undefined, name: string): string {
+  if (setting === undefined || !SEGMENT.test(setting))
     throw new ConfigError.ModelProvider({
       message: `VertexGeminiDriver: ${name} is not a plain identifier`,
     });
@@ -54,8 +54,8 @@ function segmentOf(setting: string, name: string): string {
 
 /** The endpoint of Vertex AI's Gemini: regional, or the `global` one. */
 export function vertexEndpointOf(parameters: Readonly<Record<string, string>>): string {
-  const project = segmentOf(parameters.project ?? "", "project");
-  const location = segmentOf(parameters.location ?? "", "location");
+  const project = segmentOf(parameters.project, "project");
+  const location = segmentOf(parameters.location, "location");
   const host =
     location === "global" ? "aiplatform.googleapis.com" : `${location}-aiplatform.googleapis.com`;
   return `https://${host}/v1/projects/${project}/locations/${location}/publishers/google`;
@@ -79,7 +79,7 @@ export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver {
     dialect: "gemini",
     settings: { baseUrl, apiKey, ...(headers === undefined ? {} : { headers }) },
     requestFields: {},
-    createHandler: () => new GeminiHandler("ai-studio"),
+    createHandler: () => new LazyGeminiHandler("ai-studio"),
     describes: `gemini ${describesSetting(baseUrl)}`,
   });
   return recorded(driver, "GeminiDriver", options, GEMINI_DRIVER_KEYS);
@@ -101,7 +101,7 @@ export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatMode
     },
     requestFields: {},
     endpointOf: vertexEndpointOf,
-    createHandler: () => new GeminiHandler("vertex"),
+    createHandler: () => new LazyGeminiHandler("vertex"),
     describes: `vertex-gemini ${where}`,
   });
   return recorded(driver, "VertexGeminiDriver", options, VERTEX_GEMINI_DRIVER_KEYS);

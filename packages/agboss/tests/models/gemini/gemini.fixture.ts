@@ -141,6 +141,9 @@ export interface Seen {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Record<string, unknown> | undefined;
   readonly raw: string;
+  readonly method: string | undefined;
+  /** Whether the request carried a `signal` option at all (one that is `undefined` is none). */
+  readonly hasSignal: boolean;
 }
 
 /** What a scripted answer is: a JSON body, or SSE events, or any `Response`. */
@@ -168,6 +171,7 @@ const urlOf = (input: Parameters<typeof fetch>[0]): string =>
  */
 async function freshOf(response: Response): Promise<Response> {
   const { status, statusText, headers } = response;
+  if (response.body === null) return new Response(null, { status, statusText, headers });
   return new Response(await response.clone().text(), { status, statusText, headers });
 }
 
@@ -190,6 +194,8 @@ export function scripted(
       headers: Object.fromEntries(new Headers(init?.headers).entries()),
       body,
       raw,
+      method: init?.method,
+      hasSignal: init !== undefined && "signal" in init,
     });
     const answer =
       typeof script === "function"
