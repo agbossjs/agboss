@@ -123,6 +123,12 @@ export const SHARDS = {
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
   replay: replay.replayShard(),
+  // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
+  // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
+  shadow: {
+    configFile: "vitest.mutation-shadow.config.ts",
+    mutate: ["src/eval/shadow/*.ts"],
+  },
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

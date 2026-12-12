@@ -1,0 +1,468 @@
+/**
+ * #1477 — the frozen world of a shadow replay, piece by piece: the verdict's order, both sides as structure, each
+ * boundary as it is put on an instance (in a replay's scope and outside every one), the MCP callers, the network block
+ * (inside a scope, outside, inside a model call, nested), and what a replay's model calls are heard to spend.
+ */
+import { request } from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ShadowCassette, type ShadowCall } from "../../../src/eval/shadow/shadow-cassette.js";
+import { ShadowTripwire } from "../../../src/eval/shadow/shadow-tripwire.js";
+import { ShadowBoundaryError } from "../../../src/eval/shadow/shadow-boundary-error.js";
+import { inShadowScope, currentShadowScope } from "../../../src/eval/shadow/shadow-scope.js";
+import { freezeBoundaries, frozenMcpConnect } from "../../../src/eval/shadow/shadow-boundaries.js";
+import { withShadowNetworkBlock } from "../../../src/eval/shadow/shadow-network.js";
+import { classifyShadow } from "../../../src/eval/shadow/shadow-classify.js";
+import {
+  endedSideOf,
+  failedSideOf,
+  failureCodeOf,
+  keptSideOf,
+} from "../../../src/eval/shadow/shadow-sides.js";
+import { ShadowSpend } from "../../../src/eval/shadow/shadow-spend.js";
+import {
+  ShadowBoundary,
+  ShadowDivergenceKind,
+  ShadowEnd,
+  type ShadowSide,
+} from "../../../src/eval/shadow/shadow-kinds.js";
+import { isInsideModelCall, runModelCall } from "../../../src/models/calls/attempt-runner.js";
+import { ExecutionStatus, type ExecutionOutput } from "../../../src/app/types.js";
+import { ExecutionHistoryStatus } from "../../../src/infrastructure/execution-history-types.js";
+import { routeSignatureOf } from "../../../src/stores/index.js";
+import { ChannelOutcomeKind } from "../../../src/channels/channel-outcome.js";
+import { isToolRefusal } from "../../../src/tools/index.js";
+import type { ModelEndEvent } from "../../../src/core/observability.js";
+import type { McpConnect } from "../../../src/app/app-deps.js";
+import type { ErrorRecord } from "../../../src/core/error-record.js";
+import { CostReport } from "../../../src/finops/usage.js";
+import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
+import { seconds, minutes } from "../../../src/units/index.js";
+import { historyRecordOf } from "../fixtures/history-records.js";
+import { asFixture } from "../../helpers/as-fixture.js";
+import {
+  ShadowAuditAction,
+  ShadowHandbookRag,
+  ShadowLookupTool,
+} from "./fixtures/shadow.application.js";
+import { DeskPayoutApprovalChannel } from "../../flow/fixtures/replies.fixture.js";
+import { JobBoardServer } from "../../tool-interceptors/components.fixture.js";
+import { PeerBillingAgent } from "../../config/fixtures/peers-app/peers.application.js";
+import { countingHttp, type Counted } from "./world.js";
+
+const side = (end: ShadowEnd, extra: Partial<ShadowSide> = {}): ShadowSide => ({
+  end,
+  finish: "f",
+  routeSignature: "r",
+  usd: 0,
+  tokens: 0,
+  ...extra,
+});
+const finished = side(ShadowEnd.Finished);
+
+describe("the verdict", () => {
+  it("is diverged-boundary first, whatever else the replay did", () => {
+    const miss = { boundary: ShadowBoundary.Tool, name: "t" };
+    expect(
+      classifyShadow(finished, side(ShadowEnd.Failed), { miss, restingAt: "p", untaken: "q" }),
+    ).toEqual({
+      kind: ShadowDivergenceKind.DivergedBoundary,
+    });
+  });
+
+  it("is new-pause for a pause production was not resting at; a resting one compares its route", () => {
+    const paused = side(ShadowEnd.Paused);
+    expect(classifyShadow(finished, paused, { restingAt: "approval" })).toEqual({
+      kind: ShadowDivergenceKind.NewPause,
+      pauseTarget: "approval",
+    });
+    expect(classifyShadow(paused, paused, { restingAt: "approval" })).toEqual({
+      kind: ShadowDivergenceKind.Matched,
+    });
+    expect(
+      classifyShadow(paused, side(ShadowEnd.Paused, { routeSignature: "x" }), {
+        restingAt: "approval",
+      }),
+    ).toEqual({
+      kind: ShadowDivergenceKind.RouteChanged,
+    });
+  });
+
+  it("is new-error for a failure, a stop or a cancel, unless production failed with the same code", () => {
+    const failed = (code: string) => side(ShadowEnd.Failed, { errorCode: code });
+    expect(classifyShadow(finished, failed("a"), {}).kind).toBe(ShadowDivergenceKind.NewError);
+    expect(classifyShadow(failed("a"), failed("a"), {}).kind).toBe(ShadowDivergenceKind.Matched);
+    expect(classifyShadow(failed("a"), failed("b"), {}).kind).toBe(ShadowDivergenceKind.NewError);
+    expect(classifyShadow(failed("a"), side(ShadowEnd.Stopped, { errorCode: "a" }), {}).kind).toBe(
+      ShadowDivergenceKind.Matched,
+    );
+    expect(classifyShadow(finished, side(ShadowEnd.Stopped), {}).kind).toBe(
+      ShadowDivergenceKind.NewError,
+    );
+    expect(classifyShadow(finished, side(ShadowEnd.Cancelled), {}).kind).toBe(
+      ShadowDivergenceKind.NewError,
+    );
+  });
+
+  it("is resolved-error, then missing-pause, then the route, then matched", () => {
+    expect(classifyShadow(side(ShadowEnd.Failed), finished, { untaken: "q" }).kind).toBe(
+      ShadowDivergenceKind.ResolvedError,
+    );
+    expect(classifyShadow(finished, finished, { untaken: "q" })).toEqual({
+      kind: ShadowDivergenceKind.MissingPause,
+      pauseTarget: "q",
+    });
+    expect(classifyShadow(finished, side(ShadowEnd.Finished, { finish: "g" }), {}).kind).toBe(
+      ShadowDivergenceKind.RouteChanged,
+    );
+    expect(
+      classifyShadow(finished, side(ShadowEnd.Finished, { routeSignature: "x" }), {}).kind,
+    ).toBe(ShadowDivergenceKind.RouteChanged);
+    expect(classifyShadow(side(ShadowEnd.Paused), finished, {}).kind).toBe(
+      ShadowDivergenceKind.RouteChanged,
+    );
+    expect(classifyShadow(finished, finished, {})).toEqual({ kind: ShadowDivergenceKind.Matched });
+  });
+});
+
+describe("both sides", () => {
+  it("read a kept record by its status, finish, path, error code and spend", () => {
+    const spend = CostReport.fromUsage([]);
+    const record = historyRecordOf("e1", { spend });
+    expect(keptSideOf(record)).toEqual({
+      end: ShadowEnd.Finished,
+      finish: "desk-workflow-finish",
+      routeSignature: routeSignatureOf(record.path),
+      usd: 0,
+      tokens: 0,
+      latencyMs: 5000,
+    });
+    const statuses: [ExecutionHistoryStatus, ShadowEnd][] = [
+      [ExecutionHistoryStatus.Running, ShadowEnd.Paused],
+      [ExecutionHistoryStatus.Paused, ShadowEnd.Paused],
+      [ExecutionHistoryStatus.Failed, ShadowEnd.Failed],
+      [ExecutionHistoryStatus.Stopped, ShadowEnd.Stopped],
+      [ExecutionHistoryStatus.Cancelled, ShadowEnd.Cancelled],
+    ];
+    for (const [status, end] of statuses)
+      expect(keptSideOf(historyRecordOf("e", { status })).end).toBe(end);
+    const failed = keptSideOf(
+      historyRecordOf("e", {
+        finish: undefined,
+        endedAt: undefined,
+        error: asFixture<ErrorRecord>({ code: "step.agent" }),
+      }),
+    );
+    expect(failed).toEqual({
+      end: ShadowEnd.Finished,
+      routeSignature: failed.routeSignature,
+      errorCode: "step.agent",
+      usd: 0,
+      tokens: 0,
+    });
+  });
+
+  it("read the candidate's last output with the spend it reports, or its failure's code", () => {
+    const spend = asFixture<CostReport>({ totalUsd: 0.25, inputTokens: 100, outputTokens: 20 });
+    const output = asFixture<ExecutionOutput>({
+      status: ExecutionStatus.Finished,
+      finish: bareRecordOf("f", ComponentKind.WorkflowFinish),
+      path: ["a", "b"],
+      spend,
+    });
+    expect(endedSideOf(output, 7)).toEqual({
+      end: ShadowEnd.Finished,
+      finish: "f",
+      routeSignature: routeSignatureOf(["a", "b"]),
+      usd: 0.25,
+      tokens: 120,
+      latencyMs: 7,
+    });
+    for (const [status, end] of [
+      [ExecutionStatus.Paused, ShadowEnd.Paused],
+      [ExecutionStatus.Stopped, ShadowEnd.Stopped],
+      [ExecutionStatus.Cancelled, ShadowEnd.Cancelled],
+    ] as const)
+      expect(
+        endedSideOf(asFixture<ExecutionOutput>({ status, path: [], spend }), 0),
+      ).not.toHaveProperty("finish", "f");
+    expect(
+      endedSideOf(
+        asFixture<ExecutionOutput>({ status: ExecutionStatus.Paused, path: [], spend }),
+        0,
+      ).end,
+    ).toBe(ShadowEnd.Paused);
+    expect(failedSideOf({ code: "step.agent" }, { usd: 1, tokens: 2, latencyMs: 3 })).toEqual({
+      end: ShadowEnd.Failed,
+      errorCode: "step.agent",
+      usd: 1,
+      tokens: 2,
+      latencyMs: 3,
+    });
+    expect([
+      failureCodeOf("boom"),
+      failureCodeOf(null),
+      failureCodeOf({ code: 7 }),
+      failureCodeOf(new Error("x")),
+    ]).toEqual(["internal", "internal", "internal", "internal"]);
+  });
+});
+
+/** An instance of a decorated class, its constructor never run: only its class is read. */
+const instanceOf = (
+  cls: abstract new (...args: never[]) => unknown,
+): Record<string, (...args: unknown[]) => unknown> =>
+  Object.create(cls.prototype as object) as Record<string, (...args: unknown[]) => unknown>;
+
+const scopeOf = (calls: readonly ShadowCall[]) => {
+  const tripwire = new ShadowTripwire();
+  return { cassette: new ShadowCassette(calls, tripwire), tripwire };
+};
+
+const kept = (
+  boundary: ShadowBoundary,
+  name: string,
+  input: unknown,
+  answer: ShadowCall["answer"],
+): ShadowCall => ({
+  boundary,
+  name,
+  input,
+  hasInput: true,
+  answer,
+});
+
+describe("the frozen boundaries", () => {
+  it("answer a tool, an action, a knowledge base and an MCP server from the replay's cassette", async () => {
+    const lookup = instanceOf(ShadowLookupTool);
+    const audit = instanceOf(ShadowAuditAction);
+    const handbook = instanceOf(ShadowHandbookRag);
+    const board = instanceOf(JobBoardServer);
+    [lookup, audit, handbook, board].forEach(freezeBoundaries);
+    const scope = scopeOf([
+      kept(
+        ShadowBoundary.Tool,
+        "shadow-lookup-tool",
+        { orderId: "7" },
+        { kind: "returns", value: { status: "ok" } },
+      ),
+      kept(
+        ShadowBoundary.Tool,
+        "shadow-lookup-tool",
+        { orderId: "8" },
+        { kind: "refuses", reason: "no" },
+      ),
+      kept(
+        ShadowBoundary.Tool,
+        "shadow-lookup-tool",
+        { orderId: "9" },
+        { kind: "fails", code: "tool.down" },
+      ),
+      {
+        boundary: ShadowBoundary.Action,
+        name: "shadow-audit-action",
+        hasInput: false,
+        answer: { kind: "returns", value: { ticket: "T" } },
+      },
+      kept(ShadowBoundary.Rag, "shadow-handbook-rag", "q", {
+        kind: "returns",
+        value: { results: [] },
+      }),
+      kept(
+        ShadowBoundary.Mcp,
+        "board__lookup",
+        { company: "x" },
+        { kind: "returns", value: { name: "X" } },
+      ),
+    ]);
+
+    await inShadowScope(scope, async () => {
+      await expect(lookup.execute?.({ orderId: "7" })).resolves.toEqual({ status: "ok" });
+      const refusal = await lookup.execute?.({ orderId: "8" });
+      expect(isToolRefusal(refusal)).toBe(true);
+      await expect(lookup.execute?.({ orderId: "9" })).rejects.toThrow(
+        "the kept call failed (tool.down)",
+      );
+      await expect(audit.execute?.({ message: { text: "anything" } })).resolves.toEqual({
+        ticket: "T",
+      });
+      await expect(handbook.retrieve?.("q")).resolves.toEqual({ results: [] });
+      await expect(board.call?.("lookup", { company: "x" })).resolves.toEqual({ name: "X" });
+      await expect(lookup.execute?.({ orderId: "0" })).rejects.toThrow(ShadowBoundaryError);
+    });
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.Tool,
+      name: "shadow-lookup-tool",
+    });
+    expect(scope.cassette.served).toBe(6);
+  });
+
+  it("refuse every call outside a replay, and never let an A2A agent or a knowledge base's writes out", async () => {
+    const lookup = instanceOf(ShadowLookupTool);
+    const billing = instanceOf(PeerBillingAgent);
+    const handbook = instanceOf(ShadowHandbookRag);
+    Object.defineProperty(handbook, "index", { value: () => "indexed", configurable: true });
+    [lookup, billing, handbook].forEach(freezeBoundaries);
+
+    await expect(lookup.execute?.({ orderId: "7" })).rejects.toMatchObject({
+      code: "eval.cassette-miss",
+      miss: { boundary: ShadowBoundary.Tool, name: "shadow-lookup-tool" },
+    });
+    await expect(billing.send?.({})).rejects.toMatchObject({
+      miss: { boundary: ShadowBoundary.A2A, name: "peer-billing" },
+    });
+    const scope = scopeOf([]);
+    await inShadowScope(scope, async () => {
+      for (const method of ["execute", "send", "reply", "getTask", "cancel", "agentCard"])
+        await expect(billing[method]?.()).rejects.toThrow(ShadowBoundaryError);
+      await expect(handbook.index?.()).rejects.toMatchObject({
+        miss: { boundary: ShadowBoundary.Rag, name: "shadow-handbook-rag" },
+      });
+    });
+    expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.A2A, name: "peer-billing" });
+    expect(handbook.deleteScope).toBeUndefined();
+  });
+
+  it("keep a channel from delivering: it awaits a reply, polls to nothing, hears no notice", async () => {
+    const channel = instanceOf(DeskPayoutApprovalChannel);
+    freezeBoundaries(channel);
+
+    await expect(channel.send?.({})).resolves.toMatchObject({
+      kind: ChannelOutcomeKind.AwaitReply,
+    });
+    await expect(channel.poll?.({})).resolves.toMatchObject({
+      kind: ChannelOutcomeKind.AwaitReply,
+    });
+    for (const notice of [
+      "onPauseClosed",
+      "onPauseAnswerNotTaken",
+      "onPauseTimeoutChanged",
+      "onPauseExpiring",
+      "onPauseReassigned",
+      "onPauseJoinFailed",
+    ])
+      await expect(channel[notice]?.({})).resolves.toBeUndefined();
+  });
+
+  it("leave anything else as it is", () => {
+    class Plain {
+      execute(): string {
+        return "own";
+      }
+    }
+    const plain = new Plain();
+    freezeBoundaries(plain);
+    freezeBoundaries(undefined);
+    freezeBoundaries("text");
+    freezeBoundaries(Object.create(null));
+
+    expect(plain.execute()).toBe("own");
+  });
+
+  it("bind every MCP facade to the cassette, and unbind them on close", async () => {
+    const bound: unknown[] = [];
+    const handle = { name: "board", bind: (caller: unknown) => bound.push(caller) };
+    const connected = await frozenMcpConnect(
+      asFixture<Parameters<McpConnect>[0]>({ mcpServers: [handle] }),
+      asFixture<Parameters<McpConnect>[1]>({}),
+      {},
+      asFixture<Parameters<McpConnect>[3]>({}),
+    );
+    const caller = bound[0] as (tool: string, args: unknown) => Promise<unknown>;
+    const scope = scopeOf([
+      kept(
+        ShadowBoundary.Mcp,
+        "board__lookup",
+        { q: 1 },
+        { kind: "returns", value: { hit: true } },
+      ),
+    ]);
+
+    await inShadowScope(scope, async () => {
+      await expect(caller("lookup", { q: 1 })).resolves.toEqual({
+        structuredContent: { hit: true },
+        content: [],
+      });
+    });
+    await connected.close();
+    expect(bound).toEqual([caller, undefined]);
+  });
+});
+
+describe("the network block", () => {
+  let server: Counted;
+  beforeAll(async () => {
+    server = await countingHttp();
+  });
+  afterAll(() => server.close());
+
+  it("refuses a request made in a replay's scope, the tripwire told; outside every scope it goes through", async () => {
+    const scope = scopeOf([]);
+
+    await withShadowNetworkBlock(async () => {
+      expect(currentShadowScope()).toBeUndefined();
+      await expect(fetch(server.url)).resolves.toMatchObject({ status: 200 });
+      await inShadowScope(scope, async () => {
+        expect(currentShadowScope()).toBe(scope);
+        await expect(fetch(server.url)).rejects.toMatchObject({
+          code: "eval.network-blocked",
+          miss: { name: "fetch" },
+        });
+        expect(() => request(server.url)).toThrow(ShadowBoundaryError);
+      });
+    });
+
+    expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "fetch" });
+    expect(server.hits()).toBe(1);
+  });
+
+  it("lets a model provider's own attempt through, and stays while a nested run lasts", async () => {
+    const scope = scopeOf([]);
+    const asked: boolean[] = [];
+    const carrier = {
+      send: async () => {
+        asked.push(isInsideModelCall());
+        await fetch(server.url);
+        return { kind: "answered" as const, answer: "ok" };
+      },
+      hold: (answer: string) => answer,
+      drop: () => Promise.resolve(),
+    };
+    const hits = server.hits();
+
+    await withShadowNetworkBlock(() =>
+      inShadowScope(scope, async () => {
+        expect(isInsideModelCall()).toBe(false);
+        await expect(
+          runModelCall(
+            { provider: "p", timeout: seconds(5), maxStreamDuration: minutes(1) },
+            carrier,
+            undefined,
+          ),
+        ).resolves.toBe("ok");
+        await withShadowNetworkBlock(() => Promise.resolve());
+        await expect(fetch(server.url)).rejects.toThrow(ShadowBoundaryError);
+      }),
+    );
+    await inShadowScope(scope, () => fetch(server.url));
+
+    expect(asked).toEqual([true]);
+    expect(server.hits()).toBe(hits + 2);
+    expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "fetch" });
+  });
+});
+
+describe("a replay's spend", () => {
+  it("adds every model call it hears, input and output tokens", () => {
+    const spend = new ShadowSpend();
+    const event = (costUsd: number, inputTokens: number, outputTokens: number) =>
+      asFixture<ModelEndEvent>({
+        costUsd,
+        usage: { inputTokens, outputTokens, cacheReadTokens: 5, cacheWriteTokens: 5 },
+      });
+
+    spend.onModelEnd(event(0.5, 100, 10));
+    spend.onModelEnd(event(0.25, 1, 2));
+
+    expect([spend.usd, spend.tokens]).toEqual([0.75, 113]);
+  });
+});

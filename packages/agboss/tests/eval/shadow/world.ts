@@ -64,10 +64,12 @@ export async function countingTcp(): Promise<Counted> {
   return { url: `tcp://127.0.0.1:${String(port)}`, port, hits: () => hits, close: closing(server) };
 }
 
-const times = (count: number, make: (index: number) => ProductionThread): ProductionThread[] =>
-  Array.from({ length: count }, (_none, index) => make(index));
+export const times = (
+  count: number,
+  make: (index: number) => ProductionThread,
+): ProductionThread[] => Array.from({ length: count }, (_none, index) => make(index));
 
-const one =
+export const one =
   (name: string, text: string) =>
   (index: number): ProductionThread => ({
     threadId: `t-${name}-${String(index)}`,
@@ -107,10 +109,12 @@ export const EXPECTED_DIVERGENCE = {
 };
 
 /** Production run, its kept executions exported, then three records it cannot replay appended (compacted, running, cancelled). */
-export async function productionExport(): Promise<{ readonly dir: string; readonly file: string }> {
+export async function productionExport(
+  threads: readonly ProductionThread[] = PRODUCTION,
+): Promise<{ readonly dir: string; readonly file: string }> {
   const dir = mkdtempSync(join(tmpdir(), "agboss-shadow-replay-"));
   const env = productionEnv(dir);
-  await runProduction(env, PRODUCTION);
+  await runProduction(env, threads);
   const file = join(dir, "traces.jsonl");
   await exportRecords(env, file);
   const [line = "{}"] = readFileSync(file, "utf8").split("\n");

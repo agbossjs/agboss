@@ -53,14 +53,13 @@ describe("shadow-replay options", () => {
     expect(shadowOptionsOf(capped()).maxSpendUsd).toBe(1);
   });
 
-  it("take the defaults: 100 records, all of them, one at a time, no judges, no report, no profile", () => {
+  it("take the defaults: 100 records, all of them, one at a time, no report, no profile", () => {
     const options = shadowOptionsOf(capped());
 
     expect(options).toMatchObject({
       limit: 100,
       sample: 1,
       concurrency: 1,
-      judges: false,
       report: undefined,
       profile: undefined,
       maxTokens: undefined,
@@ -86,7 +85,6 @@ describe("shadow-replay options", () => {
         limit: "7",
         sample: "0.25",
         concurrency: "3",
-        judges: true,
         report: "r.json",
         profile: "next",
         workflow: "w",
@@ -97,7 +95,6 @@ describe("shadow-replay options", () => {
       limit: 7,
       sample: 0.25,
       concurrency: 3,
-      judges: true,
       report: "r.json",
       profile: "next",
     });

@@ -7,6 +7,7 @@ import type { ExecutionHistoryRecord } from "../../infrastructure/execution-hist
 import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { attemptChangeOf } from "../run/attempt-isolation.js";
 import { shadowCallsOf } from "./shadow-calls.js";
+import { candidateRecordOf } from "./shadow-candidate.js";
 import { ShadowCassette } from "./shadow-cassette.js";
 import { classifyShadow } from "./shadow-classify.js";
 import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
@@ -88,9 +89,14 @@ async function candidateRun(
   }
 }
 
-/** The candidate's side: how it ended and what it cost. */
+/**
+ * The candidate's side when it keeps no history: its last output and the spend it reports; a failure, what its agents'
+ * model calls were heard to spend (the cap's lower bound — a candidate that keeps its history is charged all of it).
+ */
 const candidateSideOf = (ran: CandidateRun, cost: CandidateCost): ShadowSide =>
-  ran.output === undefined ? failedSideOf(ran.error, cost) : endedSideOf(ran.output, cost);
+  ran.output === undefined
+    ? failedSideOf(ran.error, cost)
+    : endedSideOf(ran.output, cost.latencyMs);
 
 /** What one replay holds while it runs: its leaks, its cassette, its spend, how to halt it. */
 interface ReplayParts {
@@ -121,7 +127,11 @@ async function replayOn(
   const latencyMs = clock.now().getTime() - began;
   const { spend, tripwire } = parts;
   const kept = keptSideOf(record);
-  const candidate = candidateSideOf(ran, { usd: spend.usd, tokens: spend.tokens, latencyMs });
+  const recorded = await candidateRecordOf(built, record);
+  const candidate =
+    recorded === undefined
+      ? candidateSideOf(ran, { usd: spend.usd, tokens: spend.tokens, latencyMs })
+      : { ...keptSideOf(recorded), latencyMs };
   const verdict = classifyShadow(kept, candidate, {
     miss: tripwire.first,
     restingAt: ran.restingAt,

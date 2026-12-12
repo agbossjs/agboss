@@ -54,7 +54,7 @@ export interface ShadowSide {
   readonly end: ShadowEnd;
   /** The finish's name; absent unless it finished. */
   readonly finish?: string;
-  /** The digest of its path (`routeSignatureOf`); absent for a replay that failed (its path is not reported). */
+  /** The digest of its path (`routeSignatureOf`); absent for a failed replay whose candidate keeps no history. */
   readonly routeSignature?: string;
   /** The code of its failure (`AGBossError.code`), never its message; absent unless it failed. */
   readonly errorCode?: string;

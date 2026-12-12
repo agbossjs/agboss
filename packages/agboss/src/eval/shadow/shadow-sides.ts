@@ -46,12 +46,14 @@ export interface CandidateCost {
   readonly latencyMs: number;
 }
 
-/** How the candidate ended: its last output. */
-export const endedSideOf = (output: ExecutionOutput, cost: CandidateCost): ShadowSide => ({
+/** How the candidate ended: its last output, with the whole spend it reports. */
+export const endedSideOf = (output: ExecutionOutput, latencyMs: number): ShadowSide => ({
   end: OUTPUT_END[output.status],
   ...(output.finish === undefined ? {} : { finish: output.finish.name }),
   routeSignature: routeSignatureOf(output.path),
-  ...cost,
+  usd: output.spend.totalUsd,
+  tokens: output.spend.inputTokens + output.spend.outputTokens,
+  latencyMs,
 });
 
 /** The code of what the candidate failed with: an `AGBossError`'s, else `internal` (never its message). */
@@ -61,7 +63,7 @@ export function failureCodeOf(error: unknown): string {
   return typeof code === "string" ? code : "internal";
 }
 
-/** The candidate failed. */
+/** The candidate failed, and kept no record: what its agents' model calls were heard to spend. */
 export const failedSideOf = (error: unknown, cost: CandidateCost): ShadowSide => ({
   end: ShadowEnd.Failed,
   errorCode: failureCodeOf(error),

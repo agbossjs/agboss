@@ -1,5 +1,5 @@
 import type { Usd } from "@agboss/core/units";
-import { flagOption, textOption, type CommandContext } from "../cli/context.js";
+import { textOption, type CommandContext } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
 import { sinceOf, tenantOf, untilOf, type Reading } from "./mine-options.js";
 import { concurrencyOf, maxSpendOf, maxTokensOf } from "./run-options.js";
@@ -22,7 +22,6 @@ export interface ShadowOptions {
   readonly concurrency: number;
   readonly maxSpendUsd: Usd | undefined;
   readonly maxTokens: number | undefined;
-  readonly judges: boolean;
   readonly report: string | undefined;
 }
 
@@ -75,7 +74,6 @@ export function shadowOptionsOf(context: CommandContext): ShadowOptions {
     concurrency: concurrencyOf(context, undefined),
     maxSpendUsd: maxSpendOf(context),
     maxTokens: maxTokensOf(context),
-    judges: flagOption(context.values, "judges"),
     report: textOption(context.values, "report"),
   };
   if (options.maxSpendUsd === undefined && options.maxTokens === undefined)

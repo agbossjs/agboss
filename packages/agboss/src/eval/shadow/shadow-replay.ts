@@ -86,13 +86,23 @@ async function candidateOf(options: ShadowReplayOptions): Promise<Candidate> {
     container: { ...options.build.container, onCreate: freezeBoundaries },
     connectMcp: frozenMcpConnect,
   };
+  const leaked = (): never | undefined =>
+    tripwire.first === undefined
+      ? undefined
+      : scope.cassette.refuse(tripwire.first.boundary, tripwire.first.name);
   const built = await inShadowScope(scope, () =>
     builtForEvalOf(options.application, build, "shadow-replay"),
-  );
+  ).catch((error: unknown) => {
+    // a start hook that called out failed the build: the leak, not the hook's failure, is what it ended with
+    leaked();
+    throw error;
+  });
   const close = (): Promise<void> => inShadowScope(scope, () => built.app.close());
-  if (tripwire.first === undefined) return { built, close };
-  await close();
-  return scope.cassette.refuse(tripwire.first.boundary, tripwire.first.name);
+  if (tripwire.first !== undefined) {
+    await close();
+    leaked();
+  }
+  return { built, close };
 }
 
 /** Replays the selected records on `concurrency` workers, while the meter has room. */
