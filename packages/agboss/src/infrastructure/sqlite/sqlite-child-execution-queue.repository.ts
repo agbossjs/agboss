@@ -9,11 +9,12 @@ import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
 import { savedChildOf } from "./sqlite-child-queue-save.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
-import { Clock, RUNTIME_CLOCK } from "../clock.js";
+import { Clock, lazyLoad, RUNTIME_CLOCK } from "../clock.js";
 import {
   ChildExecutionQueueRepository,
   type ChildExecutionEnd,
   type ChildExecutionQueueCounts,
+  type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "../child-execution-queue.repository.js";
 import type { ChildClaimEligibility } from "../child-claim.js";
@@ -27,7 +28,9 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
  * `running` for this instance in one `BEGIN IMMEDIATE` transaction, so of two instances on one file
  * exactly one claims a child; a completion is one statement matching this instance's running row.
  * Times are the framework clock's milliseconds. Listed in `@Application({ providers })`; needs
- * the application's `SqliteDriver` storage.
+ * the application's `SqliteDriver` storage. A child queued by another process wakes this one's
+ * claimers through `watchQueued` (#1555), a poll of the file's `data_version`; the sweep claims
+ * whatever a missed wake-up left.
  */
 @Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
@@ -182,6 +185,18 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
       .get(Queued, Running, Queued, Queued, Running);
     const { queued, running, oldest } = DepthRow.parse(row);
     return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
+  }
+
+  /**
+   * The wake-up of the file's other connections (#1555): `onQueued` is called, within
+   * `QUEUE_WATCH_EVERY`, when another process — or another connection — committed and a child is
+   * queued. The watch is loaded when one opens (a store nobody waits on never loads it), and opened
+   * in a served group: its first reading of the file is taken between two operations. A file that
+   * cannot be read rejects, as an open that failed does (the claimers warn and try again).
+   */
+  override async watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
+    const { openedWatch } = await lazyLoad(import("./sqlite-child-queue-watch.js"));
+    return this.connection.serve(() => openedWatch(this.connection, onQueued));
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
