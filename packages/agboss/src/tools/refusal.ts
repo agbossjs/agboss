@@ -20,10 +20,13 @@ export interface ToolRefusalOptions {
  */
 export class ToolRefusal extends Error {
   declare private readonly built: true;
+  /** The error's name: a refusal reads as one in a stack trace. */
   override readonly name = "ToolRefusal";
 
   private constructor(
+    /** Why the call is declined: what the model reads as the call's answer. */
     readonly reason: string,
+    /** The tool's advice to the model, read as a trusted reminder; none when it gives none. */
     readonly guide: string | undefined,
   ) {
     super(reason);

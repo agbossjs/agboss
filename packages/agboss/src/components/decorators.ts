@@ -38,6 +38,7 @@ export interface ToolHandler<TInput, TOutput> {
  * or a thunk of one declared below (`() => ReadFileTool`).
  */
 export interface PreferredToolLink {
+  /** The sibling: a `@Tool` or an `@ExternalTask` class, or a thunk of one declared below. */
   readonly tool: AgentToolClass | (() => AgentToolClass);
   /** When to prefer it, in the developer's words: "reading a file". */
   readonly when: string;

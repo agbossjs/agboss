@@ -1467,6 +1467,11 @@ export interface ToolInterceptorRunner extends UnitClock {
 export type ToolOutput<TOutput> = {
     readonly kind: "ok";
     readonly value: TOutput;
+    readonly guide?: string;
+} | {
+    readonly kind: "refused";
+    readonly reason: string;
+    readonly guide?: string;
 } | {
     readonly kind: "error";
     readonly message: string;
@@ -1476,7 +1481,7 @@ export type ToolOutput<TOutput> = {
 // @public
 export type ToolOutputOf<TTool> = TTool extends {
     execute(input: never): infer TReturn;
-} ? Awaited<TReturn> : never;
+} ? Exclude<Awaited<TReturn>, ToolRefusal> : never;
 
 // @public
 export interface ToolRunner<TInput, TOutput> extends UnitClock {

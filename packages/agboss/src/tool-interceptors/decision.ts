@@ -140,7 +140,9 @@ export interface ToolCallResultContext extends ToolCallContext {
 
 /** How a failed call ended (#1527): the tool's business refusal, or an error. */
 export enum ToolFailureKind {
+  /** The tool declined the call (`ToolRefusal`): its business answer. */
   Refused = "refused",
+  /** The tool threw, timed out, gave an invalid output, or its remote side failed. */
   Error = "error",
 }
 
@@ -150,6 +152,7 @@ export enum ToolFailureKind {
  * behind the failure — its words are data, never instructions.
  */
 export interface ToolErrorContext extends ToolCallContext {
+  /** Refused by the tool, or failed. */
   readonly kind: ToolFailureKind;
   /** What the model would read: the refusal's reason, or the error's message. */
   readonly message: string;
@@ -162,7 +165,9 @@ export interface ToolErrorContext extends ToolCallContext {
  * trusted guide for it. A hook that ends the step returns `ToolCallDecision.block(reason)` instead.
  */
 export interface ToolErrorResult {
+  /** What the model reads in place of the failure's text (data, framed and neutralized as such). */
   readonly message: string;
+  /** Trusted advice for the model: read as a `<system-reminder>` beside the result. */
   readonly guide?: string;
 }
 

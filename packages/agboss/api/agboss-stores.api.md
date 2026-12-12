@@ -3518,6 +3518,7 @@ export enum ToolCallStatus {
     Declined = "declined",
     Failed = "failed",
     InvalidArguments = "invalid-arguments",
+    Refused = "refused",
     Replied = "replied",
     Succeeded = "succeeded",
     TimedOut = "timed-out",

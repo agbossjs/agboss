@@ -435,7 +435,17 @@ export interface DescribedTool {
     readonly kind: "local" | "mcp";
     // (undocumented)
     readonly name: string;
+    readonly parameterPrompts?: Readonly<Record<string, string>>;
+    readonly preferInstead?: readonly DescribedToolLink[];
     readonly server?: string;
+}
+
+// @public
+export interface DescribedToolLink {
+    // (undocumented)
+    readonly tool: string;
+    // (undocumented)
+    readonly when: string;
 }
 
 // @public
@@ -1105,6 +1115,8 @@ export interface WorstCaseChild {
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "description".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "kind".
+// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "tool".
+// src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "when".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "model".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "description".
