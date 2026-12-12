@@ -279,6 +279,31 @@ describe("#1477: the shadow replay engine", () => {
     });
   });
 
+  it("ends the run at a record it cannot replay: no worker starts another after it", async () => {
+    const [first, ...rest] = [...records].sort((left, right) =>
+      left.startedAt.localeCompare(right.startedAt),
+    );
+    if (first === undefined) throw new Error("no records");
+    const broken = { ...first, workflow: { ...first.workflow, name: "gone-workflow" } };
+    const meter = new SpendMeter({ maxSpendUsd: usd(10) });
+
+    await expect(
+      shadowReplay({
+        application: ShadowReplayApplication,
+        build: { profile: "next", processEnv: productionEnv(world.dir) },
+        records: [broken, ...rest],
+        limit: 100,
+        sample: 1,
+        concurrency: 2,
+        meter,
+        saltOverride: undefined,
+      }),
+    ).rejects.toThrow("eval.shadow-unknown-start");
+    // the other worker finishes the replay it had begun, and starts none after it
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(meter.report().spentTokens).toBeLessThanOrEqual(DESK_TOKENS);
+  });
+
   it("refuses a candidate that calls out while it is built: nothing is replayed", async () => {
     const hits = webhook.hits();
 

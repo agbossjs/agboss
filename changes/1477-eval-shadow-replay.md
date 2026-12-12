@@ -8,7 +8,7 @@ of #861): an `agboss executions export` (`--records`) or the live history, read-
 `--profile <candidate>` — every `@Tool`, `@Action`, `@Rag`, `@McpServer` call and MCP facade answers from a per-execution
 cassette of what that execution did (a call it never made with those arguments halts the replay, `eval.cassette-miss`), A2A
 and channel delivery never leave the process, each pause takes its kept answer, only a `@ModelProvider`'s own requests reach
-the network (`eval.network-blocked`: `fetch`, `node:http(s)`, `net`, `tls`), the stores are in memory, the business clock is
+the network (`eval.network-blocked`: `fetch`, `node:http(s)`, `net`, `tls`, UDP, DNS, a child process), the stores are in memory, the business clock is
 pinned at each execution's start, and masked PII becomes deterministic surrogates under the project's salt (#885). Each replay
 is a `ShadowDivergenceKind` — `matched`, `route-changed`, `diverged-boundary`, `new-pause`, `missing-pause`, `new-error`,
 `resolved-error` — and the report (`agboss.shadow-replay`, structure only) adds the shifts by route and start and both sides'

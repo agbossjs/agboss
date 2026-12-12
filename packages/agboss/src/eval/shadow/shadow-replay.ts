@@ -112,13 +112,17 @@ async function replayAll(
   options: ShadowReplayOptions,
 ): Promise<readonly ShadowReplay[]> {
   const done: { index: number; replay: ShadowReplay }[] = [];
-  let next = 0;
+  // a replay that cannot run (not one that diverges) ends the run: no worker starts another after it
+  const state = { next: 0, isBroken: false };
   const worker = async (): Promise<void> => {
-    while (next < inputs.length && !options.meter.isExceeded()) {
-      const index = next++;
+    while (state.next < inputs.length && !state.isBroken && !options.meter.isExceeded()) {
+      const index = state.next++;
       const input = inputs[index];
       if (input === undefined) return;
-      const replay = await replayRecord(run, input());
+      const replay = await replayRecord(run, input()).catch((error: unknown) => {
+        state.isBroken = true;
+        throw error;
+      });
       options.meter.charge(replay.candidate);
       done.push({ index, replay });
     }

@@ -3,7 +3,13 @@
  * boundary as it is put on an instance (in a replay's scope and outside every one), the MCP callers, the network block
  * (inside a scope, outside, inside a model call, nested), and what a replay's model calls are heard to spend.
  */
-import { request } from "node:http";
+import childProcess from "node:child_process";
+import dgram from "node:dgram";
+import dns from "node:dns";
+import http, { request } from "node:http";
+import https from "node:https";
+import net from "node:net";
+import tls from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ShadowCassette, type ShadowCall } from "../../../src/eval/shadow/shadow-cassette.js";
 import { ShadowTripwire } from "../../../src/eval/shadow/shadow-tripwire.js";
@@ -448,6 +454,71 @@ describe("the network block", () => {
     expect(asked).toEqual([true]);
     expect(server.hits()).toBe(hits + 2);
     expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "fetch" });
+  });
+});
+
+describe("every way out of the process", () => {
+  type Call = () => unknown;
+  const exits: readonly (readonly [string, Call])[] = [
+    ["http.get", () => http.get("http://127.0.0.1:9/")],
+    ["https.request", () => https.request("https://127.0.0.1:9/")],
+    ["https.get", () => https.get("https://127.0.0.1:9/")],
+    ["net.connect", () => net.connect(9, "127.0.0.1")],
+    ["net.createConnection", () => net.createConnection(9, "127.0.0.1")],
+    ["socket.connect", () => new net.Socket().connect(9, "127.0.0.1")],
+    ["tls.connect", () => tls.connect(9, "127.0.0.1")],
+    ["dgram.createSocket", () => dgram.createSocket("udp4")],
+    ["dns.lookup", () => dns.lookup("example.com", () => undefined)],
+    ["dns.resolve4", () => dns.resolve4("example.com", () => undefined)],
+    ["dns.reverse", () => dns.reverse("127.0.0.1", () => undefined)],
+    ["child_process.spawn", () => childProcess.spawn(process.execPath, ["-e", ""])],
+    ["child_process.execFileSync", () => childProcess.execFileSync(process.execPath, ["-e", ""])],
+    ["child_process.exec", () => childProcess.exec("true")],
+    ["child_process.fork", () => childProcess.fork("-e")],
+  ];
+
+  it.each(exits)("refuses %s in a replay's scope before anything leaves", async (via, call) => {
+    const scope = scopeOf([]);
+    await withShadowNetworkBlock(() =>
+      inShadowScope(scope, () => {
+        expect(call).toThrow(ShadowBoundaryError);
+        return Promise.resolve();
+      }),
+    );
+    expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: via });
+  });
+
+  it("refuses a DNS query of the promise form and puts every way out back when the last run ends", async () => {
+    const before = [
+      globalThis.fetch,
+      http.request,
+      net.connect,
+      dns.lookup,
+      dns.promises.resolve,
+      childProcess.spawn,
+    ];
+    const scope = scopeOf([]);
+
+    await withShadowNetworkBlock(() =>
+      inShadowScope(scope, async () => {
+        await expect(dns.promises.lookup("example.com")).rejects.toThrow(ShadowBoundaryError);
+        await expect(dns.promises.resolve("example.com")).rejects.toThrow(ShadowBoundaryError);
+        expect(http.request).not.toBe(before[1]);
+      }),
+    );
+
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.Network,
+      name: "dns.promises.lookup",
+    });
+    expect([
+      globalThis.fetch,
+      http.request,
+      net.connect,
+      dns.lookup,
+      dns.promises.resolve,
+      childProcess.spawn,
+    ]).toEqual(before);
   });
 });
 
