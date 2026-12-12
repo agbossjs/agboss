@@ -1,4 +1,5 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { lazyLoad } from "../../infrastructure/clock.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
 import { LateModel, LazyChatModel } from "../lazy-chat-model.js";
@@ -20,7 +21,7 @@ export class LazyGeminiHandler implements ProviderHandler {
 
   /** The real handler, made once. */
   #load(): Promise<GeminiHandler> {
-    this.#real ??= import("./gemini-handler.js").then(
+    this.#real ??= lazyLoad(import("./gemini-handler.js")).then(
       (module) => new module.GeminiHandler(module[FLAVOURS[this.flavour]]),
     );
     return this.#real;
