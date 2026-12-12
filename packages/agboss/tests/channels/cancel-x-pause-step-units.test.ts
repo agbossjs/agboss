@@ -394,11 +394,7 @@ describe("#1366: a pause that is no longer pending", () => {
     expect(mark).not.toHaveBeenCalled();
   });
 
-  it.each([
-    PauseResolution.Decided,
-    PauseResolution.DecidedOnExpiry,
-    PauseResolution.DecidedOnPoll,
-  ])(
+  it.each([PauseResolution.Decided, PauseResolution.DecidedOnExpiry])(
     "the channel decided (%s): its decision, the channel its respondent, its spend counted already",
     async (resolution) => {
       const { site, pauses } = setup();
@@ -421,6 +417,49 @@ describe("#1366: a pause that is no longer pending", () => {
       });
     },
   );
+
+  it.each([
+    ["no actor (a CI run): the channel decided", undefined, "refund-approval-channel"],
+    [
+      "an actor its vendor verified (#1520): a delegate's fixed label",
+      { id: "github:octocat" },
+      "an approver",
+    ],
+  ])(
+    "a poll's answer with %s; what reading its reply cost reaches the step, never the actor's id",
+    async (_name, actor, by) => {
+      const { site, pauses } = setup();
+      const made = await stored(pauses, { isSent: true });
+      vi.spyOn(pauses, "findOrCreateByStepKey").mockResolvedValue({
+        ...made,
+        status: PauseStatus.Taken,
+        resolution: PauseResolution.DecidedOnPoll,
+        answer: { decision: { approved: false }, actor, usage: [{ costUsd: usd(5) }] } as never,
+      });
+
+      const answer = await pauseStep(site, question);
+
+      expect(answer).toEqual({ decision: { approved: false }, by, usage: [{ costUsd: usd(5) }] });
+      expect(JSON.stringify(answer)).not.toContain("octocat");
+    },
+  );
+
+  it("a poll's answer with no reply read carries no spend", async () => {
+    const { site, pauses } = setup();
+    const made = await stored(pauses, { isSent: true });
+    vi.spyOn(pauses, "findOrCreateByStepKey").mockResolvedValue({
+      ...made,
+      status: PauseStatus.Taken,
+      resolution: PauseResolution.DecidedOnPoll,
+      answer: { decision: { approved: true }, actor: { id: "github:octocat" } },
+    });
+
+    expect(await pauseStep(site, question)).toEqual({
+      decision: { approved: true },
+      by: "an approver",
+      usage: [],
+    });
+  });
 });
 
 describe("#1366: the record of a step's pause", () => {

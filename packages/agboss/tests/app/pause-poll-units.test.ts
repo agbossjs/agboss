@@ -7,6 +7,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChannelOutcome, ChannelOutcomeKind } from "../../src/channels/channel-outcome.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { PauseRespondent } from "../../src/pause/respondent.js";
 import { PauseStatus, type PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { minutes, seconds } from "../../src/units/index.js";
@@ -470,7 +472,7 @@ describe("#1492 a poll that decides", () => {
     expect(unit.validate).toHaveBeenCalledWith(claimed(), { approved: true });
     expect(unit.decide).toHaveBeenCalledWith(
       claimed(),
-      { approved: true },
+      { kind: "decision", decision: { approved: true } },
       unit.pauses.claimPoll.mock.calls[0]?.[4],
     );
     expect(unit.leasing.markedOf).toHaveBeenCalledTimes(2);
@@ -568,4 +570,192 @@ describe("#1492 a poll that decides", () => {
       expect(unit.pollFailed).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("#1520 a poll that names who answered, or brings a person's reply", () => {
+  const token = (unit: Setup): unknown => unit.pauses.claimPoll.mock.calls[0]?.[4];
+  const octocat = { id: "github:octocat", orgId: "github-org:agbossjs" };
+
+  it("a decided outcome with an actor hands the checked copy of the actor to the decision, nothing else of it", async () => {
+    const unit = setup();
+    unit.poll.mockResolvedValue({
+      ...ChannelOutcome.decided({ approved: true }, { actor: octocat }),
+      actor: { ...octocat, email: "octocat@example.com" },
+    });
+
+    await run(unit);
+
+    expect(unit.decide).toHaveBeenCalledWith(
+      claimed(),
+      { kind: "decision", decision: { approved: true }, actor: octocat },
+      token(unit),
+    );
+  });
+
+  it("a replied outcome hands the reply and its actor to the decision, never the DTO check (the interpreter reads it)", async () => {
+    const unit = setup();
+    unit.poll.mockResolvedValue(ChannelOutcome.replied("lgtm", { actor: { id: "github:hubot" } }));
+
+    await run(unit);
+
+    expect(unit.validate).not.toHaveBeenCalled();
+    expect(unit.decide).toHaveBeenCalledWith(
+      claimed(),
+      { kind: "reply", reply: "lgtm", actor: { id: "github:hubot" } },
+      token(unit),
+    );
+  });
+
+  it("a replied outcome with no actor is a machine's reply: handed on with no actor key", async () => {
+    const unit = setup();
+    unit.poll.mockResolvedValue(ChannelOutcome.replied("build green"));
+
+    await run(unit);
+
+    expect(unit.decide).toHaveBeenCalledWith(
+      claimed(),
+      { kind: "reply", reply: "build green" },
+      token(unit),
+    );
+  });
+
+  it.each([
+    ["an empty text", ""],
+    ["blank text", "   "],
+    ["no text", 42],
+  ])("a reply of %s is an invalid outcome: nothing recorded, backed off", async (_name, reply) => {
+    const unit = setup();
+    unit.poll.mockResolvedValue({ kind: ChannelOutcomeKind.Replied, reply });
+
+    await run(unit);
+
+    expect(unit.decide).not.toHaveBeenCalled();
+    expect(unit.warn).toHaveBeenCalledWith(
+      "pause.poll-invalid-outcome",
+      expect.any(String),
+      expect.anything(),
+    );
+    expect(unit.pollFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a text, not an object", "github:octocat"],
+    ["no id", { orgId: "github-org:agbossjs" }],
+    ["an empty id", { id: "" }],
+    ["an id with a zero-width space", { id: "github:octo\u200Bcat" }],
+    ["an id with a control character", { id: "github:octo\u0000cat" }],
+    ["an id not in NFC", { id: "github:caf\u0065\u0301" }],
+    ["an id over 200 characters", { id: "x".repeat(201) }],
+    ["an orgId that is no key", { id: "github:octocat", orgId: " org" }],
+    ["an orgId that is no text", { id: "github:octocat", orgId: 7 }],
+    ["a list", [{ id: "github:octocat" }]],
+    ["null", null],
+  ])(
+    "an actor of %s is refused before anything is read or written: pause.poll-rejected, the pause waits on at the usual pace",
+    async (_name, actor) => {
+      const unit = setup();
+      unit.poll.mockResolvedValue({
+        kind: ChannelOutcomeKind.Decided,
+        decision: { approved: true },
+        actor,
+      });
+
+      await run(unit);
+
+      expect(unit.decide).not.toHaveBeenCalled();
+      expect(unit.validate).not.toHaveBeenCalled();
+      expect(unit.warn).toHaveBeenCalledTimes(1);
+      expect(unit.warn).toHaveBeenCalledWith(
+        "pause.poll-rejected",
+        "the answer a poll found for execution run-1 was refused (PauseError.PermissionDenied): the pause waits on",
+        { tenantId: "default", executionId: "run-1" },
+      );
+      expect(unit.pollFailed).not.toHaveBeenCalled();
+      expect(unit.pauses.reschedulePoll).toHaveBeenCalledWith("default", "p1", token(unit), {
+        at: NOW,
+        nextPollAt: new Date(NOW.getTime() + minutes(2)),
+        failures: 0,
+      });
+    },
+  );
+
+  it("an actor on a pause its thread's owner answers is refused: the owner answers by ownerId, never through a poll", async () => {
+    const unit = setup();
+    unit.pauses.claimPoll.mockResolvedValue(claimed({ respondent: PauseRespondent.Owner }));
+    unit.poll.mockResolvedValue(ChannelOutcome.decided({ approved: true }, { actor: octocat }));
+
+    await run(unit);
+
+    expect(unit.decide).not.toHaveBeenCalled();
+    expect(unit.warn).toHaveBeenCalledWith(
+      "pause.poll-rejected",
+      expect.any(String),
+      expect.anything(),
+    );
+  });
+
+  it("an actor on a record that names no respondent is refused (who may answer is unknown: fail closed)", async () => {
+    const unit = setup();
+    unit.pauses.claimPoll.mockResolvedValue(claimed({ respondent: undefined as never }));
+    unit.poll.mockResolvedValue(ChannelOutcome.decided({ approved: true }, { actor: octocat }));
+
+    await run(unit);
+
+    expect(unit.decide).not.toHaveBeenCalled();
+    expect(unit.warn).toHaveBeenCalledWith(
+      "pause.poll-rejected",
+      expect.any(String),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    [
+      "permitAnswer refused it",
+      new PauseError.PermissionDenied({ message: "refused" }),
+      "PauseError.PermissionDenied",
+    ],
+    [
+      "the interpreter could not read the reply",
+      new PauseError.UninterpretableReply({ message: "?" }),
+      "PauseError.UninterpretableReply",
+    ],
+  ])(
+    "an answer refused when it was recorded (%s): pause.poll-rejected, no failure counted, polled again at the usual pace",
+    async (_name, refusal, names) => {
+      const unit = setup();
+      unit.poll.mockResolvedValue(ChannelOutcome.replied("ship it", { actor: octocat }));
+      unit.decide.mockRejectedValue(refusal);
+
+      await run(unit);
+
+      expect(unit.warn).toHaveBeenCalledTimes(1);
+      expect(unit.warn).toHaveBeenCalledWith(
+        "pause.poll-rejected",
+        `the answer a poll found for execution run-1 was refused (${names}): the pause waits on`,
+        { tenantId: "default", executionId: "run-1" },
+      );
+      expect(unit.pollFailed).not.toHaveBeenCalled();
+      expect(unit.pauses.findByTenantIdAndPauseId).not.toHaveBeenCalled();
+      expect(unit.pauses.reschedulePoll).toHaveBeenCalledWith("default", "p1", token(unit), {
+        at: NOW,
+        nextPollAt: new Date(NOW.getTime() + minutes(2)),
+        failures: 0,
+      });
+    },
+  );
+
+  it("the reply's log names no reply and no actor: only the error's names", async () => {
+    const unit = setup();
+    unit.poll.mockResolvedValue(ChannelOutcome.replied("secret plan", { actor: octocat }));
+    unit.decide.mockRejectedValue(
+      new PauseError.PermissionDenied({ message: "github:octocat secret plan" }),
+    );
+
+    await run(unit);
+
+    const logged = JSON.stringify(unit.warn.mock.calls);
+    expect(logged).not.toContain("octocat");
+    expect(logged).not.toContain("secret plan");
+  });
 });

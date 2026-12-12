@@ -40,6 +40,8 @@ export function recordedOnStore(
       at,
       recipients,
       definedOf(claimToken, "a poll's answer is recorded under its claim"),
+      // who the channel verified gave it (#1520): the store keeps it on the pause's actor-indexed rows
+      answer.actor,
     );
   // the pause the permit was asked over: an in-place change since makes the permit stale
   return pauses.resolveByTenantIdAndPauseId(

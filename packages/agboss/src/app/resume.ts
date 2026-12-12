@@ -33,6 +33,7 @@ import { recordedOnStore } from "./answer-write.js";
 import { actorOf, pauseOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { assertAnswerPermitted } from "./answer-permit.js";
+import { isPersonsAnswer } from "./poll-actor.js";
 import type { InlineFiles } from "../files/inline-offload.js";
 import type { PermitAnswer } from "../channels/pause-contexts.js";
 import type { AnsweredRootParts } from "./paused-runs.js";
@@ -218,9 +219,9 @@ export async function recordedAnswer(
   if (pause.status !== PauseStatus.Pending || isDue)
     throw await pauseClosed(parts.pauses, pause, parts.clock.now());
   const { read, run } = await decisionOf(parts, pause, answerGivenBy(request));
-  // a person's answer is permitted by its target before anything is marked or recorded (#1307c); a
-  // channel's own decision is the application's and is not asked of the hook
-  if (source === PauseResolution.Replied)
+  // a person's answer is permitted by its target before anything is marked or recorded (#1307c) — a
+  // poll's answer too when it names who gave it (#1520); a channel's own decision is the application's
+  if (isPersonsAnswer(source, actor))
     await assertAnswerPermitted(parts, pause, actor, read.decision);
   await offloadedAnswer(parts, pause, read.decision);
   const answer = answerOf(read, actor, source);

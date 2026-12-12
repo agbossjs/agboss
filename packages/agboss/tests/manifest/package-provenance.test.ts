@@ -69,6 +69,20 @@ const problems = (
 ) => packageProvenanceProblemsOf(manifest, directory, core).map((one) => one.message);
 
 describe("the installed packages against the sealed ones", () => {
+  it.each(["@agboss/mysql", "@agboss/github", "@agboss/telegram", "@agboss/slack"])(
+    "%s, a 0.1.3 car (#1520), is read offline like any sealed package: matched, another version, or missing",
+    (name) => {
+      const sealed = manifestWith({ [name]: entry({ version: "0.1.3" }) });
+      expect(problems(sealed, installed({ [name]: "0.1.3" }))).toEqual([]);
+      expect(problems(sealed, installed({ [name]: "0.1.2" }))).toEqual([
+        `${name} is 0.1.2, the build was attested with 0.1.3`,
+      ]);
+      expect(problems(sealed, installed({}))).toEqual([
+        `${name} is sealed as a dependency of the build and is not installed`,
+      ]);
+    },
+  );
+
   it("a manifest that seals none holds nothing to account for", () => {
     expect(problems(manifestWith(null), installed({}))).toEqual([]);
     expect(

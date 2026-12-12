@@ -181,7 +181,10 @@ export {
   ChannelOutcome,
   ChannelOutcomeKind,
   type AwaitReplyOutcome,
+  type ChannelOutcomeOptions,
+  type ChannelPollOutcome,
   type DecidedOutcome,
+  type RepliedOutcome,
 } from "../channels/channel-outcome.js";
 export { ChannelInterpretationKind } from "../channels/channel-interpreter.js";
 export type { ModelProviderRuleCode } from "../models/model-rule-codes.js";

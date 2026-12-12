@@ -1,3 +1,4 @@
+import type { PauseActor } from "../../channels/pause-contexts.js";
 import type { PauseRecipients, PauseScanAfter } from "../pause-notices.js";
 import {
   claimPollChange,
@@ -67,10 +68,11 @@ export abstract class SqlitePausePollStore extends SqlitePauseQueryRepository {
     at: Date,
     recipients: PauseRecipients,
     claimToken: string,
+    actor?: PauseActor,
   ): Promise<PauseRecord | undefined> {
     return Promise.resolve(
       this.change(tenantId, pauseId, (pause) =>
-        resolveOnPollChange(pause, claimToken, answer, at, recipients),
+        resolveOnPollChange(pause, claimToken, answer, at, recipients, actor),
       ),
     );
   }
