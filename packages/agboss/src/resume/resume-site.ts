@@ -71,6 +71,7 @@ export function loopPolicyCeilings(
   was: LoopPolicy | undefined,
   now: LoopPolicy | undefined,
 ): (readonly [string, string, number | undefined, number | undefined])[] {
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no rows is read as a row of letters, which no ceiling is tightened by
   if (now === undefined) return [];
   const prefix = `${name}: `;
   return (["identicalCalls", "consecutiveErrors"] as const).flatMap((threshold) => [

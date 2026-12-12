@@ -16,6 +16,7 @@ import {
   earlierKeysOf,
   identicalAttemptOf,
   moveEntriesOf,
+  preparedSpinChecked,
   spinChecked,
 } from "../../../src/graph/agent-loop/loop-policy.js";
 import { argsDigestOf } from "../../../src/graph/agent-loop/move-entries.js";
@@ -123,6 +124,11 @@ describe("#1525: [limits.loop-policy-invalid]", () => {
           loopPolicy: { identicalCalls: { failAt: 5 } },
         },
         "c-agent": { model: "m", description: "c" },
+        "d-agent": {
+          model: "m",
+          description: "d",
+          loopPolicy: { identicalCalls: { failAt: 3 }, ignoreTools: ["search-tool"] },
+        },
       },
     } as AgentsConfigOf<string>;
 
@@ -133,13 +139,19 @@ describe("#1525: [limits.loop-policy-invalid]", () => {
           "a-agent: executionLimits.loopPolicy — identicalCalls.failAt is 5, above maxToolCalls 4: the tool-call limit fails first",
         nodes: ["a-agent"],
       },
+      {
+        code: "limits.loop-policy-invalid",
+        message:
+          "d-agent: executionLimits.loopPolicy — ignoreTools names search-tool, which is not one of the agent's tools",
+        nodes: ["d-agent"],
+      },
     ]);
   });
 });
 
 describe("#1525: the loop's policy", () => {
   it("resolves the window to maxToolCalls and no ignored tools when unset", () => {
-    expect(resolveLoopPolicy({ identicalCalls: { failAt: 3 } }, 20)).toEqual({
+    expect(resolveLoopPolicy({ identicalCalls: { failAt: 3 } }, 20)).toStrictEqual({
       identicalCalls: { failAt: 3 },
       windowSize: 20,
       ignoreTools: [],
@@ -149,7 +161,11 @@ describe("#1525: the loop's policy", () => {
         { consecutiveErrors: { remindAt: 2, failAt: 3 }, windowSize: 4, ignoreTools: ["x"] },
         20,
       ),
-    ).toEqual({ consecutiveErrors: { remindAt: 2, failAt: 3 }, windowSize: 4, ignoreTools: ["x"] });
+    ).toStrictEqual({
+      consecutiveErrors: { remindAt: 2, failAt: 3 },
+      windowSize: 4,
+      ignoreTools: ["x"],
+    });
   });
 
   it("is none for no settings or a policy that guards nothing", () => {
@@ -290,6 +306,25 @@ describe("#1525: identicalCalls on its own", () => {
         "You called t with the same arguments 2 times; the call was not run again. Use the result you already have, change the arguments, or answer. One more identical call fails the run.",
       ],
     });
+  });
+
+  it("an answered call without a remote execution has no remote", () => {
+    const site = { state: stateOf({}), agent: "a", spent: [] };
+    const answered = spinChecked(policy, [key("t", { q: "x" })], ready("t", { q: "x" }), site);
+    expect(answered).not.toHaveProperty("remote");
+    expect(answered.kind).toBe("replied");
+  });
+
+  it("the prepare node's check gives a call back as prepared for an agent with no policy", () => {
+    const call = ready("t", { q: "x" });
+    const site = {
+      state: stateOf({}),
+      deps: { agent: { name: "a" } } as never,
+      ended: {},
+      call: { callId: "1", tool: "t", args: { q: "x" } },
+      spent: [],
+    };
+    expect(preparedSpinChecked(site, call)).toBe(call);
   });
 
   it("fails at failAt with the loop's spend and what this preparing spent", () => {
@@ -434,6 +469,19 @@ describe("#1525: consecutiveErrors on its own", () => {
     ]);
     expect(spins.results["2"]?.reminders).toBeUndefined();
     expect(spins.results["3"]?.reminders).toBeUndefined();
+
+    // the ignored tool's own streak is past failAt: it is never counted
+    const ignoredLog: SpinEntry[] = [1, 2, 3, 4].map(() => ({
+      ...key("skip-tool", {}),
+      outcome: "error",
+    }));
+    expect(() =>
+      collectedSpins(policy, {
+        state: stateOf({ ...state, spinLog: [...ignoredLog, ...log] }),
+        agent: "a",
+        spent: [],
+      }),
+    ).not.toThrow();
 
     const failing = stateOf({ ...state, spinLog: [...log, ...log] });
     expect(() => collectedSpins(policy, { state: failing, agent: "a", spent: [] })).toThrow(

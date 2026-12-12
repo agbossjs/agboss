@@ -151,7 +151,7 @@ function thresholdProblems(
 export function loopPolicyProblems(
   settings: LoopPolicySettings,
   maxToolCalls: number,
-  tools: readonly string[],
+  tools: readonly string[] | undefined,
 ): string[] {
   const { identicalCalls, consecutiveErrors, windowSize } = settings;
   const guarded = identicalCalls !== undefined || consecutiveErrors !== undefined;
@@ -169,7 +169,7 @@ export function loopPolicyProblems(
       ? []
       : [`windowSize is ${shownLimit(windowSize)}, not a whole number from 1`]),
     ...(settings.ignoreTools ?? [])
-      .filter((tool) => !tools.includes(tool))
+      .filter((tool) => tools?.includes(tool) !== true)
       .map((tool) => `ignoreTools names ${tool}, which is not one of the agent's tools`),
   ];
 }
@@ -179,13 +179,10 @@ export function loopPolicyViolations(config: AgentsConfigOf<string>): RuleViolat
   return Object.entries(config.agents).flatMap(([name, agent]) => {
     if (agent.loopPolicy === undefined) return [];
     const { limits } = resolveAgentLimits(agent, config.defaults.tools?.maxToolCalls);
-    return loopPolicyProblems(agent.loopPolicy, limits.toolCalls, agent.tools ?? []).map(
-      (problem) =>
-        violation(
-          "limits.loop-policy-invalid",
-          `${name}: executionLimits.loopPolicy — ${problem}`,
-          [name],
-        ),
+    return loopPolicyProblems(agent.loopPolicy, limits.toolCalls, agent.tools).map((problem) =>
+      violation("limits.loop-policy-invalid", `${name}: executionLimits.loopPolicy — ${problem}`, [
+        name,
+      ]),
     );
   });
 }

@@ -17,7 +17,7 @@ import {
   type SpinOutcome,
   type StoredToolCall,
 } from "./state.js";
-import { ToolDataStatus } from "./tool-data.js";
+import { ToolDataStatus, type SpinReply } from "./tool-data.js";
 
 /**
  * An agent's declared spin protection at run time (#1525), loaded only by a loop whose agent declares
@@ -45,9 +45,8 @@ const keyOf = (prepared: PreparedCall): SpinKey => ({
   argsDigest: argsDigestOf(prepared.args),
 });
 
-/** Whether a prepared call is one the loop answered for a spin. */
-const isSpinReply = (prepared: PreparedCall | undefined): boolean =>
-  prepared?.kind === "replied" && prepared.spin === true;
+/** Whether a prepared call is one the loop answered for a spin: only a replied call carries `spin`. */
+const isSpinReply = (prepared: PreparedCall): boolean => (prepared as SpinReply).spin === true;
 
 /** Which attempt of the same call this one is: 1 + the matches among the window's latest calls. */
 export function identicalAttemptOf(
@@ -177,14 +176,21 @@ function outcomeOf(prepared: PreparedCall, stored: StoredToolCall | undefined): 
   }
 }
 
-/** The move's calls as the loop's `spinLog` keeps them, in call order: each prepared one, with how it ended. */
-export function moveEntriesOf(state: AgentLoopStateType): SpinEntry[] {
+/** The move's prepared calls in call order, each with its entry for the `spinLog`. */
+function moveCallsOf(
+  state: AgentLoopStateType,
+): { readonly callId: string; readonly prepared: PreparedCall; readonly entry: SpinEntry }[] {
   return callsOf(state.move).flatMap((call) => {
     const prepared = state.prepared[call.callId];
     if (prepared === undefined) return [];
-    return [{ ...keyOf(prepared), outcome: outcomeOf(prepared, state.results[call.callId]) }];
+    const outcome = outcomeOf(prepared, state.results[call.callId]);
+    return [{ callId: call.callId, prepared, entry: { ...keyOf(prepared), outcome } }];
   });
 }
+
+/** The move's calls as the loop's `spinLog` keeps them, in call order: each prepared one, with how it ended. */
+export const moveEntriesOf = (state: AgentLoopStateType): SpinEntry[] =>
+  moveCallsOf(state).map((call) => call.entry);
 
 /** The calls of `tool` that ended not ok in a row at the end of `log`. */
 const streakOf = (log: readonly SpinEntry[], tool: string): number => {
@@ -197,7 +203,7 @@ const streakOf = (log: readonly SpinEntry[], tool: string): number => {
 function streakChecked(
   site: SpinSite,
   threshold: { readonly remindAt?: number; readonly failAt: number },
-  call: { readonly callId: string; readonly entry: SpinEntry; readonly log: readonly SpinEntry[] },
+  call: ReturnType<typeof moveCallsOf>[number] & { readonly log: readonly SpinEntry[] },
   results: Record<string, StoredToolCall>,
 ): void {
   const { tool } = call.entry;
@@ -209,7 +215,7 @@ function streakChecked(
   const stored = results[call.callId];
   if (threshold.remindAt === undefined || count < threshold.remindAt || stored === undefined)
     return;
-  if (isSpinReply(site.state.prepared[call.callId])) return;
+  if (isSpinReply(call.prepared)) return;
   const reminder = spinErrorsReminder(tool, count, threshold.failAt);
   results[call.callId] = { ...stored, reminders: [...(stored.reminders ?? []), reminder] };
 }
@@ -224,17 +230,16 @@ export function collectedSpins(
   site: SpinSite,
 ): { readonly results: Record<string, StoredToolCall>; readonly entries: SpinEntry[] } {
   const { state } = site;
-  const entries = moveEntriesOf(state);
+  const calls = moveCallsOf(state);
+  const entries = calls.map((call) => call.entry);
   const results = { ...state.results };
   const threshold = policy.consecutiveErrors;
   if (threshold === undefined) return { results, entries };
-  const calls = callsOf(state.move).filter((call) => state.prepared[call.callId] !== undefined);
   const log = [...state.spinLog];
-  for (const [index, entry] of entries.entries()) {
-    log.push(entry);
-    if (policy.ignoreTools.includes(entry.tool)) continue;
-    const callId = calls[index]?.callId ?? "";
-    streakChecked(site, threshold, { callId, entry, log }, results);
+  for (const call of calls) {
+    log.push(call.entry);
+    if (policy.ignoreTools.includes(call.entry.tool)) continue;
+    streakChecked(site, threshold, { ...call, log }, results);
   }
   return { results, entries };
 }
