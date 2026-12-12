@@ -64,13 +64,13 @@ export class SteerGate {
   }
 }
 
-/** Hides phone numbers from what is kept: an instruction's masked text. */
+/** Hides email addresses from what is kept: an instruction's masked text. */
 @PiiPolicy({
-  name: "steer-phone-pii-policy",
-  description: "Masks phone numbers",
-  rules: [PiiKind.Phone.mask({ keepLast: 2 })],
+  name: "steer-email-pii-policy",
+  description: "Masks email addresses",
+  rules: [PiiKind.Email.mask()],
 })
-export class SteerPhonePiiPolicy {}
+export class SteerEmailPiiPolicy {}
 
 @Observer({ name: "steer-observer" })
 export class SteerObserver {
@@ -115,7 +115,7 @@ export class SteerFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
-  piiPolicies: [SteerPhonePiiPolicy],
+  piiPolicies: [SteerEmailPiiPolicy],
   flow: [onStart(SteerStart)
     .toAgent(ResearchAgent)
     .toAgent(SummaryAgent)

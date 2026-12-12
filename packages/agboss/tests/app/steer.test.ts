@@ -18,12 +18,12 @@ import {
 } from "../../src/index.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ValidationError } from "../../src/core/error-families/effect-errors.js";
-import type { WorkflowFixtures } from "../../src/testing/test-with.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { DEFAULT_TENANT_ID } from "../../src/flow/context/tenant-context.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { ExecutionOutput } from "../../src/app/execution-output.js";
 import { execute } from "../helpers/flow.js";
+import { begun, parkedAtGate, scripted } from "./fixtures/steer-steps.js";
 import {
   NoteDto,
   ResearchAgent,
@@ -43,33 +43,6 @@ beforeEach(() => {
   delete steerSeen.open;
   delete steerSeen.started;
 });
-
-const begun = (): Promise<string> =>
-  new Promise<string>((resolve) => {
-    steerSeen.started = resolve;
-  });
-
-type App = WorkflowFixtures["app"];
-type MockModel = WorkflowFixtures["mockModel"];
-
-/** Scripts the research agent (the gate, then an answer) and, for a tree that finishes, the summary agent. */
-function scripted(mockModel: MockModel, finishes = true): void {
-  mockModel(ResearchAgent).thenReturn(
-    callTool(SteerGate, { text: "a" }),
-    replyWith(NoteDto, { text: "found" }),
-  );
-  if (finishes) mockModel(SummaryAgent).thenReturn(replyWith(NoteDto, { text: "- summary" }));
-}
-
-/** An execution parked by `app.pause` while its research agent waits at the gate: it parks once its step ends. */
-async function parkedAtGate(app: App): Promise<{ thread: string; parked: ExecutionOutput }> {
-  const started = begun();
-  const run = execute(app, SteerStart, { text: "research it" });
-  const thread = await started;
-  await app.pause(thread);
-  steerSeen.open?.();
-  return { thread, parked: await run };
-}
 
 const textOf = (value: unknown): string => JSON.stringify(value);
 
@@ -351,4 +324,57 @@ describe("#1529 AC3: refuses missing actor, wrong owner, held/cancelled/erased t
       await app.resolve(ExecutionLeaseRepository).pendingSteerOf(treeOf(parked)),
     ).toBeUndefined();
   });
+});
+
+describe("#1529: races with the tree's other moves", () => {
+  test("a directive left unread by a cancel is cleared and told missed — no directive outlives its tree", async ({
+    app,
+    mockModel,
+  }) => {
+    scripted(mockModel, false);
+    const { thread, parked } = await parkedAtGate(app);
+    const steered = await app.steer(thread, { actor: ACTOR, instruction: DIRECTIVE });
+
+    await app.cancel(thread);
+
+    expect(
+      await app.resolve(ExecutionLeaseRepository).pendingSteerOf(treeOf(parked)),
+    ).toBeUndefined();
+    expect(steerSeen.events.map((event) => [event.steerId, event.outcome])).toEqual([
+      [steered.steerId, SteerOutcome.Recorded],
+      [steered.steerId, SteerOutcome.MissedTargetAgent],
+    ]);
+    // a later steer of the cancelled thread is refused, nothing written
+    await expect(
+      app.steer(thread, { actor: ACTOR, instruction: DIRECTIVE }),
+    ).rejects.toBeInstanceOf(ExecutionError.AlreadyTerminal);
+    expect(
+      await app.resolve(ExecutionLeaseRepository).pendingSteerOf(treeOf(parked)),
+    ).toBeUndefined();
+  });
+});
+
+const twoInstances = testWith(SteerApplication, { instances: 2 });
+
+describe("#1529: a directive given on another instance", () => {
+  twoInstances(
+    "is read by the instance that runs the tree, at its next model call",
+    async ({ apps, mockModel }) => {
+      scripted(mockModel);
+      const [runner, operator] = apps;
+      if (runner === undefined || operator === undefined) throw new Error("two instances");
+      const started = begun();
+      const run = execute(runner, SteerStart, { text: "research it" });
+      const thread = await started;
+
+      const steered = await operator.steer(thread, { actor: ACTOR, instruction: DIRECTIVE });
+      steerSeen.open?.();
+      const done = await run;
+
+      expect(done.executionId).toBe(steered.executionId);
+      expect(textOf(mockModel(ResearchAgent).requests[1])).toContain(
+        `Operator directive: ${DIRECTIVE}`,
+      );
+    },
+  );
 });
