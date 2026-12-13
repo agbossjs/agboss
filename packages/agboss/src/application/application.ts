@@ -12,6 +12,7 @@ import type { ExecutionContextClass, TenantContextClass } from "../flow/context/
 import { withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { ApplicationDeploymentOptions } from "./deployment.js";
+import type { HoldPolicy } from "./hold-policy.js";
 import type { RetentionOptions } from "./retention.js";
 import { withStorageProviders, type ApplicationStorage } from "../storage/storage-assembly.js";
 
@@ -211,6 +212,12 @@ export interface ApplicationOptions {
    * — the most specific level that sets a field wins (component over workflow over application).
    */
   readonly defaults?: ApplicationDefaults;
+  /**
+   * What the framework does on its own about a tree it holds (#1552): per `HoldReason`, lift it onto a build proven to
+   * continue it, tell an operator through a `HoldEscalationNotice` channel, and — opt-in — cancel it after a `ttl` with its
+   * undo. Safe defaults when unset: never a cancel. A workflow's own `holdPolicy` wins field by field. See `HoldPolicy`.
+   */
+  readonly holdPolicy?: HoldPolicy;
 }
 
 /** What `@Application` recorded: its options and the file it is declared in. */

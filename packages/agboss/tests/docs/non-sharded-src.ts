@@ -1103,6 +1103,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the metrics: read-only", ["src/metrics/pause-metrics.ts"]),
   ...reviewed("declares the names, units and labels of the metrics", [
     "src/metrics/metric-catalog.ts",
+    // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
+    "src/metrics/metric-spec.ts",
+    "src/metrics/metric-catalog-holds.ts",
   ]),
   ...reviewed("counts takeovers, hand-overs and ended executions into OpenTelemetry counters", [
     "src/metrics/metrics-observer.ts",
@@ -1889,6 +1892,22 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the wiring of `app.listHeld`, `app.liftHold` and `app.cancelHeld` to the instance's stores (#1458): one call each to the sharded commands (src/app/hold-commands.ts, hold-changes.ts), routing a cancel to the thread's workflow; covered by tests/app/lift-hold.test.ts",
     ["src/application/held-calls.ts"],
+  ),
+  ...reviewed(
+    "the hold policy's wiring to the instance (#1552): each workflow's facet (its declared policy, its read-only checkpoint probe over the sharded `checkpoint-readable.ts` / `restored-check.ts`, its `app.cancel`, the container's channel) and the tree's lease taken through `executionLeasesOf` (sharded); no rule of money, lease or cancel of its own — the decisions are the sharded hold-policy-look.ts and hold-auto-lift.ts; covered by tests/app/hold-policy-app.test.ts",
+    ["src/application/hold-policy-wiring.ts"],
+  ),
+  ...reviewed(
+    "what an operator does about each hold reason (#1552): one line of advice and a dry-run command per reason, text only; an exhaustive Record the compiler checks; covered by tests/application/hold-notices.test.ts",
+    ["src/application/hold-remedies.ts"],
+  ),
+  ...reviewed(
+    "the built-in target of the hold notices (#1552): DTO and `@ExternalTask` declarations, no logic; the decorators' rules check them",
+    ["src/channels/hold-targets.ts"],
+  ),
+  ...reviewed(
+    "the held trees as gauges (#1458, #1552): the total, per reason and the oldest hold's age, read from the lease store at collection; observability only, no rule of money, lease or cancel; covered by tests/metrics/held-metrics.test.ts",
+    ["src/metrics/held-metrics.ts"],
   ),
   ...reviewed(
     "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",

@@ -36,6 +36,18 @@ const LOOP_POLICY: Shape = {
   },
 };
 
+/** A hold policy's keys (#1552): on `@Application` and `@Workflow`, the inherited escalation and one per reason. */
+const HOLD_POLICY: Shape = {
+  keys: [
+    "escalation",
+    "restored-value-invalid",
+    "no-compatible-build",
+    "checkpoint-unreadable",
+    "required-input-missing",
+    "model-snapshot-mismatch",
+  ],
+};
+
 const APPLICATION: Readonly<Record<string, Shape>> = {
   APPLICATION_KEYS: {
     keys: [
@@ -65,8 +77,10 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "guardrails",
       "toolInterceptors",
       "defaults",
+      "holdPolicy",
     ],
     nested: {
+      holdPolicy: HOLD_POLICY,
       deployment: {
         keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
       },
@@ -136,8 +150,10 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "memory",
       "filePolicy",
       "promptVariables",
+      "holdPolicy",
     ],
     nested: {
+      holdPolicy: HOLD_POLICY,
       defaults: {
         keys: ["files", "models", "router", "guardrail", "tools", "actions"],
         nested: {
