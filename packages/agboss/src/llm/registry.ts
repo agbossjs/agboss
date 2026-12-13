@@ -158,7 +158,7 @@ export function createModelRegistry(
   const judges = new Map(
     Object.entries(config.judges ?? {}).map(([judge, settings]): [string, JudgeBinding] => [
       judge,
-      judgeBindingOf(judge, settings, config, gateway),
+      judgeBindingOf(judge, settings, config, gateway, pricing),
     ]),
   );
   const fileBindings = (view: FileView, kind: "file-transcriber" | "file-redactor") =>
@@ -189,11 +189,13 @@ export function judgeBindingOf(
   settings: ModelSettings,
   config: Pick<AgentsConfigOf<string>, "defaults">,
   gateway: RegistryGateway,
+  pricing: ModelPricing,
 ): JudgeBinding {
   const kind = gateway.kindOf?.(settings.modelProvider) ?? ModelKind.Chat;
   if (kind === ModelKind.Decisions)
     return decisionJudge(judge, settings.model, gateway, settings.modelProvider);
-  const resolved = resolveSettings(settings, config.defaults.models);
+  // priced by its own provider like an agent's model (#1585); a registry's judges arrive priced, idempotently
+  const resolved = resolveSettings(pricing(settings), config.defaults.models);
   const user: ChatModelUser = { kind: "judge", judge };
   return {
     kind: ModelKind.Chat,

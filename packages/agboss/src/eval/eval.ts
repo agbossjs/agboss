@@ -1,5 +1,6 @@
 import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
 import type { RegistryGateway } from "../llm/registry.js";
+import type { ModelPricing } from "../models/model-pricing.js";
 import type { TurnRecords } from "../turns/index.js";
 
 export interface EvalDeps {
@@ -14,4 +15,9 @@ export interface EvalDeps {
    * through it when its run needs it; absent outside an application.
    */
   readonly gateway?: RegistryGateway;
+  /**
+   * The application's model pricing (#1585): an eval judge's model is priced by its provider's table
+   * like an agent's; absent outside an application (the settings as they are).
+   */
+  readonly pricing?: ModelPricing;
 }

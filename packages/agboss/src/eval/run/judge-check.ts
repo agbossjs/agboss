@@ -23,6 +23,8 @@ import { meteredModel } from "../../graph/agent-loop/judge-model.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import type { Class } from "../../components/injection.js";
+import type { EvalDeps } from "../eval.js";
+import { asDeclared } from "../../models/model-pricing.js";
 import { judgeBindingOf, type JudgeBinding } from "../../llm/registry.js";
 import { judgeThroughReplay, markVerdict, type JudgeReplayAsk } from "../replay/judge-replay.js";
 import { CheckStatus } from "../suite/checks.js";
@@ -72,9 +74,21 @@ function notJudged(meta: JudgeRecord, output: DtoClass | undefined, finish: stri
   return `the run ended at ${finish}, whose output ${meta.name} does not judge`;
 }
 
+/** What binding an eval judge's model reads of the application: its config and the evaluation's gateway and pricing. */
+export interface JudgeBindingDeps {
+  readonly config: AppDeps["config"];
+  readonly evaluation: Pick<EvalDeps, "gateway" | "pricing">;
+}
+
+/** What binding a judge's model reads of the judge. */
+export type JudgeModelUse = Pick<
+  JudgeRecord,
+  "name" | "deps" | "prompt" | "model" | "modelProvider"
+>;
+
 function judgeModelSpecOf(
-  deps: AppDeps,
-  meta: JudgeRecord,
+  deps: Pick<AppDeps, "config">,
+  meta: JudgeModelUse,
   suiteProvider: Class | undefined,
 ): { readonly model: string; readonly modelProvider?: string } {
   const profiled = deps.config.judges?.[meta.name];
@@ -93,8 +107,8 @@ function judgeModelSpecOf(
  * candidate does not grade itself.
  */
 export function bindingOf(
-  deps: AppDeps,
-  meta: JudgeRecord,
+  deps: JudgeBindingDeps,
+  meta: JudgeModelUse,
   suiteProvider: Class | undefined,
 ): JudgeBinding | undefined {
   if (isCodeJudge(meta)) return undefined;
@@ -105,6 +119,7 @@ export function bindingOf(
     judgeModelSpecOf(deps, meta, suiteProvider),
     deps.config,
     gateway,
+    deps.evaluation.pricing ?? asDeclared,
   );
 }
 

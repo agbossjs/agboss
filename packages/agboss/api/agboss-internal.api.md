@@ -4082,7 +4082,7 @@ export interface ScoreTracesOptions {
 export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
 
 // @public
-export function seedGeneratorOf(deps: AppDeps, judge: JudgeRecord, choice: {
+export function seedGeneratorOf(deps: JudgeBindingDeps, judge: JudgeModelUse, choice: {
     readonly model?: string | undefined;
     readonly provider?: string | undefined;
 }): SeedGenerator;
@@ -5152,7 +5152,7 @@ export interface VariantGenerator {
 }
 
 // @public
-export function variantGeneratorOf(deps: AppDeps, meta: EvalSuiteMeta, choice: {
+export function variantGeneratorOf(deps: JudgeBindingDeps, meta: Pick<EvalSuiteMeta, "name" | "modelProvider">, choice: {
     readonly model?: string | undefined;
     readonly provider?: string | undefined;
 }): VariantGenerator | undefined;
