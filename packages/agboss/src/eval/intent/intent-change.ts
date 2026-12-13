@@ -84,6 +84,20 @@ const TriageEvidenceSchema = z.strictObject({
   summary: z.string().max(500),
 });
 
+/** One piece of evidence by its `kind` (none means mining), so a mistake is reported on the field it is in, not on the union. */
+const EvidenceSchema = z
+  .any()
+  .superRefine((value: unknown, ctx) => {
+    const kind = (value as { kind?: unknown } | null)?.kind;
+    const read = (kind === "eval-triage" ? TriageEvidenceSchema : MineEvidenceSchema).safeParse(
+      value,
+    );
+    if (read.success) return;
+    for (const issue of read.error.issues)
+      ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
+  })
+  .transform((value) => value as IntentEvidence);
+
 const IntentSchema = z.strictObject({
   id: z.string().regex(SLUG),
   workflow: z.string().min(1),
@@ -92,10 +106,7 @@ const IntentSchema = z.strictObject({
     cohorts: z.array(z.string().regex(COHORT)).max(64),
     nodes: z.array(z.string().min(1)).max(64).optional(),
   }),
-  evidence: z
-    .array(z.union([MineEvidenceSchema, TriageEvidenceSchema]))
-    .max(50)
-    .optional(),
+  evidence: z.array(EvidenceSchema).max(50).optional(),
   supersedes: z.string().regex(SLUG).optional(),
 });
 
