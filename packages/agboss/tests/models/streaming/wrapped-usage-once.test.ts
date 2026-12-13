@@ -6,7 +6,7 @@ import { tool } from "@langchain/core/tools";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVED_BY_FIELD } from "../../../src/finops/served-by.js";
 import { recordUsage } from "../../../src/finops/usage.js";
-import { loadChatOpenAI } from "../../../src/models/chat-openai.js";
+import { loadChatOpenAI } from "../../../src/langchain-adapter/openai.js";
 import { StreamAsker, clientOn } from "./streamed-client.js";
 import { sseServer, type SseServer } from "./sse-server.js";
 import { UsageShape, WIRE_HOST, WIRE_USAGE, streamWithUsage } from "./usage-shapes.js";

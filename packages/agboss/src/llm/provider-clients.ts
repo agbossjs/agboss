@@ -19,7 +19,7 @@ import type { ModelFactory } from "./registry.js";
 import { decideDownChain, decideThrough } from "./decisions-failover.js";
 import { withFallback } from "./provider-fallback.js";
 import { chatOfProviders, connectionsOf, registeredIn } from "./provider-chat-of.js";
-import { loadChatOpenAI } from "../models/chat-openai.js";
+import { loadChatOpenAI } from "../langchain-adapter/openai.js";
 import { withFallbacks } from "../models/resolution.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { modelPricingOf } from "../models/workflow-models.js";

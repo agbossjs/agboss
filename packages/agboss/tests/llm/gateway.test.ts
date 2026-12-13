@@ -159,8 +159,11 @@ describe("AC12: model clients are asked for through the gateway", () => {
 });
 
 const SRC = join(import.meta.dirname, "../../src");
-const MODEL_CLIENT_IMPORT = /from\s+["'](@langchain\/openai|[./]+llm\/(model|jev-client)\.js)["']/;
-const SEAM_DIRS = ["llm/", "routers/", "models/"];
+// #1553: `@langchain/openai` is imported by the LangChain adapter alone, whose lazy client (`openai.js`)
+// only the seam imports
+const MODEL_CLIENT_IMPORT =
+  /from\s+["'](@langchain\/openai|[./]+llm\/(model|jev-client)\.js|[./]+langchain-adapter\/openai\.js)["']/;
+const SEAM_DIRS = ["llm/", "routers/", "models/", "langchain-adapter/"];
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -40,6 +40,41 @@ flowchart LR
   daily cap before the graph starts, record spend as it happens, write a Turn for every outcome
   (answered, paused, failed).
 
+## LangGraph and LangChain behind one adapter (#1553)
+
+Every `@langchain/*` import of `@agboss/core` is in `packages/agboss/src/langchain-adapter/`: `graph.ts` (the graph,
+`Send`, `Command`, the interrupt), `checkpoints.ts` (the checkpoint saver contract), `messages.ts`, `models.ts` (the
+chat model, its outputs and prompts), `runnables.ts` (runnables, callbacks, the run tree's storage), `openai.ts` (the
+OpenAI client, loaded on a model's first call — only `src/llm` and `src/models` import it), `testing.ts` (the fakes the
+tests use) and `index.ts` (the barrel the tests import). `no-restricted-imports` (`scripts/eslint-isolation.mjs`)
+refuses an `@langchain/*` import anywhere else in `packages/agboss/{src,tests}`, and in the CLI anywhere but
+`src/cli/studio*.ts` (`@langchain/langgraph-api`, pinned). A framework module imports the part it needs, so it loads
+only the LangChain entries it names; a test's `vi.mock` replaces the part `src/` imports
+(`src/langchain-adapter/graph.js`). A difference between supported versions is absorbed in the adapter, never in a
+caller; the root API (`api/agboss.api.md`) names no LangChain type. `@agboss/core/stores` re-exports the checkpoint
+saver contract (`BaseCheckpointSaver`, `copyCheckpoint`, `emptyCheckpoint`, `Checkpoint`, `CheckpointTuple`,
+`CheckpointMetadata`, `CheckpointListOptions`, `ChannelVersions`, `PendingWrite`, `RunnableConfig`), and
+`@langchain/langgraph-checkpoint` is a direct dependency of `@agboss/core`, so a store package builds its saver on the
+classes the runtime compiles with (Your-own-store).
+
+The supported versions are `langchain-matrix.json` at the root: `@agboss/core` declares `^<floor>`, the lockfile
+resolves `<ceiling>`, pull requests run the ceiling, the nightly `langchain-matrix.yml` runs the unit and faults
+projects on both (`node scripts/install-langchain-band.mjs --band floor|ceiling`), and the weekly
+`langchain-bump.yml` opens a pull request that moves the ceiling (`scripts/bump-langchain-ceiling.mjs`), never the
+floor, and never merges it. `node scripts/rewrite-langchain-imports.mjs --write` rewrites `@langchain/*` imports to
+the adapter (idempotent).
+
+<!-- langchain-matrix:start -->
+
+| Package                           | Floor (oldest supported) | Ceiling (newest tested) |
+| --------------------------------- | ------------------------ | ----------------------- |
+| `@langchain/core`                 | 1.2.12                   | 1.5.4                   |
+| `@langchain/langgraph`            | 1.4.17                   | 1.8.0                   |
+| `@langchain/langgraph-checkpoint` | 1.2.0                    | 1.2.3                   |
+| `@langchain/openai`               | 1.5.13                   | 1.8.8                   |
+
+<!-- langchain-matrix:end -->
+
 ## Modules and dependency rules
 
 | Module               | Responsibility                                             | May depend on                                    |

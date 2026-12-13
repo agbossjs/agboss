@@ -1,6 +1,6 @@
 import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { loadChatOpenAI } from "../../../src/models/chat-openai.js";
+import { loadChatOpenAI } from "../../../src/langchain-adapter/openai.js";
 import { PromptCaching, Reasoning } from "../../../src/models/index.js";
 import { handlerOf } from "../driver-handler.js";
 import { StreamOpenRouterProvider } from "./http-streaming.fixture.js";
