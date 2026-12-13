@@ -79,7 +79,7 @@ function partsOf(
   const trees = treesHolding(options.keys ?? []);
   const lease = leaseOf();
   const leases = {
-    requestCancel: vi.fn(() => Promise.resolve()),
+    requestCancel: vi.fn(() => Promise.resolve(true)),
     isCancelRequested: vi.fn(() => Promise.resolve(options.marked ?? false)),
     // both marks of the lease row in one read (#1341b): the cancel mark, no stop
     markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: options.marked ?? false })),
@@ -139,7 +139,7 @@ describe("#1356: writing a request", () => {
     const order: string[] = [];
     leases.requestCancel.mockImplementation(() => {
       order.push("mark");
-      return Promise.resolve();
+      return Promise.resolve(true);
     });
     trees.saveIfAbsentInTree.mockImplementation(() => {
       order.push("key");
@@ -490,5 +490,99 @@ describe("#1356: a cancel of a thread that runs on another instance", () => {
     expect(await remoteCancel(parts, thread, undefined)).toBe(false);
     expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
     expect(trees.deleteAllInTree).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1552: a cancel request bound to a hold", () => {
+  const BOUND = { expectedHoldEpoch: 3 };
+  const turn = (fields: Record<string, unknown>) => ({
+    id: "turn-1",
+    runId: "root-1",
+    threadId: "thread-1",
+    tenantId: "acme",
+    workflow: "bundle-a",
+    status: "running",
+    configVersion: "3",
+    ...fields,
+  });
+  const thread = { tenantId: "acme", threadId: "thread-1" };
+  const heldBy = { rootExecutionId: "root-2", holdEpoch: 3 };
+
+  it("asks the lease store with the bound and writes the tree key once it took it: true", async () => {
+    const { parts, leases, trees } = partsOf();
+
+    expect(
+      await writeCancelRequest(
+        parts,
+        TREE,
+        { requestedAt: "now", ownerId: null, threadId: "thread-1" },
+        BOUND,
+      ),
+    ).toBe(true);
+
+    expect(leases.requestCancel).toHaveBeenCalledWith(
+      TREE,
+      expect.objectContaining({ toStatus: "cancelling" }),
+      BOUND,
+    );
+    expect(trees.saveIfAbsentInTree).toHaveBeenCalledWith(
+      TREE,
+      CANCEL_REQUEST_KEY,
+      expect.objectContaining({ requestedAt: "now" }),
+    );
+  });
+
+  it("refused by the lease store (the hold moved on), it writes no tree key and answers false", async () => {
+    const { parts, leases, trees } = partsOf();
+    leases.requestCancel.mockResolvedValue(false);
+
+    expect(
+      await writeCancelRequest(parts, TREE, { requestedAt: "now", ownerId: null }, BOUND),
+    ).toBe(false);
+    expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
+  });
+
+  it("unbound, the mark is asked with two arguments and its answer is not read: the key is written", async () => {
+    const { parts, leases, trees } = partsOf();
+    leases.requestCancel.mockResolvedValue(false);
+
+    expect(await writeCancelRequest(parts, TREE, { requestedAt: "now", ownerId: null })).toBe(true);
+    expect(leases.requestCancel.mock.calls).toEqual([[TREE, undefined]]);
+    expect(trees.saveIfAbsentInTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("from another instance asks only the held root, bound to its epoch, and reads only it again", async () => {
+    const { parts, turns, leases } = partsOf();
+    turns.lastTurns.mockResolvedValue([
+      turn({ id: "t1", runId: "root-1" }),
+      turn({ id: "t2", runId: "root-2" }),
+    ]);
+    turns.byIds.mockResolvedValue([turn({ id: "t2", runId: "root-2" })]);
+
+    expect(await remoteCancel(parts, thread, "ops", "stuck", heldBy)).toBe(true);
+
+    expect(leases.requestCancel.mock.calls).toEqual([
+      [{ tenantId: "acme", rootExecutionId: "root-2" }, expect.anything(), BOUND],
+    ]);
+    expect(turns.byIds).toHaveBeenCalledWith(["t2"]);
+  });
+
+  it("from another instance, a refused bound mark asks nothing more: not cancelled, nothing read again", async () => {
+    const { parts, turns, leases, trees } = partsOf();
+    turns.lastTurns.mockResolvedValue([turn({ id: "t2", runId: "root-2" })]);
+    leases.requestCancel.mockResolvedValue(false);
+
+    expect(await remoteCancel(parts, thread, "ops", undefined, heldBy)).toBe(false);
+    expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
+    expect(turns.byIds).not.toHaveBeenCalled();
+  });
+
+  it("from another instance, a held root that does not run asks nothing", async () => {
+    const { parts, turns, leases } = partsOf();
+    turns.lastTurns.mockResolvedValue([turn({ id: "t1", runId: "root-1" })]);
+
+    expect(await remoteCancel(parts, thread, "ops", undefined, heldBy)).toBe(false);
+    expect(leases.requestCancel).not.toHaveBeenCalled();
+    expect(turns.byIds).not.toHaveBeenCalled();
   });
 });

@@ -6,10 +6,11 @@
  * `sum`; per-instance values (`agboss.instance.*`) with `sum`.
  */
 
-import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-specs.js";
+import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
 import { EXECUTION_METRICS } from "./execution-metric-specs.js";
+import { HOLD_METRICS } from "./metric-catalog-holds.js";
 
-export { MetricKind, type MetricSpec };
+export { MetricKind, type MetricSpec } from "./metric-spec.js";
 export {
   EXECUTION_DURATION_BUCKETS,
   EXECUTION_SPEND_BUCKETS,
@@ -170,6 +171,7 @@ export const METRICS = {
     "{execution}",
     "Execution trees the framework holds now, over the whole application (aggregate with max)",
   ),
+  ...HOLD_METRICS,
   noticesWaiting: gauge(
     "agboss.cluster.pauses.notices.waiting",
     "{mailbox}",

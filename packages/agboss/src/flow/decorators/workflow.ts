@@ -9,6 +9,7 @@ import type { CacheSetting, MaxTokens } from "../../config/settings-types.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type { Reasoning } from "../../models/reasoning.js";
 import type { AgentLoopPolicy } from "./agent.js";
+import type { HoldPolicy } from "../../application/hold-policy.js";
 import type { Bytes, Milliseconds, Ttl } from "../../units/index.js";
 import type { FlowPath } from "../ast.js";
 import type { ChildPlacement } from "../child-placement.js";
@@ -223,6 +224,8 @@ export interface WorkflowOptions<
    * a payload compaction — and never failed or stopped. Over `@Application({ defaults: { softLimits } })`, field by field.
    */
   readonly softLimits?: SoftLimitOptions;
+  /** What the framework does on its own about this workflow's held trees (#1552), over its application's `holdPolicy`, field by field. */
+  readonly holdPolicy?: HoldPolicy;
 }
 
 /** The flow is recorded as plain data: each path's source and steps, never the builder objects. */

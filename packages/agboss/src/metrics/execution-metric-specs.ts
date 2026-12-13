@@ -1,4 +1,4 @@
-import { counter, histogram, type MetricSpec } from "./metric-specs.js";
+import { counter, histogram, type MetricSpec } from "./metric-spec.js";
 
 /** The metrics of the distribution of finished root executions (#1550); part of `METRICS`. */
 

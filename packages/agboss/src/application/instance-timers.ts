@@ -10,10 +10,36 @@ import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { buildLookOf } from "./build-look.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import type { AuditLogWriter } from "../app/execution-leases.js";
+import type { StartedBuild } from "../manifest/build-status.js";
+import type { HoldPolicy } from "./hold-policy.js";
+import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
+import type { HoldPolicyParts, HoldWorkflowParts } from "./hold-policy-wiring.js";
+import type { TimerLook } from "./pause-timers.js";
 
 /** One workflow of the instance, as the reminder look needs it: whether this build may continue a pause of its trees (#1465). */
 export interface GatedWorkflow {
   readonly canContinue: (pause: PauseRecord) => Promise<boolean>;
+}
+
+/** What the pause timers of an instance are made of. */
+export interface InstanceTimerParts {
+  readonly infrastructure: Infrastructure;
+  readonly log: FrameworkLog;
+  readonly notices: PauseNoticeHub;
+  /** The instance's step slots (#332): the expiries in flight are capped by them. */
+  readonly stepSlots?: StepCapacity | undefined;
+  /** The instance's build (#1465): its liveness row, and the executions no live build can continue. */
+  readonly ownBuild?: OwnBuild | undefined;
+  /** The instance's checked manifest (#1461): what lifts a tree held for a model snapshot (#1552). */
+  readonly build?: StartedBuild | undefined;
+  /** The instance's audit log: a takeover by the hold policy is recorded like any other (#1552). */
+  readonly auditLog?: AuditLogWriter | undefined;
+  /** `@Application({ holdPolicy })` (#1552). */
+  readonly holdPolicy?: HoldPolicy | undefined;
+  /** Counts what the hold policy did (`agboss.instance.holds.policy_actions`); none without a meter. */
+  readonly onHoldPolicyAction?: ((record: HoldPolicyActionRecord) => void) | undefined;
 }
 
 /**
@@ -23,19 +49,15 @@ export interface GatedWorkflow {
  * instance's `interruption`.
  */
 export function instanceTimersOf(
-  parts: {
-    readonly infrastructure: Infrastructure;
-    readonly log: FrameworkLog;
-    readonly notices: PauseNoticeHub;
-    /** The instance's step slots (#332): the expiries in flight are capped by them. */
-    readonly stepSlots?: StepCapacity | undefined;
-    /** The instance's build (#1465): its liveness row, and the executions no live build can continue. */
-    readonly ownBuild?: OwnBuild | undefined;
-  },
-  workflows: readonly (ExpiringWorkflow & ResendingWorkflow & PollingWorkflow & GatedWorkflow)[],
+  parts: InstanceTimerParts,
+  workflows: readonly (ExpiringWorkflow &
+    ResendingWorkflow &
+    PollingWorkflow &
+    GatedWorkflow &
+    HoldWorkflowParts)[],
   signal: AbortSignal,
 ): PauseTimers {
-  const { log, notices, stepSlots, ownBuild } = parts;
+  const { log, notices, stepSlots } = parts;
   // the loop ticks on the business time, as what its looks read as the time of a pause (a deadline, a
   // reminder, a resend) does: an eval's `passTime` (#886) moves both, and the due looks run at once. Their
   // leases stay on the runtime's (#884)
@@ -51,7 +73,7 @@ export function instanceTimersOf(
     signal,
     looks: [
       // first: what no live build can continue is held before the expiry look can expire it (#1465)
-      ...(ownBuild === undefined ? [] : [buildLookOf(ownBuild, infrastructure, log)]),
+      ...builtLooksOf(parts, infrastructure),
       { name: "notices", run: () => notices.look() },
       expiryLookOf(infrastructure, log, workflows, signal, stepSlots),
       resendLookOf(infrastructure, log, workflows, signal),
@@ -69,6 +91,52 @@ export function instanceTimersOf(
         },
         signal,
       ),
+      // last (#1552): its code loads with its first tick, which must not delay the notices and expiries of that tick
+      ...holdPolicyLooksOf(parts, infrastructure, workflows),
     ],
   });
+}
+
+/** The builds look (#1465): what no live build can continue is held before the expiry look can expire it; none without a build. */
+const builtLooksOf = (
+  parts: InstanceTimerParts,
+  infrastructure: Infrastructure,
+): readonly TimerLook[] =>
+  parts.ownBuild === undefined ? [] : [buildLookOf(parts.ownBuild, infrastructure, parts.log)];
+
+/** The hold policy's look (#1552) of an instance with a build: it acts on what is held, in the same tick. */
+function holdPolicyLooksOf(
+  parts: InstanceTimerParts,
+  infrastructure: Infrastructure,
+  workflows: readonly HoldWorkflowParts[],
+): readonly TimerLook[] {
+  const { ownBuild, log } = parts;
+  if (ownBuild === undefined) return [];
+  const policy: HoldPolicyParts = {
+    ownBuild,
+    build: parts.build,
+    infrastructure,
+    log,
+    application: parts.holdPolicy,
+    auditLog: parts.auditLog,
+    onAction: parts.onHoldPolicyAction,
+  };
+  return [holdPolicyLookLazy(policy, workflows)];
+}
+
+/** The hold policy's look (#1552), its code loaded with its first tick: the root import loads none of it. */
+function holdPolicyLookLazy(
+  parts: HoldPolicyParts,
+  workflows: readonly HoldWorkflowParts[],
+): TimerLook {
+  let look: Promise<TimerLook> | undefined;
+  return {
+    name: "hold-policy",
+    run: async () => {
+      look ??= lazyLoad(import("./hold-policy-wiring.js")).then(({ holdPolicyLookFor }) =>
+        holdPolicyLookFor(parts, workflows),
+      );
+      await (await look).run();
+    },
+  };
 }

@@ -18,7 +18,7 @@ import type { AuditLogWriter } from "../app/execution-leases.js";
 import { retentionSourcesOf } from "./retention-sources.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
-import { instanceTimersOf } from "./instance-timers.js";
+import { instanceTimersOf, type InstanceTimerParts } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import { continuesNothing, workersOf, idleLooks, type IsolatedParts } from "./instance-workers.js";
@@ -157,7 +157,11 @@ export function gracefulStopOf(parts: GracefulStopParts): GracefulStop {
 }
 
 /** What the instance's stop and recovery work with besides its workflows. */
-export interface InstanceParts {
+/** What an instance is made of; the hold policy's parts (#1552) as the timers take them. */
+export interface InstanceParts extends Pick<
+  InstanceTimerParts,
+  "build" | "holdPolicy" | "onHoldPolicyAction"
+> {
   readonly created: readonly unknown[];
   readonly infrastructure: Infrastructure;
   readonly log: FrameworkLog;

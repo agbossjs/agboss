@@ -22,6 +22,8 @@ import {
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
 import { carrierRuleViolations } from "./carrier-rules.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
@@ -201,6 +203,22 @@ function checkAssembled(result: AssembledApplication, assembly: ApplicationAssem
   rememberProfileEnv(result.workflows, result.envOverrides);
 }
 
+/** The rules of the application's own options; `holdPolicy`'s (#1552) loaded with the assembly, never by the root import. */
+async function ownViolationsOf(
+  application: Class,
+  options: ApplicationOptions,
+  budgetOverlays: BudgetOverlays | undefined,
+): Promise<readonly RuleViolation[]> {
+  const { holdPolicyViolations } = await lazyLoad(
+    import("../flow/analyse/rules/hold-policy-rules.js"),
+  );
+  return [
+    ...unknownOptionViolations([application]),
+    ...applicationRuleViolations(application, options, budgetOverlays),
+    ...holdPolicyViolations(options),
+  ];
+}
+
 export async function applicationOf(
   application: Class,
   assembly: ApplicationAssembly = {},
@@ -209,10 +227,7 @@ export async function applicationOf(
   const applied = await P.appliedProfilesOf(requireApplication(application, where), assembly);
   const { options, source, budgetOverlays } = applied;
   checkedOptions(options);
-  const own = [
-    ...unknownOptionViolations([application]),
-    ...applicationRuleViolations(application, options, budgetOverlays),
-  ];
+  const own = await ownViolationsOf(application, options, budgetOverlays);
   // a child workflow is a workflow of the application, listed or not (#263 S74 c)
   const all = withChildWorkflows(options.workflows);
   const modules = [applicationModule(options, budgetOverlays), ...workflowModules(all)];

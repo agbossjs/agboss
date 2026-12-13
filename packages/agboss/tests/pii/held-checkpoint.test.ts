@@ -189,9 +189,14 @@ describe("#1458: a checkpoint no key opens holds the execution", () => {
 
     const report = await restarted.checkReadiness();
 
-    expect(report.components.find((one) => one.name === "held-executions")).toMatchObject({
+    const held = report.components.find((one) => one.name === "held-executions");
+    expect(held).toMatchObject({
       status: "degraded",
-      reason: expect.stringContaining("checkpoint-unreadable: 1"),
+      // #1552: the oldest hold's age, reason and instant — never an execution id or a value
+      reason: expect.stringMatching(
+        /^1 held by the framework \(checkpoint-unreadable: 1\), oldest \d+s on checkpoint-unreadable since \d{4}-\d\d-\d\dT[\d:.]+Z: list them/u,
+      ) as string,
     });
+    expect(held?.reason).not.toContain(paused.executionId);
   });
 });

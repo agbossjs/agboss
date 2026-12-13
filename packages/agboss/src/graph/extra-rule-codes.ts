@@ -67,6 +67,11 @@ export type ExtraRuleCode =
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode
+  // `holdPolicy`'s rules (#1552), reported at assembly by `src/flow/analyse/rules/hold-policy-rules.ts`
+  | "hold-policy.ttl-on-unreadable"
+  | "hold-policy.ttl-without-undo"
+  | "hold-policy.invalid-channel"
+  | "hold-policy.invalid-duration"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode

@@ -190,7 +190,9 @@ The time a step waits in a queue is not part of it.
 
 **Not held yet:** `compensationTimeout >= worstCaseRollbackTime`, and a *hold* (#1458) in place of abandoning an open undo when a rollback overruns — both are open (#1462 and #1458).
 
-**Rules:** [action.committer-not-an-action], [action.committer-without-compensator], [action.compensator-compensates], [action.compensator-not-an-action], [action.invalid-compensator-input], [action.self-compensation], [flow.committer-unreachable], [flow.compensation-out-of-order], [flow.uncommitted-action], [flow.uncompensated-action].
+**Held trees (#1552):** a hold policy may cancel a held tree on a timer (`ttl`, opt-in) only where the cancel undoes everything: never on an unreadable checkpoint, whose undo cannot be read ([hold-policy.ttl-on-unreadable]), and never on a workflow — or a child it launches — with a tool that is not read-only or an action without `compensateWith` ([hold-policy.ttl-without-undo]); a cancel whose undo is blocked at run time (`ExecutionError.HoldUndoBlocked`) leaves the tree held and escalates it (Wiki → [Held-executions](Held-executions)).
+
+**Rules:** [action.committer-not-an-action], [action.committer-without-compensator], [action.compensator-compensates], [action.compensator-not-an-action], [action.invalid-compensator-input], [action.self-compensation], [flow.committer-unreachable], [flow.compensation-out-of-order], [flow.uncommitted-action], [flow.uncompensated-action], [hold-policy.ttl-on-unreadable], [hold-policy.ttl-without-undo].
 
 **Assumes:** C4 for the undo itself: an undo is an action that says `effect: "idempotent"` ([effect.undo-not-idempotent], S9), and runs again under its own key when a lease is handed over (P5).
 

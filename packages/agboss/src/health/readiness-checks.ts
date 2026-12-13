@@ -183,9 +183,26 @@ const projectProbe = (
 const HELD_PAGE = 200;
 const HELD_PAGES = 5;
 
+/** A duration as a reader takes it in: its largest whole unit (`45s`, `12m`, `3h`, `2d`). */
+export function shownAge(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  if (seconds < 60) return `${String(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${String(minutes)}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${String(hours)}h` : `${String(Math.floor(hours / 24))}d`;
+}
+
+/** The oldest hold seen so far: its reason and when it was raised (ms). */
+interface OldestHold {
+  readonly reason: string;
+  readonly heldAt: number;
+}
+
 /**
  * The executions the framework holds (#1458, ADR-0040): `Degraded` while any is held — the instance stays in
- * rotation, a held tree is nobody's step —, naming how many and by which reasons; never an id or a value.
+ * rotation, a held tree is nobody's step —, naming how many, by which reasons, and the oldest hold's age, reason and
+ * instant (#1552); never an id or a value.
  */
 const heldProbe = (sources: HealthSources): Promise<HealthComponentReport> =>
   probe(
@@ -193,23 +210,29 @@ const heldProbe = (sources: HealthSources): Promise<HealthComponentReport> =>
     sources.infrastructure.clock,
     async () => {
       const byReason = new Map<string, number>();
+      let oldest: OldestHold | undefined;
       let after: string | undefined;
       for (let page = 0; page < HELD_PAGES; page += 1) {
         const found = await sources.infrastructure.executionLeases.listFrameworkHolds({
           limit: HELD_PAGE,
           after,
         });
-        for (const { hold } of found.items)
+        for (const { hold } of found.items) {
           byReason.set(hold.reason, (byReason.get(hold.reason) ?? 0) + 1);
+          if (oldest === undefined || hold.heldAt < oldest.heldAt)
+            oldest = { reason: hold.reason, heldAt: hold.heldAt };
+        }
         after = found.next;
         if (after === undefined) break;
       }
-      if (byReason.size === 0) return HEALTHY;
+      if (oldest === undefined) return HEALTHY;
       const total = [...byReason.values()].reduce((sum, count) => sum + count, 0);
       const parts = [...byReason].map(([reason, count]) => `${reason}: ${String(count)}`);
+      const age = shownAge(sources.infrastructure.clock.now().getTime() - oldest.heldAt);
+      const since = new Date(oldest.heldAt).toISOString();
       return {
         status: HealthStatus.Degraded,
-        reason: `${String(total)}${after === undefined ? "" : "+"} held by the framework (${parts.join(", ")}): list them with app.listHeld, lift or cancel them`,
+        reason: `${String(total)}${after === undefined ? "" : "+"} held by the framework (${parts.join(", ")}), oldest ${age} on ${oldest.reason} since ${since}: list them with app.listHeld, lift or cancel them`,
       };
     },
   );

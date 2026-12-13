@@ -1,4 +1,4 @@
-/** The shapes of the metric catalog and the constructors of its entries (#485). */
+/** The shape of a metric of the catalog (#485): its kind, unit, labels — and the helpers the catalog's parts build them with. */
 
 /** How a metric is recorded. */
 export enum MetricKind {
@@ -30,6 +30,14 @@ export const gauge = (name: string, unit: string, description: string): MetricSp
   description,
   labels: [],
 });
+
+/** A gauge read with labels: one value per label set at each collection. */
+export const labelledGauge = (
+  name: string,
+  unit: string,
+  description: string,
+  labels: readonly string[],
+): MetricSpec => ({ name, kind: MetricKind.ObservableGauge, unit, description, labels });
 
 export const counter = (
   name: string,

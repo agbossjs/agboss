@@ -92,6 +92,8 @@ export const SHARDS = {
   "fence-tree": ranges.fenceTreeShard(),
   "fence-workers": ranges.fenceWorkersShard(),
   "fence-config": ranges.fenceConfigShard(),
+  // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
+  "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),
   "cancel-x-pauses": ranges.cancelPausesShard(),
   // the ledger written (#1366): how a run's spend reaches the ledger and its turn, the spend of a thread's memory,
