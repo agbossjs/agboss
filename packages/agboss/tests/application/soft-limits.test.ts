@@ -150,4 +150,34 @@ describe("#1550: what a finished run is held to", () => {
       [SoftLimitDimension.Usd, SoftLimitBasis.Static],
     ]);
   });
+
+  it("a value that is no number, or no finite one, is no threshold, though it compares as one", () => {
+    expect(softLimitProblemsOf({ exceedP99Factor: "2" as never })).toEqual([
+      "exceedP99Factor must be a number above 1, got 2",
+    ]);
+    expect(softLimitProblemsOf({ exceedP99Factor: Number.POSITIVE_INFINITY })).toEqual([
+      "exceedP99Factor must be a number above 1, got Infinity",
+    ]);
+    expect(softLimitProblemsOf({ maxExpectedUsd: "5" as never })).toEqual([
+      "maxExpectedUsd must be a number above 0, got 5",
+    ]);
+    expect(softLimitProblemsOf({ maxExpectedDuration: Number.NaN as never })).toEqual([
+      "maxExpectedDuration must be a number above 0, got NaN",
+    ]);
+  });
+
+  it("a bad mark alone is that problem only, not also that nothing is set", () => {
+    expect(softLimitProblemsOf({ markAnomaly: "yes" as never })).toEqual([
+      "markAnomaly must be true or false, got yes",
+    ]);
+  });
+
+  it("a violation names its owner as its node and its code", () => {
+    const [violation] = softLimitViolations({ exceedP99Factor: 1 }, "desk-workflow");
+
+    expect(violation).toMatchObject({
+      code: "soft-limits.invalid-threshold",
+      nodes: ["desk-workflow"],
+    });
+  });
 });
