@@ -8,6 +8,8 @@ import { ComponentKind } from "../../flow/runtime/records.js";
 import { startInputIssuesOf } from "../../flow/runtime/start-input-issues.js";
 import { resolveTarget } from "../../flow/target-ref.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
+import type { JudgeBindingDeps } from "../run/judge-check.js";
+import { asDeclared } from "../../models/model-pricing.js";
 import { judgeBindingOf } from "../../llm/registry.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
@@ -163,8 +165,8 @@ export function variantCasesOf(meta: EvalSuiteMeta): readonly VariantCaseSeed[] 
 
 /** Creates the metered generator model for `eval variants`, tracking both USD spend and tokens. */
 export function variantGeneratorOf(
-  deps: AppDeps,
-  meta: EvalSuiteMeta,
+  deps: JudgeBindingDeps,
+  meta: Pick<EvalSuiteMeta, "name" | "modelProvider">,
   choice: { readonly model?: string | undefined; readonly provider?: string | undefined },
 ): VariantGenerator | undefined {
   const { gateway } = deps.evaluation;
@@ -178,6 +180,7 @@ export function variantGeneratorOf(
     { model, ...(provider === undefined ? {} : { modelProvider: provider }) },
     deps.config,
     gateway,
+    deps.evaluation.pricing ?? asDeclared,
   );
   const spent: UsageRecord[] = [];
   const modelCalls = meteredModel({ name: `${meta.name}-variants`, binding }, spent);

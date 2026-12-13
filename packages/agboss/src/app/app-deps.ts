@@ -267,7 +267,7 @@ export async function createWorkflowDeps(
     ...buildDepsOf(parts),
     ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
     turns,
-    evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway),
+    evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
     tracing,
     contexts,
     ...clockPartsOf(parts.infrastructure),

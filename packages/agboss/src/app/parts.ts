@@ -66,9 +66,11 @@ export function knows(lookup: (name: string) => AnyTool, name: string): boolean 
 export const evaluationFor = (
   stores: Pick<EvalDeps, "turns" | "budgets">,
   gateway: ModelGateway,
+  pricing: ModelPricing,
 ): EvalDeps => ({
   ...stores,
   gateway,
+  pricing,
 });
 
 /** Core services for the workflow's components; one object, so tools and knowledge share instances. */

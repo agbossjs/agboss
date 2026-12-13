@@ -1,7 +1,8 @@
 import type { AppDeps } from "../../app/app-deps.js";
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { Class } from "../../components/injection.js";
-import { isCodeJudge, type JudgeRecord } from "../../components/judge-decorators.js";
+import { isCodeJudge } from "../../components/judge-decorators.js";
+import type { JudgeBindingDeps, JudgeModelUse } from "../run/judge-check.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
 import { jsonSchemaOf, validate } from "../../dto/schema.js";
 import type { DtoClass } from "../../dto/types.js";
@@ -11,6 +12,7 @@ import { isJudgedBy, judgedShapeOf } from "../../flow/analyse/rules/text-agents.
 import { modelFamilyOf } from "../../flow/analyse/rules/judge-family.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
+import { asDeclared } from "../../models/model-pricing.js";
 import { judgeBindingOf } from "../../llm/registry.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
@@ -110,7 +112,7 @@ export interface SeedGenerator {
 }
 
 /** The name of the judge's own provider, when it names one. */
-const providerNameOf = (judge: JudgeRecord): string | undefined =>
+const providerNameOf = (judge: JudgeModelUse): string | undefined =>
   judge.modelProvider === undefined ? undefined : modelProviderOf(judge.modelProvider).name;
 
 /**
@@ -119,8 +121,8 @@ const providerNameOf = (judge: JudgeRecord): string | undefined =>
  * blocked on Day 0, and every draft still needs a person's review and signature.
  */
 export function seedGeneratorOf(
-  deps: AppDeps,
-  judge: JudgeRecord,
+  deps: JudgeBindingDeps,
+  judge: JudgeModelUse,
   choice: { readonly model?: string | undefined; readonly provider?: string | undefined },
 ): SeedGenerator {
   if (isCodeJudge(judge)) throw new Error(`${judge.name}: a code judge has no fixtures to seed`);
@@ -133,6 +135,7 @@ export function seedGeneratorOf(
     { model, ...(provider === undefined ? {} : { modelProvider: provider }) },
     deps.config,
     gateway,
+    deps.evaluation.pricing ?? asDeclared,
   );
   const spent: UsageRecord[] = [];
   const modelCalls = meteredModel({ name: `${judge.name}-seed`, binding }, spent);
@@ -145,7 +148,7 @@ export function seedGeneratorOf(
 }
 
 /** The same-family warning, when the generator is of the judge's own vendor. */
-function familyWarningOf(judge: JudgeRecord, model: string): string | undefined {
+function familyWarningOf(judge: JudgeModelUse, model: string): string | undefined {
   const family = judge.model === undefined ? undefined : modelFamilyOf(judge.model);
   return family !== undefined && family === modelFamilyOf(model)
     ? `[judge.same-model-family] the drafts of ${judge.name} are written by ${model}, of the family of the judge's own model ${judge.model ?? ""} — name --model of another vendor to get fixtures it did not write for itself`
