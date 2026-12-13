@@ -7,6 +7,7 @@ import { SequentialIdGenerator } from "../../testing/id-generator.js";
 import { builtForEvalOf } from "../run/attempt-isolation.js";
 import type { SpendMeter } from "../run/spend-meter.js";
 import { freezeBoundaries, frozenMcpConnect } from "./shadow-boundaries.js";
+import { ShadowBoundaryError } from "./shadow-boundary-error.js";
 import { ShadowCassette } from "./shadow-cassette.js";
 import { pastTurnsOf, type ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSkipped } from "./shadow-kinds.js";
@@ -87,23 +88,19 @@ async function candidateOf(options: ShadowReplayOptions): Promise<Candidate> {
     container: { ...options.build.container, onCreate: freezeBoundaries },
     connectMcp: frozenMcpConnect,
   };
-  const leaked = (): never | undefined =>
-    tripwire.first === undefined
-      ? undefined
-      : scope.cassette.refuse(tripwire.first.boundary, tripwire.first.name);
   const built = await inShadowScope(scope, () =>
     builtForEvalOf(options.application, build, SHADOW_SUITE),
   ).catch((error: unknown) => {
     // a start hook that called out failed the build: the leak, not the hook's failure, is what it ended with
-    leaked();
-    throw error;
+    const leak = tripwire.first;
+    throw leak === undefined ? error : new ShadowBoundaryError({ miss: leak });
   });
   const close = (): Promise<void> => inShadowScope(scope, () => built.app.close());
-  if (tripwire.first !== undefined) {
-    await close();
-    leaked();
-  }
-  return { built, close };
+  const leak = tripwire.first;
+  if (leak === undefined) return { built, close };
+  // one that called out and carried on: the instance is closed, and nothing is replayed
+  await close();
+  throw new ShadowBoundaryError({ miss: leak });
 }
 
 /** Replays the selected records on `concurrency` workers, while the meter has room. */
@@ -135,7 +132,9 @@ async function replayAll(
 export function shadowReplay(options: ShadowReplayOptions): Promise<ShadowReplayRun> {
   return withShadowNetworkBlock(async () => {
     const starts = new Map(
-      startsOfApplication(options.application).map((one) => [one.name, one.component] as const),
+      startsOfApplication(options.application).map(
+        (one) => [one.name, { component: one.component, workflow: one.workflow }] as const,
+      ),
     );
     const { selected, skipped } = selectRecords(options.records, {
       starts: new Set(starts.keys()),

@@ -369,6 +369,7 @@ describe("the frozen boundaries", () => {
     const plain = new Plain();
     freezeBoundaries(plain);
     freezeBoundaries(undefined);
+    freezeBoundaries(null);
     freezeBoundaries("text");
     freezeBoundaries(Object.create(null));
 
@@ -634,6 +635,20 @@ describe("the ways around the block (security review of #1477)", () => {
 });
 
 describe("the block outside a replay", () => {
+  it("guards a way out's calls, never its members: reading one in a replay is no leak", async () => {
+    const scope = scopeOf([]);
+
+    await withShadowNetworkBlock(() =>
+      inShadowScope(scope, () => {
+        expect(childProcess.exec.toString()).toBeTypeOf("string");
+        expect(childProcess.exec.bind(null)).toBeTypeOf("function");
+        return Promise.resolve();
+      }),
+    );
+
+    expect(scope.tripwire.first).toBeUndefined();
+  });
+
   it("keeps every way out as it was: its own promise form, its name and length, a worker, an ESM binding", async () => {
     const bound = request;
     const { name, length } = childProcess.exec;
@@ -649,9 +664,13 @@ describe("the block outside a replay", () => {
       const worker = new Worker("", { eval: true });
       await worker.terminate();
       expect(request).not.toBe(bound);
+      // only the promise form is guarded beyond the call: a function's own members are its own
+      expect(Reflect.get(childProcess.spawn, promisify.custom)).toBeUndefined();
     });
 
     expect(request).toBe(bound);
+    // put back as they were: still a property anyone may define again
+    expect(Object.getOwnPropertyDescriptor(http, "request")?.configurable).toBe(true);
   });
 
   it("names a promise-form resolver's query apart from a callback one", async () => {

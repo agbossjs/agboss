@@ -1,5 +1,5 @@
 import type { BuiltApplication } from "../../application/create-app.js";
-import type { IdGenerator } from "../../infrastructure/clock.js";
+import { definedOf, type IdGenerator } from "../../infrastructure/clock.js";
 import type { Class } from "../../components/injection.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history-types.js";
 import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
@@ -28,8 +28,8 @@ import { ShadowTripwire } from "./shadow-tripwire.js";
 export interface ShadowRun {
   /** The candidate's instance, built with the frozen boundaries; each replay is rebuilt from it. */
   readonly base: BuiltApplication;
-  /** The candidate's starts by name. */
-  readonly starts: ReadonlyMap<string, Class>;
+  /** The candidate's starts by name: each one's class and the workflow it opens. */
+  readonly starts: ReadonlyMap<string, { readonly component: Class; readonly workflow: string }>;
   readonly idGenerator: IdGenerator;
 }
 
@@ -65,16 +65,19 @@ async function replayOn(
   parts: ReplayParts,
 ): Promise<ShadowReplay> {
   const { record } = input;
-  const workflow = built.workflows.find((one) => one.deps.config.name === record.workflow.name);
-  const start = run.starts.get(record.start.name);
-  if (workflow === undefined || start === undefined)
-    throw new Error(
-      `eval.shadow-unknown-start: ${record.start.name} is not a start of the candidate`,
-    );
+  // the selection took only records whose start the candidate has, and a start's workflow is built with it
+  const start = definedOf(
+    run.starts.get(record.start.name),
+    "a selected record's start is the candidate's",
+  );
+  const workflow = definedOf(
+    built.workflows.find((one) => one.deps.config.name === start.workflow),
+    "a start's workflow is built",
+  );
   await writePastTurns(workflow.deps, record, input.past);
   const { clock } = built.infrastructure;
   const began = clock.now().getTime();
-  const ran = await candidateRun(built.app, start, record, parts.signal);
+  const ran = await candidateRun(built.app, start.component, record, parts.signal);
   const latencyMs = clock.now().getTime() - began;
   const { spend, tripwire } = parts;
   const kept = keptSideOf(record);

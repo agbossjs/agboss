@@ -17,6 +17,7 @@ import { routeSignatureOf, type ExecutionHistoryRecord } from "../../../src/stor
 import { executionHistoryRecordOfJson } from "../../../src/stores/index.js";
 import { hours, usd } from "../../../src/units/index.js";
 import type { Class } from "../../../src/components/injection.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { SpendMeter } from "../../../src/eval/run/spend-meter.js";
 import { EvalBudgetLimit } from "../../../src/eval/run/spend-meter.js";
 import { shadowReplay, type ShadowReplayRun } from "../../../src/eval/shadow/shadow-replay.js";
@@ -293,7 +294,8 @@ describe("#1477: the shadow replay engine", () => {
       left.startedAt.localeCompare(right.startedAt),
     );
     if (first === undefined) throw new Error("no records");
-    const broken = { ...first, workflow: { ...first.workflow, name: "gone-workflow" } };
+    // a record whose pauses are no list: it cannot be replayed (it never diverges, it breaks)
+    const broken = asFixture<ExecutionHistoryRecord>({ ...first, pauses: undefined });
     const meter = new SpendMeter({ maxSpendUsd: usd(10) });
 
     await expect(
@@ -307,7 +309,7 @@ describe("#1477: the shadow replay engine", () => {
         meter,
         saltOverride: undefined,
       }),
-    ).rejects.toThrow("eval.shadow-unknown-start");
+    ).rejects.toThrow(TypeError);
     // the other worker finishes the replay it had begun, and starts none after it
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(meter.report().spentTokens).toBeLessThanOrEqual(DESK_TOKENS);
