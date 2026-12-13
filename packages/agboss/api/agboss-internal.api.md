@@ -4053,7 +4053,10 @@ export interface S3Location {
 
 // @public
 export class S3RequestError extends Error {
-    constructor(operation: string, status: number);
+    constructor(options: {
+        readonly operation: string;
+        readonly status: number;
+    });
     // (undocumented)
     name: string;
     // (undocumented)
