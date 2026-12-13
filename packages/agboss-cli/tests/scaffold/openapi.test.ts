@@ -60,7 +60,7 @@ describe("agboss generate openapi", async () => {
     expect(tests.ok, tests.out).toBe(true);
     // the generated tests (stubbed API), the project's ApiService test (#239), the three budgets' and the two
     // agents' tests (#998) and the hand-written testWith check all ran
-    expect(tests.out).toMatch(/Tests\s+12 passed/);
+    expect(tests.out).toMatch(/Tests\s+15 passed/);
     const lint = await run(
       bin("eslint/bin/eslint.js"),
       ["--no-ignore", join(project, "src")],
@@ -85,6 +85,12 @@ describe("agboss generate openapi", async () => {
     // layout: src/tools/<operation>.tool.ts, tests/tools/<operation>.tool.test.ts, src/dto/<class>.dto.ts and src/services/<name>-api.service.ts
     expect(written.sort()).toEqual(
       [
+        ".env.example",
+        "src/config/app.env.ts",
+        "src/config/test.config.ts",
+        "src/storages/zoo.database-storage.ts",
+        "src/zoo.application.ts",
+        "tests/agents/keeper/keeper.agent.test.ts",
         "src/services/pets-api.service.ts",
         "src/dto/create-pet-body-owner.dto.ts",
         "src/dto/create-pet-body.dto.ts",
@@ -98,6 +104,7 @@ describe("agboss generate openapi", async () => {
         "src/dto/list-pets-output-items-item-owner.dto.ts",
         "src/dto/list-pets-output-items-item.dto.ts",
         "src/dto/list-pets-output.dto.ts",
+        "tests/services/pets-api.service.test.ts",
         "tests/tools/create-pet.tool.test.ts",
         "src/tools/create-pet.tool.ts",
         "tests/tools/delete-pet.tool.test.ts",
@@ -118,7 +125,7 @@ describe("agboss generate openapi", async () => {
     );
     // #280: an @Injectable named by its role, injected as the field named after it
     expect(file("tools/get-pet.tool.ts")).toContain(
-      "constructor(private readonly petsApiService: PetsApiService) {}",
+      "constructor(private readonly petsApiReadPort: PetsApiReadPort) {}",
     );
     expect(file("tools/get-pet.tool.ts")).toContain('name: "get-pet-tool",');
     // typed DTOs, no `any`; path parameters filled in
@@ -144,6 +151,7 @@ describe("agboss generate openapi", async () => {
     );
     expect(plan.create.map((f) => f.path)).toEqual([
       "src/services/more-pets-api.service.ts",
+      "tests/services/more-pets-api.service.test.ts",
       "src/dto/list-pets-output-items-item-owner.dto.ts",
       "src/dto/list-pets-output-items-item.dto.ts",
       "src/dto/list-pets-output.dto.ts",
@@ -215,4 +223,138 @@ describe("agboss generate openapi", async () => {
     expect(helpFor("generate")).toContain("--url <file|url>");
     expect(helpFor("generate")).toContain("--operations <ids>");
   });
+
+  it("AC1/AC2: a GET/PUT/DELETE/keyed POST/bare POST spec with Bearer auth passes check, gate check and its tests", async () => {
+    const billing = new URL("../fixtures/openapi/billing.yaml", import.meta.url).pathname;
+    const plan = await planGenerate(
+      "openapi",
+      "billing",
+      { workflow, agent: "vet-agent", url: billing },
+      project,
+    );
+    await applyChanges(project, plan);
+
+    // the credential is a secret of the application's defineEnv, never a literal of the client
+    expect(file("config/app.env.ts")).toContain('billingApiKey: secret("BILLING_API_KEY"),');
+    const service = file("services/billing-api.service.ts");
+    expect(service).toContain("this.config.billingApiKey.reveal()");
+    expect(service).not.toMatch(/test-secret|Bearer [a-z]/);
+    expect(service).toContain(
+      '@AllowAmbientEffects({ reason: "Generated OpenAPI HTTP client for Billing" })',
+    );
+    // GET never reaches a writing port (#1459 AC3)
+    expect(file("tools/get-invoice.tool.ts")).toContain("BillingApiReadPort");
+    expect(file("tools/get-invoice.tool.ts")).not.toContain("WritePort");
+    expect(file("tools/get-invoice.tool.ts")).toContain('effect: "read-only"');
+    expect(file("tools/get-invoice.tool.ts")).not.toContain("readOnly");
+    expect(file("tools/replace-invoice.tool.ts")).toContain("this.idempotency.fenced(");
+    expect(file("tools/create-invoice.tool.ts")).toContain("this.idempotency.sendOnce({");
+    expect(file("tools/create-invoice.tool.ts")).toContain(
+      "OutboundRecovery.replayWithin(hours(24))",
+    );
+    expect(file("tools/create-invoice.tool.ts")).toContain(
+      '"Idempotency-Key": call.idempotencyKey',
+    );
+    expect(file("tools/send-reminder.tool.ts")).toContain('effect: "at-least-once"');
+    expect(file("tools/send-reminder.tool.ts")).not.toContain("private readonly idempotency");
+
+    await writeTypes(project);
+    const tsc = await run(bin("typescript/bin/tsc"), ["-p", join(project, "tsconfig.json")]);
+    expect(tsc.out).toBe("");
+    const checked = await run(agboss, ["check"]);
+    expect(checked.ok, checked.out).toBe(true);
+    expect(checked.out).not.toMatch(/\[(effect|state|limits)\./);
+    const gate = await run(agboss, ["gate", "check", "pull-request"]);
+    expect(gate.ok, gate.out).toBe(true);
+    const tests = await run(bin("vitest/vitest.mjs"), ["run", "--root", project]);
+    expect(tests.ok, tests.out).toBe(true);
+    const lint = await run(
+      bin("eslint/bin/eslint.js"),
+      ["--no-ignore", join(project, "src")],
+      repo,
+    );
+    expect(lint.ok, lint.out).toBe(true);
+    const files = plan.create.map((f) => join(project, f.path));
+    const prettier = await run(
+      bin("prettier/bin/prettier.cjs"),
+      ["--check", "--ignore-path", join(tmp, "none"), ...files],
+      repo,
+    );
+    expect(prettier.ok, prettier.out).toBe(true);
+
+    const described = await run(agboss, ["describe", "--json"]);
+    expect(described.ok, described.out).toBe(true);
+    const text = JSON.stringify(JSON.parse(described.stdout));
+    for (const [tool, effect] of [
+      ["get-invoice-tool", "read-only"],
+      ["replace-invoice-tool", "idempotent"],
+      ["delete-invoice-tool", "idempotent"],
+      ["create-invoice-tool", "idempotent"],
+      ["send-reminder-tool", "at-least-once"],
+    ] as const)
+      expect(text, tool).toMatch(new RegExp(`"name":"${tool}"[^{}]*"effect":"${effect}"`));
+  }, 600_000);
+
+  it("--idempotency-header keys a POST that carries that header; a document key header needs no flag", async () => {
+    const billing = new URL("../fixtures/openapi/billing.yaml", import.meta.url).pathname;
+    const keyed = await planGenerate(
+      "openapi",
+      "mailer",
+      {
+        workflow,
+        agent: "keeper-agent",
+        url: billing,
+        operations: "sendReminder",
+        idempotencyHeader: "X-Req-Id",
+      },
+      project,
+    );
+    const tool = keyed.create.find((f) => f.path.endsWith("send-reminder.tool.ts"))?.content ?? "";
+    expect(tool).toContain('effect: "idempotent"');
+    expect(tool).toContain('"X-Req-Id": call.idempotencyKey');
+    const bare = await planGenerate(
+      "openapi",
+      "mailer",
+      { workflow, agent: "keeper-agent", url: billing, operations: "sendReminder" },
+      project,
+    );
+    const bareTool =
+      bare.create.find((f) => f.path.endsWith("send-reminder.tool.ts"))?.content ?? "";
+    expect(bareTool).toContain('effect: "at-least-once"');
+    expect(bareTool).toContain("reason:");
+    expect(bareTool).not.toContain("Idempotency,");
+  });
+
+  it("apiKey schemes in a header and the query become secrets of the defineEnv, sent by the client", async () => {
+    const metrics = new URL("../fixtures/openapi/metrics.yaml", import.meta.url).pathname;
+    const plan = await planGenerate(
+      "openapi",
+      "metrics",
+      { workflow, agent: "keeper-agent", url: metrics },
+      project,
+    );
+    await applyChanges(project, plan);
+    const env = file("config/app.env.ts");
+    expect(env).toContain('metricsKeyHeaderApiKey: secret("METRICS_KEY_HEADER_API_KEY"),');
+    expect(env).toContain('metricsKeyQueryApiKey: secret("METRICS_KEY_QUERY_API_KEY"),');
+    const service = file("services/metrics-api.service.ts");
+    expect(service).toContain(
+      'headers["x-api-key"] = this.config.metricsKeyHeaderApiKey.reveal();',
+    );
+    expect(service).toContain(
+      'url.searchParams.set("api_key", this.config.metricsKeyQueryApiKey.reveal());',
+    );
+    // a document of reads only needs no storage and calls no Idempotency
+    expect(service).toContain('effect: "reads"');
+    expect(service).not.toContain("WritePort");
+    expect(file("tools/list-series.tool.ts")).not.toContain("Idempotency");
+
+    await writeTypes(project);
+    const tsc = await run(bin("typescript/bin/tsc"), ["-p", join(project, "tsconfig.json")]);
+    expect(tsc.out).toBe("");
+    const checked = await run(agboss, ["check"]);
+    expect(checked.ok, checked.out).toBe(true);
+    const tests = await run(bin("vitest/vitest.mjs"), ["run", "--root", project]);
+    expect(tests.ok, tests.out).toBe(true);
+  }, 600_000);
 });

@@ -1,4 +1,5 @@
 import type { PauseTargetOverrides } from "../channels/pause-targets.js";
+import type { AgentLoopPolicy } from "../flow/decorators/agent.js";
 import type { MemoryOverrides } from "../memory/memory.decorator.js";
 import type { PromptVariables } from "./prompt-variables.js";
 import type { PromptSource } from "./prompt-source.js";
@@ -64,6 +65,8 @@ export interface AgentMeta
   readonly maxModelCalls?: number;
   /** Tool calls per call of the agent (`agents.<name>.limits.toolCalls`); default 20. */
   readonly maxToolCalls?: number;
+  /** Its own spin protection (`executionLimits.loopPolicy`, #1525); over its workflow's default. */
+  readonly loopPolicy?: AgentLoopPolicy;
   /** `@Tool` classes, and question roles (#712). */
   readonly tools?: readonly AgentToolClass[];
   /** `@Judge` classes. */
@@ -93,6 +96,8 @@ export interface WorkflowMeta {
   /** The file the workflow is declared in. */
   readonly source?: string;
   readonly defaults: AgentsConfig["defaults"];
+  /** `defaults.tools.loopPolicy` as the cascade leaves it (#1525): tool classes, kept out of the config's defaults. */
+  readonly loopPolicy?: AgentLoopPolicy;
   readonly piiPolicies?: readonly Class[];
   /** Inherited PII policies removed at the workflow's models (#1150); never for observability. */
   readonly excludePiiPolicies?: readonly Class[];

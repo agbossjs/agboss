@@ -345,6 +345,8 @@ describe("#943 AC1: listing pauses", () => {
       { tenantId: "default", expiringBefore: 12 },
       { tenantId: "default", assignee: "" },
       { tenantId: "default", externalRef: "" },
+      { tenantId: "default", pauseId: "" },
+      { tenantId: "default", pauseId: 7 },
       { tenantId: "default", includePauseIds: "yes" },
       { tenantId: "default", allTenants: true },
       { allTenants: "all" },
@@ -432,6 +434,35 @@ describe("#943 AC1: listing pauses", () => {
     expect(await threads({ channel: "no-such-channel" })).toEqual([]);
     // a pause target class that is no target at all is a mistake, not an empty page
     expect(await failureOf(app.listPauses({ target: Object }))).toBeInstanceOf(Error);
+  });
+
+  test("#1520: pauseId finds the pause of that id — every tenant's with allTenants (its tenantId shown), the tenant's own otherwise", async ({
+    app,
+  }) => {
+    await app.ready();
+    const store = app.resolve(PausedExecutionRepository);
+    const stored = (id: string, tenantId: string) =>
+      store.findOrCreateByStepKey({
+        ...pauseOf(id, `root-${tenantId}-${id}:q:1`),
+        tenantId,
+        rootExecutionId: `root-${tenantId}-${id}`,
+        executionId: `root-${tenantId}-${id}`,
+        threadId: `thread-${tenantId}-${id}`,
+      });
+    await stored("p1", "default");
+    await stored("p2", "tenant-b");
+    const found = async (query: object) =>
+      (await allOf(app, query as never)).map((one) => `${one.tenantId}/${one.pauseId ?? "-"}`);
+
+    expect(await found({ allTenants: true, pauseId: "p2", includePauseIds: true })).toEqual([
+      "tenant-b/p2",
+    ]);
+    expect(await found({ allTenants: true, pauseId: "p2" })).toEqual(["tenant-b/-"]);
+    expect(await found({ pauseId: "p2" })).toEqual([]);
+    expect(await found({ tenantId: "tenant-b", pauseId: "p2", includePauseIds: true })).toEqual([
+      "tenant-b/p2",
+    ]);
+    expect(await found({ allTenants: true, pauseId: "nope" })).toEqual([]);
   });
 
   test("#1307e AC3, H1: no pauseId (Owner or delegated) unless includePauseIds: true, then every item has one; never in an error", async ({

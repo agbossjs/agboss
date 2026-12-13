@@ -51,6 +51,7 @@ function agentLoopOf(node: FlowNode, described: WorkflowFacts): ResumeAgentLoop 
     answerTools: answerToolsOf(declaration.options.output).tools.map((tool) => tool.name),
     maxModelCalls: snapshot.maxModelCalls,
     maxToolCalls: snapshot.maxToolCalls,
+    ...(snapshot.loopPolicy === undefined ? {} : { loopPolicy: snapshot.loopPolicy }),
   };
 }
 

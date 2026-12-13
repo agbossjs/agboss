@@ -508,9 +508,15 @@ Counts protect the graph, not money ([Workflow](Workflow)):
 | `@Workflow({ executionLimits: { maxSteps } })` | `LimitError.Steps` (`workflow`, `maxSteps`, `steps`: `support-workflow took 41 steps; its maxSteps is 40`) | agent, router, action and external-task visits per execution (default (agents + routers + actions + external tasks) × 3) |
 | `maxVisits` on `@Router` / `@Agent` | `LimitError.Visits` (`component`, `nodeId`, `maxVisits`, `visits`) | visits of one node per execution |
 | `@Workflow({ executionLimits: { maxDepth } })` (#264) | `LimitError.Depth` (`workflow`, `maxDepth`, `depth`: `topic-research-workflow went 5 levels deep; its maxDepth is 4`), in the `cause` of `StepError.Child` | the levels a recursive workflow's executions run at, the root at 1 — a launch by code past it does not start ([Workflow as a step → Recursion](Workflow-as-a-step#recursion-264)) |
+| `@Agent({ executionLimits: { loopPolicy } })` / `defaults.tools.loopPolicy` (#1525) | `LimitError.ToolSpin` (`agent`, `tool`, `reason`, `count`, `limit`: `research-agent called search-tool 3 times with the same arguments; its loopPolicy fails at 3`) | a tool repeated with the same arguments, or refused / failing in a row, inside one visit of an agent — explicit only, no default ([Agents → Spin protection](Agents#spin-protection-looppolicy-1525)) |
 
 One class per limit, all subclasses of `LimitError` (`.onError(LimitError, …)` takes
-any; codes `limit.steps`, `limit.visits`, `limit.budget`, `limit.depth`). A recursive tree's
+any; codes `limit.steps`, `limit.visits`, `limit.budget`, `limit.depth`, `limit.tool-spin`). A spin
+fails the run before the tool-call limit burns the rest of the agent's calls: its `usage` holds every
+model call and every paid hook of the loop so far, written to the ledger like any limit's, and a call
+at `remindAt` is answered by the loop instead of run — no tool cost, no approval asked. `agboss eval
+mine-traces` / `score-traces` / `eval run` find spins in kept executions at $0 (`agent.tool-spin`) so
+the policy can be declared where it pays. A recursive tree's
 executions each count their own `maxSteps`; its money is the root's budgets, every level included. `maxSteps` is checked at assembly:
 `[limits.max-steps-too-low]` — no finish fits in a hand-set `maxSteps`, or the default cannot hold the
 worst case of a per-item launch (`maxItems` runs: set `@Workflow({ executionLimits: { maxSteps } })`, the default never

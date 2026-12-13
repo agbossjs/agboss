@@ -14,6 +14,15 @@ once the one before is on npm (#691):
 | 2   | `agbossjs/postgres` | `postgres-vX.Y.Z` | `@agboss/postgres`                 | `@agboss/core@X.Y.Z` from npm (its pin) |
 | 3   | `agbossjs/mongodb`  | `mongodb-vX.Y.Z`  | `@agboss/mongodb`                  | `@agboss/core@X.Y.Z` from npm (its pin) |
 | 4   | `agbossjs/redis`    | `redis-vX.Y.Z`    | `@agboss/redis`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 5   | `agbossjs/mysql`    | `mysql-vX.Y.Z`    | `@agboss/mysql`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 6   | `agbossjs/github`   | `github-vX.Y.Z`   | `@agboss/github`                   | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 7   | `agbossjs/telegram` | `telegram-vX.Y.Z` | `@agboss/telegram`                 | `@agboss/core@X.Y.Z` from npm (its pin) |
+| 8   | `agbossjs/slack`    | `slack-vX.Y.Z`    | `@agboss/slack`                    | `@agboss/core@X.Y.Z` from npm (its pin) |
+
+Cars 5–8 ride from `0.1.3` (#1520, #1535): each publishes with the same tokenless OIDC
+`.github/workflows/release.yml` (#1484), and the CLI's built-in provenance table
+(`packages/agboss-cli/src/supply-chain/framework-provenance.ts`, #1485) already names each repository, workflow
+and tag prefix, so `agboss gate run protected` verifies them from their first release.
 
 Each repository's `.github/workflows/release.yml` publishes on its own tag with
 `npm publish --provenance --access public`, and refuses — publishing nothing — when the tag is not

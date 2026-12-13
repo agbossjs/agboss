@@ -20,6 +20,7 @@
     "vitest.mutation-supply-chain.config.ts",
     "vitest.mutation-trust-baseline.config.ts",
     "vitest.mutation-trust-approvals.config.ts",
+    "vitest.mutation-eval-matrix.config.ts",
     "vitest.mutation-trust-gate-run.config.ts",
     "vitest.mutation-trust-policy.config.ts",
     "vitest.sabotage.config.ts"

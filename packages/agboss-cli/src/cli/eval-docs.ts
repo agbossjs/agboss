@@ -2,6 +2,7 @@
 import type { Category, CommandDoc, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { EVAL_EVOLVE_DOCS } from "./eval-evolve-docs.js";
+import { EVAL_MATRIX_DOCS } from "./eval-matrix-docs.js";
 
 /** A verb's documentation and the group `agboss help eval` lists it under. */
 export type EvalVerbDoc = CommandDoc & { readonly category: Category };
@@ -25,11 +26,12 @@ const EVAL_BASE = { layer: "eval", interactive: "headless" } as const;
 
 export const EVAL_DOCS = {
   ...EVAL_EVOLVE_DOCS,
+  ...EVAL_MATRIX_DOCS,
   run: {
     ...EVAL_BASE,
     category: "Run & Compare",
     description:
-      "Runs the cases of an @EvalSuite up to --runs times each on the application: a fast gate stops a case at its first failure, --mode stability runs every planned run and variant. Prints pass@k and pass^k, compares with the suite's baseline (exit 5 when a case regressed) and stops at --max-spend or --max-tokens (exit 8). May call models: set the limits.",
+      "Runs the cases of an @EvalSuite up to --runs times each on the application: a fast gate stops a case at its first failure, --mode stability runs every planned run and variant. Prints pass@k and pass^k, compares with the suite's baseline (exit 5 when a case regressed) and stops at --max-spend or --max-tokens (exit 8). A failed run whose trace shows a tool spin (the same call three times in an agent visit, or one tool failing four times in a row) gets a line naming loopPolicy and spinDetected / findings in the JSON — advice, no exit code of its own. May call models: set the limits.",
     examples: [
       { command: "agboss eval run --suite refunds-eval-suite --json" },
       {

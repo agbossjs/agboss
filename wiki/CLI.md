@@ -131,7 +131,17 @@ end `agboss generate` regenerates `.agboss/types.d.ts`. Nothing existing is over
 an unexpected file shape is an error, and nothing is written; `--force` regenerates the files and
 keeps the existing wiring. `agboss g openapi <name> --url <spec>` writes one tool per OpenAPI 3
 operation (DTOs, a client `services/<name>-api.service.ts`, tests; each tool `<operation>-tool`), wired
-into `--agent`. `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
+into `--agent`, and written to pass `agboss check` as it is (#1526): the client is one
+`@AllowAmbientEffects` `@Injectable({ effect: "writes-external" })` class served by up to three `@Port`s
+(`<Name>ApiReadPort`, `<Name>ApiIdempotentWritePort`, `<Name>ApiExternalWritePort`), and each tool takes
+the port its HTTP method needs with `timeout: seconds(30)` — `GET` / `HEAD` / `OPTIONS` are
+`effect: "read-only"`, `PUT` / `DELETE` `effect: "idempotent"` inside `Idempotency.fenced`, a `POST` /
+`PATCH` that declares an `Idempotency-Key` / `X-Idempotency-Key` header (or the one named by
+`--idempotency-header <Name>`) `effect: "idempotent"` inside `Idempotency.sendOnce` with
+`OutboundRecovery.replayWithin(hours(24))`, and any other write `effect: "at-least-once"` with a
+`reason` (never called idempotent). The document's global `security` (`http` bearer or basic, `apiKey`
+in a header or the query) becomes a `secret("<NAME>_API_KEY")` key of `src/config/app.env.ts`; a test per
+tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)). `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
 kept execution to an eval suite ([Eval suites](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)).
 
 ## Project skills for coding agents (#305)
@@ -565,6 +575,14 @@ an agent needs no skill and no guess:
   suite's baseline file to its new name (a suite's or a judge's signed items move only by `eval approve --rename`, whose command is the
   rename's `nextCommand`);
   the map is checked fail-closed (no empty name, no `a=a`, no name twice, no chain) and `--transform` is then optional. `--dry-run` writes nothing. With `--holdout-only` (on the custodian's workstation, [#1468](https://github.com/agbossjs/agboss/issues/1468)), it reads each chosen suite's verified hidden set pinned by `holdoutReference` from `--holdout-store` (default `AGBOSS_HOLDOUT_STORE`, exit 8 `eval.holdout-unavailable` if missing or unverified), reports moved or dropped cases strictly by opaque `h-…` id and any throw strictly by the error's class name alone (zero case name, index, message or value leakage), and writes the unsigned migrated set at mode `0600` to `--out <file>` (required unless `--dry-run`, or a directory when migrating several suites) for the custodian to publish and sign with `agboss holdout rotate --suite <name> --cases <file> --replace --key <path>`.
+- `agboss eval matrix --profiles <base,cand1[,cand2…]> [--suite <name> | --workflow <name> | --all | --affected [<ref>]] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--concurrency <n>] [--max-spend <usd>] [--max-tokens <n>] [--report <file.json>] [--json]` (#1476) —
+  the same suites under a base profile (the first) and one or more candidates in one run, on one `SpendMeter` shared by every
+  profile, suite, model judge and variant; prints (and `--json` returns) pass@k, pass^k, USD, tokens and latency p50 / p95 per
+  profile, each candidate's Pareto standing against the base and each cohort's pass rate ([Eval suites](Eval-Suites#profiles-side-by-side-agboss-eval-matrix-1476)).
+  At least two distinct profiles (`usage.option-value`, exit 2; an unknown one is exit 2 before any model is called). Exit 0 with
+  the regressions in `result.comparisons` — a diagnostic; the cap reached is exit 8 (`eval.budget-exceeded`) and a profile it
+  cut short or never started is not compared. It reads and writes no baseline and no profile file; `--report` writes the matrix
+  and every run's artifact. `cost: llm`, `mutates: read-only`.
 - `agboss eval diff <base.json> <candidate.json> [--base-snapshot <file> --candidate-snapshot <file>] [--json]` (#1031, #1465) —
   two saved runs or compact baselines of one suite compared at the workflow's boundary, so a refactoring that split or merged
   graph nodes still compares: each case by name, each cohort's pass rate (an invariant's may not fall), the cost, tokens,

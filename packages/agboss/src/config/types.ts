@@ -122,6 +122,12 @@ export const JudgeSettingsSchema = ModelSettingsSchema.extend({
   kind: z.enum(ModelKind).optional(),
 });
 
+/** A spin threshold (#1525). */
+const SpinThresholdSchema = z.object({
+  remindAt: z.number().optional(),
+  failAt: z.number(),
+});
+
 export const AgentSettingsSchema = ModelSettingsSchema.extend({
   /** Files for the agent's model (#899), resolved over its workflow's and application's defaults. */
   files: AgentFilesSchema.optional(),
@@ -134,6 +140,15 @@ export const AgentSettingsSchema = ModelSettingsSchema.extend({
   maxModelCalls: z.number().int().nonnegative().optional(),
   /** Tool calls per call of the agent; crossing it fails the run. Default: defaults.tools.maxToolCalls, else 20. */
   maxToolCalls: z.number().int().nonnegative().optional(),
+  /** Its spin protection (#1525); its bounds are `[limits.loop-policy-invalid]`'s, checked before this schema. */
+  loopPolicy: z
+    .object({
+      identicalCalls: SpinThresholdSchema.optional(),
+      consecutiveErrors: SpinThresholdSchema.optional(),
+      windowSize: z.number().optional(),
+      ignoreTools: z.array(z.string()).optional(),
+    })
+    .optional(),
   /** Judges of the agent's reply (names in `judges`), and how often a rejected reply is retried (default 0). */
   judges: z.array(z.string()).optional(),
   maxRetries: z.number().int().nonnegative().optional(),

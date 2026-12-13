@@ -196,9 +196,14 @@ export function makeCollectNode(
     const stopped = stoppedErrorOf(state, calls, deps.agent.name);
     if (stopped !== undefined) throw stopped;
     const unread = invalidCallsOf(state.move);
+    const { moveToolMessagesOf, collectedSpinsOf } = await lazyLoad(
+      import("./reminder-envelope.js"),
+    );
+    // a declared loop policy (#1525): the move's streaks, their reminders, or `LimitError.ToolSpin`
+    const spins = await collectedSpinsOf(state, deps);
+    const framed = spins === undefined ? state : { ...state, results: spins.results };
     // the run's reminder token: kept, else minted by the move that brings its first guide (#1527)
-    const { moveToolMessagesOf } = await lazyLoad(import("./reminder-envelope.js"));
-    const { messages, token } = moveToolMessagesOf(state, calls, deps, (call) =>
+    const { messages, token } = moveToolMessagesOf(framed, calls, deps, (call) =>
       contentOf(state, call),
     );
     // calls whose arguments were no JSON have no place in the move the model is sent back (#395)
@@ -223,6 +228,7 @@ export function makeCollectNode(
       approvals: decidedCalls(state, calls, deps),
       trajectory,
       retrievals,
+      ...(spins === undefined ? {} : { spinLog: spins.entries }),
       ...(files.messages.length === 0
         ? {}
         : {

@@ -292,6 +292,7 @@ export type AgentEndEvent = EndEvent<NodeValue>;
 
 // @public
 export interface AgentExecutionLimits {
+    readonly loopPolicy?: AgentLoopPolicy;
     readonly maxModelCalls?: number;
     readonly maxRetries?: number;
     readonly maxToolCalls?: number;
@@ -324,6 +325,17 @@ export interface AgentExecutionOutput {
     readonly traceUrl?: string;
     // (undocumented)
     readonly turnId: string;
+}
+
+// @public
+export interface AgentLoopPolicy {
+    // (undocumented)
+    readonly consecutiveErrors?: SpinThreshold;
+    // (undocumented)
+    readonly identicalCalls?: SpinThreshold;
+    // (undocumented)
+    readonly ignoreTools?: readonly AgentToolClass[];
+    readonly windowSize?: number;
 }
 
 // @public
@@ -424,6 +436,7 @@ export interface AgentSettings extends ModelSettings {
     description: string;
     files?: ResolvedModelFiles | undefined;
     judges?: string[] | undefined;
+    loopPolicy?: LoopPolicySettings | undefined;
     maxModelCalls?: number | undefined;
     // (undocumented)
     maxRetries?: number | undefined;
@@ -1174,7 +1187,7 @@ export interface ChannelHandler<TTarget> {
     readonly onPauseJoinFailed?: (event: ChannelPauseJoinFailedEvent<TTarget>) => Promise<void>;
     readonly onPauseReassigned?: (event: ChannelPauseReassignedEvent<TTarget>) => Promise<void>;
     readonly onPauseTimeoutChanged?: (event: ChannelPauseTimeoutChangedEvent<TTarget>) => Promise<void>;
-    readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
+    readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelPollOutcome<TTarget>>;
     // (undocumented)
     readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
 }
@@ -1381,13 +1394,20 @@ export const ChannelOutcome: {
         readonly externalRef?: string;
         readonly nextPollIn?: Milliseconds;
     }) => AwaitReplyOutcome;
-    readonly decided: <TDecision>(decision: TDecision) => DecidedOutcome<TDecision>;
+    readonly decided: <TDecision>(decision: TDecision, options?: ChannelOutcomeOptions) => DecidedOutcome<TDecision>;
+    readonly replied: (reply: string, options?: ChannelOutcomeOptions) => RepliedOutcome;
 };
 
 // @public
 export enum ChannelOutcomeKind {
     AwaitReply = "await-reply",
-    Decided = "decided"
+    Decided = "decided",
+    Replied = "replied"
+}
+
+// @public
+export interface ChannelOutcomeOptions {
+    readonly actor?: PauseActor;
 }
 
 // @public
@@ -1401,6 +1421,7 @@ export interface ChannelPauseAnswerNotTakenEvent<TTarget> extends PauseDelivered
     readonly actor?: PauseActor;
     readonly answer: PauseOutputOf<TTarget>;
     readonly at: Date;
+    readonly externalRef?: string;
     // (undocumented)
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
@@ -1415,6 +1436,7 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
     readonly actor?: PauseActor;
     readonly answer?: PauseOutputOf<TTarget>;
     readonly closedAt: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly pauseId: string;
     // (undocumented)
@@ -1425,6 +1447,7 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
 // @public
 export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent {
     readonly expiresAt: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;
@@ -1435,6 +1458,7 @@ export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent 
 export interface ChannelPauseJoinFailedEvent<TTarget> extends PauseDeliveredEvent {
     readonly at: Date;
     readonly errorCode: string;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly launch: string;
     // (undocumented)
@@ -1468,6 +1492,7 @@ export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEven
 export interface ChannelPauseTimeoutChangedEvent<TTarget> extends PauseDeliveredEvent {
     readonly actor?: PauseActor;
     readonly expiresAt?: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;
@@ -1488,6 +1513,9 @@ export interface ChannelPollAsk<TTarget> {
     readonly signal: AbortSignal;
     readonly toolCall?: PauseToolCallSummary;
 }
+
+// @public
+export type ChannelPollOutcome<TTarget> = ChannelOutcome<TTarget> | RepliedOutcome;
 
 // @public
 export interface ChannelSelectContext<TTarget> {
@@ -2455,6 +2483,7 @@ export enum DecidedBy {
 
 // @public
 export interface DecidedOutcome<TDecision> {
+    readonly actor?: PauseActor;
     // (undocumented)
     readonly decision: TDecision;
     // (undocumented)
@@ -3967,7 +3996,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5857,11 +5886,13 @@ export interface LimitDefaulted {
     // (undocumented)
     Steps: ("limit" | "actual" | "key" | "path" | "spentUsd") | "workflow";
     // (undocumented)
+    ToolSpin: ("limit" | "actual" | "key" | "path" | "spentUsd") | "agent" | "tool" | "reason" | "count";
+    // (undocumented)
     Visits: ("limit" | "actual" | "key" | "path" | "spentUsd") | "nodeId";
 }
 
 // @public
-export type LimitError = LimitError.Budget | LimitError.Agent | LimitError.Deadline | LimitError.Items | LimitError.Steps | LimitError.Visits | LimitError.Depth | LimitError.Hops | LimitError.MeshLoop;
+export type LimitError = LimitError.Budget | LimitError.Agent | LimitError.Deadline | LimitError.Items | LimitError.Steps | LimitError.Visits | LimitError.Depth | LimitError.Hops | LimitError.MeshLoop | LimitError.ToolSpin;
 
 // @public
 export namespace LimitError {
@@ -5915,6 +5946,13 @@ export namespace LimitError {
         readonly maxSteps?: number | undefined;
         readonly steps?: number | undefined;
     };
+    export type ToolSpin = PaidErrorVariant<LimitErrorKind.ToolSpin, "limit.tool-spin"> & Where & Counted & {
+        readonly agent: string;
+        readonly tool: string;
+        readonly reason: ToolSpinReason;
+        readonly count: number;
+        readonly failAt?: number | undefined;
+    };
     export type Visits = PaidErrorVariant<LimitErrorKind.Visits, "limit.visits"> & Where & Counted & {
         readonly nodeId: string;
         readonly component?: ComponentRecord | undefined;
@@ -5940,6 +5978,7 @@ export const LimitError: FamilyConstructor<LimitError, {
     Depth: LimitError.Depth;
     Hops: LimitError.Hops;
     MeshLoop: LimitError.MeshLoop;
+    ToolSpin: LimitError.ToolSpin;
 }, LimitDefaulted>;
 
 // @public
@@ -5959,6 +5998,7 @@ export enum LimitErrorKind {
     MeshLoop = "mesh-loop",
     // (undocumented)
     Steps = "steps",
+    ToolSpin = "tool-spin",
     // (undocumented)
     Visits = "visits"
 }
@@ -6072,6 +6112,18 @@ export interface LookupRecovery<out TResult> {
     readonly kind: "permanent-lookup" | "lookup-within";
     // (undocumented)
     readonly reconcile: (call: OutboundCallLookup) => Reconciliation<TResult> | Promise<Reconciliation<TResult>>;
+}
+
+// @public
+export interface LoopPolicySettings {
+    // (undocumented)
+    consecutiveErrors?: SpinThresholdSettings | undefined;
+    // (undocumented)
+    identicalCalls?: SpinThresholdSettings | undefined;
+    // (undocumented)
+    ignoreTools?: string[] | undefined;
+    // (undocumented)
+    windowSize?: number | undefined;
 }
 
 // @public
@@ -7670,7 +7722,7 @@ export abstract class PausePollRepository {
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -7764,6 +7816,7 @@ export interface PausesQuery extends PageQuery {
     readonly expiringBefore?: Date | string;
     readonly externalRef?: string;
     readonly includePauseIds?: boolean;
+    readonly pauseId?: string;
     readonly status?: PauseStatus | readonly PauseStatus[];
     readonly target?: Class | string;
 }
@@ -8564,6 +8617,14 @@ export interface ReplayRecovery {
 }
 
 // @public
+export interface RepliedOutcome {
+    readonly actor?: PauseActor;
+    // (undocumented)
+    readonly kind: ChannelOutcomeKind.Replied;
+    readonly reply: string;
+}
+
+// @public
 export interface ReplyResumeRequest {
     // (undocumented)
     readonly decision?: never;
@@ -9110,6 +9171,22 @@ export abstract class SpendRecorder {
 }
 
 // @public
+export interface SpinThreshold {
+    // (undocumented)
+    readonly failAt: number;
+    // (undocumented)
+    readonly remindAt?: number;
+}
+
+// @public
+export interface SpinThresholdSettings {
+    // (undocumented)
+    failAt: number;
+    // (undocumented)
+    remindAt?: number | undefined;
+}
+
+// @public
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
@@ -9132,6 +9209,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
 }
@@ -10390,6 +10468,7 @@ export enum ToolCallStatus {
 
 // @public (undocumented)
 export interface ToolDefaults {
+    readonly loopPolicy?: AgentLoopPolicy;
     readonly maxResultSize?: Bytes;
     // (undocumented)
     readonly maxToolCalls?: number;
@@ -10491,6 +10570,12 @@ export interface ToolRefusalErrorOptions extends ToolRefusalOptions {
 export interface ToolRefusalOptions {
     readonly guide?: string;
     readonly reason: string;
+}
+
+// @public
+export enum ToolSpinReason {
+    ConsecutiveErrors = "consecutive-errors",
+    IdenticalCall = "identical-call"
 }
 
 // @public
@@ -11335,6 +11420,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "decision".
+// src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "ChannelOutcome".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "description".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "selectChannel".
@@ -11493,6 +11579,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "model".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "turnsBetweenCompactions".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "summaryQueueLength".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "remindAt".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "failAt".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "windowSize".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "description".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "maxRetries".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "defaults".
@@ -11594,6 +11686,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Depth".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Hops".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "MeshLoop".
+// src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "ToolSpin".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "InFlight".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Superseded".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Unreconciled".
@@ -11924,6 +12017,11 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "temperature".
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "cache".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "remindAt".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "failAt".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "prompt".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "description".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "deps".

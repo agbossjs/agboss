@@ -98,12 +98,23 @@ export const s25bRequested: RunnableFaultScenario = {
     const a = await cluster.pod("a");
     const b = await cluster.pod("b");
     const order = await pausedOrderOn(cluster, a, "o-25b", undefined, { cancelled: true });
+    // pod a's sweep of resting cancelled trees (#1152) reads the mark b makes durable and ends the
+    // tree on its own — every 3 s of real time at the suite's time scale: a sweep between b's kill and
+    // the second cancel leaves the second nothing to end ("answered false"). The sweep's ask for the
+    // tree's lease is held, as scenario 25 does, and — a sweep waits for its asks — once one is held
+    // the sweep is parked: it cannot start again until the held ask is let go, after the answer
+    const armId = String(
+      await holdStore(a, StoreHoldPoint.LeaseAcquire, order.rootExecutionId, { times: 1000 }),
+    );
     await holdStore(b, StoreHoldPoint.LeaseRequestCancel, order.rootExecutionId, {
       phase: HoldPhase.After,
     });
     await b.command({ op: "cancel", tag: "cancel-25b", threadId: threadOf(order) });
     await heldAt(cluster, b, StoreHoldPoint.LeaseRequestCancel, order.rootExecutionId);
     await b.kill();
+    // the mark is durable, so a's next sweep asks for the lease: held, the sweep is parked
+    const sweepAsk = await heldAt(cluster, a, StoreHoldPoint.LeaseAcquire, order.rootExecutionId);
+    await a.command({ op: "disarm", armId });
     await a.command({ op: "cancel", tag: "cancel-25b-again", threadId: threadOf(order) });
     const again = await cluster.next(
       "the second cancel answered",
@@ -114,6 +125,8 @@ export const s25bRequested: RunnableFaultScenario = {
       again.cancelled === true,
       `the second cancel was to end the tree, it answered ${JSON.stringify(again.cancelled)}`,
     );
+    // the parked sweep finds the tree ended, and does nothing
+    await release(a, sweepAsk);
     await cluster.ended(order.rootExecutionId);
     await expectEndedCancelled(cluster, a, order);
     return a;

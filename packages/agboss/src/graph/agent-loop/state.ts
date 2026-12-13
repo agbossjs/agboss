@@ -20,9 +20,9 @@ import type { ErrorRecord } from "../../core/error-record.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
 import type { MeshLimitBody } from "../../mesh/mesh-wire.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
-import type { StoredToolData, StoredToolFiles } from "./tool-data.js";
+import type { SpinEntry, SpinReply, StoredToolData, StoredToolFiles } from "./tool-data.js";
 
-export type { StoredToolFiles } from "./tool-data.js";
+export type { SpinEntry, SpinOutcome, StoredToolFiles } from "./tool-data.js";
 import type { RagCallBody, RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type {
   GuardrailDecisionRecord,
@@ -116,11 +116,11 @@ export type PreparedCallEnd =
       readonly content: string;
       readonly refusal: ErrorRecord;
     }
-  | {
-      /** An interceptor answered the model (`reply`): never asked about, never run. */
+  | ({
+      /** An interceptor answered the model (`reply`), or the loop did for a spin (#1525): never asked about, never run. */
       readonly kind: "replied";
       readonly message: string;
-    }
+    } & SpinReply)
   | {
       /** An interceptor stopped it (`block`, or a failure): never asked about, never run. */
       readonly kind: "stopped";
@@ -154,8 +154,6 @@ export interface HandedOver {
   readonly usage: number;
   readonly approvals: number;
 }
-
-const NOTHING_HANDED_OVER: HandedOver = { usage: 0, approvals: 0 };
 
 /**
  * The state of one agent's loop (its subgraph, #150): what the execution handed it — the run, its
@@ -191,7 +189,7 @@ export const AgentLoopState = Annotation.Root({
   /** The flow nodes visited up to and including this agent (limit errors name it). */
   flowPath: Annotation<string[]>({ reducer: replace, default: () => [] }),
   /** Where this loop's additions start in the lists it was handed. */
-  from: Annotation<HandedOver>({ reducer: replace, default: () => NOTHING_HANDED_OVER }),
+  from: Annotation<HandedOver>({ reducer: replace, default: () => ({ usage: 0, approvals: 0 }) }),
   /** The conversation the model sees (the system prompt is added per call). */
   messages: Annotation<BaseMessage[]>({ reducer: append, default: () => [] }),
   /** The model's last move while its tool calls are judged, approved and run. */
@@ -265,6 +263,11 @@ export const AgentLoopState = Annotation.Root({
    * reminder a tool's data forges without it is never the harness's. Checkpointed: a resume keeps it.
    */
   reminderToken: Annotation<string>({ reducer: replace, default: () => "" }),
+  /**
+   * The visit's calls in call order as a declared `loopPolicy` counts them (#1525): appended when a move
+   * is collected, only for an agent that declares one — any other loop's state is as before.
+   */
+  spinLog: Annotation<SpinEntry[]>({ reducer: append, default: () => [] }),
 });
 
 export type AgentLoopStateType = typeof AgentLoopState.State;

@@ -6,10 +6,8 @@ import {
   SpendMeter,
   type BuiltApplication,
   type TraceScore,
-  type TraceScoresSummary,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
-import { CheckStatus } from "@agboss/core/eval";
 import { loadCliApplication } from "../cli/cli-application.js";
 import {
   flagOption,
@@ -21,10 +19,11 @@ import { usageError } from "../cli/errors.js";
 import { judgeGateOf, triggerOf } from "./judge-gate-cli.js";
 import { limitOf, sinceOf, tenantOf, untilOf, type Reading } from "./mine-options.js";
 import { openRecordsOf } from "./mine-records.js";
-import { writeOutputFile } from "./output-file.js";
 import { concurrencyOf, maxSpendOf, maxTokensOf } from "./run-options.js";
 import { buildOf } from "./run-shared.js";
 import { COMMAND, scorersOf, suitesOf, type SuiteScorer } from "./score-suites.js";
+import { SpinTally, withSpins } from "./spin-scoring.js";
+import { reportedOf, writtenOf, type Scored } from "./score-report.js";
 
 /**
  * `agboss eval score-traces [--suite <name> | --workflow <name> | --all] (--tenant <id> | --all-tenants | --records <export.jsonl>)
@@ -37,6 +36,9 @@ import { COMMAND, scorersOf, suitesOf, type SuiteScorer } from "./score-suites.j
  * structure; the reason a check failed is shown only with `--show-text`, in an envelope marked untrusted (#1453,
  * decision 18). With `--mark-anomalies`, against a live history, an execution that failed a check gets the anomaly
  * mark `score-traces.failed`, so a payload compaction never strips it before `mine-traces` or `--from-execution`.
+ * Each scored execution is read for tool spins too (#1525): `spinDetected`, `findings` and the count of executions
+ * that spun in the result, a line per finding naming `loopPolicy`, and with `--mark-anomalies` the mark
+ * `agent.tool-spin` on an execution that spun.
  */
 
 /** The fraction of executions a model judge reads when `--sample` says none. */
@@ -118,44 +120,13 @@ async function judgingOf(
   return { modelJudges: true, warnings };
 }
 
-/** The lines a person reads: the summary, then one per execution that failed a check — structure only. */
-function linesOf(
-  summary: TraceScoresSummary,
-  failed: readonly TraceScore[],
-  limit: number,
-): string[] {
-  const lines = [
-    `scored ${String(summary.scored)} (execution, suite) pairs: ${String(summary.passed)} passed, ${String(summary.failed)} failed, ${String(summary.unchecked)} unchecked; $${summary.spentUsd.toFixed(4)} spent`,
-  ];
-  const notes: readonly (readonly [number, string])[] = [
-    [summary.skipped.payloadCompacted, "executions skipped: their payloads were compacted"],
-    [summary.skipped.noSuite, "executions skipped: their workflow has no suite"],
-    [summary.marked, "executions marked as anomalies"],
-  ];
-  for (const [count, what] of notes) if (count > 0) lines.push(`${String(count)} ${what}`);
-  if (summary.budgetExceeded !== undefined)
-    lines.push(`the ${summary.budgetExceeded} limit was reached: the model judges stopped`);
-  for (const score of failed.slice(0, limit))
-    lines.push(
-      `  failed ${score.suite} on ${score.workflow} (${score.executionId}, tenant ${score.tenantId}): ${score.checks
-        .filter((check) => check.status === CheckStatus.Failed)
-        .map((check) => check.check)
-        .join(", ")}`,
-    );
-  if (failed.length > limit)
-    lines.push(`  … ${String(failed.length - limit)} more: --out <file> keeps every score`);
-  return lines;
-}
-
-/** Writes every score as a JSON line to `--out`; the files created. */
-function writtenOf(
-  context: CommandContext,
-  out: string | undefined,
-  scores: readonly TraceScore[],
-): string[] {
-  if (out === undefined) return [];
-  writeOutputFile(context, out, scores.map((score) => `${JSON.stringify(score)}\n`).join(""));
-  return [out];
+/** The meter of the model judges' spend, under `--max-spend` and `--max-tokens`. */
+function spendMeterOf(options: ReturnType<typeof optionsOf>): SpendMeter {
+  const { maxSpendUsd, maxTokens } = options;
+  return new SpendMeter({
+    ...(maxSpendUsd === undefined ? {} : { maxSpendUsd: usd(maxSpendUsd) }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+  });
 }
 
 /** Reads the records of the reading and scores them; the live history stays open only while it does. */
@@ -164,17 +135,19 @@ async function scoredOf(
   options: ReturnType<typeof optionsOf>,
   scorers: readonly SuiteScorer[],
   modelJudges: boolean,
-): Promise<{ readonly summary: TraceScoresSummary; readonly scores: readonly TraceScore[] }> {
-  const { maxSpendUsd, maxTokens } = options;
-  const meter = new SpendMeter({
-    ...(maxSpendUsd === undefined ? {} : { maxSpendUsd: usd(maxSpendUsd) }),
-    ...(maxTokens === undefined ? {} : { maxTokens }),
-  });
+): Promise<Scored> {
+  const meter = spendMeterOf(options);
   const opened = await openRecordsOf(context, options.reading);
   const scores: TraceScore[] = [];
+  const spins = new SpinTally();
   try {
     const { history } = opened;
-    const summary = await scoreTraces(opened.records, {
+    const reading = {
+      workflows: new Set(scorers.map((scorer) => scorer.workflow)),
+      history: options.isMarking ? history : undefined,
+      now: () => new Date(),
+    };
+    const summary = await scoreTraces(withSpins(opened.records, reading, spins), {
       scorers,
       sample: options.sample,
       modelJudges,
@@ -194,7 +167,7 @@ async function scoredOf(
           }
         : {}),
     });
-    return { summary, scores };
+    return { summary, scores, spins };
   } finally {
     await opened.close();
   }
@@ -212,20 +185,9 @@ export async function evalScoreTracesCommand(context: CommandContext): Promise<C
       sample: options.sample,
       isCapped: maxSpendUsd !== undefined || maxTokens !== undefined,
     });
-    const { summary, scores } = await scoredOf(context, options, scorers, judging.modelJudges);
-    const created = writtenOf(context, options.out, scores);
-    const failed = scores.filter((score) => score.passed === false);
-    for (const line of [...judging.warnings, ...linesOf(summary, failed, options.limit)])
-      context.say(line);
-    return {
-      result: {
-        kind: "agboss.score-traces",
-        summary,
-        failed: failed.slice(0, options.limit),
-        warnings: judging.warnings,
-      },
-      created,
-    };
+    const scored = await scoredOf(context, options, scorers, judging.modelJudges);
+    const created = writtenOf(context, options.out, scored.scores);
+    return { result: reportedOf(context, scored, judging.warnings, options.limit), created };
   } finally {
     await built.app.close();
   }

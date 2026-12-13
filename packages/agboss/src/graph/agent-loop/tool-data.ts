@@ -27,3 +27,26 @@ export interface StoredToolFiles {
   readonly count: number;
   readonly bytes: number;
 }
+
+/** How a call of the visit ended, as a declared `loopPolicy` counts it (#1525). */
+export type SpinOutcome = "ok" | "refused" | "error" | "invalid";
+
+/**
+ * One call of the visit as a declared `loopPolicy` keeps it (#1525): its tool, the digest of the
+ * arguments it was prepared on — after the `before` hooks, key order ignored, never the values —
+ * and how it ended.
+ */
+export interface SpinEntry {
+  readonly tool: string;
+  readonly argsDigest: string;
+  readonly outcome: SpinOutcome;
+}
+
+/**
+ * What a call the loop answered for a spin carries (#1525): it reached its agent's
+ * `loopPolicy.identicalCalls.remindAt` — refused for its frame, its trusted reminders rendered once at collect.
+ */
+export interface SpinReply {
+  readonly spin?: true;
+  readonly guides?: readonly string[];
+}

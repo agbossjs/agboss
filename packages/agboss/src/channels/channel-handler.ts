@@ -8,7 +8,7 @@ import type {
   ChannelPauseReassignedEvent,
   ChannelPauseTimeoutChangedEvent,
 } from "../pause/notice-events.js";
-import type { ChannelOutcome } from "./channel-outcome.js";
+import type { ChannelOutcome, ChannelPollOutcome } from "./channel-outcome.js";
 
 /** What a channel is asked: the pause's id and the target's typed input. */
 export interface ChannelAsk<TTarget> {
@@ -78,12 +78,15 @@ export interface ChannelHandler<TTarget> {
   /**
    * Optional, with `pollInterval` on the `@Channel` (#1492): asks the channel's own system how a pause it sent stands —
    * a CI run, a batch job, a ticket with no webhook, or a webhook lost. `ChannelOutcome.decided(answer)` answers the
-   * pause (as an `app.resume` would: of the two exactly one does); `ChannelOutcome.awaitReply({ nextPollIn?,
-   * externalRef? })` waits on. A throw or a call past the `timeout` never fails the workflow: the poll is retried with a
-   * growing pause. It reads only: no write through a port, which `agboss check` rejects, and it may be called more than
-   * once for one pause, by any instance.
+   * pause (as an `app.resume` would: of the two exactly one does); `ChannelOutcome.replied(text)` (#1520) answers it
+   * with a person's free-text reply, read by the pause's `@ChannelInterpreter`; `ChannelOutcome.awaitReply({ nextPollIn?,
+   * externalRef? })` waits on. `{ actor }` on `decided` or `replied` names the person the channel's system verified:
+   * checked as `app.resume`'s actor — its text a key's, the pause's respondent, the target's `permitAnswer` — and an
+   * answer refused leaves the pause pending (`pause.poll-rejected`). A throw or a call past the `timeout` never fails
+   * the workflow: the poll is retried with a growing pause. It reads only: no write through a port, which `agboss check`
+   * rejects, and it may be called more than once for one pause, by any instance.
    */
-  readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
+  readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelPollOutcome<TTarget>>;
   /**
    * Called at least once whenever a pause this channel sent closes — answered (by whom, with the
    * answer, masked), expired, cancelled, withdrawn, its tree ended — in the pause's execution

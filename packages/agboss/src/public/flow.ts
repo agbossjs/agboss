@@ -79,7 +79,13 @@ export {
   type SubPath,
   type ToStep,
 } from "../flow/ast.js";
-export { Agent, type AgentExecutionLimits, type AgentOptions } from "../flow/decorators/agent.js";
+export {
+  Agent,
+  type AgentExecutionLimits,
+  type AgentLoopPolicy,
+  type AgentOptions,
+  type SpinThreshold,
+} from "../flow/decorators/agent.js";
 export { Action, type ActionBaseOptions, type ActionOptions } from "../flow/decorators/action.js";
 export {
   Arbiter,

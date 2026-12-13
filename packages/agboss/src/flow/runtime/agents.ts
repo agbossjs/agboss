@@ -25,6 +25,7 @@ function agentMetaOf(declaration: AgentDeclaration): AgentMeta {
     cache: options.cache,
     maxModelCalls: options.executionLimits?.maxModelCalls,
     maxToolCalls: options.executionLimits?.maxToolCalls,
+    loopPolicy: options.executionLimits?.loopPolicy,
     tools: options.tools,
     judges: options.judges,
     maxRetries: options.executionLimits?.maxRetries,

@@ -99,7 +99,7 @@ describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
     );
     expect(described.out).toContain("· read-tickets-tool (local) ← TicketsServer");
     expect(described.out).toContain("rag: policies-rag (k 3, shared)");
-    expect(described.out).toContain("· get-pet-tool (local) ← PetsApiService");
+    expect(described.out).toContain("· get-pet-tool (local) ← PetsApiReadPort");
     // #268 AC8: the new workflow is one more of the application, listed in @Application({ workflows })
     expect(described.out).toContain("onboarding-workflow 0.1.0");
     expect(text("src/flow-patterns.application.ts")).toMatch(
