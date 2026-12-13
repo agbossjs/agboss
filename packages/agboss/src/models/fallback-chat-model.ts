@@ -1,14 +1,14 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import type { BaseLanguageModelInput } from "@langchain/core/language_models/base";
 import {
+  type BaseLanguageModelInput,
   BaseChatModel,
   type BaseChatModelCallOptions,
   type BindToolsInput,
-} from "@langchain/core/language_models/chat_models";
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
-import type { AIMessageChunk, BaseMessage } from "@langchain/core/messages";
-import { ChatGenerationChunk, type ChatResult } from "@langchain/core/outputs";
-import type { Runnable } from "@langchain/core/runnables";
+  ChatGenerationChunk,
+  type ChatResult,
+} from "../langchain-adapter/models.js";
+import type { CallbackManagerForLLMRun, Runnable } from "../langchain-adapter/runnables.js";
+import type { AIMessageChunk, BaseMessage } from "../langchain-adapter/messages.js";
 import { ModelCallError, type CircuitBreaker } from "./circuit-breaker.js";
 import type { ModelCost } from "./cost.js";
 import { isFailoverError } from "./failover-error.js";

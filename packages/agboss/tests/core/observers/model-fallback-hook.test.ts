@@ -4,9 +4,13 @@
  * providers and models, and the failure's class and code — never its text. A call made outside a
  * step tells nothing.
  */
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
+import {
+  BaseChatModel,
+  AIMessage,
+  HumanMessage,
+  type BaseMessage,
+  type ChatResult,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionObserverManager } from "../../../src/core/observer-manager.js";
 import { runInFrame } from "../../../src/flow/context/frame.js";

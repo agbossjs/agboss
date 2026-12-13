@@ -1,5 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { RunnableLambda } from "@langchain/core/runnables";
+import { type RunnableConfig, RunnableLambda } from "../../langchain-adapter/runnables.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import type { StepDescriptor } from "../context/execution-context.js";
 import type { ExecutionFacts } from "../context/frame.js";

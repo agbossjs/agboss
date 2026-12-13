@@ -6,7 +6,7 @@ import {
   type BaseMessage,
   type ContentBlock,
   type MessageContent,
-} from "@langchain/core/messages";
+} from "../langchain-adapter/messages.js";
 import { partOfBlock } from "../models/content.js";
 import { asRecord, mappedStringsAsync } from "./strings.js";
 

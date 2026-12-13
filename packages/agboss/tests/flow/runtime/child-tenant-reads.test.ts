@@ -3,7 +3,7 @@
  * tenant-scoped saver (PostgreSQL's) looks under "default" when a config names none and finds nothing of tenant
  * acme's run. Each read below is made over a saver that records the configs it was asked with.
  */
-import { MemorySaver, emptyCheckpoint } from "@langchain/langgraph";
+import { MemorySaver, emptyCheckpoint } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { atLeafCheckpoint } from "../../../src/flow/runtime/child-thread.js";
 import { pendingRecordsOf } from "../../../src/flow/runtime/launch/pending-records.js";

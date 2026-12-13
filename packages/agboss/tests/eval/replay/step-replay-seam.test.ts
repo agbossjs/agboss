@@ -3,7 +3,7 @@
  * digest of everything a step read is made of, and when the run's hook is asked at all (never without a hook or a frame).
  */
 import { describe, expect, it } from "vitest";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../src/langchain-adapter/index.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import { declarationOf } from "../../../src/flow/decorators/declaration.js";
 import type { FrameSpec } from "../../../src/flow/context/frame.js";

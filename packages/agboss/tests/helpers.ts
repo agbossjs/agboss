@@ -1,6 +1,6 @@
 import { NO_RECIPIENTS } from "../src/infrastructure/pause-notices.js";
-import type { ChatResult } from "@langchain/core/outputs";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import type { ChatResult } from "../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
 import { createAppDeps, type AppDeps } from "../src/app/app-deps.js";
 import { workflowOf } from "../src/components/assemble.js";
 import type { Class } from "../src/components/injection.js";

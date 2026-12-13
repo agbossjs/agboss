@@ -5,8 +5,8 @@
  * one fake HTTP server, and the wire bodies, the outputs and what a tracer sees are compared.
  */
 import { createServer, type Server } from "node:http";
-import { ChatOpenAI } from "@langchain/openai";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { ChatOpenAI } from "../../src/langchain-adapter/testing.js";
+import type { BaseChatModel } from "../../src/langchain-adapter/index.js";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ResolvedModelSettings } from "../../src/config/types.js";

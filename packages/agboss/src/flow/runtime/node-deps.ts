@@ -1,5 +1,5 @@
 import type { Milliseconds } from "../../units/index.js";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { Class } from "../../components/injection.js";
 import type { GraphDeps } from "../../graph/deps.js";

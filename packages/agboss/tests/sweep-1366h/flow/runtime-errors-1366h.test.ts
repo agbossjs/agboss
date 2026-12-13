@@ -6,7 +6,7 @@ import { usd } from "../../../src/units/index.js";
  * #1366: the runtime errors keep their facts as fields and details (visits key and figures, attempts, a guardrail's
  * refusal, key and sureness); a step's own error passes a limit, a cancel and a pause through, and nothing else.
  */
-import { GraphInterrupt } from "@langchain/langgraph";
+import { GraphInterrupt } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionCancelledError } from "../../../src/core/errors.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";

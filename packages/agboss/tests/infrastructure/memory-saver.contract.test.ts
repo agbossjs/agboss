@@ -4,14 +4,14 @@
  * writes a channel's value only for those versions — LangGraph's `PostgresSaver` keeps them as
  * blobs by `(channel, version)` — needs no wrapper writing every channel on each `put`.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
 import {
+  type RunnableConfig,
   MemorySaver,
   type BaseCheckpointSaver,
   type Checkpoint,
   type CheckpointMetadata,
   type CheckpointTuple,
-} from "@langchain/langgraph";
+} from "../../src/langchain-adapter/index.js";
 import { describe } from "vitest";
 import { rootExecutionIdOf } from "../../src/infrastructure/checkpoint-threads.js";
 import { newestFirstOrder, stepOf } from "../../src/infrastructure/latest-by-step.js";

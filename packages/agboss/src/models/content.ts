@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { bytes as bytesOf, type Bytes } from "../units/index.js";
-import type { ContentBlock, MessageContent } from "@langchain/core/messages";
+import type { ContentBlock, MessageContent } from "../langchain-adapter/messages.js";
 
 /**
  * What a model reads besides text (#899 §2): one input kind, and the parts a message is made of.

@@ -3,7 +3,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: what a model's PII reading cost — a judge's texts and a model arbiter's question each go through the
  * agent's policies, and the paid detections are in the usage the judge or the arbiter hands back.
  */
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { createArbiterModel } from "../../src/flow/runtime/launch/arbiter-model.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";

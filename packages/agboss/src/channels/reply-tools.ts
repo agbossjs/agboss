@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@langchain/core/language_models/base";
+import type { ToolDefinition } from "../langchain-adapter/models.js";
 import { jsonSchemaOf, type JsonSchema } from "../dto/schema.js";
 import {
   ReplyInterpreterNotUnderstoodDto,

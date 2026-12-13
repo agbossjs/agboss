@@ -5,13 +5,12 @@
  * own alone); a name the worker's application does not know fails the child, never runs it
  * unmasked; a run without the names is unreadable.
  */
-import { BaseCheckpointSaver } from "@langchain/langgraph";
+import { BaseCheckpointSaver, MemorySaver } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ChildExecutionQueueRepository } from "../../src/index.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { decodedRun, encodedRun } from "../../src/flow/runtime/remote/remote-child-run.js";
-import { MemorySaver } from "@langchain/langgraph";
 import { execute } from "../helpers/flow.js";
 import { requestText } from "./boundary.helpers.js";
 import {

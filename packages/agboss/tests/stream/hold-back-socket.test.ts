@@ -11,6 +11,9 @@ import { FlowJudge } from "./agents.fixture.js";
 import { WireApplication, wireListener } from "./a2a-guarded.fixture.js";
 import { GuardedAgent } from "./guarded.fixture.js";
 
+/** A UUID as the server mints task and message ids. */
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu;
+
 const test = testWith(WireApplication);
 
 /** Everything the server wrote to the socket for one streaming request, as text. */
@@ -72,8 +75,11 @@ describe("#1006: blocked text is not on the wire", () => {
 
     const wire = await bytesOf(url, "Q");
 
+    // the task's id and the messages' are random UUIDs: hex that holds "4242" one run in ~10^4, so the
+    // ids leave the body before the card's digits are looked for (any group of them, a chunk too)
+    const withoutIds = wire.body.replace(UUID, "<id>");
     expect(wire.body).toContain("TASK_STATE_FAILED");
-    expect(wire.body).not.toContain("4242");
+    expect(withoutIds).not.toContain("4242");
     expect(wire.body).not.toContain("Your card is");
   });
 

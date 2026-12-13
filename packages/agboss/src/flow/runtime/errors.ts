@@ -1,7 +1,7 @@
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
-import { isGraphInterrupt } from "@langchain/langgraph";
+import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { HeldStepError } from "./hold-errors.js";
 
 /**

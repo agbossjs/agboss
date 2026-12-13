@@ -5,7 +5,7 @@ import { usd } from "../../src/units/index.js";
  * finished (no step runs again); one that stopped before its first checkpoint has nothing to
  * continue — its record is completed as failed.
  */
-import { BaseCheckpointSaver } from "@langchain/langgraph";
+import { BaseCheckpointSaver } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionLeaseLostError } from "../../src/index.js";
 import { isInitialUnapplied, withInitial } from "../../src/run/continue-agent.js";

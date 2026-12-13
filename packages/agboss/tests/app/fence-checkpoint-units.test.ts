@@ -4,14 +4,14 @@
  * sort in (`OrderedCheckpointSaver`) — read with the fewest round trips the documented rule allows (one more look
  * for the mark per latest read, a floor read once) — and a leg is announced only while its lease is held.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
 import {
+  type RunnableConfig,
   BaseCheckpointSaver,
   MemorySaver,
   emptyCheckpoint,
   type Checkpoint,
   type CheckpointTuple,
-} from "@langchain/langgraph";
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   hasStartedWriting,

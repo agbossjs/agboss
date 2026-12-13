@@ -481,6 +481,52 @@ checkpoint. Anywhere else the caller gets `StoreError.CallTimeout`. So:
   then waits for it.
 - A value you give a test as an `overrides` entry is not bounded; a store class you list is.
 
+## The checkpoint saver contract comes from `@agboss/core/stores` (#1553)
+
+A store's checkpoint saver extends LangGraph's `BaseCheckpointSaver` — the same class the runtime
+compiles its graphs with. Import it, and every type its methods name, from `@agboss/core/stores`:
+`BaseCheckpointSaver`, `copyCheckpoint`, `emptyCheckpoint`, `Checkpoint`, `CheckpointTuple`,
+`CheckpointMetadata`, `CheckpointListOptions`, `ChannelVersions`, `PendingWrite` and `RunnableConfig`.
+`@agboss/core` depends on `@langchain/langgraph-checkpoint` directly and keeps every LangChain import
+behind one adapter, so a store package names no `@langchain/*` package of its own and gets exactly the
+classes of the LangChain versions `@agboss/core` was installed with (its supported floor and ceiling:
+`langchain-matrix.json`). A second copy of the checkpoint package in a project — a store that pins its
+own — would be a second `BaseCheckpointSaver`.
+
+```ts
+import {
+  BaseCheckpointSaver,
+  type ChannelVersions,
+  type Checkpoint,
+  type CheckpointListOptions,
+  type CheckpointMetadata,
+  type CheckpointTuple,
+  type PendingWrite,
+  type RunnableConfig,
+} from "@agboss/core/stores";
+
+// the methods LangGraph calls, with the types the core re-exports
+export abstract class MyCheckpointSaver extends BaseCheckpointSaver {
+  abstract override getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
+  abstract override list(
+    config: RunnableConfig,
+    options?: CheckpointListOptions,
+  ): AsyncGenerator<CheckpointTuple>;
+  abstract override put(
+    config: RunnableConfig,
+    checkpoint: Checkpoint,
+    metadata: CheckpointMetadata,
+    newVersions: ChannelVersions,
+  ): Promise<RunnableConfig>;
+  abstract override putWrites(
+    config: RunnableConfig,
+    writes: PendingWrite[],
+    taskId: string,
+  ): Promise<void>;
+  abstract override deleteThread(threadId: string): Promise<void>;
+}
+```
+
 ## The checkpoint saver's optional `latestByStep` (#962)
 
 A checkpoint saver is LangGraph's `BaseCheckpointSaver`; its `getTuple` without a `checkpoint_id`
@@ -491,10 +537,13 @@ checkpoint by `(step, id)` instead. Without help the framework
 does it by listing the thread's whole namespace and sorting it in memory, on every read for the
 thread's life. A saver can answer it with one indexed read, by an **optional** method:
 
-```ts no-check: a saver is created by its driver; the saver types of LangGraph are not part of the core's entries
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver, CheckpointTuple } from "@langchain/langgraph";
-import { stepOf } from "@agboss/core/stores";
+```ts
+import {
+  stepOf,
+  type BaseCheckpointSaver,
+  type CheckpointTuple,
+  type RunnableConfig,
+} from "@agboss/core/stores";
 
 // the optional method a saver adds to LangGraph's own ones
 declare const saver: BaseCheckpointSaver & {

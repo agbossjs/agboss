@@ -1,6 +1,6 @@
 import { neutralizedToolText } from "../../tools/index.js";
 import { systemReminderBlock, toolDataBlock } from "../../prompts/agents.js";
-import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { ToolMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
 import {
   keptReminderTokenOf,
   randomReminderToken,

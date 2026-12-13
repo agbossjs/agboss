@@ -4,7 +4,7 @@
  * masks nothing, a move's content and invalid calls are revealed in every shape, a refusal throws, and the
  * reading of an agent is the one set around the work.
  */
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, type BaseMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   maskForModel,

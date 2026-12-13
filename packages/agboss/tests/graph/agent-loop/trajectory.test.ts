@@ -5,7 +5,7 @@
  * empty reply.
  */
 import { StepError } from "../../../src/core/error-families/step-errors.js";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ToolCallStatus } from "../../../src/flow/runtime/tool-calls.js";

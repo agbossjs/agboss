@@ -1,5 +1,5 @@
 import { ComponentKind } from "./records.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { ExecutionCancelledError } from "../../core/errors.js";
 import { extractRunContext } from "../../core/run-context.js";
 import { maxConcurrencyUnder, type ExecutionLimitsOf } from "../decorators/workflow.js";

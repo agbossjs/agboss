@@ -3,8 +3,11 @@
  * a marked and an unmarked thread, a parent and a child namespace, a deleted thread, a read while
  * another instance writes.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { InMemoryCheckpointSaver } from "../../src/infrastructure/contracts.js";

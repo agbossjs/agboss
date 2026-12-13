@@ -1,7 +1,7 @@
 import { Injectable } from "../../components/decorators.js";
 import { depsOf } from "../../components/container/container.js";
 import type { Class } from "../../components/injection.js";
-import { BaseCheckpointSaver } from "@langchain/langgraph";
+import { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
 import { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";

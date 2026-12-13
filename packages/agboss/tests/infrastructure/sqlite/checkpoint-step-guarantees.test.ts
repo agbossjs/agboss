@@ -8,7 +8,7 @@ import {
   emptyCheckpoint,
   type CheckpointMetadata,
   type CheckpointTuple,
-} from "@langchain/langgraph";
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
