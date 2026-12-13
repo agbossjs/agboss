@@ -8,12 +8,27 @@ export const AttributionSchema = z.looseObject({
     .looseObject({
       intentChangeIds: z.array(z.string()),
       evidence: z.array(
-        z.looseObject({
-          mineRunId: z.string(),
-          clusterId: z.string(),
-          executionIds: z.array(z.string()),
-          summary: z.string(),
-        }),
+        z.union([
+          z.looseObject({
+            mineRunId: z.string(),
+            clusterId: z.string(),
+            executionIds: z.array(z.string()),
+            summary: z.string(),
+          }),
+          // #1558: a person's triage answers a draft was written from
+          z.looseObject({
+            kind: z.literal("eval-triage"),
+            runId: z.string(),
+            clusterId: z.string(),
+            caseIds: z.array(z.string()),
+            answers: z.looseObject({
+              ruleChanged: z.literal("yes"),
+              cohorts: z.array(z.string()),
+              newBehaviourWanted: z.literal("yes"),
+            }),
+            summary: z.string(),
+          }),
+        ]),
       ),
     })
     .optional(),

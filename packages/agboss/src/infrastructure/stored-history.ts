@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { ChildExecutionRecord } from "../flow/runtime/child-records.js";
 import {
   ExecutionHistoryStatus,
+  ExecutionSteerStatus,
+  type ExecutionSteerEntry,
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
@@ -175,6 +177,18 @@ const StoredTreeSummary: z.ZodType<ExecutionTreeSummary> = z.object({
   profile: text.optional(),
 });
 
+/** One operator directive as the history keeps it (#1529). */
+const StoredSteer: z.ZodType<ExecutionSteerEntry> = z.object({
+  steerId: text,
+  status: z.enum(ExecutionSteerStatus),
+  actor: z.object({ id: text, orgId: text.optional() }).optional(),
+  targetAgent: text.optional(),
+  createdAt: text.optional(),
+  settledAt: text.optional(),
+  consumedBy: text.optional(),
+  consumedByExecutionId: text.optional(),
+});
+
 const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   ...executed,
   executionId: text,
@@ -201,6 +215,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   outboundCalls: z.array(StoredOutboundCall).optional(),
   feedback: z.array(StoredFeedback),
   anomalies: z.array(StoredAnomaly),
+  steers: z.array(StoredSteer).optional(),
   payloadCompacted: z.literal(true).optional(),
   treeSummary: StoredTreeSummary.optional(),
   children: z.array(Child),

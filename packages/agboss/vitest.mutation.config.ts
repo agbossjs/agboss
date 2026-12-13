@@ -33,6 +33,8 @@ export default defineConfig({
       "tests/infrastructure/sqlite/{sqlite-fenced-effect,sqlite-fencing-edges,sqlite-run-once-hold}.test.ts",
       // #1458: the framework's hold on both tree-fence rows, through the lease contract
       "tests/infrastructure/{framework-hold-stores,framework-hold-edges,execution-hold}.test.ts",
+      // #1529: an operator's pending directive on both tree-fence rows, through the lease contract
+      "tests/infrastructure/steer-fence-stores.test.ts",
     ],
   },
 });

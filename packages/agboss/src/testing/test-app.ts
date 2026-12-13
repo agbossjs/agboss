@@ -43,6 +43,7 @@ export interface TestApp extends Pick<
   | "stop"
   | "pause"
   | "unpause"
+  | "steer"
   | "getStatusHistory"
   | "checkLiveness"
   | "checkReadiness"
@@ -142,7 +143,10 @@ function remembering(testApp: TestApp, readyApp: () => AnyTenantApp, gate: Lease
 function controlsOf(
   environment: TestEnvironment,
   built: () => Promise<BuiltApplication>,
-): Pick<TestApp, "setPauseTimeout" | "reassignPause" | "cancel" | "stop" | "pause" | "unpause"> {
+): Pick<
+  TestApp,
+  "setPauseTimeout" | "reassignPause" | "cancel" | "stop" | "pause" | "unpause" | "steer"
+> {
   return {
     setPauseTimeout: (request, options) =>
       checked(environment, async () => (await built()).app.setPauseTimeout(request, options)),
@@ -156,6 +160,8 @@ function controlsOf(
       checked(environment, async () => (await built()).app.pause(thread, options)),
     unpause: (thread, options) =>
       checked(environment, async () => (await built()).app.unpause(thread, options)),
+    steer: (thread, options) =>
+      checked(environment, async () => (await built()).app.steer(thread, options)),
   };
 }
 

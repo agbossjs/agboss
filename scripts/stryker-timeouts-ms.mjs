@@ -85,6 +85,8 @@ export const TIMEOUTS_MS = {
   holdout: 120_000,
   replay: 120_000,
   expectations: 120_000,
+  // #1529: 3 x the shard's overhead on its first local run, 120 s at least
+  steer: 120_000,
   shadow: 120_000,
   gemini: 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
@@ -98,6 +100,7 @@ export const TIMEOUTS_MS = {
   "cli-eval-matrix": 120_000,
   "cli-expectations": 120_000,
   "cli-eval-shadow": 120_000,
+  "cli-eval-triage": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
 };

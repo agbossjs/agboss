@@ -89,6 +89,8 @@ export {
 export {
   ExecutionHistoryRepository,
   ExecutionHistoryStatus,
+  ExecutionSteerStatus,
+  type ExecutionSteerEntry,
   type ApplicationRecord,
   type ExecutionAnomalyMark,
   type ExecutionContextRecord,

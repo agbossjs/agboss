@@ -1,9 +1,9 @@
+import { steeringOf } from "./lease-marks.js";
+import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import { reminderTokenOf } from "../graph/agent-loop/deps.js";
 import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import { ExecutionObserverManager } from "../core/observer-manager.js";
-import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
-import type { BudgetListing } from "./app-deps.js";
 import { executionIdsOf, lazyLoad, type Clock } from "../infrastructure/clock.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { frameworkLogOf, type FrameworkLog } from "../infrastructure/logger.js";
@@ -120,7 +120,10 @@ export interface TreeParts {
  * the instance's step slots when the application caps them (#332), its running step bodies (#367).
  */
 export const treeDepsOf = (
-  { idGenerator, executionLeases }: Pick<Infrastructure, "idGenerator" | "executionLeases">,
+  infrastructure: Pick<
+    Infrastructure,
+    "idGenerator" | "executionLeases" | "executionHistory" | "steerSeal" | "clock" | "logger"
+  >,
   { childDepsOf, stepSlots, stepEntries, compensation, remoteChildren, fingerprintKeys }: TreeParts,
 ): Pick<
   GraphDeps<string>,
@@ -132,10 +135,11 @@ export const treeDepsOf = (
   | "remoteChildren"
   | "fingerprintKeys"
   | "reminderTokens"
-> => ({
-  executionIds: executionIdsOf(idGenerator, executionLeases),
+> & { readonly steering: SteerSeam } => ({
+  executionIds: executionIdsOf(infrastructure.idGenerator, infrastructure.executionLeases),
+  steering: steeringOf(infrastructure),
   // the agents' <system-reminder> tokens (#1527): from the ids, so a test or an eval replays them
-  reminderTokens: () => reminderTokenOf(idGenerator.newThreadId()),
+  reminderTokens: () => reminderTokenOf(infrastructure.idGenerator.newThreadId()),
   ...(childDepsOf === undefined ? {} : { childDepsOf }),
   ...(stepSlots === undefined ? {} : { stepSlots }),
   ...(stepEntries === undefined ? {} : { stepEntries }),
@@ -247,9 +251,8 @@ export const connectConfigured =
     );
 
 /** The application's budgets as a workflow runs them (#1318): their module loads when a workflow's deps are made, never with the root. */
+type BudgetsOf = typeof import("./budgets-of.js").budgetsOf;
+
 export const lazyBudgetsOf = async (
-  listing: BudgetListing | undefined,
-  container: { readonly get: <T>(token: Class<T>) => T },
-  infrastructure: Infrastructure,
-): Promise<ApplicationBudgets | undefined> =>
-  (await lazyLoad(import("./budgets-of.js"))).budgetsOf(listing, container, infrastructure);
+  ...args: Parameters<BudgetsOf>
+): Promise<ReturnType<BudgetsOf>> => (await lazyLoad(import("./budgets-of.js"))).budgetsOf(...args);

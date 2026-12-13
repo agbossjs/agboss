@@ -12,6 +12,7 @@ import type {
   ChannelInterpreterStartEvent,
 } from "../flow/observers/channel-interpreter.js";
 import type { TtlSweepEvent } from "../flow/observers/ttl-sweep.js";
+import type { SteerObserverHooks } from "../flow/observers/steer-events.js";
 import type {
   PauseReassignedEvent,
   PauseTimeoutChangedEvent,
@@ -70,7 +71,7 @@ import { resolvedName } from "../flow/names.js";
  * wants as methods. Every execution of the application is observed, child executions included;
  * `@Observer({ workflows, agents })` narrows what its hooks receive.
  */
-export interface ExecutionObserver {
+export interface ExecutionObserver extends SteerObserverHooks {
   /** Once per execution, at `execute` (a resume does not start it again). */
   onExecutionStart?(event: ExecutionStartEvent): void | Promise<void>;
   /** The execution paused (an approval, a channel); `onExecutionResume` follows when it continues. */
@@ -181,11 +182,7 @@ export type ObserverHook = keyof ExecutionObserver;
 /** A class for `@Application({ observers })`: its instances implement some of the hooks. */
 export type ObserverClass = Class<ExecutionObserver>;
 
-import { HOOKS } from "./observer-hook-names.js";
-
-export const OBSERVER_HOOKS: readonly ObserverHook[] = Object.keys(HOOKS).filter(
-  (name): name is ObserverHook => name in HOOKS,
-);
+export { OBSERVER_HOOKS } from "./observer-hook-names.js";
 
 /** `@Observer` options (#1343): every one optional. */
 export interface ObserverOptions<TDeps extends readonly Token[] = readonly Token[]> {

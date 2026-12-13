@@ -79,7 +79,7 @@ export function scopedTrees(
     : { items };
 }
 
-/** `erased_at` on the tree's fence row (once) and its free-text pause reason cleared. */
+/** `erased_at` on the tree's fence row (once) and its free text cleared: the pause's reason, the pending directive (#1529). */
 export function markedErased(
   database: DatabaseSync,
   tree: {
@@ -104,7 +104,7 @@ export function markedErased(
          erased_at = COALESCE(agboss_tree_fences.erased_at, excluded.erased_at),
          owner_id = COALESCE(agboss_tree_fences.owner_id, excluded.owner_id),
          thread_id = COALESCE(agboss_tree_fences.thread_id, excluded.thread_id),
-         external_pause_reason = NULL`,
+         external_pause_reason = NULL, pending_steer = NULL`,
     )
     .run(tree.tenantId, tree.rootExecutionId, now, tree.ownerId ?? null, tree.threadId ?? null);
   return !was;

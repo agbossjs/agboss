@@ -131,4 +131,23 @@ describe("#1471: actor shapes", () => {
     expect(actorIdsOf(ActorShape.History, deep)).toStrictEqual(["emp-7"]);
     expect(JSON.stringify(rewrittenActors(ActorShape.History, deep, map))).not.toContain("emp-7");
   });
+
+  it("#1529: a history's operator directives name who steered — at the root and in a child — and nothing else of a directive", () => {
+    const record = {
+      steers: [
+        { steerId: "emp-7", status: "pending", actor: { id: "emp-7", orgId: "acme" } },
+        { steerId: "s-2", status: "consumed", consumedBy: "emp-7" },
+      ],
+      children: [{ steers: [{ steerId: "s-3", actor: { id: "emp-7" } }] }],
+    };
+    const out = rewrittenActors(ActorShape.History, record, map) as typeof record;
+    expect(out.steers[0]).toStrictEqual({
+      steerId: "emp-7",
+      status: "pending",
+      actor: { id: "anon-1", orgId: "acme!" },
+    });
+    expect(out.steers[1]).toStrictEqual(record.steers[1]);
+    expect(out.children[0]?.steers[0]?.actor).toStrictEqual({ id: "anon-1" });
+    expect(actorIdsOf(ActorShape.History, record)).toStrictEqual(["emp-7"]);
+  });
 });

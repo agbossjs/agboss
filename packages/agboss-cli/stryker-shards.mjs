@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
+import { expectationsShard } from "./stryker-shards-expectations.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -226,23 +227,28 @@ export const SHARDS = {
       "src/eval/run-matrix.ts",
     ],
   },
-  // #1550: the expected cost and latency of a start — the stats file read by its marker, the rows and the note printed
-  // under a worst case, `executions stats`, and the opt-in p95 ratchets of an eval gate: a mutant no test kills is a figure
-  // that reads another build's samples as this one's, an unknown percentile shown as a number, or a gate that passes a slower suite
-  expectations: {
-    configFile: "vitest.mutation-expectations.config.ts",
-    mutate: [
-      "src/cli/check-expected.ts",
-      "src/cli/gates-percentile-policy.ts",
-      "src/cli/stats-input.ts",
-      "src/executions-stats.ts",
-    ],
-  },
+  // #1550: the expected cost and latency of a start (the stats file, the rows and note under a worst case, the p95 gate ratchets)
+  expectations: expectationsShard,
   // #1477: `agboss eval shadow-replay` — the cap it refuses to run without, the report (the breakdown, the groups, the totals)
   // and its budget failure, the lines a person reads: a mutant no test kills is a replay that runs uncapped, a cut replay
   // that exits 0, or a report that miscounts a divergence (the engine's frozen world is the core's shard `shadow`)
   "eval-shadow": {
     configFile: "vitest.mutation-eval-shadow.config.ts",
     mutate: ["src/eval/shadow-lines.ts", "src/eval/shadow-options.ts", "src/eval/shadow-report.ts"],
+  },
+  // #1558: `agboss eval triage` — the precheck order that locks an invariant into regression, the clusters, the closed
+  // questions and the plan hash that binds an answer to them, the answers' checks and the drafts they make: a mutant no test
+  // kills is an invariant offered as an intent change, a "not sure" taken for a yes, a statement invented or an answer
+  // applied to another plan
+  "eval-triage": {
+    configFile: "vitest.mutation-eval-triage.config.ts",
+    mutate: [
+      "src/eval/triage-answers.ts",
+      "src/eval/triage-apply.ts",
+      "src/eval/triage-clusters.ts",
+      "src/eval/triage-drafts.ts",
+      "src/eval/triage-questions.ts",
+      "src/eval/triage-write.ts",
+    ],
   },
 };
