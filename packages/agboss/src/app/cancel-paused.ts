@@ -29,14 +29,6 @@ export interface HeldCancelBinding {
   readonly holdEpoch: number;
 }
 
-/** The store's bound as the extra argument of `requestCancel`: none for an unbound command. */
-export const boundArgsOf = (
-  command: Pick<CancelCommand, "heldBy">,
-): [] | [CancelRequestOptions] => {
-  const bound = boundOf(command);
-  return bound === undefined ? [] : [bound];
-};
-
 /** What the store's mark is bound by, for a command bound to a hold. */
 export const boundOf = (
   command: Pick<CancelCommand, "heldBy"> | undefined,

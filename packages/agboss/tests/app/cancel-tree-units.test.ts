@@ -540,6 +540,82 @@ describe("#1356: `app.cancel` of a thread", () => {
       ownerId: "owner-1",
     });
   });
+  describe("#1552: bound to a hold", () => {
+    const heldBy = { rootExecutionId: "run-1", holdEpoch: 4 };
+    const OTHER = { tenantId: "acme", rootExecutionId: "run-2" };
+
+    it("marks only the held root of the live trees, bound to its epoch, then aborts the run here", async () => {
+      const { parts, leases, paused } = thread({ running: true, trees: [OTHER, TREE] });
+
+      expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
+        cancelled: true,
+      });
+      expect(leases.requestCancel.mock.calls).toEqual([
+        [TREE, expect.objectContaining({ toStatus: "cancelling" }), { expectedHoldEpoch: 4 }],
+      ]);
+      expect(paused.drop).toHaveBeenCalledWith(THREAD);
+    });
+
+    it("a refused bound mark of a live tree cancels nothing: no abort, no drop", async () => {
+      const { parts, leases, paused } = thread({ running: true, trees: [TREE] });
+      leases.requestCancel.mockResolvedValue(false);
+      const { live } = parts as unknown as { live: { abort: ReturnType<typeof vi.fn> } };
+
+      expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
+        cancelled: false,
+      });
+      expect(live.abort).not.toHaveBeenCalled();
+      expect(paused.drop).not.toHaveBeenCalled();
+    });
+
+    it("a paused held root refused by the lease store is not taken under its lease and not ended", async () => {
+      const { parts, leases, trees } = thread({ found: [pausedRun(), pausedRun()] });
+      leases.requestCancel.mockResolvedValue(false);
+
+      expect(await cancelledPaused(parts, THREAD, "run-1", { heldBy })).toBe(false);
+      expect(leases.requestCancel).toHaveBeenCalledWith(TREE, expect.anything(), {
+        expectedHoldEpoch: 4,
+      });
+      expect(leases.hold).not.toHaveBeenCalled();
+      expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
+      expect(ended.end).not.toHaveBeenCalled();
+    });
+
+    it("a paused held root the lease store took is cancelled as paused", async () => {
+      const { parts, leases } = thread({ found: [pausedRun(), pausedRun()] });
+
+      expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
+        cancelled: true,
+      });
+      expect(leases.requestCancel).toHaveBeenCalledWith(TREE, expect.anything(), {
+        expectedHoldEpoch: 4,
+      });
+      expect(leases.hold).toHaveBeenCalledTimes(1);
+    });
+
+    it("else the held root on another instance is asked bound, and a refusal is no cancel", async () => {
+      const { parts, turns, leases } = thread({});
+      turns.lastTurns.mockResolvedValue([
+        {
+          id: "t1",
+          runId: "run-1",
+          threadId: "thread-1",
+          tenantId: "acme",
+          workflow: "bundle-a",
+          status: "running",
+        },
+      ]);
+      leases.requestCancel.mockResolvedValue(false);
+
+      expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
+        cancelled: false,
+      });
+      expect(leases.requestCancel).toHaveBeenCalledWith(TREE, expect.anything(), {
+        expectedHoldEpoch: 4,
+      });
+      expect(turns.byIds).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("#1356: the history row of a cancel", () => {

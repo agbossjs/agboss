@@ -9,7 +9,7 @@ import type { CancelParts } from "./cancel-requests.js";
 import { remoteCancel } from "./cancel-remote.js";
 import { cancelTransitionOf } from "./cancel-marks.js";
 import type { LiveRuns } from "./live-runs.js";
-import { boundArgsOf, cancelledPaused, type CancelCommand } from "./cancel-paused.js";
+import { cancelledPaused, type CancelCommand } from "./cancel-paused.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import type { ExecutionRequest } from "./run-events.js";
 import type { CancelOptions, CancelOutput } from "./types.js";
@@ -80,7 +80,9 @@ async function markedTrees(
   for (const tree of parts.live.treesOf(thread)) {
     if (heldBy === undefined) await parts.leases.requestCancel(tree, transition);
     else if (tree.rootExecutionId !== heldBy.rootExecutionId) continue;
-    else if (!(await parts.leases.requestCancel(tree, transition, ...boundArgsOf({ heldBy }))))
+    else if (
+      !(await parts.leases.requestCancel(tree, transition, { expectedHoldEpoch: heldBy.holdEpoch }))
+    )
       return false;
   }
   return true;
