@@ -134,13 +134,18 @@ describe("#1553 AC1: the adapter is the one importer of @langchain/*", () => {
 
   it("after the rewrite no file of packages/agboss/{src,tests} names an @langchain/* module", async () => {
     const table = codemod.adapterExports(repo);
+    // a file whose text never says "@langchain/" names no such module: only the few that do are parsed
+    const naming = codemod
+      .filesOf(repo)
+      .map((file) => ({ file, text: readFileSync(file, "utf8") }))
+      .filter(({ text }) => text.includes("@langchain/"));
     const left: string[] = [];
-    for (const file of codemod.filesOf(repo)) {
-      const text = readFileSync(file, "utf8");
+    for (const { file, text } of naming) {
       const next = (await codemod.rewrite(repo, file, text, table)) ?? text;
       if (langchainModulesOf(next).length > 0) left.push(relative(repo, file));
     }
 
+    expect(naming.length).toBeGreaterThan(0); // the comments and strings that name LangChain packages
     expect(left).toEqual([]);
   });
 
