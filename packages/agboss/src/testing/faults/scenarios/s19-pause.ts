@@ -3,7 +3,16 @@ import { FaultStepPoint } from "../fixture/pod-link.js";
 import { HoldPhase } from "../hold-points.js";
 import type { RunnableFaultScenario } from "../scenario.js";
 import { StoreHoldPoint } from "../store-points.js";
-import { endedOn, eventsOf, expectThat, heldAt, heldStep, holdStep, holdStore } from "./kit.js";
+import {
+  endedOn,
+  eventsOf,
+  expectThat,
+  heldAt,
+  heldStep,
+  holdStep,
+  holdStore,
+  release,
+} from "./kit.js";
 import { answerOn, pausedOrderOn } from "./pause-kit.js";
 
 /**
@@ -73,9 +82,20 @@ export const s19cResuming: RunnableFaultScenario = {
     const b = await cluster.pod("b");
     const order = await pausedOrderOn(cluster, a, "o-19c");
     await holdStep(b, FaultStepPoint.ChargeBefore, "o-19c");
+    // pod a's recovery sweep (every 3 s of real time at the suite's time scale) continues a tree whose
+    // answer is recorded and whose root runs again: between b's recording and b's take of the lease
+    // it may take the tree first and run the charge itself, and b never holds its step. a's asks for
+    // the tree's lease are held, as in scenario 25, until b has been killed
+    const armId = String(
+      await holdStore(a, StoreHoldPoint.LeaseAcquire, order.rootExecutionId, { times: 1000 }),
+    );
     await answerOn(b, order.pauseId);
     await heldStep(cluster, b, FaultStepPoint.ChargeBefore, "o-19c");
     await b.kill();
+    // from here a's sweep may take the tree over once b's lease expires
+    await a.command({ op: "disarm", armId });
+    for (const held of eventsOf(cluster, "held", a).filter((event) => event.armId === armId))
+      await release(a, held);
     const takeover = await cluster.next(
       `a takes ${order.rootExecutionId} over`,
       (event) =>
