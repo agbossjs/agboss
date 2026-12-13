@@ -86,6 +86,7 @@ export const RAG_KEYS = optionKeys<RagOptions>()([
   "embeddingModel",
   "dimensions",
   "embeddingProvider",
+  "retrieval",
   "deps",
 ]);
 

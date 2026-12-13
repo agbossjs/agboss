@@ -83,4 +83,42 @@ describe("ragIdentityOf", () => {
   it("a source that cannot be built is unpinned, never guessed", async () => {
     expect(await ragIdentityOf(BrokenRag)).toBeUndefined();
   });
+
+  it("#1551: a declared retrieval is part of the identity; one that declares none keeps the 0.1.2 digest", async () => {
+    const withRetrieval = (retrieval: Record<string, unknown>) => {
+      @Rag({
+        name: "hybrid",
+        description: "x",
+        scope: RagScope.Shared,
+        topK: 1,
+        version: "v1",
+        ...retrieval,
+      })
+      class HybridRag extends RagSource {
+        protected retrieve(): RagRetrieval {
+          return none();
+        }
+      }
+      return HybridRag;
+    };
+    const plain = await ragIdentityOf(VersionedRag);
+    const dense = await ragIdentityOf(withRetrieval({ embeddingModel: "m", dimensions: 8 }));
+    const hybrid = await ragIdentityOf(
+      withRetrieval({
+        retrieval: { mode: "hybrid", dense: { embeddingModel: "m", dimensions: 8 } },
+      }),
+    );
+    const weighted = await ragIdentityOf(
+      withRetrieval({
+        retrieval: {
+          mode: "hybrid",
+          dense: { embeddingModel: "m", dimensions: 8 },
+          fusion: { strategy: "weighted", weights: { lexical: 1, dense: 1 } },
+        },
+      }),
+    );
+
+    expect(await ragIdentityOf(withRetrieval({}))).toBe(plain);
+    expect(new Set([plain, dense, hybrid, weighted]).size).toBe(4);
+  });
 });

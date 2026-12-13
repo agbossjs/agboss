@@ -1,4 +1,10 @@
 import type { RagSearchResultDto } from "../../rag/dto.js";
+import type { RagCapabilities } from "../../rag/capabilities.js";
+import type {
+  RagFusionStrategy,
+  RagRetrievalMode,
+  ResolvedRagRetrievalPolicy,
+} from "../../rag/retrieval-policy.js";
 import type {
   RagDeleteOptions,
   RagIndexOptions,
@@ -96,9 +102,37 @@ export interface ObservedRagCall {
   readonly scopeId: CarriedScope;
 }
 
+/** What a hybrid case asks (#1551): a mode, and for a hybrid one its fusion and weights. */
+export interface ContractRetrievalAsk {
+  readonly mode: RagRetrievalMode;
+  readonly fusion?: RagFusionStrategy;
+  readonly weights?: { readonly lexical: number; readonly dense: number };
+}
+
 /** What one case is given. */
 export interface RagCaseContext {
   readonly source: ContractSource;
+  /** Whether every retrieval of the suite goes through the target's reranker. */
+  readonly reranked: boolean;
+  /** Whether the source's class declares `static capabilities` (#1551): its dense and hybrid cases run only then. */
+  readonly declared: boolean;
+  /** What the source's class declares it serves (#1551). */
+  readonly capabilities: RagCapabilities;
+  /** Whether the suite can run `ask` on the source: its capabilities, `retrieveArms` for a fusion it does not run. */
+  readonly serves: (ask: ContractRetrievalAsk) => boolean;
+  /**
+   * A retrieval under a policy (#1551), as the core runs it — the query embedded by the suite's concept vectors, a
+   * hybrid one fused by the source or by `fuseRetrievals` over its `retrieveArms` — through the reranker too.
+   */
+  readonly retrieveBy: (
+    ask: ContractRetrievalAsk,
+    query: string,
+    options: Parameters<ContractRetrieve>[1],
+  ) => Promise<RagRetrieval>;
+  /** The resolved policy `retrieveBy` passes for `ask`. */
+  readonly policyOf: (ask: ContractRetrievalAsk) => ResolvedRagRetrievalPolicy;
+  /** Every text the source asked `embedDocuments` to embed so far, in order (#1551: an unchanged one never again). */
+  readonly embedded: () => readonly string[];
   /** The scope the suite runs the source under (#1519: what an erasure names). */
   readonly scope: RagScope;
   /** Every call the source (and the reranker) received so far, in order. */
@@ -117,6 +151,8 @@ export interface RagContractCase {
   readonly name: string;
   /** The scopes the rule holds for (#818). */
   readonly scopes: readonly RagScope[];
+  /** What the source must serve for the rule to apply (#1551); a source that does not skips it, saying why. */
+  readonly needs?: ContractRetrievalAsk;
   readonly run: (context: RagCaseContext) => Promise<void>;
 }
 
@@ -170,3 +206,37 @@ export const DOCS = [
   { source: "leave.md", text: "Leave is twenty five days a year. Leave requests go to the lead." },
   { source: "oncall.md", text: "On-call leave starts after the third month." },
 ];
+
+/** The embedding model the suite's dense and hybrid cases name (#1551): its vectors are the suite's own. */
+export const CONTRACT_EMBEDDING_MODEL = "agboss-contract-concepts";
+
+/**
+ * Words of one meaning (#1551): a text's vector has a dimension per group it names, so two texts that share no
+ * word but a meaning are close (`car` and `automobile`) — a lexical arm cannot find one from the other.
+ */
+const CONCEPTS: readonly (readonly string[])[] = [
+  ["car", "cars", "automobile", "automobiles", "vehicle", "sedan"],
+  ["refund", "refunds", "reimbursement", "repayment", "money"],
+  ["vault", "strongbox", "safe", "locker"],
+  ["leave", "vacation", "holiday", "holidays"],
+];
+
+/** The length of the suite's concept vectors: a dimension per meaning, and one for every other word. */
+export const CONTRACT_DIMENSIONS = CONCEPTS.length + 1;
+
+/**
+ * A text's concept vector (#1551): 1 per word of a meaning on its dimension, 0.1 per other word on the last, unit
+ * length — equal texts give equal vectors (cosine 1.0), deterministic on every machine.
+ */
+export function conceptVector(text: string): readonly number[] {
+  const vector: number[] = Array.from({ length: CONTRACT_DIMENSIONS }, () => 0);
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const at = CONCEPTS.findIndex((group) => group.includes(word));
+    const dimension = at === -1 ? CONTRACT_DIMENSIONS - 1 : at;
+    vector[dimension] = (vector[dimension] ?? 0) + (at === -1 ? 0.1 : 1);
+  }
+  const norm = Math.hypot(...vector);
+  return norm === 0
+    ? vector.map((_, at) => (at === CONTRACT_DIMENSIONS - 1 ? 1 : 0))
+    : vector.map((value) => value / norm);
+}

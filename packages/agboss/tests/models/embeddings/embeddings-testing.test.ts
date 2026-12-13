@@ -53,15 +53,16 @@ class VectorRag extends RagSource {
   }
 
   protected override async retrieve(
-    query: string,
-    options: { topK: number },
+    _query: string,
+    options: { topK: number; queryVector?: Float32Array },
   ): Promise<RagRetrieval> {
     const model = "text-embedding-3-small";
     const docs = await this.embeddings.embedDocuments(model, DOCUMENTS, { dimensions: 8 });
-    const asked = await this.embeddings.embedQuery(model, query, { dimensions: 8 });
+    // #1551: the pipeline embedded the query once, with the @Rag's model and dimensions
+    const asked = present(options.queryVector);
     const ranked = DOCUMENTS.map((text, at) => ({
       text,
-      score: cosine(present(docs.vectors[at]), asked.vector),
+      score: cosine(present(docs.vectors[at]), asked),
     })).sort((a, b) => b.score - a.score);
     return {
       results: ranked.slice(0, options.topK).map(({ text }, at) => ({
@@ -83,9 +84,10 @@ describe("#1519 AC3: mocks and VCR-replays embeddings at $0", () => {
     expect(output[0]?.text).toBe("remote engineer");
     expect([spend.totalUsd, spend.calls]).toStrictEqual([0, 0]);
     const calls = (mock.useValue as MockEmbeddings).calls;
+    // the query embedded once by the pipeline (#1551), the documents by the source
     expect(calls.map((call) => [call.taskType, call.texts.length, call.dimensions])).toStrictEqual([
-      ["document", 3, 8],
       ["query", 1, 8],
+      ["document", 3, 8],
     ]);
   });
 

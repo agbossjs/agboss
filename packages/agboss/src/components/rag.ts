@@ -3,6 +3,11 @@ import { violation, type RuleViolation } from "../graph/rule-error.js";
 import type { RagRuntime } from "../rag/rag-source.js";
 import type { RecordedRerankerMeta } from "../rag/reranker.decorator.js";
 import { RerankFailurePolicy, type KnowledgeSource } from "../rag/types.js";
+import {
+  declaresRetrieval,
+  resolvedRetrievalOf,
+  type ResolvedRagRetrievalPolicy,
+} from "../rag/retrieval-policy.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
@@ -112,6 +117,20 @@ const embeddingSettingOf = (
   };
 };
 
+/**
+ * How a knowledge base retrieves (#1551), every default set: its `retrieval`, else a dense retrieval on its
+ * `embeddingModel`, else a lexical one. Reads a checked declaration (`[rag.invalid-retrieval]` at assembly).
+ */
+export function retrievalOf(cls: Class): ResolvedRagRetrievalPolicy {
+  const meta = ragMeta(cls);
+  const candidates = rerankedBy(meta)?.meta.candidates;
+  return resolvedRetrievalOf({ ...meta, ...(candidates === undefined ? {} : { candidates }) });
+}
+
+/** A knowledge base's retrieval for describe and `configHash` (#1551); none when it declares none (lexical). */
+const retrievalSettingOf = (cls: Class): { readonly retrieval?: ResolvedRagRetrievalPolicy } =>
+  declaresRetrieval(ragMeta(cls)) ? { retrieval: retrievalOf(cls) } : {};
+
 /** An agent's knowledge bases as config entries (describe, profiles, `configHash`). */
 export const ragSettings = (
   agent: AgentMeta,
@@ -119,16 +138,55 @@ export const ragSettings = (
   (agent.rag ?? []).map((cls) => {
     const meta = ragMeta(cls);
     const { name, topK, scope } = meta;
-    return { name, topK, scope, ...rerankSettingOf(meta), ...embeddingSettingOf(cls) };
+    return {
+      name,
+      topK,
+      scope,
+      ...rerankSettingOf(meta),
+      ...embeddingSettingOf(cls),
+      ...retrievalSettingOf(cls),
+    };
   });
 
 /**
- * The embedding models of knowledge bases (#1519), each `@Rag` that names one: its name, model, `dimensions`
- * and the `name` of the provider it names (`embeddingProvider`, read off its `@ModelProvider`).
+ * A knowledge base's embedding model and `dimensions` (#1519, #1551): its `retrieval`'s dense arm, else its
+ * `embeddingModel` (which assembly holds equal to the dense arm when both are set).
+ */
+const embeddingOf = (
+  meta: RagMeta,
+): { readonly embeddingModel?: string; readonly dimensions?: number } => {
+  const { retrieval } = meta;
+  // a JS caller's malformed policy has no dense arm to read: assembly reports it
+  const dense =
+    retrieval !== undefined && retrieval.mode !== "lexical"
+      ? (retrieval.dense as unknown)
+      : undefined;
+  if (typeof dense === "object" && dense !== null) {
+    const { embeddingModel, dimensions } = dense as {
+      readonly embeddingModel?: string;
+      readonly dimensions?: number;
+    };
+    return {
+      ...(embeddingModel === undefined ? {} : { embeddingModel }),
+      ...(dimensions === undefined ? {} : { dimensions }),
+    };
+  }
+  return {
+    ...(meta.embeddingModel === undefined ? {} : { embeddingModel: meta.embeddingModel }),
+    ...(meta.dimensions === undefined ? {} : { dimensions: meta.dimensions }),
+  };
+};
+
+/**
+ * The embedding models of knowledge bases (#1519), each `@Rag` that names one (its `embeddingModel` or its
+ * `retrieval`'s dense arm, #1551): its name, model, `dimensions` and the `name` of the provider it names
+ * (`embeddingProvider`, read off its `@ModelProvider`).
  */
 export const ragEmbeddingsOf = (rags: readonly Class[]): readonly RagEmbeddingUse[] =>
   rags.flatMap((cls) => {
-    const { name, embeddingModel, dimensions, embeddingProvider } = ragMeta(cls);
+    const meta = ragMeta(cls);
+    const { name, embeddingProvider } = meta;
+    const { embeddingModel, dimensions } = embeddingOf(meta);
     if (embeddingModel === undefined) return [];
     const named = providerNameOf(embeddingProvider);
     return [
@@ -168,8 +226,8 @@ export function contextSources(
     agents.map((agent) => [
       agent.name,
       (agent.rag ?? []).map((cls): KnowledgeSource => {
-        const { name, topK, retrieve } = runtimeOf(cls);
-        return { name, topK, retrieve };
+        const { name, topK, retrieve, retrieval } = runtimeOf(cls);
+        return { name, topK, retrieve, ...(retrieval === undefined ? {} : { retrieval }) };
       }),
     ]),
   );

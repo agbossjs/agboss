@@ -23,6 +23,9 @@ export default defineConfig({
       "tests/rag/ledger-rag-meta.test.ts",
       // #1519: a @Rag's embedding settings and its embeddings spend joined once
       "tests/rag/ledger-rag-embeddings.test.ts",
+      // #1551: the retrieval policy's wiring, the query embedded once, the arms of one scope fused
+      "tests/rag/hybrid-policy.test.ts",
+      "tests/rag/composite-hybrid.test.ts",
     ],
   },
 });

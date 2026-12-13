@@ -368,7 +368,9 @@ their provider takes `timeout` and no `maxStreamDuration`, has no `fallback`, an
 `maxBatchSize`, each request's worst case (one token per UTF-8 byte) checked against the budgets before it is sent, its input tokens priced
 from the table and charged at once (inside a `@Rag`'s `retrieve` / `index` by its pipeline, once); an unpriced model in a priced table is never
 sent (`ConfigError.ModelCost`). `@Rag({ embeddingModel, dimensions })` is checked at assembly (`[rag.invalid-dimensions]`); tests use
-`mockEmbeddings(model, deterministicHashVector(n))`.
+`mockEmbeddings(model, deterministicHashVector(n))`. It is the shorthand of `@Rag({ retrieval: { mode: "dense", dense } })` (#1551; `"hybrid"`
+fuses words and vectors, `rrf` by default): the pipeline embeds the query once — `options.queryVector`, charged under `rag:<name>` — and hands
+an index build `embedDocuments`; a source declares `static capabilities`, and `[rag.unsupported-capability]` refuses what it cannot serve.
 A fallback hop must be of the same kind as its provider (`[model.incompatible-fallback-provider]`),
 and a chain may not loop (`[model-provider.fallback-cycle]`).
 

@@ -3,11 +3,13 @@ import { requireComponent } from "../components/metadata.js";
 import { checkRerankings } from "./rerank-checks.js";
 import { checkScopes } from "./scope-checks.js";
 import { checkEmbeddings } from "./embedding-checks.js";
+import { checkRetrievals } from "./retrieval-checks.js";
 
 /**
  * A workflow's knowledge bases at assembly, loaded only when it binds one: each declares its scope
  * (`[rag.scope-required]`, `[rag.custom-scope-missing-resolver]`), its embedding settings (#1519,
- * `[rag.invalid-dimensions]`), then each reranking is checked.
+ * `[rag.invalid-dimensions]`), each reranking, then its retrieval against its source's capabilities (#1551,
+ * `[rag.invalid-retrieval]`, `[rag.invalid-fusion]`, `[rag.unsupported-capability]`).
  */
 export function checkRags(rags: readonly Class[]): void {
   checkScopes(
@@ -19,4 +21,5 @@ export function checkRags(rags: readonly Class[]): void {
   checkEmbeddings(rags);
   if (rags.some((cls) => requireComponent(cls, "rag", "workflowOf").meta.reranker !== undefined))
     checkRerankings(rags);
+  checkRetrievals(rags);
 }

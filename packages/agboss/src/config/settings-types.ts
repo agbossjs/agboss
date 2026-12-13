@@ -113,8 +113,38 @@ export interface AgentSettings extends ModelSettings {
         embedding?:
           | { model: string; dimensions?: number | undefined; provider?: string | undefined }
           | undefined;
+        /** How it retrieves (#1551), every default set: present when the `@Rag` declares a retrieval. */
+        retrieval?: RagRetrievalSetting | undefined;
       }[]
     | undefined;
+}
+
+/** The two weights of a fusion (#1551). */
+export interface RagFusionWeightsSetting {
+  lexical: number;
+  dense: number;
+}
+
+/** A knowledge base's resolved retrieval as its config entry says it (#1551). */
+export interface RagRetrievalSetting {
+  mode: "lexical" | "dense" | "hybrid";
+  lexical?: { kind?: "bm25" | "full-text" | undefined; language: string } | undefined;
+  dense?:
+    | {
+        embeddingModel: string;
+        dimensions?: number | undefined;
+        similarity: "cosine" | "dot" | "l2";
+      }
+    | undefined;
+  fusion?:
+    | {
+        strategy: "rrf" | "weighted";
+        k?: number | undefined;
+        weights: RagFusionWeightsSetting;
+        normalization?: "min-max" | "rank" | undefined;
+      }
+    | undefined;
+  candidatesPerArm?: number | undefined;
 }
 
 /** A workflow's config: its name and version, the defaults, the MCP servers and every agent. */

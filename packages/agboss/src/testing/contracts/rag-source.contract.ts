@@ -1,12 +1,13 @@
 import { afterEach, describe, it } from "vitest";
 import { rerankedRetrieval } from "../../rag/rerank.js";
 import { canDeleteScope, deleteScopeOf, indexOf, retrieveOf } from "../../rag/rag-source.js";
-import { RagScope, RerankFailurePolicy } from "../../rag/types.js";
+import { RagScope } from "../../rag/types.js";
+import { boundRerankerOf, describeAsk, hybridContextOf, scopeOf } from "./rag-source-policy.js";
 import { RAG_SOURCE_CASES } from "./rag-source.cases.js";
+import { HYBRID_CASES } from "./rag-source-hybrid.cases.js";
 import {
   liveSignal,
   type ContractRetrieve,
-  type ContractReranker,
   type ContractSource,
   type ObservedRagCall,
   type RagCaseContext,
@@ -40,10 +41,21 @@ export function ragSourceContract<TSource extends object>(
     );
   describe(`RAG source contract (${target.name})`, () => {
     if (target.reset !== undefined) afterEach(target.reset);
-    for (const contractCase of RAG_SOURCE_CASES) {
+    for (const contractCase of [...RAG_SOURCE_CASES, ...HYBRID_CASES]) {
       if (!contractCase.scopes.includes(scope)) continue;
-      it(contractCase.name, async () => {
-        await contractCase.run(await contextOf(target, scope));
+      it(contractCase.name, async (vitest) => {
+        const context = await contextOf(target, scope);
+        const { needs } = contractCase;
+        // a capability the source does not declare is no pass: the case says why it did not run
+        if (needs !== undefined && !context.serves(needs)) {
+          vitest.skip(
+            context.declared
+              ? `the source does not serve ${describeAsk(needs)} (its static capabilities)`
+              : `the source declares no static capabilities: its ${describeAsk(needs)} is not proven — declare them to run this case`,
+          );
+          return;
+        }
+        await contractCase.run(context);
       });
     }
   });
@@ -57,20 +69,25 @@ async function contextOf<TSource extends object>(
   const own = await target.source();
   const calls: ObservedRagCall[] = [];
   const source = observedSource(own, scope, calls);
+  const hybrid = hybridContextOf(target, own, source, scope, calls);
   const fill: RagCaseContext["fill"] = async (scopeId, documents, tenantId = scopeId) => {
     await target.documents(own, scopeId, documents, tenantId);
-    await source.index?.({ ...scopeOf(scope, scopeId, tenantId), signal: liveSignal() });
+    await source.index?.({
+      ...scopeOf(scope, scopeId, tenantId),
+      signal: liveSignal(),
+      ...hybrid.indexOptions,
+    });
   };
-  return { source, scope, calls, fill, retrieve: retrieveThrough(target, source, scope, calls) };
+  // a source with no lexical retrieval answers the general cases by meaning
+  const retrieve =
+    hybrid.declared && hybrid.capabilities.lexical.length === 0
+      ? (query: string, options: Parameters<ContractRetrieve>[1]) =>
+          hybrid.retrieveBy({ mode: "dense" }, query, options)
+      : retrieveThrough(target, source, scope, calls);
+  const { reranked, capabilities, declared, serves, retrieveBy, policyOf, embedded } = hybrid;
+  const cases = { reranked, capabilities, declared, serves, retrieveBy, policyOf, embedded };
+  return { source, scope, calls, fill, retrieve, ...cases };
 }
-
-/** The scope id a call carries: none to a shared source, whoever asks. */
-const scopeOf = (
-  scope: RagScope,
-  scopeId: string,
-  tenantId: string = scopeId,
-): { readonly tenantId?: string; readonly scopeId?: string } =>
-  scope === RagScope.Shared ? {} : { tenantId, scopeId };
 
 /** The source as the suite calls it: the same calls, each one's scope id recorded first. */
 function observedSource(own: object, scope: RagScope, calls: ObservedRagCall[]): ContractSource {
@@ -109,14 +126,6 @@ function observedSource(own: object, scope: RagScope, calls: ObservedRagCall[]):
 
 const hasIndex = (own: object): boolean => typeof Reflect.get(own, "index") === "function";
 
-/** The reranker as the suite's reranking calls it, each call's scope id recorded first. */
-const observedReranker = (by: ContractReranker, calls: ObservedRagCall[]): ContractReranker => ({
-  rerank: (query, candidates, options) => {
-    calls.push({ call: "rerank", scopeId: options.scopeId });
-    return by.rerank(query, candidates, options);
-  },
-});
-
 /** A case's retrieval: the source's own, or through the core's reranking. */
 function retrieveThrough<TSource extends object>(
   target: RagSourceContractTarget<TSource>,
@@ -128,14 +137,7 @@ function retrieveThrough<TSource extends object>(
   if (rerank === undefined)
     return (query, { topK, scopeId, tenantId, signal }) =>
       source.retrieve(query, { topK, signal, ...scopeOf(scope, scopeId, tenantId) });
-  const bound = {
-    rag: target.name,
-    reranker: "contract-reranker",
-    candidates: rerank.candidates,
-    // a failing reranker fails the case — a fallback to the retrieval's order would pass it
-    onFailure: RerankFailurePolicy.FailStep,
-    source: { kind: "code", instance: () => observedReranker(rerank.by, calls) },
-  } as const;
+  const bound = boundRerankerOf(target.name, rerank, calls);
   return (query, { topK, scopeId, tenantId, signal }) => {
     const carried = scopeOf(scope, scopeId, tenantId);
     return rerankedRetrieval(

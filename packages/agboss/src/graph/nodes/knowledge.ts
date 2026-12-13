@@ -54,7 +54,7 @@ export async function gatherKnowledge(
     ).invoke(query, { ...config, runName: `rag:${source.name}` });
     await reportNodeEvent((base) => observer?.onRagEnd({ ...base, name, output: retrieval }));
     records.push(...retrievalRecordsOf(source.name, retrieval));
-    searches.push({ rag: source.name, query, results: retrieval.results });
+    searches.push({ rag: source.name, query, results: retrieval.results, ...source.retrieval });
     if (retrieval.results.length > 0)
       blocks.push(
         await boundedBlock(knowledgeBlock(source.name, retrieval.results), maxResultSize),

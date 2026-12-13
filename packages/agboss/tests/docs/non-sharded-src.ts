@@ -634,6 +634,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the description of an application (docs and reports): read-only", [
     "src/describe/pii-policies.ts",
     "src/describe/quorum-counts.ts",
+    "src/describe/rag-text.ts",
     "src/describe/recursion.ts",
     "src/describe/snapshot-flow.ts",
   ]),

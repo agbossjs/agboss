@@ -2691,6 +2691,10 @@ export type KnowledgeRetrieve = (query: string, options: {
 export interface KnowledgeSource {
     // (undocumented)
     readonly name: string;
+    readonly retrieval?: {
+        readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+        readonly fusion?: "rrf" | "weighted";
+    };
     // (undocumented)
     readonly retrieve: KnowledgeRetrieve;
     // (undocumented)

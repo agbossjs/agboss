@@ -622,6 +622,26 @@ export interface GuardrailRunner extends UnitClock {
 }
 
 // @public
+export interface InMemoryRagDocument {
+    // (undocumented)
+    readonly source: string;
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export class InMemoryVectorRagSource extends RagSource {
+    static readonly capabilities: RagCapabilities;
+    protected deleteScope(input: RagDeleteOptions): Promise<number>;
+    protected index(options: RagIndexOptions): Promise<RagIndexReport>;
+    put(scope: {
+        readonly tenantId?: string;
+        readonly scopeId?: string;
+    }, documents: readonly InMemoryRagDocument[]): void;
+    protected retrieve(query: string, options: RagRetrieveOptions): Promise<RagRetrieval>;
+}
+
+// @public
 export type InputMatcherOf<TSelf> = IsKnown<TSelf> extends true ? PartialValues<InputOf<TSelf>> : Readonly<Record<string, unknown>>;
 
 // @public
@@ -1812,6 +1832,9 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/gateway/payment-gateway-checklist.ts - (ae-undocumented) Missing documentation for "idempotencyKey".
 // src/testing/gateway/payment-gateway-checklist.ts - (ae-undocumented) Missing documentation for "paymentId".
 // src/testing/gateway/payment-gateway-checklist.ts - (ae-undocumented) Missing documentation for "advance".
+// src/testing/in-memory-vector-rag.ts - (ae-undocumented) Missing documentation for "source".
+// src/testing/in-memory-vector-rag.ts - (ae-undocumented) Missing documentation for "text".
+// src/testing/in-memory-vector-rag.ts - (ae-undocumented) Missing documentation for "InMemoryVectorRagSource".
 // src/testing/invalid-turns.ts - (ae-undocumented) Missing documentation for "replyWithInvalidAnswer".
 // src/testing/matchers.ts - (ae-undocumented) Missing documentation for "kind".
 // src/testing/matchers.ts - (ae-undocumented) Missing documentation for "system".

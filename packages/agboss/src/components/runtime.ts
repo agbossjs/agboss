@@ -27,7 +27,7 @@ import { InjectionToken, type Class, type Token } from "./injection.js";
 import { componentOf, requireComponent, type ToolMeta } from "./metadata.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import { contextSources, ragMeta } from "./rag.js";
-import { buildRagRuntime, indexWithEmbeddingSpend } from "./rag-retrieval.js";
+import { buildRagRuntime, knowledgeIndexOf } from "./rag-retrieval.js";
 import { externalTaskOf } from "../channels/discovery.js";
 import type { ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
@@ -242,11 +242,9 @@ export const ragParts = (
   knowledgeBases: (services: WorkflowServices) =>
     rags.map((cls) => {
       const meta = ragMeta(cls);
-      const source = containerFor(bundle, services).get(cls) as object;
-      return {
-        name: meta.name,
-        scope: meta.scope,
-        index: (options) => indexWithEmbeddingSpend(source, options),
-      };
+      const container = containerFor(bundle, services);
+      const source = container.get(cls) as object;
+      const index = knowledgeIndexOf(meta, source, (dep) => container.get(dep), services);
+      return { name: meta.name, scope: meta.scope, index };
     }),
 });

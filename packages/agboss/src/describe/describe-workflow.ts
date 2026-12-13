@@ -1,4 +1,5 @@
 import { ComponentKind } from "../flow/runtime/records.js";
+import { embeddingText, retrievalText } from "./rag-text.js";
 import { resolveTools, type AssembledWorkflow, type WorkflowServices } from "../workflow.js";
 import type { Thinking } from "../config/types.js";
 import { memoryPlanOf, readerOf } from "../memory/plan.js";
@@ -39,16 +40,6 @@ const rerankText = (
   rerank === undefined
     ? ""
     : `, reranked by ${rerank.reranker} from ${String(rerank.candidates)}, on failure ${rerank.onFailure}`;
-
-/** A knowledge base's embedding model as describe prints it (#1519). */
-const embeddingText = (
-  embedding:
-    | { readonly model: string; readonly dimensions?: number; readonly provider?: string }
-    | undefined,
-): string =>
-  embedding === undefined
-    ? ""
-    : `, embeds with ${embedding.model}${embedding.dimensions === undefined ? "" : ` (${String(embedding.dimensions)} dimensions)`}${embedding.provider === undefined ? "" : ` on ${embedding.provider}`}`;
 
 /**
  * Tools are built with a router that is never called and the contexts of a workflow outside an
@@ -177,7 +168,7 @@ function settingsLines(
     ...loopPolicyLines(agent, config),
     ...(agent.rag ?? []).map(
       (kb) =>
-        `    rag: ${kb.name} (k ${String(kb.topK)}, ${kb.scope}${rerankText(kb.rerank)}${embeddingText(kb.embedding)})`,
+        `    rag: ${kb.name} (k ${String(kb.topK)}, ${kb.scope}${rerankText(kb.rerank)}${embeddingText(kb.embedding)}${retrievalText(kb.retrieval)})`,
     ),
   ];
 }

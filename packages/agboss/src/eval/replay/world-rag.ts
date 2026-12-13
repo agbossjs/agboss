@@ -2,6 +2,8 @@ import type { Class } from "../../components/injection.js";
 import { componentOf } from "../../components/metadata.js";
 import { declarationOf } from "../../flow/decorators/declaration.js";
 import { canonicalDigest } from "../../trust/canonical.js";
+import { ragMeta, retrievalOf } from "../../components/rag.js";
+import { declaresRetrieval } from "../../rag/retrieval-policy.js";
 
 /** What a replay reads of a class's declaration and of a knowledge base's data (#863 PR B). */
 
@@ -43,7 +45,8 @@ async function safeFingerprintOf(rag: Class, deps: unknown): Promise<string | un
 
 /**
  * The identity of a knowledge base's data (decision 34): its `@Rag({ version })` and, when its source has one, its
- * `fingerprint()`. A source with neither is `undefined`.
+ * `fingerprint()` — and, when it declares one, its resolved retrieval (#1551). A source with neither a version nor a
+ * fingerprint is `undefined`.
  */
 export async function ragIdentityOf(rag: Class): Promise<string | undefined> {
   const meta = metaOf(rag);
@@ -51,5 +54,9 @@ export async function ragIdentityOf(rag: Class): Promise<string | undefined> {
     typeof meta.version === "string" && meta.version !== "" ? meta.version : undefined;
   const fingerprint = await safeFingerprintOf(rag, meta.deps);
   if (version === undefined && fingerprint === undefined) return undefined;
-  return canonicalDigest({ version: version ?? null, fingerprint: fingerprint ?? null });
+  const identity = { version: version ?? null, fingerprint: fingerprint ?? null };
+  // #1551: how it retrieves is part of what it answers — a retrieval changed is another data dependency
+  if (componentOf(rag)?.kind !== "rag" || !declaresRetrieval(ragMeta(rag)))
+    return canonicalDigest(identity);
+  return canonicalDigest({ ...identity, retrieval: retrievalOf(rag) });
 }

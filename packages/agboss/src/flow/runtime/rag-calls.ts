@@ -39,6 +39,10 @@ export interface RagCallRecord {
    * and in the execution history, not in the thread's turn records.
    */
   readonly turnIndex: number;
+  /** How the knowledge base retrieved (#1551): present when its `@Rag` declares a retrieval. */
+  readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+  /** The fusion of a hybrid retrieval (#1551). */
+  readonly fusion?: "rrf" | "weighted";
 }
 
 /** A search as a tool call's end keeps it: the turn is the loop's to give, when the move is collected. */
@@ -49,6 +53,9 @@ export interface RagSearchReport {
   readonly rag: string;
   readonly query: string;
   readonly results: readonly RagSearchResultDto[];
+  /** How the knowledge base retrieved (#1551), when its `@Rag` declares a retrieval. */
+  readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+  readonly fusion?: "rrf" | "weighted";
 }
 
 /** An execution's own retrievals and its children's, nested (a result, a record, a child's record). */
