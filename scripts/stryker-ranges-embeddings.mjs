@@ -7,7 +7,8 @@
  * The `embeddings` shard (#1519): every file of `src/models/embeddings/` whole (the drivers, the lazy handler, the
  * wire of OpenAI-compatible servers, AI Studio and Vertex AI, the reading of vectors and tokens, the batched run with
  * its budget check), the injectable `Embeddings` and its rag-scope spend (`components/embeddings.ts`), the gateway's
- * priced call (`llm/embedding-call.ts`), the assembly checks (`rag/embedding-checks.ts`) and `mockEmbeddings`.
+ * priced call (`llm/embedding-call.ts`), the assembly checks (`rag/embedding-checks.ts`) and the CLI index's services
+ * (`components/index-embeddings.ts`). `mockEmbeddings` is a test helper (`src/testing/`, reviewed as not sharded).
  */
 export function embeddingsShard() {
   return {
@@ -17,7 +18,7 @@ export function embeddingsShard() {
       "src/components/embeddings.ts",
       "src/llm/embedding-call.ts",
       "src/rag/embedding-checks.ts",
-      "src/testing/mock-embeddings.ts",
+      "src/components/index-embeddings.ts",
     ],
   };
 }
