@@ -207,6 +207,69 @@ export class VertexModelProvider {}
   and is never handed on as a short reply. `modelVersion` is the model the API says it served: a sealed
   `modelSnapshot` ([ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)) holds the reply to it.
 
+### Embeddings (#1519)
+
+`ModelKind.Embeddings` is a third kind of provider: texts in, vectors out. Three zero-SDK drivers speak it —
+`OpenAiCompatibleEmbeddingsDriver({ baseUrl, apiKey?, headers?, requestFields?, maxBatchSize?, knownModels? })`
+(`POST {baseUrl}/embeddings`: OpenAI, Ollama, vLLM, TEI, LiteLLM, Jina), `GeminiEmbeddingsDriver({ apiKey,
+baseUrl?, headers?, maxBatchSize?, knownModels? })` (AI Studio's `:batchEmbedContents`) and
+`VertexGeminiEmbeddingsDriver({ project, location, credentials, tokenUrl?, headers?, maxBatchSize?, knownModels? })`
+(Vertex AI's `:predict`, signed in as #1518's Gemini driver is).
+
+```ts file=src/model-providers/embeddings.model-provider.ts
+import { secret } from "@agboss/core";
+import { ModelCost, ModelProvider, OpenAiCompatibleEmbeddingsDriver } from "@agboss/core/models";
+import { seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  name: "embeddings-model-provider",
+  description: "OpenAI's embeddings",
+  driver: OpenAiCompatibleEmbeddingsDriver({
+    baseUrl: "https://api.openai.com/v1",
+    apiKey: secret("OPENAI_API_KEY"),
+  }),
+  timeout: seconds(30), // the whole call: an embedding does not stream
+  cost: ModelCost.fromPrices({
+    "text-embedding-3-small": { inputPerMillion: usd(0.02), outputPerMillion: usd(0) },
+  }),
+})
+export class EmbeddingsModelProvider {}
+```
+
+- **No stream, no output.** An embeddings provider takes no `maxStreamDuration` and its uses no `maxTokens`
+  (`[limits.max-stream-duration-required]` and `[limits.max-tokens-required]` do not apply); `timeout` bounds the
+  whole call, and the worst case of a use is its timeout times its attempts with 0 output tokens. It has no
+  `fallback` (`[model.incompatible-fallback-provider]`): another model's vectors do not match the index.
+- **Which provider.** A use names its model; the provider is the one `ModelKind.Embeddings` provider of the
+  application that serves it (`knownModels` lists them, none listed: any), or the one named
+  (`@Rag({ embeddingProvider })`, `embed(…, { modelProvider })`). None, or several and none named, is
+  `[model.unserved-embedding-model]`; a chat or decisions provider named for embeddings is
+  `[model.incompatible-provider]`. So a profile that lists a local Ollama in place of the cloud provider
+  changes no code.
+- **Batches.** A list of texts goes in requests of the driver's `maxBatchSize` (1–2048; default 100, on Vertex AI
+  1 for a `gemini-embedding-*` model and 250 for the others). Every request goes through the provider's `fetch`:
+  its timeout, its retry policy with `Retry-After` on the runtime clock, its rate limit (`perMinute.tokens` reads
+  the answer's `total_tokens` / `token_count`) and its breaker.
+- **Answers.** The vectors are read in the order of the texts (OpenAI's `index`, which must be 0 to n − 1, each
+  once), each a list of finite numbers, all of one length — the `dimensions` asked, when they were; anything else
+  fails the call (`ConfigError.ModelProvider`). Vertex AI's `autoTruncate` is off: a text too long fails rather
+  than being searched for what it no longer says. A failed call is an error with its HTTP `status` (what the failover
+  and the breaker read) and the API's message, never a key or a text.
+- **Spend.** Each request is one `UsageRecord`: its input tokens (reported by OpenAI and Vertex AI; AI Studio
+  reports none, so one token per three UTF-8 bytes of each text is billed) at the table's input price, or 0 USD
+  with its tokens for a provider with no `cost`. A model the table does not price, or a provider priced from its
+  answers (no embeddings API reports a cost), fails closed **before** the request (`ConfigError.ModelCost`;
+  `model.no-price` at start and in `agboss gate check --models`). Before each request its worst case — one token
+  per UTF-8 byte, at the input price — is checked against the execution's budgets: the request that would exhaust
+  one is never sent (`LimitError.Budget`).
+- **The service.** `deps: [Embeddings]` in a `@Rag`, a `@Tool`, an `@Action` or a service of theirs:
+  `embed(model, texts, { dimensions?, taskType?, signal?, modelProvider? })`, `embedQuery(model, text)` and
+  `embedDocuments(model, texts)` (Gemini's `RETRIEVAL_QUERY` / `RETRIEVAL_DOCUMENT`). Its spend joins the step's
+  (or the tool call's) at once; inside a `@Rag`'s `retrieve` or `index` the knowledge base's pipeline charges it,
+  once ([Knowledge-bases](Knowledge-bases)). Outside any of them it is `[spend.outside-step]`. Tests:
+  `mockEmbeddings(model, deterministicHashVector(dimensions))` in `services`, and VCR cassettes record and replay
+  embeddings batches.
+
 ## A custom transport: `complete(request)` (#385)
 
 A provider that is not an OpenAI-compatible HTTP server — AWS Bedrock through its SDK, Vertex AI, a

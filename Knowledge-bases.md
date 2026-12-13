@@ -221,12 +221,65 @@ number from 0; every result with a text and a source. A source that ignores the 
 appends on re-index, ignores `topK` or the signal, or reports `NaN` fails its case (the core's own
 bite proofs).
 
+Three cases more (#1519), for a vector or hybrid store above all: every passage's `id` is
+`${source}#${chunkIndex}` and the same for the same chunk on every retrieval and after an unchanged
+re-index (what a `RetrievalExpectation` names); `deleteScope` of one scope erases that scope only —
+another scope of the tenant and the same id in another tenant stay —; and `deleteScope` with no `scopeId`
+erases every scope of the tenant and no other tenant's. A source of a `Tenant`, `Owner` or `Custom` scope
+without `deleteScope` fails both erasure cases.
+
 A **shared** source (`scope: RagScope.Shared`) says so to the suite. In place of the isolation cases
 it checks that every asker — the fifteen near-identical ids too — gets the same results for the
 same query; that a re-index replaces the corpus for everyone who read it before; and that no call to
 the source carries a scope id (through the core's reranking too). `documents` is the one corpus,
 whatever its `scopeId`. The `topK`, signal, cost and shape cases run for all scopes; another `scope`
 value is refused, never an empty suite.
+
+## Embeddings (#1519)
+
+A vector source declares its embedding model, and embeds with the injected `Embeddings`
+([Model-providers → Embeddings](Model-providers#embeddings-1519)):
+
+<!-- snippet-context
+import { Embeddings, Rag, RagScope, RagSource, type RagRetrieval, type RagRetrieveOptions } from "@agboss/core/rag";
+declare function nearest(vector: Float32Array, topK: number, scopeId: string | undefined): RagRetrieval["results"];
+-->
+
+```ts
+@Rag({
+  name: "manuals-rag",
+  description: "Product manuals, by meaning",
+  scope: RagScope.Tenant,
+  topK: 5,
+  embeddingModel: "text-embedding-3-small", // served by the application's embeddings provider
+  dimensions: 1536, // asked of the model and checked in every answer
+  deps: [Embeddings],
+})
+export class ManualsRag extends RagSource {
+  constructor(private readonly embeddings: Embeddings) {
+    super();
+  }
+
+  protected override async retrieve(query: string, options: RagRetrieveOptions): Promise<RagRetrieval> {
+    const { vector } = await this.embeddings.embedQuery("text-embedding-3-small", query, { dimensions: 1536 });
+    return { results: nearest(vector, options.topK, options.scopeId) };
+  }
+}
+```
+
+- **Checked at assembly.** `embeddingModel` resolves to one `ModelKind.Embeddings` provider
+  (`[model.unserved-embedding-model]`, `[model.incompatible-provider]`; `embeddingProvider` names one when the
+  application has several), `dimensions` is a whole number from 1 next to an `embeddingModel`
+  (`[rag.invalid-dimensions]`). The model is a model use `ragEmbeddings.<rag>` — its provider's key is read at
+  start, `agboss gate check --models` checks it is served and priced —, `describe` prints `embeds with <model>
+  (<n> dimensions)`, `configHash` covers it and the build manifest locks it as `<workflow>/embeddings:<rag>` with
+  `dimensions` as its parameter.
+- **Charged once.** What the source's `Embeddings` calls spend inside its `retrieve` (or `index`) is added by the
+  pipeline to the retrieval's spend under `rag:<name>` (or to the index report's tokens and cost) — a source never
+  adds it to its own `costUsd` / `tokens`, and a record it hands on in `usage` too is counted once. A retrieval
+  that fails after it embedded reports what it spent to the step before the failure goes on.
+- **Tests.** `testUnit(ManualsRag, { services: [mockEmbeddings("text-embedding-3-small",
+  deterministicHashVector(1536))] })` runs it at `$0` with no provider; equal texts get equal unit vectors.
 
 ## Reranking
 
