@@ -1,3 +1,4 @@
+import { expectationsProbeOf } from "./test-app-expectations.js";
 import { rememberExecutionControl } from "../app/execution-control.js";
 import { LeaseGate, rememberLeaseGate } from "./leases.js";
 import type { BuiltApplication } from "../application/create-app.js";
@@ -187,6 +188,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     ...runsOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
+    ...expectationsProbeOf(environment, probed),
     ...erasureProbesOf((work) => checked(environment, work), probed),
     ready: () =>
       checked(environment, async () => {

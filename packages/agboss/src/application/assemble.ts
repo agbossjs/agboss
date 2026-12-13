@@ -244,7 +244,6 @@ export async function applicationOf(
     ...storageFieldsOf(options.storage),
     outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),
     ...childFieldsOf(options),
-    ...(options.defaults?.softLimits === undefined ? {} : { softLimits: options.defaults.softLimits }),
     ...(assembly.profile === undefined ? {} : { profileSelection: assembly.profile }),
     ...meshOptionsOf(options),
     ...declaredContextsOf(options),

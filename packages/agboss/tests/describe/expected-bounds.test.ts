@@ -10,11 +10,11 @@ import { describe, expect, it } from "vitest";
 import { legacyTreeSummaryOf, pauseWaitOf, treeSummaryOf } from "../../src/app/tree-summary.js";
 import {
   computeStartExpectations,
-  expectationSnapshotOf,
   percentileText,
   sampleOfRecord,
   type ExpectationSample,
 } from "../../src/describe/expected-bounds.js";
+import { expectationSnapshotOf } from "../../src/describe/expected-snapshot.js";
 import { MIN_SAMPLES, percentilesOf } from "../../src/eval/percentile.js";
 import { CostReport } from "../../src/finops/usage.js";
 import { compactedRecordOf } from "../../src/infrastructure/execution-history-compaction.js";
@@ -28,7 +28,10 @@ import { recordOf } from "../../src/testing/contracts/execution-history-data.js"
 const NOW = Date.parse("2026-01-10T00:00:00.000Z");
 const at = (iso: string): Date => new Date(iso);
 
-const summaryOf = (ms: number, extra: Partial<ExecutionTreeSummary> = {}): ExecutionTreeSummary => ({
+const summaryOf = (
+  ms: number,
+  extra: Partial<ExecutionTreeSummary> = {},
+): ExecutionTreeSummary => ({
   totalUsd: ms / 1000,
   outputTokens: ms,
   totalTokens: ms * 2,
@@ -42,7 +45,9 @@ const summaryOf = (ms: number, extra: Partial<ExecutionTreeSummary> = {}): Execu
 
 const sampleOf = (
   ms: number,
-  extra: Partial<ExpectationSample> & { summary?: Partial<ExecutionTreeSummary> } = {},
+  extra: Omit<Partial<ExpectationSample>, "summary"> & {
+    summary?: Partial<ExecutionTreeSummary>;
+  } = {},
 ): ExpectationSample => ({
   workflow: "desk-workflow",
   start: "desk-start",
@@ -78,11 +83,14 @@ describe("#1550 AC1: percentilesOf and the sample thresholds", () => {
     [99, 50, 95, null],
     [100, 50, 95, 99],
     [120, 60, 114, 119],
-  ])("n=%i: p50 %s, p95 %s, p99 %s (nearest rank, null below the threshold)", (n, p50, p95, p99) => {
-    const values = Array.from({ length: n }, (_, index) => index + 1).reverse();
+  ])(
+    "n=%i: p50 %s, p95 %s, p99 %s (nearest rank, null below the threshold)",
+    (n, p50, p95, p99) => {
+      const values = Array.from({ length: n }, (_, index) => index + 1).reverse();
 
-    expect(percentilesOf(values)).toEqual({ p50, p95, p99, sampleCount: n });
-  });
+      expect(percentilesOf(values)).toEqual({ p50, p95, p99, sampleCount: n });
+    },
+  );
 
   it("never extrapolates: no samples give three nulls", () => {
     expect(percentilesOf([])).toEqual({ p50: null, p95: null, p99: null, sampleCount: 0 });
@@ -204,7 +212,9 @@ describe("#1550 AC1: the expectations of a start", () => {
 
   it("reads the active and the wall time apart: a human wait is in the wall time only", () => {
     const waited = Array.from({ length: 10 }, (_, index) =>
-      sampleOf(index + 1, { summary: { wallDurationMs: index + 3_600_001, pauseWaitMs: 3_600_000 } }),
+      sampleOf(index + 1, {
+        summary: { wallDurationMs: index + 3_600_001, pauseWaitMs: 3_600_000 },
+      }),
     );
     const [found] = stats(waited);
 
@@ -248,7 +258,10 @@ describe("#1550 AC1: the expectations of a start", () => {
 
   it("a build id selects that build's runs", () => {
     const some = [
-      ...runs(10).map((one) => ({ ...one, summary: { ...one.summary, buildId: "b-old", snapshotHash: "s-old" } })),
+      ...runs(10).map((one) => ({
+        ...one,
+        summary: { ...one.summary, buildId: "b-old", snapshotHash: "s-old" },
+      })),
       ...runs(10).map((one) => ({ ...one, summary: { ...one.summary, buildId: "b-new" } })),
     ];
 
@@ -328,7 +341,10 @@ describe("#1550 AC1: the record, from before #1550 and after a compaction", () =
       sampleOfRecord(recordOf("run-2", { status: ExecutionHistoryStatus.Paused })),
     ).toBeUndefined();
     expect(
-      sampleOfRecord({ ...recordOf("run-3", { status: ExecutionHistoryStatus.Running }), endedAt: "2026-01-05T09:00:05.000Z" }),
+      sampleOfRecord({
+        ...recordOf("run-3", { status: ExecutionHistoryStatus.Running }),
+        endedAt: "2026-01-05T09:00:05.000Z",
+      }),
     ).toBeUndefined();
     expect(sampleOfRecord({ ...recordOf("run-4"), endedAt: "not a time" })).toBeUndefined();
   });
@@ -350,6 +366,8 @@ describe("#1550 AC1: the record, from before #1550 and after a compaction", () =
     const json = JSON.parse(JSON.stringify(recordOf("old-3"))) as Record<string, unknown>;
 
     expect(executionHistoryRecordOfJson(json).treeSummary).toBeUndefined();
-    expect(() => executionHistoryRecordOfJson({ ...json, treeSummary: { totalUsd: "x" } })).toThrow();
+    expect(() =>
+      executionHistoryRecordOfJson({ ...json, treeSummary: { totalUsd: "x" } }),
+    ).toThrow();
   });
 });

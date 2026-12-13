@@ -43,6 +43,7 @@ import {
   mcpIdentityOf,
   observedBy,
   clockPartsOf,
+  lazyBudgetsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
@@ -53,11 +54,9 @@ import { componentsAtStart } from "./start-components.js";
 import { piiFor } from "./pii-parts.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
-import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
+import { type Infrastructure } from "../infrastructure/contracts.js";
 import type { AuditLogWriter } from "./execution-leases.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
-import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
-import type { BudgetHandler } from "../budgets/budget.js";
 import type { OverlaidBudgets } from "../budgets/budget-overlay.js";
 import type { Class } from "../components/injection.js";
 import { lifecycleOf } from "./workflow-lifecycle.js";
@@ -214,21 +213,6 @@ export interface BudgetListing extends OverlaidBudgets {
   readonly applicationName: string;
 }
 
-/** The application's budgets as a workflow runs them: instances from its container, its ledger. */
-const budgetsOf = (
-  listing: BudgetListing | undefined,
-  container: { readonly get: <T>(token: Class<T>) => T },
-  infrastructure: Infrastructure,
-): ApplicationBudgets | undefined =>
-  listing === undefined
-    ? undefined
-    : {
-        ...listing,
-        resolve: (budget) => container.get(budget as Class<BudgetHandler>),
-        ledger: infrastructure.costLedger,
-        clock: businessClockOf(infrastructure), // a budget's day and month are the business time (#884)
-      };
-
 /**
  * The run dependencies of one workflow of an application: its model providers behind the model
  * gateway (every model setting checked against its model first), MCP servers, and the application's
@@ -269,7 +253,7 @@ export async function createWorkflowDeps(
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
   const tracing = await tracingFor(options, pii.observability, config.name, parts);
   const components = componentsAtStart(bundle, services);
-  const budgets = budgetsOf(parts.budgets, components.container, parts.infrastructure);
+  const budgets = await lazyBudgetsOf(parts.budgets, components.container, parts.infrastructure);
   const own = ownNoticesOf(parts.notices);
   const deps = {
     config,

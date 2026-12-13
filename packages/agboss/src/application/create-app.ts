@@ -32,8 +32,7 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { startWorkflows } from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
-import { ownBuildOf, withBuild } from "./instance-own-build.js";
-import { expectationsOf } from "./instance-expectations.js";
+import { expectationsOf, ownBuildOf, withBuild } from "./instance-own-build.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -179,7 +178,7 @@ async function builtOn(
     onNewerFormat,
     registers,
   });
-  const expectations = expectationsOf(assembled, { clock, ownBuild, ...expectationMeters });
+  const expectations = await expectationsOf(assembled, { clock, ownBuild, ...expectationMeters });
   const common = withBuild(
     { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild, expectations },
     instance,

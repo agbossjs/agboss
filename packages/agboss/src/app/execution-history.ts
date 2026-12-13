@@ -1,9 +1,6 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
 import { storedInputOf } from "../pii/final-output-mask.js";
-import { maskedTreeRecordOf, treeMasksFor } from "./record-masks.js";
 import { ExecutionStoppedError } from "../app/lease-stopped.js";
-import { shownCallOf } from "../infrastructure/fenced-effect-key.js";
-import { currentAuditEventOf } from "../infrastructure/execution-audit-log.repository.js";
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
 import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
@@ -11,7 +8,7 @@ import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
-import { finishPartOf } from "./history-finish.js";
+import { finishPartOf, maskedRecordOf } from "./history-finish.js";
 import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
@@ -27,8 +24,8 @@ export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { executionEventAt } from "./run-events.js";
 import { keptValuesOf } from "./checkpoint-readable.js";
-import { endedSampleOf, endedSummaryOf, isEndedStatus, observeEnded } from "./ended-expectations.js";
-import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import type { Ended, EndedParts } from "./ended-expectations.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
 
@@ -163,39 +160,6 @@ function historyRecordOf(
   };
 }
 
-/** The tree's record with the pauses its tree resolved, masked like its traces. */
-async function maskedRecordOf(
-  deps: AppDeps,
-  keeper: ExecutionHistoryKeeper,
-  record: ExecutionHistoryRecord,
-  answers: readonly PauseAnswerRecord[],
-): Promise<ExecutionHistoryRecord> {
-  const calls = await keeper.outboundCalls?.findAllByTenantIdAndRootExecutionId(
-    record.tenantId,
-    record.executionId,
-  );
-  const answered = {
-    ...record,
-    pauses: answers,
-    children: withChildPauses(record.children, answers),
-    // its calls that left the system (#505), masked with the record: results and failure texts too
-    ...(calls === undefined ? {} : { outboundCalls: calls.map(shownCallOf) }),
-  };
-  // the mask keeps the shape: every string masked, the contexts' sensitive fields hidden — the
-  // root's own by its mask, each child's part by its chain's (#1150)
-  const masks = treeMasksFor(deps, record.executionId, record.children);
-  const masked = await maskedTreeRecordOf(answered, masks, record.executionId, "traceData");
-  // the audit log's rows were masked when they were written (#501)
-  const auditLog = await keeper.auditLog?.findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(
-    record.tenantId,
-    record.executionId,
-  );
-  // rows written before #825 kept with this version's names
-  return auditLog === undefined
-    ? masked
-    : { ...masked, auditLog: auditLog.map(currentAuditEventOf) };
-}
-
 /**
  * The header row of a root that starts (#1030): `Running`, its identity and the time it started,
  * and nothing it has not yet done — no input, no step, no pause. Whoever gives feedback while it
@@ -239,35 +203,26 @@ export async function keepRunningHeader(deps: AppDeps, state: TreeState): Promis
   }
 }
 
-/** Saves the tree's record as it stands now, when the application keeps its history. */
+/** Saves the tree's record as it stands now, when the application keeps its history; an ended one also joins the window (#1550). */
 export async function keepExecutionRecord(
   deps: AppDeps,
   state: TreeState,
   end: HistoryEnd,
 ): Promise<void> {
   const keeper = deps.executionHistory;
-  // an ended root also joins the instance's window of expected cost and latency (#1550), kept or not
-  const isCounted = deps.expectations !== undefined && isEndedStatus(end.status);
-  if (keeper === undefined && !isCounted) return;
+  if (keeper === undefined && deps.expectations === undefined) return;
   try {
     // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
     // is the escape hatch when the key is lost for good), so the execution still ends with a record
     const { values, flag } = await keptValuesOf(deps, state);
-    const answers =
-      (await (keeper?.answers ?? deps.pause?.answers)?.findPauseAnswersByTenantIdAndRootExecutionId(
-        state.tenantId,
-        state.runId,
-      )) ?? [];
-    const ended = await endedOf(deps, state, { values, flag, end, answers, keeper });
+    const ended = await endedOf(deps, state, { values, flag, end, keeper });
     if (keeper !== undefined) {
       const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
-      const masked = await maskedRecordOf(deps, keeper, record, answers);
-      // its summary is numbers and the instance's build: written after the mask, which reads text
-      await keeper.repository.save(
-        ended === undefined ? masked : { ...masked, treeSummary: ended.summary },
-      );
+      const masked = await maskedRecordOf(deps, keeper, record);
+      // the summary is numbers and the instance's build: set after the mask, which reads text
+      await keeper.repository.save({ ...masked, ...(ended && { treeSummary: ended.summary }) });
     }
-    if (ended !== undefined) await observeEnded(deps, state, { sample: ended.sample, history: keeper?.repository });
+    await ended?.observe(keeper?.repository);
   } catch (error) {
     const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;
     deps.log.warn("execution-history.failed", text, {
@@ -277,30 +232,13 @@ export async function keepExecutionRecord(
   }
 }
 
-/** The summary and the window's sample of a tree that ended and whose checkpoint was read; none otherwise. */
+/** The ended tree's summary and what tells the instance of it: the module loads on the first ended execution, never with the root. */
 async function endedOf(
   deps: AppDeps,
   state: TreeState,
-  parts: {
-    readonly values: RecordedState;
-    readonly flag: { readonly checkpointUnreadable?: true };
-    readonly end: HistoryEnd;
-    readonly answers: readonly PauseAnswerRecord[];
-    readonly keeper: ExecutionHistoryKeeper | undefined;
-  },
-) {
-  const { values, end, keeper } = parts;
-  if (!isEndedStatus(end.status) || parts.flag.checkpointUnreadable === true) return undefined;
-  const clock = keeper?.clock ?? deps.businessClock ?? deps.clock;
-  if (clock === undefined) return undefined;
-  const endedAt = clock.now().toISOString();
-  const summary = endedSummaryOf(deps, {
-    values,
-    lostUsage: end.lostUsage,
-    startedAt: values.startedAt === "" ? endedAt : values.startedAt,
-    endedAt,
-    pauses: parts.answers,
-  });
-  if (summary === undefined) return undefined;
-  return { summary, sample: endedSampleOf(deps, state, { values, status: end.status, summary, endedAt }) };
+  parts: EndedParts,
+): Promise<Ended | undefined> {
+  if (deps.expectations === undefined || parts.end.status === ExecutionHistoryStatus.Paused)
+    return undefined;
+  return (await lazyLoad(import("./ended-expectations.js"))).endedOf(deps, state, parts);
 }

@@ -9,10 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CliError } from "../../src/cli/errors.js";
-import {
-  percentileBreachesOf,
-  percentileFailure,
-} from "../../src/cli/gates-percentile-policy.js";
+import { percentileBreachesOf, percentileFailure } from "../../src/cli/gates-percentile-policy.js";
 import { readGatesPolicy } from "../../src/cli/gates-policy.js";
 
 const suiteOf = (count: number, latency: (n: number) => number, usd: (n: number) => number) => ({
@@ -39,21 +36,38 @@ describe("#1550: the lines of gates.yaml", () => {
 });
 
 describe("#1550: the ratchets", () => {
-  const base = suiteOf(20, (n) => n * 100, (n) => n / 100);
+  const base = suiteOf(
+    20,
+    (n) => n * 100,
+    (n) => n / 100,
+  );
 
   it("fails the p95 latency past its limit and says by how much; within the limit it passes", () => {
-    const slower = suiteOf(20, (n) => n * 130, (n) => n / 100);
+    const slower = suiteOf(
+      20,
+      (n) => n * 130,
+      (n) => n / 100,
+    );
 
     const found = percentileBreachesOf({ maxLatencyP95IncreasePct: 20 }, base, slower);
 
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ measure: "latency", baseline: 1900, candidate: 2470, limitPct: 20 });
+    expect(found[0]).toMatchObject({
+      measure: "latency",
+      baseline: 1900,
+      candidate: 2470,
+      limitPct: 20,
+    });
     expect(found[0]?.increasePct).toBeCloseTo(30);
     expect(percentileBreachesOf({ maxLatencyP95IncreasePct: 30 }, base, slower)).toEqual([]);
   });
 
   it("the cost ratchet reads the spend; a ratchet not asked reads nothing", () => {
-    const dearer = suiteOf(20, (n) => n * 100, (n) => (n / 100) * 2);
+    const dearer = suiteOf(
+      20,
+      (n) => n * 100,
+      (n) => (n / 100) * 2,
+    );
 
     expect(percentileBreachesOf({ maxCostP95IncreasePct: 50 }, base, dearer)[0]).toMatchObject({
       measure: "cost",
@@ -64,28 +78,52 @@ describe("#1550: the ratchets", () => {
   });
 
   it("fewer than 20 cases on either side is an unknown p95: never a failure", () => {
-    const small = suiteOf(19, (n) => n * 1000, (n) => n);
+    const small = suiteOf(
+      19,
+      (n) => n * 1000,
+      (n) => n,
+    );
 
     expect(percentileBreachesOf({ maxLatencyP95IncreasePct: 1 }, base, small)).toEqual([]);
     expect(percentileBreachesOf({ maxLatencyP95IncreasePct: 1 }, small, base)).toEqual([]);
   });
 
   it("a baseline of zero cannot be compared, and a faster run passes", () => {
-    const free = suiteOf(20, (n) => n * 100, () => 0);
+    const free = suiteOf(
+      20,
+      (n) => n * 100,
+      () => 0,
+    );
 
     expect(percentileBreachesOf({ maxCostP95IncreasePct: 1 }, free, base)).toEqual([]);
     expect(
-      percentileBreachesOf({ maxLatencyP95IncreasePct: 1 }, base, suiteOf(20, (n) => n * 10, () => 0)),
+      percentileBreachesOf(
+        { maxLatencyP95IncreasePct: 1 },
+        base,
+        suiteOf(
+          20,
+          (n) => n * 10,
+          () => 0,
+        ),
+      ),
     ).toEqual([]);
   });
 
   it("a breach is the quality failure eval.percentile-regressed (exit 5); none is no failure", () => {
-    const slower = suiteOf(20, (n) => n * 200, (n) => n / 100);
-    const failure = percentileFailure(percentileBreachesOf({ maxLatencyP95IncreasePct: 20 }, base, slower));
+    const slower = suiteOf(
+      20,
+      (n) => n * 200,
+      (n) => n / 100,
+    );
+    const failure = percentileFailure(
+      percentileBreachesOf({ maxLatencyP95IncreasePct: 20 }, base, slower),
+    );
 
     expect(failure).toBeInstanceOf(CliError);
     expect(failure).toMatchObject({ kind: "quality", code: "eval.percentile-regressed" });
-    expect(failure?.message).toContain("desk-eval-suite: p95 latency 1900.0000 → 3800.0000 (+100.0%, limit +20%)");
+    expect(failure?.message).toContain(
+      "desk-eval-suite: p95 latency 1900.0000 → 3800.0000 (+100.0%, limit +20%)",
+    );
     expect(percentileFailure([])).toBeUndefined();
   });
 });

@@ -57,8 +57,7 @@ export interface ExpectationRecorderParts {
   readonly onEnded?: ((ended: EndedFigures) => void) | undefined;
   /** Where each soft-limit breach is counted: its workflow, start and dimension. */
   readonly onSoftLimit?:
-    | ((breach: { workflow: string; start: string; dimension: string }) => void)
-    | undefined;
+    ((breach: { workflow: string; start: string; dimension: string }) => void) | undefined;
 }
 
 /** The figures of one ended root execution, for the histograms: labels are bounded, never a tenant or an id. */

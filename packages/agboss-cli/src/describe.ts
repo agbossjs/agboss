@@ -22,7 +22,7 @@ export function withExpected(
     let end = header + 1;
     while (
       end < out.length &&
-      ((out[end] ?? "").length - (out[end] ?? "").trimStart().length > indent)
+      (out[end] ?? "").length - (out[end] ?? "").trimStart().length > indent
     )
       end += 1;
     out.splice(end, 0, ...one.expectedLines.map((line) => `${" ".repeat(indent)}${line}`));
@@ -71,9 +71,7 @@ export const handle: CommandHandler = async (context) => {
   return {
     result: {
       ...data(),
-      expected: starts.flatMap((one) =>
-        one.expected === undefined ? [] : [one.expected],
-      ),
+      expected: starts.flatMap((one) => (one.expected === undefined ? [] : [one.expected])),
     },
   };
 };

@@ -1,8 +1,10 @@
-import { MIN_SAMPLES, percentilesOf, type PercentileTriplet } from "../eval/percentile.js";
-import type { ExecutionTreeSummary } from "../infrastructure/execution-history-types.js";
+import { percentilesOf, type PercentileTriplet } from "../eval/percentile.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+  type ExecutionTreeSummary,
+} from "../infrastructure/execution-history-types.js";
 import { legacyTreeSummaryOf } from "../app/tree-summary.js";
-import type { ExecutionHistoryRecord } from "../infrastructure/execution-history-types.js";
-import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 
 /**
  * The expected cost and latency of a start beside its worst case (#1550): the p50, p95 and p99 of the
@@ -127,28 +129,57 @@ function inBuild(sample: ExpectationSample, query: ExpectationQuery, ctx: Expect
     : summary.buildId === build;
 }
 
+/** Which build, snapshot and profile a group of samples is of: the one it holds, or `mixedBuilds` when it holds several. */
+function identityOf(group: readonly ExpectationSample[]) {
+  const builds = new Set(group.map((one) => one.summary.snapshotHash ?? one.summary.buildId));
+  const only = builds.size === 1 ? group[0]?.summary : undefined;
+  const profile = group[0]?.summary.profile;
+  return {
+    ...(profile === undefined ? {} : { profile }),
+    ...(only?.snapshotHash === undefined ? {} : { snapshotHash: only.snapshotHash }),
+    ...(only?.buildId === undefined ? {} : { buildId: only.buildId }),
+    mixedBuilds: builds.size > 1,
+  };
+}
+
+/** Whether a sample is in the read: inside the window, of the tenant and the profile asked, of the build asked. */
+function isWanted(
+  sample: ExpectationSample,
+  query: ExpectationQuery,
+  ctx: ExpectationContext,
+  fromMs: number,
+): boolean {
+  return (
+    sample.endedAtMs >= fromMs &&
+    sample.endedAtMs <= ctx.nowMs &&
+    (query.tenantId === undefined || sample.tenantId === query.tenantId) &&
+    (query.profile === undefined || sample.summary.profile === query.profile) &&
+    inBuild(sample, query, ctx)
+  );
+}
+
 /** `Finished` samples, the latest `maxSamples`; the others only counted (within the same window). */
-function statsOf(group: readonly ExpectationSample[], parts: {
-  readonly ctx: ExpectationContext;
-  readonly query: ExpectationQuery;
-  readonly fromMs: number;
-}): StartExpectationStats {
+function statsOf(
+  group: readonly ExpectationSample[],
+  parts: {
+    readonly ctx: ExpectationContext;
+    readonly query: ExpectationQuery;
+    readonly fromMs: number;
+  },
+): StartExpectationStats {
   const { ctx, query, fromMs } = parts;
   const [first] = group;
   const sorted = [...group].sort((a, b) => a.endedAtMs - b.endedAtMs);
-  const finished = sorted.filter(finishedOf).slice(-(query.maxSamples ?? DEFAULT_EXPECTATION_MAX_SAMPLES));
-  const builds = new Set(group.map((one) => one.summary.snapshotHash ?? one.summary.buildId));
-  const only = builds.size === 1 ? first?.summary : undefined;
+  const finished = sorted
+    .filter(finishedOf)
+    .slice(-(query.maxSamples ?? DEFAULT_EXPECTATION_MAX_SAMPLES));
   const column = (pick: (summary: ExecutionTreeSummary) => number): PercentileTriplet =>
     finished.length === 0 ? NONE : tripletOf(finished.map((one) => pick(one.summary)));
   return {
     workflow: first?.workflow ?? "",
     start: first?.start ?? "",
     source: ctx.source,
-    ...(first?.summary.profile === undefined ? {} : { profile: first.summary.profile }),
-    ...(only?.snapshotHash === undefined ? {} : { snapshotHash: only.snapshotHash }),
-    ...(only?.buildId === undefined ? {} : { buildId: only.buildId }),
-    mixedBuilds: builds.size > 1,
+    ...identityOf(group),
     window: { from: new Date(fromMs).toISOString(), to: new Date(ctx.nowMs).toISOString() },
     sampleCount: finished.length,
     nonFinishedCount: sorted.filter((one) => !finishedOf(one)).length,
@@ -175,10 +206,7 @@ export function computeStartExpectations(
   const isAll = (query.build ?? "current") === "all";
   const groups = new Map<string, ExpectationSample[]>();
   for (const sample of samples) {
-    if (sample.endedAtMs < fromMs || sample.endedAtMs > ctx.nowMs) continue;
-    if (query.tenantId !== undefined && sample.tenantId !== query.tenantId) continue;
-    if (query.profile !== undefined && sample.summary.profile !== query.profile) continue;
-    if (!inBuild(sample, query, ctx)) continue;
+    if (!isWanted(sample, query, ctx, fromMs)) continue;
     const key = groupKeyOf(sample, isAll);
     groups.set(key, [...(groups.get(key) ?? []), sample]);
   }
@@ -192,44 +220,6 @@ export function computeStartExpectations(
         (a.profile ?? "").localeCompare(b.profile ?? ""),
     );
 }
-
-/** The marker of an exported stats file, so a reader knows it by its content. */
-export const EXPECTATION_STATS_KIND = "agboss.expectation-stats";
-export const EXPECTATION_STATS_SCHEMA = 1;
-
-/**
- * What `agboss executions stats` writes (#1550): the stats and where they came from — no tenant id, no
- * execution id, no value of an execution.
- */
-export interface ExpectationStatsSnapshot {
-  readonly kind: typeof EXPECTATION_STATS_KIND;
-  readonly schema: typeof EXPECTATION_STATS_SCHEMA;
-  readonly application: string;
-  readonly generatedAt: string;
-  readonly source: ExpectationSource;
-  /** The snapshot hash of the assembly that exported it (the `current` build), when it knew one. */
-  readonly snapshotHash?: string;
-  readonly minSamples: typeof MIN_SAMPLES;
-  readonly stats: readonly StartExpectationStats[];
-}
-
-/** The snapshot of `stats`. */
-export const expectationSnapshotOf = (parts: {
-  readonly application: string;
-  readonly generatedAt: Date;
-  readonly source: ExpectationSource;
-  readonly snapshotHash?: string | undefined;
-  readonly stats: readonly StartExpectationStats[];
-}): ExpectationStatsSnapshot => ({
-  kind: EXPECTATION_STATS_KIND,
-  schema: EXPECTATION_STATS_SCHEMA,
-  application: parts.application,
-  generatedAt: parts.generatedAt.toISOString(),
-  source: parts.source,
-  ...(parts.snapshotHash === undefined ? {} : { snapshotHash: parts.snapshotHash }),
-  minSamples: MIN_SAMPLES,
-  stats: parts.stats,
-});
 
 /** `unknown (n=9, need ≥10)` for a percentile that is not known, else the figure as `format` writes it. */
 export function percentileText(

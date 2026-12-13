@@ -127,9 +127,17 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       APPLICATION,
       text("tenant", "<id>", "the tenant whose records to export"),
       flag("all-tenants", "every tenant's records (instead of --tenant)"),
-      text("out", "<file.jsonl>", "export: where to write the records, one per line (required for export)"),
+      text(
+        "out",
+        "<file.jsonl>",
+        "export: where to write the records, one per line (required for export)",
+      ),
       text("window", "<duration>", "stats: how far back the executions ended (default 7d)"),
-      text("max-samples", "<n>", "stats: the latest n finished executions per start (default 1000)"),
+      text(
+        "max-samples",
+        "<n>",
+        "stats: the latest n finished executions per start (default 1000)",
+      ),
       text(
         "build",
         "<current|id|all>",
@@ -161,11 +169,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     mutates: "writes-repo",
     interactive: "headless",
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
-    seeAlso: [
-      "agboss eval mine-traces",
-      "agboss hub show <path…>",
-      "agboss check --stats <path>",
-    ],
+    seeAlso: ["agboss eval mine-traces", "agboss hub show <path…>", "agboss check --stats <path>"],
   },
   hub: HUB_COMMAND,
   signers: SIGNERS_COMMAND,

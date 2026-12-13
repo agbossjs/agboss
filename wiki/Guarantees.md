@@ -174,7 +174,9 @@ The time a step waits in a queue is not part of it.
 
 **Declared spin protection (#1525):** an `@Agent` that declares `executionLimits.loopPolicy` stops a tool loop that repeats itself — the same tool with the same arguments, or one tool refused or failing in a row — before `maxToolCalls`, with `LimitError.ToolSpin`; its thresholds are checked at assembly ([limits.loop-policy-invalid]). An agent that declares none is bounded by `maxToolCalls` alone.
 
-**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.loop-policy-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [limits.timeout-required].
+**Soft tail limits (#1550):** `@Workflow({ softLimits })` and `defaults.softLimits` only mark an outlier (log, counter, observer hook, anomaly mark); they never fail, stop or slow a run, never change a hard bound, and a threshold that is no number above its floor is [soft-limits.invalid-threshold].
+
+**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.loop-policy-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [soft-limits.invalid-threshold], [limits.timeout-required].
 
 **Assumes:** C1; that a step's own code ends — the framework cuts it at its declared timeout.
 

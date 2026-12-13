@@ -553,6 +553,7 @@ export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, 
     checkReadiness(): Promise<HealthReport>;
     close(options?: CloseOptions): Promise<void>;
     execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
+    executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
     getExecution(executionId: string, ...options: TenantPointArgs<TApp>): Promise<ExecutionHistoryRecord | undefined>;
     getStatusHistory(threadId: string, ...options: TenantPointArgs<TApp>): Promise<readonly ThreadStatusTransition[]>;
     hasTool(name: string): boolean;
@@ -596,6 +597,7 @@ export abstract class ApplicationContext {
 
 // @public
 export interface ApplicationDefaults extends WorkflowDefaults {
+    readonly softLimits?: SoftLimitOptions;
     // (undocumented)
     readonly workflows?: ChildWorkflowDefaults;
 }
@@ -3419,6 +3421,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly tenantId: string;
     // (undocumented)
     readonly threadId: string;
+    readonly treeSummary?: ExecutionTreeSummary;
     // (undocumented)
     readonly workflow: WorkflowRecord;
 }
@@ -3612,6 +3615,7 @@ export interface ExecutionObserver {
     onExecutionPause?(event: ExecutionPauseEvent): void | Promise<void>;
     onExecutionRejected?(event: ExecutionRejectedEvent): void | Promise<void>;
     onExecutionResume?(event: ExecutionResumeEvent): void | Promise<void>;
+    onExecutionSoftLimitExceeded?(event: ExecutionSoftLimitExceededEvent): void | Promise<void>;
     onExecutionStart?(event: ExecutionStartEvent): void | Promise<void>;
     onExecutionStop?(event: ExecutionStopEvent): void | Promise<void>;
     // (undocumented)
@@ -3824,6 +3828,17 @@ export interface ExecutionResumeEvent extends ExecutionEvent {
 }
 
 // @public
+export interface ExecutionSoftLimitExceededEvent extends ExecutionEvent {
+    readonly basis: "p99" | "static";
+    readonly dimension: "duration" | "output-tokens" | "usd";
+    // (undocumented)
+    readonly observed: number;
+    readonly start: string;
+    // (undocumented)
+    readonly threshold: number;
+}
+
+// @public
 export interface ExecutionSpanFrame {
     readonly fields: Readonly<Record<string, string | number>>;
     readonly location?: SourceSpan;
@@ -3919,9 +3934,36 @@ export abstract class ExecutionTreeRepository {
 }
 
 // @public
+export interface ExecutionTreeSummary {
+    readonly activeDurationMs: number;
+    readonly buildId?: string;
+    // (undocumented)
+    readonly outputTokens: number;
+    readonly pauseWaitMs: number;
+    readonly profile?: string;
+    readonly snapshotHash?: string;
+    // (undocumented)
+    readonly totalTokens: number;
+    readonly totalUsd: number;
+    readonly wallDurationMs: number;
+}
+
+// @public
 export type ExecutionTreeValue = string | number | boolean | null | readonly ExecutionTreeValue[] | {
     readonly [field: string]: ExecutionTreeValue;
 };
+
+// @public
+export interface ExpectationQuery {
+    readonly build?: "current" | "all" | (string & {});
+    readonly maxSamples?: number;
+    readonly profile?: string;
+    readonly tenantId?: string;
+    readonly windowMs?: number;
+}
+
+// @public
+export type ExpectationSource = "execution-history" | "eval";
 
 // @public
 export interface ExpiredContext<TTarget> {
@@ -3991,7 +4033,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -4738,6 +4780,7 @@ export const HealthCheckResult: {
 export enum HealthComponentKind {
     Application = "application",
     Build = "build",
+    ExecutionExpectations = "execution-expectations",
     HealthCheck = "health-check",
     HeldExecutions = "held-executions",
     ModelProvider = "model-provider",
@@ -7949,6 +7992,16 @@ export interface PendingQuestion extends PendingPauseBase {
 }
 
 // @public
+export interface PercentileTriplet {
+    // (undocumented)
+    readonly p50: number | null;
+    // (undocumented)
+    readonly p95: number | null;
+    // (undocumented)
+    readonly p99: number | null;
+}
+
+// @public
 export interface PeriodBudgetOptions<TDeps extends readonly Token[]> extends DeclaredLimits {
     // (undocumented)
     readonly deps?: TDeps;
@@ -9130,6 +9183,15 @@ interface SkipHandling<TInstance, THead extends PathHead> {
 // @public
 type SkipOf<TInstance, THead extends PathHead> = THead extends SideHead ? SkipHandling<TInstance, THead> : unknown;
 
+// @public
+export interface SoftLimitOptions {
+    readonly exceedP99Factor?: number;
+    readonly markAnomaly?: boolean;
+    readonly maxExpectedDuration?: Milliseconds;
+    readonly maxExpectedOutputTokens?: number;
+    readonly maxExpectedUsd?: Usd;
+}
+
 // @public (undocumented)
 export interface SourceHead {
     // (undocumented)
@@ -9617,6 +9679,38 @@ export interface StartEvent<I> extends NodeEvent {
 type StartExecutionOf<TInstance> = WorkflowStartEntry<TInstance> extends {
     readonly execution: infer TExecution;
 } ? TExecution : never;
+
+// @public
+export interface StartExpectationStats {
+    // (undocumented)
+    readonly activeDurationMs: PercentileTriplet;
+    // (undocumented)
+    readonly buildId?: string;
+    readonly mixedBuilds: boolean;
+    readonly nonFinishedCount: number;
+    // (undocumented)
+    readonly outputTokens: PercentileTriplet;
+    // (undocumented)
+    readonly profile?: string;
+    readonly sampleCount: number;
+    // (undocumented)
+    readonly snapshotHash?: string;
+    // (undocumented)
+    readonly source: ExpectationSource;
+    // (undocumented)
+    readonly spendUsd: PercentileTriplet;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly wallDurationMs: PercentileTriplet;
+    // (undocumented)
+    readonly window?: {
+        readonly from: string;
+        readonly to: string;
+    };
+    // (undocumented)
+    readonly workflow: string;
+}
 
 // @public
 export type StartOfPath<TPath> = TPath extends {
@@ -11089,6 +11183,7 @@ export interface WorkflowOptions<TName extends string = string, TFlow extends re
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
     readonly services?: readonly ServiceEntry[];
+    readonly softLimits?: SoftLimitOptions;
     readonly toolInterceptors?: readonly Class[];
     // (undocumented)
     readonly version: string;
@@ -11809,6 +11904,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/observability.ts - (ae-undocumented) Missing documentation for "judge".
 // src/core/observability.ts - (ae-undocumented) Missing documentation for "agent".
 // src/core/observability.ts - (ae-undocumented) Missing documentation for "output".
+// src/core/observability.ts - (ae-undocumented) Missing documentation for "observed".
+// src/core/observability.ts - (ae-undocumented) Missing documentation for "threshold".
 // src/core/observability.ts - (ae-undocumented) Missing documentation for "pending".
 // src/core/observability.ts - (ae-undocumented) Missing documentation for "error".
 // src/core/observability.ts - (ae-undocumented) Missing documentation for "Execute".
@@ -11836,6 +11933,17 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/result.ts - (ae-undocumented) Missing documentation for "value".
 // src/core/result.ts - (ae-undocumented) Missing documentation for "ok".
 // src/core/result.ts - (ae-undocumented) Missing documentation for "error".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "start".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "source".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "profile".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "window".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "activeDurationMs".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "wallDurationMs".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "outputTokens".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "spendUsd".
 // src/environments/define-env.ts - (ae-undocumented) Missing documentation for "kind".
 // src/environments/define-env.ts - (ae-undocumented) Missing documentation for "secret".
 // src/environments/define-env.ts - (ae-undocumented) Missing documentation for "bearer".
@@ -11859,6 +11967,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "[inspect.custom]".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "__call".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "optional".
+// src/eval/percentile.ts - (ae-undocumented) Missing documentation for "p50".
+// src/eval/percentile.ts - (ae-undocumented) Missing documentation for "p95".
+// src/eval/percentile.ts - (ae-undocumented) Missing documentation for "p99".
 // src/eval/suite/errors.ts - (ae-undocumented) Missing documentation for "reason".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "filename".
@@ -12306,6 +12417,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "instanceId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "execution".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "outputTokens".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "totalTokens".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenantId".

@@ -91,6 +91,37 @@ export const HISTORY_COMPACTION_CASES: readonly ContractCase<ExecutionHistoryRep
     },
   },
   {
+    name: "a record's treeSummary (#1550) is kept, as saved, by the store and by a payload compaction",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      const treeSummary = {
+        totalUsd: 0.25,
+        outputTokens: 40,
+        totalTokens: 100,
+        activeDurationMs: 4_000,
+        wallDurationMs: 3_604_000,
+        pauseWaitMs: 3_600_000,
+        buildId: "build-1",
+        snapshotHash: "snapshot-1",
+        profile: "prod+economy",
+      };
+      await first.save(heavyOf("ts1", { treeSummary }));
+      await first.save(heavyOf("ts2"));
+
+      expect((await second.findByTenantIdAndExecutionId("acme", "ts1"))?.treeSummary).toEqual(
+        treeSummary,
+      );
+      expect(await second.compactPayloadsBefore(AFTER)).toBeGreaterThanOrEqual(2);
+
+      const compacted = await first.findByTenantIdAndExecutionId("acme", "ts1");
+      expect(compacted?.payloadCompacted).toBe(true);
+      expect(compacted?.treeSummary).toEqual(treeSummary);
+      // a record saved without one has none: nothing is made up for it
+      expect(
+        (await first.findByTenantIdAndExecutionId("acme", "ts2"))?.treeSummary,
+      ).toBeUndefined();
+    },
+  },
+  {
     name: "compactPayloadsBefore strips what ended before the cutoff and keeps the header, the path, the spend, the feedback-free marks; the count",
     run: async ({ first, second }: Instances): Promise<void> => {
       for (const id of ["f1", "f2", "f3", "f4"]) await first.save(heavyOf(id));

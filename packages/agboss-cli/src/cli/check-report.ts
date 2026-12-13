@@ -1,4 +1,5 @@
 import type { StartExpectationStats } from "@agboss/core";
+import { startExpectationOf } from "./check-expected.js";
 import {
   describedLimitsOf,
   referencedVariablesOf,
@@ -7,9 +8,6 @@ import {
   worstCaseReportLines,
   worstCaseRowsOf,
   assemblySnapshotHashOf,
-  expectationOfStart,
-  expectedReportLines,
-  WorstCaseMeasure,
   type AssembledApplication,
   type ProcessVariable,
   type WorstCaseRow,
@@ -84,48 +82,31 @@ export function checkReportOf(
   });
   const variables = referencedVariablesOf(assembled);
   const environment = variables.length === 0 ? undefined : { variables };
-  const ownHash = stats === undefined ? undefined : assemblySnapshotHashOf(assembled);
-  const expectedOf = (worst: { start: string; workflow: string }) =>
-    stats === undefined ? undefined : expectationOfStart(stats, worst, ownHash);
-  const totalOf = (rows: readonly WorstCaseRow[], measure: WorstCaseMeasure): number | undefined =>
-    rows.find((row) => row.measure === measure)?.total;
-  const expectedBlock = (worst: { start: string; workflow: string }, rows: readonly WorstCaseRow[]) => {
-    const found = expectedOf(worst);
-    if (found === undefined) return [];
-    return [
-      ...expectedReportLines(found.stats, {
-        seconds: totalOf(rows, WorstCaseMeasure.Time),
-        outputTokens: totalOf(rows, WorstCaseMeasure.Tokens),
-      }, found.isCurrent),
-      ...(found.isCurrent
-        ? []
-        : [
-            `[stats.mixed-builds] these figures are of another build than this source (snapshot ${found.stats.snapshotHash ?? "unknown"}, not ${ownHash ?? "unknown"}): read them as a guide, not as this build's`,
-          ]),
-    ];
-  };
+  const file =
+    stats === undefined ? undefined : { stats, ownHash: assemblySnapshotHashOf(assembled) };
+  const startsOf = cases.map(({ worst, limits }) => {
+    const rows = worstCaseRowsOf(worst, limits);
+    return { worst, limits, rows, expected: file && startExpectationOf(worst, rows, file) };
+  });
   const lines = [
     title,
-    ...cases.flatMap(({ worst, limits }) => [
+    ...startsOf.flatMap(({ worst, limits, expected }) => [
       "",
       ...worstCaseReportLines(worst, limits),
-      ...expectedBlock(worst, worstCaseRowsOf(worst, limits)),
+      ...(expected?.lines ?? []),
     ]),
     ...(cases.length === 0 ? [] : ["", notCountedLine()]),
     ...(environment === undefined ? [] : ["", ...variableLines(environment)]),
   ];
   return {
     title,
-    starts: cases.map(({ worst, limits }) => ({
+    starts: startsOf.map(({ worst, rows, expected }) => ({
       start: worst.start,
       workflow: worst.workflow,
-      rows: worstCaseRowsOf(worst, limits),
-      ...(expectedOf(worst) === undefined
+      rows,
+      ...(expected === undefined
         ? {}
-        : {
-            expected: expectedOf(worst)?.stats,
-            expectedLines: expectedBlock(worst, worstCaseRowsOf(worst, limits)),
-          }),
+        : { expected: expected.stats, expectedLines: expected.lines }),
     })),
     ...(environment === undefined ? {} : { environment }),
     lines,

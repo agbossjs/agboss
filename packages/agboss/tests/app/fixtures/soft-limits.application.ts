@@ -10,7 +10,7 @@ import {
   type Tracked,
 } from "../../../src/index.js";
 import { RecordingLogger } from "../../helpers/log.js";
-import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
+import { hours, seconds } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import type { VirtualClock } from "../../../src/testing/clock.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
@@ -22,7 +22,7 @@ import { onStart, toAction } from "../../helpers/flow.js";
  */
 export const pace = {
   clock: undefined as VirtualClock | undefined,
-  next: seconds(1) as Milliseconds,
+  next: seconds(1),
 };
 
 /** The soft-limit events the observer saw. */
@@ -63,7 +63,11 @@ export class PacedAction {
 })
 export class PacedStart {}
 
-@WorkflowFinish({ name: "paced-workflow-finish", description: "Done", output: WorkflowFinishTextDto })
+@WorkflowFinish({
+  name: "paced-workflow-finish",
+  description: "Done",
+  output: WorkflowFinishTextDto,
+})
 export class PacedFinish {}
 
 @Workflow({

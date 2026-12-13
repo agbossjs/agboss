@@ -3,7 +3,7 @@ import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { providerTimeoutViolations } from "../models/provider-mode-rules.js";
 import type { Provider } from "../components/injection.js";
 import type { ApplicationOptions } from "./application.js";
-import { softLimitProblemsOf, type SoftLimitOptions } from "./soft-limits.js";
+import type { SoftLimitOptions } from "./soft-limits.js";
 
 /**
  * `shutdownTimeout` and `compensationTimeout` bound a timer: above `MAX_TIMEOUT` (24 hours) Node
@@ -40,6 +40,53 @@ export const withNamedModelProvider = (options: ApplicationOptions): readonly Pr
     ...(options.modelProvider === undefined ? [] : [options.modelProvider]),
   ]),
 ];
+
+const isPositiveFinite = (value: unknown): boolean =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
+/** The problems of the ceilings: each a number above 0. */
+function ceilingProblemsOf(limits: SoftLimitOptions): string[] {
+  const keys = ["maxExpectedDuration", "maxExpectedOutputTokens", "maxExpectedUsd"] as const;
+  return keys.flatMap((key) =>
+    limits[key] === undefined || isPositiveFinite(limits[key])
+      ? []
+      : [`${key} must be a number above 0, got ${String(limits[key])}`],
+  );
+}
+
+/** The problems of the factor and the mark: a factor above 1, a boolean. */
+function factorProblemsOf({ exceedP99Factor, markAnomaly }: SoftLimitOptions): string[] {
+  const isFactor =
+    typeof exceedP99Factor === "number" && Number.isFinite(exceedP99Factor) && exceedP99Factor > 1;
+  return [
+    ...(exceedP99Factor === undefined || isFactor
+      ? []
+      : [`exceedP99Factor must be a number above 1, got ${String(exceedP99Factor)}`]),
+    ...(markAnomaly === undefined || typeof markAnomaly === "boolean"
+      ? []
+      : [`markAnomaly must be true or false, got ${String(markAnomaly)}`]),
+  ];
+}
+
+/**
+ * The problems of a declared `softLimits` (`[soft-limits.invalid-threshold]`): a factor that is not a
+ * finite number above 1, a ceiling that is not a finite number above 0, a `markAnomaly` that is not a
+ * boolean, or limits that set nothing.
+ */
+export function softLimitProblemsOf(limits: SoftLimitOptions): readonly string[] {
+  const problems = [...factorProblemsOf(limits), ...ceilingProblemsOf(limits)];
+  const sets = [
+    limits.exceedP99Factor,
+    limits.maxExpectedDuration,
+    limits.maxExpectedOutputTokens,
+    limits.maxExpectedUsd,
+  ].some((value) => value !== undefined);
+  return sets || problems.length > 0
+    ? problems
+    : [
+        "it sets no threshold: give exceedP99Factor, maxExpectedDuration, maxExpectedOutputTokens or maxExpectedUsd",
+      ];
+}
 
 /** A declared `softLimits` that holds a threshold no run can be held to (#1550). */
 export const softLimitViolations = (

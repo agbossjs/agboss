@@ -98,10 +98,7 @@ export async function observersOf(
   return {
     observer,
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
-    expectationMeters:
-      metrics === undefined
-        ? {}
-        : { onEnded: metrics.executionEnded, onSoftLimit: metrics.softLimitExceeded },
+    expectationMeters: metrics === undefined ? {} : metrics.executionMeters,
     onNewerFormat:
       metrics === undefined
         ? undefined

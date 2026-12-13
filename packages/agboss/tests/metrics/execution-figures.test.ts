@@ -9,11 +9,7 @@ import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { EXECUTION_DURATION_BUCKETS } from "../../src/metrics/metric-catalog.js";
 import { execute } from "../helpers/flow.js";
-import {
-  CeilingApplication,
-  PacedStart,
-  pace,
-} from "../app/fixtures/soft-limits.application.js";
+import { CeilingApplication, PacedStart, pace } from "../app/fixtures/soft-limits.application.js";
 import { collect, instanceMeter, valueOf } from "./support/metric-reader.js";
 
 const meter = instanceMeter();
@@ -36,7 +32,10 @@ describe("#1550: the execution histograms and the soft-limit counter", () => {
     expect(duration?.data.dataPointType).toBe(DataPointType.HISTOGRAM);
     if (duration?.data.dataPointType !== DataPointType.HISTOGRAM) return;
     const [point] = duration.data.dataPoints;
-    expect(point?.attributes).toEqual({ workflow: "ceiling-workflow", start: "paced-workflow-start" });
+    expect(point?.attributes).toEqual({
+      workflow: "ceiling-workflow",
+      start: "paced-workflow-start",
+    });
     expect(point?.value.count).toBe(1);
     expect(point?.value.sum).toBe(30);
     expect(point?.value.buckets.boundaries).toEqual([...EXECUTION_DURATION_BUCKETS]);

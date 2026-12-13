@@ -6,6 +6,12 @@ import type { AssembledApplication } from "./assemble.js";
 import { ExpectationRecorder, type ExpectationRecorderParts } from "./expectation-reservoir.js";
 import { softLimitsOver, type SoftLimitOptions } from "./soft-limits.js";
 
+/** What an instance's expectations are made of: its clock and build, and where its figures are metered. */
+export type ExpectationParts = {
+  readonly clock: Clock;
+  readonly ownBuild: OwnBuild | undefined;
+} & Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
+
 /**
  * The instance's expectations (#1550): the window of its ended executions, the identity their summaries are
  * stamped with — its build and snapshot (read when an execution ends: the build registers after the
@@ -14,15 +20,13 @@ import { softLimitsOver, type SoftLimitOptions } from "./soft-limits.js";
  */
 export function expectationsOf(
   assembled: AssembledApplication,
-  parts: {
-    readonly clock: Clock;
-    readonly ownBuild: OwnBuild | undefined;
-  } & Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">,
+  parts: ExpectationParts,
 ): ExpectationRecorder {
   const limits = new Map<string, SoftLimitOptions | undefined>(
     assembled.workflows.map((workflow) => {
       const declaration = declarationOf(workflow.graph.type);
-      const own = declaration?.kind === ComponentKind.Workflow ? declaration.options.softLimits : undefined;
+      const own =
+        declaration?.kind === ComponentKind.Workflow ? declaration.options.softLimits : undefined;
       return [workflow.config.name, softLimitsOver(assembled.softLimits, own)];
     }),
   );

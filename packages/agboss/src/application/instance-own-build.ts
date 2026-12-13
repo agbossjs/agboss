@@ -1,4 +1,7 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { describedDataOf } from "../describe/describe-data.js";
+import type { ExpectationRecorder } from "./expectation-reservoir.js";
+import type { ExpectationParts } from "./instance-expectations.js";
 import { OwnBuild } from "../app/own-build.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -71,3 +74,10 @@ export const withBuild = <
   ...instance,
   remoteChildren: { ...instance.remoteChildren, build: () => own.ownBuild?.ref },
 });
+
+/** The instance's expectations (#1550), their module loaded when the instance is built, never with the root. */
+export const expectationsOf = async (
+  assembled: AssembledApplication,
+  parts: ExpectationParts,
+): Promise<ExpectationRecorder> =>
+  (await lazyLoad(import("./instance-expectations.js"))).expectationsOf(assembled, parts);

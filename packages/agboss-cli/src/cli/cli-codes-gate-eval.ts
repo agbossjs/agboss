@@ -119,4 +119,18 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
       "a run or trace passed to agboss eval calibrate --live has no recorded judge inputs (missing EvalRunResult.judged, compacted payload, or verdict-only score-traces file)",
     fix: "re-run with --report to capture judged snapshots, or pass an agboss executions export file for --live --traces",
   },
+  {
+    code: "eval.percentile-regressed",
+    kind: "quality",
+    means:
+      "an eval gate's p95 latency or spend per case went past its maxLatencyP95IncreasePct / maxCostP95IncreasePct against the suite's baseline (#1550)",
+    fix: "find what made the suite slower or dearer, or move the baseline with agboss eval run --save-baseline once it is intended",
+  },
+  {
+    code: "stats.unreadable",
+    kind: "usage",
+    means:
+      "a --stats file is none of an agboss executions stats file, an executions export JSONL or an eval baseline or run artifact",
+    fix: "write one with agboss executions stats --output <file>",
+  },
 ];

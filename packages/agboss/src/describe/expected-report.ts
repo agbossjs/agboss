@@ -68,7 +68,13 @@ export function expectedReportLines(
   ): readonly [string, string] => [
     name,
     LABELS.map((label) =>
-      figureText(label, { value: pick(label), n, format, worst: against?.worst, per: against?.per }),
+      figureText(label, {
+        value: pick(label),
+        n,
+        format,
+        worst: against?.worst,
+        per: against?.per,
+      }),
     ).join(" · "),
   ];
   const rows = [

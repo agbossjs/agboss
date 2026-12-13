@@ -621,3 +621,60 @@ The built-in transcriber and redactor are model calls billed under `files:transc
 category `CostCategory.Files` — `CostReport.byCategory` has a `files` key. A project's own transcriber or redactor reports its `cost`, billed as `CostSource.Tool` under the
 same caller. The budget is checked before each call; a transcription or a redacted copy is made once per
 execution. See [Files for models](Files-for-models).
+
+## Expected cost and latency beside the worst case (#1550)
+
+`agboss check` and `agboss describe` print the **worst case** of one call of each start: the deterministic upper bound
+from `maxSteps`, timeouts, `maxTokens` and `maxModelCalls`. It is the safety net, and it is rarely approached. For
+capacity and spend planning the framework also reports what actually ran: the **p50, p95 and p99** of each start's
+active time, output tokens and spend, from its finished root executions.
+
+- **Active time** is the wall time without the time a human or a channel was asked (the union of every pause of the
+  tree, overlapping pauses of parallel children counted once), so it compares with the worst case's compute seconds.
+  The wall time is kept beside it.
+- **Samples are enough or unknown.** A p50 needs 10 finished runs, a p95 20, a p99 100; below that the figure is
+  `unknown (n=9, need ≥10)`, never an extrapolation. A failed, stopped or cancelled run is counted apart
+  (`nonFinishedCount`) and never lowers a percentile.
+- **Builds and profiles are never mixed:** figures are partitioned by `(workflow, start, profile, snapshotHash)`;
+  `--build all` joins builds and says `mixedBuilds`. The execution history and an eval are two sources, never one
+  distribution.
+- **Where it comes from.** Every ended root execution's `ExecutionHistoryRecord` keeps a compact `treeSummary`
+  (cost, tokens, active, wall and pause-wait time, build, snapshot, profile — numbers only) that survives a payload
+  compaction (#865); an instance also keeps its latest 1,000 per start in memory, whatever its retention, for
+  `app.executionExpectations(query?)`, the readiness summary and the soft limits. Records written before #1550 are read
+  through their spend and times, without any wait.
+
+```
+agboss executions stats --all-tenants --output .agboss/stats.json
+agboss check --stats .agboss/stats.json
+agboss describe --stats .agboss/stats.json
+```
+
+`executions stats` (`--window 7d`, `--max-samples 1000`, `--build current|<id>|all`, `--profile`, a tenant or
+`--all-tenants`) writes a file with no tenant id, no execution id and no value. `check --stats` / `describe --stats`
+also take an `executions export` JSONL or an eval `.baseline.json` / `.run.json` and print the rows right under
+`Worst case of one <start> call`, with p95 and p99 as a share of the worst case; a file of another build is marked
+`[stats.mixed-builds]`. Without `--stats` the check reads nothing but the source.
+
+### Soft tail limits
+
+```ts
+@Workflow({ …, softLimits: { exceedP99Factor: 1.5, maxExpectedUsd: usd(0.5) } })
+// or @Application({ defaults: { softLimits: { maxExpectedDuration: seconds(30) } } })
+```
+
+A finished run above `p99 × exceedP99Factor` of its start's rolling window (once it has 100 samples) or above a
+`maxExpected*` ceiling is **marked, never failed**: `execution.soft-limit-exceeded` in the log,
+`agboss.instance.executions.soft_limit_exceeded`, `onExecutionSoftLimitExceeded`, and the anomaly
+`soft-limit.p99-exceeded` on its history record, so a payload compaction keeps its whole trace for
+`agboss eval mine-traces`. `markAnomaly: false` turns the mark off. A bad threshold is `[soft-limits.invalid-threshold]`.
+Hard bounds (`maxSteps`, timeouts, `maxTokens`, `@Budget`) are unchanged, and readiness stays `Healthy`.
+
+### Eval ratchets
+
+`gates.yaml` `eval` lines `maxLatencyP95IncreasePct` and `maxCostP95IncreasePct` fail `gate run` (exit 5,
+`eval.percentile-regressed`) when a suite's p95 latency or spend per case is that much above its baseline's, once both
+have 20 cases. Production history never gates a pull request.
+
+Planning with these figures: size capacity from the p95 and the p99 times the rate you expect, keep the worst case as the
+bound you are willing to pay in the tail, and read `soft_limit_exceeded` as the rate of the outliers whose traces were kept.

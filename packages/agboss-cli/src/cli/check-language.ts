@@ -89,8 +89,7 @@ export async function languageCheck(context: CommandContext): Promise<LanguageCh
   // --stats (#1550) reads a file for the report only: with none, the report is the one of the source alone
   const statsPath = textOption(context.values, "stats");
   const stats = statsPath === undefined ? undefined : readStatsFile(context, statsPath);
-  const report =
-    assembly.kind === "failed" ? undefined : checkReportOf(assembly.assembled, stats);
+  const report = assembly.kind === "failed" ? undefined : checkReportOf(assembly.assembled, stats);
   if (report !== undefined) [...report.lines, ""].forEach(context.say);
   // Loop 0 of the eval pipeline (#396 S5): the suites assembled on the application that assembled
   const suites =

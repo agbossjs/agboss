@@ -53,11 +53,21 @@ const recordOf = (index: number): ExecutionHistoryRecord => {
     threadId: `thread-${String(index)}`,
     tenantId: index % 2 === 0 ? "acme-secret-tenant" : "globex-secret-tenant",
     application: { name: "sqlite-history-application", version: "1.0.0", instanceId: "i-1" },
-    workflow: { name: "eval-desk-workflow", version: "1.0.0", startedVersion: "1.0.0", configHash: "c" },
+    workflow: {
+      name: "eval-desk-workflow",
+      version: "1.0.0",
+      startedVersion: "1.0.0",
+      configHash: "c",
+    },
     status: ExecutionHistoryStatus.Finished,
     startedAt: startedAt.toISOString(),
     endedAt: new Date(startedAt.getTime() + wall).toISOString(),
-    start: { name: START, kind: ComponentKind.WorkflowStart, promptHash: undefined, schemaHash: undefined },
+    start: {
+      name: START,
+      kind: ComponentKind.WorkflowStart,
+      promptHash: undefined,
+      schemaHash: undefined,
+    },
     input: { text: "Refund order 7 for secret-customer@example.com" },
     contexts: { tenant: {}, execution: {} },
     treeSummary: {
@@ -99,7 +109,16 @@ describe("#1550 AC2: agboss executions stats", () => {
     const text = readFileSync(join(CWD, "stats.json"), "utf8");
     for (const secret of ["secret-tenant", "secret-execution", "secret-customer", "thread-"])
       expect(text).not.toContain(secret);
-    const file = read("stats.json") as { kind: string; stats: { sampleCount: number; mixedBuilds: boolean; activeDurationMs: Record<string, number>; wallDurationMs: Record<string, number>; spendUsd: Record<string, number> }[] };
+    const file = read("stats.json") as {
+      kind: string;
+      stats: {
+        sampleCount: number;
+        mixedBuilds: boolean;
+        activeDurationMs: Record<string, number>;
+        wallDurationMs: Record<string, number>;
+        spendUsd: Record<string, number>;
+      }[];
+    };
     expect(file.kind).toBe("agboss.expectation-stats");
     const [one] = file.stats;
     expect(one?.sampleCount).toBe(120);
@@ -156,10 +175,14 @@ const statsFileOf = (count: number, snapshotHash: string): string =>
       application: "report-application",
       generatedAt: new Date(2_000),
       source: "execution-history",
-      stats: computeStartExpectations(samplesOf(count, snapshotHash), { build: "all", windowMs: 1e12 }, {
-        source: "execution-history",
-        nowMs: 5_000,
-      }),
+      stats: computeStartExpectations(
+        samplesOf(count, snapshotHash),
+        { build: "all", windowMs: 1e12 },
+        {
+          source: "execution-history",
+          nowMs: 5_000,
+        },
+      ),
     }),
   );
 
@@ -180,8 +203,11 @@ describe("#1550 AC2: check --stats and describe --stats beside the worst case", 
     const json = envelope(
       await agboss(["check", "--application", REPORT, "--stats", "full.json", "--json"], CWD),
     );
-    const starts = (json.result as { report: { starts: { start: string; expected?: unknown }[] } }).report.starts;
-    expect(starts.find((one) => one.start === REPORT_START)?.expected).toMatchObject({ sampleCount: 120 });
+    const starts = (json.result as { report: { starts: { start: string; expected?: unknown }[] } })
+      .report.starts;
+    expect(starts.find((one) => one.start === REPORT_START)?.expected).toMatchObject({
+      sampleCount: 120,
+    });
     expect(JSON.stringify(json)).not.toContain("expectedLines");
   });
 
@@ -213,7 +239,10 @@ describe("#1550 AC2: check --stats and describe --stats beside the worst case", 
       }),
     );
     writeFileSync(join(CWD, "export.jsonl"), `${lines.join("\n")}\n`);
-    const call = await agboss(["describe", "--application", REPORT, "--stats", "export.jsonl"], CWD);
+    const call = await agboss(
+      ["describe", "--application", REPORT, "--stats", "export.jsonl"],
+      CWD,
+    );
 
     expect(call.code).toBe(0);
     expect(call.stdout).toMatch(
@@ -224,7 +253,10 @@ describe("#1550 AC2: check --stats and describe --stats beside the worst case", 
   it("a file that is no stats file is stats.unreadable (exit 2)", async () => {
     writeFileSync(join(CWD, "bad.json"), "{}");
     const bad = await agboss(["check", "--application", REPORT, "--stats", "bad.json"], CWD);
-    const missing = await agboss(["check", "--application", REPORT, "--stats", "nope.json", "--json"], CWD);
+    const missing = await agboss(
+      ["check", "--application", REPORT, "--stats", "nope.json", "--json"],
+      CWD,
+    );
 
     expect(bad.code).toBe(2);
     expect(bad.stderr + bad.stdout).toContain("is not a stats file");

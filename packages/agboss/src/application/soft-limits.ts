@@ -54,43 +54,6 @@ export function softLimitsOver(
   return inherited === undefined && own === undefined ? undefined : { ...inherited, ...own };
 }
 
-/** A finite number above `floor` (or at it, when `isClosed`), else the text of why not. */
-const isPositiveFinite = (value: unknown): boolean =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
-
-/**
- * The problems of a declared `softLimits` (`[soft-limits.invalid-threshold]`): a factor that is not a
- * finite number above 1, a ceiling that is not a finite number above 0, a `markAnomaly` that is not a
- * boolean, or limits that set nothing.
- */
-export function softLimitProblemsOf(limits: SoftLimitOptions): readonly string[] {
-  const problems: string[] = [];
-  const { exceedP99Factor } = limits;
-  if (
-    exceedP99Factor !== undefined &&
-    !(typeof exceedP99Factor === "number" && Number.isFinite(exceedP99Factor) && exceedP99Factor > 1)
-  )
-    problems.push(`exceedP99Factor must be a number above 1, got ${String(exceedP99Factor)}`);
-  for (const key of ["maxExpectedDuration", "maxExpectedOutputTokens", "maxExpectedUsd"] as const) {
-    const value = limits[key];
-    if (value !== undefined && !isPositiveFinite(value))
-      problems.push(`${key} must be a number above 0, got ${String(value)}`);
-  }
-  if (limits.markAnomaly !== undefined && typeof limits.markAnomaly !== "boolean")
-    problems.push(`markAnomaly must be true or false, got ${String(limits.markAnomaly)}`);
-  const sets = [
-    limits.exceedP99Factor,
-    limits.maxExpectedDuration,
-    limits.maxExpectedOutputTokens,
-    limits.maxExpectedUsd,
-  ].some((value) => value !== undefined);
-  if (!sets && problems.length === 0)
-    problems.push(
-      "it sets no threshold: give exceedP99Factor, maxExpectedDuration, maxExpectedOutputTokens or maxExpectedUsd",
-    );
-  return problems;
-}
-
 /** The rolling distribution of the window the run is compared with: the three figures' triplets. */
 export interface RollingBaseline {
   readonly sampleCount: number;

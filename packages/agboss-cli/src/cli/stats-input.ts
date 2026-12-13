@@ -7,7 +7,11 @@ import {
   type ExpectationSample,
 } from "@agboss/core/internal";
 import type { EvalRunReport } from "@agboss/core/eval";
-import type { StartExpectationStats } from "@agboss/core";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+  type StartExpectationStats,
+} from "@agboss/core";
 import type { CommandContext } from "./context.js";
 import { CliError } from "./errors.js";
 import { EVAL_BASELINE_KIND } from "../eval/baseline-compact.js";
@@ -22,9 +26,14 @@ import { tierOf } from "../eval/run-options.js";
  */
 
 const unreadable = (path: string, why: string): CliError =>
-  new CliError("usage", "stats.unreadable", `${path} is not a stats file this agboss reads: ${why}`, {
-    hint: "write one with agboss executions stats --output <file>, or pass an executions export or an eval baseline / run artifact",
-  });
+  new CliError(
+    "usage",
+    "stats.unreadable",
+    `${path} is not a stats file this agboss reads: ${why}`,
+    {
+      hint: "write one with agboss executions stats --output <file>, or pass an executions export or an eval baseline / run artifact",
+    },
+  );
 
 /** One eval case's means as a sample: its latency is both active and wall time; its tokens are the total, so output tokens stay unknown. */
 function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
@@ -33,12 +42,14 @@ function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
   const samples: ExpectationSample[] = ran.flatMap((one) => {
     const metrics = one.metrics;
     if (metrics === undefined) return [];
-    const latency = metrics.latencyMs ?? 0;
+    // a case with no measured latency says nothing of the time: left out, never a zero
+    const latency = metrics.latencyMs;
+    if (latency === undefined) return [];
     return [
       {
         workflow: report.workflow.name,
         start: report.start,
-        status: "finished" as ExpectationSample["status"],
+        status: ExecutionHistoryStatus.Finished,
         endedAtMs: nowMs,
         summary: {
           totalUsd: metrics.usd,
@@ -64,7 +75,10 @@ function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
 }
 
 /** The stats a file holds, read by its marker. */
-export function readStatsFile(context: CommandContext, path: string): readonly StartExpectationStats[] {
+export function readStatsFile(
+  context: CommandContext,
+  path: string,
+): readonly StartExpectationStats[] {
   let text: string;
   try {
     text = readFileSync(resolve(context.io.cwd, path), "utf8");
@@ -72,7 +86,7 @@ export function readStatsFile(context: CommandContext, path: string): readonly S
     throw unreadable(path, "it cannot be read");
   }
   const lines = text.split("\n").filter((line) => line.trim() !== "");
-  const first: unknown = (() => {
+  const first = ((): unknown => {
     try {
       return JSON.parse(lines[0] ?? "");
     } catch {
@@ -83,7 +97,7 @@ export function readStatsFile(context: CommandContext, path: string): readonly S
   if (kindOf(first) === "agboss.execution-record") {
     const samples = lines.flatMap((line) => {
       try {
-        const sample = sampleOfRecord(JSON.parse(line) as never);
+        const sample = sampleOfRecord(JSON.parse(line) as ExecutionHistoryRecord);
         return sample === undefined ? [] : [sample];
       } catch {
         return [];

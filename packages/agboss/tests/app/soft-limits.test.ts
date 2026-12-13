@@ -76,9 +76,9 @@ describe("#1550 AC3: soft limits over a rolling window", () => {
     expect(stats?.activeDurationMs.p99).toBe(1000);
     const readiness = await app.checkReadiness();
     expect(readiness.status).toBe(HealthStatus.Healthy);
-    expect(
-      readiness.components.find((one) => one.name === "execution-expectations")?.status,
-    ).toBe(HealthStatus.Healthy);
+    expect(readiness.components.find((one) => one.name === "execution-expectations")?.status).toBe(
+      HealthStatus.Healthy,
+    );
     // a compaction far in the future strips the unmarked, never the marked one
     const rows = new Map(
       (await history.findAllByExecutionId(slow.executionId)).map((one) => [one.executionId, one]),
@@ -88,10 +88,13 @@ describe("#1550 AC3: soft limits over a rolling window", () => {
 
   test("with fewer than 100 samples the factor never fires", async ({ app, clock }) => {
     pace.clock = clock;
-    for (let run = 0; run < 20; run += 1) await execute(app, PacedStart, { text: `r${String(run)}` });
+    for (let run = 0; run < 20; run += 1)
+      await execute(app, PacedStart, { text: `r${String(run)}` });
     pace.next = seconds(60);
     const slow = await execute(app, PacedStart, { text: "slow" });
-    const [kept] = await app.resolve(ExecutionHistoryRepository).findAllByExecutionId(slow.executionId);
+    const [kept] = await app
+      .resolve(ExecutionHistoryRepository)
+      .findAllByExecutionId(slow.executionId);
 
     expect(kept?.anomalies).toEqual([]);
     expect(softSeen).toEqual([]);
@@ -102,17 +105,17 @@ describe("#1550 AC3: soft limits over a rolling window", () => {
 });
 
 describe("#1550 AC3: a static ceiling with no history kept", () => {
-  ceilingTest("a run past maxExpectedDuration still finishes, and the window holds it", async ({
-    app,
-    clock,
-  }) => {
-    pace.clock = clock;
-    pace.next = seconds(30);
-    const result = await execute(app, PacedStart, { text: "slow" });
+  ceilingTest(
+    "a run past maxExpectedDuration still finishes, and the window holds it",
+    async ({ app, clock }) => {
+      pace.clock = clock;
+      pace.next = seconds(30);
+      const result = await execute(app, PacedStart, { text: "slow" });
 
-    expect(result.status).toBe(ExecutionStatus.Finished);
-    const [stats] = await app.executionExpectations();
-    expect(stats?.sampleCount).toBe(1);
-    expect(stats?.activeDurationMs).toEqual({ p50: null, p95: null, p99: null });
-  });
+      expect(result.status).toBe(ExecutionStatus.Finished);
+      const [stats] = await app.executionExpectations();
+      expect(stats?.sampleCount).toBe(1);
+      expect(stats?.activeDurationMs).toEqual({ p50: null, p95: null, p99: null });
+    },
+  );
 });
