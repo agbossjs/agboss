@@ -1,7 +1,7 @@
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { passesOf, type DrainSteps } from "./drain-passes.js";
-import { keepExecutionRecord, historyEndOf, historyRestOf } from "./execution-history.js";
+import { historyEndOf, historyRestOf, keepExecutionRecord } from "./execution-history.js";
 import { cancelCauseOf } from "./cancelled-output.js";
 import { isHandedOver } from "./handed-over.js";
 import { leaseScope } from "./lease-scope.js";

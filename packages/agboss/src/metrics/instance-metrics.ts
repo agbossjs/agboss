@@ -20,6 +20,8 @@ import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/bu
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 import { pauseTallyOn } from "./pause-metrics.js";
 import { counterOf, metricsObserverOf, unknownCostTallyOf } from "./metrics-observer.js";
+import { executionMetersOn } from "./execution-figures.js";
+import type { ExpectationRecorderParts } from "../application/expectation-reservoir.js";
 import { HeldLeaseTally } from "./held-lease-tally.js";
 import { heldGaugesOf } from "./held-metrics.js";
 
@@ -177,6 +179,8 @@ export class InstanceMetrics {
   readonly storeCallsTimedOut: Counter;
   /** Where an execution left to a newer build, for a snapshot format this one does not read, is counted (#1465). */
   readonly resumeSkippedNewerFormat: Counter;
+  /** Where an ended execution's figures and a soft-limit breach are recorded (#1550). */
+  readonly executionMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
   /** Where what the hold policy did on its own is counted (#1552). */
   readonly holdPolicyActions: Counter;
   readonly #meter: Meter;
@@ -185,6 +189,7 @@ export class InstanceMetrics {
   constructor(sources: MetricSources) {
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
     this.observer = metricsObserverOf(this.#meter);
+    this.executionMeters = executionMetersOn(this.#meter, sources.log);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
     this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
     this.holdPolicyActions = counterOf(this.#meter, METRICS.holdPolicyActions);

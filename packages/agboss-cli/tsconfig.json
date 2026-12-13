@@ -16,6 +16,7 @@
     "../agboss/.agboss/types.d.ts",
     "vitest.config.ts",
     "vitest.mutation-source-digest.config.ts",
+    "vitest.mutation-expectations.config.ts",
     "vitest.mutation-stream.config.ts",
     "vitest.mutation-supply-chain.config.ts",
     "vitest.mutation-trust-baseline.config.ts",

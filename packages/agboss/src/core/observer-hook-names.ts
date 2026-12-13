@@ -7,6 +7,7 @@ export const HOOKS: Readonly<Record<ObserverHook, true>> = {
   onExecutionResume: true,
   onExecutionEnd: true,
   onExecutionStop: true,
+  onExecutionSoftLimitExceeded: true,
   onExecutionCancel: true,
   onExecutionError: true,
   onExecutionRejected: true,

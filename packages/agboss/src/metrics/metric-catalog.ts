@@ -7,9 +7,15 @@
  */
 
 import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
+import { EXECUTION_METRICS } from "./execution-metric-specs.js";
 import { HOLD_METRICS } from "./metric-catalog-holds.js";
 
 export { MetricKind, type MetricSpec } from "./metric-spec.js";
+export {
+  EXECUTION_DURATION_BUCKETS,
+  EXECUTION_SPEND_BUCKETS,
+  EXECUTION_TOKEN_BUCKETS,
+} from "./execution-metric-specs.js";
 
 /** The bounds, in seconds, of how long a pause waits for its answer: 1 min to 3 days (#943). */
 export const TIME_TO_ANSWER_BUCKETS: readonly number[] = [60, 300, 900, 3600, 14400, 86400, 259200];
@@ -80,6 +86,7 @@ export const METRICS = {
     "Executions that ended on the instance, children included, by workflow and outcome",
     ["workflow", "outcome"],
   ),
+  ...EXECUTION_METRICS,
   unknownCosts: counter(
     "agboss.instance.costs.unknown",
     "{pass}",

@@ -8,6 +8,7 @@ import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import { CircuitBreaker, circuitOpenKeyOf } from "../models/circuit-breaker.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { seconds, type Milliseconds } from "../units/index.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import { probe, type ProbeOutcome } from "./health-probe.js";
 import { HealthComponentKind, HealthStatus, type HealthComponentReport } from "./health-check.js";
 import type { HealthSources, ProjectHealthCheck } from "./health-sources.js";
@@ -236,8 +237,15 @@ const heldProbe = (sources: HealthSources): Promise<HealthComponentReport> =>
     },
   );
 
+/** The expected cost and latency of the instance's starts (#1550), once its window holds a sample; its module loads then, never with the root. */
+const expectationsProbe = (sources: HealthSources): Promise<HealthComponentReport>[] =>
+  (sources.expectations?.expectations().length ?? 0) === 0
+    ? []
+    : [lazyLoad(import("./expectations-probe.js")).then((m) => m.expectationsReport(sources))];
+
 /** Every readiness-only check, started now. */
 export const readinessProbes = (sources: HealthSources): Promise<HealthComponentReport>[] => [
+  ...expectationsProbe(sources),
   ...storeProbes(sources),
   ...providerProbes(sources),
   heldProbe(sources),

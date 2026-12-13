@@ -17,6 +17,7 @@ import type {
   WorkflowExecutionLimits,
   WorkflowOptions,
 } from "../../flow/decorators/workflow.js";
+import type { SoftLimitOptions } from "../../application/soft-limits.js";
 import type { HoldPolicy } from "../../application/hold-policy.js";
 import { HoldReason } from "../../infrastructure/execution-hold.js";
 import { optionKeys } from "../option-keys.js";
@@ -79,8 +80,17 @@ const WORKFLOW_DEFAULTS = optionKeys<WorkflowDefaults>()(
   },
 );
 
+/** The keys of soft tail limits (#1550): `@Workflow({ softLimits })` and `defaults.softLimits`. */
+const SOFT_LIMIT_KEYS = optionKeys<SoftLimitOptions>()([
+  "exceedP99Factor",
+  "maxExpectedDuration",
+  "maxExpectedOutputTokens",
+  "maxExpectedUsd",
+  "markAnomaly",
+]);
+
 const APPLICATION_DEFAULTS = optionKeys<ApplicationDefaults>()(
-  ["files", "models", "router", "guardrail", "tools", "actions", "workflows"],
+  ["files", "models", "router", "guardrail", "tools", "actions", "workflows", "softLimits"],
   {
     files: FILE_DEFAULTS,
     models: MODEL_DEFAULTS,
@@ -89,6 +99,7 @@ const APPLICATION_DEFAULTS = optionKeys<ApplicationDefaults>()(
     tools: TOOL_DEFAULTS,
     actions: ACTION_DEFAULTS,
     workflows: CHILD_DEFAULTS,
+    softLimits: SOFT_LIMIT_KEYS,
   },
 );
 
@@ -161,9 +172,11 @@ export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
     "memory",
     "filePolicy",
     "promptVariables",
+    "softLimits",
     "holdPolicy",
   ],
   {
+    softLimits: SOFT_LIMIT_KEYS,
     holdPolicy: HOLD_POLICY_KEYS,
     defaults: WORKFLOW_DEFAULTS,
     executionLimits: optionKeys<WorkflowExecutionLimits>()([

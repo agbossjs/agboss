@@ -47,6 +47,7 @@ import {
   mcpIdentityOf,
   observedBy,
   clockPartsOf,
+  lazyBudgetsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
@@ -57,11 +58,9 @@ import { componentsAtStart } from "./start-components.js";
 import { piiFor } from "./pii-parts.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
-import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
+import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { AuditLogWriter } from "./execution-leases.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
-import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
-import type { BudgetHandler } from "../budgets/budget.js";
 import type { Class } from "../components/injection.js";
 import { lifecycleOf } from "./workflow-lifecycle.js";
 import {
@@ -71,6 +70,7 @@ import {
 import type { GraphDeps } from "../graph/deps.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
+import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
 export interface AppDeps extends AgentExecutionDeps<string> {
@@ -95,6 +95,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   readonly replies: ReplyReaderParts;
   /** What keeps each root execution\'s record (#401), when the application keeps them. */
   readonly executionHistory?: ExecutionHistoryKeeper | undefined;
+  /** The instance's window of ended executions and its soft limits (#1550); absent for a workflow on its own. */
+  readonly expectations?: ExpectationRecorder | undefined;
   /**
    * Runs `onStop` of the components, waits for `executionsDone` (the running executions), runs
    * `onDestroy`, then closes MCP connections, tracing and the stores it opened.
@@ -174,6 +176,8 @@ export interface WorkflowDepsParts {
   /** The instance's build (#1461), checked at start. */
   readonly build?: StartedBuild;
   readonly ownBuild?: OwnBuild;
+  /** The instance's window of ended executions and its soft limits (#1550). */
+  readonly expectations?: ExpectationRecorder | undefined;
   readonly infrastructure: Infrastructure;
   /** The application's instances in creation order; absent = this workflow runs its own hooks. */
   readonly created?: unknown[];
@@ -204,21 +208,6 @@ export interface WorkflowDepsParts {
   /** The instance's pause notices (#940): each workflow's seam is made with them; absent = none. */
   readonly notices?: PauseNoticeHub;
 }
-
-/** The application's budgets as a workflow runs them: instances from its container, its ledger. */
-const budgetsOf = (
-  listing: BudgetListing | undefined,
-  container: { readonly get: <T>(token: Class<T>) => T },
-  infrastructure: Infrastructure,
-): ApplicationBudgets | undefined =>
-  listing === undefined
-    ? undefined
-    : {
-        ...listing,
-        resolve: (budget) => container.get(budget as Class<BudgetHandler>),
-        ledger: infrastructure.costLedger,
-        clock: businessClockOf(infrastructure), // a budget's day and month are the business time (#884)
-      };
 
 /**
  * The run dependencies of one workflow of an application: its model providers behind the model
@@ -260,7 +249,7 @@ export async function createWorkflowDeps(
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
   const tracing = await tracingFor(options, pii.observability, config.name, parts);
   const components = componentsAtStart(bundle, services);
-  const budgets = budgetsOf(parts.budgets, components.container, parts.infrastructure);
+  const budgets = await lazyBudgetsOf(parts.budgets, components.container, parts.infrastructure);
   const own = ownNoticesOf(parts.notices);
   const deps = {
     config,
@@ -276,6 +265,7 @@ export async function createWorkflowDeps(
     pii,
     budgets,
     ...buildDepsOf(parts),
+    ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
     turns,
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
     tracing,

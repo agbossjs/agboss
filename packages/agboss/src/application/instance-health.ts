@@ -1,3 +1,4 @@
+import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { Class } from "../components/injection.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -48,6 +49,8 @@ export interface InstanceHealthParts {
   readonly stepSlots?: StepCapacity | undefined;
   /** The build the instance runs (#1461). */
   readonly build?: StartedBuild | undefined;
+  /** The instance's window of ended executions (#1550): readiness summarizes it. */
+  readonly expectations?: ExpectationRecorder | undefined;
 }
 
 /** The project's checks, each with its instance (created at start: its dependencies fail there). */
@@ -82,5 +85,6 @@ export function instanceHealthOf(
     storage: assembled.storage,
     stepSlots: parts.stepSlots,
     build: parts.build,
+    expectations: parts.expectations,
   });
 }

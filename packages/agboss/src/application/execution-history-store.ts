@@ -6,6 +6,7 @@ import { resolvedStorageOf } from "../storage/storage-assembly.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
 import { applicationOf } from "./assemble.js";
 import type { BuildApplicationOptions } from "./create-app.js";
+import { assemblySnapshotHashOf } from "../describe/assembly-snapshot.js";
 import { contextsOf } from "./instance-contexts.js";
 
 /**
@@ -19,6 +20,10 @@ export interface OpenedExecutionHistory {
   /** Whether it keeps its history (`@Application({ retention: { executionRecords } })`). */
   readonly isKept: boolean;
   readonly history: ExecutionHistoryRepository;
+  /** The digest of the assembly's resume snapshot: what its executions are stamped with (#1550). */
+  readonly snapshotHash: string;
+  /** The profiles it was opened under, as an execution's summary names them (`prod+economy`; `base` for none). */
+  readonly profile: string;
   /** Stops and destroys what was created (the SQLite connection). */
   readonly close: () => Promise<void>;
 }
@@ -58,6 +63,8 @@ export async function openExecutionHistory(
     application: assembled.name,
     isKept: assembled.executionRecordRetention !== undefined,
     history: executionHistory,
+    snapshotHash: assemblySnapshotHashOf(assembled),
+    profile: assembled.profiles.length === 0 ? "base" : assembled.profiles.join("+"),
     close: () => stopComponents(created),
   };
 }

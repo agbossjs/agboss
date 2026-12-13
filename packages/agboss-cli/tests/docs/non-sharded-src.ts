@@ -16,6 +16,10 @@ const reviewed = (reason: string, names: readonly string[]): [string, string][] 
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the eval stage's step after its suites ran: the blind-node gate, then the p95 ratchets of the policy (#1550) — a composition of two reviewed parts, `gate-eval-blind.ts` and `gates-percentile-policy.ts` (shard `expectations`); the ratchets' figures and their notes are killed by tests/cli/gate-eval-percentiles.test.ts",
+    ["src/cli/gate-eval-ratchets.ts"],
+  ),
+  ...reviewed(
     "the analyses `agboss check` and the gate print findings from (#997): the tests' reach and tiers, the state and writes a project declares; a finding is advice on a project's code, and none decides a signature, an approval, a spend, a lease or a fence",
     [
       "src/analysis/effects.ts",

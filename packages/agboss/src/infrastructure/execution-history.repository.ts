@@ -23,6 +23,7 @@ export {
   type ExecutionContextRecord,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
+  type ExecutionTreeSummary,
 } from "./execution-history-types.js";
 import type { Page } from "../app/page.js";
 import {

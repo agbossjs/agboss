@@ -119,6 +119,18 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/application/pii-secret-rule.ts"],
   ),
   ...reviewed(
+    "the expected cost and latency's seams (#1550): declarations, wiring and the moved parts of an existing function — the figures themselves are in the `expectations` shard; covered by tests/app/soft-limits.test.ts, tests/metrics/metric-catalog.test.ts and tests/public-api",
+    [
+      "src/app/budgets-of.ts",
+      "src/health/expectations-probe.ts",
+      "src/app/history-masked.ts",
+      "src/application/instance-expectations.ts",
+      "src/describe/assembly-snapshot.ts",
+      "src/internal-expectations.ts",
+      "src/metrics/execution-metric-specs.ts",
+    ],
+  ),
+  ...reviewed(
     "the build-time list of the application's extra rule codes (#1321) and the instance sources' wiring: declarations; covered by tests/storage/storage-application.test.ts",
     ["src/graph/extra-rule-codes.ts", "src/application/instance-sources.ts"],
   ),

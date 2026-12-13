@@ -11,7 +11,7 @@ import {
   type OptionValues,
 } from "./context.js";
 import { CliError, EXIT_CODES, usageError } from "./errors.js";
-import { blindNodesOf } from "./gate-eval-blind.js";
+import { afterRunRefusalOf } from "./gate-eval-ratchets.js";
 import { admittedOf, holdoutRunOf, NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
 import { evalPlanOf, type EvalPlan } from "./gate-eval-plan.js";
 import { spentOfReports, type StageSpend } from "./gate-stage-spend.js";
@@ -208,9 +208,14 @@ export async function evalStage(
       return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports), spent };
     const hidden = await holdoutRunOf(context, plan, holdout, reports);
     if (hidden !== undefined) return { ...stopOf(hidden), warnings, spent };
-    const blind = await blindNodesOf(context, trigger, policy, reports);
-    if (blind !== undefined)
-      return { ...stopOf(blind), warnings, drift: driftOfStage(reports), spent };
+    // a node no approved case ran live (#867), then a p95 ratchet gone past (#1550)
+    const late = await afterRunRefusalOf(runContextOf(context, trigger, plan), {
+      trigger,
+      policy,
+      reports,
+    });
+    if (late !== undefined)
+      return { ...stopOf(late), warnings, drift: driftOfStage(reports), spent };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,

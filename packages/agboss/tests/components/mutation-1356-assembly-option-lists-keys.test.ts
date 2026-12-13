@@ -90,7 +90,16 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
       },
       defaults: {
-        keys: ["files", "models", "router", "guardrail", "tools", "actions", "workflows"],
+        keys: [
+          "files",
+          "models",
+          "router",
+          "guardrail",
+          "tools",
+          "actions",
+          "workflows",
+          "softLimits",
+        ],
         nested: {
           files: {
             keys: [
@@ -127,6 +136,15 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           workflows: {
             keys: ["placement"],
           },
+          softLimits: {
+            keys: [
+              "exceedP99Factor",
+              "maxExpectedDuration",
+              "maxExpectedOutputTokens",
+              "maxExpectedUsd",
+              "markAnomaly",
+            ],
+          },
         },
       },
     },
@@ -152,9 +170,19 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "memory",
       "filePolicy",
       "promptVariables",
+      "softLimits",
       "holdPolicy",
     ],
     nested: {
+      softLimits: {
+        keys: [
+          "exceedP99Factor",
+          "maxExpectedDuration",
+          "maxExpectedOutputTokens",
+          "maxExpectedUsd",
+          "markAnomaly",
+        ],
+      },
       holdPolicy: HOLD_POLICY,
       defaults: {
         keys: ["files", "models", "router", "guardrail", "tools", "actions"],
