@@ -85,16 +85,16 @@ describe("agboss gate: the trigger", () => {
     expect(bare.message).toBe("expected agboss gate  <trigger> — see agboss help gate ");
   });
 
-  it("is one of the four, and a near miss is told what was meant", async () => {
+  it("is one of the five, and a near miss is told what was meant", async () => {
     const error = await refusal(() => handle(contextOf(["check", "pull-requst"])));
     const far = await refusal(() => handle(contextOf(["run", "nightly"])));
 
     expect([error.kind, error.code]).toEqual(["usage", "gate.unknown-trigger"]);
     expect(error.message).toBe(
-      'unknown trigger "pull-requst" — expected pull-request | protected | release | schedule. Did you mean "pull-request"? — see agboss help gate check',
+      'unknown trigger "pull-requst" — expected pull-request | protected | release | schedule | model-switch. Did you mean "pull-request"? — see agboss help gate check',
     );
     expect(far.message).toBe(
-      'unknown trigger "nightly" — expected pull-request | protected | release | schedule. — see agboss help gate run',
+      'unknown trigger "nightly" — expected pull-request | protected | release | schedule | model-switch. — see agboss help gate run',
     );
   });
 
@@ -315,6 +315,17 @@ describe("agboss gate check", () => {
 });
 
 describe("agboss gate run", () => {
+  it("reads the model-switch gate's profiles before any stage runs (#726)", () => {
+    stages.readGatesPolicy.mockReturnValue({
+      gates: { "model-switch": { eval: { maxTokens: 1 } } },
+    });
+
+    expect(() => handle(contextOf(["run", "model-switch"]))).toThrow(
+      expect.objectContaining({ code: "usage.missing-option" }) as Error,
+    );
+    expect(stages.gateRun).not.toHaveBeenCalled();
+  });
+
   it("needs the policy: the gate a project asks for is the one it declared", () => {
     stages.readGatesPolicy.mockReturnValue(undefined);
 

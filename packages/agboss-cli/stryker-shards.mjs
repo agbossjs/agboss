@@ -238,4 +238,27 @@ export const SHARDS = {
       "src/eval/shadow-report.ts",
     ],
   },
+  // #726: the eval gates — the model-switch gate's verdicts over the matrix and the shadow report (a report that is no
+  // evidence must block), the period spend ledger (a reservation, its settlement, the clamp, the race between two runs) and
+  // its stores, the notifications: a mutant no test kills is a regressed switch that passes, a period spent past its limit,
+  // or a drift issue opened twice
+  "eval-gates": {
+    configFile: "vitest.mutation-eval-gates.config.ts",
+    mutate: [
+      "src/cli/check-period-budget.ts",
+      "src/cli/gate-eval-gated.ts",
+      "src/cli/gate-model-switch-input.ts",
+      "src/cli/gate-model-switch.ts",
+      "src/cli/gate-notify-github.ts",
+      "src/cli/gate-notify-text.ts",
+      "src/cli/gate-notify.ts",
+      "src/cli/gate-period-budget.ts",
+      "src/cli/gate-period-caps.ts",
+      "src/cli/gate-stage-spend.ts",
+      "src/cli/gates-policy-lines.ts",
+      "src/eval/model-switch-gate.ts",
+      "src/eval/period-spend-ledger.ts",
+      "src/eval/period-spend-store.ts",
+    ],
+  },
 };

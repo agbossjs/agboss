@@ -15,6 +15,9 @@ import { minutes, seconds, usd, type Milliseconds } from "../../../../../agboss/
 import { LookupWorkflow } from "../../../../../agboss/tests/flow/fixtures/evals.fixture.js";
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 
+// exported so the language and the types stages of `gate run model-switch` pass (#726)
+export { LookupWorkflow };
+
 /**
  * How long one model call takes, by model, on the fixture's own clock: what a step's latency is made of. The pareto verdict
  * of a profile reads it, so it is the fixture's to decide — never the runner's load.

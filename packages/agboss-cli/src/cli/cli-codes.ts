@@ -182,7 +182,10 @@ export const USAGE_CODES: readonly CliCode[] = [
     "gates.yaml declares no gate for the trigger",
     "declare it under gates:",
   ),
-  usage("gate.unknown-trigger", "the trigger is not pull-request, protected, release or schedule"),
+  usage(
+    "gate.unknown-trigger",
+    "the trigger is not pull-request, protected, release, schedule or model-switch",
+  ),
   usage("hub.report-too-large", "the mesh is too large for one HTML page"),
   usage("rag.not-found", "the application has no knowledge base of that name"),
   usage("rag.scope-required", "an Owner or Custom knowledge base needs --scope"),

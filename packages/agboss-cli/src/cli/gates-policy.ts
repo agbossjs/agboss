@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { CliError } from "./errors.js";
+import { notifyLines, periodLines, shadowLines, spendStoreLines } from "./gates-policy-lines.js";
 
 /**
  * The project gate's policy (#1464, #726): `gates.yaml` at the project's root — one file of gates by
@@ -16,7 +17,13 @@ import { CliError } from "./errors.js";
 export const GATES_FILE = "gates.yaml";
 
 /** The triggers a gate can be asked for, in the order a change meets them. */
-export const TRIGGERS = ["pull-request", "protected", "release", "schedule"] as const;
+export const TRIGGERS = [
+  "pull-request",
+  "protected",
+  "release",
+  "schedule",
+  "model-switch",
+] as const;
 export type Trigger = (typeof TRIGGERS)[number];
 
 /** `24h`, `7d`, `30m`, `0` — a limit in time; `0` is "always live". */
@@ -48,7 +55,21 @@ const gate = z.strictObject({
   tests: z.literal("required").optional(),
   eval: evalLines.optional(),
   attest: z.array(z.string()).optional(),
+  // #726: the period limit of this gate's evals and who is told when it fails
+  maxSpendPerPeriod: periodLines.optional(),
+  notify: notifyLines.optional(),
 });
+
+/** The `model-switch` gate (#726): the matrix of two profiles and the verdict over a shadow-replay report of the candidate. */
+const modelSwitchGate = gate
+  .extend({
+    eval: evalLines.extend({ maxCostIncreasePct: z.number().min(0).optional() }).optional(),
+    shadow: shadowLines.optional(),
+  })
+  .refine((lines) => lines.eval !== undefined || lines.shadow !== undefined, {
+    error:
+      "a model-switch gate names eval, shadow or both: a gate that compares nothing is no gate",
+  });
 
 const warnings = z.strictObject({ warnings: z.enum(["warn", "error"]).optional() });
 
@@ -78,10 +99,12 @@ const policy = z.strictObject({
   eval: evalLines
     .pick({ judgeGateTtl: true, replayCacheTtl: true, noBlindNodes: true, maxTokens: true })
     .extend({
+      maxSpendPerPeriod: periodLines.optional(),
       holdoutBudget: z.number().int().min(1).optional(),
       holdoutMaxGap: z.number().min(0).max(1).optional(),
     })
     .optional(),
+  spendStore: spendStoreLines.optional(),
   cassettes: z.strictObject({ maxAge: duration.optional() }).optional(),
   skills: z.enum(["warn", "error", "off"]).optional(),
   // the files of the project outside its code and tests that the project-policy signature covers (#1466, ADR-0038):
@@ -118,11 +141,12 @@ const policy = z.strictObject({
       protected: gate.optional(),
       release: gate.optional(),
       schedule: gate.optional(),
+      "model-switch": modelSwitchGate.optional(),
     })
     .superRefine((gates, context) => {
       // the hidden cases are read only by a dedicated gate of a protected ref (#1468, decisions 127, 137): a pull request or the
       // per-merge `protected` gate never runs the holdout, so its monthly budget can never deadlock a merge
-      for (const trigger of ["pull-request", "protected"] as const)
+      for (const trigger of ["pull-request", "protected", "model-switch"] as const)
         if (gates[trigger]?.eval?.holdout === true)
           context.addIssue({
             // Stryker disable next-line StringLiteral: equivalent: nothing reads the code of a custom issue, only its path and message
@@ -131,13 +155,14 @@ const policy = z.strictObject({
             message: "the holdout runs only on the release and schedule gates",
           });
       // the age of the newest hidden run is checked on the `protected` gate alone: a pull request never reads the hidden set
-      if (gates["pull-request"]?.eval?.holdoutMaxAge !== undefined)
-        context.addIssue({
-          // Stryker disable next-line StringLiteral: equivalent: nothing reads the code of a custom issue, only its path and message
-          code: "custom",
-          path: ["pull-request", "eval", "holdoutMaxAge"],
-          message: "the hidden run's age is checked only on the protected gate",
-        });
+      for (const trigger of ["pull-request", "model-switch"] as const)
+        if (gates[trigger]?.eval?.holdoutMaxAge !== undefined)
+          context.addIssue({
+            // Stryker disable next-line StringLiteral: equivalent: nothing reads the code of a custom issue, only its path and message
+            code: "custom",
+            path: [trigger, "eval", "holdoutMaxAge"],
+            message: "the hidden run's age is checked only on the protected gate",
+          });
     })
     .optional(),
 });

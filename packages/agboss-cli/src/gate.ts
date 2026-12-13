@@ -6,6 +6,8 @@ import { deferredItemWarning, deferredWarning, gateCheckAsData } from "./cli/gat
 import { gateCheck, gateFailure, printGateProblems } from "./cli/gate-check.js";
 import { gateRun } from "./cli/gate-run.js";
 import { gateRunAsData } from "./cli/gate-run-data.js";
+import { switchProfilesOf } from "./cli/gate-model-switch-input.js";
+import { notified } from "./cli/gate-notify.js";
 import {
   GATES_FILE,
   isTrigger,
@@ -100,7 +102,11 @@ function run(
       "gate.no-policy",
       `${GATES_FILE} not found: gate run runs the stages it declares`,
     );
-  return (asData ? gateRunAsData : gateRun)(context, trigger, policy);
+  // the model-switch gate's profiles, read before anything runs: a usage error costs nothing
+  switchProfilesOf(context, trigger);
+  return (asData ? gateRunAsData : gateRun)(context, trigger, policy).then((outcome) =>
+    notified(context, trigger, policy, outcome),
+  );
 }
 
 /** `agboss gate check <trigger> | run <trigger>` (#1464): the project gate. */

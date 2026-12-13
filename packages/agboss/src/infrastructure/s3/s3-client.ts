@@ -1,6 +1,8 @@
 import type { Clock } from "../clock.js";
 import { amzDateOf, authorizationOf, sha256Hex, type S3Credentials } from "./s3-signing.js";
 
+export type { S3Credentials };
+
 /**
  * The few S3 calls a file store makes (#859), on plain `fetch` with Signature Version 4: `PUT` (only
  * when absent: `If-None-Match: *`), `GET`, `HEAD`, `DELETE` and `ListObjectsV2`, path-style on an

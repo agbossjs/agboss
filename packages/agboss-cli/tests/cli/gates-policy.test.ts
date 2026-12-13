@@ -105,8 +105,8 @@ describe("#1464: gates.yaml, the project gate's policy", () => {
     expect(failureOf("language: [unclosed").code).toBe("gates.invalid");
   });
 
-  it("names the four triggers", () => {
-    expect(TRIGGERS).toEqual(["pull-request", "protected", "release", "schedule"]);
+  it("names the five triggers", () => {
+    expect(TRIGGERS).toEqual(["pull-request", "protected", "release", "schedule", "model-switch"]);
     expect(isTrigger("release")).toBe(true);
     expect(isTrigger("nightly")).toBe(false);
   });
