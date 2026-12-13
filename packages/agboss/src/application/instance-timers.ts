@@ -73,7 +73,7 @@ export function instanceTimersOf(
     signal,
     looks: [
       // first: what no live build can continue is held before the expiry look can expire it (#1465)
-      ...buildLooksOf(parts, infrastructure, workflows),
+      ...builtLooksOf(parts, infrastructure),
       { name: "notices", run: () => notices.look() },
       expiryLookOf(infrastructure, log, workflows, signal, stepSlots),
       resendLookOf(infrastructure, log, workflows, signal),
@@ -91,15 +91,21 @@ export function instanceTimersOf(
         },
         signal,
       ),
+      // last (#1552): its code loads with its first tick, which must not delay the notices and expiries of that tick
+      ...holdPolicyLooksOf(parts, infrastructure, workflows),
     ],
   });
 }
 
-/**
- * The looks of the instance's build (#1465, #1552): first what no live build can continue is held, before the expiry
- * look can expire it; then the hold policy looks at the held trees in the same tick. None for an instance with no build.
- */
-function buildLooksOf(
+/** The builds look (#1465): what no live build can continue is held before the expiry look can expire it; none without a build. */
+const builtLooksOf = (
+  parts: InstanceTimerParts,
+  infrastructure: Infrastructure,
+): readonly TimerLook[] =>
+  parts.ownBuild === undefined ? [] : [buildLookOf(parts.ownBuild, infrastructure, parts.log)];
+
+/** The hold policy's look (#1552) of an instance with a build: it acts on what is held, in the same tick. */
+function holdPolicyLooksOf(
   parts: InstanceTimerParts,
   infrastructure: Infrastructure,
   workflows: readonly HoldWorkflowParts[],
@@ -115,7 +121,7 @@ function buildLooksOf(
     auditLog: parts.auditLog,
     onAction: parts.onHoldPolicyAction,
   };
-  return [buildLookOf(ownBuild, infrastructure, log), holdPolicyLookLazy(policy, workflows)];
+  return [holdPolicyLookLazy(policy, workflows)];
 }
 
 /** The hold policy's look (#1552), its code loaded with its first tick: the root import loads none of it. */
