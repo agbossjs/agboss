@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AsyncLocalStorageProviderSingleton } from "@langchain/core/singletons";
+import { AsyncLocalStorageProviderSingleton } from "../../src/langchain-adapter/index.js";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { Cassette } from "../../src/testing/vcr-cassette.js";
 import { readCassette, CASSETTE_VERSION } from "../../src/testing/vcr-file.js";

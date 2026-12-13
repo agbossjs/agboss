@@ -2,7 +2,7 @@
  * #1525 (budget-loop shard) — the prepare node loads a loop policy's module only for an agent that
  * declares `identicalCalls`: an agent with no policy, or with `consecutiveErrors` only, never reaches it.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import type { UsageRecord } from "../../src/finops/usage.js";
 import { makePrepareNode } from "../../src/graph/agent-loop/prepare-node.js";

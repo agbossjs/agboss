@@ -1,4 +1,4 @@
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { OwnerToolApproval } from "./flow/fixtures/owner-approval.fixture.js";
 import { Text } from "../src/dto/index.js";

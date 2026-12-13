@@ -2,7 +2,7 @@
  * #1518: the chat model's own words — what it reports to LangChain, the tokens it hands to a listener, the
  * chunks of a stream and what a stream that fails has used — and the body it builds.
  */
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import type { ModelCallError } from "../../../src/models/circuit-breaker.js";
 import { AI_STUDIO, GeminiHandler } from "../../../src/models/gemini/gemini-handler.js";

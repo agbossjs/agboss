@@ -1,5 +1,5 @@
 import { StepError } from "../../core/error-families/step-errors.js";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../langchain-adapter/messages.js";
 import type { ApprovalRecord } from "../../pause/index.js";
 import { invalidArgumentsMessage, rejectionMessage } from "../../prompts/agents.js";
 import { contentWithPieces } from "../../files/file-pieces.js";

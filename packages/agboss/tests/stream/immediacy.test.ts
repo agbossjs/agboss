@@ -2,10 +2,12 @@
  * #1006: an agent without a blocking check streams at once — its first delta reaches the listener
  * while its model call is still running, not after it.
  */
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
-import type { BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import type {
+  CallbackManagerForLLMRun,
+  BaseMessage,
+  ChatResult,
+} from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { expect, it } from "vitest";
 import { StreamEventKind, type ExecutionStreamEvent } from "../../src/run/types.js";
 import { fakeChatFactory, fakeDeps, routeTo, runText } from "../helpers.js";

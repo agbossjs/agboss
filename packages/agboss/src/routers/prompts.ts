@@ -1,4 +1,4 @@
-import { ChatPromptTemplate } from "@langchain/core/prompts";
+import { ChatPromptTemplate } from "../langchain-adapter/models.js";
 
 /** Jev question text. Options arrive as criteria. */
 export const jevRouteInstructions =

@@ -5,7 +5,7 @@
  * re-queue rounds a second against the queue's and the lease store's backends); the sweep stays the
  * safety net.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { childRegistryOf } from "../../src/app/remote/child-registry.js";

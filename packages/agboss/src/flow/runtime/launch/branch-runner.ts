@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { isGraphInterrupt } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
+import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
 import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { runInFrame } from "../../context/frame.js";

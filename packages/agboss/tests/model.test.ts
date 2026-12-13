@@ -6,7 +6,7 @@ import { workflowOf } from "../src/testing/workflow-of.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import { createAppDeps } from "../src/app/app-deps.js";
 import { CostSource } from "../src/finops/usage.js";

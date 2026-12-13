@@ -1,5 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
 import { copyOfResult, type RagSearchResultDto } from "./dto.js";
 import {
   recordUsage,

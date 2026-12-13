@@ -1,5 +1,4 @@
-import type { ToolDefinition } from "@langchain/core/language_models/base";
-import type { BaseChatModelCallOptions } from "@langchain/core/language_models/chat_models";
+import type { ToolDefinition, BaseChatModelCallOptions } from "../../langchain-adapter/models.js";
 import type { FileDto } from "../../dto/standard/file.js";
 import { jsonSchemaOf, validate } from "../../dto/schema.js";
 import {

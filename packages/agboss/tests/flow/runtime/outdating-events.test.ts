@@ -1,6 +1,6 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../../../src/langchain-adapter/index.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
-import type { ChainValues } from "@langchain/core/utils/types";
+import type { ChainValues } from "../../../src/langchain-adapter/testing.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ExecutionObserverManager } from "../../../src/core/observer-manager.js";
 import { writeAndOutdate } from "../../../src/flow/runtime/outdating.js";

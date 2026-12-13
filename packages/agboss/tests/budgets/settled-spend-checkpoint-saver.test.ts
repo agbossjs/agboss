@@ -4,8 +4,12 @@
  * with it, writing nothing; every read, a thread's delete and the next version are the saver's own.
  * `settledSaverOf` wraps a checkpointer, and gives none without one.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, MemorySaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  MemorySaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import {
   SettledSpendCheckpointSaver,

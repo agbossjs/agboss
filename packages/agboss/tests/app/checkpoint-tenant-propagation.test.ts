@@ -3,8 +3,11 @@
  * child and the out-of-order mark of a child thread are the run's own rows (a tenant's erasure takes them, the
  * tree's erasure reaches them), a `put` returns the config with both, and a tenant that is present and invalid fails closed.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OUT_OF_ORDER, threadOf } from "../../src/app/checkpoint-keys.js";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";

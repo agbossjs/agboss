@@ -263,3 +263,6 @@ export {
   ErasureInProgressError,
 } from "../core/erasure-errors.js";
 export { StoreHoldPoint } from "../testing/faults/store-points.js";
+
+// the checkpoint saver contract (#1553): the classes the runtime compiles with
+export * from "./checkpoint-saver.js";

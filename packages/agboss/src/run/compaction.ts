@@ -1,7 +1,7 @@
 import { budgetLeftAfter, isBudgetLeftUsed } from "../finops/cost-report.js";
 import { type Usd } from "../units/index.js";
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { AIMessage } from "@langchain/core/messages";
+import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
+import type { AIMessage } from "../langchain-adapter/messages.js";
 import { observedCompaction } from "./compaction-events.js";
 import { isMemoryError, memoryError } from "../memory/memory-error.js";
 import { CUSTOM_COMPACTION, CompactionStrategy } from "../memory/memory.decorator.js";

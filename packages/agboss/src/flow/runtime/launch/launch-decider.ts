@@ -1,5 +1,5 @@
-import type { ToolDefinition } from "@langchain/core/language_models/base";
-import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
+import type { ToolDefinition } from "../../../langchain-adapter/models.js";
+import { AIMessage, HumanMessage, SystemMessage } from "../../../langchain-adapter/messages.js";
 import type { ChatDefaults, ResolvedModelSettings, RouterModel } from "../../../config/types.js";
 import { recordUsage, type UsageRecord } from "../../../finops/usage.js";
 import { DecisionError } from "../../../core/error-families/decision-errors.js";

@@ -1,5 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { ProviderCalls } from "../models/calls/provider-calls.js";
@@ -19,7 +19,7 @@ import type { ModelFactory } from "./registry.js";
 import { decideDownChain, decideThrough } from "./decisions-failover.js";
 import { withFallback } from "./provider-fallback.js";
 import { chatOfProviders, connectionsOf, registeredIn } from "./provider-chat-of.js";
-import { loadChatOpenAI } from "../models/chat-openai.js";
+import { loadChatOpenAI } from "../langchain-adapter/openai.js";
 import { withFallbacks } from "../models/resolution.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { modelPricingOf } from "../models/workflow-models.js";

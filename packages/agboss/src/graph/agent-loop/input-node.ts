@@ -3,7 +3,7 @@ import { PiiError } from "../../core/error-families/limit-errors.js";
 import { LimitError } from "../../core/error-families/limit-errors.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { bareRecordOf, ComponentKind } from "../../flow/runtime/records.js";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../langchain-adapter/messages.js";
 import { formatMemory } from "../../flow/runtime/history.js";
 import { gatherKnowledge } from "../nodes/knowledge.js";
 import { RagCallMode, type RagCallRecord } from "../../flow/runtime/rag-calls.js";

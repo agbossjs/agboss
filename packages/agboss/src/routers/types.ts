@@ -1,4 +1,4 @@
-import type { MessageContent } from "@langchain/core/messages";
+import type { MessageContent } from "../langchain-adapter/messages.js";
 import type { UsageRecord } from "../finops/usage.js";
 
 /** A target the router may pick. */

@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { launchPausesOf, withdrawLaunchPauses } from "./withdrawn-pauses.js";
 import { expiredErrorOf } from "./expired-branch.js";
 import type { LiveLaunch } from "./launch-registry.js";

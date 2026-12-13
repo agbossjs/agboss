@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { Command, interrupt, isGraphInterrupt } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import { Command, interrupt, isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import type { ExecutionGraph } from "./build.js";
 import type { ChildGraph } from "./child.js";
 import type { ChildEntered } from "./child-identity.js";

@@ -3,7 +3,7 @@ import {
   CHECKPOINT_DATA_MAP,
   PAUSED_EXECUTION_DATA_MAP,
 } from "../../src/infrastructure/store-data-maps.js";
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import type { PausedExecution } from "../../src/app/paused-runs.js";
 import { Injectable } from "../../src/components/decorators.js";
 import { TurnStoreRecordRepository } from "../../src/infrastructure/execution-record.repository.js";

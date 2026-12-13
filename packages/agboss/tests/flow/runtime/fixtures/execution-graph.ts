@@ -1,4 +1,4 @@
-import { END, MemorySaver, START, StateGraph } from "@langchain/langgraph";
+import { END, MemorySaver, START, StateGraph } from "../../../../src/langchain-adapter/index.js";
 import type { ExecutionGraph } from "../../../../src/flow/runtime/build.js";
 import {
   ExecutionState,

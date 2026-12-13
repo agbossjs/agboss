@@ -5,7 +5,7 @@ import type { DeclaredCriterion } from "../../judges/declarative-judge.js";
 import { UNREADABLE_ARGUMENTS } from "../../prompts/agents.js";
 import type { BudgetCheck } from "../../budgets/execution-budgets.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
-import type { AIMessage, AIMessageChunk } from "@langchain/core/messages";
+import type { AIMessage, AIMessageChunk } from "../../langchain-adapter/messages.js";
 import type { HeldStepError } from "../../flow/runtime/hold-errors.js";
 import type { JudgeBinding, ModelBinding } from "../../llm/registry.js";
 import type { KnowledgeSource } from "../../rag/types.js";

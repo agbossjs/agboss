@@ -3,7 +3,7 @@
  * the reader called with the trace's callbacks; an unreadable reply throws its error.
  */
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { replyAnsweringOf, type ReplyAnsweringParts } from "../../src/app/reply-answer.js";
 import type { ReplyCall, ReplyReading } from "../../src/channels/reply-reader.js";

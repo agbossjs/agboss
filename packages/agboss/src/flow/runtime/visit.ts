@@ -1,5 +1,5 @@
 import { LimitError } from "../../core/error-families/limit-errors.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
 import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";

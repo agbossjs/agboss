@@ -6,7 +6,7 @@
  * approval whose correction changes the call's shape is declined with the reason; tokens nobody gave are declined.
  */
 import { PiiError } from "../../../src/core/error-families/limit-errors.js";
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, type BaseMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { readByModel, replyInterpreterCaller } from "../../../src/channels/reply-reader.js";
 import {

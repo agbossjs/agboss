@@ -1,5 +1,5 @@
-import type { ToolDefinition } from "@langchain/core/language_models/base";
-import { AIMessage } from "@langchain/core/messages";
+import type { ToolDefinition } from "../langchain-adapter/models.js";
+import { AIMessage } from "../langchain-adapter/messages.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import { answerToolName } from "../flow/analyse/rules/models.js";
 import { ARBITER_ANSWER_TOOL } from "../prompts/arbiter.js";

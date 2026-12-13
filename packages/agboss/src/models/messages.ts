@@ -5,7 +5,7 @@ import {
   ToolMessage,
   type BaseMessage,
   type MessageContent,
-} from "@langchain/core/messages";
+} from "../langchain-adapter/messages.js";
 import {
   contentOf,
   partMetaOf,

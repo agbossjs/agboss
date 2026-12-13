@@ -1,5 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig, CheckpointTuple } from "../../../../src/langchain-adapter/index.js";
 import { Injectable, SqliteExecutionLeaseRepository } from "../../../../src/index.js";
 import { SqliteCheckpointSaver } from "../../../../src/internal.js";
 import { SqliteConnection } from "../../../../src/infrastructure/sqlite/sqlite-connection.js";

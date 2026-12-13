@@ -7,7 +7,7 @@
  * its token maps, its loops' masked texts — is read as it was or never mistaken for the new scheme's.
  */
 import { createHash, createHmac, hkdfSync } from "node:crypto";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { fileMaskOf } from "../../src/files/file-mask.js";
 import { resolvedFilesOf } from "../../src/files/file-settings.js";

@@ -1,4 +1,4 @@
-import { type BaseMessage } from "@langchain/core/messages";
+import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { DecisionRequest, DecisionQuestions } from "../../llm/decisions.js";
 import { maskedMessageOf } from "../../pii/message-mask.js";

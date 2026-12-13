@@ -1,4 +1,4 @@
-import { Annotation } from "@langchain/langgraph";
+import { Annotation } from "../../langchain-adapter/graph.js";
 import type { ExecutionBudgetRecord } from "../../budgets/execution-budgets.js";
 import type { ErrorRecord } from "../../core/error-record.js";
 import type { UsageRecord } from "../../finops/usage.js";

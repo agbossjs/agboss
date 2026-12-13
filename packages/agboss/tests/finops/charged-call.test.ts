@@ -1,5 +1,5 @@
-import { AIMessage } from "@langchain/core/messages";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   chargedCall,

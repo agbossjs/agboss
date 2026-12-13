@@ -1,4 +1,4 @@
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../langchain-adapter/checkpoints.js";
 import type { Class, Provider } from "../components/injection.js";
 import { tokenName } from "../components/injection.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";

@@ -3,7 +3,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: the usage an LLM router's outcome carries — the call's, priced; and a record of no cost when the call
  * threw, so a router that failed is still one call on the ledger's trace.
  */
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { resolveSettings } from "../../src/llm/registry.js";
 import { createLlmRouter } from "../../src/routers/index.js";

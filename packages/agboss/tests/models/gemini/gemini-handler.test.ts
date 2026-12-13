@@ -2,7 +2,7 @@
  * #1518: the handler that speaks Gemini over a connection — how each flavour authenticates, which token
  * endpoint a Vertex key goes to, when a refused credential is renewed — and the URL and headers of a request.
  */
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import type { ProviderConnection } from "../../../src/models/handler.js";
 import { PromptCaching } from "../../../src/models/prompt-caching.js";

@@ -3,8 +3,12 @@
  * the calls the checkpointer makes of its saver are counted, per store; without the capability the
  * scan is the same answer.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, emptyCheckpoint, type CheckpointTuple } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  emptyCheckpoint,
+  type CheckpointTuple,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { OUT_OF_ORDER } from "../../src/app/checkpoint-keys.js";

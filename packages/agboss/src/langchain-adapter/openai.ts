@@ -6,7 +6,13 @@ import type { Runnable } from "@langchain/core/runnables";
 import type { ChatOpenAI, ChatOpenAICallOptions } from "@langchain/openai";
 import { lazyLoad } from "../infrastructure/clock.js";
 
+export type { ChatOpenAI, ChatOpenAICallOptions } from "@langchain/openai";
+
 /**
+ * The adapter's OpenAI client (#1553): the one module that loads `@langchain/openai`, and its
+ * version-specific overrides (`_streamResponseChunks`, `withConfig`) below. Only `src/llm` and
+ * `src/models` import it (scripts/eslint-isolation.mjs); the barrel leaves it out.
+ *
  * The OpenAI chat client (`@langchain/openai`, with the OpenAI SDK behind it: hundreds of modules),
  * loaded when an application is assembled or on a model's first call, not when the root is read
  * (#956). A failed load leaves nothing behind: the next call tries again.
