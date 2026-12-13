@@ -10,6 +10,7 @@ import type { PromptLoader } from "./prompt-render.js";
 import { channelComponentClassesOf } from "./channel-parts.js";
 import { targetNameOf } from "../channels/pause-targets.js";
 import type { ProviderModule } from "./container/registrations.js";
+import { RUNTIME_CLOCK } from "../infrastructure/clock.js";
 import { INFRASTRUCTURE_TOKENS } from "../infrastructure/in-memory-database.js";
 import { infrastructureContractOf } from "../infrastructure/contracts.js";
 import type { Mcp } from "./assemble-tools.js";
@@ -183,12 +184,15 @@ export const promptsOf = async (
 
 /**
  * What every container of the workflow has besides its providers: core values, the application's
- * context classes (#261), MCP servers.
+ * context classes (#261), MCP servers, and the runtime's clock (#884, #1559) that the application's
+ * container registers for the stores — the rate limits and the child queue wait and fence on it — so
+ * a service depending on a store checks. The token stays internal: a component asks for `Clock`.
  */
 const coreTokensOf = (mcp: Mcp, contexts: readonly Token[]): readonly Token[] => [
   ...CORE_TOKENS,
   ...contexts,
   ...INFRASTRUCTURE_TOKENS,
+  RUNTIME_CLOCK,
   ...mcp.instances.keys(),
 ];
 

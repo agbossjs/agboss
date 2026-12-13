@@ -98,6 +98,12 @@ export class ReminderService {
 }
 ```
 
+A service may also depend on a store port itself — `@Injectable({ deps: [RateLimitRepository] })` takes
+a slot of a limit shared by every instance (#1559) — and `agboss check` passes it: the store's own
+dependency on the runtime's time (the clock leases and rate limits fence on, #884) is registered by the
+application's container, not by you. That clock has no public token and needs none: your component asks
+for `Clock`, the business time.
+
 **Ids are the application's `IdGenerator`** (#313, infrastructure like the `Clock`): every thread id
 the framework mints (`app.execute` without a `threadId`) and every execution id — roots, children,
 recursion levels — comes from it; a caller's own `threadId` is used as given, a recovered execution
