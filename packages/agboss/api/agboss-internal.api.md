@@ -2341,6 +2341,11 @@ export interface HoldoutVerifyOptions {
 export type HookResult = Promise<void> | void;
 
 // @public
+export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[], env: NodeJS.ProcessEnv): {
+    readonly embed?: EmbeddingService;
+};
+
+// @public
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public

@@ -14,6 +14,7 @@ import {
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { LiveEmbeddings } from "../../../src/components/embeddings.js";
+import { withEmbeddingSpend } from "../../../src/components/rag-retrieval.js";
 import { SpendOutsideStepError } from "../../../src/components/spend-recorder.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { ModelCost } from "../../../src/models/cost.js";
@@ -249,5 +250,93 @@ describe("#1519 AC2: batches inputs, records ledger spend & enforces @Budget", (
     await expect(
       inStepFrame(() => new LiveEmbeddings("docs-rag", undefined).embed("m", ["a"])),
     ).rejects.toThrow(/no model gateway for embeddings/);
+  });
+});
+
+describe("#1519: inside a @Rag pipeline the budget check counts what the pipeline already spent", () => {
+  /** A meter with one execution budget of `maxSpend` dollars, its ledger and the counter it writes. */
+  function meterOf(maxSpend: number) {
+    const clock = new VirtualClock(new Date("2026-12-13T12:00:00.000Z"));
+    const ledger = new InMemoryCostLedgerRepository();
+    const record: ExecutionBudgetRecord = {
+      budget: { name: "execution-budget" },
+      scope: BudgetScope.Execution,
+      key: "execution-1",
+      maxSpend,
+    };
+    const meter = new BudgetMeter([record], ledger, clock, 0);
+    const spentInLedger = async () => {
+      await meter.settled();
+      return ledger.findUsageByCounter(counterOf(record, clock.now()));
+    };
+    return { meter, spentInLedger };
+  }
+
+  it("a budget that fits two requests' worst case, five requested: the third is refused before it is sent, two are charged", async () => {
+    const { meter, spentInLedger } = meterOf(250);
+    const server = perTextServer();
+    const embeddings = new LiveEmbeddings("docs-rag", serviceOver([PriceyProvider], server.fetch));
+    // an index build: the pipeline collects its spend, nothing reaches the meter until it ends
+    const read = withEmbeddingSpend(async () => {
+      await embeddings.embedDocuments("pricey-model", texts(500));
+      return { results: [] };
+    });
+
+    const failure = await inStepFrame(
+      () => read("q", { topK: 1, signal: new AbortController().signal }),
+      {
+        breachIf: (extra) => meter.breachIf(extra),
+        report: (spent) => meter.tally([spent]),
+      },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(LimitError.Budget);
+    expect(server.seen.map((batch) => batch.length)).toStrictEqual([100, 100]);
+    // the two answered requests, reported to the step as the retrieval failed: $200, 200 tokens
+    expect(await spentInLedger()).toMatchObject({ spent: 200, tokens: 200 });
+  });
+
+  it("the source's earlier calls in the same pipeline count too: a second call is refused when the first spent the room", async () => {
+    const { meter } = meterOf(150);
+    const server = perTextServer();
+    const embeddings = new LiveEmbeddings("docs-rag", serviceOver([PriceyProvider], server.fetch));
+    const asked: number[] = [];
+    const read = withEmbeddingSpend(async () => {
+      await embeddings.embed("pricey-model", texts(100));
+      await embeddings.embed("pricey-model", texts(100));
+      return { results: [] };
+    });
+
+    const failure = await inStepFrame(
+      () => read("q", { topK: 1, signal: new AbortController().signal }),
+      {
+        breachIf: (extra) => {
+          asked.push(extra.usd);
+          return meter.breachIf(extra);
+        },
+      },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(LimitError.Budget);
+    // the second call's check holds the first's $100 and its own worst case of $100
+    expect(asked).toStrictEqual([100, 200]);
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it("outside a pipeline each request is tallied as it is made: the check adds nothing pending", async () => {
+    const server = perTextServer();
+    const embeddings = new LiveEmbeddings("docs-rag", serviceOver([PriceyProvider], server.fetch));
+    const asked: { usd: number; tokens: number }[] = [];
+    await inStepFrame(() => embeddings.embed("pricey-model", texts(150)), {
+      breachIf: (extra) => {
+        asked.push(extra);
+        return undefined;
+      },
+    });
+
+    expect(asked).toStrictEqual([
+      { usd: 100, tokens: 100 },
+      { usd: 50, tokens: 50 },
+    ]);
   });
 });

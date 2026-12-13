@@ -26,12 +26,31 @@ export interface EmbeddingCaller {
   readonly service: EmbeddingService | undefined;
 }
 
-/** Where the spend goes: the `@Rag` pipeline's collector, else the step's (or tool call's) report. */
+/** A spend in dollars and tokens. */
+interface Spent {
+  readonly usd: number;
+  readonly tokens: number;
+}
+
+/**
+ * Where the spend goes: the `@Rag` pipeline's collector, else the step's (or tool call's) report. `pending` is what
+ * was spent and is not in the budgets' tally yet: the collector's records (the pipeline charges them when the
+ * retrieval or the index ends), nothing for a report (tallied the moment it is made).
+ */
 interface Sink {
   readonly report: (record: UsageRecord) => void;
+  readonly pending: () => Spent;
   readonly signal: AbortSignal | undefined;
-  readonly breachIf: ((extra: { usd: number; tokens: number }) => Error | undefined) | undefined;
+  readonly breachIf: ((extra: Spent) => Error | undefined) | undefined;
 }
+
+const NONE_PENDING = (): Spent => ({ usd: 0, tokens: 0 });
+
+/** What `records` spent together: their dollars, their input and output tokens. */
+const spentOf = (records: readonly UsageRecord[]): Spent => ({
+  usd: records.reduce((sum, record) => sum + record.costUsd, 0),
+  tokens: records.reduce((sum, record) => sum + record.inputTokens + record.outputTokens, 0),
+});
 
 function sinkOf(consumer: string): Sink {
   const frame = currentFrame();
@@ -40,13 +59,19 @@ function sinkOf(consumer: string): Sink {
   const signal = open?.execution.signal;
   const collector = ragSpendCollector();
   if (collector !== undefined)
-    return { report: (record) => collector.push(record), signal, breachIf };
+    return {
+      report: (record) => collector.push(record),
+      // every request the pipeline made so far, this call's and the source's other calls': none is tallied yet
+      pending: () => spentOf(collector),
+      signal,
+      breachIf,
+    };
   const report = open?.services.reportUsage;
   if (report === undefined)
     throw new SpendOutsideStepError({
       message: `[spend.outside-step] ${consumer} embedded texts outside a step, a tool call or a @Rag's retrieve / index — embed while one runs, so its cost has an execution to be billed to`,
     });
-  return { report, signal, breachIf };
+  return { report, pending: NONE_PENDING, signal, breachIf };
 }
 
 /** The texts and options as given: a list of texts and, when set, a whole number of dimensions from 1. */
@@ -100,6 +125,8 @@ function specOf(
   };
 }
 
+const plus = (a: Spent, b: Spent): Spent => ({ usd: a.usd + b.usd, tokens: a.tokens + b.tokens });
+
 const NOTHING: EmbeddedBatch = { vectors: [], tokens: 0, costUsd: usd(0), usage: [] };
 
 export async function runEmbeddings(
@@ -122,14 +149,14 @@ export async function runEmbeddings(
   const usage: UsageRecord[] = [];
   for (const batch of batchesOf(texts, service.batchSize(target))) {
     signal?.throwIfAborted();
-    const breach = sink.breachIf?.(worstCaseOf(batch, service, target));
+    // the request's worst case on top of what was spent and is not tallied yet: never past a budget, batch after batch
+    const breach = sink.breachIf?.(plus(sink.pending(), worstCaseOf(batch, service, target)));
     if (breach !== undefined) throw breach;
     const outcome = await service.call(specOf(consumer, target, batch, { ...options, signal }));
     sink.report(outcome.usage);
     usage.push(outcome.usage);
     vectors.push(...outcome.vectors);
   }
-  const tokens = usage.reduce((sum, record) => sum + record.inputTokens, 0);
-  const cost = usage.reduce((sum, record) => sum + record.costUsd, 0);
-  return { vectors, tokens, costUsd: usd(cost), usage };
+  const spent = spentOf(usage);
+  return { vectors, tokens: spent.tokens, costUsd: usd(spent.usd), usage };
 }
