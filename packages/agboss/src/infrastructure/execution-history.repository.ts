@@ -11,10 +11,13 @@ import {
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
+  type ExecutionSteerEntry,
 } from "./execution-history-types.js";
 
 export {
   ExecutionHistoryStatus,
+  ExecutionSteerStatus,
+  type ExecutionSteerEntry,
   type ApplicationRecord,
   type ExecutionAnomalyMark,
   type ExecutionContextRecord,
@@ -27,7 +30,12 @@ import {
   pageOfSearch,
   type ExecutionHistorySearch,
 } from "./execution-history-search.js";
-import { compactRecords, markedRecordOf } from "./execution-history-compaction.js";
+import {
+  compactRecords,
+  markedRecordOf,
+  savedOverStored,
+  steeredRecordOf,
+} from "./execution-history-compaction.js";
 import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
@@ -99,6 +107,18 @@ export abstract class ExecutionHistoryRepository {
   ): Promise<boolean>;
 
   /**
+   * Merges one operator directive into the record of `(tenantId, executionId)` by its `steerId` in one
+   * atomic step, whatever its status (#1529, `steeredRecordOf`: a settled directive never moves again);
+   * `false`, and nothing written, when the store has no such record. A `save` keeps the row's directives
+   * and a payload compaction keeps them too.
+   */
+  abstract recordSteer(
+    tenantId: string,
+    executionId: string,
+    entry: ExecutionSteerEntry,
+  ): Promise<boolean>;
+
+  /**
    * Strips the heavy payloads (`compactedRecordOf`, in `execution-history-compaction.ts`) of up to `limit` records (every
    * matching record when `limit` is omitted) that ended before `cutoff`, have
    * no feedback and no anomaly mark and are not compacted yet, each in one atomic step with its check,
@@ -162,19 +182,7 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     refusedIfErasedInMemory(this.database, record, "saveExecutionHistory");
     const key = historyKeyOf(record.tenantId, record.executionId);
     const stored = this.database.executionHistory.get(key);
-    this.database.executionHistory.set(
-      key,
-      structuredClone(
-        stored === undefined
-          ? record
-          : {
-              ...record,
-              startedAt: stored.startedAt,
-              feedback: stored.feedback,
-              anomalies: stored.anomalies,
-            },
-      ),
-    );
+    this.database.executionHistory.set(key, structuredClone(savedOverStored(record, stored)));
   }
 
   appendFeedback(
@@ -197,6 +205,15 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     const stored = this.database.executionHistory.get(key);
     if (stored === undefined) return Promise.resolve(false);
     this.database.executionHistory.set(key, markedRecordOf(stored, structuredClone(mark)));
+    return Promise.resolve(true);
+  }
+
+  recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean> {
+    const key = historyKeyOf(tenantId, executionId);
+    const stored = this.database.executionHistory.get(key);
+    if (stored === undefined) return Promise.resolve(false);
+    const next = steeredRecordOf(stored, structuredClone(entry));
+    this.database.executionHistory.set(key, actors.guarded(this.database, next));
     return Promise.resolve(true);
   }
 

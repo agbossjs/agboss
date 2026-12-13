@@ -73,6 +73,16 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
   },
 });
 
+/** An operator's directive (#1529), gated: it names the tenant of the thread it steers. */
+function steerOf(app: AnyTenantApp, need: Need): Partial<AnyTenantApp> {
+  return {
+    steer: async (threadId, options) => {
+      need(TenantOperation.Steer, tenantIdOf(options));
+      return app.steer(threadId, options);
+    },
+  };
+}
+
 /** The reads of `app` over a tenant's data, gated. */
 const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
   listExecutions: async (query) => {
@@ -124,5 +134,5 @@ export function tenantGated(tenanted: boolean, app: AnyTenantApp): AnyTenantApp 
   const need: Need = (operation, named) => {
     checkedTenant(true, operation, named);
   };
-  return { ...app, ...pointCallsOf(app, need), ...readsOf(app, need) };
+  return { ...app, ...pointCallsOf(app, need), ...steerOf(app, need), ...readsOf(app, need) };
 }

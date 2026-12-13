@@ -19,7 +19,9 @@ import type {
   HeldTreePage,
   HeldTreeQuery,
 } from "./execution-hold.js";
+import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 
+export type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording };
 export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
 /** The arguments of `requestCancel`, in order: what an implementation declares in one line. */
@@ -389,6 +391,34 @@ export abstract class ExecutionLeaseRepository {
    * gauge and the health component read.
    */
   abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
+
+  /**
+   * Records an operator's directive on the tree's fence row (#1529, `app.steer`), in one transaction with
+   * its checks and the thread's status-history row (the thread's status unchanged, the actor guarded,
+   * #1471): refused with `ExecutionError.Erased` once the row says erased, with `ErasureInProgressError`
+   * while an erasure blocks the tenant, the owner given or the row's owner or thread, with
+   * `ExecutionError.AlreadyTerminal` for a tree with a cancel or stop mark and with `ExecutionError.Held`
+   * for one the framework holds — nothing written. Otherwise the directive replaces the pending one (a
+   * seed row before the first `acquire`); the replaced one is returned when nobody had claimed it.
+   */
+  abstract recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
+
+  /** The tree's pending directive (#1529), claimed or not; `undefined` when it has none. */
+  abstract pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
+
+  /**
+   * Claims the pending directive `steerId` for a model call (#1529), atomically: it is claimed when it is
+   * still the pending one and nobody claimed it, or `claimKey` did (a replay of the same call: `isFirst`
+   * false); `undefined` when another directive replaced it or another call claimed it — nothing written.
+   */
+  abstract claimSteer(
+    tree: ExecutionTree,
+    steerId: string,
+    claimKey: string,
+  ): Promise<SteerClaim | undefined>;
+
+  /** Clears the pending directive when it is still `steerId` (#1529: the tree ended); the cleared one, else `undefined`. */
+  abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
 
   /**
    * Opens an erasure request (#1471, ADR-0037): in one transaction, the durable job and — for a

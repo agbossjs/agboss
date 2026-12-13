@@ -102,6 +102,7 @@ function partsOf(lease?: HeldExecutionLease) {
     raiseFrameworkHold: () => Promise.reject(new Error("no hold here")),
     clearFrameworkHold: () => Promise.resolve(),
     listFrameworkHolds: () => Promise.resolve({ items: [] }),
+    recordSteer: () => Promise.reject(new Error("no steer here")),
   };
   const deps: Partial<AppDeps> = {
     log,

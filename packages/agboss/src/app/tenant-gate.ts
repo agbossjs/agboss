@@ -15,6 +15,7 @@ export enum TenantOperation {
   Stop = "stop",
   Pause = "pause",
   Unpause = "unpause",
+  Steer = "steer",
   SetPauseTimeout = "setPauseTimeout",
   ReassignPause = "reassignPause",
   GetExecution = "getExecution",

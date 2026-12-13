@@ -22,7 +22,13 @@ import {
   InterruptMode,
   type PauseMarks,
   type StopMark,
+  ExecutionError,
+  type PendingSteer,
+  type SteerClaim,
+  type SteerRecorded,
+  type SteerRecording,
 } from "../../../src/index.js";
+
 import type { Milliseconds } from "../../../src/units/index.js";
 
 /** The backing store: the leases by tree. */
@@ -46,6 +52,8 @@ export class LeaseTable {
   /** The trees' framework holds (#1458). */
   readonly holds = new Map<string, FrameworkHold>();
   readonly epochs = new Map<string, number>();
+  /** The trees' pending directives (#1529). */
+  readonly steers = new Map<string, PendingSteer>();
 }
 
 const keyOf = (tenantId: string, rootExecutionId: string): string =>
@@ -156,6 +164,49 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   clearFrameworkHold(tree: ExecutionTree): Promise<void> {
     this.table.holds.delete(keyOf(tree.tenantId, tree.rootExecutionId));
     return Promise.resolve();
+  }
+
+  recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    if (this.table.cancelRequested.has(key) || this.table.stops.has(key))
+      return Promise.reject(new ExecutionError.AlreadyTerminal({ message: "ending" }));
+    if (this.table.holds.has(key))
+      return Promise.reject(new ExecutionError.Held({ message: "held" }));
+    const stored = this.table.steers.get(key);
+    this.table.steers.set(key, { ...recording.steer });
+    return Promise.resolve({
+      superseded: stored === undefined || stored.claimKey !== undefined ? undefined : stored,
+    });
+  }
+
+  pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined> {
+    return Promise.resolve(this.table.steers.get(keyOf(tree.tenantId, tree.rootExecutionId)));
+  }
+
+  claimSteer(
+    tree: ExecutionTree,
+    steerId: string,
+    claimKey: string,
+  ): Promise<SteerClaim | undefined> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const stored = this.table.steers.get(key);
+    if (stored?.steerId !== steerId) return Promise.resolve(undefined);
+    if (stored.claimKey === undefined) {
+      const steer = { ...stored, claimKey };
+      this.table.steers.set(key, steer);
+      return Promise.resolve({ steer, isFirst: true });
+    }
+    return Promise.resolve(
+      stored.claimKey === claimKey ? { steer: stored, isFirst: false } : undefined,
+    );
+  }
+
+  clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const stored = this.table.steers.get(key);
+    if (stored?.steerId !== steerId) return Promise.resolve(undefined);
+    this.table.steers.delete(key);
+    return Promise.resolve(stored);
   }
 
   openErasure(): Promise<never> {

@@ -5,6 +5,7 @@ import type {
 } from "../infrastructure/execution-tree.repository.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import { withoutRecoveryOf } from "./tree-control.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type { AppDeps } from "./app-deps.js";
 import type { LiveRuns } from "./live-runs.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
@@ -76,6 +77,8 @@ export async function forgetTree(
   state: TreeState,
   cause: unknown = TREE_FINISHED,
 ): Promise<void> {
+  // an operator's directive no agent read (#1529): cleared and told missed, never delivered elsewhere
+  await (await lazyLoad(import("./steer-end.js"))).missedSteerCleared(parts.deps, state);
   await parts.trees.deleteAllInTree(treeOf(state));
   // its files age from now (#1316): never before, a running or a paused tree keeps them
   await parts.deps.container.get(FileRepository).markOwnerCompleted({

@@ -7,6 +7,7 @@ import { LEASE_CANCEL_CASES } from "./execution-lease-cancel.cases.js";
 import { LEASE_PAUSE_CASES } from "./execution-lease-pause.cases.js";
 import { LEASE_HOLD_CASES } from "./execution-lease-hold.cases.js";
 import { LEASE_HOLD_CANCEL_CASES } from "./execution-lease-hold-cancel.cases.js";
+import { LEASE_STEER_CASES } from "./execution-lease-steer.cases.js";
 import { LEASE_STOP_CASES } from "./execution-lease-stop.cases.js";
 import { LEASE_CONFIRM_CASES } from "./execution-lease-confirm.cases.js";
 import { LEASE_EXPIRY_RACE_CASES } from "./execution-lease-expiry-races.cases.js";
@@ -149,6 +150,7 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
       { title: "a tree's external pause and fence", cases: LEASE_PAUSE_CASES },
       { title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES },
       { title: "a cancel bound to a tree's hold (#1552)", cases: LEASE_HOLD_CANCEL_CASES },
+      { title: "an operator's pending directive (#1529)", cases: LEASE_STEER_CASES },
       { title: "the framework's holder of a tree's lease", cases: LEASE_HOLDER_CASES },
       { title: "the framework's holder at the lease's expiry", cases: LEASE_CONFIRM_CASES },
       { title: "the framework's take of finished work", cases: LEASE_RETIRE_HOLDER_CASES },

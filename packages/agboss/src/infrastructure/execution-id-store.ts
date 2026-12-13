@@ -10,7 +10,8 @@ import type { ExecutionLeaseRepository } from "./execution-lease.repository.js";
  * `MongoExecutionLeaseRepository`, `SqliteExecutionLeaseRepository`); one that lacks a method does
  * not type-check as the value of `EXECUTION_ID_STORE`. Under `@ClusterStorage` it is the authority
  * (#1321e, D6) for the token, the stop mark, the external pause and its fence: the cluster's leases
- * are mirrored into its rows (`ClusterLeaseMirror`) before the cluster acknowledges them.
+ * are mirrored into its rows (`ClusterLeaseMirror`) before the cluster acknowledges them — and for an operator's
+ * pending directive (#1529), which no cluster ever caches.
  */
 export type ExecutionIdStore = Pick<
   ExecutionLeaseRepository,
@@ -26,6 +27,10 @@ export type ExecutionIdStore = Pick<
   | "latchHoldLift"
   | "clearFrameworkHold"
   | "listFrameworkHolds"
+  | "recordSteer"
+  | "pendingSteerOf"
+  | "claimSteer"
+  | "clearSteer"
   | "markedOf"
   | "openErasure"
   | "actorRewriteOf"

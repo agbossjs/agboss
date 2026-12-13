@@ -107,6 +107,18 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   listFrameworkHolds(): Promise<{ readonly items: readonly [] }> {
     return Promise.resolve({ items: [] });
   }
+  recordSteer(): Promise<never> {
+    return Promise.reject(new Error("no steer here"));
+  }
+  pendingSteerOf(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  claimSteer(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  clearSteer(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
   ping(): Promise<void> {
     return Promise.resolve();
   }

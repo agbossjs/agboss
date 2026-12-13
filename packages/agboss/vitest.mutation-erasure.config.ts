@@ -25,6 +25,8 @@ export default defineConfig({
       // a store's erasure waits for another process's lock, then runs once (served, never `database is locked`)
       "tests/infrastructure/sqlite/sqlite-write-lock-wait.test.ts",
       "tests/run/new-run-id.test.ts",
+      // #1529: an erased tree's pending directive goes, on both lease stores
+      "tests/infrastructure/steer-fence-stores.test.ts",
     ],
     exclude: ["tests/app/erase-kill.test.ts"],
   },
