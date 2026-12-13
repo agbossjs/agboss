@@ -31,10 +31,8 @@ import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
-import { applicationDeclarationOf } from "./application.js";
-import type { InstanceParts } from "./graceful-stop.js";
 import { buildOf } from "./instance-build.js";
-import { expectationsOf, ownBuildOf, withBuild } from "./instance-own-build.js";
+import { buildPartsOf, withBuild } from "./instance-own-build.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -181,23 +179,15 @@ async function builtOn(
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const observed = await observersOf(seen, { ...container, onCreate }, options);
-  const { observer, auditLog, onNewerFormat, expectationMeters } = observed;
-  const hold = holdPartsOf(assembled, observed);
-  const registers = seams.registersBuild;
-  const ownBuild = ownBuildOf(assembled, build, {
-    infrastructure,
-    log,
-    contexts,
-    onNewerFormat,
-    registers,
+  const { observer, auditLog } = observed;
+  const own = await buildPartsOf(assembled, observed, {
+    ...{ build, infrastructure, log, contexts, clock },
+    registers: seams.registersBuild,
   });
-  const expectations = await expectationsOf(assembled, { clock, ownBuild, ...expectationMeters });
   const common = withBuild(
     {
       ...{ infrastructure, created, auditLog, processEnv, build },
-      ownBuild,
-      expectations,
-      ...hold,
+      ...own,
     },
     instance,
   );
@@ -214,15 +204,6 @@ async function builtOn(
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   return { ...app, assembled, workflows, rebuild };
 }
-
-/** The hold policy's parts of an instance (#1552): `@Application({ holdPolicy })` as declared (no profile changes it) and its metric. */
-const holdPartsOf = (
-  assembled: AssembledApplication,
-  observed: { readonly onHoldPolicyAction: InstanceParts["onHoldPolicyAction"] },
-): Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> => ({
-  holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
-  onHoldPolicyAction: observed.onHoldPolicyAction,
-});
 
 /**
  * Builds an `@Application` into an app instance: every workflow assembled (all assembly errors at

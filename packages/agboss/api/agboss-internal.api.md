@@ -209,15 +209,13 @@ export interface ApprovalLedgerEntry {
 export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry, start?: SigningMode): SigningMode | undefined;
 
 // @public
-export interface AssembledApplication extends StorageFields, P.ProfileFields {
+export interface AssembledApplication extends StorageFields, P.ProfileFields, ChildFields {
     // (undocumented)
     readonly application: Class;
     readonly auditLogRetention?: Milliseconds | undefined;
     readonly budgetOverlays?: BudgetOverlays | undefined;
     // (undocumented)
     readonly budgets: readonly Class[];
-    readonly childClaimTimeout: Milliseconds;
-    readonly childPlacement?: ChildPlacement;
     readonly compensationTimeout: Milliseconds;
     readonly deployment: ApplicationDeployment;
     readonly endpoints: readonly Class[];
@@ -228,7 +226,6 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
     readonly idleThreadTtl?: Milliseconds | undefined;
-    readonly isolatedWorker?: IsolatedWorkerOptions;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;
     readonly maxMeshHops: number;
@@ -244,7 +241,6 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
     readonly shutdownTimeout: Milliseconds;
-    readonly softLimits?: SoftLimitOptions;
     readonly source?: string;
     readonly tenantContext: TenantContextClass;
     // (undocumented)

@@ -8,8 +8,8 @@ import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import { CircuitBreaker, circuitOpenKeyOf } from "../models/circuit-breaker.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { seconds, type Milliseconds } from "../units/index.js";
-import { waitOf } from "../infrastructure/clock.js";
-import { componentReportOf, probe, type ProbeOutcome } from "./health-probe.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import { probe, type ProbeOutcome } from "./health-probe.js";
 import { HealthComponentKind, HealthStatus, type HealthComponentReport } from "./health-check.js";
 import type { HealthSources, ProjectHealthCheck } from "./health-sources.js";
 
@@ -237,32 +237,11 @@ const heldProbe = (sources: HealthSources): Promise<HealthComponentReport> =>
     },
   );
 
-/**
- * The expected cost and latency of the instance's starts (#1550), once its window holds a sample: one
- * summary line per start, always `Healthy` — a tail outlier is a mark of the history, never a reason to
- * take the instance out of rotation.
- */
-const expectationsProbe = (sources: HealthSources): Promise<HealthComponentReport>[] => {
-  const stats = sources.expectations?.expectations() ?? [];
-  if (stats.length === 0) return [];
-  const known = (value: number | null, format: (n: number) => string): string =>
-    value === null ? "unknown" : format(value);
-  const reason = stats
-    .map(
-      (one) =>
-        `${one.start}: n=${String(one.sampleCount)}, active p50/p95/p99 ${[one.activeDurationMs.p50, one.activeDurationMs.p95, one.activeDurationMs.p99].map((value) => known(value, (ms) => `${String(Math.round(ms))} ms`)).join("/")}`,
-    )
-    .join("; ");
-  return [
-    Promise.resolve(
-      componentReportOf(
-        { name: "execution-expectations", kind: HealthComponentKind.ExecutionExpectations },
-        { status: HealthStatus.Healthy, reason },
-        waitOf(0),
-      ),
-    ),
-  ];
-};
+/** The expected cost and latency of the instance's starts (#1550), once its window holds a sample; its module loads then, never with the root. */
+const expectationsProbe = (sources: HealthSources): Promise<HealthComponentReport>[] =>
+  (sources.expectations?.expectations().length ?? 0) === 0
+    ? []
+    : [lazyLoad(import("./expectations-probe.js")).then((m) => m.expectationsReport(sources))];
 
 /** Every readiness-only check, started now. */
 export const readinessProbes = (sources: HealthSources): Promise<HealthComponentReport>[] => [

@@ -10,15 +10,9 @@ import * as P from "./effective-options.js";
 import { rememberProfileEnv } from "./env-overrides.js";
 import type { Milliseconds } from "../units/index.js";
 import { limitFieldsOf } from "./limit-fields.js";
-import { childFieldsOf } from "./child-fields.js";
-import type { SoftLimitOptions } from "./soft-limits.js";
-import type { ChildPlacement } from "../flow/child-placement.js";
+import { childFieldsOf, type ChildFields } from "./child-fields.js";
 import type { AssembledWorkflow } from "../workflow.js";
-import {
-  requireApplication,
-  type ApplicationOptions,
-  type IsolatedWorkerOptions,
-} from "./application.js";
+import { requireApplication, type ApplicationOptions } from "./application.js";
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
 import { carrierRuleViolations } from "./carrier-rules.js";
@@ -55,7 +49,7 @@ import { declaredContextsOf, hasPiiPolicies, listedOf } from "./assemble-fields.
  */
 
 /** An assembled application: what `createApp` and `testWith` build an app instance from. */
-export interface AssembledApplication extends StorageFields, P.ProfileFields {
+export interface AssembledApplication extends StorageFields, P.ProfileFields, ChildFields {
   readonly application: Class;
   readonly name: string;
   readonly version: string;
@@ -94,14 +88,6 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
   readonly compensationTimeout: Milliseconds;
   /** Whether a call's request is stored only masked (#505): what `Idempotency.sendOnce` reads. */
   readonly outboundMasking: OutboundMasking;
-  /** `@Application({ executionLimits: { childClaimTimeout } })` (#1286, D9): how long an `OtherWorker` child waits to be claimed. */
-  readonly childClaimTimeout: Milliseconds;
-  /** `@Application({ defaults: { softLimits } })` (#1550); absent = none. */
-  readonly softLimits?: SoftLimitOptions;
-  /** `@Application({ defaults: { workflows: { placement } } })` (#1286); absent = `CurrentProcess`. */
-  readonly childPlacement?: ChildPlacement;
-  /** `@Application({ isolatedWorker })` (#1286b): where a forked process of an `IsolatedWorker` child starts. */
-  readonly isolatedWorker?: IsolatedWorkerOptions;
   /** The profiles `createApp({ profile })` named, as given: a fork is started with the same (#1286b). */
   readonly profileSelection?: ProfileSelection;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
