@@ -1,3 +1,4 @@
+import type { ByteMatch } from "./database-proxy.js";
 import type { FaultStoreSabotage } from "./pod-protocol.js";
 import type { Milliseconds } from "../../units/index.js";
 
@@ -65,9 +66,11 @@ export const throughProxy = (url: string, port: number): string => {
 /**
  * The bytes of a client's message that apply a write, by the database's protocol (#1017: where
  * `DatabaseProxy.dropAfter` cuts to lose a COMMIT's answer): PostgreSQL's `COMMIT`, MongoDB's
- * `commitTransaction`, Redis's `EVALSHA` (a script runs whole). `undefined` for another address.
+ * `commitTransaction`, Redis's `EVALSHA` (a script runs whole), MySQL's COM_QUERY `COMMIT` (a
+ * packet whose payload is `0x03` and the statement, in any case, as `mysql2` sends it).
+ * `undefined` for another address.
  */
-export function commitBytesOf(url: string): string | undefined {
+export function commitBytesOf(url: string): ByteMatch | undefined {
   if (!URL.canParse(url)) return undefined;
   switch (new URL(url).protocol) {
     case "postgres:":
@@ -79,9 +82,44 @@ export function commitBytesOf(url: string): string | undefined {
     case "redis:":
     case "rediss:":
       return "EVALSHA";
+    case "mysql:":
+    case "mysql2:":
+      return mysqlCommit;
     default:
       return undefined;
   }
+}
+
+/**
+ * A MySQL COM_QUERY packet of a COMMIT, on the bytes as latin1: a 3-byte length, sequence id 0 (a
+ * command starts a sequence), the command byte `0x03`, the statement (blanks, any case, then a
+ * word boundary: `COMMIT AND CHAIN` too, `COMMITTED` not).
+ */
+const mysqlCommit = new RegExp(`[\\s\\S]{3}${String.fromCharCode(0, 3)}\\s*commit\\b`, "iu");
+
+/**
+ * A MySQL ERR packet: a 3-byte little-endian payload length, the sequence id, `0xFF`, the errno
+ * (2 bytes LE), `#`, the 5-character SQLSTATE, the message. A command's answer carries sequence id
+ * 1 (the COMMIT's is 0). Class 08S01 and errno 1158 (ER_NET_READ_ERROR) are what a proxy or router
+ * sends when its backend link breaks; `mysql2` delivers it as an error with `errno` and `sqlState`.
+ */
+export function mysqlErrPacket(
+  sequence: number,
+  errno: number,
+  sqlState: string,
+  message: string,
+): Uint8Array {
+  const body = Buffer.concat([
+    Buffer.from([0xff, errno & 0xff, errno >> 8]),
+    Buffer.from(`#${sqlState}${message}`, "latin1"),
+  ]);
+  const header = Buffer.from([
+    body.length & 0xff,
+    (body.length >> 8) & 0xff,
+    body.length >> 16,
+    sequence,
+  ]);
+  return Buffer.concat([header, body]);
 }
 
 /** A PostgreSQL wire message field: its type byte, the text, a NUL. */
@@ -111,8 +149,8 @@ const postgresProtocolError = (): Uint8Array => {
 /**
  * The bytes a client reads instead of the database's answer to a COMMIT, by the database's
  * protocol (#1017: `DatabaseProxy.answerAfter`): a server error that is none of a reset's. For
- * PostgreSQL a pooler's protocol error (08P01); `undefined` for another address (MongoDB, Redis:
- * no exact server-error frame built).
+ * PostgreSQL a pooler's protocol error (08P01), for MySQL a router's 08S01 error packet;
+ * `undefined` for another address (MongoDB, Redis: no exact server-error frame built).
  */
 export function protocolErrorBytesOf(url: string): Uint8Array | undefined {
   if (!URL.canParse(url)) return undefined;
@@ -120,6 +158,9 @@ export function protocolErrorBytesOf(url: string): Uint8Array | undefined {
     case "postgres:":
     case "postgresql:":
       return postgresProtocolError();
+    case "mysql:":
+    case "mysql2:":
+      return mysqlErrPacket(1, 1158, "08S01", "Got an error reading communication packets");
     default:
       return undefined;
   }
