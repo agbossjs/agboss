@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { ItemState, type TriagePlan } from "@agboss/core/internal";
 import {
   flagOption,
@@ -13,6 +13,7 @@ import { readRunArtifact } from "./run-artifact.js";
 import { applyAnswers, type ExistingIntent, type TriageWrite } from "./triage-apply.js";
 import { triageFactsOf } from "./triage-facts.js";
 import { planOf } from "./triage-questions.js";
+import { requireWorkflowFolder, writeIntentFiles } from "./triage-write.js";
 
 /**
  * `agboss eval triage --report <run.json> [--answers <answers.json>] [--write-intents] [--per-case] [--show-text]`
@@ -96,23 +97,21 @@ function readingOf(context: CommandContext): Reading {
   };
 }
 
-/** Writes the drafts the answers made, under the project's root. */
+/** Writes the drafts the answers made, under the project's intent changes and nowhere else. */
 function writeDrafts(
   context: CommandContext,
   found: Analysis,
   writes: readonly TriageWrite[],
 ): void {
-  for (const file of writes) {
-    const target = resolve(found.root, file.path);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, file.text);
+  writeIntentFiles(found.root, writes);
+  for (const file of writes)
     context.say(`draft intent change (unsigned: a person signs it) → ${file.path}`);
-  }
 }
 
 export async function evalTriageCommand(context: CommandContext): Promise<CommandOutcome> {
   const reading = readingOf(context);
   const report = readRunArtifact(context, reading.report);
+  requireWorkflowFolder(report.workflow.name);
   const found = await analyse(context, COMMAND);
   const answers = reading.answers === undefined ? undefined : readAnswers(context, reading.answers);
   const build = (split: ReadonlySet<string> | "all"): TriagePlan =>

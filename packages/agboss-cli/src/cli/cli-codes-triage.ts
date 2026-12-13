@@ -16,4 +16,11 @@ export const TRIAGE_CODES: readonly CliCode[] = [
       "agboss eval triage: the answers were given for another plan — the run, the cases, the drafts or --per-case changed since the plan's questions were asked",
     fix: "run agboss eval triage again, with the same flags the answers need, and answer the new plan (copy its planHash)",
   },
+  {
+    code: "eval.triage-path-refused",
+    kind: "usage",
+    means:
+      "agboss eval triage: a draft would be written outside eval-suites/intent-changes/<workflow>/ — the run names a workflow that is not a folder name, or a folder of the path is a symbolic link out of the project",
+    fix: "run the suites again to write a run file, and keep eval-suites/intent-changes/ inside the project",
+  },
 ];

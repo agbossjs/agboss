@@ -118,6 +118,21 @@ describe.skipIf(!hasOpenSsh)("agboss eval triage sorts a red run at $0 (#1558)",
     expect(codeOf(await triage("v2", report, "--answers", noText))).toBe("usage.option-value");
   }, 300_000);
 
+  it("a run that names a workflow like a path is refused, and nothing is written outside the project", async () => {
+    const { dir, triage, report, plan } = await redProject();
+    const run = JSON.parse(readFileSync(report, "utf8")) as { workflow: { name: string } };
+    for (const name of ["../../.github/workflows/x", "/tmp/escape", "a/b"]) {
+      run.workflow.name = name;
+      const forged = join(dir, ".agboss", "forged.run.json");
+      writeFileSync(forged, JSON.stringify(run));
+      const refused = await triage("v2", forged);
+      expect([refused.code, codeOf(refused)], name).toEqual([2, "eval.triage-path-refused"]);
+    }
+    expect(plan.workflow).toBe("lookup-workflow");
+    expect(existsSync(join(dir, "eval-suites", "intent-changes"))).toBe(false);
+    expect(existsSync(join(dir, "..", ".github"))).toBe(false);
+  }, 300_000);
+
   it("a not-sure answer is undecided and writes nothing", async () => {
     const { dir, triage, report, answer } = await redProject();
     const unsure = await triage(

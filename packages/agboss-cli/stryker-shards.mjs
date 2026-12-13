@@ -245,6 +245,7 @@ export const SHARDS = {
       "src/eval/triage-clusters.ts",
       "src/eval/triage-drafts.ts",
       "src/eval/triage-questions.ts",
+      "src/eval/triage-write.ts",
     ],
   },
 };
