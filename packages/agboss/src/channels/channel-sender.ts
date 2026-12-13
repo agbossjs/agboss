@@ -45,8 +45,16 @@ export interface ChannelSenderPoll extends ChannelSenderAsk {
   readonly signal: AbortSignal;
 }
 
+/**
+ * What every notice to a channel carries beside the ask (#1565): the pause's `externalRef` — the delivery ref the
+ * channel's `send` returned — so a pod that did not send the card can find it. Absent when `send` returned none.
+ */
+export interface ChannelSenderNotice extends ChannelSenderAsk, PauseDeliveredEvent {
+  readonly externalRef?: string;
+}
+
 /** A close as the framework builds it, typed per role by the channel's own signature. */
-export interface ChannelSenderClosed extends ChannelSenderAsk, PauseDeliveredEvent {
+export interface ChannelSenderClosed extends ChannelSenderNotice {
   readonly reason: PauseClosedReason;
   readonly closedAt: Date;
   readonly actor?: PauseActor;
@@ -54,7 +62,7 @@ export interface ChannelSenderClosed extends ChannelSenderAsk, PauseDeliveredEve
 }
 
 /** An answer never applied, as the framework builds it. */
-export interface ChannelSenderNotTaken extends ChannelSenderAsk, PauseDeliveredEvent {
+export interface ChannelSenderNotTaken extends ChannelSenderNotice {
   readonly reason: PauseClosedReason.Cancelled | PauseClosedReason.TreeEnded;
   readonly at: Date;
   readonly actor?: PauseActor;
@@ -62,7 +70,7 @@ export interface ChannelSenderNotTaken extends ChannelSenderAsk, PauseDeliveredE
 }
 
 /** A timeout change as the framework builds it (#942, #1307): each deadline absent when there is none. */
-export interface ChannelSenderTimeoutChanged extends ChannelSenderAsk, PauseDeliveredEvent {
+export interface ChannelSenderTimeoutChanged extends ChannelSenderNotice {
   readonly expiresAt?: Date;
   readonly previousExpiresAt?: Date;
   /** Who changed it; absent for the framework's own. */
@@ -72,25 +80,24 @@ export interface ChannelSenderTimeoutChanged extends ChannelSenderAsk, PauseDeli
 }
 
 /** A reminder as the framework builds it (#942). */
-export interface ChannelSenderExpiring extends ChannelSenderAsk, PauseDeliveredEvent {
+export interface ChannelSenderExpiring extends ChannelSenderNotice {
   readonly expiresAt: Date;
 }
 
 /** An in-place reassignment as the framework builds it (#1307d). */
-export interface ChannelSenderReassigned extends ChannelSenderAsk, PauseDeliveredEvent {
+export interface ChannelSenderReassigned extends ChannelSenderNotice {
   readonly previousTarget: string;
   readonly previousChannel: string;
   readonly channel: string;
   readonly assignees?: readonly string[];
   readonly previousAssignees?: readonly string[];
-  readonly externalRef?: string;
   readonly expiresAt?: Date;
   readonly previousExpiresAt?: Date;
   readonly reason?: string;
 }
 
 /** A failed join as the framework builds it (#945). */
-export interface ChannelSenderJoinFailed extends ChannelSenderAsk, PauseDeliveredEvent {
+export interface ChannelSenderJoinFailed extends ChannelSenderNotice {
   readonly launch: string;
   readonly errorCode: string;
   readonly at: Date;

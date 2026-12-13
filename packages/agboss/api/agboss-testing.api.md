@@ -1348,6 +1348,9 @@ export interface TestRunOptions {
 }
 
 // @public
+export const testSecret: (value: string, variable?: string) => Secret;
+
+// @public
 export function testService<TService extends Class, TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(service: TService, options?: UnitOptions<TExecution, TTenant>): ServiceRunner<InstanceType<TService>>;
 
 // @public

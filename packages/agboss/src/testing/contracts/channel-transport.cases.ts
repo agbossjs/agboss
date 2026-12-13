@@ -1,18 +1,21 @@
 import { expect } from "vitest";
 import { ChannelOutcomeKind } from "../../channels/channel-outcome.js";
-import { PauseClosedReason } from "../../infrastructure/pause-record.js";
 import { seconds, type Milliseconds } from "../../units/index.js";
-import type { FakeTransportApp } from "./channel-transport-app.js";
+import {
+  answerBy,
+  type ChannelTransportCase,
+  type TransportCase,
+} from "./channel-transport-case.js";
+import { NOTICE_CASES } from "./channel-transport-notice.cases.js";
 import {
   TRANSPORT_PAUSE,
   TRANSPORT_TENANT,
+  TransportDelivery,
   TransportUser,
-  type ChannelTransportHarness,
-  type ChannelTransportTarget,
-  type TransportAnswer,
-  type TransportChannel,
+  type TransportWebhookRequest,
 } from "./channel-transport-data.js";
-import type { VirtualClock } from "../clock.js";
+
+export type { ChannelTransportCase, TransportCase } from "./channel-transport-case.js";
 
 /**
  * The cases of `channelTransportContract` (#1520): what every official channel transport keeps, whatever its vendor — a
@@ -20,27 +23,6 @@ import type { VirtualClock } from "../clock.js";
  * answer read with no inbound port; a person the target refuses refused; each lifecycle notice applied once per delivery;
  * a replacing send that takes the old message's buttons off.
  */
-
-/** What one case works with. */
-export interface TransportCase {
-  readonly harness: ChannelTransportHarness;
-  readonly app: FakeTransportApp;
-  readonly clock: VirtualClock;
-  readonly target: ChannelTransportTarget;
-}
-
-/** One case, and — for a notice — the hook it needs (a channel without it skips the case, saying so). */
-export interface ChannelTransportCase {
-  readonly name: string;
-  readonly hook?: keyof TransportChannel;
-  readonly run: (one: TransportCase) => Promise<void>;
-}
-
-const answerBy = (user: TransportUser, approve = true): TransportAnswer => ({
-  pauseId: TRANSPORT_PAUSE,
-  approve,
-  user,
-});
 
 /** What a resume the application recorded must carry: the pause, its tenant, the verified actor. */
 function expectAnsweredBy(one: TransportCase, user: TransportUser): void {
@@ -56,29 +38,55 @@ function expectAnsweredBy(one: TransportCase, user: TransportUser): void {
 
 const isClientError = (status: number): boolean => status >= 400 && status < 500;
 
-const notice = (deliveryId: string) => ({
-  pauseId: TRANSPORT_PAUSE,
-  deliveryId,
-  input: { amount: 10 },
-});
+/** The request with the secret header taken off (`undefined`) or set to `value`; its other headers and its body kept. */
+function withSecretHeader(
+  request: TransportWebhookRequest,
+  header: string,
+  value: string | undefined,
+): TransportWebhookRequest {
+  const key = Object.keys(request.headers).find(
+    (one) => one.toLowerCase() === header.toLowerCase(),
+  );
+  if (key === undefined)
+    throw new TypeError(`the harness's webhookRequest carries no ${header} header`);
+  const others = Object.entries(request.headers).filter(([name]) => name !== key);
+  return {
+    ...request,
+    headers: Object.fromEntries(value === undefined ? others : [...others, [key, value]]),
+  };
+}
 
-/** A notice delivered twice with one `deliveryId`: one edit of the vendor's message. */
-const twiceOnce = (
-  hook: keyof TransportChannel,
-  deliver: (channel: TransportChannel, deliveryId: string) => Promise<void> | undefined,
-): ChannelTransportCase => ({
-  name: `${hook} delivered twice with one deliveryId edits the vendor's message once`,
-  hook,
-  run: async ({ harness }: TransportCase): Promise<void> => {
-    await deliver(harness.channel, "delivery-1");
-    await deliver(harness.channel, "delivery-1");
-    expect(harness.upstreamEdits(TRANSPORT_PAUSE)).toBe(1);
+/** A body no parser reads: a request refused for its secret is refused before this is. */
+const UNREADABLE_BODY = '{"not": json';
+
+/** A webhook with a shared-secret header, the header missing or wrong: 401 before the body is read, never resumed. */
+const refusedBySecret = (what: string, value: string | undefined): ChannelTransportCase => ({
+  name: `a request with the shared-secret header ${what} is refused with 401 before its body is read and nothing is resumed`,
+  skipWhen: ({ secretHeader }) =>
+    secretHeader === undefined
+      ? "the webhook is authenticated by a signature over its body (the tampered-request case)"
+      : undefined,
+  run: async ({ harness, app, target }: TransportCase): Promise<void> => {
+    const header = target.secretHeader ?? "";
+    const valid = await harness.webhookRequest(answerBy(TransportUser.Authorized));
+    const request = withSecretHeader(valid, header, value);
+    expect(await harness.handle(request)).toBe(401);
+    // the body is not read first: an unreadable one is refused for the secret (401), not for being unreadable (400)
+    expect(await harness.handle({ ...request, body: UNREADABLE_BODY })).toBe(401);
+    expect(app.seen).toStrictEqual([]);
   },
 });
+
+/** An answer that arrives off the pause's card: never resumed, and never a 5xx (the vendor would redeliver it). */
+const isRefusedOffCard = (status: number): boolean => status < 500;
 
 export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
   {
     name: "a tampered request is refused with 401 and nothing is resumed",
+    skipWhen: ({ secretHeader }) =>
+      secretHeader === undefined
+        ? undefined
+        : "the webhook is authenticated by a shared-secret header (the secret-header cases)",
     run: async ({ harness, app }: TransportCase): Promise<void> => {
       const signed = await harness.webhookRequest(answerBy(TransportUser.Authorized));
       const status = await harness.handle({ ...signed, body: `${signed.body} ` });
@@ -86,6 +94,8 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
       expect(app.seen).toStrictEqual([]);
     },
   },
+  refusedBySecret("missing", undefined),
+  refusedBySecret("wrong", "not-the-secret"),
   {
     name: "a replayed request is refused: past the replay window with 401 on the application's clock, never resumed twice",
     run: async ({ harness, app, clock, target }: TransportCase): Promise<void> => {
@@ -124,6 +134,17 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
     },
   },
   {
+    name: "an answer delivered off the pause's card (its delivery ref is not the pause's externalRef) is refused and nothing is resumed",
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
+      const signed = await harness.webhookRequest(
+        answerBy(TransportUser.Authorized, TransportDelivery.OffCard),
+      );
+      const status = await harness.handle(signed);
+      expect(isRefusedOffCard(status), `status ${String(status)}`).toBe(true);
+      expect(app.seen).toStrictEqual([]);
+    },
+  },
+  {
     name: "NAT-free: an answer read with no inbound port reaches the application once, as the verified actor",
     run: async (one: TransportCase): Promise<void> => {
       const outcome = await one.harness.natFree(answerBy(TransportUser.Authorized));
@@ -149,6 +170,19 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
     },
   },
   {
+    name: "NAT-free: an answer delivered off the pause's card is not taken: nothing is resumed, nothing is decided",
+    run: async ({ harness, app }: TransportCase): Promise<void> => {
+      const outcome = await harness.natFree(
+        answerBy(TransportUser.Authorized, TransportDelivery.OffCard),
+      );
+      expect(app.seen).toStrictEqual([]);
+      if (outcome !== undefined)
+        expect(outcome.kind, "the poll took an answer from another card").toBe(
+          ChannelOutcomeKind.AwaitReply,
+        );
+    },
+  },
+  {
     name: "a send that replaces a pause (ask.replaces) waits for its reply and takes the old message's buttons off",
     run: async ({ harness }: TransportCase): Promise<void> => {
       const outcome = await harness.channel.send({
@@ -167,31 +201,5 @@ export const CHANNEL_TRANSPORT_CASES: readonly ChannelTransportCase[] = [
       expect(harness.isReplaced("fedcba9876543210fedcba9876543210")).toBe(true);
     },
   },
-  twiceOnce("onPauseClosed", (channel, deliveryId) =>
-    channel.onPauseClosed?.({
-      ...notice(deliveryId),
-      reason: PauseClosedReason.Answered,
-      closedAt: new Date("2026-01-05T09:30:00.000Z"),
-    }),
-  ),
-  twiceOnce("onPauseTimeoutChanged", (channel, deliveryId) =>
-    channel.onPauseTimeoutChanged?.({
-      ...notice(deliveryId),
-      expiresAt: new Date("2026-01-06T09:00:00.000Z"),
-    }),
-  ),
-  twiceOnce("onPauseExpiring", (channel, deliveryId) =>
-    channel.onPauseExpiring?.({
-      ...notice(deliveryId),
-      expiresAt: new Date("2026-01-06T09:00:00.000Z"),
-    }),
-  ),
-  twiceOnce("onPauseReassigned", (channel, deliveryId) =>
-    channel.onPauseReassigned?.({
-      ...notice(deliveryId),
-      previousTarget: "refund-tool-approval",
-      previousChannel: "refund-approval-channel",
-      channel: "refund-approval-channel",
-    }),
-  ),
+  ...NOTICE_CASES,
 ];

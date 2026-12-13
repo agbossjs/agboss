@@ -30,6 +30,12 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
   readonly input: PauseInputOf<TTarget>;
   /** The tool call an approval waited on. */
   readonly toolCall?: PauseToolCallSummary;
+  /**
+   * The id the channel's `send` returned for this pause (its `externalRef`): any pod, not only the one that sent the
+   * card, finds the card by it (#1565). Absent when `send` returned none — then there is nothing to find, and the
+   * notice is a no-op (log it at debug), never a guess.
+   */
+  readonly externalRef?: string;
   readonly reason: PauseClosedReason;
   /** When it closed; an expiry: its deadline. */
   readonly closedAt: Date;
@@ -44,6 +50,12 @@ export interface ChannelPauseAnswerNotTakenEvent<TTarget> extends PauseDelivered
   readonly pauseId: string;
   readonly input: PauseInputOf<TTarget>;
   readonly toolCall?: PauseToolCallSummary;
+  /**
+   * The id the channel's `send` returned for this pause (its `externalRef`): any pod, not only the one that sent the
+   * card, finds the card by it (#1565). Absent when `send` returned none — then there is nothing to find, and the
+   * notice is a no-op (log it at debug), never a guess.
+   */
+  readonly externalRef?: string;
   /** Why it was not applied. */
   readonly reason: PauseClosedReason.Cancelled | PauseClosedReason.TreeEnded;
   /** When its tree's end closed it. */
@@ -61,6 +73,12 @@ export interface ChannelPauseTimeoutChangedEvent<TTarget> extends PauseDelivered
   readonly input: PauseInputOf<TTarget>;
   /** The tool call an approval waited on. */
   readonly toolCall?: PauseToolCallSummary;
+  /**
+   * The id the channel's `send` returned for this pause (its `externalRef`): any pod, not only the one that sent the
+   * card, finds the card by it (#1565). Absent when `send` returned none — then there is nothing to find, and the
+   * notice is a no-op (log it at debug), never a guess.
+   */
+  readonly externalRef?: string;
   /** The new deadline; absent: none now (`Timeout.None`). */
   readonly expiresAt?: Date;
   /** The deadline it had; absent: none. */
@@ -78,6 +96,12 @@ export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent 
   readonly input: PauseInputOf<TTarget>;
   /** The tool call an approval waited on. */
   readonly toolCall?: PauseToolCallSummary;
+  /**
+   * The id the channel's `send` returned for this pause (its `externalRef`): any pod, not only the one that sent the
+   * card, finds the card by it (#1565). Absent when `send` returned none — then there is nothing to find, and the
+   * notice is a no-op (log it at debug), never a guess.
+   */
+  readonly externalRef?: string;
   /** The deadline. */
   readonly expiresAt: Date;
 }
@@ -93,6 +117,12 @@ export interface ChannelPauseJoinFailedEvent<TTarget> extends PauseDeliveredEven
   readonly input: PauseInputOf<TTarget>;
   /** The tool call an approval waited on. */
   readonly toolCall?: PauseToolCallSummary;
+  /**
+   * The id the channel's `send` returned for this pause (its `externalRef`): any pod, not only the one that sent the
+   * card, finds the card by it (#1565). Absent when `send` returned none — then there is nothing to find, and the
+   * notice is a no-op (log it at debug), never a guess.
+   */
+  readonly externalRef?: string;
   /** The launching step: `${executionId}:${nodeId}:${visit}` of the launch. */
   readonly launch: string;
   /** The failing branch's error code (`step.pause-expired`). */
@@ -213,7 +243,7 @@ export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEven
   readonly assignees?: readonly string[];
   /** Who it was for before. */
   readonly previousAssignees?: readonly string[];
-  /** The id the channel's system gave it: kept by an in-place reassignment. */
+  /** The id the channel's system gave it (`send`'s `externalRef`): kept by an in-place reassignment; absent when it had none. */
   readonly externalRef?: string;
   /** The deadline now. */
   readonly expiresAt?: Date;

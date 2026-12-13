@@ -1422,6 +1422,7 @@ export interface ChannelPauseAnswerNotTakenEvent<TTarget> extends PauseDelivered
     readonly actor?: PauseActor;
     readonly answer: PauseOutputOf<TTarget>;
     readonly at: Date;
+    readonly externalRef?: string;
     // (undocumented)
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
@@ -1436,6 +1437,7 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
     readonly actor?: PauseActor;
     readonly answer?: PauseOutputOf<TTarget>;
     readonly closedAt: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly pauseId: string;
     // (undocumented)
@@ -1446,6 +1448,7 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
 // @public
 export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent {
     readonly expiresAt: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;
@@ -1456,6 +1459,7 @@ export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent 
 export interface ChannelPauseJoinFailedEvent<TTarget> extends PauseDeliveredEvent {
     readonly at: Date;
     readonly errorCode: string;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly launch: string;
     // (undocumented)
@@ -1489,6 +1493,7 @@ export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEven
 export interface ChannelPauseTimeoutChangedEvent<TTarget> extends PauseDeliveredEvent {
     readonly actor?: PauseActor;
     readonly expiresAt?: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;

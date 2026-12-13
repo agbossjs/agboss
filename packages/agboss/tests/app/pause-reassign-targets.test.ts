@@ -479,7 +479,8 @@ describe("a reassignment to another target is a new pause", () => {
     });
     expect(told.sent[1]).toMatchObject({ replaces: pauseId, assignees: ["tier-two-lead"] });
     await until(() => told.closed.length === 1);
-    expect(told.closed[0]).toMatchObject({ pauseId, reason: "reassigned" });
+    // #1565: it is told the card it sent (its own ref, never the new channel's SAP-9), so any pod can edit it
+    expect(told.closed[0]).toMatchObject({ pauseId, reason: "reassigned", externalRef: "JIRA-1" });
     // the old channel is told "closed", never "reassigned" (it keeps the pause no more)
     expect(told.reassigned).toEqual([]);
     // the old id answers nothing; the new one does
