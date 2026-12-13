@@ -3955,11 +3955,11 @@ export type ExecutionTreeValue = string | number | boolean | null | readonly Exe
 
 // @public
 export interface ExpectationQuery {
-    readonly build?: "current" | "all" | (string & {});
-    readonly maxSamples?: number;
+    readonly build?: "current" | "all" | (string & {}) | undefined;
+    readonly maxSamples?: number | undefined;
     readonly profile?: string;
-    readonly tenantId?: string;
-    readonly windowMs?: number;
+    readonly tenantId?: string | undefined;
+    readonly windowMs?: number | undefined;
 }
 
 // @public
