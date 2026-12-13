@@ -131,8 +131,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * casesFrom reader (#888), each a module of its own under the line limits.
  * 1,870 at #1492 (the root loaded 1,851): the poll of a pause its channel sent — the repository's poll part, its
  * transitions and state, the in-memory and SQLite layers and the SQLite delegation, each a module of its own under the line limits.
+ * 1,890 at #1517 (the root loaded 1,872): the native Anthropic driver — its wire, stream, cache planner, usage and models
+ * list, each a module of its own under the line limits.
  */
-const MODULE_BUDGET = 1_870;
+const MODULE_BUDGET = 1_890;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

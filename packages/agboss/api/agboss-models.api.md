@@ -15,6 +15,20 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 }
 
 // @public
+export function AnthropicDriver(options: AnthropicDriverOptions): ChatModelDriver;
+
+// @public
+export interface AnthropicDriverOptions {
+    readonly anthropicVersion?: string;
+    // (undocumented)
+    readonly apiKey: SecretRef;
+    readonly baseUrl?: TextSetting;
+    readonly betas?: readonly string[];
+    // (undocumented)
+    readonly headers?: DriverConnectionSettings["headers"];
+}
+
+// @public
 export enum Backoff {
     // (undocumented)
     Exponential = "exponential",
@@ -422,6 +436,7 @@ export type ModelMessageRole = "system" | "user" | "assistant" | "tool";
 export interface ModelPrice {
     // (undocumented)
     readonly cacheReadPerMillion?: Usd | undefined;
+    readonly cacheWrite1hPerMillion?: Usd | undefined;
     // (undocumented)
     readonly cacheWritePerMillion?: Usd | undefined;
     // (undocumented)
@@ -1094,6 +1109,8 @@ export interface WireTool {
 // src/models/model-driver.ts - (ae-undocumented) Missing documentation for "apiKey".
 // src/models/model-driver.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/model-driver.ts - (ae-undocumented) Missing documentation for "[driverBrand]".
+// src/models/model-drivers.ts - (ae-undocumented) Missing documentation for "apiKey".
+// src/models/model-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/model-drivers.ts - (ae-undocumented) Missing documentation for "apiKey".
 // src/models/model-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "Timeout".

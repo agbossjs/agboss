@@ -1,4 +1,5 @@
 import { EventReader } from "../event-stream-lines.js";
+import { anthropicSignalsOf } from "../anthropic/anthropic-signals.js";
 import { failureOfStatus, ModelFailure } from "../model-failure.js";
 
 /**
@@ -58,6 +59,9 @@ function carriesContent(delta: unknown): boolean {
 /** The signals of one parsed event, in order; none for one that says nothing (a role, a usage chunk). */
 function signalsOfEvent(event: unknown): StreamSignal[] {
   if (!isRecord(event)) return [];
+  // a dialect's own events first (Anthropic's `type`d ones); OpenAI-compatible `choices` below
+  const anthropic = anthropicSignalsOf(event);
+  if (anthropic !== undefined) return anthropic;
   const { error, choices } = event;
   const list: unknown[] = Array.isArray(choices) ? choices : [];
   const finish = list.some(

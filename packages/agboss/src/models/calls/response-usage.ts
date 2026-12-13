@@ -1,3 +1,5 @@
+import { anthropicTokensIn } from "../anthropic/anthropic-tokens.js";
+
 /**
  * The real usage of a call, read from its answer as it is streamed to the caller (#266: a
  * provider's `perMinute.tokens`): OpenAI-compatible bodies — JSON or server-sent events — end with
@@ -7,6 +9,9 @@
 /** How much of a body's end is kept to read its usage from. */
 const KEPT = 16_384;
 
+/** How much of its start too: Anthropic's stream tells the input tokens first (`message_start`). */
+const HEAD = 8_192;
+
 const lastNumber = (text: string, field: string): number | undefined => {
   const matches = [...text.matchAll(new RegExp(`"${field}"\\s*:\\s*(\\d+)`, "g"))];
   const last = matches.at(-1)?.[1];
@@ -14,9 +19,15 @@ const lastNumber = (text: string, field: string): number | undefined => {
 };
 
 /** The tokens a body's usage reports: `total_tokens`, else prompt + completion; 0 when none. */
-export function tokensIn(text: string): number {
+export function tokensIn(
+  text: string,
+  // Stryker disable next-line StringLiteral: no head is a head with no usage field, so `tokensIn` reads the same
+  head = "",
+): number {
   const total = lastNumber(text, "total_tokens");
   if (total !== undefined) return total;
+  const anthropic = anthropicTokensIn(text, head);
+  if (anthropic !== undefined) return anthropic;
   return (lastNumber(text, "prompt_tokens") ?? 0) + (lastNumber(text, "completion_tokens") ?? 0);
 }
 
@@ -37,16 +48,20 @@ export function releasedAtBodyEnd(
   const decoder = new TextDecoder();
   // Stryker disable next-line StringLiteral: a stray text before the body holds no usage field, so `tokensIn` reads the same
   let tail = "";
+  // Stryker disable next-line StringLiteral: a stray text before the body holds no usage field, so `tokensIn` reads the same
+  let head = "";
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const { done, value } = await reader.read();
         if (done) {
           controller.close();
-          await release(tokensIn(tail + decoder.decode()));
+          await release(tokensIn(tail + decoder.decode(), head));
           return;
         }
-        tail = (tail + decoder.decode(value, { stream: true })).slice(-KEPT);
+        const text = decoder.decode(value, { stream: true });
+        head = (head + text).slice(0, HEAD);
+        tail = (tail + text).slice(-KEPT);
         controller.enqueue(value);
       } catch (error) {
         await release(0);

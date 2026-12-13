@@ -20,6 +20,7 @@ import {
 } from "./transport/stream-partial.js";
 import { markedChunk, streamedAnswer } from "./fallback-stream.js";
 import { discardStreamedText } from "./stream-discard.js";
+import { messagesForDialect } from "./anthropic/anthropic-strip.js";
 
 /** One provider a call falls back to: its chat model, the model it is asked for, its prices. */
 export interface FallbackTarget {
@@ -29,11 +30,15 @@ export interface FallbackTarget {
   readonly cost: ModelCost | undefined;
   /** The fallback provider's `name`: the call it answers is recorded under it (#1399). */
   readonly provider: string;
+  /** Its driver's protocol (`anthropic`, `openai-compatible`, …): what is sent to it is what its dialect reads. */
+  readonly dialect?: string | undefined;
 }
 
 /** What a primary chat model with a fallback chain is made of. */
 export interface FallbackChatModelParts {
   readonly primary: BaseChatModel;
+  /** The primary's driver protocol, as `FallbackTarget.dialect`. */
+  readonly primaryDialect?: string | undefined;
   /** The primary's breaker, when it has a policy: open, its calls go to the chain untried. */
   readonly breaker?: CircuitBreaker;
   /** The chain after the primary, in order: the first that answers serves the call. */
@@ -128,7 +133,11 @@ export class FallbackChatModel extends BaseChatModel {
     for (const hop of this.parts.hops) {
       await this.#told(hop, last);
       try {
-        const answer = await this.callOf(hop.chatModel(), messages, signal);
+        const answer = await this.callOf(
+          hop.chatModel(),
+          messagesForDialect(messages, hop.dialect),
+          signal,
+        );
         return markedFallbackMessage(answer, hop);
       } catch (error) {
         if (!isFailoverError(error, signal)) throw error;
@@ -141,7 +150,11 @@ export class FallbackChatModel extends BaseChatModel {
   private async answerOf(messages: BaseMessage[], signal?: AbortSignal): Promise<BaseMessage> {
     if (await this.#isOpen()) return this.viaFallback(messages, signal);
     try {
-      return await this.callOf(this.parts.primary, messages, signal);
+      return await this.callOf(
+        this.parts.primary,
+        messagesForDialect(messages, this.parts.primaryDialect),
+        signal,
+      );
     } catch (error) {
       // the primary is down: its breaker open (or half-open with every probe taken), or the call
       // failed after its retries — the fallback answers, once, so nothing is charged twice
@@ -176,10 +189,16 @@ export class FallbackChatModel extends BaseChatModel {
     await this.#told(fallback, failed);
     const model = this.boundOf(fallback.chatModel());
     try {
-      const answer = await streamedAnswer(model, messages, runManager, signal, {
-        text: false,
-        chars: 0,
-      });
+      const answer = await streamedAnswer(
+        model,
+        messagesForDialect(messages, fallback.dialect),
+        runManager,
+        signal,
+        {
+          text: false,
+          chars: 0,
+        },
+      );
       return markedChunk(answer, fallback, earlier);
     } catch (error) {
       throw withFailoverTrace(error, { server: fallback, earlier });
@@ -205,7 +224,7 @@ export class FallbackChatModel extends BaseChatModel {
       try {
         return await streamedAnswer(
           this.boundOf(this.parts.primary),
-          messages,
+          messagesForDialect(messages, this.parts.primaryDialect),
           runManager,
           signal,
           told,
