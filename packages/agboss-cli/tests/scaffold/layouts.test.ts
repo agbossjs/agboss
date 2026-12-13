@@ -105,7 +105,11 @@ describe("#489 AC2: agboss generate on flow-patterns' layout", () => {
     expect(text("src/flow-patterns.application.ts")).toMatch(
       /workflows: \[\n(?: {4}\w+,\n)+ {4}OnboardingWorkflow,\n {2}\]/,
     );
-  }, 300_000);
+    // #1587: ~44 s here, 194 s on the CI floor beside three other workers — 166 s of CPU across tsc, ~20 ESLint starts,
+    // prettier, the example's own vitest run (20 s of it) and `agboss describe`, so a runner that gives this test a third of
+    // its cores needs 3x: 300 s timed out under load. The wait is the children's CPU, not a hang (a hang is caught by the
+    // examples' own 20 s test timeouts), so the budget is 600 s.
+  }, 600_000);
 
   it("AC2: a rerun refuses; with --force it regenerates the files and doubles no wiring", async () => {
     const before = { workflow: text(module), router: text(router) };

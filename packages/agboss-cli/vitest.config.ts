@@ -25,6 +25,8 @@ export default defineConfig({
     setupFiles: [
       `${framework}testing/setup.ts`,
       new URL("../agboss/tests/setup/private-tmpdir.ts", import.meta.url).pathname,
+      // #1587: names a test that holds the event loop near vitest's fixed 60 s worker RPC deadline
+      new URL("../agboss/tests/setup/loop-stall-report.ts", import.meta.url).pathname,
       new URL("./tests/isolate-config.ts", import.meta.url).pathname,
     ],
     coverage: {
