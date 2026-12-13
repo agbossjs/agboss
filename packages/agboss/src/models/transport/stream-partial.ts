@@ -10,6 +10,8 @@ import type { ModelCost } from "../cost.js";
 export interface PartialSpend {
   readonly usage: TokenUsage;
   readonly cost?: Usd | undefined;
+  /** Of the cache writes in `usage`, those kept for an hour (Anthropic): priced apart. */
+  readonly cacheWrite1hTokens?: number | undefined;
 }
 
 const partials = new WeakMap<object, PartialSpend>();
