@@ -124,7 +124,7 @@ const embeddingSettingOf = (
 export function retrievalOf(cls: Class): ResolvedRagRetrievalPolicy {
   const meta = ragMeta(cls);
   const candidates = rerankedBy(meta)?.meta.candidates;
-  return resolvedRetrievalOf({ ...meta, ...(candidates === undefined ? {} : { candidates }) });
+  return resolvedRetrievalOf({ ...meta, candidates });
 }
 
 /** A knowledge base's retrieval for describe and `configHash` (#1551); none when it declares none (lexical). */
@@ -154,27 +154,17 @@ export const ragSettings = (
  */
 const embeddingOf = (
   meta: RagMeta,
-): { readonly embeddingModel?: string; readonly dimensions?: number } => {
-  const { retrieval } = meta;
-  // a JS caller's malformed policy has no dense arm to read: assembly reports it
-  const dense =
-    retrieval !== undefined && retrieval.mode !== "lexical"
-      ? (retrieval.dense as unknown)
-      : undefined;
+): { readonly embeddingModel?: string | undefined; readonly dimensions?: number | undefined } => {
+  // a lexical retrieval has no dense arm; a JS caller's malformed one is assembly's to report
+  const dense: unknown = (meta.retrieval as { readonly dense?: unknown } | undefined)?.dense;
   if (typeof dense === "object" && dense !== null) {
     const { embeddingModel, dimensions } = dense as {
       readonly embeddingModel?: string;
       readonly dimensions?: number;
     };
-    return {
-      ...(embeddingModel === undefined ? {} : { embeddingModel }),
-      ...(dimensions === undefined ? {} : { dimensions }),
-    };
+    return { embeddingModel, dimensions };
   }
-  return {
-    ...(meta.embeddingModel === undefined ? {} : { embeddingModel: meta.embeddingModel }),
-    ...(meta.dimensions === undefined ? {} : { dimensions: meta.dimensions }),
-  };
+  return { embeddingModel: meta.embeddingModel, dimensions: meta.dimensions };
 };
 
 /**

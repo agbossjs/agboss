@@ -26,6 +26,7 @@ export default defineConfig({
       // #1551: the retrieval policy's wiring, the query embedded once, the arms of one scope fused
       "tests/rag/hybrid-policy.test.ts",
       "tests/rag/composite-hybrid.test.ts",
+      "tests/rag/hybrid-wiring.test.ts",
     ],
   },
 });

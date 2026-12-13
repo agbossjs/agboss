@@ -37,7 +37,7 @@ export function retrievalWiringOf(
   const candidates = rerankedBy(meta)?.meta.candidates;
   let embeddings: Embeddings | undefined;
   return {
-    policy: resolvedRetrievalOf({ ...meta, ...(candidates === undefined ? {} : { candidates }) }),
+    policy: resolvedRetrievalOf({ ...meta, candidates }),
     capabilities: capabilitiesOf(source.constructor),
     embeddings: () => {
       embeddings ??= embeddingsFor(meta.name, instance, services);
