@@ -33,6 +33,21 @@ export interface ContractCase<TStore> {
    * passed — when it does not and the store lacks it, failed when the two disagree.
    */
   readonly capability?: CapabilityCheck<TStore>;
+  /**
+   * A test hook of the target the case reads (#1596: what a cluster was told, `ClusterLeaseSet.marksPublishedDuring`): run
+   * when both instances' stores have it, skipped — never passed — with the reason when neither has, failed when one has.
+   */
+  readonly probe?: ProbeCheck<TStore>;
+}
+
+/** An optional test hook of a contract's target a case reads (#1596). */
+export interface ProbeCheck<TStore> {
+  /** Shown in a failure: `ClusterLeaseSet.marksPublishedDuring`. */
+  readonly name: string;
+  /** Whether `store` has it. */
+  readonly isPresent: (store: TStore) => boolean;
+  /** What the case proves once a target gives the hook, for the reason it is skipped. */
+  readonly without: string;
 }
 
 /** An optional capability of a store contract a case checks (`watchQueued`, #777). */
@@ -78,6 +93,24 @@ const capabilityBody =
     expect(
       present,
       `[store-conformance.capability-missing] the store declares ${name} but has no ${check.capability} on both instances' stores`,
+    ).toEqual([true, true]);
+    await body(instances);
+  };
+
+/** The body of a case that reads a test hook (#1596): skipped when no instance has it, failed when only one has. */
+export const probedBody =
+  <TStore>(
+    probe: ProbeCheck<TStore>,
+    body: ContractCaseBody<TStore>,
+    context: { readonly skip: (note: string) => never },
+  ): ContractCaseBody<TStore> =>
+  async (instances) => {
+    const present = [instances.first, instances.second].map(probe.isPresent);
+    if (!present.includes(true))
+      context.skip(`the target gives no ${probe.name}: ${probe.without}`);
+    expect(
+      present,
+      `[store-conformance.probe-partial] ${probe.name} is on one instance's set only: give it to both`,
     ).toEqual([true, true]);
     await body(instances);
   };
@@ -153,16 +186,17 @@ const registerCases = <TStore>(
   for (const contractCase of group.cases) {
     const isGated =
       gate !== undefined && (group.isFencing === true || contractCase.isFencing === true);
-    const { run, databaseTime, capability } = contractCase;
-    if (!isGated && capability === undefined) {
+    const { run, databaseTime, capability, probe } = contractCase;
+    if (!isGated && capability === undefined && probe === undefined) {
       it(contractCase.name, withTarget(target, run, databaseTime));
       continue;
     }
     const isDeclared =
       capability !== undefined && (target.capabilities ?? []).includes(capability.capability);
     it(contractCase.name, (context) => {
+      const probed = probe === undefined ? run : probedBody(probe, run, context);
       const checked =
-        capability === undefined ? run : capabilityBody(capability, isDeclared, run, context);
+        capability === undefined ? probed : capabilityBody(capability, isDeclared, probed, context);
       const body = isGated ? gatedBody(gate, checked, context) : checked;
       return withTarget(target, body, databaseTime)();
     });

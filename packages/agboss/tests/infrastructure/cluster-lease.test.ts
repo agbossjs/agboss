@@ -380,6 +380,11 @@ describe("#1321e: the cluster lease contract on the core's in-memory pair", () =
         },
         database: setDatabaseDown,
       },
+      marksPublishedDuring: async (tree, act) => {
+        const before = cluster.pushesOf(tree);
+        await act();
+        return cluster.pushesOf(tree) - before;
+      },
     };
     switches.set(set, { cluster, setDown: setDatabaseDown });
     return set;
