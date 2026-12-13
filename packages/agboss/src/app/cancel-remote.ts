@@ -123,6 +123,6 @@ export async function remoteCancel(
   reason?: string,
   heldBy?: CancelCommand["heldBy"],
 ): Promise<boolean> {
-  const command = { ownerId, reason, ...(heldBy === undefined ? {} : { heldBy }) };
+  const command = { ownerId, reason, heldBy };
   return (await remoteInterrupt(parts, thread, command)) !== InterruptSettlement.None;
 }
