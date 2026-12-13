@@ -1,3 +1,4 @@
+export * from "./internal-expectations.js";
 /** `@agboss/core/internal`: the eval run artifact's comparison, reader and judge calibration the CLI uses (split out of internal.ts). */
 export { compareEvalRuns } from "./eval/run/compare-runs.js";
 export {

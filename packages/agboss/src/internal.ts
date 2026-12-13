@@ -150,7 +150,6 @@ export {
   type DescribedExecutionBudget,
 } from "./describe/application.js";
 export type { DescribedModelProvider } from "./describe/model-providers.js";
-export * from "./internal-expectations.js";
 export { describedLimitsOf, worstCaseLimitsOf, type DescribedLimits } from "./describe/limits.js";
 export { stepsRangeOf, type StepsRange } from "./flow/analyse/steps.js";
 export { executeWithoutInputCheck } from "./app/execute-without-input-check.js";
