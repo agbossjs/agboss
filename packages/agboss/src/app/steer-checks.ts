@@ -16,7 +16,6 @@ import type { SteerOptions } from "./steer-types.js";
  * A refusal names the field and the rule, never the value.
  */
 
-
 /** The longest instruction one directive carries, in bytes of UTF-8: a directive, not a document. */
 export const MAX_INSTRUCTION_BYTES = 16_384;
 
