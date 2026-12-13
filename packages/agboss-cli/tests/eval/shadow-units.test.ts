@@ -8,6 +8,7 @@ import {
   ShadowBoundary,
   ShadowDivergenceKind,
   ShadowEnd,
+  ShadowJudgeOutcome,
   type ShadowReplay,
   type ShadowReplayRun,
 } from "@agboss/core/internal";
@@ -17,12 +18,21 @@ import type { CommandContext } from "../../src/cli/context.js";
 import type { CliError } from "../../src/cli/errors.js";
 import { shadowOptionsOf } from "../../src/eval/shadow-options.js";
 import {
+  judgeRatesOf,
   percentileOf,
   shadowBudgetFailureOf,
   shadowReportOf,
   type ShadowReport,
 } from "../../src/eval/shadow-report.js";
 import { shadowLines } from "../../src/eval/shadow-lines.js";
+import { shadowJudgesOf } from "../../src/eval/shadow-judges.js";
+import { ShadowReplayApplication } from "../../../agboss/tests/eval/shadow/fixtures/shadow.application.js";
+import {
+  ShadowAnsweredJudge,
+  ShadowBrokenJudge,
+  ShadowRefundedJudge,
+} from "../../../agboss/tests/eval/shadow/fixtures/shadow-judges.js";
+import { ShadowModelProvider } from "../../../agboss/tests/eval/shadow/fixtures/shadow-model.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const contextOf = (values: Record<string, string | boolean>): CommandContext =>
@@ -63,8 +73,10 @@ describe("shadow-replay options", () => {
       report: undefined,
       profile: undefined,
       maxTokens: undefined,
+      judges: false,
     });
     expect(options.reading).toMatchObject({ includeRunning: true, workflow: undefined });
+    expect(shadowOptionsOf(capped({ judges: true })).judges).toBe(true);
   });
 
   it("read an export's whole window, the live history's last 30 days, and --since over either", () => {
@@ -366,5 +378,133 @@ describe("shadow-replay lines", () => {
     expect(only({ compacted: 0, running: 0, unknownStart: 0, interrupted: 3 })).toBe(
       "skipped: 3 stopped or cancelled by an operator",
     );
+  });
+});
+
+const { Passed, Failed, NoVerdict } = ShadowJudgeOutcome;
+const judgedReplay = (
+  verdicts: readonly [string, ShadowJudgeOutcome, ShadowJudgeOutcome][],
+): ShadowReplay =>
+  replayOf(ShadowDivergenceKind.Matched, {
+    judges: verdicts.map(([judge, kept, candidate]) => ({ judge, kept, candidate })),
+  });
+
+describe("shadow-replay --judges (#726)", () => {
+  it("rates each judge over the replays it judged on both sides, by its name", () => {
+    const rates = judgeRatesOf([
+      judgedReplay([
+        ["b-judge", Passed, Failed],
+        ["a-judge", Passed, Passed],
+      ]),
+      judgedReplay([
+        ["b-judge", Passed, Passed],
+        ["a-judge", Failed, Passed],
+      ]),
+      judgedReplay([
+        ["b-judge", NoVerdict, Passed],
+        ["a-judge", Passed, NoVerdict],
+      ]),
+      replayOf(ShadowDivergenceKind.NewError),
+      judgedReplay([["c-judge", NoVerdict, NoVerdict]]),
+    ]);
+
+    expect(rates).toEqual([
+      {
+        judge: "a-judge",
+        judged: 2,
+        keptPassed: 1,
+        candidatePassed: 2,
+        keptPassRate: 0.5,
+        candidatePassRate: 1,
+        delta: 0.5,
+        noVerdict: 1,
+      },
+      {
+        judge: "b-judge",
+        judged: 2,
+        keptPassed: 2,
+        candidatePassed: 1,
+        keptPassRate: 1,
+        candidatePassRate: 0.5,
+        delta: -0.5,
+        noVerdict: 1,
+      },
+      {
+        judge: "c-judge",
+        judged: 0,
+        keptPassed: 0,
+        candidatePassed: 0,
+        keptPassRate: null,
+        candidatePassRate: null,
+        delta: null,
+        noVerdict: 1,
+      },
+    ]);
+    expect(judgeRatesOf([])).toEqual([]);
+  });
+
+  it("puts the rates in the report only under --judges", () => {
+    const run = runOf([judgedReplay([["a-judge", Passed, Failed]])]);
+
+    expect("judges" in shadowReportOf(run, BUDGET, undefined)).toBe(false);
+    expect(shadowReportOf(run, BUDGET, undefined, true).judges).toEqual(
+      judgeRatesOf(run.replays),
+    );
+    expect(shadowReportOf(runOf([]), BUDGET, undefined, true).judges).toEqual([]);
+  });
+
+  it("says each judge's rates on both sides and the delta, or that no suite judged a replayed start", () => {
+    const report = (judges: ShadowReport["judges"]): ShadowReport => ({
+      ...shadowReportOf(runOf([]), BUDGET, undefined),
+      ...(judges === undefined ? {} : { judges }),
+    });
+    const rate = {
+      judge: "a-judge",
+      judged: 3,
+      keptPassed: 3,
+      candidatePassed: 2,
+      keptPassRate: 1,
+      candidatePassRate: 2 / 3,
+      delta: -1 / 3,
+      noVerdict: 4,
+    };
+
+    expect(shadowLines(report([rate]))).toContain(
+      "judge a-judge: production 100.0% → candidate 66.7% (-33.3 pts) over 3 judged, 4 without a verdict",
+    );
+    expect(shadowLines(report([{ ...rate, keptPassRate: 0.5, delta: 1 / 6 }]))).toContain(
+      "judge a-judge: production 50.0% → candidate 66.7% (+16.7 pts) over 3 judged, 4 without a verdict",
+    );
+    expect(shadowLines(report([{ ...rate, keptPassRate: 2 / 3, delta: 0 }]))).toContain(
+      "judge a-judge: production 66.7% → candidate 66.7% (+0.0 pts) over 3 judged, 4 without a verdict",
+    );
+    expect(
+      shadowLines(
+        report([
+          {
+            ...rate,
+            judged: 0,
+            keptPassRate: null,
+            candidatePassRate: null,
+            delta: null,
+          },
+        ]),
+      ),
+    ).toContain("judge a-judge: production - → candidate - over 0 judged, 4 without a verdict");
+    expect(shadowLines(report([]))).toContain(
+      "judges: no eval suite judges a replayed start — no pass rate to compare",
+    );
+    expect(shadowLines(report(undefined)).some((line) => line.startsWith("judge"))).toBe(false);
+  });
+
+  it("takes each workflow suite's judges for its start, once each, with the suite's provider", async () => {
+    const judges = await shadowJudgesOf(ShadowReplayApplication, { typescript: false });
+
+    expect([...judges.keys()]).toEqual(["shadow-desk-workflow-start"]);
+    expect(judges.get("shadow-desk-workflow-start")).toEqual([
+      { judge: ShadowAnsweredJudge },
+      { judge: ShadowRefundedJudge },
+      { judge: ShadowBrokenJudge, suiteProvider: ShadowModelProvider },
+    ]);
   });
 });

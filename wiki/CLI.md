@@ -583,7 +583,7 @@ an agent needs no skill and no guess:
   the regressions in `result.comparisons` — a diagnostic; the cap reached is exit 8 (`eval.budget-exceeded`) and a profile it
   cut short or never started is not compared. It reads and writes no baseline and no profile file; `--report` writes the matrix
   and every run's artifact. `cost: llm`, `mutates: read-only`.
-- `agboss eval shadow-replay [--profile <candidate>] (--records <export.jsonl> | --tenant <id> | --all-tenants) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--sample <0..1>] [--concurrency <N>] (--max-spend <usd> | --max-tokens <n>) [--report <file.json>] [--json]` (#1477) —
+- `agboss eval shadow-replay [--profile <candidate>] (--records <export.jsonl> | --tenant <id> | --all-tenants) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--sample <0..1>] [--concurrency <N>] (--max-spend <usd> | --max-tokens <n>) [--report <file.json>] [--judges] [--json]` (#1477, #726) —
   kept production executions (an `agboss executions export`, or read-only from the live history) replayed through a candidate
   build in a frozen world: every tool, MCP tool, knowledge base and action answers from a cassette of what that execution did,
   A2A and channel delivery never leave the process, each pause takes its kept answer, only a `@ModelProvider`'s own requests
@@ -591,7 +591,9 @@ an agent needs no skill and no guess:
   ([Eval suites](Eval-Suites#production-traffic-through-a-candidate-agboss-eval-shadow-replay-1477)). Each replay is `matched`,
   `route-changed`, `diverged-boundary`, `new-pause`, `missing-pause`, `new-error` or `resolved-error`; `--json` returns the
   breakdown, the shifts by route and by start, both sides' USD, tokens and latency, and every replay as structure (no input,
-  output or argument). A cap is required (`usage.missing-option`, exit 2); the cap cutting selected executions is exit 8
+  output or argument). `--judges` also runs the eval suites' judges of each replayed start on production's output and the
+  candidate's where both finished, and `judges` gives each judge's pass rate on both sides and the delta (verdicts only;
+  their model calls count against the cap). A cap is required (`usage.missing-option`, exit 2); the cap cutting selected executions is exit 8
   (`eval.budget-exceeded`); a candidate that reaches the network while it is built is exit 8 (`eval.network-blocked`).
   Compacted, running and operator-stopped executions and starts the candidate lacks are skipped and counted. `cost: llm`,
   `mutates: read-only`.

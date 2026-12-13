@@ -787,6 +787,15 @@ the live history, read-only) and replays each kept execution on an instance of t
 - **The report.** Structure only — kinds, names, statuses, route signatures, error codes, numbers: `divergence`, `byRoute`
   (by the kept `routeSignature`), `byStart`, `kept` and `candidate` (USD, tokens, latency p50 / p95) and every replay;
   `--report <file.json>` writes it (`kind: "agboss.shadow-replay"`).
+- **The judges (`--judges`, #726).** A route that held can still answer worse. With `--judges` each eval suite of a
+  workflow gives its judges to its start (a judge two suites list runs once, the first suite's `modelProvider` pinning its
+  model), and every replay of that start is judged on both sides — production's kept output and the candidate's — as
+  `score-traces` reads a kept execution: the stored task line and output, its tool calls and searches, no earlier turn. A
+  judge runs only where both sides finished, so a pass rate compares like with like: a side that failed, paused or left its
+  world, a judge that throws and a finish it does not judge are `no-verdict`, never a pass. Each replay carries
+  `judges: [{ judge, kept, candidate }]` (`passed` / `failed` / `no-verdict`, never a reason) and `judgeSpend`; the report's
+  `judges` gives each judge's `judged`, `keptPassRate`, `candidatePassRate`, `delta` (candidate less production) and
+  `noVerdict`, empty with a warning when no suite judges a replayed start. The judges' model calls are charged to the cap.
 - **The cap.** `--max-spend` or `--max-tokens` is required (exit 2 without one): one `SpendMeter` for every replay, charged
   with each candidate's whole spend (read off its own record: agents, routers, judges); once reached no replay starts and the
   command ends with exit 8 when a selected execution was not replayed. Compacted, running and operator-stopped executions and

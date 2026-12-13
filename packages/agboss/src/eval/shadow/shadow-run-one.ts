@@ -1,3 +1,5 @@
+import type { AppDeps } from "../../app/app-deps.js";
+import type { ExecutionOutput } from "../../app/types.js";
 import type { BuiltApplication } from "../../application/create-app.js";
 import { definedOf, type IdGenerator } from "../../infrastructure/clock.js";
 import type { Class } from "../../components/injection.js";
@@ -12,6 +14,14 @@ import { classifyShadow } from "./shadow-classify.js";
 import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
 import { inShadowScope, SHADOW_SUITE } from "./shadow-scope.js";
+import { criterionLoaderOf } from "../judge-gate/judge-world.js";
+import {
+  candidateTurnOf,
+  judgedReplay,
+  keptTurnOf,
+  type ShadowJudge,
+  type ShadowJudged,
+} from "./shadow-judges.js";
 import { endedSideOf, failedSideOf, keptSideOf, type CandidateCost } from "./shadow-sides.js";
 import { ShadowSpend } from "./shadow-spend.js";
 import { ShadowTripwire } from "./shadow-tripwire.js";
@@ -31,6 +41,8 @@ export interface ShadowRun {
   /** The candidate's starts by name: each one's class and the workflow it opens. */
   readonly starts: ReadonlyMap<string, { readonly component: Class; readonly workflow: string }>;
   readonly idGenerator: IdGenerator;
+  /** The suites' judges by start name (`--judges`, #726): each replay of such a start is judged on both sides. */
+  readonly judges?: ReadonlyMap<string, readonly ShadowJudge[]>;
 }
 
 /** One record to replay: surrogated, with its thread's earlier turns (surrogated too). */
@@ -93,6 +105,12 @@ async function replayOn(
     restingAt: ran.restingAt,
     untaken: ran.kept.untaken(),
   });
+  const judged = await judgedOf(built, workflow.deps, run, {
+    record,
+    recorded,
+    output: ran.output,
+    isHalted: tripwire.first !== undefined,
+  });
   return {
     executionId: record.executionId,
     tenantId: record.tenantId,
@@ -103,7 +121,36 @@ async function replayOn(
     candidate,
     ...(tripwire.first === undefined ? {} : { boundary: tripwire.first }),
     served: parts.cassette.served,
+    ...(judged === undefined
+      ? {}
+      : {
+          judges: judged.verdicts,
+          judgeSpend: { usd: judged.usd, tokens: judged.tokens },
+        }),
   };
+}
+
+/** What the judges of the record's start say of both sides; none asked for, or none for its start: `undefined`. */
+async function judgedOf(
+  built: BuiltApplication,
+  deps: AppDeps,
+  run: ShadowRun,
+  sides: {
+    readonly record: ExecutionHistoryRecord;
+    readonly recorded: ExecutionHistoryRecord | undefined;
+    readonly output: ExecutionOutput | undefined;
+    /** It left its world: halted where it stood, its candidate side is never judged. */
+    readonly isHalted: boolean;
+  },
+): Promise<ShadowJudged | undefined> {
+  const { record } = sides;
+  const judges = run.judges?.get(record.start.name) ?? [];
+  if (judges.length === 0) return undefined;
+  const loader = criterionLoaderOf(built.assembled, deps.config.name, process.env)();
+  const candidate = sides.isHalted
+    ? undefined
+    : await candidateTurnOf(deps, record, sides.recorded, sides.output);
+  return judgedReplay({ deps, loader }, judges, { kept: keptTurnOf(record), candidate });
 }
 
 /** Replays one record on an instance of its own, inside its scope; the instance is closed however it ends. */

@@ -184,3 +184,8 @@ export {
   type ShadowSkipped,
 } from "./shadow/shadow-kinds.js";
 export { ShadowBoundaryError } from "./shadow/shadow-boundary-error.js";
+export {
+  ShadowJudgeOutcome,
+  type ShadowJudge,
+  type ShadowJudgeVerdict,
+} from "./shadow/shadow-judges.js";

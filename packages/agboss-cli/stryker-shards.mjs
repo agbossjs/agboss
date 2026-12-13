@@ -231,6 +231,11 @@ export const SHARDS = {
   // that exits 0, or a report that miscounts a divergence (the engine's frozen world is the core's shard `shadow`)
   "eval-shadow": {
     configFile: "vitest.mutation-eval-shadow.config.ts",
-    mutate: ["src/eval/shadow-lines.ts", "src/eval/shadow-options.ts", "src/eval/shadow-report.ts"],
+    mutate: [
+      "src/eval/shadow-judges.ts",
+      "src/eval/shadow-lines.ts",
+      "src/eval/shadow-options.ts",
+      "src/eval/shadow-report.ts",
+    ],
   },
 };
