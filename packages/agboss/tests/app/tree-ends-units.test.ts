@@ -75,6 +75,7 @@ describe("#633: forgetTree and passEnded", () => {
           container: { get: () => ({ markOwnerCompleted }) },
           config: { name: "w" },
           turns: { forgetStatusHistory },
+          steering: { leases: { pendingSteerOf: () => Promise.resolve(undefined) } },
         },
         trees: { deleteAllInTree },
         clock: { now: () => new Date(0) },
@@ -105,6 +106,7 @@ describe("#633: forgetTree and passEnded", () => {
           container: { get: () => ({ markOwnerCompleted: () => Promise.resolve() }) },
           config: { name: "w" },
           turns: { forgetStatusHistory },
+          steering: { leases: { pendingSteerOf: () => Promise.resolve(undefined) } },
           executionHistory: {},
         },
         trees: { deleteAllInTree: () => Promise.resolve() },
@@ -130,6 +132,7 @@ describe("#633: forgetTree and passEnded", () => {
       container: { get: () => ({ markOwnerCompleted: () => Promise.resolve() }) },
       config: { name: "w" },
       turns: { forgetStatusHistory: () => Promise.resolve() },
+      steering: { leases: { pendingSteerOf: () => Promise.resolve(undefined) } },
     };
 
     await forgetTree(
@@ -162,6 +165,7 @@ describe("#633: forgetTree and passEnded", () => {
         container: { get: () => ({ markOwnerCompleted: () => Promise.resolve() }) },
         config: { name: "w" },
         turns: { forgetStatusHistory: () => Promise.resolve() },
+        steering: { leases: { pendingSteerOf: () => Promise.resolve(undefined) } },
       },
       trees: { deleteAllInTree: () => Promise.resolve() },
       clock: { now: () => new Date(0) },
