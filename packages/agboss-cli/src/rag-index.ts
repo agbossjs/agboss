@@ -2,6 +2,7 @@ import type { AssembledWorkflow } from "@agboss/core/internal";
 import {
   describeServices,
   contextsOutsideExecution,
+  indexEmbeddingServicesOf,
   envResolverOf,
   profileEnvOf,
 } from "@agboss/core/internal";
@@ -37,6 +38,8 @@ function knowledgeBasesOf(
         contexts: contextsOutsideExecution(workflow.config),
         // a real run: the profile's configureEnv over the process's variables, an unset one a failure
         container: { envOf: envResolverOf(profileEnvOf(workflow), env) },
+        // a source that embeds its chunks (#1519) reaches the application's embeddings providers
+        ...indexEmbeddingServicesOf(workflow.modelProviders, env),
       }) ?? [],
   );
   return [...new Map(bases.map((base) => [base.name, base])).values()];

@@ -8,6 +8,7 @@ import {
 import type { Class, Token } from "../../../components/injection.js";
 import { componentOf } from "../../../components/metadata.js";
 import { SpendRecorder } from "../../../components/spend-recorder.js";
+import { Embeddings } from "../../../components/embeddings.js";
 import { isCodeRerankerClass } from "../../../rag/reranker.decorator.js";
 import {
   ArbiterChatModel,
@@ -30,6 +31,7 @@ import { DecidedBy } from "../../decorators/router.js";
 /** The tokens whose use is a model call or a recorded spend. */
 const SPENDING_TOKENS: ReadonlySet<Token> = new Set<Token>([
   DecisionModel,
+  Embeddings,
   SpendRecorder,
   JudgeChatModel,
   JudgeDecisionModel,

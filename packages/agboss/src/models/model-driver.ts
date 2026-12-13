@@ -63,6 +63,11 @@ export interface ModelDriver<TKind extends ModelKind = ModelKind> {
    * regional endpoint); absent, `settings.baseUrl` is the endpoint.
    */
   readonly endpointOf?: (parameters: Readonly<Record<string, string>>) => string;
+  /**
+   * The models the driver's server serves (#1519: an embeddings driver's `knownModels`); absent, any model
+   * is taken as given. A use of a model outside the list is served by no provider of this driver.
+   */
+  readonly knownModels?: readonly string[];
 }
 
 /** What a driver package gives `defineModelDriver`: the driver's fields and the handler that speaks the protocol. */
@@ -107,3 +112,5 @@ export const isModelDriver = (value: unknown): value is ModelDriver =>
 export type ChatModelDriver = ModelDriver<ModelKind.Chat>;
 /** A decisions driver. */
 export type DecisionsModelDriver = ModelDriver<ModelKind.Decisions>;
+/** An embeddings driver (#1519): texts in, vectors out. */
+export type EmbeddingsModelDriver = ModelDriver<ModelKind.Embeddings>;

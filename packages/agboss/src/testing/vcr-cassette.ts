@@ -14,6 +14,7 @@ import {
   writeCassette,
   type CassetteContent,
   type Interaction,
+  type StoredEmbedding,
   type StoredReply,
 } from "./vcr-file.js";
 
@@ -130,6 +131,13 @@ export class Cassette {
     return found.outcome;
   }
 
+  /** An embeddings batch (#1519): its vectors and the spend recorded with it, replayed with no network. */
+  embed(key: string, request: string): StoredEmbedding {
+    const found = this.#take("embed", key, request);
+    if (found?.kind !== "embed") throw this.#missing(key);
+    return found.outcome;
+  }
+
   /** Keeps a call with its component's current hashes and writes the cassette (version 2). */
   record(call: RecordedCall): void {
     const interaction: Interaction = { ...call, ...this.hashes.of(call.key) };
@@ -142,7 +150,7 @@ export class Cassette {
 
   /** Whether a recording of this request is left that no call of this test has taken. */
   #hasUnused(key: string, request: string): boolean {
-    const kinds = ["chat", "decision", "decide"] as const;
+    const kinds = ["chat", "decision", "decide", "embed"] as const;
     const recorded = this.interactions.filter((i) => i.key === key && i.request === request).length;
     const taken = kinds.reduce(
       (sum, kind) => sum + (this.#used.get(`${kind} ${key} ${request}`) ?? 0),

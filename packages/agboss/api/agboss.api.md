@@ -450,6 +450,11 @@ export interface AgentSettings extends ModelSettings {
             candidates: number;
             onFailure: RerankFailurePolicy;
         } | undefined;
+        embedding?: {
+            model: string;
+            dimensions?: number | undefined;
+            provider?: string | undefined;
+        } | undefined;
     }[] | undefined;
     tools?: string[] | undefined;
     uncompactedTurns?: number | TurnLimit.All | undefined;
@@ -2686,6 +2691,37 @@ export class EffectErasedError extends AGBossError {
 }
 
 // @public
+export interface EmbeddedBatch {
+    readonly costUsd: Usd;
+    readonly tokens: number;
+    readonly usage: readonly UsageRecord[];
+    readonly vectors: readonly Float32Array[];
+}
+
+// @public
+export interface EmbeddedQuery {
+    readonly costUsd: Usd;
+    readonly tokens: number;
+    readonly usage: readonly UsageRecord[];
+    readonly vector: Float32Array;
+}
+
+// @public
+export abstract class Embeddings {
+    abstract embed(model: string, texts: readonly string[], options?: EmbedOptions): Promise<EmbeddedBatch>;
+    embedDocuments(model: string, texts: readonly string[], options?: Omit<EmbedOptions, "taskType">): Promise<EmbeddedBatch>;
+    embedQuery(model: string, text: string, options?: Omit<EmbedOptions, "taskType">): Promise<EmbeddedQuery>;
+}
+
+// @public
+export interface EmbedOptions {
+    readonly dimensions?: number;
+    readonly modelProvider?: Class;
+    readonly signal?: AbortSignal;
+    readonly taskType?: EmbeddingTask;
+}
+
+// @public
 export interface EndedChildRecord {
     readonly children: readonly EndedChildRecord[];
     readonly depth: number;
@@ -4093,7 +4129,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -6758,7 +6794,8 @@ export enum ModelKind {
     // (undocumented)
     Chat = "chat",
     // (undocumented)
-    Decisions = "decisions"
+    Decisions = "decisions",
+    Embeddings = "embeddings"
 }
 
 // @public

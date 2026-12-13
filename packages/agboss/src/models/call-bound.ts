@@ -72,6 +72,8 @@ function next(options: KeptModelProviderOptions): KeptModelProviderOptions | und
  */
 function tokensPerAttempt(use: ModelUse, provider: KeptModelProviderOptions): number | undefined {
   if (use.purpose === ModelKind.Decisions) return DECISIONS_MAX_OUTPUT_TOKENS;
+  // an embedding generates no output token (#1519): its bound is its time alone
+  if (use.purpose === ModelKind.Embeddings) return 0;
   const maxTokens = use.settings?.maxTokens;
   if (maxTokens === undefined) return undefined;
   // Stryker disable next-line OptionalChaining: equivalent: `maxTokens` was read from the settings above, so they are there

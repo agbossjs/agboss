@@ -1,5 +1,6 @@
 import type { RagSearchResultDto } from "../../rag/dto.js";
 import type {
+  RagDeleteOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -25,6 +26,8 @@ export interface RagContractDocument {
 export interface ContractSource {
   readonly retrieve: (query: string, options: RagRetrieveOptions<unknown>) => Promise<RagRetrieval>;
   readonly index?: (options: RagIndexOptions) => Promise<RagIndexReport>;
+  /** Its `deleteScope` (#1471), as the core's erasure calls it; absent when it has none. */
+  readonly deleteScope?: (options: RagDeleteOptions) => Promise<number>;
 }
 
 /** A code reranker as the suite runs it: a `@RagReranker` class's `rerank`. */
@@ -96,6 +99,8 @@ export interface ObservedRagCall {
 /** What one case is given. */
 export interface RagCaseContext {
   readonly source: ContractSource;
+  /** The scope the suite runs the source under (#1519: what an erasure names). */
+  readonly scope: RagScope;
   /** Every call the source (and the reranker) received so far, in order. */
   readonly calls: readonly ObservedRagCall[];
   /** Fills a scope's knowledge base and indexes it (when the source has an index). */

@@ -22,6 +22,8 @@ export default defineConfig({
       "tests/channels/paused-spend.test.ts",
       "tests/flow/runtime/{child-limits,remote-limits}.test.ts",
       "tests/flow/context/spend.test.ts",
+      // #1519: an embeddings request's worst case checked against the meter before it is sent
+      "tests/models/embeddings/embeddings-budget.test.ts",
     ],
   },
 });

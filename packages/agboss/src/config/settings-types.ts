@@ -109,6 +109,10 @@ export interface AgentSettings extends ModelSettings {
         scope: RagScope;
         rerank?:
           { reranker: string; candidates: number; onFailure: RerankFailurePolicy } | undefined;
+        /** Its embedding model (#1519). */
+        embedding?:
+          | { model: string; dimensions?: number | undefined; provider?: string | undefined }
+          | undefined;
       }[]
     | undefined;
 }

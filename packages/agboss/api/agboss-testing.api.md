@@ -357,11 +357,17 @@ export type DeepPartial<TValue> = TValue extends readonly (infer TElement)[] ? r
 } : TValue;
 
 // @public
+export function deterministicHashVector(dimensions: number): EmbeddingFunction;
+
+// @public
 export interface DtoTestHarness<TDto extends object> {
     jsonSchema(): Readonly<Record<string, unknown>>;
     mask(value: TDto): Record<string, unknown>;
     validate(raw: unknown): TDto;
 }
+
+// @public
+export type EmbeddingFunction = (text: string, call: MockEmbeddingCall) => readonly number[] | Float32Array;
 
 // @public
 export function evaluateRetrieval(results: readonly RagSearchResultDto[], expected: RetrievalExpectation): RetrievalEvaluation;
@@ -733,6 +739,31 @@ export interface McpStubCall {
 export interface McpTestServer {
     readonly url: string;
 }
+
+// @public
+export interface MockEmbeddingCall {
+    readonly dimensions?: number | undefined;
+    readonly model: string;
+    readonly taskType?: EmbeddingTask | undefined;
+}
+
+// @public
+export interface MockEmbeddingRecord extends MockEmbeddingCall {
+    readonly texts: readonly string[];
+}
+
+// @public
+export class MockEmbeddings extends Embeddings {
+    constructor(models: ReadonlyMap<string, EmbeddingFunction>);
+    readonly calls: MockEmbeddingRecord[];
+    embed(model: string, texts: readonly string[], options?: EmbedOptions): Promise<EmbeddedBatch>;
+}
+
+// @public
+export function mockEmbeddings(model: string, make: EmbeddingFunction): ValueProvider<Embeddings>;
+
+// @public
+export function mockEmbeddings(models: Readonly<Record<string, EmbeddingFunction>>): ValueProvider<Embeddings>;
 
 // @public
 export class ModelCallFailedError extends Error {

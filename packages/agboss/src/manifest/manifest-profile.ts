@@ -10,6 +10,7 @@ import { resolveSettings } from "../llm/registry.js";
 import { promptTextOf } from "../components/prompt-render.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
 import type { AssembledWorkflow } from "../workflow.js";
+import { embeddingSlotsOf } from "./embedding-slots.js";
 import { plainDataOf } from "./plain-data.js";
 import { toolPromptFactsOf } from "../components/tool-links.js";
 import {
@@ -130,6 +131,7 @@ function flowSlotsOf(workflow: AssembledWorkflow): Slot[] {
 export const modelSlotsOf = (workflow: AssembledWorkflow): Slot[] => [
   ...configSlotsOf(workflow),
   ...flowSlotsOf(workflow),
+  ...embeddingSlotsOf(workflow),
 ];
 
 /** The text a prompt input is, `""` for one that is not text. */
