@@ -65,6 +65,7 @@ export const TIMEOUTS_MS = {
   "fence-tree": 120_000,
   "fence-workers": 120_000,
   "fence-config": 120_000,
+  "hold-policy": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,

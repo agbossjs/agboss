@@ -100,6 +100,8 @@ export type {
   ExecutionAnomalyMark,
   ExecutionRecordStatusQuery,
   ExecutionHistoryRecord,
+  CancelRequestArgs,
+  CancelRequestOptions,
   ExecutionIdentity,
   ExecutionLease,
   ExecutionOrigin,

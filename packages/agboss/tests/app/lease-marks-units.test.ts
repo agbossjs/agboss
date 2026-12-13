@@ -10,7 +10,7 @@ import { asFixture } from "../helpers/as-fixture.js";
 
 /** Each mark and the number of arguments it passes on. */
 const ARITY = {
-  requestCancel: 2,
+  requestCancel: 3,
   isCancelRequested: 1,
   requestStop: 3,
   stopOf: 1,

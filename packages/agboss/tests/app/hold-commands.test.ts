@@ -257,7 +257,7 @@ describe("#1458: the bulk commands, each branch", () => {
         calls.push([thread, options]);
         if (thread === "thread-of-run-b") return Promise.reject(new Blocked("blocked"));
         if (thread === "thread-of-run-c") return Promise.reject(new Error("boom"));
-        return Promise.resolve(undefined);
+        return Promise.resolve({ cancelled: true });
       },
     );
 
@@ -270,7 +270,13 @@ describe("#1458: the bulk commands, each branch", () => {
     expect(out).toMatchObject({ matched: 4, changed: 1 });
     expect(calls[0]).toEqual([
       "thread-of-run-a",
-      { tenantId: "default", ownerId: "ops", reason: "stuck" },
+      {
+        tenantId: "default",
+        ownerId: "ops",
+        reason: "stuck",
+        // #1552: bound to the hold it was selected under
+        heldBy: { rootExecutionId: "run-a", holdEpoch: 1 },
+      },
     ]);
 
     const plainCancel: unknown[] = [];
@@ -279,10 +285,21 @@ describe("#1458: the bulk commands, each branch", () => {
       { reason: HoldReason.CheckpointUnreadable, executionId: "run-a" },
       (thread, options) => {
         plainCancel.push([thread, options]);
-        return Promise.resolve(undefined);
+        return Promise.resolve({ cancelled: true });
       },
     );
-    expect(plainCancel).toEqual([["thread-of-run-a", { tenantId: "default" }]]);
+    expect(plainCancel).toEqual([
+      [
+        "thread-of-run-a",
+        { tenantId: "default", heldBy: { rootExecutionId: "run-a", holdEpoch: 1 } },
+      ],
+    ]);
+    // a cancel the lease store refused (#1552: the tree was lifted or held again since the selection) is gone
+    const refused = await cancelHeldIn(surface, { executionId: "run-a" }, () =>
+      Promise.resolve({ cancelled: false }),
+    );
+    expect(refused.items.map((one) => one.outcome)).toEqual([HeldChangeOutcome.Gone]);
+    expect(refused.changed).toBe(0);
   });
 });
 
@@ -453,7 +470,7 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     const seen: unknown[] = [];
     const record = (_thread: string, options: unknown) => {
       seen.push(options);
-      return Promise.resolve(undefined);
+      return Promise.resolve({ cancelled: true });
     };
 
     await cancelHeldIn(surface, { ownerId: "ops" }, record);
@@ -461,9 +478,9 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     await cancelHeldIn(surface, {}, record);
 
     expect(seen).toStrictEqual([
-      { tenantId: "default", ownerId: "ops" },
-      { tenantId: "default", reason: "stuck" },
-      { tenantId: "default" },
+      { tenantId: "default", ownerId: "ops", heldBy: { rootExecutionId: "run-a", holdEpoch: 1 } },
+      { tenantId: "default", reason: "stuck", heldBy: { rootExecutionId: "run-a", holdEpoch: 1 } },
+      { tenantId: "default", heldBy: { rootExecutionId: "run-a", holdEpoch: 1 } },
     ]);
   });
 
