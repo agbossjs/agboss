@@ -349,6 +349,9 @@ describe("#1550: what an outlier goes to", () => {
     expect(seen.warn).toEqual([
       "the soft limits of execution run-1 could not be checked: Error: store down",
     ]);
+    expect(seen.warned).toEqual([
+      { code: "soft-limit.failed", subject: { executionId: "run-1", tenantId: "acme" } },
+    ]);
     expect(recorder.reservoir.of("desk-workflow", "desk-workflow-start")).toHaveLength(101);
   });
 

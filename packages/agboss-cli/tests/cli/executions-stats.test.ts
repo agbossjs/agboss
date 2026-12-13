@@ -86,6 +86,13 @@ const recordOf = (index: number): ExecutionHistoryRecord => {
 beforeAll(async () => {
   const opened = await openExecutionHistory(SqliteHistoryApplication, { processEnv: ENV });
   for (let index = 0; index < 120; index += 1) await opened.history.save(recordOf(index));
+  // an execution still running is a header only: it is no sample
+  await opened.history.save({
+    ...recordOf(500),
+    status: ExecutionHistoryStatus.Running,
+    endedAt: undefined,
+    treeSummary: undefined,
+  });
   await opened.close();
 });
 afterAll(() => {
@@ -246,6 +253,113 @@ describe("#1550 AC2: the options of agboss executions stats", () => {
     expect(written.stdout).toContain("stats: 0 starts → sub/dir/out.json");
     expect(read("sub/dir/out.json").kind).toBe("agboss.expectation-stats");
     expect(envelope(notKept).error).toMatchObject({ code: "records.not-kept" });
+  });
+});
+
+describe("#1550 AC2: what executions stats refuses and says", () => {
+  const messageOf = async (...options: string[]) => {
+    const call = await agboss([...STATS, "--all-tenants", "--json", ...options], CWD, ENV);
+    return { code: call.code, error: envelope(call).error as { code: string; message: string } };
+  };
+
+  it.each(["0d", "7dx", "x7d", "7", "d", "7 d", "1.5d"])(
+    "a window of %s is refused, as written",
+    async (window) => {
+      const { code, error } = await messageOf("--window", window);
+
+      expect(code).toBe(2);
+      expect(error).toMatchObject({
+        code: "usage.option-value",
+        message: `option --window needs a duration like 7d, 36h or 90m, got "${window}" — see agboss help executions stats`,
+      });
+    },
+  );
+
+  it.each(["0", "1.5", "many"])(
+    "%s samples are refused, as written; one is the least",
+    async (count) => {
+      const { code, error } = await messageOf("--max-samples", count);
+
+      expect(code).toBe(2);
+      expect(error).toMatchObject({
+        code: "usage.option-value",
+        message: `option --max-samples needs a whole number from 1, got "${count}" — see agboss help executions stats`,
+      });
+      const one = await agboss(
+        [
+          ...STATS,
+          "--all-tenants",
+          "--build",
+          "all",
+          "--window",
+          "3650d",
+          "--max-samples",
+          "1",
+          "--json",
+        ],
+        CWD,
+        ENV,
+      );
+      expect(one.code).toBe(0);
+    },
+  );
+
+  it("an execution still running is no sample; the file is told apart by its source and its snapshot", async () => {
+    const call = await agboss(
+      [...STATS, "--all-tenants", "--build", "all", "--window", "3650d", "--json"],
+      CWD,
+      ENV,
+    );
+    const { result } = envelope(call) as {
+      result: {
+        source: string;
+        snapshotHash: string;
+        stats: { source: string; sampleCount: number; nonFinishedCount: number }[];
+      };
+    };
+
+    expect(result.source).toBe("execution-history");
+    expect(result.snapshotHash).toMatch(/\w+/u);
+    expect(result.stats[0]).toMatchObject({
+      source: "execution-history",
+      sampleCount: 120,
+      nonFinishedCount: 0,
+    });
+  });
+
+  it("with --output the result is where it wrote and how many starts; the default build is the source's own", async () => {
+    const call = await agboss(
+      [...STATS, "--all-tenants", "--output", "o.json", "--json"],
+      CWD,
+      ENV,
+    );
+
+    expect(envelope(call)).toMatchObject({
+      result: { starts: 0, file: "o.json" },
+      created: ["o.json"],
+    });
+  });
+
+  it("an application that keeps no records is records.not-kept (exit 3), saying how to keep them", async () => {
+    const notKept = await agboss(
+      [
+        "executions",
+        "stats",
+        "--application",
+        new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url).pathname,
+        "--all-tenants",
+        "--json",
+      ],
+      CWD,
+      ENV,
+    );
+    const { error } = envelope(notKept) as { error: { code: string; message: string } };
+
+    expect(notKept.code).toBe(3);
+    expect(error.code).toBe("records.not-kept");
+    expect(error.message).toBe(
+      "evals-application keeps no execution records: set @Application({ retention: { executionRecords } }) to keep them",
+    );
   });
 });
 

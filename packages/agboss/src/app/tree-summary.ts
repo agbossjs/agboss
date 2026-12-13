@@ -90,5 +90,6 @@ export function legacyTreeSummaryOf(record: {
   readonly pauses: readonly PauseInterval[];
 }): ExecutionTreeSummary | undefined {
   // no end, or one that does not read, is no summary (`treeSummaryOf` reads no time from an empty text)
+  // Stryker disable next-line StringLiteral: equivalent: any text that does not read as a time gives the same no summary
   return treeSummaryOf({ ...record, endedAt: record.endedAt ?? "" });
 }

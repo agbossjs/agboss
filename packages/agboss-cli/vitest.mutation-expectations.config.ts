@@ -18,7 +18,12 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["tests/cli/executions-stats.test.ts", "tests/cli/gate-eval-percentiles.test.ts"],
+    include: [
+      "tests/cli/executions-stats.test.ts",
+      "tests/cli/stats-input.test.ts",
+      "tests/cli/gate-eval-percentiles.test.ts",
+      "tests/cli/check-expected.test.ts",
+    ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,
     hookTimeout: 30_000,

@@ -4,7 +4,11 @@ import { tierOf } from "../eval/run-options.js";
 import type { CommandContext } from "./context.js";
 import type { CliError } from "./errors.js";
 import { blindNodesOf } from "./gate-eval-blind.js";
-import { percentileBreachesOf, percentileFailure } from "./gates-percentile-policy.js";
+import {
+  percentileBreachesOf,
+  percentileFailure,
+  percentileNotesOf,
+} from "./gates-percentile-policy.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
 /**
@@ -27,7 +31,9 @@ export async function afterRunRefusalOf(
   if (ratchets === undefined) return undefined;
   const breaches = reports.flatMap((report) => {
     const baseline = baselineOf(context, report.suite, tierOf(context));
-    return baseline === undefined ? [] : percentileBreachesOf(ratchets, baseline.report, report);
+    if (baseline === undefined) return [];
+    percentileNotesOf(ratchets, baseline.report, report).forEach(context.say);
+    return percentileBreachesOf(ratchets, baseline.report, report);
   });
   return percentileFailure(breaches);
 }

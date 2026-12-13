@@ -9,7 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CliError } from "../../src/cli/errors.js";
-import { percentileBreachesOf, percentileFailure } from "../../src/cli/gates-percentile-policy.js";
+import {
+  percentileBreachesOf,
+  percentileFailure,
+  percentileNotesOf,
+} from "../../src/cli/gates-percentile-policy.js";
 import { readGatesPolicy } from "../../src/cli/gates-policy.js";
 
 const suiteOf = (count: number, latency: (n: number) => number, usd: (n: number) => number) => ({
@@ -125,5 +129,87 @@ describe("#1550: the ratchets", () => {
       "desk-eval-suite: p95 latency 1900.0000 → 3800.0000 (+100.0%, limit +20%)",
     );
     expect(percentileFailure([])).toBeUndefined();
+  });
+});
+
+describe("#1550: what is said of a ratchet that could not be applied", () => {
+  const base = suiteOf(
+    20,
+    (n) => n * 100,
+    (n) => n / 100,
+  );
+
+  it("an unknown p95 on either side is said, naming the suite and the measure; a known one says nothing", () => {
+    const small = suiteOf(
+      19,
+      (n) => n * 100,
+      (n) => n / 100,
+    );
+    const both = { maxLatencyP95IncreasePct: 10, maxCostP95IncreasePct: 10 };
+
+    expect(percentileNotesOf(both, base, small)).toEqual([
+      "desk-eval-suite: p95 latency not compared: fewer than 20 cases on the baseline or on the run",
+      "desk-eval-suite: p95 cost not compared: fewer than 20 cases on the baseline or on the run",
+    ]);
+    expect(percentileNotesOf(both, small, base)).toHaveLength(2);
+    expect(percentileNotesOf(both, base, base)).toEqual([]);
+    expect(percentileNotesOf({ maxCostP95IncreasePct: 10 }, base, small)).toHaveLength(1);
+    expect(percentileNotesOf({}, base, small)).toEqual([]);
+  });
+
+  it("a baseline that spent nothing is said too", () => {
+    const free = suiteOf(
+      20,
+      (n) => n * 100,
+      () => 0,
+    );
+
+    expect(percentileNotesOf({ maxCostP95IncreasePct: 10 }, free, base)).toEqual([
+      "desk-eval-suite: p95 cost not compared: the baseline's p95 is 0",
+    ]);
+  });
+
+  it("only the cases that ran, with figures, are counted: a case that did not run or has none leaves the count at 19", () => {
+    const cases = suiteOf(
+      19,
+      (n) => n * 100,
+      (n) => n / 100,
+    ).cases;
+    const padded = {
+      suite: "desk-eval-suite",
+      cases: [
+        ...cases,
+        { executed: 0, metrics: { latencyMs: 1, usd: 1, tokens: 1, retryRate: 0 } },
+        { executed: 1, metrics: undefined },
+      ],
+    };
+    const noLatency = {
+      suite: "desk-eval-suite",
+      cases: [...cases, { executed: 1, metrics: { usd: 1, tokens: 1, retryRate: 0 } }],
+    };
+
+    expect(percentileNotesOf({ maxLatencyP95IncreasePct: 1 }, base, padded)).toHaveLength(1);
+    expect(percentileNotesOf({ maxLatencyP95IncreasePct: 1 }, base, noLatency)).toHaveLength(1);
+    expect(percentileNotesOf({ maxCostP95IncreasePct: 1 }, base, noLatency)).toEqual([]);
+  });
+
+  it("a run exactly at its limit passes; two breaches are told together", () => {
+    const slower = suiteOf(
+      20,
+      (n) => n * 120,
+      (n) => (n / 100) * 3,
+    );
+
+    expect(percentileBreachesOf({ maxLatencyP95IncreasePct: 20 }, base, slower)).toEqual([]);
+    const failure = percentileFailure(
+      percentileBreachesOf(
+        { maxLatencyP95IncreasePct: 10, maxCostP95IncreasePct: 10 },
+        base,
+        slower,
+      ),
+    );
+    expect(failure?.message.split("; ")).toHaveLength(2);
+    expect(failure?.message).toContain("p95 latency 1900.0000 → 2280.0000 (+20.0%, limit +10%)");
+    expect(failure?.message).toContain("p95 cost 0.1900 → 0.5700 (+200.0%, limit +10%)");
   });
 });

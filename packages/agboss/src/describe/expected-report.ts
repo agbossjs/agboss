@@ -40,9 +40,11 @@ function figureText(
 ): string {
   if (parts.value === null)
     return `${label} ${percentileText(null, { n: parts.n, need: MIN_SAMPLES[label], format: parts.format })}`;
+  // no worst case (none, or zero) gives NaN here: no share
+  const worst = Number(parts.worst);
   const share =
-    label !== "p50" && parts.worst !== undefined && parts.worst > 0
-      ? ` (${shareText(parts.value / (parts.per ?? 1) / parts.worst)} of worst case)`
+    label !== "p50" && worst > 0
+      ? ` (${shareText(parts.value / (parts.per ?? 1) / worst)} of worst case)`
       : "";
   return `${label} ${parts.format(parts.value)}${share}`;
 }

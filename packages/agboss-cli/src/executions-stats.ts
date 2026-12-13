@@ -101,7 +101,6 @@ export async function executionStats(
   const opened = await openExecutionHistory(application, {
     profile: textOption(context.values, "profile"),
     processEnv: context.io.env,
-    command: `agboss ${COMMAND}`,
   });
   try {
     if (!opened.isKept)

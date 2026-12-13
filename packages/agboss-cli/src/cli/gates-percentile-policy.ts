@@ -61,35 +61,70 @@ function p95Of(
   return percentilesOf(values).p95;
 }
 
-/** The ratchets a run went past against its baseline: none when a side has fewer than 20 cases or a zero baseline. */
+/** One measure asked for: compared (the p95 of each side), or not, and why. */
+type Compared =
+  | {
+      readonly measure: "latency" | "cost";
+      readonly limit: number;
+      readonly before: number;
+      readonly after: number;
+    }
+  | { readonly measure: "latency" | "cost"; readonly skipped: string };
+
+/** The measures the ratchets ask for, compared where both p95 are known and the baseline's is above 0. */
+function comparedOf(
+  ratchets: PercentileRatchets,
+  baseline: SuiteFigures,
+  candidate: SuiteFigures,
+): readonly Compared[] {
+  const asked = [
+    ["latency", ratchets.maxLatencyP95IncreasePct, (m: CaseMetrics) => m.latencyMs],
+    ["cost", ratchets.maxCostP95IncreasePct, (m: CaseMetrics) => m.usd],
+  ] as const;
+  return asked.flatMap(([measure, limit, pick]): Compared[] => {
+    if (limit === undefined) return [];
+    const before = p95Of(baseline, pick);
+    const after = p95Of(candidate, pick);
+    if (before === null || after === null)
+      return [{ measure, skipped: "fewer than 20 cases on the baseline or on the run" }];
+    if (before <= 0) return [{ measure, skipped: "the baseline's p95 is 0" }];
+    return [{ measure, limit, before, after }];
+  });
+}
+
+/** The ratchets a run went past against its baseline: none for a measure not compared. */
 export function percentileBreachesOf(
   ratchets: PercentileRatchets,
   baseline: SuiteFigures,
   candidate: SuiteFigures,
 ): readonly PercentileBreach[] {
-  const asked = [
-    ["latency", ratchets.maxLatencyP95IncreasePct, (m: CaseMetrics) => m.latencyMs],
-    ["cost", ratchets.maxCostP95IncreasePct, (m: CaseMetrics) => m.usd],
-  ] as const;
-  return asked.flatMap(([measure, limit, pick]) => {
-    if (limit === undefined) return [];
-    const before = p95Of(baseline, pick);
-    const after = p95Of(candidate, pick);
-    if (before === null || after === null || before <= 0) return [];
-    const increasePct = ((after - before) / before) * 100;
-    return increasePct > limit
+  return comparedOf(ratchets, baseline, candidate).flatMap((one) => {
+    if ("skipped" in one) return [];
+    const increasePct = ((one.after - one.before) / one.before) * 100;
+    return increasePct > one.limit
       ? [
           {
             suite: candidate.suite,
-            measure,
-            baseline: before,
-            candidate: after,
+            measure: one.measure,
+            baseline: one.before,
+            candidate: one.after,
             increasePct,
-            limitPct: limit,
+            limitPct: one.limit,
           },
         ]
       : [];
   });
+}
+
+/** What the gate says of a ratchet it could not apply: an unknown p95 is never a pass or a failure, and is said. */
+export function percentileNotesOf(
+  ratchets: PercentileRatchets,
+  baseline: SuiteFigures,
+  candidate: SuiteFigures,
+): readonly string[] {
+  return comparedOf(ratchets, baseline, candidate).flatMap((one) =>
+    "skipped" in one ? [`${candidate.suite}: p95 ${one.measure} not compared: ${one.skipped}`] : [],
+  );
 }
 
 /** The quality failure (exit 5) of a run past its ratchets; none without a breach. */
