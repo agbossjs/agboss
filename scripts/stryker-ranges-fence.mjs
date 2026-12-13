@@ -118,3 +118,18 @@ export function cancelPausesShard() {
     ],
   };
 }
+
+/**
+ * The `hold-policy` shard (#1552): what the framework does on its own about a held tree — the policy and its defaults,
+ * the strict proof before an automatic lift, the one notice per hold and stage across the cluster, the look that lifts,
+ * cancels on an opt-in ttl (fail closed on a blocked undo) and escalates, and the assembly rules of `holdPolicy`.
+ */
+export function holdPolicyShard() {
+  return {
+    configFile: "vitest.mutation-hold-policy.config.ts",
+    mutate: [
+      "src/application/{hold-policy,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions}.ts",
+      "src/flow/analyse/rules/hold-policy-rules.ts",
+    ],
+  };
+}

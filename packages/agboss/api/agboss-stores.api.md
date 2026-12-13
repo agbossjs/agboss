@@ -473,6 +473,18 @@ export type CancelFencedKey = Pick<EffectKey, "scopeKey" | "tenantId" | "leaseEx
 export const cancelFencedOf: (key: CancelFencedKey) => ExecutionError.CancelFenced;
 
 // @public
+export type CancelRequestArgs = [
+tree: ExecutionTree,
+transition?: NewStatusTransition,
+options?: CancelRequestOptions
+];
+
+// @public
+export interface CancelRequestOptions {
+    readonly expectedHoldEpoch?: number | undefined;
+}
+
+// @public
 export const cancelTreeOf: (key: Pick<EffectKeyFields, "tenantId" | "leaseExecutionId" | "rootExecutionId">) => {
     readonly tenantId: string;
     readonly rootExecutionId: string;
@@ -593,7 +605,7 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     // (undocumented)
     renew(lease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
     // (undocumented)
-    requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    requestCancel(...args: CancelRequestArgs): Promise<boolean>;
     // (undocumented)
     requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
@@ -1319,7 +1331,7 @@ export abstract class ExecutionLeaseRepository {
     abstract recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
     abstract release(executionLease: ExecutionLease): Promise<void>;
     abstract renew(executionLease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
-    abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition, options?: CancelRequestOptions): Promise<boolean>;
     abstract requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     abstract requestStop(tree: ExecutionTree, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
     abstract retire(executionLease: ExecutionLease): Promise<void>;

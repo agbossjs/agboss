@@ -33,6 +33,7 @@ S6:
   action.compensator-compensates action.compensator-not-an-action action.invalid-compensator-input
   action.self-compensation flow.committer-unreachable flow.compensation-out-of-order
   flow.uncommitted-action flow.uncompensated-action
+  hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo
 S7:
   graph.limit-handler-uses-model
 S8:
@@ -72,6 +73,7 @@ assumption:
   state.instance-field state.module-binding state.static-field
 shape:
   rag.invalid-dimensions
+  hold-policy.invalid-channel hold-policy.invalid-duration
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
   a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
   a2a.ttl-invalid a2a.unknown-finish a2a.unknown-skill-option agent.dynamic-options

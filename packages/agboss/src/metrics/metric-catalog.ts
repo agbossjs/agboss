@@ -6,51 +6,10 @@
  * `sum`; per-instance values (`agboss.instance.*`) with `sum`.
  */
 
-/** How a metric is recorded. */
-export enum MetricKind {
-  /** A value read at each collection. */
-  ObservableGauge = "observable-gauge",
-  /** A count that only grows, since the instance started. */
-  Counter = "counter",
-  /** A distribution of measured values, in explicit buckets (`MetricSpec.buckets`). */
-  Histogram = "histogram",
-}
+import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
+import { HOLD_METRICS } from "./metric-catalog-holds.js";
 
-/** One metric: what a reader finds under `name`. */
-export interface MetricSpec {
-  readonly name: string;
-  readonly kind: MetricKind;
-  /** UCUM, `{…}` an annotation (dropped by the Prometheus exporter). */
-  readonly unit: string;
-  readonly description: string;
-  /** Its label keys: each bounded by the code (enums, the application's workflow names). */
-  readonly labels: readonly string[];
-  /** A histogram's explicit bucket boundaries, in its unit; absent on the other kinds. */
-  readonly buckets?: readonly number[];
-}
-
-const gauge = (name: string, unit: string, description: string): MetricSpec => ({
-  name,
-  kind: MetricKind.ObservableGauge,
-  unit,
-  description,
-  labels: [],
-});
-
-const counter = (
-  name: string,
-  unit: string,
-  description: string,
-  labels: readonly string[],
-): MetricSpec => ({ name, kind: MetricKind.Counter, unit, description, labels });
-
-const histogram = (
-  name: string,
-  unit: string,
-  description: string,
-  labels: readonly string[],
-  buckets: readonly number[],
-): MetricSpec => ({ name, kind: MetricKind.Histogram, unit, description, labels, buckets });
+export { MetricKind, type MetricSpec } from "./metric-spec.js";
 
 /** The bounds, in seconds, of how long a pause waits for its answer: 1 min to 3 days (#943). */
 export const TIME_TO_ANSWER_BUCKETS: readonly number[] = [60, 300, 900, 3600, 14400, 86400, 259200];
@@ -205,6 +164,7 @@ export const METRICS = {
     "{execution}",
     "Execution trees the framework holds now, over the whole application (aggregate with max)",
   ),
+  ...HOLD_METRICS,
   noticesWaiting: gauge(
     "agboss.cluster.pauses.notices.waiting",
     "{mailbox}",

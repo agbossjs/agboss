@@ -39,3 +39,10 @@ export {
   type NotUnderstoodChannelInterpretation,
   type UnderstoodChannelInterpretation,
 } from "../channels/channel-interpreter.js";
+// the hold policy's notices (#1552): a `@Channel({ target: HoldEscalationNotice })` is told about a held tree
+export {
+  HoldEscalationAckDto,
+  HoldEscalationNotice,
+  HoldEscalationNoticeDto,
+  HoldEscalationStage,
+} from "../channels/hold-targets.js";

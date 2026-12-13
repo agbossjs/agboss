@@ -1,18 +1,17 @@
 /** `agboss holds list | lift | cancel` (#1458, #1453 decisions 45, 53, 78): the executions the framework holds, one command of subcommands. */
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { HoldReason } from "@agboss/core";
 import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
+
+/** Every hold reason, from the enum: a new reason is a choice here without a list to edit. */
+const REASONS: readonly string[] = Object.values(HoldReason);
 
 /** What picks the held executions: by execution, thread, reason and build, within a tenant or every tenant. */
 const SELECTION: readonly OptionSpec[] = [
   text("execution", "<id>", "one held execution, by its root execution id"),
   text("thread", "<id>", "one held execution, by its thread"),
-  text(
-    "reason",
-    "<checkpoint-unreadable|required-input-missing|restored-value-invalid>",
-    "those held for this reason",
-    { choices: ["checkpoint-unreadable", "required-input-missing", "restored-value-invalid"] },
-  ),
+  text("reason", `<${REASONS.join("|")}>`, "those held for this reason", { choices: REASONS }),
   text(
     "build",
     "<id>",
@@ -70,9 +69,14 @@ export const HOLDS_COMMAND: CommandSpec = {
         ...PROFILE_OPTIONS,
       ],
       description:
-        "Lists the held executions of the tenant (or of every tenant) a page at a time, newest first: execution id, thread, reason, the build that held it, when, and whether a lift began. With --json the result carries truncated and nextCursor; pass nextCursor back as --cursor.",
+        "Lists the held executions of the tenant (or of every tenant) a page at a time, newest first, grouped by reason and the build that held them: per group the count, the age of the oldest, what to do about that reason and the command to run; then each execution: id, thread, reason, the build that held it, when, and whether a lift began. With --json the result carries items, groups (reason, heldByBuildId, count, oldestHeldAt, oldestAgeMs, recommendedAction, recommendedCommand), truncated and nextCursor; pass nextCursor back as --cursor.",
       examples: [
         { command: "agboss holds list --all-tenants --limit 50 --json" },
+        {
+          command: "agboss holds list --reason model-snapshot-mismatch --all-tenants --json",
+          description:
+            "items, and groups by (reason, build) with the recommended action and command",
+        },
         { command: "agboss holds list --reason checkpoint-unreadable --tenant acme --json" },
       ],
       layer: "operations",

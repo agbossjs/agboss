@@ -1,6 +1,5 @@
 import { leaseMarksOf } from "./lease-marks.js";
 import type { TreeMarkOps } from "./hold-marks.js";
-import type { NewStatusTransition } from "../turns/index.js";
 import { scopeKeyOf } from "./lease-lost.js";
 import type * as AuditLog from "./audit-log.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
@@ -17,6 +16,7 @@ import type {
 } from "../infrastructure/execution-lease.repository.js";
 import { treeKeyOf } from "../infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
+import type { CancelRequestArgs } from "../infrastructure/execution-lease-contract.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { FrameLease } from "../flow/context/frame.js";
@@ -104,7 +104,7 @@ export interface ExecutionLeases extends TreeMarkOps {
    * written; idempotent; rejects with the store's error, nothing written. A `transition` (#1341d)
    * is the thread's history row, written in the mark's own transaction.
    */
-  requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+  requestCancel(...args: CancelRequestArgs): Promise<boolean>;
   /**
    * Whether the tree's cancel is durable on the lease store's backend (#1152): the sweep's look at
    * a resting tree. A store that fails rejects.

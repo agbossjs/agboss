@@ -11,6 +11,7 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type PauseMarks,
+  type CancelRequestArgs,
   type PauseRequest,
   type StopMark,
   type TreeMarks,
@@ -166,8 +167,8 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     return Promise.resolve(reclaimed);
   }
 
-  requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
-    return markedInMemoryCancel(this.database, tree, this.clock.now().getTime(), transition);
+  requestCancel(...[tree, ...rest]: CancelRequestArgs): Promise<boolean> {
+    return markedInMemoryCancel(this.database, tree, this.clock.now().getTime(), ...rest);
   }
 
   isCancelRequested(tree: ExecutionTree): Promise<boolean> {
