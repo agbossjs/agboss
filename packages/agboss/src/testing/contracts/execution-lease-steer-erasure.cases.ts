@@ -101,8 +101,19 @@ export const LEASE_STEER_ERASURE_CASES: readonly ContractCase<ExecutionLeaseRepo
       );
       await second.cancelErasure("job-given");
 
+      // a thread's erasure the same way: the row's thread blocks a steer that names another
+      await second.openErasure({
+        jobId: "job-thread",
+        selector: { kind: ErasureKind.Thread, tenantId: TREE.tenantId, threadId: "thread-kept" },
+        options: "{}",
+      });
+      await expect(first.recordSteer(TREE, recordingOf("s-3"))).rejects.toBeInstanceOf(
+        ErasureInProgressError,
+      );
+      await second.cancelErasure("job-thread");
+
       expect(await first.pendingSteerOf(TREE)).toBeUndefined();
-      expect((await first.recordSteer(TREE, recordingOf("s-3"))).superseded).toBeUndefined();
+      expect((await first.recordSteer(TREE, recordingOf("s-4"))).superseded).toBeUndefined();
     },
   },
 ];

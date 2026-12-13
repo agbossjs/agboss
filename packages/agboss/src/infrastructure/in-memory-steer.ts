@@ -89,7 +89,7 @@ export function clearedInMemorySteer(
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const steer = stored?.pendingSteer;
-  if (stored === undefined || steer?.steerId !== steerId) return undefined;
+  if (steer?.steerId !== steerId) return undefined;
   const cleared: TreeFenceRow = { ...stored };
   Reflect.deleteProperty(cleared, "pendingSteer");
   database.treeFences.set(key, cleared);

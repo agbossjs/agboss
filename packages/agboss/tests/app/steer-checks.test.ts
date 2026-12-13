@@ -17,6 +17,9 @@ const ResearchAgent = Symbol("ResearchAgent") as never;
 const SummaryAgent = Symbol("SummaryAgent") as never;
 const DeepAgent = Symbol("DeepAgent") as never;
 const NotAnAgent = Symbol("NotAnAgent") as never;
+const Start = Symbol("Start") as never;
+const Leaf = Symbol("Leaf") as never;
+const DecoyAgent = Symbol("DecoyAgent") as never;
 
 const node = (id: string, kind: ComponentKind, component: unknown) => [id, { id, kind, component }];
 
@@ -25,7 +28,18 @@ function depsOf(children = new Map<unknown, unknown>()) {
   const grandchild = {
     graph: {
       type: Grandchild,
-      nodes: new Map([node("deep-agent", ComponentKind.Agent, DeepAgent)] as never),
+      nodes: new Map([
+        node("deep-agent", ComponentKind.Agent, DeepAgent),
+        // a workflow node in deps that know no children (no childDepsOf at all): no agents of it
+        node("leaf-workflow", ComponentKind.Workflow, Leaf),
+      ] as never),
+    },
+  };
+  // deps the lookup would give for the start's class: only a workflow node is ever looked up
+  const decoy = {
+    graph: {
+      type: Start,
+      nodes: new Map([node("decoy-agent", ComponentKind.Agent, DecoyAgent)] as never),
     },
   };
   const child = {
@@ -46,14 +60,15 @@ function depsOf(children = new Map<unknown, unknown>()) {
     graph: {
       type: Root,
       nodes: new Map([
-        node("root-workflow-start", ComponentKind.WorkflowStart, NotAnAgent),
+        node("root-workflow-start", ComponentKind.WorkflowStart, Start),
         node("research-agent", ComponentKind.Agent, ResearchAgent),
         node("child-workflow", ComponentKind.Workflow, Child),
         node("unknown-workflow", ComponentKind.Workflow, NotAnAgent),
       ] as never),
     },
     childDepsOf: (workflow: unknown): unknown =>
-      children.get(workflow) ?? (workflow === Child ? child : undefined),
+      children.get(workflow) ??
+      (workflow === Child ? child : workflow === Start ? decoy : undefined),
   };
   return deps as never;
 }
@@ -159,11 +174,18 @@ describe("#1529: a checked call", () => {
         { actor: ACTOR, instruction: "x" },
       ),
     ).toThrow(ExecutionError.InvalidThreadId);
+    expect(() =>
+      checkedSteerOf(
+        depsOf(),
+        { ...THREAD, threadId: "x\uD800" },
+        { actor: ACTOR, instruction: "x" },
+      ),
+    ).toThrow(expect.objectContaining({ rule: "lone-surrogate" }));
     try {
       checkedSteerOf(depsOf(), THREAD, { actor: { id: "secret\uD800" }, instruction: "x" });
     } catch (error) {
       expect((error as Error).message).not.toContain("secret");
     }
-    expect.assertions(2);
+    expect.assertions(3);
   });
 });

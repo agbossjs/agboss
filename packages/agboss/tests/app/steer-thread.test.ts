@@ -37,8 +37,12 @@ function partsOf(
   const told: unknown[] = [];
   const history: unknown[] = [];
   const unpause = vi.fn(() => Promise.resolve({}));
+  const admitted: unknown[] = [];
   const parts = {
-    admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
+    admit: (request: unknown, checks: () => Promise<unknown>) => {
+      admitted.push(request);
+      return checks();
+    },
     known: vi.fn(() => Promise.resolve()),
     leases: {
       recordSteer: (tree: unknown, recording: SteerRecording) => {
@@ -83,7 +87,7 @@ function partsOf(
       },
     },
   };
-  return { parts: parts as never, recorded, told, history, unpause, known: parts.known };
+  return { parts: parts as never, recorded, told, history, unpause, known: parts.known, admitted };
 }
 
 const OWN_PAUSED = { runId: "run-2", workflow: "steer-workflow", status: "paused" };
@@ -117,7 +121,7 @@ describe("#1529: steerThread", () => {
   });
 
   it("asks the store for the masked directive with a seal of the raw one bound to its tree and id, its owner, and a status row naming the actor's id — never the instruction or the actor on the row", async () => {
-    const { parts, recorded, history, known } = partsOf([OWN_PAUSED]);
+    const { parts, recorded, history, known, admitted } = partsOf([OWN_PAUSED]);
 
     await steerThread(parts, "thread-1", { ...CALL, ownerId: "alice", agent: undefined });
 
@@ -138,6 +142,9 @@ describe("#1529: steerThread", () => {
       actor: "ops-lead",
       reason: "steer steer-7",
     });
+    expect(admitted).toStrictEqual([
+      { operation: "steer", tenantId: "default", threadId: "thread-1" },
+    ]);
     expect(known).toHaveBeenCalledWith({
       tenantId: "default",
       threadId: "thread-1",

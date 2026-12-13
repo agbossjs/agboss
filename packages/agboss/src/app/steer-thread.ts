@@ -1,6 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation, SteerOutcome } from "../core/observability.js";
-import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { CheckedIdGenerator, IdGenerator } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
@@ -86,7 +85,7 @@ export async function steerThread(
 ): Promise<SteerOutput> {
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
   const call = await parts.admit({ operation: ExecutionOperation.Steer, ...thread }, async () => {
-    checkedTenantId(thread.tenantId);
+    // the tenant id, then the thread id, the actor, the instruction and the agent (`checkedCallers` checks the tenant)
     const checked = checkedSteerOf(parts.deps, thread, options);
     await parts.known({ ...thread, ownerId: options.ownerId });
     return checked;

@@ -256,6 +256,18 @@ describe("#1529: the reply and answer boundaries", () => {
     },
   );
 
+  it("an answer set aside under the run's own token adds no token of its own", async () => {
+    const { seam } = seamOf(PENDING);
+
+    const update = await inTestFrame(() =>
+      steeredAnswerCall(answering, stateOf(1, "fedcba9876543210"), undefined, depsOf(seam)),
+    );
+
+    expect(update.reply).toBeNull();
+    expect(Object.keys(update)).toStrictEqual(["messages", "move", "reply"]);
+    expect(textsOf(update.messages as BaseMessage[]).at(-1)).toContain('token="fedcba9876543210"');
+  });
+
   it("never past maxModelCalls, and never when the node took no answer: the update is the node's, nothing claimed", async () => {
     const { seam, row } = seamOf(PENDING);
     const atLimit = await inTestFrame(() =>

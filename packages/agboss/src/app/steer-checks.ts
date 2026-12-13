@@ -16,7 +16,6 @@ import type { SteerOptions } from "./steer-types.js";
  * A refusal names the field and the rule, never the value.
  */
 
-const OPTIONS = "SteerOptions";
 
 /** The longest instruction one directive carries, in bytes of UTF-8: a directive, not a document. */
 export const MAX_INSTRUCTION_BYTES = 16_384;
@@ -29,7 +28,7 @@ export interface CheckedSteer {
 }
 
 function refused(path: string, reason: string): ValidationError.DtoInvalid {
-  return invalidDto({ dto: OPTIONS, issues: [{ path, reason }] });
+  return invalidDto({ dto: "SteerOptions", issues: [{ path, reason }] });
 }
 
 /** The actor: required, an object of keys' text with a non-blank id. */
@@ -39,7 +38,7 @@ function actorOf(tenantId: string, options: Partial<SteerOptions>): PauseActor {
   if (actor === undefined || (actor as unknown) === null)
     throw refused("actor", "who steers is required: { id, orgId? }");
   // an object whose id and organisation are keys' text, or `DtoInvalid` (a non-text id included)
-  checkedCallers(OPTIONS, { tenantId, ownerId: options.ownerId, actor });
+  checkedCallers("SteerOptions", { tenantId, ownerId: options.ownerId, actor });
   if (actor.id.trim() === "") throw refused("actor.id", "who steers is named by a non-blank id");
   return actor.orgId === undefined ? { id: actor.id } : { id: actor.id, orgId: actor.orgId };
 }
@@ -49,7 +48,7 @@ function instructionOf(options: Partial<SteerOptions>): string {
   const { instruction } = options;
   if (typeof instruction !== "string" || instruction.trim() === "")
     throw refused("instruction", "a directive is non-empty text");
-  if (Buffer.byteLength(instruction, "utf8") > MAX_INSTRUCTION_BYTES)
+  if (Buffer.byteLength(instruction) > MAX_INSTRUCTION_BYTES)
     throw refused(
       "instruction",
       `a directive is at most ${String(MAX_INSTRUCTION_BYTES)} bytes of UTF-8`,
