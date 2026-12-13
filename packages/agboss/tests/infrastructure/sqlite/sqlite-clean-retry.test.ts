@@ -297,6 +297,8 @@ const REACHED_THROUGH_A_GATED_CLASS: Readonly<Record<string, string>> = {
     "synchronous start-up check, on the startup busy_timeout",
   "infrastructure/sqlite/sqlite-outcome.ts":
     "classifies the outcome of statements; runs none of its own",
+  "infrastructure/sqlite/sqlite-child-queue-watch.ts":
+    "the watch SqliteChildExecutionQueueRepository.watchQueued opens in a served group: every look goes through connection.serve",
 };
 
 describe("#1317c: a new direct SQLite caller cannot appear unreviewed", () => {

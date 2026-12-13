@@ -302,6 +302,19 @@ describe("the report of a matrix", () => {
     });
   });
 
+  it("a base that ran no case has a quality of 0, not a share of nothing: a candidate that passes is better on it", () => {
+    const report = matrixReportOf([
+      runOf("prod", ProfileStatus.Complete, []),
+      runOf("next", ProfileStatus.Complete, [
+        reportOf("lookup-eval-suite", [caseOf("a", true, 0)]),
+      ]),
+    ]);
+
+    expect(report.profiles[0]).toMatchObject({ cases: 0, passHatK: 0, pareto: ParetoStatus.Base });
+    // better on quality (1 against 0), worse on tokens (100 against 0): a trade-off; a quality of NaN would be no axis at all
+    expect(report.profiles[1]?.pareto).toBe(ParetoStatus.Tradeoff);
+  });
+
   it("a profile that did not finish is incomplete and compared with nothing, the base's too", () => {
     const whole = suite([true, true], 1);
     const cut = matrixReportOf([
