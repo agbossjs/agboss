@@ -1,4 +1,4 @@
-import type { AIMessage } from "@langchain/core/messages";
+import type { AIMessage } from "../langchain-adapter/messages.js";
 
 /** Why a chat model stopped: the OpenAI contract's `finish_reason` (OpenRouter reports it too). */
 export enum FinishReason {

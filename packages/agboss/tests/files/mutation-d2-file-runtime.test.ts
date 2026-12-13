@@ -1,6 +1,6 @@
 import { hours } from "../../src/units/index.js";
 /** #1269: what an agent's loop reads its files with: the execution's read context, its thread owners, its transcriber and redactor. */
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { appFileSlotsOf } from "../../src/a2a/files/a2a-file-pool.js";
 import { callerKeyOf, tenantKeyOf } from "../../src/a2a/files/a2a-file-slots.js";

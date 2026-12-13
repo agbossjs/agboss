@@ -3,7 +3,7 @@
  * image as `image_url`, a PDF as `file` — and read back by the real OpenAI client; the cache
  * markers keep to the provider's ceiling with files in the request.
  */
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { connectionOf } from "../../src/models/connections.js";
 import { blockOfPart, contentOf } from "../../src/models/content.js";

@@ -4,7 +4,7 @@
  * the hold and runs once it ends.
  */
 import { describe, expect, it } from "vitest";
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { emptyCheckpoint } from "../../../src/langchain-adapter/index.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 

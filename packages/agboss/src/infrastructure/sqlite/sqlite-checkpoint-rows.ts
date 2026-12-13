@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver, CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver, CheckpointTuple } from "../../langchain-adapter/checkpoints.js";
 import type { SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import {

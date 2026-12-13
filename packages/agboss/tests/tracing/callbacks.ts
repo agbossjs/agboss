@@ -1,4 +1,4 @@
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import type { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
 
 /**
  * Calls a callback of `handler` the way LangChain's callback manager does — by name, with the

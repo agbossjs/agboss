@@ -3,7 +3,7 @@
  * and the savers' `deleteThread` of a root, which removes the threads that store that root and no
  * other: never by a range of thread ids, and no id holds the separator.
  */
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import {
   childThreadOf,

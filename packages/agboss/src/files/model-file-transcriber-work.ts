@@ -1,4 +1,4 @@
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
 import { recordUsage } from "../finops/usage.js";
 import type { ModelBinding } from "../llm/registry.js";
 import { contentOf, type ModelBlobPart } from "../models/content.js";

@@ -3,7 +3,7 @@
  * "value" only when exact values were given), the caller its spend is billed under when a call fails, and
  * how many unknown targets a regions answer reports.
  */
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { sha256Of, type FileContent } from "../../src/files/file-bytes.js";

@@ -5,7 +5,7 @@ import { usd } from "../../src/units/index.js";
  * `FailStep`, each under the caller that made it (`reranker:<name>`, `pii:<policy>`; both in the rag category),
  * so no paid call is lost between the reranker and the ledger.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { withModelReading, type ModelReadingMask } from "../../src/pii/model-boundary.js";

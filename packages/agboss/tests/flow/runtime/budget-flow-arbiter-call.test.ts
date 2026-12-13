@@ -6,7 +6,12 @@
  * answer masked when the answering target has PII policies (#708).
  */
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
-import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  HumanMessage,
+  SystemMessage,
+  type BaseMessage,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { withDecisionSpend } from "../../../src/finops/failed-decision.js";

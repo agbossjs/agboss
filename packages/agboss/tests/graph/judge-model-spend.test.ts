@@ -3,7 +3,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: what a judge's model calls cost — the usage of reading the call through the agent's policies, then the
  * call's own, are both added to the judge's spend, for a chat call and for a decision.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { meteredModel } from "../../src/graph/agent-loop/judge-model.js";

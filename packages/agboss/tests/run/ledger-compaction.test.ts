@@ -4,7 +4,7 @@ import { usd } from "../../src/units/index.js";
  * call recorded at once under `memory:<name>`, the summary asked again shorter when it was cut, the cost the
  * summary is stored with, the masking spend, and the budget left for the next compaction.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryError } from "../../src/memory/memory-error.js";
 import { StepError } from "../../src/index.js";

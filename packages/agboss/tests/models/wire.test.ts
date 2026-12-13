@@ -2,11 +2,14 @@ import { Window1Memory } from "../helpers/window-memory.js";
 import { describe, expect, it } from "vitest";
 import { file } from "../../src/components/file.js";
 
-import { tool } from "@langchain/core/tools";
-import type { BaseLanguageModelInput } from "@langchain/core/language_models/base";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { Runnable } from "@langchain/core/runnables";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { tool } from "../../src/langchain-adapter/testing.js";
+import {
+  type BaseLanguageModelInput,
+  type BaseChatModel,
+  type Runnable,
+  HumanMessage,
+  SystemMessage,
+} from "../../src/langchain-adapter/index.js";
 import type { ResolvedModelSettings } from "../../src/config/types.js";
 import { connectionOf } from "../../src/models/connections.js";
 import { ENV } from "./gateway.js";

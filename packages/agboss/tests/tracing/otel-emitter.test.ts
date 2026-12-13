@@ -13,7 +13,7 @@ import {
   type Span,
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import type { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { call } from "./callbacks.js";
 import { MASK_FAILED } from "../../src/tracing/app-trace.js";

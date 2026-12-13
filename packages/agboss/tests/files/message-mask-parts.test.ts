@@ -2,7 +2,7 @@
  * #899 §5: PII never sees a file's bytes, and only the file blocks are exempt (`agboss_part`, `image_url`, `file`, `input_audio`, `video_url`) — a text
  * block's text and every other kind of block's strings are masked as before.
  */
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { maskedMessageOf } from "../../src/pii/message-mask.js";
 import { blockOfPart } from "../../src/models/content.js";

@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import type { FlowEdge } from "../../analyse/flow-graph.js";
 import { reportOutdating } from "../outdating-report.js";
 import { writeAndOutdate } from "../outdating.js";

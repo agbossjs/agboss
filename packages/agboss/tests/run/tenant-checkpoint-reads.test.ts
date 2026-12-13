@@ -4,8 +4,8 @@
  * at no finish node. The saver below is that one: a thread belongs to the tenant that wrote it, and a read that names
  * another tenant — or none — finds nothing.
  */
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import type { BaseCheckpointSaver } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { OwnerToolApproval } from "../flow/fixtures/owner-approval.fixture.js";
 import { Text } from "../../src/dto/index.js";

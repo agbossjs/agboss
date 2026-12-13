@@ -3,7 +3,7 @@
  * override (`decisions[callId].overrideInput`, the raw arguments they typed) is never plaintext in what the store
  * keeps, while the tool still runs with it after the resume.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { SealingCheckpointSaver } from "../../../src/app/sealed-checkpointer.js";
 import { callTools, decision, harness, replyWith, runLoop, startInput, write } from "./fixtures.js";

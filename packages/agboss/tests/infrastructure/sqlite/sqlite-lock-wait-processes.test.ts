@@ -7,8 +7,7 @@
  */
 import { mkdirSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { emptyCheckpoint } from "@langchain/langgraph";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import { emptyCheckpoint, type RunnableConfig } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { StoreError, StoreErrorKind } from "../../../src/core/error-families/store-errors.js";

@@ -1,4 +1,4 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import type { Class } from "../components/injection.js";
 import { classOf, type AssembledStorage } from "../storage/storage-assembly.js";
 import { storageDriverOf } from "../storage/storage-driver.js";

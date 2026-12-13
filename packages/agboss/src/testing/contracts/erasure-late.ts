@@ -1,4 +1,4 @@
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { emptyCheckpoint } from "../../langchain-adapter/checkpoints.js";
 import { usd } from "../../units/index.js";
 import type { ExecutionLease } from "../../infrastructure/execution-lease.repository.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";

@@ -11,7 +11,7 @@ import {
   HumanMessage,
   SystemMessage,
   ToolMessage,
-} from "@langchain/core/messages";
+} from "../../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ModelProviderMessageRole } from "../../../../src/models/index.js";
 import {

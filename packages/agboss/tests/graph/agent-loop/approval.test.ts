@@ -1,4 +1,4 @@
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import {
   replyWith,

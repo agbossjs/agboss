@@ -3,8 +3,8 @@
  * images it takes, what media type and name the copy has, and the reasons it fails closed.
  */
 import { StepError } from "../../src/core/error-families/step-errors.js";
-import { type BaseMessage } from "@langchain/core/messages";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import type { BaseMessage } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { sha256Of, type FileContent } from "../../src/files/file-bytes.js";

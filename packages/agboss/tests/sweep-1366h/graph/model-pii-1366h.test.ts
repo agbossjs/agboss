@@ -4,7 +4,7 @@
  * its tool calls (a reply, or any answer-tool call among others), a move that calls only other tools is not checked;
  * a move with tokens nobody gave is sent back as a human message (no calls) or a tool message per call.
  */
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, ToolMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { unknownTokenMessage } from "../../../src/prompts/pii.js";
 import { maskedRequest, outgoingMove } from "../../../src/graph/agent-loop/model-pii.js";

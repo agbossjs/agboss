@@ -1,5 +1,5 @@
 import { lazyLoad } from "../../../infrastructure/clock.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { FileSource } from "../../../files/model-files.js";
 import { inputFilesOf } from "../../../files/input-files.js";
 import type { FileRuntime } from "../../../files/visit-files.js";

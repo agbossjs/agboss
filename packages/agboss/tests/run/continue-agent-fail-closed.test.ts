@@ -2,7 +2,7 @@
  * #1090 — a graph that stopped at no finish node and waits for nothing is never recorded as
  * answered: with the END check broken (it says "ended" for a run that stopped after its first task's writes), the run fails loudly and its record is failed.
  */
-import { BaseCheckpointSaver } from "@langchain/langgraph";
+import { BaseCheckpointSaver } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { ExecutionLeaseLostError } from "../../src/index.js";
 import { continueAgent, type InterruptedRun } from "../../src/run/continue-agent.js";

@@ -4,7 +4,7 @@ import {
   ToolMessage,
   type AIMessage,
   type BaseMessage,
-} from "@langchain/core/messages";
+} from "../../langchain-adapter/messages.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { maskForModel, revealFromModel, type MaskedRequest } from "../../pii/model-boundary.js";
 import type { PiiFinding } from "../../pii/masking.js";

@@ -1916,4 +1916,17 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the names of the six lifecycle hooks the container calls (#1324): one `as const` array and its type, no logic and no import; every consumer of it (the SQLite gate and the bounded store calls are sharded, the lint rule and the `agboss check` rule read it) is pinned per hook by tests/infrastructure/sqlite/mutation-1356-sqlite-gate-guard.test.ts and tests/container/lint.test.ts",
     ["src/components/container/lifecycle-hooks.ts"],
   ),
+  ...reviewed(
+    "the LangGraph / LangChain adapter's parts (#1553): re-exports of `@langchain/*` names and nothing else — no branch, no value of their own; the compiler checks every name against the installed band, the floor and the ceiling run nightly (langchain-matrix.yml), and tests/langchain-adapter/ pins what the runtime rests on (checkpoints, interrupts, resume, the saver contract `@agboss/core/stores` re-exports). The adapter's one module with logic, `openai.ts`, is mutated by the shard `stream`",
+    [
+      "src/langchain-adapter/checkpoints.ts",
+      "src/langchain-adapter/graph.ts",
+      "src/langchain-adapter/index.ts",
+      "src/langchain-adapter/messages.ts",
+      "src/langchain-adapter/models.ts",
+      "src/langchain-adapter/runnables.ts",
+      "src/langchain-adapter/testing.ts",
+      "src/stores/checkpoint-saver.ts",
+    ],
+  ),
 ]);

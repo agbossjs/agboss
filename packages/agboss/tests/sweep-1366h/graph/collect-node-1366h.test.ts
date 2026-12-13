@@ -4,7 +4,7 @@
  * maximum, never when a call has no runtime, the files are numbered with their digests, the tokens of one
  * call are known to the masking of the next) and the update it returns only when files were added.
  */
-import { AIMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, ToolMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { rejectionMessage } from "../../../src/prompts/agents.js";
 

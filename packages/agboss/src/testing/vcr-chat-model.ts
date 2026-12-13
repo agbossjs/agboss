@@ -1,16 +1,16 @@
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
+import type { CallbackManagerForLLMRun } from "../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
   type BaseChatModelCallOptions,
   type BindToolsInput,
-} from "@langchain/core/language_models/chat_models";
+  type ChatResult,
+} from "../langchain-adapter/models.js";
 import {
   AIMessage,
   type BaseMessage,
   type ContentBlock,
   type MessageContent,
-} from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
+} from "../langchain-adapter/messages.js";
 import { partMetaOf, partOfBlock } from "../models/content.js";
 import type { Cassette, StoredReply } from "./vcr-cassette.js";
 import { requestHashOf } from "./vcr-cassette.js";

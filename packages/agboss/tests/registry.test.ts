@@ -1,5 +1,5 @@
 import { asDeclared } from "../src/models/model-pricing.js";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import { createModelRegistry, resolveSettings } from "../src/llm/registry.js";
 import { PromptCaching, Reasoning, ReasoningEffort } from "../src/models/index.js";

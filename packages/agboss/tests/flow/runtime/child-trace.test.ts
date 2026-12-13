@@ -1,4 +1,4 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, vi } from "vitest";
 import type { ExecutionTracing } from "../../../src/tracing/index.js";
 import { callTool, replyWith, testWith, type ModelRequest } from "../../../src/testing/index.js";

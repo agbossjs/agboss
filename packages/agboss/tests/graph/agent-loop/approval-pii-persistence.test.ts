@@ -3,7 +3,7 @@
  * the decisions channel hold the arguments as the approver saw them — masked by the PII policies —
  * never the values the model gave; the tool still runs with the real ones after a resume.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { PiiKind } from "../../../src/pii/kinds.js";
 import { PiiPolicySet } from "../../../src/pii/policy-set.js";

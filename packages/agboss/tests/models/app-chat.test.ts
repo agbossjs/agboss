@@ -3,7 +3,7 @@
  * itself, never the lazy stand-in: assembly loads the client, so tracing, usage, ids and the call
  * options are the client's own.
  */
-import { ChatOpenAI } from "@langchain/openai";
+import { ChatOpenAI } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import { nameOf } from "../../src/components/name-of.js";
 import { OpenAiCompatibleProvider } from "../../src/models/openai-compatible.provider.js";

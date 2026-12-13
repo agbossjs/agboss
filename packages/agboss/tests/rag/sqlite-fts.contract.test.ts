@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SqliteFtsRagSource } from "../../src/rag/sqlite-fts.js";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { afterAll, expect } from "vitest";
 import { modelRerankerOf } from "../../src/rag/llm-reranker.js";
 import { RagScope, type RerankResult, type RerankerHandler } from "../../src/rag/types.js";

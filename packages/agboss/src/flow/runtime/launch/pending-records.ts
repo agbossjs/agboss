@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
 import { tenantAndRootOf } from "../../../infrastructure/checkpoint-threads.js";
 import { BranchStatus, type BranchOutcomeRecord } from "./records.js";
 

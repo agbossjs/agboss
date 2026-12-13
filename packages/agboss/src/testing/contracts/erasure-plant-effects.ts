@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { emptyCheckpoint } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import { emptyCheckpoint } from "../../langchain-adapter/checkpoints.js";
 import type { ExecutionLease } from "../../infrastructure/execution-lease.repository.js";
 import { effectKeyForTesting } from "./effect-key.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";

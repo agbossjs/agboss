@@ -2,7 +2,12 @@
  * #1518 AC1: `GeminiDriver` (AI Studio, an API key) and `VertexGeminiDriver` (a service account) run the
  * same tool loops, streamed and not, and the same structured answers, on no SDK.
  */
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import {
   answer,

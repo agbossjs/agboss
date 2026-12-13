@@ -1,6 +1,6 @@
 import { ExecutionError } from "../src/core/error-families/run-errors.js";
 import { asDeclared } from "../src/models/model-pricing.js";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { formatHistory } from "../src/flow/runtime/history.js";
 import type { AgentExecutionDeps } from "../src/run/types.js";

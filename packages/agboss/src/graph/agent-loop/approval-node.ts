@@ -16,7 +16,7 @@ import {
   type AgentLoopUpdate,
   type CallDecision,
 } from "./state.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { countBoundOf } from "../count-limit.js";
 import { totalCost } from "../../finops/usage.js";
 import { currentFrame } from "../../flow/context/frame.js";

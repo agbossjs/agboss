@@ -1,4 +1,4 @@
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { CostSource } from "../../../src/finops/cost-source.js";
 import { decisionSpendOf } from "../../../src/finops/failed-decision.js";

@@ -4,7 +4,7 @@
  * unredacted file.
  */
 import { StepError } from "../../src/core/error-families/step-errors.js";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import sharp from "sharp";
 import { crc32, deflateSync } from "node:zlib";
 import { inspect } from "node:util";

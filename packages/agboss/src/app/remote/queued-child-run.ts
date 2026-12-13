@@ -1,4 +1,4 @@
-import { Command } from "@langchain/langgraph";
+import { Command } from "../../langchain-adapter/graph.js";
 import { isHandedOver } from "../handed-over.js";
 import { isPause } from "../lease-stopped.js";
 import type { HeldExecutionLease } from "../execution-leases.js";

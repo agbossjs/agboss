@@ -3,7 +3,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: what the model boundary's masking cost — the usage of every paid detection is on the reading
  * of a model called for an agent, and on the masked request, one record for each text it searched.
  */
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { maskForModel, modelReadingMaskOf } from "../../src/pii/model-boundary.js";
