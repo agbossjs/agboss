@@ -200,7 +200,7 @@ export const SKILL_COVERAGE: SkillCoverage = {
     ...["TenantContext", "SpendRecorder", "SpendOutsideStepError", "CostLedgerRepository"],
     ...["SqliteCostLedgerRepository", "RateLimitRepository", "SqliteRateLimitRepository"],
     ...["ModelProvider", "OpenRouterDriver", "OpenAiCompatibleDriver", "DecisionsDriver"],
-    ...["DECISION_MODELS", "ModelDriver"],
+    ...["DECISION_MODELS", "ModelDriver", "GeminiDriver", "VertexGeminiDriver"],
     ...["ModelCost", "RetryPolicy", "RateLimitPolicy", "QueueBalancingStrategy", "ModelFailure"],
     ...["Reasoning", "ReasoningEffort", "PromptCaching", "CacheRetention", "CachedPart"],
     ...["ProviderSort", "ModelCallError", "usd", "testWith", "callTool", "replyWith"],
