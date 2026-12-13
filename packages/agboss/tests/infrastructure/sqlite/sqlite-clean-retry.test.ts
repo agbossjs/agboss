@@ -248,6 +248,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
     "a helper taking the database; its caller is a gated outbound-call store operation",
   "rag/sqlite-fts-fingerprint.ts":
     "one read-only SELECT over the RAG index's own file (see sqlite-fts-schema), never a write",
+  "rag/sqlite-fts-open.ts":
+    "opens the RAG index's own file (see sqlite-fts-schema); another connection's lock waited for with whileBusy (#1576)",
   "rag/sqlite-fts-schema.ts":
     "the RAG index is its own file with its own DatabaseSync and busy timeout, not the application's connection",
   "rag/sqlite-fts-write.ts": "the RAG index's own file (see sqlite-fts-schema)",

@@ -71,7 +71,7 @@ export interface InstanceSurface
 /** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
 const threadCallsOf = (
   ofThread: (thread: string, tenantId?: string) => Promise<BuiltApp>,
-): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause"> => ({
+): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause" | "steer"> => ({
   cancel: async (threadId, options) =>
     (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
   stop: async (threadId, options) =>
@@ -80,6 +80,8 @@ const threadCallsOf = (
     (await ofThread(threadId, options?.tenantId)).app.pause(threadId, options),
   unpause: async (threadId, options) =>
     (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
+  steer: async (threadId, options) =>
+    (await ofThread(threadId, options.tenantId)).app.steer(threadId, options),
 });
 
 export function composeApp(

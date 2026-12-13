@@ -60,6 +60,11 @@ export enum StatusTrigger {
   Finish = "finish",
   /** The execution failed. */
   Fail = "fail",
+  /**
+   * `app.steer` (#1529): an operator's directive was recorded — the thread's status stays as it is, so
+   * the row is written though its `toStatus` is the last one's.
+   */
+  Steer = "steer",
 }
 
 /** One change of a thread's status (#1341d), as `app.getStatusHistory(threadId)` returns it. */
@@ -105,6 +110,12 @@ const ENDING: readonly (ThreadStatus | undefined)[] = [
   ThreadStatus.Cancelling,
 ];
 
+/** Whether `next` leaves the status as it was — never a steer's, which changes no status: its row is the event itself (#1529). */
+const isUnchanged = (
+  next: NewStatusTransition,
+  last: ThreadStatusTransition | undefined,
+): boolean => last?.toStatus === next.toStatus && next.trigger !== StatusTrigger.Steer;
+
 /**
  * The row a status change writes, or `undefined` when it changes nothing: a repeated command, or
  * a write that leaves the thread's status as it was, is not a transition.
@@ -114,7 +125,7 @@ export function transitionOf(
   last: ThreadStatusTransition | undefined,
   at: Date,
 ): ThreadStatusTransition | undefined {
-  if (last?.toStatus === next.toStatus) return undefined;
+  if (isUnchanged(next, last)) return undefined;
   // a stop or cancel under way moves its record through `running` while it ends (its recovery
   // marker): the thread is still stopping or cancelling, never running again
   if (next.toStatus === ThreadStatus.Running && ENDING.includes(last?.toStatus)) return undefined;

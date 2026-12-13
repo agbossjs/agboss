@@ -106,7 +106,7 @@ export type {
   EvalToolCallTrace,
   EvalTraceError,
 } from "./run/trace.js";
-export { ChaosFailure, type EvalRunChaos } from "./chaos/chaos-failure.js";
+export { ChaosFailure, type ChaosOptions, type EvalRunChaos } from "./chaos/chaos-failure.js";
 export {
   DriftClassification,
   type CorrelatedProvider,
@@ -153,7 +153,6 @@ export {
   type EvalSuiteComparison,
   type EvalVariantReport,
 } from "./run/compare-suite.js";
-export type { ChaosOptions } from "./chaos/chaos-failure.js";
 export type { EvalRuleCode } from "./suite/eval-rule-codes.js";
 export {
   isPassExpected,
@@ -201,5 +200,7 @@ export {
   FailureAttribution,
   type CaseAttribution,
   type IntentDriftSuspected,
-} from "./intent/failure-attribution.js";
-export type { IntentEvidence } from "./intent/intent-change.js";
+  type IntentEvidence,
+  type MineTracesEvidence,
+  type TriageIntentEvidence,
+} from "./intent/index.js";

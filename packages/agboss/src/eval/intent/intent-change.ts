@@ -17,13 +17,31 @@ export const INTENT_CHANGES_DIR = "eval-suites/intent-changes";
 /** The suffix of an intent change's file. */
 export const INTENT_FILE_SUFFIX = ".intent.yaml";
 
-/** What an intent change rests on: a mining run and cluster, and pseudonymized executions — never raw text. */
-export interface IntentEvidence {
+/** What a mining run found: a cluster and its pseudonymized executions — never raw text. A file that names no `kind` is this one. */
+export interface MineTracesEvidence {
+  readonly kind?: "mine-traces";
   readonly mineRunId: string;
   readonly clusterId: string;
   readonly executionIds: readonly string[];
   readonly summary: string;
 }
+
+/** What a person answered when `agboss eval triage` asked about failed approved cases (#1558): ids and closed answers, never raw text. */
+export interface TriageIntentEvidence {
+  readonly kind: "eval-triage";
+  readonly runId: string;
+  readonly clusterId: string;
+  readonly caseIds: readonly string[];
+  readonly answers: {
+    readonly ruleChanged: "yes";
+    readonly cohorts: readonly string[];
+    readonly newBehaviourWanted: "yes";
+  };
+  readonly summary: string;
+}
+
+/** What an intent change rests on: a mining run and cluster, or a person's triage answers. */
+export type IntentEvidence = MineTracesEvidence | TriageIntentEvidence;
 
 /** One intent change as its file says it. */
 export interface IntentChange {
@@ -45,6 +63,41 @@ export interface IntentChange {
 const COHORT = /^(?:\*|[A-Za-z][\w-]*:[^\s]+)$/u;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
+const MineEvidenceSchema = z.strictObject({
+  kind: z.literal("mine-traces").optional(),
+  mineRunId: z.string().min(1).max(200),
+  clusterId: z.string().min(1).max(200),
+  executionIds: z.array(z.string().min(1).max(200)).max(50),
+  summary: z.string().max(500),
+});
+
+const TriageEvidenceSchema = z.strictObject({
+  kind: z.literal("eval-triage"),
+  runId: z.string().min(1).max(200),
+  clusterId: z.string().min(1).max(200),
+  caseIds: z.array(z.string().min(1).max(300)).min(1).max(500),
+  answers: z.strictObject({
+    ruleChanged: z.literal("yes"),
+    cohorts: z.array(z.string().regex(COHORT)).min(1).max(64),
+    newBehaviourWanted: z.literal("yes"),
+  }),
+  summary: z.string().max(500),
+});
+
+/** One piece of evidence by its `kind` (none means mining), so a mistake is reported on the field it is in, not on the union. */
+const EvidenceSchema = z
+  .any()
+  .superRefine((value: unknown, ctx) => {
+    const kind = (value as { kind?: unknown } | null)?.kind;
+    const read = (kind === "eval-triage" ? TriageEvidenceSchema : MineEvidenceSchema).safeParse(
+      value,
+    );
+    if (read.success) return;
+    for (const issue of read.error.issues)
+      ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
+  })
+  .transform((value) => value as IntentEvidence);
+
 const IntentSchema = z.strictObject({
   id: z.string().regex(SLUG),
   workflow: z.string().min(1),
@@ -53,17 +106,7 @@ const IntentSchema = z.strictObject({
     cohorts: z.array(z.string().regex(COHORT)).max(64),
     nodes: z.array(z.string().min(1)).max(64).optional(),
   }),
-  evidence: z
-    .array(
-      z.strictObject({
-        mineRunId: z.string().min(1).max(200),
-        clusterId: z.string().min(1).max(200),
-        executionIds: z.array(z.string().min(1).max(200)).max(50),
-        summary: z.string().max(500),
-      }),
-    )
-    .max(50)
-    .optional(),
+  evidence: z.array(EvidenceSchema).max(50).optional(),
   supersedes: z.string().regex(SLUG).optional(),
 });
 

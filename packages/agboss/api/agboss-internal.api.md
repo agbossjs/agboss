@@ -83,6 +83,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
     readonly replies: ReplyReaderParts;
+    readonly steering: SteerSeam;
     readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
@@ -2066,6 +2067,7 @@ export interface GraphDeps<TName extends string> {
     readonly remoteChildren?: RemoteChildren | undefined;
     readonly routerFor: (router: LoadedRouter) => RouterEngine;
     readonly routers: readonly LoadedRouter[];
+    readonly steering?: SteerSeam | undefined;
     readonly stepEntries?: StepEntries | undefined;
     readonly stepSlots?: StepSlots | undefined;
     readonly targetOf?: (targetName: string) => PauseTarget;
@@ -2393,16 +2395,7 @@ export interface IntentDriftSuspected {
 }
 
 // @public
-export interface IntentEvidence {
-    // (undocumented)
-    readonly clusterId: string;
-    // (undocumented)
-    readonly executionIds: readonly string[];
-    // (undocumented)
-    readonly mineRunId: string;
-    // (undocumented)
-    readonly summary: string;
-}
+export type IntentEvidence = MineTracesEvidence | TriageIntentEvidence;
 
 // @public
 export function intentFindings(input: IntentCheckInput): readonly LedgerFinding[];
@@ -2978,6 +2971,20 @@ export class Miner {
 }
 
 // @public
+export interface MineTracesEvidence {
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly kind?: "mine-traces";
+    // (undocumented)
+    readonly mineRunId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
 export enum MiningBucket {
     Abandonment = "abandonment",
     Incident = "incident",
@@ -3147,7 +3154,7 @@ export interface ObservedTurn {
     readonly start: string;
 }
 
-// @public (undocumented)
+// @public
 export const OBSERVER_HOOKS: readonly ObserverHook[];
 
 // @public
@@ -4743,6 +4750,276 @@ export interface TreeResume {
 }
 
 // @public
+export const TRIAGE_PLAN_KIND = "agboss.eval-triage-plan";
+
+// @public
+export const TRIAGE_RESULT_KIND = "agboss.eval-triage-result";
+
+// @public
+export interface TriageAgreeingDraft {
+    // (undocumented)
+    readonly evidenceSummaries: readonly string[];
+    // (undocumented)
+    readonly itemId: string;
+}
+
+// @public
+export interface TriageAnswers {
+    // (undocumented)
+    readonly clusters: readonly TriageClusterAnswer[];
+    // (undocumented)
+    readonly planHash: string;
+    readonly splitClusters?: readonly string[];
+}
+
+// @public
+export enum TriageBucket {
+    // (undocumented)
+    IntentChangeCandidate = "intent-change-candidate",
+    // (undocumented)
+    Regression = "regression",
+    // (undocumented)
+    Structural = "structural",
+    // (undocumented)
+    Undecided = "undecided"
+}
+
+// @public
+export type TriageChoice = "yes" | "no" | "not-sure";
+
+// @public
+export interface TriageCluster {
+    // (undocumented)
+    readonly agreeingDrafts: readonly TriageAgreeingDraft[];
+    // (undocumented)
+    readonly baseCohorts: readonly string[];
+    // (undocumented)
+    readonly caseIds: readonly string[];
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly diff: TriageDiff;
+    // (undocumented)
+    readonly failedChecks: readonly string[];
+    // (undocumented)
+    readonly node: string;
+    // (undocumented)
+    readonly questions: readonly TriageQuestion[];
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export type TriageClusterAnswer = {
+    readonly clusterId: string;
+    readonly decision: "split";
+} | {
+    readonly clusterId: string;
+    readonly ruleChanged: TriageChoice;
+    readonly cohorts?: readonly string[];
+    readonly newBehaviourWanted?: TriageChoice;
+    readonly statement?: string;
+};
+
+// @public
+export interface TriageDiff {
+    // (undocumented)
+    readonly expected: {
+        readonly requiredTools: readonly string[];
+        readonly forbiddenTools: readonly string[];
+        readonly invariantTools: readonly string[];
+        readonly checks: readonly string[];
+    };
+    // (undocumented)
+    readonly failedChecks: readonly string[];
+    readonly moved?: readonly string[];
+    // (undocumented)
+    readonly observed: {
+        readonly status?: string;
+        readonly finish?: string;
+        readonly route: readonly string[];
+        readonly tools: readonly string[];
+    };
+    // (undocumented)
+    readonly text?: TriageUntrustedText;
+    // (undocumented)
+    readonly untrusted: false;
+}
+
+// @public
+export interface TriageIntentDraft {
+    // (undocumented)
+    readonly caseIds: readonly string[];
+    // (undocumented)
+    readonly clusterIds: readonly string[];
+    // (undocumented)
+    readonly cohorts: readonly string[];
+    readonly completes?: string;
+    // (undocumented)
+    readonly id: string;
+    readonly itemId: string;
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly statement: string;
+    // (undocumented)
+    readonly workflow: string;
+    // (undocumented)
+    readonly written: boolean;
+}
+
+// @public
+export interface TriageIntentEvidence {
+    // (undocumented)
+    readonly answers: {
+        readonly ruleChanged: "yes";
+        readonly cohorts: readonly string[];
+        readonly newBehaviourWanted: "yes";
+    };
+    // (undocumented)
+    readonly caseIds: readonly string[];
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly kind: "eval-triage";
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
+export interface TriageLocked {
+    // (undocumented)
+    readonly caseId: string;
+    // (undocumented)
+    readonly reason: TriageRegressionReason.Invariant;
+}
+
+// @public
+export interface TriageOption {
+    // (undocumented)
+    readonly label: string;
+    // (undocumented)
+    readonly value: string;
+}
+
+// @public
+export interface TriagePlan {
+    // (undocumented)
+    readonly buckets: {
+        readonly regression: readonly TriageLocked[];
+        readonly structural: readonly TriageStructural[];
+    };
+    // (undocumented)
+    readonly clusters: readonly TriageCluster[];
+    // (undocumented)
+    readonly kind: typeof TRIAGE_PLAN_KIND;
+    // (undocumented)
+    readonly perCase: boolean;
+    readonly planHash: string;
+    // (undocumented)
+    readonly prechecked: {
+        readonly judgeUnreliable: readonly TriagePrechecked[];
+        readonly simulatorInvalid: readonly TriagePrechecked[];
+        readonly driftOrInconclusive: readonly TriagePrechecked[];
+    };
+    // (undocumented)
+    readonly runId: string;
+    readonly splitClusters: readonly string[];
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface TriagePrechecked {
+    // (undocumented)
+    readonly caseId: string;
+    // (undocumented)
+    readonly nextStep: string;
+}
+
+// @public
+export interface TriageQuestion {
+    // (undocumented)
+    readonly askedWhen?: {
+        readonly key: "ruleChanged";
+        readonly equals: "yes";
+    };
+    // (undocumented)
+    readonly key: TriageQuestionKey;
+    // (undocumented)
+    readonly multiple: boolean;
+    // (undocumented)
+    readonly options: readonly TriageOption[];
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public
+export type TriageQuestionKey = "ruleChanged" | "cohorts" | "newBehaviourWanted";
+
+// @public
+export enum TriageRegressionReason {
+    Invariant = "invariant",
+    NewBehaviourNotWanted = "new-behaviour-not-wanted",
+    NoRuleChanged = "no-rule-changed"
+}
+
+// @public
+export interface TriageResult {
+    // (undocumented)
+    readonly buckets: {
+        readonly regression: readonly TriageSorted[];
+        readonly intentChangeCandidate: readonly TriageSorted[];
+        readonly structural: readonly TriageSorted[];
+        readonly undecided: readonly TriageSorted[];
+    };
+    readonly commands: readonly string[];
+    readonly followUp?: TriagePlan;
+    // (undocumented)
+    readonly intentDrafts: readonly TriageIntentDraft[];
+    // (undocumented)
+    readonly kind: typeof TRIAGE_RESULT_KIND;
+    // (undocumented)
+    readonly planHash: string;
+    // (undocumented)
+    readonly prechecked: TriagePlan["prechecked"];
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly suite: string;
+}
+
+// @public
+export interface TriageSorted {
+    // (undocumented)
+    readonly caseId: string;
+    // (undocumented)
+    readonly reason?: string;
+}
+
+// @public
+export interface TriageStructural {
+    // (undocumented)
+    readonly caseId: string;
+    // (undocumented)
+    readonly nextStep: string;
+}
+
+// @public
+export interface TriageUntrustedText {
+    // (undocumented)
+    readonly excerpts: readonly string[];
+    // (undocumented)
+    readonly origin: "eval-output";
+    // (undocumented)
+    readonly untrusted: true;
+}
+
+// @public
 export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profile: JudgeGateProfile): readonly JudgeGateProblem[];
 
 // @public
@@ -5085,8 +5362,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
-// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "createWorkflowDeps".
+// src/app/budget-listing.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "threadId".
@@ -5157,7 +5434,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "message".
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "name".
-// src/core/observer-hooks.ts - (ae-undocumented) Missing documentation for "OBSERVER_HOOKS".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "unknownCosts".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "each".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionStart".
@@ -5390,9 +5666,16 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "mineRunId".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "executionIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "runId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "caseIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "answers".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "id".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "workflow".
@@ -5401,6 +5684,69 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "intent".
 // src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "hash".
 // src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "ledger".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "Regression".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "IntentChangeCandidate".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "Structural".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "Undecided".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "value".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "label".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "key".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "text".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "options".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "multiple".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "askedWhen".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "untrusted".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "origin".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "excerpts".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "untrusted".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "failedChecks".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "expected".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "observed".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "text".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "evidenceSummaries".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "node".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "baseCohorts".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "failedChecks".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseIds".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "agreeingDrafts".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "diff".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "questions".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "nextStep".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "nextStep".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "runId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "perCase".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "prechecked".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "buckets".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "clusters".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "planHash".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "clusters".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "path".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "statement".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "cohorts".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseIds".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "clusterIds".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "written".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "planHash".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "runId".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "buckets".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "prechecked".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "intentDrafts".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "schema".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".

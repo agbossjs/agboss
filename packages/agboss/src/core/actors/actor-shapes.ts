@@ -18,7 +18,7 @@ export enum ActorShape {
   PausedRun = "paused-run",
   /** A mailbox's notices: `actor`, `assignees`, `previousAssignees`. */
   Notices = "notices",
-  /** An execution's history record: `pauses[]` and `children[].pauses[]`, each an answer record. */
+  /** An execution's history record: `pauses[]` and `children[].pauses[]`, each an answer record; `steers[].actor` (#1529). */
   History = "history",
   /** A thread's status transition: its `actor` is one id, not an object. */
   Transition = "transition",
@@ -90,8 +90,9 @@ function walkersOf(shape: ActorShape, map: ActorMap): (value: unknown) => unknow
       return (value) => (typeof value === "string" ? map.id(value) : value);
     case ActorShape.History: {
       // a child's own children carry pauses too, at every depth
+      const steers = each((entry) => walked(entry, { actor }));
       const node = (value: unknown): unknown =>
-        walked(value, { pauses: each(answerRecord), children: each(node) });
+        walked(value, { pauses: each(answerRecord), steers, children: each(node) });
       return node;
     }
   }

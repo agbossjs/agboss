@@ -248,7 +248,7 @@ export interface SqliteFtsOptions {
 export class SqliteFtsRagSource extends RagSource {
     constructor(options: SqliteFtsOptions);
     static readonly dataMap: DataMap;
-    protected deleteScope(options: RagDeleteOptions): number;
+    protected deleteScope(options: RagDeleteOptions): Promise<number>;
     fingerprint(): Promise<string>;
     protected index(input: RagIndexOptions): Promise<RagIndexReport>;
     onDestroy(): void;

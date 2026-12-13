@@ -1,5 +1,11 @@
 import type { NewStatusTransition } from "../../turns/index.js";
-import type { StoreClock } from "../clock.js";
+import { lazyLoad, type StoreClock } from "../clock.js";
+import type {
+  PendingSteer,
+  SteerClaim,
+  SteerRecorded,
+  SteerRecording,
+} from "../execution-steer.js";
 import type {
   FrameworkHold,
   FrameworkHoldRequest,
@@ -19,7 +25,10 @@ import {
 /**
  * The framework's hold of a tree on the SQLite lease store (#1458, ADR-0040): `raiseFrameworkHold`,
  * `clearFrameworkHold` and `listFrameworkHolds` over the tree-fence rows, each one `BEGIN IMMEDIATE` like every
- * fenced method — the base of `SqliteExecutionLeaseRepository`, as the cluster mirror is.
+ * fenced method — the base of `SqliteExecutionLeaseRepository`, as the cluster mirror is — and an operator's
+ * pending directive on the same rows (#1529, `recordSteer` … `clearSteer`): its module loaded with the first
+ * steer, each operation then served again (the gate covers a method up to its first `await`, `sqlite-served.ts`)
+ * in a `BEGIN IMMEDIATE` of its own.
  */
 export abstract class SqliteHoldLeases extends SqliteClusterMirror {
   protected abstract readonly clock: Pick<StoreClock, "now">;
@@ -46,6 +55,46 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     return Promise.resolve(heldTreesOf(this.connection.database, query));
   }
+
+  async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {
+    const { recordedSqliteSteer } = await steers();
+    const now = this.clock.now().getTime();
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        recordedSqliteSteer(this.connection.database, tree, recording, now),
+      ),
+    );
+  }
+
+  async pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined> {
+    const { sqliteSteerOf } = await steers();
+    return this.connection.serve(() => sqliteSteerOf(this.connection.database, tree));
+  }
+
+  async claimSteer(
+    tree: ExecutionTree,
+    steerId: string,
+    claimKey: string,
+  ): Promise<SteerClaim | undefined> {
+    const { claimedSqliteSteer } = await steers();
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        claimedSqliteSteer(this.connection.database, tree, steerId, claimKey),
+      ),
+    );
+  }
+
+  async clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined> {
+    const { clearedSqliteSteer } = await steers();
+    return this.connection.serve(() =>
+      this.connection.transaction(() =>
+        clearedSqliteSteer(this.connection.database, tree, steerId),
+      ),
+    );
+  }
 }
+
+/** The steer's module (#1529). */
+const steers = () => lazyLoad(import("./sqlite-steer.js"));
 
 sqliteImplementation(SqliteHoldLeases);

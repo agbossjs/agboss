@@ -1,5 +1,6 @@
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { usd } from "../../units/index.js";
+import { ExecutionSteerStatus } from "../../infrastructure/execution-history-types.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { A2ATaskState } from "../../infrastructure/a2a-task.repository.js";
 import { newMessage, REPLY } from "./a2a-direct-message-data.js";
@@ -192,6 +193,12 @@ async function plantHistoryRecord(
       tags: [ledger.of(subject, "executionHistory.feedback.tag")],
     }),
   );
+  await history.recordSteer(tenantId, rootExecutionId, {
+    steerId: `steer-${rootExecutionId}`,
+    status: ExecutionSteerStatus.Pending,
+    actor: { id: actorOf(tenantId, "x") },
+    createdAt: "2026-01-05T09:00:00.000Z",
+  });
   await history.markAnomaly(tenantId, rootExecutionId, {
     code: ledger.of(subject, "executionHistory.anomaly"),
     markedAt: "2026-01-05T10:00:00.000Z",
