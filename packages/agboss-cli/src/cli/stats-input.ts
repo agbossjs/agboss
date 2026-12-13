@@ -40,6 +40,7 @@ function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
   const samples: ExpectationSample[] = report.cases.flatMap((one) => {
     const { metrics } = one;
     // a case that did not run, or has no measured latency, says nothing of the time: left out, never a zero
+    // Stryker disable next-line ArrayDeclaration: equivalent: a value that is no sample has no end time, and is never in a window
     if (metrics?.latencyMs === undefined || one.executed === 0) return [];
     return [
       {
@@ -69,8 +70,8 @@ function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
 function jsonOf(text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch {
     // Stryker disable next-line BlockStatement: equivalent: a catch that falls off its end returns undefined as well
+  } catch {
     return undefined;
   }
 }
@@ -108,7 +109,8 @@ export function readStatsFile(
   }
   const lines = text.trimStart().split("\n");
   // Stryker disable next-line StringLiteral: equivalent: a split always has a first line
-  if (kindOf(jsonOf(lines[0] ?? "")) === "agboss.execution-record") return exportStatsOf(lines);
+  const firstLine = lines[0] ?? "";
+  if (kindOf(jsonOf(firstLine)) === "agboss.execution-record") return exportStatsOf(lines);
   const whole = jsonOf(text);
   if (whole === undefined) throw unreadable(path, "not JSON or JSON Lines");
   if (kindOf(whole) === EXPECTATION_STATS_KIND) {
