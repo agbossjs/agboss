@@ -13,7 +13,7 @@ import {
   type Tracked,
   Ttl,
 } from "../../../src/index.js";
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../../src/langchain-adapter/index.js";
 import { Application } from "../../../src/application/application.js";
 import { Injectable } from "../../../src/components/decorators.js";
 import {

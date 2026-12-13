@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { slotOfDto, slotOfValue } from "../../analyse/scope.js";

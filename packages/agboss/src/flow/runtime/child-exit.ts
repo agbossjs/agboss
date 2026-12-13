@@ -4,7 +4,7 @@ import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { storedOutputOf, type FinalOutputDeps } from "../../pii/final-output-mask.js";
 import { recordOfNode, type ComponentRecords } from "./workflow-keys.js";
-import { isGraphInterrupt } from "@langchain/langgraph";
+import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { errorRecordOf, RecordedError } from "../../core/error-record.js";

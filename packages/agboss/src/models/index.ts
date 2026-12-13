@@ -119,6 +119,12 @@ export {
   type OpenRouterDriverOptions,
 } from "./model-drivers.js";
 export {
+  GeminiDriver,
+  VertexGeminiDriver,
+  type GeminiDriverOptions,
+  type VertexGeminiDriverOptions,
+} from "./model-drivers.js";
+export {
   type ChatModelDriver,
   type DecisionsModelDriver,
   type DriverConnectionSettings,

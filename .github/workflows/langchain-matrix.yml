@@ -1,0 +1,41 @@
+name: LangChain matrix (nightly)
+
+# #1553: the unit and faults projects on both bands of langchain-matrix.json — the floor `@agboss/core`
+# declares (`^<floor>`) and the ceiling the lockfile resolves. Pull requests run the ceiling (the
+# lockfile); this is the floor too, every night and on demand: gh workflow run langchain-matrix.yml --ref <branch>
+# The unit project holds the checkpoint store conformance of the in-memory and SQLite savers
+# (tests/infrastructure/store-conformance.*) and the adapter's checkpoint round trips
+# (tests/langchain-adapter/); faults the checkpoint and resume scenarios under real process faults.
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        band: [floor, ceiling]
+        project: [unit, faults]
+    name: ${{ matrix.project }} on the LangChain ${{ matrix.band }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # the floor: exact versions over the lockfile's, no save; the ceiling: what npm ci installed, verified
+      - name: Install the ${{ matrix.band }} band
+        run: node scripts/install-langchain-band.mjs --band ${{ matrix.band }}
+      - run: npm run build
+      - run: npm run types -w flow-patterns-example
+      - name: Run the project
+        run: ../../node_modules/.bin/vitest run --project ${{ matrix.project }}
+        working-directory: packages/agboss

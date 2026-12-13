@@ -4,7 +4,7 @@
 
 ```ts
 
-import { BaseCheckpointSaver } from '@langchain/langgraph';
+import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 
 // @public
 export function a2aDirectMessageContract(target: ContractTarget<A2ADirectMessageStores>): void;
@@ -23,6 +23,7 @@ export function a2aTaskContract(target: ContractTarget<A2ATaskRepository>): void
 // @public
 export interface ChannelTransportApp {
     listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    resolve<T>(token: Class<T>): T;
     resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
 }
 
@@ -38,8 +39,10 @@ export function channelTransportContract(target: ChannelTransportTarget): void;
 // @public
 export interface ChannelTransportHarness {
     actorOf(user: TransportUser): PauseActor;
+    anotherPod(): TransportChannel | Promise<TransportChannel>;
     readonly channel: TransportChannel;
     close?(): void | Promise<void>;
+    readonly externalRef: string;
     handle(request: TransportWebhookRequest): Promise<number>;
     isReplaced(pauseId: string): boolean;
     natFree(answer: TransportAnswer): Promise<TransportPollOutcome | undefined>;
@@ -61,6 +64,7 @@ export interface ChannelTransportTarget {
     harness(context: ChannelTransportContext): ChannelTransportHarness | Promise<ChannelTransportHarness>;
     readonly name: string;
     readonly replayWindow?: Milliseconds;
+    readonly secretHeader?: string;
 }
 
 // @public
@@ -211,6 +215,20 @@ export function executionRecordContract(target: ContractTarget<ExecutionRecordRe
 export function executionTreeContract(target: ContractTarget<ExecutionTreeRepository>): void;
 
 // @public
+export class FakeTransportApp implements ChannelTransportApp {
+    constructor(clock?: Clock);
+    listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+    get logged(): readonly LogEntry[];
+    get queries(): readonly ((PausesQuery & ChannelTransportScope) | undefined)[];
+    get recorded(): readonly SeenResume[];
+    recordExternalRef(externalRef: string): void;
+    refuse(actorId: string): void;
+    resolve<T>(token: Class<T>): T;
+    resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
+    get seen(): readonly SeenResume[];
+}
+
+// @public
 export interface FencedEffectBusinessRows {
     committed(): Promise<readonly string[]>;
     insert(row: string): void | Promise<void>;
@@ -319,6 +337,13 @@ export interface SabotageRun {
 }
 
 // @public
+export interface SeenResume {
+    readonly isRecorded: boolean;
+    readonly options: ResumeOptions | undefined;
+    readonly request: ResumeRequest;
+}
+
+// @public
 export enum StoreCapability {
     LatestByStep = "latestByStep",
     WatchQueued = "watchQueued"
@@ -411,8 +436,15 @@ export interface StoreSet {
 }
 
 // @public
+export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
+
+// @public
+export const TRANSPORT_TENANT = "tenant-7";
+
+// @public
 export interface TransportAnswer {
     readonly approve: boolean;
+    readonly delivery?: TransportDelivery;
     readonly pauseId: string;
     readonly user: TransportUser;
 }
@@ -441,8 +473,15 @@ export interface TransportChannel {
 }
 
 // @public
+export enum TransportDelivery {
+    OffCard = "off-card",
+    OnCard = "on-card"
+}
+
+// @public
 export interface TransportNotice {
     readonly deliveryId: string;
+    readonly externalRef?: string;
     readonly input: unknown;
     readonly pauseId: string;
 }

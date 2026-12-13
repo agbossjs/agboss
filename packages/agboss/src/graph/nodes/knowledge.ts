@@ -1,4 +1,4 @@
-import { RunnableLambda, type RunnableConfig } from "@langchain/core/runnables";
+import { RunnableLambda, type RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { RagSearchReport } from "../../flow/runtime/rag-calls.js";
 import { CITE_INSTRUCTION, knowledgeBlock } from "../../prompts/rag.js";

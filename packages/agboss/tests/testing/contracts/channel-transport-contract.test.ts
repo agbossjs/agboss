@@ -4,18 +4,28 @@
  * fails the case that names it.
  */
 import { describe, expect, it } from "vitest";
+import { Clock } from "../../../src/infrastructure/clock.js";
+import { Logger, LogLevel } from "../../../src/infrastructure/logger.js";
+import { RateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
+import { seconds } from "../../../src/units/index.js";
 import type { AnyTenantApp } from "../../../src/app/types.js";
 import { TEST_START, VirtualClock } from "../../../src/testing/clock.js";
 import { FakeTransportApp } from "../../../src/testing/contracts/channel-transport-app.js";
 import { CHANNEL_TRANSPORT_CASES } from "../../../src/testing/contracts/channel-transport.cases.js";
 import {
   channelTransportContract,
+  TRANSPORT_PAUSE,
   TransportUser,
   type ChannelTransportApp,
 } from "../../../src/testing/contracts/index.js";
 import type { App } from "../../../src/app/types.js";
 import type { TenantContextBranded } from "../../../src/app/tenant-args.js";
-import { REPLAY_WINDOW, referenceHarness, type Flaws } from "./support/reference-transport.js";
+import {
+  REPLAY_WINDOW,
+  referenceHarness,
+  SECRET_HEADER,
+  type Flaws,
+} from "./support/reference-transport.js";
 
 channelTransportContract({
   name: "reference, resumes itself",
@@ -34,17 +44,30 @@ channelTransportContract({
   harness: ({ app, clock }) => referenceHarness(app, clock, { skipsWindow: true }),
 });
 
+channelTransportContract({
+  name: "reference, a shared-secret header instead of a signature",
+  secretHeader: SECRET_HEADER,
+  harness: ({ app, clock }) => referenceHarness(app, clock, { usesSecretHeader: true }),
+});
+
 /** Runs the case named `name` on a reference transport with `flaws`: whether it passed. */
-async function passes(name: string, flaws: Flaws, hasWindow = true): Promise<boolean> {
+async function passes(
+  name: string,
+  flaws: Flaws,
+  options: { readonly hasWindow?: boolean; readonly secretHeader?: string } = {},
+): Promise<boolean> {
+  const { hasWindow = true, secretHeader } = options;
   const found = CHANNEL_TRANSPORT_CASES.find((one) => one.name.startsWith(name));
   if (found === undefined) throw new Error(`no case ${name}`);
   const clock = new VirtualClock(new Date(TEST_START));
-  const app = new FakeTransportApp();
+  const app = new FakeTransportApp(clock);
   const harness = referenceHarness(app, clock, flaws);
   app.refuse(harness.actorOf(TransportUser.Unauthorized).id);
+  app.recordExternalRef(harness.externalRef);
   const target = {
     name: "sabotaged",
     ...(hasWindow ? { replayWindow: REPLAY_WINDOW } : {}),
+    ...(secretHeader === undefined ? {} : { secretHeader }),
     harness: () => harness,
   };
   return found.run({ harness, app, clock, target }).then(
@@ -67,16 +90,85 @@ describe("the channel transport contract bites", () => {
     ["onPauseTimeoutChanged delivered twice", { skipsNoticeDedupe: true }],
     ["onPauseExpiring delivered twice", { skipsNoticeDedupe: true }],
     ["onPauseReassigned delivered twice", { skipsNoticeDedupe: true }],
+    ["an answer delivered off the pause's card", { skipsBinding: true }],
+    [
+      "NAT-free: an answer delivered off the pause's card",
+      {
+        pollsThroughChannel: true,
+        skipsBinding: true,
+      },
+    ],
+    ["NAT-free: an answer delivered off the pause's card", { skipsBinding: true }],
+    ["onPauseClosed delivered to another pod", { ignoresExternalRef: true }],
+    ["onPauseTimeoutChanged delivered to another pod", { ignoresExternalRef: true }],
+    ["onPauseExpiring delivered to another pod", { ignoresExternalRef: true }],
+    ["onPauseReassigned delivered to another pod", { ignoresExternalRef: true }],
+    ["onPauseClosed with no externalRef", { guessesCard: true }],
+    ["onPauseTimeoutChanged with no externalRef", { guessesCard: true }],
+    ["onPauseExpiring with no externalRef", { guessesCard: true }],
+    ["onPauseReassigned with no externalRef", { guessesCard: true }],
   ])("%s fails a transport with %j", async (name, flaws) => {
     expect(await passes(name, {})).toBe(true);
     expect(await passes(name, flaws)).toBe(false);
   });
 
   it("a vendor that stamps no time still has its redelivery refused, by its delivery id", async () => {
-    expect(await passes("a replayed request", { skipsWindow: true }, false)).toBe(true);
+    const options = { hasWindow: false };
+    expect(await passes("a replayed request", { skipsWindow: true }, options)).toBe(true);
     expect(
-      await passes("a replayed request", { skipsWindow: true, skipsDeliveryDedupe: true }, false),
+      await passes("a replayed request", { skipsWindow: true, skipsDeliveryDedupe: true }, options),
     ).toBe(false);
+  });
+
+  it.each<[string, Flaws]>([
+    ["a request with the shared-secret header missing", { skipsSecret: true }],
+    ["a request with the shared-secret header wrong", { skipsSecret: true }],
+    ["a request with the shared-secret header missing", { readsBodyFirst: true }],
+    ["a request with the shared-secret header wrong", { readsBodyFirst: true }],
+  ])("%s fails a transport with %j", async (name, flaws) => {
+    const options = { hasWindow: false, secretHeader: SECRET_HEADER };
+    expect(await passes(name, { usesSecretHeader: true }, options)).toBe(true);
+    expect(await passes(name, { usesSecretHeader: true, ...flaws }, options)).toBe(false);
+  });
+
+  it("a transport that wants a header secret is not asked for a signature, and the other way round", () => {
+    const tampered = CHANNEL_TRANSPORT_CASES.find((one) => one.name.startsWith("a tampered"));
+    const missing = CHANNEL_TRANSPORT_CASES.find((one) => one.name.includes("header missing"));
+    const bySignature = {
+      name: "a",
+      harness: () => referenceHarness(new FakeTransportApp(), new VirtualClock()),
+    };
+    const byHeader = { ...bySignature, secretHeader: SECRET_HEADER };
+    expect(tampered?.skipWhen?.(bySignature)).toBeUndefined();
+    expect(tampered?.skipWhen?.(byHeader)).toContain("shared-secret header");
+    expect(missing?.skipWhen?.(byHeader)).toBeUndefined();
+    expect(missing?.skipWhen?.(bySignature)).toContain("signature");
+  });
+
+  it("the fake application lists the pause with the recorded externalRef, and none before one is recorded", async () => {
+    const app = new FakeTransportApp();
+    const query = { allTenants: true, pauseId: TRANSPORT_PAUSE } as const;
+    expect((await app.listPauses(query)).items[0]).not.toHaveProperty("externalRef");
+    app.recordExternalRef("card-9");
+    expect((await app.listPauses(query)).items[0]?.externalRef).toBe("card-9");
+  });
+
+  it("the fake application resolves the Clock it was given, a Logger that keeps its entries and a RateLimitRepository, and nothing else", async () => {
+    const clock = new VirtualClock(new Date(TEST_START));
+    const app = new FakeTransportApp(clock);
+    expect(app.resolve(Clock)).toBe(clock);
+    expect(new FakeTransportApp().resolve(Clock).now()).toStrictEqual(new Date(TEST_START));
+    const logger = app.resolve(Logger);
+    expect(app.resolve(Logger)).toBe(logger);
+    logger.write({ level: LogLevel.Debug, code: "x.y", message: "m", time: clock.now() });
+    expect(app.logged.map((entry) => entry.code)).toStrictEqual(["x.y"]);
+    const limits = app.resolve(RateLimitRepository);
+    expect(app.resolve(RateLimitRepository)).toBe(limits);
+    expect(await limits.acquire("key", 1, seconds(10))).toBeDefined();
+    expect(await limits.acquire("key", 1, seconds(10))).toBeUndefined();
+    expect(() => app.resolve(Date as never)).toThrow(
+      /Clock, Logger and RateLimitRepository, not Date/,
+    );
   });
 
   it("the fake application refuses every answer until the refused person is named (fail closed)", async () => {

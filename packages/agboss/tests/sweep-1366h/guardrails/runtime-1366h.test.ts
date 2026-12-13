@@ -8,7 +8,7 @@
 import { StepError } from "../../../src/core/error-families/step-errors.js";
 import { GuardrailError } from "../../../src/core/error-families/limit-errors.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { GuardrailSide } from "../../../src/components/policy-decorators.js";
 import { carriedRecordsOf } from "../../../src/flow/runtime/carried-records.js";

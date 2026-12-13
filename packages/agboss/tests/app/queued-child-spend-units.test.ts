@@ -4,7 +4,11 @@
  * being given — nothing of a pause no one answers now, nothing of another tenant's tree.
  */
 import { seenOf } from "../../src/infrastructure/pause-seen.js";
-import { MemorySaver, emptyCheckpoint, type StateSnapshot } from "@langchain/langgraph";
+import {
+  MemorySaver,
+  emptyCheckpoint,
+  type StateSnapshot,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";

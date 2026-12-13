@@ -5,7 +5,7 @@ import { usd } from "../../src/units/index.js";
  * spend that is already in the ledger and so is not recorded again, and what a resume adds to it (every paused
  * loop's spend and the free-text replies').
  */
-import { Command } from "@langchain/langgraph";
+import { Command } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";

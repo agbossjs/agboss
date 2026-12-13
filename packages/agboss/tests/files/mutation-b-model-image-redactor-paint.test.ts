@@ -2,7 +2,7 @@
  * #1269 (files-pii mutation shard): when the copy cannot be painted, the redaction fails closed.
  */
 import { StepError } from "../../src/core/error-families/step-errors.js";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import { sha256Of } from "../../src/files/file-bytes.js";
 import { redacted } from "../../src/files/model-image-redactor-work.js";

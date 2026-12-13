@@ -28,6 +28,8 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
   diff: async (context) => (await import("./diff-cli.js")).evalDiffCommand(context),
   matrix: async (context) => (await import("./matrix-cli.js")).evalMatrixCommand(context),
+  "shadow-replay": async (context) =>
+    (await import("./shadow-cli.js")).evalShadowReplayCommand(context),
   ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
   "rescore-baseline": async (context) =>
     (await import("./rescore-cli.js")).evalRescoreBaselineCommand(context),

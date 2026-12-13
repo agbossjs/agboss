@@ -1,5 +1,4 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { Callbacks } from "@langchain/core/callbacks/manager";
+import { BaseCallbackHandler, type Callbacks } from "../../langchain-adapter/runnables.js";
 import type { AttemptStream } from "./agent-stream.js";
 import { STREAM_DISCARD_EVENT } from "../../models/stream-discard.js";
 import { StreamDiscardReason } from "../types.js";

@@ -35,7 +35,7 @@ import {
   StampedExecutionRecordRepository,
   Step,
 } from "../infrastructure/fixtures/recovery.workflow.js";
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 
 const test = testWith(RecoveryApplication, { instances: 2 });
 const THREAD = "t-1";

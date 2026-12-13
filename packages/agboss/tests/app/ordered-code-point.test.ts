@@ -3,8 +3,11 @@
  * (#1115): a new id in U+E000..U+FFFF after an astral id sorts below it, so the thread is marked and
  * the latest read answers by step, not by the store's id order.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { InMemoryCheckpointSaver } from "../../src/infrastructure/contracts.js";

@@ -4,7 +4,7 @@
  * whose `pending` names `agent`, reads like any other.
  */
 import { NO_RECIPIENTS } from "../../src/infrastructure/pause-notices.js";
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";

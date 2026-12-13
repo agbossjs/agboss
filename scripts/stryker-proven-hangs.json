@@ -655,5 +655,32 @@
     "anchor": "\"pipe\", \"pipe\",",
     "kind": "wall-clock",
     "reason": "mutating stdio[0] from \"pipe\" to \"\" makes spawnSync inherit the Vitest worker's open stdin fd instead of piping and closing options.input, so ssh-keygen -Y sign (and the test stand-in's cat) blocks synchronously reading fd 0 forever while holding the worker thread, preventing any JS timer from firing; reproduced alone (--concurrency 1 --force --mutate src/eval/ssh-sign.ts:79-79) as a wall-clock Timeout"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): T { recordOptionKeys(driver, factory, options, allow);",
+    "kind": "runtime-error",
+    "reason": "the helper that records a driver's option keys returns nothing: the drivers the test files build at load are `undefined`, outside any test: counted as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver {",
+    "kind": "runtime-error",
+    "reason": "the factory's body is removed: it returns `undefined`, which the test files' own providers use while they load, outside any test: counted as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "gemini",
+    "file": "src/models/gemini/gemini-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatModelDriver {",
+    "kind": "runtime-error",
+    "reason": "the factory's body is removed: it returns `undefined`, which the test files' own providers use while they load, outside any test: counted as an error, not a kill; run alone: the same"
   }
 ]

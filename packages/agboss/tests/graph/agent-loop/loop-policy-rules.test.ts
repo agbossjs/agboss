@@ -30,7 +30,7 @@ import {
 import { ToolDataStatus } from "../../../src/graph/agent-loop/tool-data.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { usd } from "../../../src/units/index.js";
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../../src/langchain-adapter/index.js";
 
 describe("#1525: [limits.loop-policy-invalid]", () => {
   const tools = ["search-tool", "fetch-tool"];

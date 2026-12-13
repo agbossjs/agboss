@@ -3,7 +3,7 @@
  * decided or the call failed: a guardrail that fails closed names the spend of the calls so far on its error.
  */
 import { StepError } from "../../src/core/error-families/step-errors.js";
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { runtimeGuardrailOf } from "../../src/guardrails/runtime.js";
 import { GUARDRAIL_ANSWER_TOOL, GUARDRAIL_QUESTION } from "../../src/prompts/guardrail.js";

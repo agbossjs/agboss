@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { emptyCheckpoint, type BaseCheckpointSaver } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import { emptyCheckpoint, type BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { expect } from "vitest";
 import { pingCheckpointSaver } from "../../health/readiness-checks.js";
 import { registerContract, type ContractCase } from "./define.js";

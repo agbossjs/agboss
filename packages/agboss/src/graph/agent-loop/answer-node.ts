@@ -1,5 +1,5 @@
 import { StepError } from "../../core/error-families/step-errors.js";
-import { HumanMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { HumanMessage, ToolMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
 import { invalidArgumentsMessage } from "../../prompts/agents.js";
 import { readAnswer, type AnswerCall } from "../../flow/runtime/answer-tools.js";
 import { sortedJson } from "../../flow/runtime/json.js";

@@ -1,4 +1,4 @@
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import { newRunContext, type RunContext } from "../core/run-context.js";
 import type { PiiRuntime } from "../pii/runtime.js";
 import { ROOT_EXECUTION_ID_KEY } from "../infrastructure/checkpoint-threads.js";

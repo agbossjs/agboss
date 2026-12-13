@@ -1,0 +1,105 @@
+name: LangChain ceiling bump (weekly)
+
+# #1553: moves the ceiling of langchain-matrix.json to the newest stable release of each package in
+# its major (none younger than the minimum release age, #523), updates the lockfile and the docs'
+# supported-versions tables, verifies both bands — build and the unit project, the floor too — and
+# opens or updates the pull request `chore/langchain-ceiling-bump`. It never touches the floor (a
+# maintainer's decision, recorded in CHANGELOG.md) and never merges: the PR runs CI like any other
+# once a maintainer pushes to it or closes and reopens it (a PR opened with GITHUB_TOKEN starts no
+# workflow of its own). On demand: gh workflow run langchain-bump.yml
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: langchain-bump
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Bump the ceiling
+        id: bump
+        run: node scripts/bump-langchain-ceiling.mjs | tee bump.log && grep '^changed=' bump.log >> "$GITHUB_OUTPUT"
+      - if: steps.bump.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ceiling-bump
+          path: |
+            langchain-matrix.json
+            package-lock.json
+            README.md
+            packages/agboss/README.md
+            wiki/Architecture.md
+            bump.log
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        band: [floor, ceiling]
+        shard: [1, 2, 3, 4]
+    name: unit ${{ matrix.shard }}/4 on the bumped ${{ matrix.band }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: ceiling-bump
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node scripts/install-langchain-band.mjs --band ${{ matrix.band }}
+      - run: npm run build
+      - run: npm run types -w flow-patterns-example
+      - run: ../../node_modules/.bin/vitest run --project unit --shard=${{ matrix.shard }}/4
+        working-directory: packages/agboss
+
+  pull-request:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: ceiling-bump
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: chore/langchain-ceiling-bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add langchain-matrix.json package-lock.json README.md packages/agboss/README.md wiki/Architecture.md
+          git commit -q -m "Bump the LangChain ceiling (#1553)" -m "$(grep -v '^changed=' bump.log)"
+          git push -q -f origin "$BRANCH"
+          body="$(printf 'The weekly ceiling bump (#1553): both bands built and passed the unit project.\n\n```\n%s\n```\n\nThe floor is unchanged. Not merged automatically.' "$(grep -v '^changed=' bump.log)")"
+          if gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -qx OPEN; then
+            gh pr edit "$BRANCH" --body "$body"
+          else
+            gh pr create --head "$BRANCH" --base main --title "Bump the LangChain ceiling" --body "$body"
+          fi

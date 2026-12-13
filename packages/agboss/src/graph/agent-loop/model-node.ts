@@ -1,9 +1,9 @@
 import { StepError } from "../../core/error-families/step-errors.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import type { AIMessageChunk, BaseMessage } from "@langchain/core/messages";
+import type { AIMessageChunk, BaseMessage } from "../../langchain-adapter/messages.js";
 import { shownMessagesOf } from "../../models/messages.js";
-import type { ToolDefinition } from "@langchain/core/language_models/base";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { ToolDefinition } from "../../langchain-adapter/models.js";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { NO_PROVIDER, recordUsage, type UsageRecord } from "../../finops/usage.js";
 import { withSortedKeys } from "../../flow/runtime/json.js";
 import { toolDefinitionOf } from "../../tools/index.js";

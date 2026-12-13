@@ -102,10 +102,14 @@ export const sqliteStores = (): StoreSet => ({
     ...sqliteTarget(({ connection }) => new SqliteCheckpointSaver(connection())),
     capabilities: [StoreCapability.LatestByStep],
   },
-  childExecutionQueue: sqliteTarget(
-    ({ clock, application, connection }) =>
-      new SqliteChildExecutionQueueRepository(connection(), clock, application),
-  ),
+  // #1555: the file's other connections wake it (a poll of `data_version`), so its watch cases run
+  childExecutionQueue: {
+    ...sqliteTarget(
+      ({ clock, application, connection }) =>
+        new SqliteChildExecutionQueueRepository(connection(), clock, application),
+    ),
+    capabilities: [StoreCapability.WatchQueued],
+  },
   costLedger: sqliteTarget(({ connection }) => new SqliteCostLedgerRepository(connection())),
   executionHistory: sqliteTarget(
     ({ connection }) => new SqliteExecutionHistoryRepository(connection()),

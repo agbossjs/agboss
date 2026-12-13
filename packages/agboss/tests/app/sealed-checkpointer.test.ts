@@ -3,8 +3,12 @@
  * opens on the way back, re-seals under a new key on the next write, and a value no key opens — or that was
  * never sealed — is a `CheckpointUnsealError`, the stored checkpoint untouched, no value in its message.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { emptyCheckpoint, MemorySaver, type BaseCheckpointSaver } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  emptyCheckpoint,
+  MemorySaver,
+  type BaseCheckpointSaver,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { LedgerState } from "../../src/finops/ledger-mark.js";

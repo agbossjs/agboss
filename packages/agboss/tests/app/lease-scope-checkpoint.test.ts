@@ -3,7 +3,11 @@
  * never answers), the renewal it makes first is the lease store's own and never one.
  */
 import { StoreError } from "../../src/core/error-families/store-errors.js";
-import { MemorySaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  MemorySaver,
+  emptyCheckpoint,
+  BaseCheckpointSaver,
+} from "../../src/langchain-adapter/index.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ExecutionAuditEventKind, ExecutionLeaseLostError } from "../../src/index.js";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
@@ -12,7 +16,6 @@ import { boundedStoreOf } from "../../src/app/store-call-bound.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
-import { BaseCheckpointSaver } from "@langchain/langgraph";
 import { testWith } from "../../src/testing/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { processHoldPoints } from "../../src/testing/faults/hold-points.js";

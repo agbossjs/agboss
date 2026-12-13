@@ -4,7 +4,7 @@
  * strict shape), and what a hit hands on (no spend, `isReplayed`, the cost kept as telemetry).
  */
 import { describe, expect, it } from "vitest";
-import { GraphInterrupt } from "@langchain/langgraph";
+import { GraphInterrupt } from "../../../src/langchain-adapter/index.js";
 import { asFixture } from "../../helpers/as-fixture.js";
 import { CostSource } from "../../../src/finops/cost-source.js";
 import { ToolCallStatus } from "../../../src/flow/runtime/tool-calls.js";

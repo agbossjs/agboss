@@ -37,6 +37,28 @@
 | [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.2   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
 | [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.2   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
 
+## Which LangGraph and LangChain versions are supported?
+
+`@agboss/core` depends on `^<floor>` of each LangChain package and is tested on both ends of that range: the
+**floor**, the oldest release it supports, and the **ceiling**, the newest release its lockfile resolves. Pull
+requests run the ceiling; every night both bands run the unit, checkpoint-conformance and fault suites
+([`langchain-matrix.yml`](.github/workflows/langchain-matrix.yml)), and a weekly job opens a pull request that moves the ceiling to the newest
+stable release. The floor moves only by a maintainer's decision, noted in the changelog. The versions live in
+[`langchain-matrix.json`](langchain-matrix.json); a test keeps this table equal to it. Every LangChain import of the framework goes
+through one adapter (`src/langchain-adapter/`), so a difference between versions is handled in one place, and no
+LangChain type is part of the root API.
+
+<!-- langchain-matrix:start -->
+
+| Package                           | Floor (oldest supported) | Ceiling (newest tested) |
+| --------------------------------- | ------------------------ | ----------------------- |
+| `@langchain/core`                 | 1.2.12                   | 1.5.4                   |
+| `@langchain/langgraph`            | 1.4.17                   | 1.8.0                   |
+| `@langchain/langgraph-checkpoint` | 1.2.0                    | 1.2.3                   |
+| `@langchain/openai`               | 1.5.13                   | 1.8.8                   |
+
+<!-- langchain-matrix:end -->
+
 ## Frequently asked questions
 
 ### What is HarnessDSL?

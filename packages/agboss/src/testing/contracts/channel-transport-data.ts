@@ -6,6 +6,7 @@ import type {
 import type { PauseActor, PauseTrailEntry } from "../../channels/pause-contexts.js";
 import type { PauseClosedReason } from "../../infrastructure/pause-record.js";
 import type { Page } from "../../app/page.js";
+import type { Class } from "../../components/injection.js";
 import type { ListedPause, PausesQuery, ResumeOptions, ResumeRequest } from "../../app/types.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { VirtualClock } from "../clock.js";
@@ -30,14 +31,24 @@ export type ChannelTransportScope =
 export interface ChannelTransportApp {
   /** Answers the pause as the person the vendor verified (`options.actor`), in its tenant (`options.tenantId`). */
   resume(request: ResumeRequest, options?: ResumeOptions): Promise<unknown>;
-  /** Lists pauses: with `pauseId` the one a button or a comment names, and its `tenantId`. */
+  /** Lists pauses: with `pauseId` the one a button or a comment names, its `tenantId` and its `externalRef`. */
   listPauses(query?: PausesQuery & ChannelTransportScope): Promise<Page<ListedPause>>;
+  /**
+   * The application's runtime services a listener or a poller needs: its `Clock` (the replay window and the delivery
+   * ledger are read on it — the business clock, `RUNTIME_CLOCK` is the stores'), its `Logger`, its `RateLimitRepository`.
+   */
+  resolve<T>(token: Class<T>): T;
 }
 
 /** What every notice the contract delivers carries: the pause, its question, and the id a redelivery repeats. */
 export interface TransportNotice {
   /** The pause the notice is about. */
   readonly pauseId: string;
+  /**
+   * The delivery ref the channel's `send` returned for the pause (#1565): the one thing a pod that did not send the card
+   * has to find it by. Absent when `send` returned none: the notice then edits nothing.
+   */
+  readonly externalRef?: string;
   /** The same on every redelivery: what a transport deduplicates by. */
   readonly deliveryId: string;
   /** What the pause asks. */
@@ -103,6 +114,17 @@ export enum TransportUser {
   Unauthorized = "unauthorized",
 }
 
+/** Where an answer arrives, against the message the pause's channel sent (the pause's `externalRef`). */
+export enum TransportDelivery {
+  /** On the pause's own message: the card `send` returned the ref of. */
+  OnCard = "on-card",
+  /**
+   * On another message — another thread, chat or channel than the pause's card — that names the same pause: a forged or
+   * misdirected answer. The transport must not resume the pause from it (the binding check).
+   */
+  OffCard = "off-card",
+}
+
 /** One answer a person gives in the vendor's UI: a button click, a slash command, a comment. */
 export interface TransportAnswer {
   /** The pause it answers: the id the transport put in its message. */
@@ -111,6 +133,8 @@ export interface TransportAnswer {
   readonly approve: boolean;
   /** Who answers. */
   readonly user: TransportUser;
+  /** Where it arrives; absent: on the pause's card. */
+  readonly delivery?: TransportDelivery;
 }
 
 /** A signed request as the vendor sends it to the webhook: its headers and its raw body. */
@@ -133,6 +157,17 @@ export interface ChannelTransportContext {
 export interface ChannelTransportHarness {
   /** The transport's `@Channel` instance, its fake vendor behind it. */
   readonly channel: TransportChannel;
+  /**
+   * The `externalRef` the channel's `send` returned for `TRANSPORT_PAUSE` (the harness sends it before it returns): the
+   * contract records it on the fake application's pause, as the core does, and tells it in every notice. A transport that
+   * records no ref has nothing to bind an answer to and cannot pass the contract.
+   */
+  readonly externalRef: string;
+  /**
+   * A second instance of the channel over the same vendor with none of the first's in-memory state — the pod the notice
+   * was not sent from. A notice delivered to it must find the card by `event.externalRef` alone.
+   */
+  anotherPod(): TransportChannel | Promise<TransportChannel>;
   /** The actor the transport resolves `user` to: what reaches `app.resume` and `ChannelOutcome.decided(…, { actor })`. */
   actorOf(user: TransportUser): PauseActor;
   /** The webhook request the vendor sends for `answer`, signed and stamped at the clock's now. */
@@ -164,6 +199,12 @@ export interface ChannelTransportTarget {
    * (GitHub): its replays are refused by their delivery id instead.
    */
   readonly replayWindow?: Milliseconds;
+  /**
+   * The header that carries the webhook's shared secret (Telegram's `X-Telegram-Bot-Api-Secret-Token`) for a vendor that
+   * signs nothing: its `webhookRequest` carries it, a request missing it or with another value is refused with 401 before
+   * the body is read. Absent: the request is authenticated by a signature over its body, and a tampered body is refused.
+   */
+  readonly secretHeader?: string;
   /** A fresh harness for one case, over the case's application and clock. */
   harness(
     context: ChannelTransportContext,
@@ -178,7 +219,9 @@ export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
 
 /** One call of `app.resume` the fake application saw. */
 export interface SeenResume {
+  /** The pause and the answer the transport resumed. */
   readonly request: ResumeRequest;
+  /** The tenant and the verified actor it resumed as. */
   readonly options: ResumeOptions | undefined;
   /** Whether the fake application recorded it (a refused one is seen, not recorded). */
   readonly isRecorded: boolean;

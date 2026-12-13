@@ -1,6 +1,6 @@
 import type { ModelCapabilities, ReasoningSupport } from "./capabilities.js";
 import type { ModelProblem } from "./problems.js";
-import { isAutoCaching, type PromptCaching } from "./prompt-caching.js";
+import { isAutoCaching, promptCachingLabel, type PromptCaching } from "./prompt-caching.js";
 import { reasoningLabel, type Reasoning, type ReasoningOnOptions } from "./reasoning.js";
 import type { ModelUse } from "./uses.js";
 
@@ -47,14 +47,11 @@ function cachingProblems(
   key: string,
 ): ModelProblem[] {
   const support = capabilities.promptCaching;
-  // "where supported": a model without caching simply gets none
-  if (
-    support === undefined ||
-    !support.supported ||
-    caching.kind === "off" ||
-    isAutoCaching(caching)
-  )
-    return [];
+  // the provider's default and `off` are asked of no model; a model that does not say is not checked
+  if (support === undefined || caching.kind === "off" || isAutoCaching(caching)) return [];
+  // "where supported": the provider's default gets none on a model without caching, a setting made on purpose is refused
+  if (!support.supported)
+    return [unsupported(key, promptCachingLabel(caching), "no settable prompt caching")];
   const problems: ModelProblem[] = [];
   if (!support.retentions.includes(caching.retention)) {
     problems.push(

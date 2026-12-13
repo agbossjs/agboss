@@ -1,7 +1,7 @@
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { RunContext } from "../../core/run-context.js";
 import type { GraphDeps } from "../../graph/deps.js";

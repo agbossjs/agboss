@@ -1,0 +1,135 @@
+import type { BuiltApplication } from "../../application/create-app.js";
+import { definedOf, type IdGenerator } from "../../infrastructure/clock.js";
+import type { Class } from "../../components/injection.js";
+import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history-types.js";
+import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
+import { attemptChangeOf } from "../run/attempt-isolation.js";
+import { shadowCallsOf } from "./shadow-calls.js";
+import { candidateRecordOf } from "./shadow-candidate.js";
+import { candidateRun, type CandidateRun } from "./shadow-candidate-run.js";
+import { ShadowCassette } from "./shadow-cassette.js";
+import { classifyShadow } from "./shadow-classify.js";
+import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
+import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
+import { inShadowScope, SHADOW_SUITE } from "./shadow-scope.js";
+import { endedSideOf, failedSideOf, keptSideOf, type CandidateCost } from "./shadow-sides.js";
+import { ShadowSpend } from "./shadow-spend.js";
+import { ShadowTripwire } from "./shadow-tripwire.js";
+
+/**
+ * One kept execution replayed through the candidate (#1477): an instance of its own rebuilt from the candidate's
+ * (in-memory stores, the business clock pinned at the record's `startedAt`, the ids of the whole run), its thread's
+ * earlier turns written, its start's input executed under the replay's scope — every boundary answered from its
+ * cassette, the network blocked — and each pause it opens answered with the kept decision of its target. The first leak
+ * aborts it (the tripwire), and the replay is then diverged-boundary whatever the run did after.
+ */
+
+/** What every replay of a run shares. */
+export interface ShadowRun {
+  /** The candidate's instance, built with the frozen boundaries; each replay is rebuilt from it. */
+  readonly base: BuiltApplication;
+  /** The candidate's starts by name: each one's class and the workflow it opens. */
+  readonly starts: ReadonlyMap<string, { readonly component: Class; readonly workflow: string }>;
+  readonly idGenerator: IdGenerator;
+}
+
+/** One record to replay: surrogated, with its thread's earlier turns (surrogated too). */
+export interface ShadowInput {
+  readonly record: ExecutionHistoryRecord;
+  readonly past: readonly ShadowPastTurn[];
+}
+
+/** How the candidate's run ended. */
+/**
+ * The candidate's side when it keeps no history: its last output and the spend it reports; a failure, what its agents'
+ * model calls were heard to spend (the cap's lower bound — a candidate that keeps its history is charged all of it).
+ */
+const candidateSideOf = (ran: CandidateRun, cost: CandidateCost): ShadowSide =>
+  ran.output === undefined
+    ? failedSideOf(ran.error, cost)
+    : endedSideOf(ran.output, cost.latencyMs);
+
+/** What one replay holds while it runs: its leaks, its cassette, its spend, how to halt it. */
+interface ReplayParts {
+  readonly tripwire: ShadowTripwire;
+  readonly cassette: ShadowCassette;
+  readonly spend: ShadowSpend;
+  readonly signal: AbortSignal;
+}
+
+/** The replay on its own instance: the thread written, the start run, both sides compared. */
+async function replayOn(
+  built: BuiltApplication,
+  run: ShadowRun,
+  input: ShadowInput,
+  parts: ReplayParts,
+): Promise<ShadowReplay> {
+  const { record } = input;
+  // the selection took only records whose start the candidate has, and a start's workflow is built with it
+  const start = definedOf(
+    run.starts.get(record.start.name),
+    // Stryker disable next-line StringLiteral: the invariant's text, never reached (the selection checked it)
+    "a selected record's start is the candidate's",
+  );
+  const workflow = definedOf(
+    built.workflows.find((one) => one.deps.config.name === start.workflow),
+    // Stryker disable next-line StringLiteral: the invariant's text, never reached (a start's workflow is built with it)
+    "a start's workflow is built",
+  );
+  await writePastTurns(workflow.deps, record, input.past);
+  const { clock } = built.infrastructure;
+  const began = clock.now().getTime();
+  const ran = await candidateRun(built.app, start.component, record, parts.signal);
+  const latencyMs = clock.now().getTime() - began;
+  const { spend, tripwire } = parts;
+  const kept = keptSideOf(record);
+  const recorded = await candidateRecordOf(built, record);
+  const candidate =
+    recorded === undefined
+      ? candidateSideOf(ran, { usd: spend.usd, tokens: spend.tokens, latencyMs })
+      : { ...keptSideOf(recorded), latencyMs };
+  const verdict = classifyShadow(kept, candidate, {
+    miss: tripwire.first,
+    restingAt: ran.restingAt,
+    untaken: ran.kept.untaken(),
+  });
+  return {
+    executionId: record.executionId,
+    tenantId: record.tenantId,
+    workflow: record.workflow.name,
+    start: record.start.name,
+    ...verdict,
+    kept,
+    candidate,
+    ...(tripwire.first === undefined ? {} : { boundary: tripwire.first }),
+    served: parts.cassette.served,
+  };
+}
+
+/** Replays one record on an instance of its own, inside its scope; the instance is closed however it ends. */
+export function replayRecord(run: ShadowRun, input: ShadowInput): Promise<ShadowReplay> {
+  const { record } = input;
+  const controller = new AbortController();
+  const tripwire = new ShadowTripwire(() => {
+    controller.abort();
+  });
+  const cassette = new ShadowCassette(shadowCallsOf(record), tripwire);
+  const parts = { tripwire, cassette, spend: new ShadowSpend(), signal: controller.signal };
+  return inShadowScope({ cassette, tripwire }, () =>
+    inOwnChildSignals(async () => {
+      // Stryker disable next-line ObjectLiteral: the pin (business time, the run's ids) is attemptChangeOf's (#884); it reaches only pause deadlines and budget windows
+      const pin = { now: new Date(record.startedAt), idGenerator: run.idGenerator };
+      const change = attemptChangeOf(run.base, SHADOW_SUITE, pin);
+      // a pinned `now` (no scripted time) gives the attempt no observer of its own: the replay's spend is its one
+      const built = await run.base.rebuild({
+        ...change,
+        seams: { ...change.seams, observers: [parts.spend] },
+      });
+      try {
+        return await replayOn(built, run, input, parts);
+      } finally {
+        await built.app.close();
+      }
+    }),
+  );
+}

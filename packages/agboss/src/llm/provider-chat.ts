@@ -1,5 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ModelChaos } from "../eval/chaos/model-chaos.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import type { ProviderCalls } from "../models/calls/provider-calls.js";

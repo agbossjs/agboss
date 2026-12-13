@@ -180,3 +180,72 @@ describe("#1329: the scanner at the body's end", () => {
     expect(scan().finished).toEqual([]);
   });
 });
+
+describe("#1518: the words of the guard's reading, edge by edge", () => {
+  const signalsOf = (...parts: string[]) => {
+    const scanner = new EventScanner();
+    return parts.flatMap((part) => scanner.push(encoder.encode(part)));
+  };
+
+  it.each([
+    ["toomany", ModelFailure.RateLimited],
+    ["too many requests", ModelFailure.RateLimited],
+    ["too-many", ModelFailure.RateLimited],
+    ["quota_exceeded", ModelFailure.RateLimited],
+    ["timedout", ModelFailure.Timeout],
+    ["timed out", ModelFailure.Timeout],
+    ["notfound", undefined],
+    ["not_found", undefined],
+    ["contextlength", undefined],
+    ["context length", undefined],
+    ["badrequest", undefined],
+    ["bad_request", undefined],
+    ["permission_denied", undefined],
+    ["forbidden", undefined],
+    ["unauthorized", undefined],
+    [undefined, ModelFailure.ServerError],
+    [{ any: "thing" }, ModelFailure.ServerError],
+  ])("an error code %j is %s", (code, failure) => {
+    expect(signalsOf(frame({ error: { code, message: "m" } }))).toEqual([
+      { kind: "error", message: "m", failure },
+    ]);
+  });
+
+  it("an event that is no object, and a delta that is none, say nothing", () => {
+    for (const payload of ["null", "5", '"x"', "[]", "true"])
+      expect(signalsOf(frame(payload))).toEqual([]);
+    for (const delta of [null, "text", 5, []])
+      expect(signalsOf(frame({ choices: [{ delta }] }))).toEqual([]);
+    expect(signalsOf(frame({ choices: "x" }))).toEqual([]);
+  });
+
+  it("an empty list of tool calls is no content; a function_call is", () => {
+    expect(signalsOf(frame({ choices: [{ delta: { tool_calls: [] } }] }))).toEqual([]);
+    expect(signalsOf(frame({ choices: [{ delta: { tool_calls: "x" } }] }))).toEqual([]);
+    expect(signalsOf(frame({ choices: [{ delta: { function_call: { name: "f" } } }] }))).toEqual([
+      { kind: "content" },
+    ]);
+    expect(signalsOf(frame({ choices: [{ delta: { reasoning_content: "hmm" } }] }))).toEqual([
+      { kind: "content" },
+    ]);
+  });
+
+  it("a character cut across two chunks is read whole", () => {
+    const bytes = encoder.encode(frame({ error: { message: "é" } }));
+    const at = bytes.indexOf(0xc3) + 1;
+    const scanner = new EventScanner();
+
+    const signals = [...scanner.push(bytes.slice(0, at)), ...scanner.push(bytes.slice(at))];
+
+    expect(signals).toEqual([{ kind: "error", message: "é", failure: ModelFailure.ServerError }]);
+  });
+
+  it("a scanner that has read nothing has progressed in nothing; a carriage return inside a line is no line end", () => {
+    expect(new EventScanner().progressed).toBe(false);
+    const scanner = new EventScanner();
+
+    scanner.push(encoder.encode("\r:x\n"));
+
+    expect(scanner.progressed).toBe(true);
+  });
+});

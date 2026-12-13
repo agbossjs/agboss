@@ -2,7 +2,7 @@
  * #1401: the application's sealing checkpointer is a checkpoint saver like any other — the published
  * contract runs on it over the core's in-memory and SQLite savers — and what its store holds is ciphertext.
  */
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../src/langchain-adapter/index.js";
 import { describe } from "vitest";
 import { SealingCheckpointSaver } from "../../src/app/sealed-checkpointer.js";
 import { InMemoryCheckpointSaver } from "../../src/infrastructure/in-memory-checkpoint-saver.js";

@@ -5,8 +5,8 @@ import {
   type SeenFile,
   type SourceFile,
 } from "../../files/visit-files.js";
-import type { AIMessage, BaseMessage } from "@langchain/core/messages";
-import { Annotation } from "@langchain/langgraph";
+import type { AIMessage, BaseMessage } from "../../langchain-adapter/messages.js";
+import { Annotation } from "../../langchain-adapter/graph.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { AgentAnswer } from "../../flow/runtime/answer-tools.js";
 import type { HistoryTurn } from "../../flow/runtime/history.js";

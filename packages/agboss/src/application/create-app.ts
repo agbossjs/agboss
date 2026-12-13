@@ -29,7 +29,7 @@ import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import type * as InstanceSteps from "./instance-steps.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
-import { startWorkflows } from "./start-workflows.js";
+import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
 import { expectationsOf, ownBuildOf, withBuild } from "./instance-own-build.js";
@@ -63,6 +63,16 @@ const instancePartsOf = async (
   ...args: Parameters<typeof InstanceSteps.instancePartsOf>
 ): Promise<InstanceSteps.SharedInstanceParts> =>
   (await lazyLoad(import("./instance-steps.js"))).instancePartsOf(...args);
+
+/**
+ * Starts the application's workflows (#1553): their runtime — the app, its runners, the model calls —
+ * loads with the instance, not when the root is read. LangChain core 1.5 loads LangSmith's REST client
+ * with its singletons (~50 modules more than 1.2), which the root's module budget has no room for.
+ */
+const startWorkflows = async (
+  ...args: Parameters<typeof StartWorkflows.startWorkflows>
+): ReturnType<typeof StartWorkflows.startWorkflows> =>
+  (await lazyLoad(import("./start-workflows.js"))).startWorkflows(...args);
 
 /** The budgets every workflow of the application counts against. */
 export const budgetsOf = (assembled: AssembledApplication): BudgetListing => {

@@ -5,7 +5,11 @@
  * child end (#562). The queue is a script, the clock a hand, the budgets a spy.
  */
 import { StoreError } from "../../../src/core/error-families/store-errors.js";
-import { MemorySaver, type BaseCheckpointSaver, type StateSnapshot } from "@langchain/langgraph";
+import {
+  MemorySaver,
+  type BaseCheckpointSaver,
+  type StateSnapshot,
+} from "../../../src/langchain-adapter/index.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordToolCost, type UsageRecord } from "../../../src/finops/usage.js";
 import { LedgerState } from "../../../src/finops/ledger-mark.js";
@@ -25,8 +29,8 @@ import { treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
 /** What the parent's step interrupts with, and what the resume answers. */
 const interrupts = vi.hoisted(() => ({ values: [] as unknown[], answer: "{}" }));
 
-vi.mock("@langchain/langgraph", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@langchain/langgraph")>()),
+vi.mock("../../../src/langchain-adapter/graph.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/langchain-adapter/graph.js")>()),
   interrupt: (value: unknown) => {
     interrupts.values.push(value);
     return interrupts.answer;

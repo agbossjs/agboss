@@ -5,13 +5,13 @@
 ```ts
 
 import type { Assertion } from 'vitest';
-import type { Graph } from '@langchain/core/runnables/graph';
+import { Graph } from '@langchain/core/runnables/graph';
 import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
 import { KeyObject } from 'node:crypto';
 import type { MeterProvider } from '@opentelemetry/api';
 import { Mocked } from 'vitest';
-import type { RunnableConfig } from '@langchain/core/runnables';
+import { RunnableConfig } from '@langchain/core/runnables';
 import { TestAPI } from 'vitest';
 import type { TracerProvider } from '@opentelemetry/api';
 
@@ -1346,6 +1346,9 @@ export interface TestModuleOptions extends TestWithOptions, TestModuleApplicatio
 export interface TestRunOptions {
     readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
 }
+
+// @public
+export const testSecret: (value: string, variable?: string) => Secret;
 
 // @public
 export function testService<TService extends Class, TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(service: TService, options?: UnitOptions<TExecution, TTenant>): ServiceRunner<InstanceType<TService>>;

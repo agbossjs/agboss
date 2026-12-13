@@ -6,7 +6,7 @@
  * recovers the tree. A store error within the lease lets the checkpoint write go on. A tool call's
  * idempotency key is the same when a recovered step replays it.
  */
-import { AIMessageChunk } from "@langchain/core/messages";
+import { AIMessageChunk } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ExecutionLeaseLostError, ResumeReason } from "../../src/index.js";
 import { idempotencyKeyOf } from "../../src/flow/context/idempotency.js";

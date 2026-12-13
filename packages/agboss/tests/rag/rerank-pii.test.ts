@@ -10,9 +10,8 @@
  */
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { BaseMessage } from "@langchain/core/messages";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { BaseCallbackHandler, type BaseMessage } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../../src/app/types.js";
 import { ragMeta } from "../../src/components/rag.js";

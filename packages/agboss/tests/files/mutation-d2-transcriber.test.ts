@@ -1,5 +1,5 @@
 /** #1269: the built-in transcriber: what its model is told, the part its file is, its refusal to transcribe on its own. */
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ModelFileTranscriber } from "../../src/files/file-transcriber.js";
 import { TRANSCRIBER_SYSTEM, transcribed } from "../../src/files/model-file-transcriber-work.js";

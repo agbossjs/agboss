@@ -1,4 +1,4 @@
-import type { AIMessageChunk } from "@langchain/core/messages";
+import type { AIMessageChunk } from "../langchain-adapter/messages.js";
 import { ModelSnapshotMismatchError } from "../flow/runtime/hold-errors.js";
 import { BuildStatus, type StartedBuild } from "../manifest/build-status.js";
 

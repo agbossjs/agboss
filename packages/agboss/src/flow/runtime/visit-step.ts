@@ -1,5 +1,5 @@
 import { ComponentKind } from "./records.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
 import { carriedRecordsOf, carryRecords } from "./carried-records.js";
 import type { ToolCallRecord } from "./tool-calls.js";

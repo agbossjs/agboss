@@ -1,5 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig, CheckpointTuple } from "../../../src/langchain-adapter/index.js";
 import { Injectable, InMemoryFencedEffectRepository } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { InMemoryCheckpointSaver } from "../../../src/infrastructure/contracts.js";

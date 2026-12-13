@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { agentStreamOf, type AttemptStream } from "../../run/stream/agent-stream.js";
 import { AnswerTokenHandler, withAnswerHandler } from "../../run/stream/answer-handler.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
