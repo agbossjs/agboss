@@ -382,7 +382,7 @@ describe("agboss gate run", () => {
     };
     const withIo = (values: OptionValues): CommandContext => ({
       ...contextOf(["run", "protected"], values),
-      io,
+      io: asFixture<CommandContext["io"]>(io),
     });
 
     const trusted = await handle(withIo({}));
