@@ -1,4 +1,4 @@
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
+import type { CallbackManagerForLLMRun } from "../langchain-adapter/runnables.js";
 
 /**
  * The custom LangChain event a model dispatches when the text it streamed is void (#1005): a

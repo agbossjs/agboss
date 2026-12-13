@@ -6,7 +6,7 @@
  * sources and its tests. Turned on by `node scripts/rewrite-langchain-imports.mjs --write`, which
  * rewrites the imports first: the rule and the rewritten imports land together.
  */
-export const LANGCHAIN_GATE = false;
+export const LANGCHAIN_GATE = true;
 
 /** The pattern of the adapter rule: on while the gate is. */
 export const langchainImportPatterns = [

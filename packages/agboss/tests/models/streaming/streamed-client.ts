@@ -1,5 +1,4 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { BaseCallbackHandler, type BaseChatModel } from "../../../src/langchain-adapter/index.js";
 import { loadChatOpenAI } from "../../../src/langchain-adapter/openai.js";
 import { PromptCaching, Reasoning } from "../../../src/models/index.js";
 import { handlerOf } from "../driver-handler.js";

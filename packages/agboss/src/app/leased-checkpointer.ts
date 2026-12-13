@@ -1,11 +1,11 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
 import {
   BaseCheckpointSaver,
   emptyCheckpoint,
   type Checkpoint,
   type CheckpointMetadata,
   type CheckpointTuple,
-} from "@langchain/langgraph";
+} from "../langchain-adapter/checkpoints.js";
 import { compareCodePoints, hasLatestByStep } from "../infrastructure/latest-by-step.js";
 import {
   idOf,

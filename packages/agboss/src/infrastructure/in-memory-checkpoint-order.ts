@@ -1,4 +1,4 @@
-import type { MemorySaver, CheckpointTuple } from "@langchain/langgraph";
+import type { MemorySaver, CheckpointTuple } from "../langchain-adapter/checkpoints.js";
 import { compareCodePoints } from "./latest-by-step.js";
 
 export type CheckpointListOptions = NonNullable<Parameters<MemorySaver["list"]>[1]>;

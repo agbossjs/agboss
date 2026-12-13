@@ -2,11 +2,13 @@
  * #1004 AC3, AC4: the user's stream is reached through one explicit mark — the answering call of an
  * agent — never through whatever inherits the run's callbacks; tracing still hears every call.
  */
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
-import type { BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import {
+  BaseCallbackHandler,
+  type CallbackManagerForLLMRun,
+  type BaseMessage,
+  type ChatResult,
+} from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import type { ExecutionStreamEvent } from "../../src/run/types.js";
 import type { ExecutionTracing } from "../../src/tracing/index.js";

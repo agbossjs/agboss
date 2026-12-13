@@ -1,7 +1,10 @@
 /** The agent loop's test script: moves picked by the conversation, and tools that log their effects. */
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
+import {
+  BaseChatModel,
+  AIMessage,
+  type BaseMessage,
+  type ChatResult,
+} from "../../../src/langchain-adapter/index.js";
 import { z } from "zod";
 import { defineTool, type AnyTool } from "../../../src/tools/index.js";
 

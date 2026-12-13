@@ -1,6 +1,6 @@
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { extractRunContext, runIdOf, type RunContext } from "../../core/run-context.js";
 import type { ExecutionIds } from "../../infrastructure/clock.js";
 import { rootFactsOf, type Frame } from "../context/frame.js";

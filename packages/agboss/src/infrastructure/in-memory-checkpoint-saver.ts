@@ -1,8 +1,8 @@
 import type { ErasureTarget, StoreErasure } from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { CHECKPOINT_DATA_MAP } from "./store-data-maps.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { MemorySaver, type CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
+import { MemorySaver, type CheckpointTuple } from "../langchain-adapter/checkpoints.js";
 import type { CheckpointListOptions } from "./in-memory-checkpoint-order.js";
 import { Injectable } from "../components/decorators.js";
 import {

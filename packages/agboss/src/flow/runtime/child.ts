@@ -1,6 +1,6 @@
 import { joinKeysOf, recordOfNode } from "./workflow-keys.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import { inStepEntry } from "./step-entries.js";

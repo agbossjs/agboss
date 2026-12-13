@@ -1,5 +1,5 @@
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { ChatOpenAI } from "@langchain/openai";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
+import type { ChatOpenAI } from "../langchain-adapter/openai.js";
 import { loadChatOpenAI, loadedChatOpenAI } from "../langchain-adapter/openai.js";
 import { LateModel, LazyChatModel } from "./lazy-chat-model.js";
 import type { ModelCapabilities } from "./capabilities.js";

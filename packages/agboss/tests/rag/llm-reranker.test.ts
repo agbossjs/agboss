@@ -3,8 +3,8 @@
  * repeated are dropped, the unranked follow in retrieval order, `topK` cut; a reply with no ranking
  * is a failure that keeps the call's spend; the reranker is a subset of the candidates, never more.
  */
-import { AIMessage } from "@langchain/core/messages";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import {
   modelRerankerOf,

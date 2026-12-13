@@ -6,7 +6,7 @@
  * #647). A model interpreter's call is traced under the pause's execution: the trace's
  * callbacks see it.
  */
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
 import { resolvedModelUsesOf } from "../../src/models/resolution.js";

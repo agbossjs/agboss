@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { MemorySaver, type Checkpoint, type CheckpointMetadata } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  MemorySaver,
+  type Checkpoint,
+  type CheckpointMetadata,
+} from "../../../src/langchain-adapter/index.js";
 import { z } from "zod";
 
 /** MemorySaver keeps serialised JSON as bytes; on disk it is kept as text. */

@@ -4,7 +4,7 @@
 
 ```ts
 
-import { BaseCheckpointSaver } from '@langchain/langgraph';
+import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 
 // @public
 export function a2aDirectMessageContract(target: ContractTarget<A2ADirectMessageStores>): void;

@@ -6,7 +6,7 @@ import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
 import { mappedStringsAsync } from "./strings.js";
-import { BaseMessage } from "@langchain/core/messages";
+import { BaseMessage } from "../langchain-adapter/messages.js";
 import { maskedMessageOf } from "./message-mask.js";
 
 /**

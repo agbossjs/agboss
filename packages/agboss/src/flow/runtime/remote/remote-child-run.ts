@@ -1,4 +1,4 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
 import type { Class } from "../../../components/injection.js";
 import type { ExecutionFacts, ParentExecution } from "../../context/frame.js";
 import type { StepRecord, WorkflowRecord } from "../../context/execution-context.js";

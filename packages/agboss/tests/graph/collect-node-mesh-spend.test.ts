@@ -4,7 +4,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: a mesh limit that a tool met fails the step with the loop's spend — its figure and its records — at
  * the loop's path, whichever of the two limits it is, so the ledger and the error agree on what the run cost.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { makeCollectNode } from "../../src/graph/agent-loop/collect-node.js";

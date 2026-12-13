@@ -3,8 +3,12 @@
  * awaited — no put runs after the case settled, nothing is left unhandled; and a failing writer
  * ends the case with its error instead of leaving the loop reading forever.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { MemorySaver, type BaseCheckpointSaver, type CheckpointTuple } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  MemorySaver,
+  type BaseCheckpointSaver,
+  type CheckpointTuple,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { LATEST_BY_STEP_CASES } from "../../../src/testing/contracts/checkpoint-latest-by-step.cases.js";

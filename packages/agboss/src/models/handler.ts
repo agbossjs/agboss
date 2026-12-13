@@ -1,4 +1,4 @@
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import type { DecisionQuestions, DecisionState } from "../llm/decisions.js";
 import type { ModelCapabilities } from "./capabilities.js";

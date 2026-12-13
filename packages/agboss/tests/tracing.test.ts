@@ -1,4 +1,4 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../src/langchain-adapter/index.js";
 import type { TracerProvider } from "@opentelemetry/api";
 import {
   BasicTracerProvider,

@@ -3,7 +3,7 @@
  * ordinary run leaves — a stop, an answer with no result to read, a record of a state with no
  * rule of its own — and from a checkpoint at a finish while its record has not answered.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import {
   DurableExecutionStatus,

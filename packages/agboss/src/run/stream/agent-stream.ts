@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { PiiTokenMap } from "../../pii/tokens.js";
 import { StreamDiscardReason, StreamEventKind, type StreamStep } from "../types.js";
 import type { RunStream } from "./run-stream.js";

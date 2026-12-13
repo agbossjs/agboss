@@ -1,5 +1,5 @@
 import { StepError } from "../core/error-families/step-errors.js";
-import { RunnableLambda } from "@langchain/core/runnables";
+import { RunnableLambda } from "../langchain-adapter/runnables.js";
 import type { RagSearchResultDto } from "./dto.js";
 import { recordReportedCost, type UsageRecord } from "../finops/usage.js";
 import type { ModelBinding } from "../llm/registry.js";

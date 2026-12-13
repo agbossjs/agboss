@@ -1,6 +1,9 @@
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
+import {
+  BaseChatModel,
+  AIMessage,
+  type BaseMessage,
+  type ChatResult,
+} from "../../src/langchain-adapter/index.js";
 
 export interface ToolCallStep {
   readonly tool: string;

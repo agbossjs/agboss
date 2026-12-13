@@ -1,7 +1,7 @@
 import type { DataMap } from "../../../src/infrastructure/data-map.js";
 import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../../src/langchain-adapter/index.js";
 import {
   Action,
   ApplicationContext,

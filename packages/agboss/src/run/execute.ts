@@ -10,7 +10,7 @@ import { totalCost, type UsageRecord } from "../finops/usage.js";
 import type { ExecutionGraph } from "../flow/runtime/build.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import type { NewTurn, TurnOutcome } from "../turns/index.js";
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { AgentExecutionDeps } from "./types.js";
 import type { Compacted } from "./compaction.js";
 import type { RootUnwind } from "../flow/runtime/compensation/registry.js";

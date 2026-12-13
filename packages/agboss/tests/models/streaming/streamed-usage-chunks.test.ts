@@ -1,4 +1,4 @@
-import { HumanMessage, type AIMessageChunk } from "@langchain/core/messages";
+import { HumanMessage, type AIMessageChunk } from "../../../src/langchain-adapter/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVED_BY_FIELD } from "../../../src/finops/served-by.js";
 import { loadChatOpenAI, loadedChatOpenAI } from "../../../src/langchain-adapter/openai.js";

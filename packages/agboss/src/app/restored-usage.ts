@@ -1,4 +1,4 @@
-import type { CheckpointTuple } from "@langchain/langgraph";
+import type { CheckpointTuple } from "../langchain-adapter/checkpoints.js";
 import { withLedgerMarkRead } from "../finops/ledger-mark.js";
 
 /**

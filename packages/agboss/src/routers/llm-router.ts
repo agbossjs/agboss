@@ -1,8 +1,8 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { mergeTextWithContent } from "./multimodal-utils.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
-import type { AIMessageChunk } from "@langchain/core/messages";
+import type { AIMessageChunk } from "../langchain-adapter/messages.js";
 import { recordUsage, unpricedUsageOf } from "../finops/usage.js";
 import { compareNames } from "../llm/canonical-order.js";
 import { readRouterDecision, type ParsedDecision } from "./decision.js";

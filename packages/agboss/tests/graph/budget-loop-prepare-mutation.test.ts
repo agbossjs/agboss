@@ -6,7 +6,7 @@
  * no frame; what a move's entries start from and what an approver's override leaves behind.
  */
 import { createHash } from "node:crypto";
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";

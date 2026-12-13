@@ -1,6 +1,8 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { AsyncLocalStorageProviderSingleton } from "@langchain/core/singletons";
-import { BaseCheckpointSaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  AsyncLocalStorageProviderSingleton,
+} from "../../langchain-adapter/runnables.js";
+import { BaseCheckpointSaver, emptyCheckpoint } from "../../langchain-adapter/checkpoints.js";
 import { childThreadOf, tenantAndRootOf } from "../../infrastructure/checkpoint-threads.js";
 import type { ChildIdentityRecord } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";

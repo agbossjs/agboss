@@ -2,7 +2,7 @@
  * #1269 (files-pii mutation shard): the redactor decodes under the pixel cap on every read, and paints
  * the pixels of a box — and only those — black and opaque, an alpha channel included.
  */
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { sha256Of, type FileContent } from "../../src/files/file-bytes.js";

@@ -1,11 +1,11 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
 import {
   BaseCheckpointSaver,
   type Checkpoint,
   type CheckpointMetadata,
   type CheckpointTuple,
-} from "@langchain/langgraph";
+} from "../langchain-adapter/checkpoints.js";
 import { AGBossError, type AGBossErrorOptions } from "../core/errors.js";
 import { withUsageRead } from "./restored-usage.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";

@@ -2,7 +2,7 @@ import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { asDeclared } from "../../src/models/model-pricing.js";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import type { ResolvedModelSettings } from "../../src/config/types.js";
 import {

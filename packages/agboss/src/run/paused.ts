@@ -1,4 +1,5 @@
-import { INTERRUPT, type BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
+import { INTERRUPT } from "../langchain-adapter/graph.js";
 import type { ExecutionGraph } from "../flow/runtime/build.js";
 import type { AgentLoopStateType } from "../graph/agent-loop/state.js";
 import type { RunServices } from "../core/run-context.js";

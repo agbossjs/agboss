@@ -2,7 +2,7 @@
  * #1401 in a running application: with `@DatabaseStorage({ piiSecret })` what reaches the checkpoint saver is
  * ciphertext — the run still finishes, reading its own checkpoints — and without one the checkpoint is as before.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { SqliteCheckpointSaver } from "../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 import { replyWith, testWith } from "../../src/testing/index.js";

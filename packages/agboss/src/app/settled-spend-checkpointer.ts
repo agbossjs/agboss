@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, type CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
+import { BaseCheckpointSaver, type CheckpointTuple } from "../langchain-adapter/checkpoints.js";
 
 /** What LangGraph's checkpointer contract takes (its types are not all re-exported). */
 type ListArguments = Parameters<BaseCheckpointSaver["list"]>;

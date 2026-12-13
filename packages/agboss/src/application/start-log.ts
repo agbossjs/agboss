@@ -1,5 +1,5 @@
 import { ComponentKind } from "../flow/runtime/records.js";
-import { BaseCheckpointSaver } from "@langchain/langgraph";
+import { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { budgetOf, BudgetScope } from "../budgets/budget.js";
 import type { Class, Provider } from "../components/injection.js";
 import { channelUsesOf } from "../channels/discovery.js";

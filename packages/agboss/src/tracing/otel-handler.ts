@@ -1,4 +1,4 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import { context, SpanKind, trace, type Tracer } from "@opentelemetry/api";
 import type { AppTrace, OpenSpan } from "./app-trace.js";
 import {

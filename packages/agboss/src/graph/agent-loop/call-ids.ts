@@ -1,4 +1,4 @@
-import { AIMessage, type AIMessageChunk } from "@langchain/core/messages";
+import { AIMessage, type AIMessageChunk } from "../../langchain-adapter/messages.js";
 import type { AgentLoopStateType } from "./state.js";
 
 /** What `withCallIds` reads of the loop's state: the run, the visit and the turn. */

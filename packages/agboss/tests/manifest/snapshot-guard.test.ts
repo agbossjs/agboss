@@ -4,8 +4,8 @@
  * held by the framework (`model-snapshot-mismatch`, `heldByBuildId` the manifest hash). A reply from the
  * sealed snapshot, a provider that reports none, and a build that is not attested pass.
  */
-import { FakeListChatModel } from "@langchain/core/utils/testing";
-import type { ChatResult } from "@langchain/core/outputs";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
+import { type ChatResult, AIMessageChunk } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { builtApplicationOf } from "../../src/application/create-app.js";
@@ -14,7 +14,6 @@ import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { BuildStatus, type StartedBuild } from "../../src/manifest/build-status.js";
 import { SnapshotKind } from "../../src/manifest/manifest-types.js";
 import { servedModelOf, snapshotGuardOf } from "../../src/run/snapshot-guard.js";
-import { AIMessageChunk } from "@langchain/core/messages";
 import { fakeGateway } from "../helpers.js";
 import { execute } from "../helpers/flow.js";
 import { HelpApplication } from "./fixture.js";

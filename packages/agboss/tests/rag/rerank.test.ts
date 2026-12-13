@@ -7,8 +7,8 @@
  */
 import { LimitError } from "../../src/core/error-families/limit-errors.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { Budget, BudgetScope, type BudgetHandler } from "../../src/budgets/budget.js";
 import { ragMeta } from "../../src/components/rag.js";

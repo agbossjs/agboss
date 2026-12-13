@@ -1,5 +1,5 @@
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../src/langchain-adapter/index.js";
 import { Application } from "../../../src/application/application.js";
 import { Channel, Injectable } from "../../../src/components/decorators.js";
 import type { ChannelAsk } from "../../../src/channels/channel-handler.js";

@@ -5,7 +5,7 @@
  * through; PII never reads bytes; the cache never crosses policies, executions or tenants.
  */
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { afterEach, describe, expect, vi } from "vitest";
 import { PiiFileAction, PiiKind, PiiPolicy, secret, type PiiRefusal } from "../../src/index.js";
 import { FileTranscriber } from "../../src/files/file-transcriber.js";

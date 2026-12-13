@@ -1,4 +1,4 @@
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource } from "../../../src/finops/cost-source.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "../../../src/finops/partial-usage.js";
