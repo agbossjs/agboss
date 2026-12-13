@@ -105,7 +105,7 @@ function run(
   // the model-switch gate's profiles, read before anything runs: a usage error costs nothing
   switchProfilesOf(context, trigger);
   return (asData ? gateRunAsData : gateRun)(context, trigger, policy).then((outcome) =>
-    notified(context, trigger, policy, outcome),
+    notified(context, trigger, policy, outcome, asData),
   );
 }
 

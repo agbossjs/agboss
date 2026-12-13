@@ -365,6 +365,37 @@ describe("notified: the outcome of gate run", () => {
     expect(sent).toEqual([]);
   });
 
+  it("under --pr the pull request's own policy tells nobody, and a warning says so", async () => {
+    const { sent, fetcher } = github();
+
+    const outcome = await notified(
+      context(fetcher),
+      "schedule",
+      policy({ schedule: { notify: { channel: "github" } } }),
+      failing,
+      true,
+    );
+
+    expect(sent).toEqual([]);
+    expect(outcome.failure).toBe(failing.failure);
+    expect(outcome.result).toBe(failing.result);
+    expect(outcome.warnings).toEqual([
+      "before",
+      "notify (github): not sent under --pr — the policy read is the pull request's own, which names no channel the gate trusts",
+    ]);
+    expect(
+      (
+        await notified(
+          context(fetcher),
+          "schedule",
+          policy({ schedule: { notify: { channel: "slack" } } }),
+          { ...failing, warnings: undefined },
+          true,
+        )
+      ).warnings,
+    ).toHaveLength(1);
+  });
+
   it("says what it sent in result.notified, the failure and its exit code unchanged", async () => {
     const { fetcher } = github();
 

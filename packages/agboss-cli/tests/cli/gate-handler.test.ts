@@ -361,4 +361,40 @@ describe("agboss gate run", () => {
     expect(stages.gateRunAsData).toHaveBeenCalledTimes(1);
     expect(stages.gateRunAsData).toHaveBeenCalledWith(expect.anything(), "protected", POLICY);
   });
+
+  it("a failed gate tells its channel; under --pr the pull request's own policy tells nobody (#726)", async () => {
+    const notifying = {
+      gates: { protected: { notify: { channel: "slack" as const } } },
+    };
+    stages.readGatesPolicy.mockReturnValue(notifying);
+    const failure = new CliError("gate", "gate.failed", "1 problem");
+    stages.gateRun.mockResolvedValue({ result: { failedStage: "gate" }, failure });
+    stages.gateRunAsData.mockResolvedValue({ result: { failedStage: "gate" }, failure });
+    const sent: string[] = [];
+    const io = {
+      cwd: "/work/project/sub",
+      env: {},
+      trustedEnv: { AGBOSS_NOTIFY_SLACK_WEBHOOK: "https://hooks.slack.test/base" },
+      fetch: ((input: string | URL) => {
+        sent.push(String(input));
+        return Promise.resolve(new Response(""));
+      }) as typeof fetch,
+    };
+    const withIo = (values: OptionValues): CommandContext => ({
+      ...contextOf(["run", "protected"], values),
+      io,
+    });
+
+    const trusted = await handle(withIo({}));
+    expect(sent).toEqual(["https://hooks.slack.test/base"]);
+    expect((trusted.result as { notified: object }).notified).toMatchObject({ channel: "slack" });
+
+    stages.prCheckoutOf.mockReturnValue({ dir: "/work/pr" });
+    const reviewed = await handle(withIo({ pr: "pr" }));
+    expect(sent).toEqual(["https://hooks.slack.test/base"]);
+    expect(reviewed.failure).toBe(failure);
+    expect(reviewed.warnings).toEqual([
+      "notify (slack): not sent under --pr — the policy read is the pull request's own, which names no channel the gate trusts",
+    ]);
+  });
 });

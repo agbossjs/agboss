@@ -6,13 +6,13 @@ moves), and someone swaps the model or the provider on purpose (a model switch).
 `gates.yaml` (#1464, #726), run by one command, `agboss gate run <trigger>`, which fails closed and keeps each layer's
 exit code: 3 the language, 6 compatibility, 7 the project gate, 5 a regression, 8 an inconclusive run.
 
-| Trigger        | When CI runs it                       | What it compares                                                                 |
-| -------------- | ------------------------------------- | -------------------------------------------------------------------------------- |
-| `pull-request` | every pull request                    | the suites a change touched (`suites: affected`) against their baselines         |
-| `protected`    | every merge into a protected branch   | every suite against its baseline; attests the eval cache                         |
-| `release`      | a release tag                         | every suite, the hidden holdout set, the build and its attestation               |
-| `schedule`     | a cron, with no change of the build   | every suite against its baseline: a regression is a suspected provider drift     |
-| `model-switch` | a change of a model or a provider     | the suites under the base and the candidate profile, and production replayed     |
+| Trigger        | When CI runs it                     | What it compares                                                             |
+| -------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+| `pull-request` | every pull request                  | the suites a change touched (`suites: affected`) against their baselines     |
+| `protected`    | every merge into a protected branch | every suite against its baseline; attests the eval cache                     |
+| `release`      | a release tag                       | every suite, the hidden holdout set, the build and its attestation           |
+| `schedule`     | a cron, with no change of the build | every suite against its baseline: a regression is a suspected provider drift |
+| `model-switch` | a change of a model or a provider   | the suites under the base and the candidate profile, and production replayed |
 
 The baselines a gate compares with live in the repository — a ratchet whose loosening a person signs (#1466); a gate
 never re-pins a baseline by itself. What a gate may spend per run is in its `eval:` lines (`maxSpend`, and always
@@ -120,7 +120,8 @@ gates:
 ```
 
 A gate that fails tells its channel; the gate's verdict and exit code stand whatever the channel answers (a
-notification that cannot be sent is a warning). An inconclusive run (exit 8: a cap, a judge the Judge Gate did not
+notification that cannot be sent is a warning). Under `--pr` nothing is sent: the policy read there is the pull request's
+own, and a channel is a side effect of the trusted gates only (a warning says so). An inconclusive run (exit 8: a cap, a judge the Judge Gate did not
 trust, a hidden set out of reach) is never told: it is no regression, and on a schedule no drift.
 
 - `github` — one issue per gate and suite (the suites that regressed, else the stage that failed), labelled

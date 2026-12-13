@@ -62,15 +62,28 @@ export function sendNotice(
     : toWebhook(notice, lines.channel, env, fetcher);
 }
 
-/** `gate run`'s outcome, told on the gate's channel when it failed: `result.notified`, or a warning when it could not be. */
+/**
+ * `gate run`'s outcome, told on the gate's channel when it failed: `result.notified`, or a warning when it could not be.
+ * Under `--pr` (`isUnderReview`) the policy is the pull request's own, which may name any channel: nothing is sent, and a
+ * warning says so — a notification is a side effect of the trusted gates only (ADR-0038).
+ */
 export async function notified(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy,
   outcome: CommandOutcome,
+  isUnderReview = false,
 ): Promise<CommandOutcome> {
   const lines = policy.gates?.[trigger]?.notify;
   if (lines === undefined) return outcome;
+  if (isUnderReview)
+    return {
+      ...outcome,
+      warnings: [
+        ...(outcome.warnings ?? []),
+        `notify (${lines.channel}): not sent under --pr — the policy read is the pull request's own, which names no channel the gate trusts`,
+      ],
+    };
   const env = trustedEnvOf(context.io);
   const notice = noticeOf(trigger, outcome, env);
   if (notice === undefined) return outcome;
