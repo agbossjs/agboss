@@ -120,7 +120,7 @@ describe("#484 scenario 8: the database proxy pauses, drops and restores a pod's
     expect(commitBytesOf("mongodb+srv://db/x")).toBe("commitTransaction");
     expect(commitBytesOf("redis://db:6379")).toBe("EVALSHA");
     expect(commitBytesOf("rediss://db:6379")).toBe("EVALSHA");
-    expect(commitBytesOf("mysql://db:3306/x")).toBeUndefined();
+    expect(commitBytesOf("mysql://db:3306/x")).toBeInstanceOf(RegExp);
     expect(commitBytesOf("/tmp/faults.sqlite")).toBeUndefined();
   });
 });
