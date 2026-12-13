@@ -644,7 +644,7 @@ active time, output tokens and spend, from its finished root executions.
   `app.executionExpectations(query?)`, the readiness summary and the soft limits. Records written before #1550 are read
   through their spend and times, without any wait.
 
-```
+```text
 agboss executions stats --all-tenants --output .agboss/stats.json
 agboss check --stats .agboss/stats.json
 agboss describe --stats .agboss/stats.json
@@ -658,7 +658,7 @@ also take an `executions export` JSONL or an eval `.baseline.json` / `.run.json`
 
 ### Soft tail limits
 
-```ts
+```ts no-check: a fragment of a decorator
 @Workflow({ …, softLimits: { exceedP99Factor: 1.5, maxExpectedUsd: usd(0.5) } })
 // or @Application({ defaults: { softLimits: { maxExpectedDuration: seconds(30) } } })
 ```
