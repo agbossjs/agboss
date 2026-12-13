@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { expectationsShard } from "./stryker-shards-expectations.mjs";
+import * as expectations from "../../scripts/stryker-ranges-cli-expectations.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -228,7 +228,7 @@ export const SHARDS = {
     ],
   },
   // #1550: the expected cost and latency of a start (the stats file, the rows and note under a worst case, the p95 gate ratchets)
-  expectations: expectationsShard,
+  expectations: expectations.expectationsShard(),
   // #1477: `agboss eval shadow-replay` — the cap it refuses to run without, the report (the breakdown, the groups, the totals)
   // and its budget failure, the lines a person reads: a mutant no test kills is a replay that runs uncapped, a cut replay
   // that exits 0, or a report that miscounts a divergence (the engine's frozen world is the core's shard `shadow`)
