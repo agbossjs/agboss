@@ -23,11 +23,13 @@ export interface S3Location {
 export class S3RequestError extends Error {
   override name = "S3RequestError";
 
-  constructor(
-    readonly operation: string,
-    readonly status: number,
-  ) {
-    super(`S3 ${operation} failed: HTTP ${String(status)}`);
+  readonly operation: string;
+  readonly status: number;
+
+  constructor(options: { readonly operation: string; readonly status: number }) {
+    super(`S3 ${options.operation} failed: HTTP ${String(options.status)}`);
+    this.operation = options.operation;
+    this.status = options.status;
   }
 }
 
@@ -100,7 +102,7 @@ export class S3Client {
       body,
     });
     if (response.status === 412) return false;
-    if (!response.ok) throw new S3RequestError("PUT", response.status);
+    if (!response.ok) throw new S3RequestError({ operation: "PUT", status: response.status });
     return true;
   }
 
@@ -110,14 +112,14 @@ export class S3Client {
       firstBytes === undefined ? {} : { range: `bytes=0-${String(firstBytes - 1)}` };
     const response = await this.#send("GET", this.#urlOf(key), { headers: range });
     if (response.status === 404) return undefined;
-    if (!response.ok) throw new S3RequestError("GET", response.status);
+    if (!response.ok) throw new S3RequestError({ operation: "GET", status: response.status });
     return new Uint8Array(await response.arrayBuffer());
   }
 
   async delete(key: string): Promise<void> {
     const response = await this.#send("DELETE", this.#urlOf(key));
     if (!response.ok && response.status !== 404)
-      throw new S3RequestError("DELETE", response.status);
+      throw new S3RequestError({ operation: "DELETE", status: response.status });
   }
 
   /** Every key under a prefix (after `startAfter`), page by page, in the store's (lexicographic) order. */
@@ -131,7 +133,7 @@ export class S3Client {
         ...(token === undefined ? {} : { "continuation-token": token }),
       };
       const response = await this.#send("GET", this.#urlOf("", query));
-      if (!response.ok) throw new S3RequestError("LIST", response.status);
+      if (!response.ok) throw new S3RequestError({ operation: "LIST", status: response.status });
       const xml = await response.text();
       for (const match of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) yield unescaped(match[1] ?? "");
       const next = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1];
@@ -148,6 +150,6 @@ export class S3Client {
       "GET",
       this.#urlOf("", { "list-type": "2", "max-keys": "1" }),
     );
-    if (!response.ok) throw new S3RequestError("LIST", response.status);
+    if (!response.ok) throw new S3RequestError({ operation: "LIST", status: response.status });
   }
 }
