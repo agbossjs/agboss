@@ -24,12 +24,21 @@ export interface ShadowCall {
   readonly answer: ShadowAnswer;
 }
 
-/** A call's key: its boundary and name, and its canonical input when it was kept (a call without one matches any). */
-const keyOf = (boundary: ShadowBoundary, name: string, input?: string): string =>
-  input === undefined ? `${boundary}\u0000${name}` : `${boundary}\u0000${name}\u0000${input}`;
+/** A call's key: its boundary and name (a call whose input was not kept is queued by these alone). */
+const keyOf = (boundary: ShadowBoundary, name: string): string => `${boundary}\u0000${name}`;
+
+/** The queue of one key in a map of queues, made on first use. */
+function queueOf(queues: Map<string, ShadowAnswer[]>, key: string): ShadowAnswer[] {
+  const queue = queues.get(key) ?? [];
+  queues.set(key, queue);
+  return queue;
+}
 
 export class ShadowCassette {
-  readonly #queues = new Map<string, ShadowAnswer[]>();
+  /** Calls kept with their input, by key and canonical input. */
+  readonly #exact = new Map<string, ShadowAnswer[]>();
+  /** Calls kept without one (an action's), by key: any input takes them. */
+  readonly #any = new Map<string, ShadowAnswer[]>();
   #served = 0;
 
   constructor(
@@ -37,14 +46,11 @@ export class ShadowCassette {
     private readonly tripwire: ShadowTripwire,
   ) {
     for (const call of calls) {
-      const key = keyOf(
-        call.boundary,
-        call.name,
-        call.hasInput ? sortedJson(call.input) : undefined,
-      );
-      const queue = this.#queues.get(key) ?? [];
+      const key = keyOf(call.boundary, call.name);
+      const queue = call.hasInput
+        ? queueOf(this.#exact, `${key}\u0000${sortedJson(call.input)}`)
+        : queueOf(this.#any, key);
       queue.push(call.answer);
-      this.#queues.set(key, queue);
     }
   }
 
@@ -55,9 +61,9 @@ export class ShadowCassette {
 
   /** The kept answer of this call; a miss throws (after the tripwire heard it). */
   take(boundary: ShadowBoundary, name: string, input: unknown): ShadowAnswer {
+    const key = keyOf(boundary, name);
     const answer =
-      this.#queues.get(keyOf(boundary, name, sortedJson(input)))?.shift() ??
-      this.#queues.get(keyOf(boundary, name))?.shift();
+      this.#exact.get(`${key}\u0000${sortedJson(input)}`)?.shift() ?? this.#any.get(key)?.shift();
     if (answer === undefined) throw this.tripwire.trip({ boundary, name });
     this.#served += 1;
     return answer;

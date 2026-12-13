@@ -115,12 +115,12 @@ async function replayAll(
   const done: { index: number; replay: ShadowReplay }[] = [];
   // one queue for every worker; a replay that cannot run (not one that diverges) ends the run: no worker takes another
   const queue = inputs.entries();
-  const state = { isBroken: false };
+  let isBroken = false;
   const worker = async (): Promise<void> => {
     for (const [index, input] of queue) {
-      if (state.isBroken || options.meter.isExceeded()) return;
+      if (isBroken || options.meter.isExceeded()) return;
       const replay = await replayRecord(run, input()).catch((error: unknown) => {
-        state.isBroken = true;
+        isBroken = true;
         throw error;
       });
       options.meter.charge(replay.candidate);

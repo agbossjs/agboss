@@ -44,7 +44,8 @@ function endedVerdict(kept: ShadowSide, candidate: ShadowSide, untaken?: string)
           : ShadowDivergenceKind.NewError,
     };
   if (kept.end === ShadowEnd.Failed) return { kind: ShadowDivergenceKind.ResolvedError };
-  if (untaken !== undefined)
+  // a kept answer no pause took tells a missing pause only of a candidate that finished
+  if (untaken !== undefined && candidate.end === ShadowEnd.Finished)
     return { kind: ShadowDivergenceKind.MissingPause, pauseTarget: untaken };
   return {
     kind: sameRoute(kept, candidate)

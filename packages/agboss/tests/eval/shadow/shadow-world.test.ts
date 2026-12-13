@@ -129,6 +129,10 @@ describe("the verdict", () => {
     expect(classifyShadow(side(ShadowEnd.Paused), finished, {}).kind).toBe(
       ShadowDivergenceKind.RouteChanged,
     );
+    // a kept answer left over tells a missing pause only of a candidate that finished
+    expect(classifyShadow(finished, side(ShadowEnd.Paused), { untaken: "q" }).kind).toBe(
+      ShadowDivergenceKind.RouteChanged,
+    );
     expect(classifyShadow(finished, finished, {})).toEqual({ kind: ShadowDivergenceKind.Matched });
   });
 });

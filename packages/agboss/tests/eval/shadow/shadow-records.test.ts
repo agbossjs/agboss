@@ -81,6 +81,18 @@ describe("the cassette", () => {
     expect(cassette.take(ShadowBoundary.Action, "audit-action", { x: 1 })).toMatchObject({
       value: "any",
     });
+    // each action's answers are its own, by name and boundary
+    const two = new ShadowCassette(
+      [
+        action("audit"),
+        { ...action("ticket"), name: "ticket-action" },
+        { ...action("tool"), boundary: ShadowBoundary.Tool },
+      ],
+      new ShadowTripwire(),
+    );
+    expect(two.take(ShadowBoundary.Action, "ticket-action", {})).toMatchObject({ value: "ticket" });
+    expect(two.take(ShadowBoundary.Action, "audit-action", {})).toMatchObject({ value: "audit" });
+    expect(two.take(ShadowBoundary.Tool, "audit-action", {})).toMatchObject({ value: "tool" });
   });
 
   it("misses a call never kept, on another boundary or once used up: the tripwire hears it before it throws", () => {

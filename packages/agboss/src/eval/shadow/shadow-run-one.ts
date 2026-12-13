@@ -1,7 +1,6 @@
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { IdGenerator } from "../../infrastructure/clock.js";
 import type { Class } from "../../components/injection.js";
-import { ExecutionStatus } from "../../app/types.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history-types.js";
 import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { attemptChangeOf } from "../run/attempt-isolation.js";
@@ -87,7 +86,7 @@ async function replayOn(
   const verdict = classifyShadow(kept, candidate, {
     miss: tripwire.first,
     restingAt: ran.restingAt,
-    untaken: ran.output?.status === ExecutionStatus.Finished ? ran.kept.untaken() : undefined,
+    untaken: ran.kept.untaken(),
   });
   return {
     executionId: record.executionId,

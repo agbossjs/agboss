@@ -57,6 +57,7 @@ const CASES = [
   "resolved",
   "rogue",
   "socket",
+  "late",
 ];
 
 let world: { readonly dir: string; readonly file: string };
@@ -132,7 +133,7 @@ describe("#1477: the shadow replay engine", () => {
     const effects = { ...productionEffects };
     const run = await replayed();
 
-    expect([run.selected, run.replays.length, run.notReplayed]).toEqual([12, 12, 0]);
+    expect([run.selected, run.replays.length, run.notReplayed]).toEqual([13, 13, 0]);
     expect(run.skipped).toEqual({ compacted: 1, running: 1, unknownStart: 0, interrupted: 1 });
     const normal = replayOf(run, "t-normal-0");
     const kept = keptOf("t-normal-0");
@@ -236,7 +237,7 @@ describe("#1477: the shadow replay engine", () => {
     expect([none.selected, none.replays.length]).toEqual([0, 0]);
     expect(none.skipped).toEqual({ compacted: 1, running: 1, unknownStart: 0, interrupted: 1 });
     expect(half.selected).toBeGreaterThan(0);
-    expect(half.selected).toBeLessThan(12);
+    expect(half.selected).toBeLessThan(13);
     expect(half.replays.map((replay) => replay.executionId)).toEqual(
       again.replays.map((replay) => replay.executionId),
     );
@@ -247,7 +248,7 @@ describe("#1477: the shadow replay engine", () => {
 
     const run = await replayed({ meter });
 
-    expect([run.replays.length, run.notReplayed, run.selected]).toEqual([1, 11, 12]);
+    expect([run.replays.length, run.notReplayed, run.selected]).toEqual([1, 12, 13]);
     expect(meter.report()).toMatchObject({
       exceeded: EvalBudgetLimit.Tokens,
       spentTokens: run.replays[0]?.candidate.tokens,
@@ -310,6 +311,26 @@ describe("#1477: the shadow replay engine", () => {
     // the other worker finishes the replay it had begun, and starts none after it
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(meter.report().spentTokens).toBeLessThanOrEqual(DESK_TOKENS);
+  });
+
+  it("charges a candidate that keeps no history and fails what its agents' model calls were heard to spend", async () => {
+    const run = await shadowReplay({
+      application: ForgetfulApplication,
+      build: { profile: "next", processEnv: productionEnv(world.dir) },
+      records,
+      limit: 100,
+      sample: 1,
+      concurrency: 1,
+      meter: new SpendMeter({ maxSpendUsd: usd(10) }),
+      saltOverride: undefined,
+    });
+
+    // the router's call and the failed one are not heard: the lookup's 1000 + 100 tokens are
+    expect(replayOf(run, "t-late-0")).toMatchObject({
+      kind: ShadowDivergenceKind.NewError,
+      candidate: { end: ShadowEnd.Failed, tokens: 1100 },
+    });
+    expect(replayOf(run, "t-late-0").candidate.usd).toBeCloseTo(0.00011, 10);
   });
 
   it("closes the candidate's instance and every replay's, however each ended", async () => {

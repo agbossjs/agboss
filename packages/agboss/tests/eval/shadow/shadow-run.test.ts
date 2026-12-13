@@ -104,7 +104,7 @@ describe("the candidate's run", () => {
 
     expect(ran.output).toBe(finished);
     expect(ran.restingAt).toBeUndefined();
-    expect(calls.slice(1)).toEqual([
+    expect(calls.slice(1)).toStrictEqual([
       {
         kind: "resume",
         args: [

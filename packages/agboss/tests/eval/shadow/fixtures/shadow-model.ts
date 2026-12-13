@@ -111,7 +111,8 @@ function desk(request: ModelProviderRequest, kase: string): ModelProviderRespons
   const isNext = request.model === "shadow/next";
   const { messages } = request;
   const results = messages.filter((message) => message.role === ModelProviderMessageRole.Tool);
-  if (kase === "error" && isNext)
+  // the candidate fails at the start of the agent's visit (`error`) or after its lookup (`late`)
+  if (isNext && (kase === "error" || (kase === "late" && results.length > 0)))
     throw new ModelProviderFailureError({ failure: ModelFailure.ServerError });
   if (results.length === 0) return firstMove(messages, kase, isNext);
   if (results.length === 1 && !isNext && kase === "refund")
