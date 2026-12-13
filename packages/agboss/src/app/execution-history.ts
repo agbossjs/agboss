@@ -8,7 +8,8 @@ import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
-import { finishPartOf, maskedRecordOf } from "./history-finish.js";
+import { finishPartOf } from "./history-finish.js";
+import { maskedRecordOf } from "./history-masked.js";
 import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
