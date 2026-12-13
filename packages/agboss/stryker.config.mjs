@@ -126,6 +126,12 @@ export const SHARDS = {
   replay: replay.replayShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
+  // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
+  // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
+  shadow: {
+    configFile: "vitest.mutation-shadow.config.ts",
+    mutate: ["src/eval/shadow/*.ts"],
+  },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
 };

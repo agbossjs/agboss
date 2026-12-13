@@ -584,6 +584,18 @@ an agent needs no skill and no guess:
   the regressions in `result.comparisons` — a diagnostic; the cap reached is exit 8 (`eval.budget-exceeded`) and a profile it
   cut short or never started is not compared. It reads and writes no baseline and no profile file; `--report` writes the matrix
   and every run's artifact. `cost: llm`, `mutates: read-only`.
+- `agboss eval shadow-replay [--profile <candidate>] (--records <export.jsonl> | --tenant <id> | --all-tenants) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--sample <0..1>] [--concurrency <N>] (--max-spend <usd> | --max-tokens <n>) [--report <file.json>] [--json]` (#1477) —
+  kept production executions (an `agboss executions export`, or read-only from the live history) replayed through a candidate
+  build in a frozen world: every tool, MCP tool, knowledge base and action answers from a cassette of what that execution did,
+  A2A and channel delivery never leave the process, each pause takes its kept answer, only a `@ModelProvider`'s own requests
+  reach the network, the stores are in memory and masked PII becomes deterministic surrogates under the project's salt
+  ([Eval suites](Eval-Suites#production-traffic-through-a-candidate-agboss-eval-shadow-replay-1477)). Each replay is `matched`,
+  `route-changed`, `diverged-boundary`, `new-pause`, `missing-pause`, `new-error` or `resolved-error`; `--json` returns the
+  breakdown, the shifts by route and by start, both sides' USD, tokens and latency, and every replay as structure (no input,
+  output or argument). A cap is required (`usage.missing-option`, exit 2); the cap cutting selected executions is exit 8
+  (`eval.budget-exceeded`); a candidate that reaches the network while it is built is exit 8 (`eval.network-blocked`).
+  Compacted, running and operator-stopped executions and starts the candidate lacks are skipped and counted. `cost: llm`,
+  `mutates: read-only`.
 - `agboss eval diff <base.json> <candidate.json> [--base-snapshot <file> --candidate-snapshot <file>] [--json]` (#1031, #1465) —
   two saved runs or compact baselines of one suite compared at the workflow's boundary, so a refactoring that split or merged
   graph nodes still compares: each case by name, each cohort's pass rate (an invariant's may not fall), the cost, tokens,

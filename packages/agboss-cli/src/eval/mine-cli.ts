@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   createSurrogates,
@@ -30,6 +30,7 @@ import {
   spinPartOf,
   type ExecutionSpinFinding,
 } from "./spin-findings.js";
+import { surrogateSaltOverride } from "./surrogate-salt.js";
 
 /**
  * `agboss eval mine-traces` (#1030): the kept executions mined at $0 — no model is called — from the
@@ -96,12 +97,6 @@ function writeIntentDrafts(
     written.push(path);
   }
   return written;
-}
-
-/** The project's committed salt (`eval/surrogate.salt`), when it has one (#885). */
-function surrogateSaltOverride(context: CommandContext): string | undefined {
-  const file = resolve(context.io.cwd, "eval", "surrogate.salt");
-  return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
 /** Writes the drafts of the mined samples, every one through its trace's surrogates; the file. */

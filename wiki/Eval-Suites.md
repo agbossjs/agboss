@@ -751,6 +751,48 @@ regressed · claude-haiku · refunds-eval-suite: refund-within-policy
   `[judge.same-model-family]` is checked for each profile against the models and judges its runs ran on, and said in the
   warnings.
 
+### Production traffic through a candidate: `agboss eval shadow-replay` (#1477)
+
+Before a cutover — a new model, a prompt, a refactored workflow — run last week's real traffic through the candidate
+without firing a single live webhook, write, charge or message. `agboss eval shadow-replay --records traces.jsonl
+--profile gemini-flash --max-spend 1.00` reads an `agboss executions export` (or, with `--tenant` / `--all-tenants`,
+the live history, read-only) and replays each kept execution on an instance of the candidate of its own:
+
+- **A frozen world.** The candidate is built as `eval run` builds it — its stores in memory, no row written to the
+  production history or ledger — and every component that leaves the process is frozen on the instance the container
+  creates: a `@Tool`'s `execute`, an `@Action`'s `execute`, a `@Rag`'s `retrieve` (its index writes refused), an
+  `@McpServer`'s `call` and every MCP facade answer from a per-execution cassette of what that execution's tree did, matched
+  in order by `(boundary, name, canonical input)` (an action, whose input is not kept, by its name); an `@A2AAgent` and a
+  channel's delivery never leave it (a channel awaits a reply; each pause takes the kept decision of its target). The business
+  clock is pinned at the execution's `startedAt`, the thread's earlier finished turns of the export are written into its
+  memory, and masked PII is replaced everywhere — input, contexts, thread, tool calls, retrievals, pauses — by the same
+  deterministic surrogates (#885, the project's `eval/surrogate.salt` or its default; never the production key).
+- **Fail closed — the guarantee.** What keeps a declared boundary from running live is the cassette: a `@Tool`, `@Action`,
+  `@Rag`, `@McpServer` or MCP facade the replay freezes never runs its own code, and a call the kept execution never made
+  with those arguments is a miss (`eval.cassette-miss`) — recorded on the replay before the error is thrown (a component
+  that catches it cannot turn the replay into a match), and the replay is halted.
+- **The network block — defence in depth.** For a stray call of code the replay does not freeze (a code router, a tool
+  interceptor, a service of the project's), inside a replay only an attempt of a `@ModelProvider` call may reach outside the
+  process: `fetch`, `node:http(s)`, `http2.connect`, `net` / `tls` connections and a socket's `connect` (an agent's and a
+  library client's such as `undici` go through them), a UDP socket (new, or one made before: `send` / `bind` / `connect`),
+  a DNS query (the module's or a `Resolver`'s, callback and promise forms), a child process (its `promisify`d form too) and
+  a worker thread (it would run outside the replay's async context) are refused before a byte is sent
+  (`eval.network-blocked`). It is an in-process guard over Node's own modules, not a sandbox: native code, a module that
+  kept a reference to a function before the block, or a write to a local file is outside it. A candidate that calls out
+  while it is built (a start hook) replays nothing (exit 8).
+- **The verdicts.** `matched` (same end, finish and route signature), `route-changed`, `diverged-boundary` (with the boundary
+  and the component's name, or `network fetch` / `net.connect`), `new-pause` (a pause production was not resting at, with its
+  target), `missing-pause` (a kept answer no pause took), `new-error`, `resolved-error`. A kept execution that failed keeps no
+  calls of its failing step: a candidate that gets past it and calls a boundary there diverges.
+- **The report.** Structure only — kinds, names, statuses, route signatures, error codes, numbers: `divergence`, `byRoute`
+  (by the kept `routeSignature`), `byStart`, `kept` and `candidate` (USD, tokens, latency p50 / p95) and every replay;
+  `--report <file.json>` writes it (`kind: "agboss.shadow-replay"`).
+- **The cap.** `--max-spend` or `--max-tokens` is required (exit 2 without one): one `SpendMeter` for every replay, charged
+  with each candidate's whole spend (read off its own record: agents, routers, judges); once reached no replay starts and the
+  command ends with exit 8 when a selected execution was not replayed. Compacted, running and operator-stopped executions and
+  starts the candidate lacks are skipped and counted (`skipped`). `--limit` (default 100, oldest start first) and a
+  deterministic `--sample` choose the executions; `--concurrency` replays several at once, each in its own scope.
+
 ## Under failures: `--chaos`
 
 ```bash
