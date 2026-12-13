@@ -1,4 +1,4 @@
-import type { MessageContent } from "@langchain/core/messages";
+import type { MessageContent } from "../langchain-adapter/messages.js";
 import { blockOfPart, type ModelBlobPart } from "../models/content.js";
 import { boundedText } from "../graph/agent-loop/tool-result-size.js";
 import type { Bytes } from "../units/index.js";

@@ -1,5 +1,4 @@
-import type { Callbacks } from "@langchain/core/callbacks/manager";
-import { ensureConfig } from "@langchain/core/runnables";
+import { type Callbacks, ensureConfig } from "../langchain-adapter/runnables.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { ChunkCounter, withChunkCounter } from "../graph/agent-loop/chunk-counter.js";
 import type { ResolvedModelSettings } from "../config/types.js";

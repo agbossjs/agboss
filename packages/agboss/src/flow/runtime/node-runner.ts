@@ -1,5 +1,5 @@
 import { isPaidError } from "../../core/error-families/paid.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";

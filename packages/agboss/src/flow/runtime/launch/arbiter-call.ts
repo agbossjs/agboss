@@ -1,6 +1,6 @@
 import { ConfigError } from "../../../core/error-families/config-errors.js";
 import { chatMessagesOf } from "../../../models/messages.js";
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../../langchain-adapter/messages.js";
 import type { ResolvedModelSettings, RouterModel } from "../../../config/types.js";
 import { chargedCall } from "../../../finops/charged-call.js";
 import { decisionSpendOf } from "../../../finops/failed-decision.js";

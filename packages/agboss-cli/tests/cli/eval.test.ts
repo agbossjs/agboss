@@ -97,6 +97,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval find-provenance",
       "eval mine-traces",
       "eval score-traces",
+      "eval shadow-replay",
     ]);
   });
 

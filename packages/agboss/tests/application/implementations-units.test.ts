@@ -3,7 +3,7 @@
  * class its providers list that extends the contract, else the built-in default; the line `describe` prints for it, and
  * which built-in implementations keep their data in memory (lost on restart, not shared by instances).
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { provide } from "../../src/components/injection.js";
 import {

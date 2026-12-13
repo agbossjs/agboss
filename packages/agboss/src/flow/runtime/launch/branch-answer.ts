@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { compensationsOfBranch, type CompensationEntry } from "../../compensation.js";
 import type { FrameSpec } from "../../context/frame.js";

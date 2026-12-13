@@ -1,4 +1,4 @@
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import { resolveSettings } from "../../src/llm/registry.js";
 import { createLlmRouter } from "../../src/routers/index.js";

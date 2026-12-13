@@ -1,0 +1,8 @@
+workflows:
+  shadow-desk-workflow:
+    agents:
+      shadow-desk-agent:
+        model: shadow/next
+    routers:
+      shadow-triage-router:
+        model: shadow/next

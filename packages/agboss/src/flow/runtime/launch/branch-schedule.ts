@@ -1,4 +1,4 @@
-import { isGraphInterrupt } from "@langchain/langgraph";
+import { isGraphInterrupt } from "../../../langchain-adapter/graph.js";
 import type { Class } from "../../../components/injection.js";
 
 /**

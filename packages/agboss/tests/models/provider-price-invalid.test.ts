@@ -4,7 +4,7 @@
  * the price throws before any cost is recorded. The message names the provider, the field and the value's
  * kind, never a model or a text.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
 import { markedFallbackMessage } from "../../src/models/fallback.js";

@@ -1,6 +1,7 @@
 import { LedgerState, ledgerMarkOf } from "../../../finops/ledger-mark.js";
-import { interrupt, type BaseCheckpointSaver } from "@langchain/langgraph";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
+import { interrupt } from "../../../langchain-adapter/graph.js";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { ExecutionRecordStatus } from "../../../infrastructure/execution-record.repository.js";
 import type {
   ChildExecutionQueueRepository,

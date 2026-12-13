@@ -2,7 +2,7 @@
  * #261 PR 3 on the SQLite implementations (#265 S69 e): the paused executions are keyed by tenant +
  * thread and the checkpoints tagged with the run's tenant.
  */
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { emptyCheckpoint } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../../src/app/types.js";
 import type { PausedExecution } from "../../../src/app/paused-runs.js";

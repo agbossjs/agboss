@@ -1,4 +1,4 @@
-import type { UsageMetadata } from "@langchain/core/messages";
+import type { UsageMetadata } from "../../langchain-adapter/messages.js";
 import type { TokenUsage } from "../../finops/usage.js";
 
 /**

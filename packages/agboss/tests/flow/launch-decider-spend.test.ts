@@ -3,7 +3,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: the spend of a model's yes/no decision (a router's launch, an arbiter's judgement) — a paid call is
  * recorded whether its answer is read or fails to parse, so the ledger holds what the model charged.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import {
   createLaunchDecider,

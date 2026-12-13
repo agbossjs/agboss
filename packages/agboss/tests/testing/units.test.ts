@@ -1,4 +1,4 @@
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { McpServerClient } from "../../src/mcp/index.js";
 import type { ResolvedModelSettings } from "../../src/config/types.js";

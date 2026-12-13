@@ -4,7 +4,7 @@
  * `runOnce` hold is opened in the same tick, and the hold ends a few turns later: the method must
  * then succeed — its statements queued behind the hold, never run inside it ("unreachable").
  */
-import { emptyCheckpoint, type CheckpointMetadata } from "@langchain/langgraph";
+import { emptyCheckpoint, type CheckpointMetadata } from "../../../src/langchain-adapter/index.js";
 import { beforeAll, describe, expect, it } from "vitest";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";

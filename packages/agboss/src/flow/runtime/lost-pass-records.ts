@@ -1,5 +1,5 @@
 import { ComponentKind } from "./records.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { usd } from "../../units/index.js";
 import { CostSource, NO_PROVIDER, ZERO_USAGE, type UsageRecord } from "../../finops/usage.js";
 import { extractRunContext } from "../../core/run-context.js";

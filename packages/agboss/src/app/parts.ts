@@ -5,7 +5,7 @@ import { ComponentOptions } from "../components/component-options.js";
 import { BranchErrors } from "../flow/runtime/launch/branch-end.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
 import type { JudgeInstance } from "../components/judge-decorators.js";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import type { KnowledgeSource } from "../rag/types.js";
 import { rerankerBindingOf } from "../llm/registry.js";

@@ -1,6 +1,5 @@
 import { StepError } from "../../../core/error-families/step-errors.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { RunnableLambda } from "@langchain/core/runnables";
+import { type RunnableConfig, RunnableLambda } from "../../../langchain-adapter/runnables.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import type { FlowEdge } from "../../analyse/flow-graph.js";
 import { QuorumKind } from "../../ast.js";

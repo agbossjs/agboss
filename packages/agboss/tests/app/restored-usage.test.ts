@@ -5,8 +5,12 @@
  * one mark back, a `Date`, on every read — the latest, one by id, the list and the pending writes.
  * On LangGraph's `MemorySaver` and `SqliteCheckpointSaver`.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, MemorySaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  MemorySaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { LedgerState } from "../../src/finops/ledger-mark.js";

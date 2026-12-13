@@ -3,8 +3,8 @@ import { createAppDeps, type AppDeps, type AppDepsOptions } from "./app/app-deps
 import type { ModelGateway } from "./llm/gateway.js";
 import { applicationOf } from "./application/assemble.js";
 import type { Class } from "./components/index.js";
-import type { Graph } from "@langchain/core/runnables/graph";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { Graph } from "./langchain-adapter/graph.js";
+import type { RunnableConfig } from "./langchain-adapter/runnables.js";
 import { studioGraph } from "./graph/studio-graph.js";
 
 /**

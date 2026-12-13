@@ -1,4 +1,4 @@
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import type { ProviderCalls } from "../models/calls/provider-calls.js";
 import { FallbackChatModel } from "../models/fallback-chat-model.js";

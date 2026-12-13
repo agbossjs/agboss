@@ -1,7 +1,6 @@
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
-import type { BaseLanguageModelInput } from "@langchain/core/language_models/base";
-import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
-import type { Runnable } from "@langchain/core/runnables";
+import type { CallbackManagerForLLMRun, Runnable } from "../langchain-adapter/runnables.js";
+import type { BaseLanguageModelInput } from "../langchain-adapter/models.js";
+import { AIMessage, AIMessageChunk, type BaseMessage } from "../langchain-adapter/messages.js";
 import { markedFallbackMessage, presentFields } from "./fallback.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 import { EventStreamError } from "./calls/event-stream-guard.js";

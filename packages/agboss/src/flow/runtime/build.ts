@@ -1,5 +1,6 @@
 import { ComponentKind } from "./records.js";
-import { END, Send, START, StateGraph, type BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
+import { END, Send, START, StateGraph } from "../../langchain-adapter/graph.js";
 import { answerReadingOf, loopPoliciesOf } from "./loop-policies.js";
 import { agentDefinitions } from "../../graph/agent-definitions.js";
 import { workflowIdentityOf } from "./workflow-keys.js";

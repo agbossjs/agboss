@@ -125,6 +125,12 @@ export const SHARDS = {
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
   replay: replay.replayShard(),
+  // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
+  // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
+  shadow: {
+    configFile: "vitest.mutation-shadow.config.ts",
+    mutate: ["src/eval/shadow/*.ts"],
+  },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
   // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks

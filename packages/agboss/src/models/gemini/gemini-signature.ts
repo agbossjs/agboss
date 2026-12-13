@@ -1,4 +1,4 @@
-import type { ToolCall } from "@langchain/core/messages";
+import type { ToolCall } from "../../langchain-adapter/messages.js";
 import { modelIdOf } from "./gemini-capabilities.js";
 import { isRecord } from "../calls/event-stream.js";
 

@@ -1,5 +1,5 @@
 import { it } from "vitest";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";

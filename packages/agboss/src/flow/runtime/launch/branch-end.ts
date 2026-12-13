@@ -1,6 +1,6 @@
 import { StepError } from "../../../core/error-families/step-errors.js";
 import { LimitError } from "../../../core/error-families/limit-errors.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { handedOverOf, recordedHandOver } from "../../../app/handed-over.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
 import { ExecutionCancelledError } from "../../../core/errors.js";

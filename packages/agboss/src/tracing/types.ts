@@ -1,4 +1,4 @@
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { TracerProvider } from "@opentelemetry/api";
 
 /** What a trace is about: the workflow, the conversation thread, the run and its tenant (#261). */

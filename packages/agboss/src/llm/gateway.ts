@@ -3,7 +3,7 @@ import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decisi
 import { pricedDecisionRecord } from "../finops/decision-price.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { ModelPricing } from "../models/model-pricing.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import {
   createJevRouter,

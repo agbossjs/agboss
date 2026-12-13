@@ -1,5 +1,5 @@
 import type { ShownContent } from "../models/messages.js";
-import type { ContentBlock, MessageContent } from "@langchain/core/messages";
+import type { ContentBlock, MessageContent } from "../langchain-adapter/messages.js";
 
 /** Converts a string or array of blocks into an array of blocks. */
 export function toBlocks(content: MessageContent): ContentBlock[] {

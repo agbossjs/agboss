@@ -26,6 +26,7 @@ eslint.config.js
 eslint.tests.js
 examples
 knip.jsonc
+langchain-matrix.json
 package-lock.json
 package.json
 packages

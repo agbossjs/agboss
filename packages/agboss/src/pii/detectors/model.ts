@@ -1,5 +1,5 @@
 import { PiiError } from "../../core/error-families/limit-errors.js";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../../langchain-adapter/messages.js";
 import { z } from "zod";
 import { recordUsage, type UsageRecord } from "../../finops/usage.js";
 import type { ModelBinding } from "../../llm/registry.js";

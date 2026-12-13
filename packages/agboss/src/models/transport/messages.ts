@@ -5,9 +5,8 @@ import {
   ToolMessage,
   type BaseMessage,
   type MessageContent,
-} from "@langchain/core/messages";
-import type { BindToolsInput } from "@langchain/core/language_models/chat_models";
-import { convertToOpenAITool } from "@langchain/core/utils/function_calling";
+} from "../../langchain-adapter/messages.js";
+import { type BindToolsInput, convertToOpenAITool } from "../../langchain-adapter/models.js";
 import { partOfBlock, partsOfContent } from "../content.js";
 import {
   ModelProviderMessageRole,

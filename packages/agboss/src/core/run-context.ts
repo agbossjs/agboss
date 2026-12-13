@@ -1,5 +1,5 @@
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
 import { ExecutionCancelledError } from "./errors.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { Clock, systemClock } from "../infrastructure/clock.js";

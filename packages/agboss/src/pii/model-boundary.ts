@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { AIMessage, type BaseMessage, type MessageContent } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, type MessageContent } from "../langchain-adapter/messages.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { PiiFinding } from "./masking.js";
 import type { PiiPolicySet } from "./policy-set.js";

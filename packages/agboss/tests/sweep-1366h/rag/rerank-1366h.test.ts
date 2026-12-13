@@ -7,8 +7,10 @@ import { usd } from "../../../src/units/index.js";
  * stays aborted; the spans hold what the reranker was asked and why it fell back.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { AsyncLocalStorageProviderSingleton } from "@langchain/core/singletons";
+import {
+  BaseCallbackHandler,
+  AsyncLocalStorageProviderSingleton,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { withModelReading, type ModelReadingMask } from "../../../src/pii/model-boundary.js";
 import { rerankedRetrieval, type BoundReranker, type RerankCall } from "../../../src/rag/rerank.js";

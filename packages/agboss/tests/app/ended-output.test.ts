@@ -4,7 +4,7 @@
  * checkpoints are forgotten — finish, masked output with its DTO's prototype, spend.
  */
 import { ComponentKind } from "../../src/flow/runtime/records.js";
-import { END, START, StateGraph } from "@langchain/langgraph";
+import { END, START, StateGraph } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { endedResultOf } from "../../src/app/ended-output.js";
 import { Text } from "../../src/dto/index.js";

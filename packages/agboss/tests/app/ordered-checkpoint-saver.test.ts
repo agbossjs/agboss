@@ -4,8 +4,12 @@
  * clock steps back a newer checkpoint's id sorts first. On LangGraph's `MemorySaver` (the in-memory
  * default) and `SqliteCheckpointSaver`; PostgreSQL runs the same in agbossjs/postgres.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, MemorySaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  MemorySaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { OUT_OF_ORDER } from "../../src/app/checkpoint-keys.js";

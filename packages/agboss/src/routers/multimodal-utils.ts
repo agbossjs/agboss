@@ -1,4 +1,4 @@
-import type { ContentBlock, MessageContent } from "@langchain/core/messages";
+import type { ContentBlock, MessageContent } from "../langchain-adapter/messages.js";
 
 /** Extracts all text from a multimodal content, ignoring images. */
 export function extractText(content: MessageContent): string {

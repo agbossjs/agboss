@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { BaseCheckpointSaver, CheckpointTuple } from "@langchain/langgraph";
+import type { BaseCheckpointSaver, CheckpointTuple } from "../../langchain-adapter/checkpoints.js";
 import {
   CheckpointRow,
   checkpointOf,

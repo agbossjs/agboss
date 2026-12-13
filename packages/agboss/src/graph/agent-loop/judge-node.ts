@@ -1,4 +1,4 @@
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../langchain-adapter/messages.js";
 import { verdictOfJudge } from "../../judges/declarative-judge.js";
 import type {
   AnyJudgeInput,

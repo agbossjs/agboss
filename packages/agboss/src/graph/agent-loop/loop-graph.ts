@@ -1,4 +1,5 @@
-import { END, START, StateGraph, type BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
+import { END, START, StateGraph } from "../../langchain-adapter/graph.js";
 import { makeAnswerNode } from "./answer-node.js";
 import { makeJudgeNode } from "./judge-node.js";
 import { makeApprovalNode } from "./approval-node.js";
@@ -17,7 +18,7 @@ import {
   type AgentLoopUpdate,
   type ToolTask,
 } from "./state.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { inLoopFrame } from "../../flow/context/frame.js";
 import type { AsyncNode } from "../types.js";
 import { makeToolNode } from "./tools-node.js";

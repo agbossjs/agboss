@@ -1,7 +1,7 @@
 import { asDeclared } from "../../src/models/model-pricing.js";
 import { usd } from "../../src/units/index.js";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it, vi } from "vitest";
 import { costCategoryOf, recordReportedCost } from "../../src/finops/usage.js";
 import { gatherKnowledge } from "../../src/graph/nodes/knowledge.js";

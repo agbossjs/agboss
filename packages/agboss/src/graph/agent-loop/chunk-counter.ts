@@ -1,6 +1,5 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { Callbacks } from "@langchain/core/callbacks/manager";
-import type { BaseMessage } from "@langchain/core/messages";
+import { BaseCallbackHandler, type Callbacks } from "../../langchain-adapter/runnables.js";
+import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import { earlierUsageRecordsOf, partialUsageRecordsOf } from "../../finops/partial-usage.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { AgentLoopDeps } from "./deps.js";

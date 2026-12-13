@@ -3,7 +3,7 @@ import type {
   MessageContent,
   ToolCall,
   UsageMetadata,
-} from "@langchain/core/messages";
+} from "../langchain-adapter/messages.js";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
