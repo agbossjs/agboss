@@ -1302,16 +1302,7 @@ export interface IntentDriftSuspected {
 }
 
 // @public
-export interface IntentEvidence {
-    // (undocumented)
-    readonly clusterId: string;
-    // (undocumented)
-    readonly executionIds: readonly string[];
-    // (undocumented)
-    readonly mineRunId: string;
-    // (undocumented)
-    readonly summary: string;
-}
+export type IntentEvidence = MineTracesEvidence | TriageIntentEvidence;
 
 // @public
 export const isPassExpected: (kind: JudgeFixtureKind) => boolean;
@@ -1441,6 +1432,20 @@ export interface JudgeTrial {
 }
 
 // @public
+export interface MineTracesEvidence {
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly kind?: "mine-traces";
+    // (undocumented)
+    readonly mineRunId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
 export const mustClarify: () => VariantRelation;
 
 // @public
@@ -1556,6 +1561,26 @@ export interface ToolInvariant<TTool extends Class<ToolHandler<never, unknown>> 
 export const toolInvariant: <const TTool extends Class<ToolHandler<never, unknown>>>(tool: TTool, holds: (input: ToolInputOf<InstanceType<TTool>>) => boolean) => ToolInvariant<TTool>;
 
 // @public
+export interface TriageIntentEvidence {
+    // (undocumented)
+    readonly answers: {
+        readonly ruleChanged: "yes";
+        readonly cohorts: readonly string[];
+        readonly newBehaviourWanted: "yes";
+    };
+    // (undocumented)
+    readonly caseIds: readonly string[];
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly kind: "eval-triage";
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
 export const turn: <const TInput>(input: TInput, options?: {
     readonly pauses?: readonly EvalPauseStep[];
     readonly tools?: EvalToolExpectations;
@@ -1652,9 +1677,16 @@ export enum VariantRelationKind {
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "mineRunId".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "executionIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "runId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "caseIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "answers".
 // src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "toolCalls".

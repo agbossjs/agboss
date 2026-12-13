@@ -460,6 +460,20 @@ What an execution did step by step is in its result and record too (#395), not o
   `invalid_tool_calls`) is an `InvalidArguments` call, counted in `validationAttempts` — the model
   reads why and tries again; a truncated answer is an invalid answer.
 
+## Operator directives (#1529)
+
+`onExecutionSteered(event: ExecutionSteeredEvent)` is told once per outcome of an operator's directive
+([Pauses](Pauses#steering-an-execution-appsteer-1529)): `steerId`, `outcome` (`SteerOutcome.Recorded`, `Superseded`,
+`Consumed`, `MissedTargetAgent`), `targetAgent?`, and for a consumption `consumedBy` / `consumedByExecutionId` (a child's
+id when a child's agent read it) — on the root execution's identity (a consumption: the step's). It never carries the
+instruction or who steered: the actor is only in the status history and the execution history's `steers[]`, under the
+actor write guard. The framework's log says `steer.recorded`, `steer.superseded`, `steer.consumed` (information) and
+`steer.missed-target-agent` (a warning), with the execution's ids only; the active OpenTelemetry span, when there is one,
+gets the event `agboss.steer.<outcome>` (`agboss.steer.id`, `agboss.steer.outcome`, `agboss.steer.target_agent`,
+`agboss.steer.consumed_by`) and, for a miss, the attribute `agboss.steer.outcome = "missed-target-agent"`. The lease-scoped
+audit log (`ExecutionAuditLogRepository`) is untouched: a paused tree has no lease token. A history store that fails is a
+warning (`steer.history-unwritten`), never the step's or the call's failure.
+
 ## PII in events, logs, traces and the record
 
 Every event an observer gets, every line of the framework's log, every span a trace exports and

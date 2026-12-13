@@ -171,6 +171,7 @@ describe("#1316b: the tree's end marks its owner completed", () => {
         container: { get: () => stores.files },
         config: { name: "file-review-workflow" },
         turns: { forgetStatusHistory: () => Promise.resolve() },
+        steering: { leases: { pendingSteerOf: () => Promise.resolve(undefined) } },
       },
       trees: { deleteAllInTree: () => Promise.resolve() },
       clock: stores.clock,

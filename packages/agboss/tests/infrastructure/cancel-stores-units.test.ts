@@ -268,6 +268,7 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
       hold_build: null,
       owner_id: null,
       thread_id: null,
+      pending_steer: null,
     });
     expect(rowOf(connection, "root", "execution_leases")).toBeUndefined();
   });

@@ -1249,6 +1249,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/rag/sqlite-fts-fingerprint.ts",
     "src/rag/sqlite-fts-write.ts",
     "src/rag/sqlite-fts-key.ts",
+    "src/rag/sqlite-fts-open.ts",
     "src/rag/sqlite-fts.ts",
     "src/rag/scope-checks.ts",
     "src/rag/types.ts",
@@ -1879,6 +1880,15 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/surrogate/scalars.ts",
       "src/pii/surrogate/stream.ts",
       "src/pii/surrogate/trace.ts",
+    ],
+  ),
+  ...reviewed(
+    "the shapes of an operator's directive (#1529): interfaces and a type of the call's arguments, no logic — the fence row's directive and its recording (execution-steer.ts), the seam a tree reads it through (steer-seam.ts), `app.steer`'s options and output (steer-types.ts); and the budgets an application lists (budget-listing.ts, an interface moved out of app-deps.ts to make room for the seam on `AppDeps`); everything that reads or writes them is in the shard `steer`; covered by tests/app/steer.test.ts and the lease contract's #1529 cases",
+    [
+      "src/app/budget-listing.ts",
+      "src/app/steer-types.ts",
+      "src/graph/agent-loop/steer-seam.ts",
+      "src/infrastructure/execution-steer.ts",
     ],
   ),
   ...reviewed(

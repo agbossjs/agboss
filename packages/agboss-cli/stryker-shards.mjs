@@ -261,4 +261,19 @@ export const SHARDS = {
       "src/eval/period-spend-store.ts",
     ],
   },
+  // #1558: `agboss eval triage` — the precheck order that locks an invariant into regression, the clusters, the closed
+  // questions and the plan hash that binds an answer to them, the answers' checks and the drafts they make: a mutant no test
+  // kills is an invariant offered as an intent change, a "not sure" taken for a yes, a statement invented or an answer
+  // applied to another plan
+  "eval-triage": {
+    configFile: "vitest.mutation-eval-triage.config.ts",
+    mutate: [
+      "src/eval/triage-answers.ts",
+      "src/eval/triage-apply.ts",
+      "src/eval/triage-clusters.ts",
+      "src/eval/triage-drafts.ts",
+      "src/eval/triage-questions.ts",
+      "src/eval/triage-write.ts",
+    ],
+  },
 };

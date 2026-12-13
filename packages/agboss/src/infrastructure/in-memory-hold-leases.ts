@@ -13,12 +13,17 @@ import {
   latchedInMemoryHoldLift,
   raisedInMemoryHold,
 } from "./in-memory-hold-mark.js";
-import type { StoreClock } from "./clock.js";
+import { lazyLoad, type StoreClock } from "./clock.js";
+import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
+
+/** The steer's module (#1529): loaded with the first steer, each operation one synchronous step after it. */
+const steers = () => lazyLoad(import("./in-memory-steer.js"));
 
 /**
  * The framework's hold of a tree on the in-memory lease store (#1458, ADR-0040): `raiseFrameworkHold`,
  * `clearFrameworkHold` and `listFrameworkHolds` over the tree-fence rows, the base of
- * `InMemoryExecutionLeaseRepository` (as the cluster mirror is) to keep that file under the line limit.
+ * `InMemoryExecutionLeaseRepository` (as the cluster mirror is) to keep that file under the line limit —
+ * and an operator's pending directive on the same rows (#1529, `recordSteer` … `clearSteer`).
  */
 export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
   protected abstract readonly clock: Pick<StoreClock, "now">;
@@ -54,5 +59,26 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     return Promise.resolve(heldInMemory(this.database, query));
+  }
+
+  async recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded> {
+    const { recordedInMemorySteer } = await steers();
+    return recordedInMemorySteer(this.database, tree, recording, this.clock.now().getTime());
+  }
+
+  async pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined> {
+    return (await steers()).inMemorySteerOf(this.database, tree);
+  }
+
+  async claimSteer(
+    tree: ExecutionTree,
+    steerId: string,
+    claimKey: string,
+  ): Promise<SteerClaim | undefined> {
+    return (await steers()).claimedInMemorySteer(this.database, tree, steerId, claimKey);
+  }
+
+  async clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined> {
+    return (await steers()).clearedInMemorySteer(this.database, tree, steerId);
   }
 }

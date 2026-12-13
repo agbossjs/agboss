@@ -751,6 +751,27 @@ regressed · claude-haiku · refunds-eval-suite: refund-within-policy
   `[judge.same-model-family]` is checked for each profile against the models and judges its runs ran on, and said in the
   warnings.
 
+### Guided triage of failed cases: `agboss eval triage` (#1558)
+
+When approved cases go red after a prompt, policy or model edit, someone must tell a **regression** from an **intent change**
+before anything is signed. `agboss eval triage --report <run.json>` does the deterministic part at `$0` and offline, and the
+`agboss-evolve` skill (Playbook 6) drives it through the coding agent's own question tool.
+
+1. **Plan (no `--answers`).** Judge-unreliable, simulator-invalid, suspected-provider-drift and inconclusive failures go to their
+   remediation with no question; every invariant case (an invariant, security, path-scope, compensation, budget, tenancy or pii
+   cohort, a ledger invariant, a case whose tool invariant failed) is locked into `regression`; a stale case whose signature moved
+   nothing that says what is right is `structural`. The rest are clustered by (workflow, node, non-invariant cohorts, failed checks,
+   agreeing `mine-traces` drafts), so 50 red cases with two causes are two sets of three closed questions: did a rule change, for
+   which cohorts, and is the new outcome wanted. `--per-case`, or an answer of `{ "decision": "split" }`, asks one case at a time.
+   The plan is structure only; run text appears only with `--show-text`, marked untrusted.
+2. **Answers (`--answers`).** The file binds to the plan's `planHash`. `no` is a regression, "not sure" is `undecided` (never an
+   intent change), `yes` with a cohort, a wanted outcome and the person's own statement is an `intent-change-candidate`. With
+   `--write-intents` one unsigned draft is written per (workflow, cohorts, statement): the statement, `scope.cohorts`, and an
+   `eval-triage` entry in `evidence` (the run, the cluster, the case ids and the answers — part of the signed surface); an agreeing
+   `mine-traces` draft is completed with its own evidence kept.
+3. **Hand-over.** The commands a person types are printed: `agboss eval approve --item intent-change:<workflow>/<id>`, then
+   `agboss eval approve --item case:… --intent <workflow>/<id>`. Triage never signs and never touches `eval/approvals.jsonl`.
+
 ### Production traffic through a candidate: `agboss eval shadow-replay` (#1477)
 
 Before a cutover — a new model, a prompt, a refactored workflow — run last week's real traffic through the candidate
