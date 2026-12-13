@@ -33,37 +33,54 @@ const WELL_FORMED = "#700: every result has a non-empty text and source; a score
 const SHARED_CORPUS = "#818 shared: one corpus";
 const SHARED_REINDEX = "#818 shared: re-index replaces the corpus";
 const EVERY_TENANT_SERVED = "#818 shared: a tenant it never saw";
+const IDS =
+  "#1519: every passage's id is `${source}#${chunkIndex}`, the same on every retrieval and after an unchanged re-index";
+const DELETE_ONE = "#1519: deleteScope of one scope erases its passages only";
+const DELETE_TENANT =
+  "#1519: deleteScope with no scopeId erases every scope of the tenant (a tenant's erasure), never another tenant's";
 /** The cases whose retrievals find passages: each goes through the reranker. */
-const RETRIEVING = [ISOLATION, NEAR, REINDEX, TOP_K, COST, WELL_FORMED];
+const RETRIEVING = [
+  ISOLATION,
+  NEAR,
+  REINDEX,
+  TOP_K,
+  COST,
+  WELL_FORMED,
+  IDS,
+  DELETE_ONE,
+  DELETE_TENANT,
+];
 
 describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite", () => {
-  it("the sound source passes every case (7)", () => {
+  it("the sound source passes every case (10)", () => {
     const cases = run.cases.filter((found) => found.suites[0] === "RAG source contract (sound)");
-    expect(cases.map((found) => found.state)).toEqual(Array(7).fill("pass"));
+    expect(cases.map((found) => found.state)).toEqual(Array(10).fill("pass"));
   });
 
-  it("#799 AC2: a sound reranker in place passes every case (7)", () => {
+  it("#799 AC2: a sound reranker in place passes every case (10)", () => {
     const cases = run.cases.filter(
       (found) => found.suites[0] === "RAG source contract (sound, reranked)",
     );
-    expect(cases.map((found) => found.state)).toEqual(Array(7).fill("pass"));
+    expect(cases.map((found) => found.state)).toEqual(Array(10).fill("pass"));
   });
 
   it.each([
     // its re-index of one tenant replaces the other's too
-    ["ignores the tenant", [ISOLATION, NEAR, REINDEX]],
+    ["ignores the tenant", [ISOLATION, NEAR, REINDEX, DELETE_ONE, DELETE_TENANT]],
     ["folds the tenant id", [NEAR]],
     ["appends on re-index", [REINDEX]],
     ["ignores topK", [TOP_K]],
     ["ignores the signal", [ABORT]],
     ["reports NaN", [COST]],
-    ["ignores the tenant, reranked", [ISOLATION, NEAR, REINDEX]],
+    ["ignores the tenant, reranked", [ISOLATION, NEAR, REINDEX, DELETE_ONE, DELETE_TENANT]],
+    ["changes its ids", [IDS]],
+    ["erases every scope", [DELETE_ONE, DELETE_TENANT]],
   ])("a source that %s fails %j only", (target, expected) => {
     expect(failedOf(target)).toEqual(expected);
   });
 
   it.each(["shared", "shared, reranked"])(
-    "#818 AC5: a %s corpus passes the Shared cases and the cases of every scope (7)",
+    "#818 AC5: a %s corpus passes the Shared cases and the cases of every scope (8)",
     (target) => {
       const cases = run.cases.filter(
         (found) => found.suites[0] === `RAG source contract (${target})`,
@@ -76,8 +93,9 @@ describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite"
         SHARED_CORPUS,
         SHARED_REINDEX,
         EVERY_TENANT_SERVED,
+        IDS.split(" — ")[0],
       ]);
-      expect(cases.map((found) => found.state)).toEqual(Array(7).fill("pass"));
+      expect(cases.map((found) => found.state)).toEqual(Array(8).fill("pass"));
     },
   );
 
@@ -88,6 +106,7 @@ describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite"
       SHARED_CORPUS,
       SHARED_REINDEX,
       EVERY_TENANT_SERVED,
+      IDS,
     ]);
   });
 

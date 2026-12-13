@@ -31,3 +31,9 @@ export {
 } from "./reranker.decorator.js";
 export { SqliteFtsRagSource, type SqliteFtsOptions } from "./sqlite-fts.js";
 export type { SqliteFtsDirectory, SqliteFtsDirectoryKey } from "./sqlite-fts-directory.js";
+export {
+  Embeddings,
+  type EmbedOptions,
+  type EmbeddedBatch,
+  type EmbeddedQuery,
+} from "../components/embeddings.js";

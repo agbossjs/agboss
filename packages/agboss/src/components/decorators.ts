@@ -252,6 +252,16 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
    * unpinned external dependency that an eval never replays.
    */
   readonly version?: string;
+  /**
+   * The embedding model of its vectors (#1519): served by a `ModelKind.Embeddings` provider of the application
+   * — `embeddingProvider`, else the one that serves it (`[model.unserved-embedding-model]`). The source embeds
+   * with the injected `Embeddings`; the pipeline charges what it spends to the call, once.
+   */
+  readonly embeddingModel?: string;
+  /** The length of its vectors (a whole number from 1, `[rag.invalid-dimensions]`): asked of the model, checked in every answer. */
+  readonly dimensions?: number;
+  /** The `@ModelProvider` of `embeddingModel` when the application has several embeddings providers. */
+  readonly embeddingProvider?: Class;
   readonly deps?: D;
 }
 

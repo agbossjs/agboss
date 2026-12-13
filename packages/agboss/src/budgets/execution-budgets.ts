@@ -281,6 +281,11 @@ export class BudgetMeter implements BudgetCheck {
     return leastLeft(this.records, cap, (record) => this.#spentOf(record, spent, now));
   }
 
+  /** The budget `extra` more spend would exhaust now, as its error (#1519); none when all have room. */
+  breachIf(extra: Spend): LimitError.Budget | undefined {
+    return this.#breachOf(plus(this.#executionSpent(), extra), [], []);
+  }
+
   /** What the execution may still spend now: the least any of its budgets has left. */
   remaining(): number {
     return this.#left("maxSpend", this.#executionSpent());

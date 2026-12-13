@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import { RagScope } from "../../rag/types.js";
 import { SHARED_CASES } from "./rag-source-shared.cases.js";
+import { ID_AND_ERASURE_CASES } from "./rag-source-erasure.cases.js";
 import {
   DOCS,
   isLedgerCost,
@@ -203,4 +204,5 @@ export const RAG_SOURCE_CASES: readonly RagContractCase[] = [
   cost,
   shape,
   ...SHARED_CASES,
+  ...ID_AND_ERASURE_CASES,
 ];

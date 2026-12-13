@@ -4,8 +4,16 @@ import { DecisionError } from "../core/error-families/decision-errors.js";
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type { GatewayOverProviders } from "../app/models.js";
 import { providerKindsOf } from "../models/resolution.js";
+import { directoryOf } from "../models/workflow-models.js";
+import { embeddingBatchSizeIn } from "../llm/provider-clients.js";
 import type { ProviderKinds } from "../models/use-purpose.js";
-import { type DecideSpec, type DecisionSpec, type ModelGateway } from "../llm/gateway.js";
+import {
+  type DecideSpec,
+  type DecisionSpec,
+  type EmbedSpec,
+  type EmbeddingOutcome,
+  type ModelGateway,
+} from "../llm/gateway.js";
 import type { RouteOutcome } from "../routers/index.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { VcrMode } from "./vcr-mode.js";
@@ -172,6 +180,34 @@ async function decideOf(
 }
 
 /**
+ * An embeddings batch (#1519): recorded from `real` under its caller and request (the model, its provider,
+ * the texts, the dimensions and the task), or replayed with its vectors and its recorded spend — no network.
+ */
+async function embedOf(
+  cassette: Cassette,
+  real: () => ModelGateway,
+  spec: EmbedSpec,
+): Promise<EmbeddingOutcome> {
+  const { caller, model, modelProvider, texts, dimensions, taskType } = spec;
+  const hash = requestHashOf({ model, modelProvider, texts, dimensions, taskType });
+  if (!cassette.records(caller, hash)) {
+    const stored = cassette.embed(caller, hash);
+    return {
+      vectors: stored.vectors.map((vector) => Float32Array.from(vector)),
+      usage: stored.usage,
+      ...(stored.modelVersion === undefined ? {} : { modelVersion: stored.modelVersion }),
+    };
+  }
+  const embed = real().embed;
+  if (embed === undefined)
+    throw new TestSetupError({ message: `the recording gateway cannot embed (${model})` });
+  const outcome = await embed(spec);
+  const vectors = outcome.vectors.map((vector) => [...vector]);
+  cassette.record({ kind: "embed", key: caller, request: hash, outcome: { ...outcome, vectors } });
+  return outcome;
+}
+
+/**
  * A gateway over a cassette: every chat model (agents, judges, compaction) and every decision
  * (routers, guards — Jev and LLM alike) and every judge's `decide` answers from it, or, while recording, from `real`
  * — created on the first recorded call, so a replay never builds a provider client or needs a key.
@@ -180,6 +216,7 @@ export function vcrGateway(
   cassette: Cassette,
   real: () => ModelGateway,
   kinds: ProviderKinds = new Map(),
+  batchSize?: ModelGateway["embeddingBatchSize"],
 ): ModelGateway {
   return {
     kindOf: (modelProvider) => (modelProvider === undefined ? undefined : kinds.get(modelProvider)),
@@ -188,6 +225,9 @@ export function vcrGateway(
         real().chatModel(spec),
       ),
     decide: (spec) => decideOf(cassette, real, spec),
+    embed: (spec) => embedOf(cassette, real, spec),
+    // the batches of a replay are those of its recording: the driver's size, read with no connection
+    ...(batchSize === undefined ? {} : { embeddingBatchSize: batchSize }),
     routeTo: async (spec): Promise<RouteOutcome> => {
       const key = routerKeyOf(spec.router);
       const request = decisionRequestOf(spec);
@@ -227,6 +267,8 @@ export function vcrGatewayOverProviders(
     cassetteHashesOf(workflows),
     report,
   );
-  const kinds = providerKindsOf(workflows.flatMap((workflow) => workflow.modelProviders));
-  return (real) => vcrGateway(cassette, real, kinds);
+  const providers = workflows.flatMap((workflow) => workflow.modelProviders);
+  const kinds = providerKindsOf(providers);
+  const batchSize = embeddingBatchSizeIn(directoryOf([...new Set(providers)]));
+  return (real) => vcrGateway(cassette, real, kinds, batchSize);
 }

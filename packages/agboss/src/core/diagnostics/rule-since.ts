@@ -99,6 +99,7 @@ export const SINCE_TEXT = `
   tool-interceptor.unknown-hook tool-interceptor.unresolved-tool vcr.record-in-ci
   workflow.file-policy-required working-calendar.duplicate-name working-calendar.invalid
 0.1.3:
+  model.unserved-embedding-model rag.invalid-dimensions
   tool.missing-preferred-tool tool.unknown-parameter-prompt limits.loop-policy-invalid
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration

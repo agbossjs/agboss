@@ -15,6 +15,7 @@ import { budgetOf, BudgetScope, type BudgetHandler, type BudgetMeta } from "./bu
 import type { BudgetPeriod } from "./budget.js";
 import { periodStartOf } from "./budget-period.js";
 import type { Spend } from "./budget-spend.js";
+import type { LimitError } from "../core/error-families/limit-errors.js";
 import { overlaidAttachedOf } from "./budget-rules.js";
 import type { OverlaidBudgets } from "./budget-overlay.js";
 import type { ExecutionDeadline } from "./execution-deadline.js";
@@ -53,6 +54,11 @@ export interface BudgetCheck {
   readonly remainingTokens?: () => number;
   /** The execution's deadline (#398 PR 2), when it has one: what its mesh calls claim of it. */
   readonly deadline?: ExecutionDeadline | undefined;
+  /**
+   * The budget the execution would exhaust if it spent `extra` more now, as its error (#1519: an embeddings
+   * batch's worst case is checked before it is sent); none when every budget has room for it.
+   */
+  readonly breachIf?: (extra: Spend) => LimitError.Budget | undefined;
 }
 
 /** Spend kept as it is: nothing writes it. */

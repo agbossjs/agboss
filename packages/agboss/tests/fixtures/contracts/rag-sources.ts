@@ -1,6 +1,7 @@
 import { usd, type Usd } from "../../../src/units/index.js";
 import { RagSource } from "../../../src/rag/rag-source.js";
 import type {
+  RagDeleteOptions,
   RagIndexReport,
   RagIndexOptions,
   RagRetrieval,
@@ -25,6 +26,10 @@ export interface ConnectorFlaws {
   readonly ignoresTopK?: boolean;
   readonly ignoresSignal?: boolean;
   readonly costUsd?: number;
+  /** #1519: an id that changes on every retrieval, not `${source}#${chunkIndex}`. */
+  readonly unstableIds?: boolean;
+  /** #1519: an erasure of one scope that erases every scope. */
+  readonly erasesEverything?: boolean;
 }
 
 const wordsOf = (text: string): readonly string[] =>
@@ -34,6 +39,7 @@ const wordsOf = (text: string): readonly string[] =>
 export class MemorySource extends RagSource {
   readonly sources = new Map<string, readonly RagContractDocument[]>();
   private readonly chunks = new Map<string, RagContractDocument[]>();
+  private retrievals = 0;
 
   constructor(private readonly flaws: ConnectorFlaws = {}) {
     super();
@@ -69,10 +75,29 @@ export class MemorySource extends RagSource {
       .filter(({ score }) => score > 0)
       .sort((left, right) => right.score - left.score);
     const taken = this.flaws.ignoresTopK === true ? scored : scored.slice(0, options.topK);
+    this.retrievals += 1;
+    // one chunk a document: its id is `${source}#0`
+    const idOf = (source: string): string =>
+      this.flaws.unstableIds === true ? `${source}#${String(this.retrievals)}x` : `${source}#0`;
     return Promise.resolve({
-      results: taken.map(({ chunk, score }) => ({ ...chunk, score })),
+      results: taken.map(({ chunk, score }) => ({ ...chunk, id: idOf(chunk.source), score })),
       costUsd: (this.flaws.costUsd ?? 0) as Usd,
     });
+  }
+
+  /** #1471: the scope's chunks and documents gone (every scope of the tenant: its own scope, keyed by its id). */
+  protected override deleteScope({ tenantId, scopeId }: RagDeleteOptions): Promise<number> {
+    const keys =
+      this.flaws.erasesEverything === true
+        ? [...this.chunks.keys()]
+        : [this.key(scopeId ?? tenantId)];
+    let deleted = 0;
+    for (const key of keys) {
+      deleted += this.chunks.get(key)?.length ?? 0;
+      this.chunks.delete(key);
+      this.sources.delete(key);
+    }
+    return Promise.resolve(deleted);
   }
 
   private sourceKey(scopeId: string): string {

@@ -9,6 +9,7 @@ import type { OptionKeys } from "../../src/components/option-keys.js";
 import * as application from "../../src/components/option-lists/application.js";
 import * as components from "../../src/components/option-lists/components.js";
 import * as flow from "../../src/components/option-lists/flow.js";
+import * as embeddings from "../../src/components/option-lists/embeddings.js";
 import * as gemini from "../../src/components/option-lists/gemini.js";
 import * as infrastructure from "../../src/components/option-lists/infrastructure.js";
 import * as pauses from "../../src/components/option-lists/pauses.js";
@@ -273,7 +274,18 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     ],
   },
   RAG_KEYS: {
-    keys: ["name", "description", "scope", "topK", "reranker", "version", "deps"],
+    keys: [
+      "name",
+      "description",
+      "scope",
+      "topK",
+      "reranker",
+      "version",
+      "embeddingModel",
+      "dimensions",
+      "embeddingProvider",
+      "deps",
+    ],
   },
   RAG_RERANKER_KEYS: {
     keys: [
@@ -569,6 +581,25 @@ const GEMINI: Readonly<Record<string, Shape>> = {
     keys: ["project", "location", "credentials", "tokenUrl", "headers"],
   },
 };
+const EMBEDDINGS: Readonly<Record<string, Shape>> = {
+  OPENAI_COMPATIBLE_EMBEDDINGS_DRIVER_KEYS: {
+    keys: ["baseUrl", "apiKey", "headers", "requestFields", "maxBatchSize", "knownModels"],
+  },
+  GEMINI_EMBEDDINGS_DRIVER_KEYS: {
+    keys: ["apiKey", "baseUrl", "headers", "maxBatchSize", "knownModels"],
+  },
+  VERTEX_GEMINI_EMBEDDINGS_DRIVER_KEYS: {
+    keys: [
+      "project",
+      "location",
+      "credentials",
+      "tokenUrl",
+      "headers",
+      "maxBatchSize",
+      "knownModels",
+    ],
+  },
+};
 const PAUSES: Readonly<Record<string, Shape>> = {
   CHANNEL_INTERPRETER_KEYS: {
     keys: ["name", "description", "model", "modelProvider", "prompt", "promptVariables", "deps"],
@@ -641,6 +672,7 @@ describe("#1356: the key lists of the decorators' options", () => {
     ["application", application, APPLICATION],
     ["components", components, COMPONENTS],
     ["flow", flow, FLOW],
+    ["embeddings", embeddings, EMBEDDINGS],
     ["gemini", gemini, GEMINI],
     ["infrastructure", infrastructure, INFRASTRUCTURE],
     ["pauses", pauses, PAUSES],

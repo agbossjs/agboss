@@ -45,4 +45,8 @@ export const withReport = (parent: FrameServices, own: FrameServices): FrameServ
   ...(own.interruptBound === undefined && parent.interruptBound !== undefined
     ? { interruptBound: parent.interruptBound }
     : {}),
+  // a tool call's spend checked before it is made against the step's budgets (#1519)
+  ...(own.breachIf === undefined && parent.breachIf !== undefined
+    ? { breachIf: parent.breachIf }
+    : {}),
 });

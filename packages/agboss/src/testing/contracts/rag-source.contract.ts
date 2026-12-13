@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from "vitest";
 import { rerankedRetrieval } from "../../rag/rerank.js";
-import { indexOf, retrieveOf } from "../../rag/rag-source.js";
+import { canDeleteScope, deleteScopeOf, indexOf, retrieveOf } from "../../rag/rag-source.js";
 import { RagScope, RerankFailurePolicy } from "../../rag/types.js";
 import { RAG_SOURCE_CASES } from "./rag-source.cases.js";
 import {
@@ -61,7 +61,7 @@ async function contextOf<TSource extends object>(
     await target.documents(own, scopeId, documents, tenantId);
     await source.index?.({ ...scopeOf(scope, scopeId, tenantId), signal: liveSignal() });
   };
-  return { source, calls, fill, retrieve: retrieveThrough(target, source, scope, calls) };
+  return { source, scope, calls, fill, retrieve: retrieveThrough(target, source, scope, calls) };
 }
 
 /** The scope id a call carries: none to a shared source, whoever asks. */
@@ -99,7 +99,12 @@ function observedSource(own: object, scope: RagScope, calls: ObservedRagCall[]):
     if (report === undefined) throw new TypeError("the source has no index");
     return report;
   };
-  return { retrieve, ...(hasIndex(own) ? { index } : {}) };
+  const deleteScope: ContractSource["deleteScope"] = (options) => deleteScopeOf(own, options);
+  return {
+    retrieve,
+    ...(hasIndex(own) ? { index } : {}),
+    ...(canDeleteScope(own) ? { deleteScope } : {}),
+  };
 }
 
 const hasIndex = (own: object): boolean => typeof Reflect.get(own, "index") === "function";
