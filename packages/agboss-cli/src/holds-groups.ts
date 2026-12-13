@@ -1,0 +1,112 @@
+import { HoldReason, type HeldExecution } from "@agboss/core";
+
+/**
+ * `agboss holds list` groups (#1552): the held executions of a page, one group per `(reason, heldByBuildId)`, each with
+ * how many, how long the oldest has been held, and what an operator does about that reason. Ids, reasons, builds and
+ * timestamps only: no checkpoint value, no input, no PII.
+ */
+
+/** One `(reason, heldByBuildId)` of a page of held executions. */
+export interface HeldGroup {
+  readonly reason: HoldReason;
+  /** The build that held them; absent when the hold names none. */
+  readonly heldByBuildId?: string | undefined;
+  readonly count: number;
+  /** When the oldest of them was held (ISO 8601). */
+  readonly oldestHeldAt: string;
+  /** How long the oldest has been held at the time of the call, in milliseconds (never negative). */
+  readonly oldestAgeMs: number;
+  readonly recommendedAction: string;
+  /** A real `agboss` command to run next: always a dry run. */
+  readonly recommendedCommand: string;
+}
+
+/** What an operator does about each reason: a `Record` over every reason, so a new reason fails the typecheck here. */
+const ACTION_BY_REASON: Readonly<Record<HoldReason, string>> = {
+  [HoldReason.NoCompatibleBuild]:
+    "deploy a build that can continue them, or roll back with `agboss snapshots activate --build <id> --dry-run`; they lift by themselves once a compatible build runs, else lift them",
+  [HoldReason.RestoredValueInvalid]:
+    "deploy a build with a backward-compatible DTO or a migration; they lift by themselves once a compatible build runs, else lift them",
+  [HoldReason.CheckpointUnreadable]:
+    "restore the piiSecret / piiPreviousSecrets keyring that sealed the checkpoint, then lift them",
+  [HoldReason.RequiredInputMissing]:
+    "deploy the fix of the graph that produces the missing input, then lift them",
+  [HoldReason.ModelSnapshotMismatch]:
+    "re-attest the build that seals the served model snapshot (`agboss build`) or roll the provider snapshot back, then lift them",
+};
+
+const ORDER: readonly HoldReason[] = Object.values(HoldReason);
+
+/** The lift dry run for one group: its reason, its build when it names one, and the tenant selection of the list. */
+function commandOf(
+  reason: HoldReason,
+  heldByBuildId: string | undefined,
+  tenantSelection: string,
+): string {
+  const build = heldByBuildId === undefined ? "" : ` --build ${heldByBuildId}`;
+  return `agboss holds lift --reason ${reason}${build}${tenantSelection} --dry-run`;
+}
+
+/**
+ * The groups of `items`, ordered by reason (the order of `HoldReason`), then by build (no build last).
+ * `tenantSelection` is repeated in each command (` --tenant acme`, ` --all-tenants`, or empty).
+ */
+export function groupHeld(
+  items: readonly HeldExecution[],
+  now: Date,
+  tenantSelection = "",
+): readonly HeldGroup[] {
+  const groups = new Map<
+    string,
+    { reason: HoldReason; build?: string; count: number; oldest: Date }
+  >();
+  for (const held of items) {
+    const key = `${held.reason}\u0000${held.heldByBuildId ?? ""}\u0000${held.heldByBuildId === undefined ? "n" : "b"}`;
+    const group = groups.get(key);
+    if (group === undefined)
+      groups.set(key, {
+        reason: held.reason,
+        ...(held.heldByBuildId === undefined ? {} : { build: held.heldByBuildId }),
+        count: 1,
+        oldest: held.heldAt,
+      });
+    else {
+      group.count += 1;
+      if (held.heldAt.getTime() < group.oldest.getTime()) group.oldest = held.heldAt;
+    }
+  }
+  return [...groups.values()]
+    .sort(
+      (a, b) =>
+        ORDER.indexOf(a.reason) - ORDER.indexOf(b.reason) ||
+        Number(a.build === undefined) - Number(b.build === undefined) ||
+        (a.build ?? "").localeCompare(b.build ?? ""),
+    )
+    .map((group) => ({
+      reason: group.reason,
+      heldByBuildId: group.build,
+      count: group.count,
+      oldestHeldAt: group.oldest.toISOString(),
+      oldestAgeMs: Math.max(0, now.getTime() - group.oldest.getTime()),
+      recommendedAction: ACTION_BY_REASON[group.reason],
+      recommendedCommand: commandOf(group.reason, group.build, tenantSelection),
+    }));
+}
+
+/** A duration as the largest whole unit (`3d`, `5h`, `12m`, `40s`): short enough for a header line. */
+export function ageText(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds >= 86_400) return `${String(Math.floor(seconds / 86_400))}d`;
+  if (seconds >= 3600) return `${String(Math.floor(seconds / 3600))}h`;
+  if (seconds >= 60) return `${String(Math.floor(seconds / 60))}m`;
+  return `${String(seconds)}s`;
+}
+
+/** The text lines of one group: header, recommendation, command. */
+export function groupLines(group: HeldGroup): readonly string[] {
+  return [
+    `${group.reason}  build ${group.heldByBuildId ?? "unknown build"}  ${String(group.count)} held  oldest ${ageText(group.oldestAgeMs)} (since ${group.oldestHeldAt})`,
+    `  recommended: ${group.recommendedAction}`,
+    `  run: ${group.recommendedCommand}`,
+  ];
+}
