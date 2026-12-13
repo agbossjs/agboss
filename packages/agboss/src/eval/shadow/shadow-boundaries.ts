@@ -50,7 +50,7 @@ function refused(boundary: ShadowBoundary, name: string): Promise<never> {
 }
 
 const replace = (instance: object, method: string, value: unknown): void => {
-  Object.defineProperty(instance, method, { value, configurable: true, writable: true });
+  Object.defineProperty(instance, method, { value, configurable: true });
 };
 
 const CHANNEL_NOTICES = [
@@ -117,8 +117,9 @@ function patchOf(cls: Class): Patch | undefined {
 export function freezeBoundaries(instance: unknown): void {
   if (typeof instance !== "object" || instance === null) return;
   const cls: unknown = instance.constructor;
-  if (typeof cls !== "function") return;
-  patchOf(cls as Class)?.(instance, nameOf(cls as Class));
+  // an object of no class (`Object.create(null)`) has no component: nothing is patched
+  const patch = patchOf(cls as Class);
+  patch?.(instance, nameOf(cls as Class));
 }
 
 /** How a replay's build connects its MCP servers: never — every facade's caller answers from the cassette. */

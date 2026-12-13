@@ -12,7 +12,7 @@ import { pastTurnsOf, type ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSkipped } from "./shadow-kinds.js";
 import { withShadowNetworkBlock } from "./shadow-network.js";
 import { replayRecord, type ShadowInput, type ShadowRun } from "./shadow-run-one.js";
-import { inShadowScope, type ShadowScope } from "./shadow-scope.js";
+import { inShadowScope, SHADOW_SUITE, type ShadowScope } from "./shadow-scope.js";
 import { selectRecords } from "./shadow-select.js";
 import { ShadowTripwire } from "./shadow-tripwire.js";
 
@@ -66,7 +66,7 @@ function surrogatedInput(
   const past: ShadowPastTurn[] = pastTurnsOf(record, all).map((turn) => ({
     start: turn.start.name,
     input: surrogates.value(turn.input),
-    finish: turn.finish?.name ?? "",
+    finish: turn.finish.name,
     output: surrogates.value(turn.output),
   }));
   return { record: surrogates.value(record) as ExecutionHistoryRecord, past };
@@ -80,6 +80,7 @@ interface Candidate {
 
 async function candidateOf(options: ShadowReplayOptions): Promise<Candidate> {
   const tripwire = new ShadowTripwire();
+  // Stryker disable next-line ArrayDeclaration: a build has no kept call; any entry would match no real call's key
   const scope: ShadowScope = { cassette: new ShadowCassette([], tripwire), tripwire };
   const build: BuildApplicationOptions = {
     ...options.build,
@@ -91,7 +92,7 @@ async function candidateOf(options: ShadowReplayOptions): Promise<Candidate> {
       ? undefined
       : scope.cassette.refuse(tripwire.first.boundary, tripwire.first.name);
   const built = await inShadowScope(scope, () =>
-    builtForEvalOf(options.application, build, "shadow-replay"),
+    builtForEvalOf(options.application, build, SHADOW_SUITE),
   ).catch((error: unknown) => {
     // a start hook that called out failed the build: the leak, not the hook's failure, is what it ended with
     leaked();
@@ -112,13 +113,12 @@ async function replayAll(
   options: ShadowReplayOptions,
 ): Promise<readonly ShadowReplay[]> {
   const done: { index: number; replay: ShadowReplay }[] = [];
-  // a replay that cannot run (not one that diverges) ends the run: no worker starts another after it
-  const state = { next: 0, isBroken: false };
+  // one queue for every worker; a replay that cannot run (not one that diverges) ends the run: no worker takes another
+  const queue = inputs.entries();
+  const state = { isBroken: false };
   const worker = async (): Promise<void> => {
-    while (state.next < inputs.length && !state.isBroken && !options.meter.isExceeded()) {
-      const index = state.next++;
-      const input = inputs[index];
-      if (input === undefined) return;
+    for (const [index, input] of queue) {
+      if (state.isBroken || options.meter.isExceeded()) return;
       const replay = await replayRecord(run, input()).catch((error: unknown) => {
         state.isBroken = true;
         throw error;

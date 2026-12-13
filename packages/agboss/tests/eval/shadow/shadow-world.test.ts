@@ -53,7 +53,7 @@ import {
   ShadowHandbookRag,
   ShadowLookupTool,
 } from "./fixtures/shadow.application.js";
-import { DeskPayoutApprovalChannel } from "../../flow/fixtures/replies.fixture.js";
+import { DeskPayoutApprovalChannel, replyDesk } from "../../flow/fixtures/replies.fixture.js";
 import { JobBoardServer } from "../../tool-interceptors/components.fixture.js";
 import { PeerBillingAgent } from "../../config/fixtures/peers-app/peers.application.js";
 import { countingHttp, type Counted } from "./world.js";
@@ -334,10 +334,14 @@ describe("the frozen boundaries", () => {
   it("keep a channel from delivering: it awaits a reply, polls to nothing, hears no notice", async () => {
     const channel = instanceOf(DeskPayoutApprovalChannel);
     freezeBoundaries(channel);
+    freezeBoundaries(channel);
+    const asked = replyDesk.asks.length;
 
     await expect(channel.send?.({})).resolves.toMatchObject({
       kind: ChannelOutcomeKind.AwaitReply,
     });
+    // its own send never ran: it would have kept the ask
+    expect(replyDesk.asks.length).toBe(asked);
     await expect(channel.poll?.({})).resolves.toMatchObject({
       kind: ChannelOutcomeKind.AwaitReply,
     });
@@ -622,6 +626,43 @@ describe("the ways around the block (security review of #1477)", () => {
       return Promise.resolve();
     });
     expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Network, name: "http2.connect" });
+  });
+});
+
+describe("the block outside a replay", () => {
+  it("keeps every way out as it was: its own promise form, its name and length, a worker, an ESM binding", async () => {
+    const bound = request;
+    const { name, length } = childProcess.exec;
+
+    await withShadowNetworkBlock(async () => {
+      expect([childProcess.exec.name, childProcess.exec.length]).toEqual([name, length]);
+      // the original's promise form: { stdout, stderr }, not the generic one's stdout alone
+      await expect(
+        promisify(childProcess.exec)(`"${process.execPath}" -e "process.stdout.write('ok')"`),
+      ).resolves.toMatchObject({
+        stdout: "ok",
+      });
+      const worker = new Worker("", { eval: true });
+      await worker.terminate();
+      expect(request).not.toBe(bound);
+    });
+
+    expect(request).toBe(bound);
+  });
+
+  it("names a promise-form resolver's query apart from a callback one", async () => {
+    const scope = scopeOf([]);
+    await withShadowNetworkBlock(() =>
+      inShadowScope(scope, async () => {
+        await expect(new dns.promises.Resolver().resolveMx("example.com")).rejects.toThrow(
+          ShadowBoundaryError,
+        );
+      }),
+    );
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.Network,
+      name: "dns.promises.Resolver.resolveMx",
+    });
   });
 });
 

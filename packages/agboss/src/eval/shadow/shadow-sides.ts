@@ -26,8 +26,8 @@ const OUTPUT_END: Readonly<Record<ExecutionStatus, ShadowEnd>> = {
 
 /** What production did. */
 export function keptSideOf(record: ExecutionHistoryRecord): ShadowSide {
-  const ended = record.endedAt === undefined ? Number.NaN : Date.parse(record.endedAt);
-  const latencyMs = ended - Date.parse(record.startedAt);
+  // a record that never ended has no latency: "undefined" is no instant, and NaN leaves it out
+  const latencyMs = Date.parse(String(record.endedAt)) - Date.parse(record.startedAt);
   return {
     end: KEPT_END[record.status],
     ...(record.finish === undefined ? {} : { finish: record.finish.name }),

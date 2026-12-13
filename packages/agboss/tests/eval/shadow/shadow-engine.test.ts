@@ -10,7 +10,9 @@ import {
   Injectable,
   SqliteExecutionHistoryRepository,
   type OnStart,
+  type OnStop,
 } from "../../../src/index.js";
+import { ProfileError } from "../../../src/config/profile-error.js";
 import { routeSignatureOf, type ExecutionHistoryRecord } from "../../../src/stores/index.js";
 import { executionHistoryRecordOfJson } from "../../../src/stores/index.js";
 import { hours, usd } from "../../../src/units/index.js";
@@ -154,11 +156,13 @@ describe("#1477: the shadow replay engine", () => {
         tokens: DESK_TOKENS,
       },
     });
-    expect(normal.boundary).toBeUndefined();
+    expect("boundary" in normal).toBe(false);
     expect(normal.pauseTarget).toBeUndefined();
     expect(normal.kept.usd).toBeCloseTo(0.0033, 10);
     expect(normal.candidate.usd).toBeCloseTo(0.00033, 10);
     expect(normal.candidate.latencyMs).toBeGreaterThanOrEqual(0);
+    // a wall time of the run, never an instant
+    expect(normal.candidate.latencyMs).toBeLessThan(600_000);
     expect(normal.kept.latencyMs).toBe(Date.parse(kept.endedAt ?? "") - Date.parse(kept.startedAt));
     expect(productionEffects).toEqual(effects);
     expect(webhook.hits()).toBe(0);
@@ -185,6 +189,8 @@ describe("#1477: the shadow replay engine", () => {
       boundary: { boundary: ShadowBoundary.Tool, name: "shadow-lookup-tool" },
       served: 2,
     });
+    // the miss halted it: its run was cancelled where it stood, the model never asked again
+    expect(at("t-boundary-0").candidate.end).toBe(ShadowEnd.Cancelled);
     expect(at("t-rogue-0").boundary).toEqual({ boundary: ShadowBoundary.Network, name: "fetch" });
     expect(at("t-socket-0").boundary).toEqual({
       boundary: ShadowBoundary.Network,
@@ -250,8 +256,10 @@ describe("#1477: the shadow replay engine", () => {
 
   it("replays at once to the same kinds: every call answers for the replay that made it", async () => {
     const one = await replayed();
+    shadowWorld.maxInFlight = 0;
     const four = await replayed({ concurrency: 4 });
 
+    expect(shadowWorld.maxInFlight).toBeGreaterThan(1);
     expect(four.replays.map((replay) => [replay.executionId, replay.kind, replay.served])).toEqual(
       one.replays.map((replay) => [replay.executionId, replay.kind, replay.served]),
     );
@@ -304,6 +312,42 @@ describe("#1477: the shadow replay engine", () => {
     expect(meter.report().spentTokens).toBeLessThanOrEqual(DESK_TOKENS);
   });
 
+  it("closes the candidate's instance and every replay's, however each ended", async () => {
+    stops.length = 0;
+
+    const run = await replayed({}, CountedApplication);
+
+    expect(stops).toHaveLength(run.replays.length + 1);
+  });
+
+  it("ends a candidate whose profile is none before anything is built or replayed", async () => {
+    await expect(
+      shadowReplay({
+        application: ShadowReplayApplication,
+        build: { profile: "nope", processEnv: productionEnv(world.dir) },
+        records,
+        limit: 100,
+        sample: 1,
+        concurrency: 1,
+        meter: new SpendMeter({ maxSpendUsd: usd(10) }),
+        saltOverride: undefined,
+      }),
+    ).rejects.toBeInstanceOf(ProfileError);
+  });
+
+  it("refuses a candidate whose start hook calls out and carries on: the leak, not the build, is what it ends with", async () => {
+    stops.length = 0;
+    const hits = webhook.hits();
+
+    await expect(replayed({}, QuietRogueApplication)).rejects.toMatchObject({
+      code: "eval.network-blocked",
+      miss: { boundary: ShadowBoundary.Network, name: "fetch" },
+    });
+    // the instance it had built is closed before it ends
+    expect(stops).toHaveLength(1);
+    expect(webhook.hits()).toBe(hits);
+  });
+
   it("refuses a candidate that calls out while it is built: nothing is replayed", async () => {
     const hits = webhook.hits();
 
@@ -328,6 +372,48 @@ describe("#1477: the shadow replay engine", () => {
   budgets: TEST_BUDGETS,
 })
 class ForgetfulApplication {}
+
+/** What every instance closed. */
+const stops: string[] = [];
+
+/** Counts the instances that close. */
+@Injectable()
+class StopCounter implements OnStop {
+  onStop(): void {
+    stops.push("stopped");
+  }
+}
+
+/** The forgetful desk, counting the instances that close. */
+@Application({
+  name: "shadow-replay-application",
+  modelProvider: ShadowModelProvider,
+  providers: [ShadowModelProvider, StopCounter],
+  version: "1.0.0",
+  workflows: [ShadowDeskWorkflow],
+  piiPolicies: [ShadowEmailPiiPolicy],
+  toolInterceptors: [ShadowRogueToolInterceptor],
+  budgets: TEST_BUDGETS,
+})
+class CountedApplication {}
+
+/** A service that posts to a webhook as the application starts, and carries on when that fails. */
+@Injectable()
+class QuietRogueService implements OnStart {
+  async onStart(): Promise<void> {
+    await fetch(shadowWorld.rogueUrl, { method: "POST" }).catch(() => undefined);
+  }
+}
+
+@Application({
+  name: "shadow-replay-application",
+  modelProvider: ShadowModelProvider,
+  providers: [ShadowModelProvider, QuietRogueService, StopCounter],
+  version: "1.0.0",
+  workflows: [ShadowDeskWorkflow],
+  budgets: TEST_BUDGETS,
+})
+class QuietRogueApplication {}
 
 /** A service that posts to a webhook as the application starts. */
 @Injectable()

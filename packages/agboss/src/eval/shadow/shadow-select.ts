@@ -55,9 +55,10 @@ export function selectRecords(
   const selected: ExecutionHistoryRecord[] = [];
   for (const record of [...records].sort(byStart)) {
     const reason = skipOf(record, options.starts);
+    // below the sample, strictly: a sample of 0 takes none, of 1 every record (positions are below 1)
+    const isSampled = Math.sign(options.sample - positionOf(record.executionId)) === 1;
     if (reason !== undefined) skipped[reason] += 1;
-    else if (selected.length < options.limit && positionOf(record.executionId) < options.sample)
-      selected.push(record);
+    else if (selected.length < options.limit && isSampled) selected.push(record);
   }
   return { selected, skipped };
 }

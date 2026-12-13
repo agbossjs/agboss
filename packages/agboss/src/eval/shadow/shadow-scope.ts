@@ -12,6 +12,10 @@ export interface ShadowScope {
   readonly tripwire: ShadowTripwire;
 }
 
+/** The name a replay's instance is built and rebuilt under (`builtForEvalOf`, `attemptChangeOf`). */
+// Stryker disable next-line StringLiteral: it keys only the eval PII test key of an application with no piiSecret
+export const SHADOW_SUITE = "shadow-replay";
+
 const scopes = new AsyncLocalStorage<ShadowScope>();
 
 /** Runs `work`, and everything it starts, for one replay (or for the build, with a cassette of no call). */

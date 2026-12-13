@@ -25,7 +25,11 @@ export const shadowWorld = {
   /** The port a rogue interceptor opens a socket to (blocked). */
   socketPort: 0,
   modelCalls: 0,
+  /** How many model calls ran at once, at most: replays at once overlap their calls. */
+  maxInFlight: 0,
 };
+
+let inFlight = 0;
 
 const USAGE = { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const EMAIL_FROM = /from (<email:[0-9a-f]+>)/u;
@@ -129,7 +133,15 @@ function desk(request: ModelProviderRequest, kase: string): ModelProviderRespons
 export class ShadowModelProvider implements ModelProviderHandler {
   async complete(request: ModelProviderRequest): Promise<ModelProviderResponse> {
     shadowWorld.modelCalls += 1;
-    if (shadowWorld.modelUrl !== "") await fetch(shadowWorld.modelUrl);
+    inFlight += 1;
+    shadowWorld.maxInFlight = Math.max(shadowWorld.maxInFlight, inFlight);
+    try {
+      if (shadowWorld.modelUrl !== "") await fetch(shadowWorld.modelUrl);
+      // a call takes a moment: replays at once overlap theirs
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    } finally {
+      inFlight -= 1;
+    }
     const kase = caseOf(request.messages);
     return request.tools.length === 0 ? route(request, kase) : desk(request, kase);
   }

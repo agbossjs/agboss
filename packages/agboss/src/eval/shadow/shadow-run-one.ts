@@ -1,19 +1,18 @@
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { IdGenerator } from "../../infrastructure/clock.js";
 import type { Class } from "../../components/injection.js";
-import { executeWithoutInputCheck } from "../../app/execute-without-input-check.js";
-import { ExecutionStatus, type AnyTenantApp, type ExecutionOutput } from "../../app/types.js";
+import { ExecutionStatus } from "../../app/types.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history-types.js";
 import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { attemptChangeOf } from "../run/attempt-isolation.js";
 import { shadowCallsOf } from "./shadow-calls.js";
 import { candidateRecordOf } from "./shadow-candidate.js";
+import { candidateRun, type CandidateRun } from "./shadow-candidate-run.js";
 import { ShadowCassette } from "./shadow-cassette.js";
 import { classifyShadow } from "./shadow-classify.js";
 import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
-import { KeptPauses } from "./shadow-pauses.js";
-import { inShadowScope } from "./shadow-scope.js";
+import { inShadowScope, SHADOW_SUITE } from "./shadow-scope.js";
 import { endedSideOf, failedSideOf, keptSideOf, type CandidateCost } from "./shadow-sides.js";
 import { ShadowSpend } from "./shadow-spend.js";
 import { ShadowTripwire } from "./shadow-tripwire.js";
@@ -42,53 +41,6 @@ export interface ShadowInput {
 }
 
 /** How the candidate's run ended. */
-interface CandidateRun {
-  readonly output?: ExecutionOutput;
-  readonly error?: unknown;
-  /** The target of the pause it rests at with no kept answer. */
-  readonly restingAt?: string;
-}
-
-const hasKeys = (value: Readonly<Record<string, unknown>>): boolean =>
-  Object.keys(value).length > 0;
-
-/** The execution's contexts as kept: its tenant's values (its id at least) and its execution's, when it had any. */
-function contextsOf(record: ExecutionHistoryRecord) {
-  const { tenant, execution } = record.contexts;
-  return {
-    tenant: hasKeys(tenant) ? tenant : { tenantId: record.tenantId },
-    ...(hasKeys(execution) ? { execution } : {}),
-  };
-}
-
-/** Runs the start, then answers every pause it opens with the kept answer of its target, until none is left. */
-async function candidateRun(
-  app: AnyTenantApp,
-  start: Class,
-  record: ExecutionHistoryRecord,
-  signal: AbortSignal,
-): Promise<CandidateRun & { readonly kept: KeptPauses }> {
-  const kept = new KeptPauses(record.pauses);
-  try {
-    const options = { threadId: record.threadId, ...contextsOf(record), signal };
-    let output = await executeWithoutInputCheck(app, start, record.input, options);
-    while (output.status === ExecutionStatus.Paused) {
-      const pending = output.pending.find((one) => one.pauseId !== undefined);
-      const answer = pending === undefined ? undefined : kept.take(pending.target);
-      if (pending?.pauseId === undefined || answer === undefined)
-        return { output, kept, ...(pending === undefined ? {} : { restingAt: pending.target }) };
-      const caller = { tenantId: record.tenantId, signal };
-      const { pauseId } = pending;
-      output = await (answer.actor === undefined
-        ? app.resume({ pauseId, decision: answer.decision }, caller)
-        : app.resume({ pauseId, decision: answer.decision }, { ...caller, actor: answer.actor }));
-    }
-    return { output, kept };
-  } catch (error) {
-    return { error, kept };
-  }
-}
-
 /**
  * The candidate's side when it keeps no history: its last output and the spend it reports; a failure, what its agents'
  * model calls were heard to spend (the cap's lower bound — a candidate that keeps its history is charged all of it).
@@ -161,12 +113,14 @@ export function replayRecord(run: ShadowRun, input: ShadowInput): Promise<Shadow
   const parts = { tripwire, cassette, spend: new ShadowSpend(), signal: controller.signal };
   return inShadowScope({ cassette, tripwire }, () =>
     inOwnChildSignals(async () => {
-      const change = attemptChangeOf(run.base, "shadow-replay", {
-        now: new Date(record.startedAt),
-        idGenerator: run.idGenerator,
+      // Stryker disable next-line ObjectLiteral: the pin (business time, the run's ids) is attemptChangeOf's (#884); it reaches only pause deadlines and budget windows
+      const pin = { now: new Date(record.startedAt), idGenerator: run.idGenerator };
+      const change = attemptChangeOf(run.base, SHADOW_SUITE, pin);
+      // a pinned `now` (no scripted time) gives the attempt no observer of its own: the replay's spend is its one
+      const built = await run.base.rebuild({
+        ...change,
+        seams: { ...change.seams, observers: [parts.spend] },
       });
-      const observers = [...(change.seams?.observers ?? []), parts.spend];
-      const built = await run.base.rebuild({ ...change, seams: { ...change.seams, observers } });
       try {
         return await replayOn(built, run, input, parts);
       } finally {

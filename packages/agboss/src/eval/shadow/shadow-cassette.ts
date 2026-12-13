@@ -24,9 +24,9 @@ export interface ShadowCall {
   readonly answer: ShadowAnswer;
 }
 
-const ANY = "*";
-const keyOf = (boundary: ShadowBoundary, name: string, input: string): string =>
-  `${boundary}\u0000${name}\u0000${input}`;
+/** A call's key: its boundary and name, and its canonical input when it was kept (a call without one matches any). */
+const keyOf = (boundary: ShadowBoundary, name: string, input?: string): string =>
+  input === undefined ? `${boundary}\u0000${name}` : `${boundary}\u0000${name}\u0000${input}`;
 
 export class ShadowCassette {
   readonly #queues = new Map<string, ShadowAnswer[]>();
@@ -37,7 +37,11 @@ export class ShadowCassette {
     private readonly tripwire: ShadowTripwire,
   ) {
     for (const call of calls) {
-      const key = keyOf(call.boundary, call.name, call.hasInput ? sortedJson(call.input) : ANY);
+      const key = keyOf(
+        call.boundary,
+        call.name,
+        call.hasInput ? sortedJson(call.input) : undefined,
+      );
       const queue = this.#queues.get(key) ?? [];
       queue.push(call.answer);
       this.#queues.set(key, queue);
@@ -53,7 +57,7 @@ export class ShadowCassette {
   take(boundary: ShadowBoundary, name: string, input: unknown): ShadowAnswer {
     const answer =
       this.#queues.get(keyOf(boundary, name, sortedJson(input)))?.shift() ??
-      this.#queues.get(keyOf(boundary, name, ANY))?.shift();
+      this.#queues.get(keyOf(boundary, name))?.shift();
     if (answer === undefined) throw this.tripwire.trip({ boundary, name });
     this.#served += 1;
     return answer;

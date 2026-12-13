@@ -14,9 +14,10 @@ export async function candidateRecordOf(
   built: BuiltApplication,
   kept: ExecutionHistoryRecord,
 ): Promise<ExecutionHistoryRecord | undefined> {
+  // the replay's instance is its own: the one root execution its history holds is the candidate's
   let found: ExecutionHistoryRecord | undefined;
-  const query = { ...EVER, tenantId: kept.tenantId, includeRunning: true };
+  const query = { ...EVER, tenantId: kept.tenantId };
   for await (const record of historyRecordsOf(built.infrastructure.executionHistory, query))
-    if (record.threadId === kept.threadId) found = record;
+    found = record;
   return found;
 }

@@ -82,12 +82,12 @@ interface Exit {
   readonly owner: object;
   readonly method: string;
   readonly via: string;
-  readonly isAsync: boolean;
+  /** A promise form: a refusal rejects (any other throws). */
+  readonly isAsync?: true;
 }
 
-const DNS_METHODS = [
-  "lookup",
-  "lookupService",
+/** A `Resolver`'s queries: the module's, but `lookup` and `lookupService` (the operating system's, no resolver's). */
+const RESOLVER_METHODS = [
   "resolve",
   "resolve4",
   "resolve6",
@@ -104,6 +104,8 @@ const DNS_METHODS = [
   "reverse",
 ] as const;
 
+const DNS_METHODS = ["lookup", "lookupService", ...RESOLVER_METHODS] as const;
+
 const PROCESS_METHODS = [
   "spawn",
   "spawnSync",
@@ -117,51 +119,47 @@ const PROCESS_METHODS = [
 /** Every way out: HTTP, sockets, TLS, DNS (a query is a request too), UDP and a child process (it could make one). */
 const EXITS: readonly Exit[] = [
   { owner: globalThis, method: "fetch", via: "fetch", isAsync: true },
-  ...(["request", "get"] as const).flatMap((method) => [
-    { owner: http, method, via: `http.${method}`, isAsync: false },
-    { owner: https, method, via: `https.${method}`, isAsync: false },
+  ...(["request", "get"] as const).flatMap((method): Exit[] => [
+    { owner: http, method, via: `http.${method}` },
+    { owner: https, method, via: `https.${method}` },
   ]),
-  { owner: net, method: "connect", via: "net.connect", isAsync: false },
-  { owner: net, method: "createConnection", via: "net.createConnection", isAsync: false },
-  { owner: net.Socket.prototype, method: "connect", via: "socket.connect", isAsync: false },
-  { owner: tls, method: "connect", via: "tls.connect", isAsync: false },
-  { owner: http2, method: "connect", via: "http2.connect", isAsync: false },
-  { owner: dgram, method: "createSocket", via: "dgram.createSocket", isAsync: false },
+  { owner: net, method: "connect", via: "net.connect" },
+  { owner: net, method: "createConnection", via: "net.createConnection" },
+  { owner: net.Socket.prototype, method: "connect", via: "socket.connect" },
+  { owner: tls, method: "connect", via: "tls.connect" },
+  { owner: http2, method: "connect", via: "http2.connect" },
+  { owner: dgram, method: "createSocket", via: "dgram.createSocket" },
   // a socket made before the block, or one a library holds, still sends, binds and connects through its prototype
-  ...(["send", "bind", "connect"] as const).map((method) => ({
+  ...(["send", "bind", "connect"] as const).map((method): Exit => ({
     owner: dgram.Socket.prototype,
     method,
     via: `dgram.${method}`,
-    isAsync: false,
   })),
   // a worker runs outside the async context: nothing it does would answer to the replay
-  { owner: workerThreads, method: "Worker", via: "worker_threads.Worker", isAsync: false },
-  ...DNS_METHODS.flatMap((method) => [
-    { owner: dns, method, via: `dns.${method}`, isAsync: false },
+  { owner: workerThreads, method: "Worker", via: "worker_threads.Worker" },
+  ...DNS_METHODS.flatMap((method): Exit[] => [
+    { owner: dns, method, via: `dns.${method}` },
     { owner: dns.promises, method, via: `dns.promises.${method}`, isAsync: true },
   ]),
   // a resolver of its own: its methods are its prototype's, the module's functions never called
-  ...DNS_METHODS.filter((method) => method.startsWith("resolve") || method === "reverse").flatMap(
-    (method) => [
-      { owner: dns.Resolver.prototype, method, via: `dns.Resolver.${method}`, isAsync: false },
-      {
-        owner: dns.promises.Resolver.prototype,
-        method,
-        via: `dns.promises.Resolver.${method}`,
-        isAsync: true,
-      },
-    ],
-  ),
-  ...PROCESS_METHODS.map((method) => ({
+  ...RESOLVER_METHODS.flatMap((method): Exit[] => [
+    { owner: dns.Resolver.prototype, method, via: `dns.Resolver.${method}` },
+    {
+      owner: dns.promises.Resolver.prototype,
+      method,
+      via: `dns.promises.Resolver.${method}`,
+      isAsync: true,
+    },
+  ]),
+  ...PROCESS_METHODS.map((method): Exit => ({
     owner: childProcess,
     method,
     via: `child_process.${method}`,
-    isAsync: false,
   })),
 ];
 
 const put = (owner: object, method: string, value: unknown): void => {
-  Object.defineProperty(owner, method, { value, configurable: true, writable: true });
+  Object.defineProperty(owner, method, { value, configurable: true });
 };
 
 /** Every way out replaced by its guard; how to put the originals back. */
@@ -171,7 +169,7 @@ function patch(): () => void {
     original: Reflect.get(exit.owner, exit.method) as AnyFunction,
   }));
   for (const { exit, original } of originals)
-    put(exit.owner, exit.method, guarded(original, exit.via, exit.isAsync));
+    put(exit.owner, exit.method, guarded(original, exit.via, exit.isAsync === true));
   syncBuiltinESMExports();
   return () => {
     for (const { exit, original } of originals) put(exit.owner, exit.method, original);
