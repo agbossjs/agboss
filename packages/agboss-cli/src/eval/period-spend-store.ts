@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { S3Client, S3RequestError } from "@agboss/core/internal";
+import { S3Client, isS3RequestError } from "@agboss/core/internal";
 import { CliError } from "../cli/errors.js";
 import type { GatesPolicy } from "../cli/gates-policy.js";
 import type { SpendStore } from "./period-spend-ledger.js";
@@ -75,7 +75,7 @@ const decoder = new TextDecoder();
 /** The records as objects of a bucket. */
 export function s3Store(client: S3Client): SpendStore {
   const failed = (error: unknown): never => {
-    if (error instanceof S3RequestError) throw unavailable(error.message);
+    if (isS3RequestError(error)) throw unavailable(error.message);
     throw error;
   };
   return {

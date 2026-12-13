@@ -33,6 +33,10 @@ export class S3RequestError extends Error {
   }
 }
 
+/** Whether an error is an S3 call that did not succeed (the CLI reads it without the class, #726). */
+export const isS3RequestError = (error: unknown): error is S3RequestError =>
+  error instanceof S3RequestError;
+
 const EMPTY_HASH = sha256Hex("");
 
 /** `&amp;` and its kin back to text (keys in a listing are XML). */

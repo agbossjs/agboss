@@ -2497,6 +2497,9 @@ export const isReplayable: (manifest: ReplayManifest) => boolean;
 // @public
 export const isRetirement: (kind: ChangeKind) => boolean;
 
+// @public
+export const isS3RequestError: (error: unknown) => error is S3RequestError;
+
 // @public (undocumented)
 export const isSame: (difference: InventoryDifference) => boolean;
 
@@ -4049,20 +4052,6 @@ export interface S3Location {
     readonly endpoint?: string | undefined;
     // (undocumented)
     readonly region: string;
-}
-
-// @public
-export class S3RequestError extends Error {
-    constructor(options: {
-        readonly operation: string;
-        readonly status: number;
-    });
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    readonly operation: string;
-    // (undocumented)
-    readonly status: number;
 }
 
 // @public
@@ -6083,9 +6072,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "bucket".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "region".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "credentials".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "name".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "operation".
-// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "S3Client".
 // src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "delete".
 // src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "accessKeyId".
