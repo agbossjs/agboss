@@ -65,10 +65,19 @@ export function lexicalProblem(
   lexical: ResolvedRagLexical,
   capabilities: RagCapabilities,
 ): string | undefined {
-  if (capabilities.lexical.length === 0) return "it retrieves no words";
-  if (lexical.kind !== undefined && !capabilities.lexical.includes(lexical.kind))
-    return `it does not rank by ${lexical.kind}`;
-  return undefined;
+  const { kind } = lexical;
+  if (kind !== undefined && !capabilities.lexical.includes(kind))
+    return `it does not rank by ${kind}`;
+  return capabilities.lexical.length === 0 ? "it retrieves no words" : undefined;
+}
+
+/** What of a dense arm's vector length a ceiling refuses; none under it. */
+function lengthProblem(dimensions: number | undefined, maxDimensions: number): string | undefined {
+  if (dimensions === undefined)
+    return `it holds vectors of at most ${String(maxDimensions)} dimensions: declare dimensions`;
+  return dimensions > maxDimensions
+    ? `it holds vectors of at most ${String(maxDimensions)} dimensions, not ${String(dimensions)}`
+    : undefined;
 }
 
 /** What of a dense arm a source of `capabilities` cannot serve; none when it can (#1551). */
@@ -77,15 +86,12 @@ export function denseProblem(
   capabilities: RagCapabilities,
 ): string | undefined {
   const served = capabilities.dense;
-  if (served === false) return "it holds no vectors";
-  if (served === true) return undefined;
+  if (typeof served !== "object") return served ? undefined : "it holds no vectors";
   const { maxDimensions, similarities } = served;
-  if (
-    maxDimensions !== undefined &&
-    (dense.dimensions === undefined || dense.dimensions > maxDimensions)
-  )
-    return `it holds vectors of at most ${String(maxDimensions)} dimensions`;
-  if (similarities !== undefined && !similarities.includes(dense.similarity))
-    return `it does not compare by ${dense.similarity}`;
-  return undefined;
+  const length =
+    maxDimensions === undefined ? undefined : lengthProblem(dense.dimensions, maxDimensions);
+  if (length !== undefined) return length;
+  return similarities === undefined || similarities.includes(dense.similarity)
+    ? undefined
+    : `it does not compare by ${dense.similarity}`;
 }

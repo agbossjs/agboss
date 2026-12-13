@@ -200,7 +200,3 @@ export function resolvedRetrievalOf(declared: RetrievalDeclaration): ResolvedRag
 /** Whether a `@Rag` declares how it retrieves: a `retrieval`, or an `embeddingModel` (dense). */
 export const declaresRetrieval = (declared: RetrievalDeclaration): boolean =>
   declared.retrieval !== undefined || declared.embeddingModel !== undefined;
-
-/** The dense arm of a policy; none for a lexical one. */
-export const denseArmOf = (policy: ResolvedRagRetrievalPolicy): ResolvedRagDense | undefined =>
-  policy.mode === "lexical" ? undefined : policy.dense;

@@ -1,12 +1,13 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { Class } from "../components/injection.js";
-import { componentOf, requireComponent } from "../components/metadata.js";
+import { ragMeta, rerankedBy, type RagMeta } from "../components/rag.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import {
   capabilitiesOf,
+  denseProblem,
   fusesNatively,
   hasRetrieveArms,
-  type RagCapabilities,
+  lexicalProblem,
 } from "./capabilities.js";
 import {
   isCount,
@@ -20,8 +21,6 @@ import {
 import {
   effectiveCandidateTopK,
   resolvedRetrievalOf,
-  type ResolvedRagDense,
-  type ResolvedRagLexical,
   type ResolvedRagRetrievalPolicy,
 } from "./retrieval-policy.js";
 
@@ -50,58 +49,9 @@ function capabilitiesProblem(capabilities: unknown): string | undefined {
 }
 
 const unsupported = (name: string, source: string, message: string): RuleViolation =>
-  violation("rag.unsupported-capability", `${name}: ${message} — ${source} does not serve it`, [
-    name,
-  ]);
+  violation("rag.unsupported-capability", `${name}: ${source} cannot serve ${message}`, [name]);
 
-function lexicalCapability(
-  name: string,
-  source: string,
-  lexical: ResolvedRagLexical,
-  capabilities: RagCapabilities,
-): Found {
-  if (lexical.kind !== undefined && !capabilities.lexical.includes(lexical.kind))
-    return [unsupported(name, source, `lexical retrieval by ${lexical.kind}`)];
-  if (capabilities.lexical.length === 0) return [unsupported(name, source, `lexical retrieval`)];
-  return [];
-}
-
-function denseCapability(
-  name: string,
-  source: string,
-  dense: ResolvedRagDense,
-  capabilities: RagCapabilities,
-): Found {
-  const served = capabilities.dense;
-  if (served === false)
-    return [unsupported(name, source, `dense retrieval (by ${dense.embeddingModel})`)];
-  if (served === true) return [];
-  const found: Found = [];
-  const { maxDimensions, similarities } = served;
-  if (maxDimensions !== undefined) {
-    if (dense.dimensions === undefined)
-      found.push(
-        unsupported(
-          name,
-          source,
-          `vectors of an undeclared length (it holds at most ${String(maxDimensions)}: declare dimensions)`,
-        ),
-      );
-    else if (dense.dimensions > maxDimensions)
-      found.push(
-        unsupported(
-          name,
-          source,
-          `vectors of ${String(dense.dimensions)} dimensions (at most ${String(maxDimensions)})`,
-        ),
-      );
-  }
-  if (similarities !== undefined && !similarities.includes(dense.similarity))
-    found.push(unsupported(name, source, `${dense.similarity} similarity`));
-  return found;
-}
-
-/** What a resolved policy asks of its source's capabilities. */
+/** What a resolved policy asks of its source's capabilities: each arm, and a hybrid one's fusion. */
 function capabilityViolations(name: string, cls: Class, policy: ResolvedRagRetrievalPolicy): Found {
   const source = cls.name;
   const declared = capabilitiesOf(cls);
@@ -114,25 +64,26 @@ function capabilityViolations(name: string, cls: Class, policy: ResolvedRagRetri
         [name],
       ),
     ];
-  const found: Found = [];
-  if (policy.mode !== "dense")
-    found.push(...lexicalCapability(name, source, policy.lexical, declared));
-  if (policy.mode !== "lexical")
-    found.push(...denseCapability(name, source, policy.dense, declared));
-  if (policy.mode === "hybrid") {
-    const { strategy } = policy.fusion;
-    if (!fusesNatively(declared, strategy) && !hasRetrieveArms(cls))
-      found.push(
-        unsupported(name, source, `${strategy} fusion (neither nativeFusion nor retrieveArms)`),
-      );
-  }
-  return found;
+  const lexical = policy.mode === "dense" ? undefined : lexicalProblem(policy.lexical, declared);
+  const dense = policy.mode === "lexical" ? undefined : denseProblem(policy.dense, declared);
+  const fusion =
+    policy.mode === "hybrid" &&
+    !fusesNatively(declared, policy.fusion.strategy) &&
+    !hasRetrieveArms(cls)
+      ? policy.fusion.strategy
+      : undefined;
+  return [
+    ...(lexical === undefined ? [] : [unsupported(name, source, `its lexical arm: ${lexical}`)]),
+    ...(dense === undefined ? [] : [unsupported(name, source, `its dense arm: ${dense}`)]),
+    ...(fusion === undefined
+      ? []
+      : [unsupported(name, source, `its ${fusion} fusion: neither nativeFusion nor retrieveArms`)]),
+  ];
 }
 
 /** The candidates a `@Rag` fetches: its reranker's `candidates` when it reranks with a valid one, else `topK`. */
-function candidatesOf(meta: { readonly topK: number; readonly reranker?: Class }): number {
-  const reranker = meta.reranker === undefined ? undefined : componentOf(meta.reranker);
-  const candidates = reranker?.kind === "reranker" ? reranker.meta.candidates : undefined;
+function candidatesOf(meta: RagMeta): number {
+  const candidates = rerankedBy(meta)?.meta.candidates;
   return effectiveCandidateTopK({
     topK: meta.topK,
     ...(isCount(candidates) ? { candidates } : {}),
@@ -142,7 +93,7 @@ function candidatesOf(meta: { readonly topK: number; readonly reranker?: Class }
 /** Every retrieval violation of the knowledge bases, at once; none → nothing thrown. */
 export function checkRetrievals(rags: readonly Class[]): void {
   const found = rags.flatMap((cls): Found => {
-    const meta = requireComponent(cls, "rag", "workflowOf").meta;
+    const meta = ragMeta(cls);
     const candidates = candidatesOf(meta);
     const declared: Declared = {
       name: meta.name,

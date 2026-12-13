@@ -188,8 +188,8 @@ export class CompositeHybridRagSource extends RagSource {
   /** Closes both parts with the application. */
   async onDestroy(): Promise<void> {
     for (const part of [this.lexical, this.dense]) {
-      const close: unknown = Reflect.get(part, "onDestroy");
-      if (typeof close === "function") await Reflect.apply(close, part, []);
+      const { onDestroy } = part as { onDestroy?: () => unknown };
+      if (typeof onDestroy === "function") await onDestroy.call(part);
     }
   }
 

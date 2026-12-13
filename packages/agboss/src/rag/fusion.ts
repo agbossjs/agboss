@@ -54,7 +54,7 @@ function rankedArm(
 
 /** What is wrong with a weight: `undefined` for a finite number from 0. */
 const weightProblemOf = (name: string, weight: unknown): string | undefined =>
-  typeof weight === "number" && Number.isFinite(weight) && weight >= 0
+  Number.isFinite(weight) && (weight as number) >= 0
     ? undefined
     : `the ${name} weight is ${String(weight)}, not a finite number from 0`;
 

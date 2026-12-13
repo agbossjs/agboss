@@ -187,6 +187,20 @@ describe("#1551 AC2: deterministic order and kept passages", () => {
     expect(keyOnly.map((one) => one.id)).toStrictEqual(["y#0", "z#0"]);
   });
 
+  it("an equal score: the best rank in either arm decides before the dense rank", () => {
+    // x, a and b each score 0.5: x and a are first in an arm, b only second; x is dense-ranked, a is not
+    const fused = fuseRetrievals(
+      { lexical: [r("a#0", 10)], dense: [r("x#0", 1), r("b#0", 1)] },
+      weighted(1, 1),
+      3,
+    );
+    expect(scored(fused)).toStrictEqual([
+      ["x#0", 0.5],
+      ["a#0", 0.5],
+      ["b#0", 0.5],
+    ]);
+  });
+
   it("the same arms give the same list every time, whatever object identity", () => {
     const arms = () => ({
       lexical: [r("a#0", 1), r("b#0", 1), r("c#0", 1)],

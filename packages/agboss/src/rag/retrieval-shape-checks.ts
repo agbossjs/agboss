@@ -14,7 +14,7 @@ export const LEXICAL_KINDS = ["bm25", "full-text"];
 const SIMILARITIES = ["cosine", "dot", "l2"];
 export const STRATEGIES = ["rrf", "weighted"];
 /** The keys each mode may carry. */
-const KEYS_OF: Readonly<Record<string, readonly string[]>> = {
+const KEYS_OF = {
   lexical: ["mode", "lexical"],
   dense: ["mode", "dense"],
   hybrid: ["mode", "lexical", "dense", "fusion", "candidatesPerArm"],
@@ -179,7 +179,7 @@ export function shapeViolations(declared: Declared): Found {
       ),
     ];
   const mode = retrieval.mode as string;
-  const allowed = KEYS_OF[mode] ?? [];
+  const allowed: readonly string[] = KEYS_OF[mode as keyof typeof KEYS_OF];
   const found: Found = Object.keys(retrieval)
     .filter((key) => !allowed.includes(key))
     .map((key) => invalid(name, `retrieval.${key} has no meaning in a ${mode} retrieval`));

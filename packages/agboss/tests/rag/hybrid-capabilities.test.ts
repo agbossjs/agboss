@@ -21,7 +21,9 @@ import { checkRetrievals } from "../../src/rag/retrieval-checks.js";
 import {
   capabilitiesOf,
   DEFAULT_RAG_CAPABILITIES,
+  denseProblem,
   hasRetrieveArms,
+  lexicalProblem,
 } from "../../src/rag/capabilities.js";
 import { InMemoryVectorRagSource } from "../../src/testing/in-memory-vector-rag.js";
 import type { Class } from "../../src/components/injection.js";
@@ -60,6 +62,16 @@ function ragOf(options: Record<string, unknown>, base: Class = Custom): Class {
   @Rag({ name: "docs-rag", description: "Docs", scope: RagScope.Tenant, topK: 5, ...options })
   class DocsRag extends (base as typeof Custom) {}
   return DocsRag;
+}
+
+/** Every violation a `@Rag`'s retrieval is refused with, its nodes too. */
+function violationsOf(options: Record<string, unknown>, base?: Class): unknown[] {
+  try {
+    checkRetrievals([ragOf(options, base)]);
+    return [];
+  } catch (error) {
+    return (error as { violations?: unknown[] }).violations ?? [];
+  }
 }
 
 /** The codes and messages a `@Rag`'s retrieval is refused with; none when it holds. */
@@ -119,13 +131,12 @@ describe("#1551 AC1: [rag.unsupported-capability]", () => {
     expect(refusalsOf({ retrieval: { mode: "hybrid", dense: DENSE } }, sqlite)).toStrictEqual([
       {
         code: "rag.unsupported-capability",
-        message:
-          "docs-rag: dense retrieval (by text-embedding-3-small) — DocsRag does not serve it",
+        message: "docs-rag: DocsRag cannot serve its dense arm: it holds no vectors",
       },
       {
         code: "rag.unsupported-capability",
         message:
-          "docs-rag: rrf fusion (neither nativeFusion nor retrieveArms) — DocsRag does not serve it",
+          "docs-rag: DocsRag cannot serve its rrf fusion: neither nativeFusion nor retrieveArms",
       },
     ]);
     expect(codesOf({ retrieval: { mode: "dense", dense: DENSE } }, sqlite)).toStrictEqual([
@@ -157,19 +168,22 @@ describe("#1551 AC1: [rag.unsupported-capability]", () => {
     ).toStrictEqual([
       {
         code: "rag.unsupported-capability",
-        message: `docs-rag: lexical retrieval by bm25 — DocsRag does not serve it`,
+        message: "docs-rag: DocsRag cannot serve its lexical arm: it does not rank by bm25",
       },
     ]);
-    expect(refusalsOf(hybrid({ dimensions: 4001 }), postgres)[0]?.message).toContain(
-      "vectors of 4001 dimensions (at most 4000)",
+    expect(refusalsOf(hybrid({ dimensions: 4001 }), postgres)[0]?.message).toBe(
+      "docs-rag: DocsRag cannot serve its dense arm: it holds vectors of at most 4000 dimensions, not 4001",
     );
     expect(codesOf(hybrid({ dimensions: 4000 }), postgres)).toStrictEqual([]);
-    expect(refusalsOf(hybrid({ similarity: "dot" }), postgres)[0]?.message).toContain(
-      "dot similarity",
-    );
+    expect(refusalsOf(hybrid({ similarity: "dot" }), postgres)).toStrictEqual([
+      {
+        code: "rag.unsupported-capability",
+        message: "docs-rag: DocsRag cannot serve its dense arm: it does not compare by dot",
+      },
+    ]);
     // a backend with a vector ceiling needs the length declared
-    expect(refusalsOf({ embeddingModel: "m" }, postgres)[0]?.message).toContain(
-      "vectors of an undeclared length (it holds at most 4000: declare dimensions)",
+    expect(refusalsOf({ embeddingModel: "m" }, postgres)[0]?.message).toBe(
+      "docs-rag: DocsRag cannot serve its dense arm: it holds vectors of at most 4000 dimensions: declare dimensions",
     );
     expect(codesOf({ embeddingModel: "m", dimensions: 8 }, postgres)).toStrictEqual([]);
   });
@@ -182,7 +196,8 @@ describe("#1551 AC1: [rag.unsupported-capability]", () => {
     ).toStrictEqual([
       {
         code: "rag.unsupported-capability",
-        message: `docs-rag: weighted fusion (neither nativeFusion nor retrieveArms) — DocsRag does not serve it`,
+        message:
+          "docs-rag: DocsRag cannot serve its weighted fusion: neither nativeFusion nor retrieveArms",
       },
     ]);
     expect(codesOf({ retrieval: { mode: "hybrid", dense: DENSE } }, rrfOnly)).toStrictEqual([]);
@@ -425,5 +440,161 @@ describe("#1551 AC1: [rag.invalid-fusion]", () => {
     expect(() => {
       checkRags([ragOf({}, SqliteFtsRagSource)]);
     }).not.toThrow();
+  });
+});
+
+describe("#1551: what an arm a source cannot serve says", () => {
+  const caps = (
+    dense: RagCapabilities["dense"],
+    lexical: RagCapabilities["lexical"] = ["full-text"],
+  ) => ({ lexical, dense, metadataFilter: false }) satisfies RagCapabilities;
+  const arm = (dimensions?: number, similarity: "cosine" | "dot" | "l2" = "cosine") => ({
+    embeddingModel: "m",
+    ...(dimensions === undefined ? {} : { dimensions }),
+    similarity,
+  });
+
+  it("a lexical arm: no words at all, or another ranking", () => {
+    expect(lexicalProblem({ language: "simple" }, caps(true, []))).toBe("it retrieves no words");
+    expect(lexicalProblem({ kind: "bm25", language: "simple" }, caps(true, []))).toBe(
+      "it does not rank by bm25",
+    );
+    expect(lexicalProblem({ kind: "bm25", language: "simple" }, caps(true))).toBe(
+      "it does not rank by bm25",
+    );
+    expect(lexicalProblem({ kind: "full-text", language: "simple" }, caps(true))).toBeUndefined();
+    expect(lexicalProblem({ language: "simple" }, caps(true))).toBeUndefined();
+  });
+
+  it("a dense arm: no vectors, a length past the ceiling or undeclared under one, another similarity", () => {
+    expect(denseProblem(arm(8), caps(false))).toBe("it holds no vectors");
+    expect(denseProblem(arm(), caps(true))).toBeUndefined();
+    expect(denseProblem(arm(5000), caps({}))).toBeUndefined();
+    expect(denseProblem(arm(), caps({}))).toBeUndefined();
+    expect(denseProblem(arm(4), caps({ maxDimensions: 4 }))).toBeUndefined();
+    expect(denseProblem(arm(5), caps({ maxDimensions: 4 }))).toBe(
+      "it holds vectors of at most 4 dimensions, not 5",
+    );
+    expect(denseProblem(arm(3), caps({ maxDimensions: 4 }))).toBeUndefined();
+    expect(denseProblem(arm(), caps({ maxDimensions: 4 }))).toBe(
+      "it holds vectors of at most 4 dimensions: declare dimensions",
+    );
+    expect(denseProblem(arm(3, "l2"), caps({ similarities: ["cosine", "dot"] }))).toBe(
+      "it does not compare by l2",
+    );
+    expect(denseProblem(arm(3, "dot"), caps({ similarities: ["cosine", "dot"] }))).toBeUndefined();
+    // the length is said first
+    expect(denseProblem(arm(9, "l2"), caps({ maxDimensions: 4, similarities: ["cosine"] }))).toBe(
+      "it holds vectors of at most 4 dimensions, not 9",
+    );
+  });
+});
+
+describe("#1551: the shape rules, one by one", () => {
+  it("malformed capabilities name the @Rag as their node", () => {
+    expect(violationsOf({}, declaring(null))).toStrictEqual([
+      expect.objectContaining({ code: "rag.unsupported-capability", nodes: ["docs-rag"] }),
+    ]);
+  });
+
+  it("every violation names the @Rag as its node", () => {
+    for (const options of [
+      { retrieval: { mode: "semantic" } },
+      { retrieval: { mode: "hybrid", dense: DENSE, fusion: { strategy: "rrf", k: 0 } } },
+      { retrieval: { mode: "dense", dense: { embeddingModel: "m", dimensions: 0 } } },
+      { retrieval: { mode: "hybrid", dense: DENSE } },
+    ])
+      expect(violationsOf(options)).toStrictEqual([
+        expect.objectContaining({ nodes: ["docs-rag"] }),
+      ]);
+  });
+
+  it("each similarity is a similarity: cosine, dot and l2", () => {
+    for (const similarity of ["cosine", "dot", "l2"])
+      expect(
+        codesOf({
+          retrieval: { mode: "dense", dense: { embeddingModel: "m", dimensions: 8, similarity } },
+        }),
+      ).toStrictEqual([]);
+  });
+
+  it("a model name is a non-blank text; a length a whole number from 1", () => {
+    expect(
+      codesOf({ retrieval: { mode: "dense", dense: { embeddingModel: 42, dimensions: 8 } } }),
+    ).toStrictEqual(["rag.invalid-retrieval"]);
+    expect(
+      codesOf({ retrieval: { mode: "dense", dense: { embeddingModel: "m", dimensions: 1 } } }),
+    ).toStrictEqual([]);
+    expect(
+      codesOf({
+        retrieval: {
+          mode: "dense",
+          dense: { embeddingModel: "m", dimensions: 8, similarity: "l2" },
+        },
+      }),
+    ).toStrictEqual([]);
+    expect(
+      codesOf({
+        retrieval: {
+          mode: "dense",
+          dense: { embeddingModel: "m", dimensions: 8, similarity: "dot" },
+        },
+      }),
+    ).toStrictEqual([]);
+    expect(codesOf({ retrieval: { mode: "lexical", lexical: { language: 7 } } })).toStrictEqual([
+      "rag.invalid-retrieval",
+    ]);
+  });
+
+  it("an arm's fields are read only in a mode that has the arm: a stray key is one violation", () => {
+    expect(refusalsOf({ retrieval: { mode: "dense", dense: DENSE, lexical: "x" } })).toStrictEqual([
+      {
+        code: "rag.invalid-retrieval",
+        message: "docs-rag: retrieval.lexical has no meaning in a dense retrieval",
+      },
+    ]);
+    expect(
+      refusalsOf({ retrieval: { mode: "dense", dense: DENSE, fusion: { strategy: "sum" } } }),
+    ).toStrictEqual([
+      {
+        code: "rag.invalid-retrieval",
+        message: "docs-rag: retrieval.fusion has no meaning in a dense retrieval",
+      },
+    ]);
+    expect(
+      refusalsOf({ retrieval: { mode: "lexical", candidatesPerArm: 1 } }).map((one) => one.code),
+    ).toStrictEqual(["rag.invalid-retrieval"]);
+    expect(refusalsOf({ retrieval: { mode: "lexical", lexical: "yes" } })).toStrictEqual([
+      {
+        code: "rag.invalid-retrieval",
+        message: "docs-rag: retrieval.lexical is a string, not true or { kind?, language? }",
+      },
+    ]);
+  });
+
+  it("a hybrid policy may name every key of its mode", () => {
+    expect(
+      codesOf(
+        {
+          retrieval: {
+            mode: "hybrid",
+            lexical: { kind: "bm25", language: "english" },
+            dense: { ...DENSE, similarity: "dot" },
+            fusion: { strategy: "rrf", k: 1, weights: { lexical: 1, dense: 0 } },
+            candidatesPerArm: 5,
+          },
+        },
+        WithArms,
+      ),
+    ).toStrictEqual([]);
+  });
+
+  it("a fetched count of 1 is enough for candidatesPerArm 1", () => {
+    expect(
+      codesOf(
+        { topK: 1, retrieval: { mode: "hybrid", dense: DENSE, candidatesPerArm: 1 } },
+        WithArms,
+      ),
+    ).toStrictEqual([]);
   });
 });

@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import {
   defaultCandidatesPerArm,
   declaresRetrieval,
-  denseArmOf,
   effectiveCandidateTopK,
   resolvedFusionOf,
   resolvedRetrievalOf,
@@ -129,14 +128,6 @@ describe("#1551: the resolved policy", () => {
     expect(defaultCandidatesPerArm({ topK: 10 })).toBe(40);
     expect(defaultCandidatesPerArm({ topK: 11 })).toBe(44);
     expect(defaultCandidatesPerArm({ topK: 9 })).toBe(40);
-  });
-
-  it("the dense arm of a policy; none for a lexical one", () => {
-    expect(denseArmOf(resolvedRetrievalOf({ topK: 1 }))).toBeUndefined();
-    expect(denseArmOf(resolvedRetrievalOf({ topK: 1, embeddingModel: "m" }))).toStrictEqual({
-      embeddingModel: "m",
-      similarity: "cosine",
-    });
   });
 });
 
