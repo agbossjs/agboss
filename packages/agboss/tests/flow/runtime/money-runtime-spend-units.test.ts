@@ -133,6 +133,21 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     expect(reported.compensations).toEqual(["e1", "e2"]);
   });
 
+  it("#1519: a spend is checked before it is made against the execution's budgets, as they answer", () => {
+    const breach = new Error("over");
+    const asked: unknown[] = [];
+    const budgets = {
+      breachIf: (extra: unknown) => {
+        asked.push(extra);
+        return breach;
+      },
+    };
+    const { services } = reportingOf({ budgets } as never, node, []);
+
+    expect(services.breachIf?.({ usd: 2, tokens: 9 })).toBe(breach);
+    expect(asked).toEqual([{ usd: 2, tokens: 9 }]);
+  });
+
   it("the budget left is told to the code, none when the budget has no end", () => {
     const finite = reportingOf(limits(3.5), node, []).services;
     const endless = reportingOf(limits(Infinity), node, []).services;

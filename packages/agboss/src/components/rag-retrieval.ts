@@ -86,10 +86,15 @@ export async function indexWithEmbeddingSpend(
   options: RagIndexOptions,
 ): Promise<RagIndexReport | undefined> {
   const { value: report, records } = await collectingRagSpend(() => indexOf(source, options));
-  if (report === undefined || records.length === 0) return report;
-  const tokens = records.reduce((sum, record) => sum + record.inputTokens, report.tokens ?? 0);
-  const cost = records.reduce((sum, record) => sum + record.costUsd, report.costUsd ?? 0);
-  return { ...report, tokens, costUsd: usd(cost) };
+  if (records.length === 0) return report;
+  // a source with no index (no report) embedded nothing in it: records come with a report
+  return (
+    report && {
+      ...report,
+      tokens: records.reduce((sum, record) => sum + record.inputTokens, report.tokens ?? 0),
+      costUsd: usd(records.reduce((sum, record) => sum + record.costUsd, report.costUsd ?? 0)),
+    }
+  );
 }
 
 /** What the container binds to a `@Rag` instance it creates: its name, `topK` and retrieval pipeline. */

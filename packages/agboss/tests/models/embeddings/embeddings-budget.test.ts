@@ -127,6 +127,8 @@ describe("#1519 AC2: batches inputs, records ledger spend & enforces @Budget", (
 
     // 100 + 100 were sent and charged ($200); the third (worst case 50 → $250) would reach the cap
     expect(failure).toBeInstanceOf(LimitError.Budget);
+    // the breach names no path of its own and carries no usage: the records are in the tally
+    expect(failure).toMatchObject({ path: [], usage: [] });
     expect(server.seen.map((batch) => batch.length)).toStrictEqual([100, 100]);
   });
 

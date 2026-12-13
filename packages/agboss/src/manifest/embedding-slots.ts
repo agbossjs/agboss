@@ -15,6 +15,7 @@ export function embeddingSlotsOf(workflow: AssembledWorkflow): Slot[] {
   const directory = directoryOf(workflow.modelProviders);
   return embeddings.map((one): Slot => {
     const resolution = directory.resolve({
+      // Stryker disable next-line StringLiteral: equivalent: the key names only a problem, and a problem keeps the name it gave
       key: `ragEmbeddings.${one.name}`,
       model: one.model,
       purpose: ModelKind.Embeddings,

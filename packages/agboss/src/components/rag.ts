@@ -130,7 +130,7 @@ export const ragEmbeddingsOf = (rags: readonly Class[]): readonly RagEmbeddingUs
   rags.flatMap((cls) => {
     const { name, embeddingModel, dimensions, embeddingProvider } = ragMeta(cls);
     if (embeddingModel === undefined) return [];
-    const named = embeddingProvider === undefined ? undefined : providerNameOf(embeddingProvider);
+    const named = providerNameOf(embeddingProvider);
     return [
       {
         name,
@@ -145,13 +145,11 @@ export const ragEmbeddingsOf = (rags: readonly Class[]): readonly RagEmbeddingUs
 export const ragEmbeddingProvidersOf = (rags: readonly Class[]): readonly Class[] =>
   rags.flatMap((cls) => {
     const { embeddingProvider } = ragMeta(cls);
-    return embeddingProvider !== undefined && isModelProviderClass(embeddingProvider)
-      ? [embeddingProvider]
-      : [];
+    return isModelProviderClass(embeddingProvider) ? [embeddingProvider] : [];
   });
 
 /** The `name` of a `@ModelProvider` class; none for a class that is no provider (assembly reports it). */
-const providerNameOf = (cls: Class): string | undefined =>
+const providerNameOf = (cls: unknown): string | undefined =>
   isModelProviderClass(cls) ? modelProviderOf(cls).name : undefined;
 
 /** The `@RagReranker` classes of knowledge bases, for the container. */
