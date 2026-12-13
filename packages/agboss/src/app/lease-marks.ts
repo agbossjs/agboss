@@ -24,9 +24,6 @@ export const leaseMarksOf = (
   | "clearFrameworkHold"
   | "listFrameworkHolds"
   | "recordSteer"
-  | "pendingSteerOf"
-  | "claimSteer"
-  | "clearSteer"
 > => ({
   requestCancel: (tree, transition) => repository.requestCancel(tree, transition),
   isCancelRequested: (tree) => repository.isCancelRequested(tree),
@@ -41,9 +38,6 @@ export const leaseMarksOf = (
   clearFrameworkHold: (tree, transition) => repository.clearFrameworkHold(tree, transition),
   listFrameworkHolds: (query) => repository.listFrameworkHolds(query),
   recordSteer: (tree, recording) => repository.recordSteer(tree, recording),
-  pendingSteerOf: (tree) => repository.pendingSteerOf(tree),
-  claimSteer: (tree, steerId, claimKey) => repository.claimSteer(tree, steerId, claimKey),
-  clearSteer: (tree, steerId) => repository.clearSteer(tree, steerId),
 });
 
 /** Where a tree's agents read an operator's directive (#1529): the instance's stores and keys. */

@@ -52,6 +52,9 @@ describe("#1401: sealedInfrastructureOf", () => {
 
     expect(out).not.toBe(infrastructure);
     expect(out.checkpointer).toBeInstanceOf(SealingCheckpointSaver);
+    // #1529: an operator's directive is sealed under the same key and its rotation
+    expect(out.steerSeal).toStrictEqual({ key: "k", previousKey: "old" });
+    expect(infrastructure.steerSeal).toBeUndefined();
     expect(asFixture<{ other: string }>(out).other).toBe("kept");
     expect(infrastructure.checkpointer).toBeInstanceOf(MemorySaver);
   });
