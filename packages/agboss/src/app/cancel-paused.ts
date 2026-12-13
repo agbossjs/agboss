@@ -10,6 +10,7 @@ import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repos
 import { rootTakeOf } from "./execution-leases.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { TreeState } from "./tree-move-types.js";
+import type { CancelRequestOptions } from "../infrastructure/execution-lease-contract.js";
 
 /** Who asked for the cancel or stop, why, and (a stop's) how: `app.cancel` / `app.stop` options. */
 export interface CancelCommand {
@@ -18,7 +19,29 @@ export interface CancelCommand {
   /** `Stop` (#1341b): the tree is stopped, nothing undone; absent: cancelled. */
   readonly kind?: InterruptKind | undefined;
   readonly mode?: InterruptMode | undefined;
+  /** A cancel of a held tree (#1552, internal): bound to its hold, refused once the tree is lifted or held again. */
+  readonly heldBy?: HeldCancelBinding | undefined;
 }
+
+/** The hold a cancel of a held tree is bound to (#1552): `app.cancelHeld` and the hold policy's `ttl` pass it. */
+export interface HeldCancelBinding {
+  readonly rootExecutionId: string;
+  readonly holdEpoch: number;
+}
+
+/** The store's bound as the extra argument of `requestCancel`: none for an unbound command. */
+export const boundArgsOf = (
+  command: Pick<CancelCommand, "heldBy">,
+): [] | [CancelRequestOptions] => {
+  const bound = boundOf(command);
+  return bound === undefined ? [] : [bound];
+};
+
+/** What the store's mark is bound by, for a command bound to a hold. */
+export const boundOf = (
+  command: Pick<CancelCommand, "heldBy"> | undefined,
+): CancelRequestOptions | undefined =>
+  command?.heldBy === undefined ? undefined : { expectedHoldEpoch: command.heldBy.holdEpoch };
 
 /** The status of a cancelled root (text: a record's status may be compared with it). */
 const CANCELLED: string = ExecutionRecordStatus.Cancelled;
@@ -52,7 +75,8 @@ export async function cancelledPaused(
   const requested = { tenantId: thread.tenantId, rootExecutionId: tree.runId };
   // a cancel of a tree whose checkpoint no key opens (#1401, #1458) fails closed before its mark is written
   await assertUndoReadable(deps, { ...tree, startedVersion }, command);
-  await requestedBy(parts, requested, thread, command);
+  // #1552: a cancel bound to a hold the tree no longer has changes nothing
+  if (!(await requestedBy(parts, requested, thread, command))) return false;
   const take = rootTakeOf(deps.pause, tree, LeaseTakeoverReason.Cancelled);
   const lease = await leases.hold(treeOf({ ...tree, startedVersion }), undefined, take);
   try {
@@ -82,20 +106,25 @@ const pausedCauseOf = (command: CancelCommand | undefined, thread: ThreadKey) =>
     " while paused",
   );
 
-/** The cancel's request written for `thread`: its mark and key, and its row of the status history. */
+/** The cancel's request written for `thread`: its mark and key, and its row of the status history; `false` when refused. */
 const requestedBy = (
   parts: CancelParts,
   tree: ExecutionTree,
   thread: ThreadKey,
   command: CancelCommand | undefined,
-): Promise<void> =>
-  writeCancelRequest(parts, tree, {
-    requestedAt: parts.clock.now().toISOString(),
-    ownerId: command?.ownerId ?? null,
-    threadId: thread.threadId,
-    reason: command?.reason,
-    ...(command?.kind === undefined ? {} : { kind: command.kind, mode: command.mode }),
-  });
+): Promise<boolean> =>
+  writeCancelRequest(
+    parts,
+    tree,
+    {
+      requestedAt: parts.clock.now().toISOString(),
+      ownerId: command?.ownerId ?? null,
+      threadId: thread.threadId,
+      reason: command?.reason,
+      ...(command?.kind === undefined ? {} : { kind: command.kind, mode: command.mode }),
+    },
+    boundOf(command),
+  );
 
 /**
  * A holder moved the tree while this cancel waited for its lease (#1073): when it ended the tree

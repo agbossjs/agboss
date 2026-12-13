@@ -134,7 +134,7 @@ function channelOf(): ChannelSender & { readonly sent: { pauseId: string; input:
     sent,
     send: (ask) => {
       sent.push({ pauseId: ask.pauseId, input: ask.input });
-      return Promise.resolve({});
+      return Promise.resolve({ cancelled: true });
     },
   };
 }
@@ -150,7 +150,7 @@ function workflowOf(
   const channel = over.channel ?? channelOf();
   return {
     probe: () => Promise.resolve({ isReadable: true, doValuesFit: true }),
-    cancel: () => Promise.resolve({}),
+    cancel: () => Promise.resolve({ cancelled: true }),
     channelOf: () => channel,
     ...over,
   };
@@ -322,7 +322,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       });
       const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(async () => {
         await first.leases.clearFrameworkHold(ROOT);
-        return {};
+        return { cancelled: true };
       });
       const channel = channelOf();
       const application: HoldPolicy = {
@@ -341,6 +341,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         tenantId: "default",
         ownerId: "system:hold-policy",
         reason: `hold-ttl-expired (${String(days(1))}ms)`,
+        heldBy: { rootExecutionId: "root-1", holdEpoch: 1 },
       });
       expect(one.actions).toContainEqual({
         workflow: "desk-workflow",
@@ -453,7 +454,9 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       "a lifted tree is done for the tick: no timed cancel though its ttl passed, and the lease is given back",
       withTarget(target, async ({ clock, first, second }) => {
         await held(first);
-        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() =>
+          Promise.resolve({ cancelled: true }),
+        );
         const application: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: minutes(1) } };
         const one = await instanceOf(first, clock, {
           workflow: workflowOf({ cancel }),
@@ -473,7 +476,9 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       withTarget(target, async ({ clock, first }) => {
         await held(first);
         await first.leases.acquire("default", "root-1", hours(1));
-        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() =>
+          Promise.resolve({ cancelled: true }),
+        );
         const application: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: minutes(1) } };
         const one = await instanceOf(first, clock, {
           workflow: workflowOf({ cancel }),
@@ -582,7 +587,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         await held(first, "build-3", HoldReason.RequiredInputMissing);
         const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(async () => {
           await first.leases.clearFrameworkHold(ROOT);
-          return {};
+          return { cancelled: true };
         });
         const application: HoldPolicy = { [HoldReason.RequiredInputMissing]: { ttl: minutes(1) } };
         const one = await instanceOf(first, clock, {
@@ -670,7 +675,14 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         reason: HoldReason.RequiredInputMissing,
         heldByBuildId: "build-2",
       });
-      const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+      // a cancel as `app.cancel` makes it, as far as the bound goes: the lease store's mark under the hold's epoch, then the tree's end
+      const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(async (_thread, options) => {
+        const marked = await stores.leases.requestCancel(ROOT, undefined, {
+          expectedHoldEpoch: options.heldBy.holdEpoch,
+        });
+        if (marked) await stores.leases.clearFrameworkHold(ROOT);
+        return { cancelled: marked };
+      });
       const one = await instanceOf(stores, clock, {
         workflow: workflowOf({ cancel }),
         application,
@@ -699,7 +711,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
           });
           await one.look.run();
 
-          expect(cancel).not.toHaveBeenCalled();
+          expect(await first.leases.isCancelRequested(ROOT)).toBe(false);
           expect((await first.leases.pauseOf(ROOT)).hold).toMatchObject({ reason, holdEpoch: 2 });
         })(),
     );
@@ -719,8 +731,15 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         });
         await one.look.run();
 
-        expect(reads).toBeGreaterThanOrEqual(2);
-        expect(cancel).not.toHaveBeenCalled();
+        expect(reads).toBeGreaterThanOrEqual(1);
+        // the cancel was asked and the lease store refused its mark under the row's lock: nothing written
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(cancel.mock.calls[0]?.[1].heldBy).toEqual({
+          rootExecutionId: "root-1",
+          holdEpoch: 1,
+        });
+        expect(await first.leases.isCancelRequested(ROOT)).toBe(false);
+        expect((await first.leases.pauseOf(ROOT)).hold).toMatchObject({ holdEpoch: 2 });
         expect(one.actions).toContainEqual({
           workflow: "desk-workflow",
           reason: HoldReason.RequiredInputMissing,
@@ -748,7 +767,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
           });
           await one.look.run();
 
-          expect(cancel).not.toHaveBeenCalled();
+          expect(await first.leases.isCancelRequested(ROOT)).toBe(false);
           expect((await first.leases.pauseOf(ROOT)).hold).toBeUndefined();
           expect(one.log.codes).not.toContain("hold.policy-failed");
           expect(one.actions).toContainEqual({
@@ -772,7 +791,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         });
         await one.look.run();
 
-        expect(cancel).not.toHaveBeenCalled();
+        expect(await first.leases.isCancelRequested(ROOT)).toBe(false);
       }),
     );
   });
@@ -864,7 +883,9 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         reason: HoldReason.NoCompatibleBuild,
         heldByBuildId: "build-2",
       });
-      const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+      const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() =>
+        Promise.resolve({ cancelled: true }),
+      );
       const application: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: minutes(1) } };
       const one = await instanceOf(first, clock, {
         records: {},

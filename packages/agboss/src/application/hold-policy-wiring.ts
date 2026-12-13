@@ -39,7 +39,7 @@ export interface HoldWorkflowParts {
     cancel(
       threadId: string,
       options: { tenantId: string; ownerId?: string; reason?: string },
-    ): Promise<unknown>;
+    ): Promise<{ readonly cancelled: boolean }>;
     resolve<T>(token: Class<T>): T;
   };
 }

@@ -10,6 +10,7 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type PauseMarks,
+  type CancelRequestArgs,
   type PauseRequest,
   type StopMark,
   type TreeMarks,
@@ -188,12 +189,12 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
     return Promise.resolve(remainingOf(new Date(expires_at), new Date(now)));
   }
 
-  async requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
-    const now = this.clock.now().getTime();
-    // one `BEGIN IMMEDIATE` like every fenced method, so the two serialize (#909)
-    this.connection.transaction(() => {
-      markedCancelRequested(this.connection.database, tree, now, transition);
-    });
+  async requestCancel(...[tree, transition, options]: CancelRequestArgs): Promise<boolean> {
+    const request = { now: this.clock.now().getTime(), transition, options };
+    // one `BEGIN IMMEDIATE` like every fenced method (#909), the hold's check inside it (#1552)
+    return this.connection.transaction(() =>
+      markedCancelRequested(this.connection.database, tree, request),
+    );
   }
 
   async requestStop(

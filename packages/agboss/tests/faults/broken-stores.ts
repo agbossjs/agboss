@@ -136,7 +136,7 @@ export class OptedOutSqliteFencedEffectRepository extends SqliteFencedEffectRepo
  */
 @Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
 export class UnmarkedSqliteExecutionLeaseRepository extends SqliteExecutionLeaseRepository {
-  override requestCancel(): Promise<void> {
-    return Promise.resolve();
+  override requestCancel(): Promise<boolean> {
+    return Promise.resolve(true);
   }
 }

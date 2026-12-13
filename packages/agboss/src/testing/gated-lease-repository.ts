@@ -21,6 +21,7 @@ import {
   type FrameworkHoldRequest,
   type HeldTreePage,
   type HeldTreeQuery,
+  type CancelRequestArgs,
   type PauseRequest,
   type StopMark,
   type TreeMarks,
@@ -91,9 +92,9 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.reclaim(executionLease, duration);
   }
 
-  async requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+  async requestCancel(...args: CancelRequestArgs): Promise<boolean> {
     await this.gate.passed();
-    return this.repository.requestCancel(tree, transition);
+    return this.repository.requestCancel(...args);
   }
 
   async requestStop(

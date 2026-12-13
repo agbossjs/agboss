@@ -77,6 +77,8 @@ export {
 } from "../infrastructure/execution-hold.js";
 export type { HoldShift } from "../infrastructure/pause-hold-shift.js";
 export type {
+  CancelRequestArgs,
+  CancelRequestOptions,
   PauseMarks,
   PauseRequest,
   StopMark,

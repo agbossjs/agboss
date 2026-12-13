@@ -91,7 +91,7 @@ function partsOf(lease?: HeldExecutionLease) {
   const leases: ExecutionLeases = {
     tryHold,
     hold: () => Promise.reject(new Error("not held here")),
-    requestCancel: () => Promise.resolve(),
+    requestCancel: () => Promise.resolve(true),
     isCancelRequested: () => Promise.resolve(false),
     requestStop: () => Promise.resolve(),
     stopOf: () => Promise.resolve(undefined),

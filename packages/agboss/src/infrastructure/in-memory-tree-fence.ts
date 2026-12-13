@@ -1,7 +1,8 @@
 import { InterruptMode } from "../app/interrupt-types.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
-import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
+import type { CancelRequestOptions } from "./execution-lease-contract.js";
 
 /**
  * A tree's marks in memory (#909, #1117, #1336): the cancel mark, the stop and the pause on the
@@ -30,15 +31,21 @@ export function raisedFenceOnReclaim(
   });
 }
 
-/** Marks the tree's cancel at `now` (ms) on its fence row: once. */
+/**
+ * Marks the tree's cancel at `now` (ms) on its fence row: once. With `expectedHoldEpoch` (#1552) only while the tree
+ * is held at that epoch with no lift latched — else `false`, nothing written.
+ */
 export function markedInMemoryCancel(
   database: InMemoryDatabase,
   tree: ExecutionTree,
   now: number,
   transition?: NewStatusTransition,
-): Promise<void> {
+  options?: CancelRequestOptions,
+): Promise<boolean> {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
+  const expected = options?.expectedHoldEpoch;
+  if (expected !== undefined && !isHeldAt(stored, expected)) return Promise.resolve(false);
   if (stored?.cancelRequestedAt === undefined) {
     database.treeFences.set(key, { ...stored, cancelRequestedAt: now });
     // the mark and its history row land in one synchronous step (#1341d)
@@ -48,8 +55,12 @@ export function markedInMemoryCancel(
         new Date(now),
       );
   }
-  return Promise.resolve();
+  return Promise.resolve(true);
 }
+
+/** Whether the fence row holds the tree at `epoch` with no lift latched (#1552). */
+const isHeldAt = (row: TreeFenceRow | undefined, epoch: number): boolean =>
+  row?.hold?.liftAt === null && row.holdEpoch === epoch;
 
 /** Whether the tree's fence row carries its cancel mark (#1152). */
 export const isInMemoryCancelMarked = (database: InMemoryDatabase, tree: ExecutionTree): boolean =>

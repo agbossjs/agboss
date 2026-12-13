@@ -22,6 +22,22 @@ import type {
 
 export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
+/** The arguments of `requestCancel`, in order: what an implementation declares in one line. */
+export type CancelRequestArgs = [
+  tree: ExecutionTree,
+  transition?: NewStatusTransition,
+  options?: CancelRequestOptions,
+];
+
+/** What binds a cancel request to the tree's state (#1552). */
+export interface CancelRequestOptions {
+  /**
+   * Set the durable cancel mark only while the tree is held at exactly this `holdEpoch` with no lift latched
+   * (`hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch = expectedHoldEpoch`); otherwise nothing is written.
+   */
+  readonly expectedHoldEpoch?: number | undefined;
+}
+
 export { optsOutOfLeaseCheck, storeDescriptorOf } from "./store-descriptor.js";
 
 /**
@@ -268,8 +284,18 @@ export abstract class ExecutionLeaseRepository {
    * With a `transition` (#1341d) the thread's status-history row is written **in the same
    * transaction as the mark** — on the same backend, so a crash between them is impossible — and
    * only when this call set the mark: a repeat writes none.
+   *
+   * With `options.expectedHoldEpoch` (#1552: a cancel of a held tree, `app.cancelHeld` and the hold policy's `ttl`) the
+   * mark is set only while, under the same row lock, the tree is held at exactly that epoch with no lift latched —
+   * `hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch = :expectedHoldEpoch` (`hold_epoch` is never reset, so the
+   * epoch alone would also match a tree already lifted). Otherwise it resolves `false` and writes nothing: no mark, no
+   * history row. Resolves `true` when the mark is set — by this call or before; always `true` without the option.
    */
-  abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+  abstract requestCancel(
+    tree: ExecutionTree,
+    transition?: NewStatusTransition,
+    options?: CancelRequestOptions,
+  ): Promise<boolean>;
 
   /**
    * Whether the tree's cancel mark is set (#1152): read from its own lease row (permanent, #1117),

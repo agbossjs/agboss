@@ -32,6 +32,8 @@ import {
   SendApprovedEmail,
 } from "../pii/tokens.fixture.js";
 import { DatabaseSync } from "node:sqlite";
+import { ExecutionLeaseRepository } from "../../src/index.js";
+import { HeldChangeOutcome } from "../../src/app/hold-types.js";
 
 const KEY = "HOLD_POLICY_APP_PII_SECRET";
 
@@ -147,6 +149,48 @@ describe("#1552 AC2: a held execution is told about through the escalation chann
       executionId: paused.executionId,
       reason: HoldReason.CheckpointUnreadable,
     });
+    expect(approvedRecipients).toEqual([]);
+  });
+});
+
+describe("#1552: a cancel of a held tree is bound to the hold it selected, in the lease store", () => {
+  test("app.cancelHeld of a tree lifted and held again between its selection and its mark cancels nothing; an unmoved hold is cancelled", async ({
+    app,
+    mockModel,
+  }) => {
+    mockModel(MailerAgent).respondWith(() => callTool(SendApprovedEmail, { to: "x", body: "hi" }));
+    const paused = await execute(app, MailStart, { text: "mail dana@acme.com" });
+    const leases = app.resolve(ExecutionLeaseRepository);
+    const tree = { tenantId: "default", rootExecutionId: paused.executionId };
+    await leases.raiseFrameworkHold(tree, { reason: HoldReason.RestoredValueInvalid });
+    // the window: right before the cancel's mark, an operator's lift lands and a later pass holds the tree again
+    const mark = leases.requestCancel.bind(leases);
+    const spy = vi.spyOn(leases, "requestCancel").mockImplementationOnce(async (...args) => {
+      await leases.latchHoldLift(tree);
+      await leases.clearFrameworkHold(tree);
+      await leases.raiseFrameworkHold(tree, { reason: HoldReason.RestoredValueInvalid });
+      return mark(...args);
+    });
+
+    const moved = await app.cancelHeld({
+      executionId: paused.executionId,
+      operatorReason: "stuck",
+    });
+
+    expect(moved.items.map((one) => one.outcome)).toEqual([HeldChangeOutcome.Gone]);
+    expect(spy.mock.calls[0]?.[2]).toEqual({ expectedHoldEpoch: 1 });
+    expect(await leases.isCancelRequested(tree)).toBe(false);
+    expect((await leases.pauseOf(tree)).hold).toMatchObject({ holdEpoch: 2 });
+    const history = await app.getStatusHistory(paused.threadId);
+    expect(history.map((row) => row.toStatus)).not.toContain("cancelling");
+
+    const cancelled = await app.cancelHeld({
+      executionId: paused.executionId,
+      operatorReason: "stuck",
+    });
+
+    expect(cancelled.items.map((one) => one.outcome)).toEqual([HeldChangeOutcome.Cancelled]);
+    expect(await leases.isCancelRequested(tree)).toBe(true);
     expect(approvedRecipients).toEqual([]);
   });
 });

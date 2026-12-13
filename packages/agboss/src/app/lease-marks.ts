@@ -21,7 +21,7 @@ export const leaseMarksOf = (
   | "clearFrameworkHold"
   | "listFrameworkHolds"
 > => ({
-  requestCancel: (tree, transition) => repository.requestCancel(tree, transition),
+  requestCancel: (...args) => repository.requestCancel(...args),
   isCancelRequested: (tree) => repository.isCancelRequested(tree),
   requestStop: (tree, mode, transition) => repository.requestStop(tree, mode, transition),
   stopOf: (tree) => repository.stopOf(tree),

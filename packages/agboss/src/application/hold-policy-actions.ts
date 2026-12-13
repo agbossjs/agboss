@@ -1,6 +1,6 @@
 import { cancelHeldIn, liftedTree } from "../app/hold-changes.js";
-import { AGBossError } from "../core/errors.js";
 import type { HoldSurface } from "../app/hold-commands.js";
+import type { HeldCancelBinding } from "../app/cancel-paused.js";
 import { HeldChangeOutcome, type HeldChange } from "../app/hold-types.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
@@ -21,12 +21,6 @@ import type { HoldPolicy, ResolvedHoldPolicy } from "./hold-policy.js";
  * cancel, fail closed on a blocked undo. Both go through the operator's own commands (`liftedTree`, `cancelHeldIn`),
  * attributed to `system:hold-policy`: the same history row, audit and pause-deadline shift.
  */
-
-/** The hold a timed cancel was decided on is gone (lifted, ended, or held again under another epoch): nothing is cancelled. */
-class HoldMovedOn extends AGBossError {
-  // Stryker disable next-line StringLiteral: compared only with itself (`HoldMovedOn.code`), never shown
-  static override readonly code: string = "hold.moved-on";
-}
 
 /** The code a cancel reports for a held tree whose undo cannot run (`ExecutionError.HoldUndoBlocked`). */
 const HOLD_UNDO_BLOCKED = "execution.hold-undo-blocked";
@@ -56,8 +50,8 @@ export interface HoldPolicyWorkflow {
   /** `app.cancel` of the workflow: the undo of a held tree, fail closed. */
   readonly cancel: (
     threadId: string,
-    options: { tenantId: string; ownerId?: string; reason?: string },
-  ) => Promise<unknown>;
+    options: { tenantId: string; ownerId?: string; reason?: string; heldBy: HeldCancelBinding },
+  ) => Promise<{ readonly cancelled: boolean }>;
   /** The application's instance of a channel class. */
   readonly channelOf: (channel: Class) => ChannelSender;
 }
@@ -213,14 +207,13 @@ export async function ttlCancelled(
       ownerId: HOLD_POLICY_ACTOR,
       operatorReason: `hold-ttl-expired (${String(ttl)}ms)`,
     },
-    // bound to the hold whose ttl passed: read again right before the cancel, a tree lifted (and maybe held again
-    // under a new epoch or reason) since the look is not cancelled — the next tick decides on its new hold
-    async (threadId, options) => {
-      if (!(await isStillHeld(sources, tree)))
-        // Stryker disable next-line StringLiteral: the message is never shown — the cancel reports the error's code only
-        throw new HoldMovedOn(`the hold of ${tree.rootExecutionId} the ttl was decided on is gone`);
-      return workflow.cancel(threadId, options);
-    },
+    // bound in the lease store to the hold whose ttl passed (#1552) — the look's, not the one the cancel selects: a tree
+    // lifted (and maybe held again) since is not cancelled, the mark refused under the row's lock; the next tick decides
+    (threadId, options) =>
+      workflow.cancel(threadId, {
+        ...options,
+        heldBy: { rootExecutionId: tree.rootExecutionId, holdEpoch: tree.hold.holdEpoch },
+      }),
   );
   return ttlOutcomeOf(sources, looked, output.items[0]);
 }
@@ -231,10 +224,8 @@ function ttlOutcomeOf(
   looked: Looked,
   item: HeldChange | undefined,
 ): TtlOutcome {
-  const isFailed = item?.outcome === HeldChangeOutcome.Failed;
-  if (isFailed && item.code !== HoldMovedOn.code) return ttlFailed(sources, looked, item.code);
-  const ended = isFailed ? HeldChangeOutcome.Gone : (item?.outcome ?? HeldChangeOutcome.Gone);
-  counted(sources, looked, HoldPolicyAction.TtlCancel, ended);
+  if (item?.outcome === HeldChangeOutcome.Failed) return ttlFailed(sources, looked, item.code);
+  counted(sources, looked, HoldPolicyAction.TtlCancel, item?.outcome ?? HeldChangeOutcome.Gone);
   return TtlOutcome.Ended;
 }
 

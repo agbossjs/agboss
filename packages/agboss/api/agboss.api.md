@@ -1160,6 +1160,18 @@ export interface CancelOutput {
 }
 
 // @public
+export type CancelRequestArgs = [
+tree: ExecutionTree,
+transition?: NewStatusTransition,
+options?: CancelRequestOptions
+];
+
+// @public
+export interface CancelRequestOptions {
+    readonly expectedHoldEpoch?: number | undefined;
+}
+
+// @public
 export function Channel<const D extends readonly Token[] = []>(options: ChannelOptions<D>): <C extends new (...args: ResolvedAll<D>) => {
     send(ask: never): unknown;
 }>(value: C) => C;
@@ -3551,7 +3563,7 @@ export abstract class ExecutionLeaseRepository {
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract release(executionLease: ExecutionLease): Promise<void>;
     abstract renew(executionLease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
-    abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition, options?: CancelRequestOptions): Promise<boolean>;
     abstract requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     abstract requestStop(tree: ExecutionTree, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
     abstract retire(executionLease: ExecutionLease): Promise<void>;
@@ -9399,7 +9411,7 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
     // (undocumented)
     renew(held: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
     // (undocumented)
-    requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    requestCancel(...input: CancelRequestArgs): Promise<boolean>;
     // (undocumented)
     requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)

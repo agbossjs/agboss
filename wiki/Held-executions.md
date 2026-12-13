@@ -73,10 +73,11 @@ export const holdPolicy: HoldPolicy = {
 - **`ttl`** — opt-in, never a default: a tree held this long is cancelled through `app.cancelHeld`'s path, its undo run
   in full (`ownerId: "system:hold-policy"`). A cancel whose undo is blocked (`ExecutionError.HoldUndoBlocked`) leaves
   the tree held, logs `hold.ttl-undo-blocked` and sends the `escalated` notice at once. The cancel is bound to the hold
-  whose `ttl` passed: it selects by that hold's reason and reads the hold again right before it cancels — a tree lifted
-  meanwhile, a lift begun by another, or a tree held again under a new epoch is not cancelled (counted `gone`; the next
-  tick decides on the new hold). Between that last read and the cancel's own durable mark a lift can still land: the tree
-  then ends cancelled with its full undo — never half of either.
+  whose `ttl` passed, in the lease store itself: its durable cancel mark is written only while, under the row's lock,
+  the tree is held at that very epoch with no lift latched (`requestCancel(tree, transition, { expectedHoldEpoch })`) —
+  a tree lifted meanwhile, a lift begun by another, or a tree held again under a new epoch is not cancelled and nothing
+  is written (counted `gone`; the next tick decides on the new hold). `app.cancelHeld` (`agboss holds cancel`) binds
+  its cancel to the hold it selected the same way.
 
 ### The channel
 

@@ -29,6 +29,7 @@ import {
   type FrameworkHoldRequest,
   type HeldTreePage,
   type HeldTreeQuery,
+  type CancelRequestArgs,
   type PauseRequest,
   type StopMark,
   type StoreDescriptor,
@@ -137,9 +138,10 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     throw this.#behind(lease);
   }
 
-  async requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
-    await this.database.requestCancel(tree, transition);
-    await this.#pushed(tree);
+  async requestCancel(...args: CancelRequestArgs): Promise<boolean> {
+    const isMarked = await this.database.requestCancel(...args);
+    if (isMarked) await this.#pushed(args[0]); // a refused bound request (#1552) wrote nothing to push
+    return isMarked;
   }
 
   isCancelRequested(tree: ExecutionTree): Promise<boolean> {

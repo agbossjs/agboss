@@ -73,7 +73,7 @@ function partsOf(
 ) {
   const lease = leaseOf();
   const leases = {
-    requestCancel: vi.fn(() => Promise.resolve()),
+    requestCancel: vi.fn(() => Promise.resolve(true)),
     isCancelRequested: vi.fn(() =>
       options.marked instanceof Error
         ? Promise.reject(options.marked)

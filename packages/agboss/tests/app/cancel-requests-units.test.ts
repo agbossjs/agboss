@@ -79,7 +79,7 @@ function partsOf(
   const trees = treesHolding(options.keys ?? []);
   const lease = leaseOf();
   const leases = {
-    requestCancel: vi.fn(() => Promise.resolve()),
+    requestCancel: vi.fn(() => Promise.resolve(true)),
     isCancelRequested: vi.fn(() => Promise.resolve(options.marked ?? false)),
     // both marks of the lease row in one read (#1341b): the cancel mark, no stop
     markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: options.marked ?? false })),
@@ -139,7 +139,7 @@ describe("#1356: writing a request", () => {
     const order: string[] = [];
     leases.requestCancel.mockImplementation(() => {
       order.push("mark");
-      return Promise.resolve();
+      return Promise.resolve(true);
     });
     trees.saveIfAbsentInTree.mockImplementation(() => {
       order.push("key");

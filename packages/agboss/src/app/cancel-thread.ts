@@ -1,3 +1,4 @@
+import type { ThreadKey } from "./live-runs.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
@@ -8,7 +9,7 @@ import type { CancelParts } from "./cancel-requests.js";
 import { remoteCancel } from "./cancel-remote.js";
 import { cancelTransitionOf } from "./cancel-marks.js";
 import type { LiveRuns } from "./live-runs.js";
-import { cancelledPaused } from "./cancel-paused.js";
+import { boundArgsOf, cancelledPaused, type CancelCommand } from "./cancel-paused.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import type { ExecutionRequest } from "./run-events.js";
 import type { CancelOptions, CancelOutput } from "./types.js";
@@ -30,7 +31,7 @@ export interface CancelThreadParts extends CancelParts {
 export async function cancelThread(
   parts: CancelThreadParts,
   threadId: string,
-  options: CancelOptions,
+  options: CancelOptions & Pick<CancelCommand, "heldBy">,
 ): Promise<CancelOutput> {
   const { live, paused } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
@@ -51,7 +52,8 @@ export async function cancelThread(
     ownerId: options.ownerId ?? null,
     reason,
   });
-  for (const tree of live.treesOf(thread)) await parts.leases.requestCancel(tree, transition);
+  const { heldBy } = options;
+  if (!(await markedTrees(parts, thread, transition, heldBy))) return { cancelled: false };
   const running = live.abort(thread);
   // a running resume completes its own Turn when the abort stops it
   if (running) {
@@ -59,7 +61,27 @@ export async function cancelThread(
     return { cancelled: true };
   }
   // paused (its run in the shared store): withdrawn, undone (#340), cancelled — after the undo
-  if (await cancelledPaused(parts, thread, undefined, { ...options, reason }))
+  if (await cancelledPaused(parts, thread, heldBy?.rootExecutionId, { ...options, reason }))
     return { cancelled: true };
-  return { cancelled: await remoteCancel(parts, thread, options.ownerId, reason) };
+  const bound = heldBy === undefined ? [] : ([heldBy] as const);
+  return { cancelled: await remoteCancel(parts, thread, options.ownerId, reason, ...bound) };
+}
+
+/**
+ * Marks the thread's live trees (#909) — or, bound to a hold (#1552), only the held root, and only while it is held so:
+ * `false` when the lease store refused that bound mark, nothing changed.
+ */
+async function markedTrees(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  transition: ReturnType<typeof cancelTransitionOf>,
+  heldBy: CancelCommand["heldBy"],
+): Promise<boolean> {
+  for (const tree of parts.live.treesOf(thread)) {
+    if (heldBy === undefined) await parts.leases.requestCancel(tree, transition);
+    else if (tree.rootExecutionId !== heldBy.rootExecutionId) continue;
+    else if (!(await parts.leases.requestCancel(tree, transition, ...boundArgsOf({ heldBy }))))
+      return false;
+  }
+  return true;
 }
