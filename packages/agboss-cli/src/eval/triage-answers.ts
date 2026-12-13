@@ -6,8 +6,9 @@ import { CliError, usageError } from "../cli/errors.js";
  * every key is checked, an answer binds to exactly the plan it was given for, and none can reach an invariant.
  */
 
-const COMMAND = "eval triage";
-const CHOICES: readonly string[] = ["yes", "no", "not-sure"];
+/** The command, as errors name it. */
+const command = (): string => "eval triage";
+const choices = (): readonly string[] => ["yes", "no", "not-sure"];
 
 /** What one cluster's answers decide. */
 export type ClusterDecision =
@@ -24,21 +25,21 @@ export type ClusterDecision =
 export const STATEMENT_MAX = 2000;
 
 const invalid = (message: string): CliError =>
-  usageError(COMMAND, "usage.option-value", `--answers: ${message}`);
+  usageError(command(), "usage.option-value", `--answers: ${message}`);
 
 /** The refusal of an answer that reaches an invariant: no evaluation outcome relaxes one. */
 export const invariantForbidden = (what: string): CliError =>
   new CliError(
     "usage",
     "eval.triage-invariant-forbidden",
-    `agboss ${COMMAND}: ${what}: an invariant is a regression whatever is answered, and no intent change names one`,
+    `agboss ${command()}: ${what}: an invariant is a regression whatever is answered, and no intent change names one`,
   );
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const choiceOf = (value: unknown, key: string, where: string): TriageChoice => {
-  if (typeof value !== "string" || !CHOICES.includes(value))
+  if (!choices().includes(value as string))
     throw invalid(`${where}: ${key} is one of yes, no, not-sure`);
   return value as TriageChoice;
 };
@@ -99,30 +100,20 @@ function decisionOf(
   return intentOf(entry, allowed, where);
 }
 
-/** Every id an answer points at: its cluster, and the cases it says it covers. */
-const targetsOf = (entry: Record<string, unknown>): readonly string[] => {
-  const cases: unknown = entry.caseIds;
-  const named: unknown[] = [entry.clusterId, ...(Array.isArray(cases) ? (cases as unknown[]) : [])];
-  return named.filter((one): one is string => typeof one === "string");
-};
-
 /** The answers as a list of records, for the plan they were given for. */
 function entriesOf(plan: TriagePlan, answers: unknown): readonly Record<string, unknown>[] {
-  if (
-    !isRecord(answers) ||
-    typeof answers.planHash !== "string" ||
-    !Array.isArray(answers.clusters)
-  )
+  if (!isRecord(answers)) throw invalid("expected an object { planHash, clusters: [...] }");
+  if (typeof answers.planHash !== "string" || !Array.isArray(answers.clusters))
     throw invalid("expected { planHash, clusters: [...] } as the plan wrote it");
   if (answers.planHash !== plan.planHash)
     throw new CliError(
       "usage",
       "eval.triage-stale-plan",
-      `agboss ${COMMAND}: these answers were given for another plan (the run, the cases or the drafts changed): run agboss eval triage again and answer its questions`,
+      `agboss ${command()}: these answers were given for another plan (the run, the cases or the drafts changed): run agboss eval triage again and answer its questions`,
     );
   return (answers.clusters as unknown[]).map((entry) => {
-    if (!isRecord(entry) || typeof entry.clusterId !== "string")
-      throw invalid("every answer names its clusterId");
+    if (!isRecord(entry)) throw invalid("every answer is an object");
+    if (typeof entry.clusterId !== "string") throw invalid("every answer names its clusterId");
     return entry;
   });
 }
@@ -138,13 +129,11 @@ export function decisionsOf(
   const out = new Map<string, ClusterDecision>();
   for (const entry of entries) {
     const id = entry.clusterId as string;
-    const hit = targetsOf(entry).find((one) => locked.has(one));
-    if (hit !== undefined) throw invariantForbidden(`an answer targets ${hit}`);
+    if (locked.has(id)) throw invariantForbidden(`an answer targets ${id}`);
     const cluster = byId.get(id);
     if (cluster === undefined) throw invalid(`${id} is no cluster of the plan`);
     if (out.has(id)) throw invalid(`${id} is answered twice`);
-    const offered = cluster.questions.find((one) => one.key === "cohorts")?.options;
-    const decision = decisionOf(entry, new Set(offered?.map((one) => one.value)), id);
+    const decision = decisionOf(entry, new Set([...cluster.baseCohorts, "*"]), id);
     if (decision.kind === "split" && id.includes("~"))
       throw invalid(`${id} is one case already: it cannot be split`);
     out.set(id, decision);

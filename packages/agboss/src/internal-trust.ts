@@ -155,6 +155,7 @@ export {
   type TriagePlan,
   type TriagePrechecked,
   type TriageQuestion,
+  type TriageStructural,
   type TriageQuestionKey,
   type TriageResult,
   type TriageSorted,

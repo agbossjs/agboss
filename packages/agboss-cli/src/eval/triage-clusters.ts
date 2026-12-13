@@ -6,6 +6,7 @@ import {
   type TriageDiff,
   type TriageLocked,
   type TriagePrechecked,
+  type TriageStructural,
 } from "@agboss/core/internal";
 
 /**
@@ -33,8 +34,15 @@ export interface TriageCaseFacts {
   readonly diff: TriageDiff;
 }
 
-/** Why a harness problem is not a question, and what to do about it. */
-const NEXT_STEP: Readonly<Record<string, string>> = {
+/** A harness problem the run names: what to do about it instead of asking. */
+type HarnessProblem =
+  | FailureAttribution.JudgeUnreliable
+  | FailureAttribution.SimulatorInvalid
+  | FailureAttribution.SuspectedProviderDrift
+  | FailureAttribution.Inconclusive;
+
+/** What to do about each, and what is not yet known while it stands. */
+const NEXT_STEP: Readonly<Record<HarnessProblem, string>> = {
   [FailureAttribution.JudgeUnreliable]:
     "agboss eval calibrate: the judge that scored it is not reliable, so nothing about the case is known yet",
   [FailureAttribution.SimulatorInvalid]:
@@ -51,14 +59,14 @@ export interface TriageSort {
   readonly simulatorInvalid: readonly TriagePrechecked[];
   readonly driftOrInconclusive: readonly TriagePrechecked[];
   readonly regression: readonly TriageLocked[];
-  readonly structural: readonly TriageLocked[];
+  readonly structural: readonly TriageStructural[];
   /** What is left for a person. */
   readonly asked: readonly TriageCaseFacts[];
 }
 
-const prechecked = (one: TriageCaseFacts, kind: string): TriagePrechecked => ({
+const prechecked = (one: TriageCaseFacts, kind: HarnessProblem): TriagePrechecked => ({
   caseId: one.caseId,
-  nextStep: NEXT_STEP[kind] ?? "",
+  nextStep: NEXT_STEP[kind],
 });
 
 /** Sorts the cases at $0: harness problems first, then invariants, then a signature of no semantic change. */
@@ -68,7 +76,7 @@ export function sortCases(cases: readonly TriageCaseFacts[]): TriageSort {
     simulatorInvalid: [] as TriagePrechecked[],
     driftOrInconclusive: [] as TriagePrechecked[],
     regression: [] as TriageLocked[],
-    structural: [] as TriageLocked[],
+    structural: [] as TriageStructural[],
     asked: [] as TriageCaseFacts[],
   };
   for (const one of cases) {
@@ -109,7 +117,7 @@ export function clusterIdOf(one: TriageCaseFacts): string {
     one.workflow,
     one.node,
     keyCohortsOf(one.baseCohorts),
-    one.diff.failedChecks.length === 0 ? "none" : one.diff.failedChecks,
+    one.diff.failedChecks,
     [...one.agreeingDraftIds].sort(),
   ])}`;
 }
@@ -118,12 +126,15 @@ export function clusterIdOf(one: TriageCaseFacts): string {
 export const splitIdOf = (clusterId: string, caseId: string): string =>
   `${clusterId}~${hashOf([caseId])}`;
 
+/** The cases of a group: never none, so a group always has its first. */
+type Members = readonly [TriageCaseFacts, ...TriageCaseFacts[]];
+
 /** One group of cases that share a cause. */
 export interface TriageGroup {
   readonly clusterId: string;
   /** The cluster a split case left. */
   readonly splitFrom?: string;
-  readonly cases: readonly TriageCaseFacts[];
+  readonly cases: Members;
 }
 
 /**
@@ -134,15 +145,17 @@ export function groupCases(
   cases: readonly TriageCaseFacts[],
   split: ReadonlySet<string> | "all",
 ): readonly TriageGroup[] {
-  const groups = new Map<string, TriageCaseFacts[]>();
+  const groups = new Map<string, [TriageCaseFacts, ...TriageCaseFacts[]]>();
   for (const one of cases) {
     const id = clusterIdOf(one);
-    groups.set(id, [...(groups.get(id) ?? []), one]);
+    const known = groups.get(id);
+    if (known === undefined) groups.set(id, [one]);
+    else known.push(one);
   }
   return [...groups]
     .sort(([left], [right]) => left.localeCompare(right))
     .flatMap(([clusterId, members]): TriageGroup[] => {
-      const sorted = [...members].sort((left, right) => left.caseId.localeCompare(right.caseId));
+      const sorted = members.sort((left, right) => left.caseId.localeCompare(right.caseId));
       if (split !== "all" && !split.has(clusterId)) return [{ clusterId, cases: sorted }];
       return sorted.map((one) => ({
         clusterId: splitIdOf(clusterId, one.caseId),

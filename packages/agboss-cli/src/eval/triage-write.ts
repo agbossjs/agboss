@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { INTENT_CHANGES_DIR } from "@agboss/core/internal";
 import { CliError } from "../cli/errors.js";
@@ -26,16 +26,29 @@ export function requireWorkflowFolder(name: string): void {
     throw refused("the run names a workflow that is not a folder name");
 }
 
+/** Whether `child` is `parent` or lies under it. */
 const inside = (parent: string, child: string): boolean => {
   const found = relative(parent, child);
-  return found === "" || (!found.startsWith("..") && !isAbsolute(found));
+  return !found.startsWith("..") && !isAbsolute(found);
 };
 
-/** The nearest folder of `path` that exists. */
+/** Whether something is there, a link that leads nowhere included. */
+const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+/** The nearest part of `path` that is there: a link that leads nowhere is the part, and is refused when resolved. */
 function existingAncestor(path: string): string {
   let at = path;
-  while (!existsSync(at)) at = dirname(at);
+  while (!isThere(at)) at = dirname(at);
   return at;
+}
+
+/** Where a path really leads; a link that leads nowhere is refused. */
+function realOf(path: string, shown: string): string {
+  try {
+    return realpathSync(existingAncestor(path));
+  } catch {
+    throw refused(`${shown} leads nowhere`);
+  }
 }
 
 /** Refuses a path that is not a file under the project's intent changes, by name or by where its folders really lead. */
@@ -45,12 +58,12 @@ export function requireIntentPath(root: string, path: string): string {
   if (isAbsolute(path) || !inside(base, target) || target === base)
     throw refused(`${path} is not under ${INTENT_CHANGES_DIR}`);
   const realRoot = realpathSync(root);
-  const real = realpathSync(existingAncestor(dirname(target)));
+  const real = realOf(dirname(target), path);
   const expected = join(realRoot, INTENT_CHANGES_DIR);
   // the folders that exist lead either into the intent changes, or along the way to them, and never out of the project
   if (!inside(realRoot, real) || !(inside(expected, real) || inside(real, expected)))
     throw refused(`${path} leads out of ${INTENT_CHANGES_DIR}`);
-  if (existsSync(target) && lstatSync(target).isSymbolicLink())
+  if (isThere(target) && lstatSync(target).isSymbolicLink())
     throw refused(`${path} is a symbolic link`);
   return target;
 }
@@ -60,12 +73,12 @@ export function writeIntentFiles(
   root: string,
   files: readonly { readonly path: string; readonly text: string }[],
 ): void {
-  const targets = files.map((one) => requireIntentPath(root, one.path));
-  files.forEach((one, at) => {
-    const target = targets[at] ?? "";
+  const checked = files.map((one) => ({
+    target: requireIntentPath(root, one.path),
+    text: one.text,
+  }));
+  for (const { target, text } of checked) {
     mkdirSync(dirname(target), { recursive: true });
-    // the folders exist now: the real path is checked again, so a link made in between does not lead out either
-    requireIntentPath(root, one.path);
-    writeFileSync(target, one.text);
-  });
+    writeFileSync(target, text);
+  }
 }

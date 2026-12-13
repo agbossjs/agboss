@@ -103,11 +103,16 @@ export interface TriagePrechecked {
   readonly nextStep: string;
 }
 
-/** A case locked into `regression` or `structural` without a question. */
+/** A case locked into `regression` without a question: it guards an invariant. */
 export interface TriageLocked {
   readonly caseId: string;
-  readonly reason?: TriageRegressionReason;
-  readonly nextStep?: string;
+  readonly reason: TriageRegressionReason.Invariant;
+}
+
+/** A case sorted `structural` without a question, and the signature a person gives it. */
+export interface TriageStructural {
+  readonly caseId: string;
+  readonly nextStep: string;
 }
 
 /** What `agboss eval triage` asks of a run: the cases sorted at $0, and the clusters left to a person. */
@@ -128,7 +133,7 @@ export interface TriagePlan {
   };
   readonly buckets: {
     readonly regression: readonly TriageLocked[];
-    readonly structural: readonly TriageLocked[];
+    readonly structural: readonly TriageStructural[];
   };
   readonly clusters: readonly TriageCluster[];
 }

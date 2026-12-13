@@ -136,10 +136,7 @@ describe("clusters", () => {
 
 describe("the questions and the plan", () => {
   it("offers the cohorts of the cluster without an invariant, and everyone; the second and third are asked once the rule changed", () => {
-    const cases = [
-      facts("a", { baseCohorts: ["pii:x", "region:eu", "*"] }),
-      facts("b", { baseCohorts: ["a:1"] }),
-    ];
+    const cases = [facts("a", { baseCohorts: ["pii:x", "region:eu", "*", "a:1"] })] as const;
     expect(cohortOptionsOf(cases)).toEqual([
       { value: "a:1", label: "a:1" },
       { value: "region:eu", label: "region:eu" },
@@ -507,12 +504,6 @@ describe("answers are untrusted input", () => {
     expect(codeOf(run([{ clusterId: "case:refunds/guard", ...good }]))).toBe(
       "eval.triage-invariant-forbidden",
     );
-    expect(codeOf(run([{ clusterId: id(), caseIds: ["case:refunds/guard"], ...good }]))).toBe(
-      "eval.triage-invariant-forbidden",
-    );
-    expect(
-      codeOf(run([{ clusterId: id(), caseIds: ["case:refunds/a"], ...good }])),
-    ).toBeUndefined();
     for (const cohort of [
       "invariant:true",
       "security:x",

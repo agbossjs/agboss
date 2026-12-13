@@ -23,8 +23,9 @@ export interface Candidate {
   readonly clusters: TriageCluster[];
 }
 
-const slugOf = (cohorts: readonly string[]): string => {
-  const slug = cohorts
+/** The cohorts as a file name: lower case, one hyphen between words, no more than 36 characters, none at the ends. */
+const slugOf = (cohorts: readonly string[]): string =>
+  cohorts
     .join("-")
     .toLowerCase()
     .replace(/\*/gu, "all")
@@ -32,34 +33,35 @@ const slugOf = (cohorts: readonly string[]): string => {
     .replace(/^-|-$/gu, "")
     .slice(0, 36)
     .replace(/-$/gu, "");
-  return slug === "" ? "all" : slug;
-};
 
 export const itemOf = (workflow: string, id: string): string => `intent-change:${workflow}/${id}`;
 
-/** The draft this candidate completes: the first unsigned one a cluster's cases agree with. */
+/** What names a triage's evidence of one cluster of one run. */
+const triageKeyOf = (runId: string, clusterId: string): string => `${runId}|${clusterId}`;
+
+/** Whether a piece of evidence is a triage's answer for one of these keys; mining evidence never is. */
+const isTriageOf = (evidence: IntentEvidence, keys: ReadonlySet<string>): boolean =>
+  evidence.kind === "eval-triage" && keys.has(triageKeyOf(evidence.runId, evidence.clusterId));
+
+/** The draft this candidate completes — the first, by item id, that this run wrote for one of its clusters or that its cases agree with — and not one already taken. */
 function completedBy(
   candidate: Candidate,
   existing: ReadonlyMap<string, ExistingIntent>,
   used: ReadonlySet<string>,
   runId: string,
-): string | undefined {
-  const clusterIds = new Set(candidate.clusters.map((one) => one.clusterId));
-  // a draft this run already wrote for one of these clusters is completed again, never written twice
+): readonly [string, IntentChange] | undefined {
+  const keys = new Set(candidate.clusters.map((one) => triageKeyOf(runId, one.clusterId)));
   const ours = [...existing]
-    .filter(([, one]) =>
-      (one.intent.evidence ?? []).some(
-        (item) =>
-          item.kind === "eval-triage" && item.runId === runId && clusterIds.has(item.clusterId),
-      ),
-    )
+    .filter(([, one]) => one.intent.evidence?.some((item) => isTriageOf(item, keys)) === true)
     .map(([itemId]) => itemId);
-  return [
-    ...ours,
-    ...candidate.clusters.flatMap((one) => one.agreeingDrafts.map((draft) => draft.itemId)),
-  ]
-    .sort()
-    .find((itemId) => existing.get(itemId)?.isDraft === true && !used.has(itemId));
+  const agreeing = candidate.clusters.flatMap((one) =>
+    one.agreeingDrafts.map((draft) => draft.itemId),
+  );
+  for (const itemId of [...ours, ...agreeing].sort()) {
+    const found = existing.get(itemId);
+    if (found?.isDraft === true && !used.has(itemId)) return [itemId, found.intent];
+  }
+  return undefined;
 }
 
 const evidenceOf = (plan: TriagePlan, candidate: Candidate): readonly IntentEvidence[] =>
@@ -81,7 +83,6 @@ function freshId(candidate: Candidate, today: string, taken: (id: string) => boo
   }
 }
 
-/** The intent change a candidate drafts: a draft completed, or a new file. */
 /** What a draft is made from. */
 export interface TriageDraftInput {
   readonly plan: TriagePlan;
@@ -90,25 +91,20 @@ export interface TriageDraftInput {
   readonly scopeNodes: readonly string[];
 }
 
+/** The intent change a candidate drafts: a draft completed, or a new file. */
 export function draftOf(
   input: TriageDraftInput,
   candidate: Candidate,
   used: Set<string>,
 ): { readonly intent: IntentChange; readonly completes?: string } {
   const evidence = evidenceOf(input.plan, candidate);
-  const completes = completedBy(candidate, input.existing, used, input.plan.runId);
-  const base = completes === undefined ? undefined : input.existing.get(completes)?.intent;
-  if (completes !== undefined && base !== undefined) {
-    const kept = (base.evidence ?? []).filter(
-      (one) =>
-        one.kind !== "eval-triage" ||
-        !evidence.some(
-          (now) =>
-            now.kind === "eval-triage" &&
-            now.runId === one.runId &&
-            now.clusterId === one.clusterId,
-        ),
+  const completing = completedBy(candidate, input.existing, used, input.plan.runId);
+  if (completing !== undefined) {
+    const [completes, base] = completing;
+    const answered = new Set(
+      candidate.clusters.map((one) => triageKeyOf(input.plan.runId, one.clusterId)),
     );
+    const kept = (base.evidence ?? []).filter((one) => !isTriageOf(one, answered));
     used.add(completes);
     return {
       completes,

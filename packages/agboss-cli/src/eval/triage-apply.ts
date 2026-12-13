@@ -66,7 +66,7 @@ function sortedOf(
 } {
   const regression: TriageSorted[] = plan.buckets.regression.map((one) => ({
     caseId: one.caseId,
-    ...(one.reason === undefined ? {} : { reason: one.reason }),
+    reason: one.reason,
   }));
   const undecided: TriageSorted[] = [];
   const candidate: TriageSorted[] = [];
@@ -166,12 +166,7 @@ export function applyAnswers(input: TriageApplyInput, write: boolean): TriageApp
       },
       prechecked: plan.prechecked,
       intentDrafts: drafts,
-      commands: [
-        ...commandsOf(drafts),
-        ...plan.buckets.structural.flatMap((one) =>
-          one.nextStep === undefined ? [] : [one.nextStep],
-        ),
-      ],
+      commands: [...commandsOf(drafts), ...plan.buckets.structural.map((one) => one.nextStep)],
     },
   };
 }

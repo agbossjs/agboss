@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  isInvariantCohort,
   TRIAGE_PLAN_KIND,
   type TriageCluster,
   type TriageOption,
@@ -17,30 +16,28 @@ import {
 
 /** The closed questions of a cluster and the plan that binds an answer to exactly what was asked (#1558). */
 
-const CHOICES: readonly TriageOption[] = [
+const choices = (): readonly TriageOption[] => [
   { value: "yes", label: "Yes" },
   { value: "no", label: "No" },
   { value: "not-sure", label: "Not sure" },
 ];
 
-/** The cohorts a person may pick: the non-invariant ones the cluster's cases are in, and everyone. */
-export function cohortOptionsOf(cases: readonly TriageCaseFacts[]): readonly TriageOption[] {
-  const named = [
-    ...new Set(
-      cases.flatMap((one) =>
-        one.baseCohorts.filter((cohort) => cohort !== "*" && !isInvariantCohort(cohort)),
-      ),
-    ),
-  ].sort();
+/** The cohorts a person may pick: the non-invariant ones the cluster's cases are in — all of its cases share them — and everyone. */
+export function cohortOptionsOf(
+  cases: readonly [TriageCaseFacts, ...TriageCaseFacts[]],
+): readonly TriageOption[] {
+  const named = keyCohortsOf(cases[0].baseCohorts).filter((cohort) => cohort !== "*");
   return [...named.map((value) => ({ value, label: value })), { value: "*", label: "everyone" }];
 }
 
 /** The three questions of a cluster; the second and the third are asked only when the rule changed. */
-export const questionsOf = (cases: readonly TriageCaseFacts[]): readonly TriageQuestion[] => [
+export const questionsOf = (
+  cases: readonly [TriageCaseFacts, ...TriageCaseFacts[]],
+): readonly TriageQuestion[] => [
   {
     key: "ruleChanged",
     text: "Did a business rule, policy, or user expectation intentionally change for these cases?",
-    options: CHOICES,
+    options: choices(),
     multiple: false,
   },
   {
@@ -53,7 +50,7 @@ export const questionsOf = (cases: readonly TriageCaseFacts[]): readonly TriageQ
   {
     key: "newBehaviourWanted",
     text: "Is the candidate's new outcome what you want for the selected cohort(s)?",
-    options: CHOICES,
+    options: choices(),
     multiple: false,
     askedWhen: { key: "ruleChanged", equals: "yes" },
   },
@@ -63,8 +60,7 @@ const clusterOf = (
   group: TriageGroup,
   draftSummaries: ReadonlyMap<string, readonly string[]>,
 ): TriageCluster => {
-  const first = group.cases[0];
-  if (first === undefined) throw new Error("a cluster has a case");
+  const [first] = group.cases;
   return {
     clusterId: group.clusterId,
     workflow: first.workflow,

@@ -4884,9 +4884,7 @@ export interface TriageLocked {
     // (undocumented)
     readonly caseId: string;
     // (undocumented)
-    readonly nextStep?: string;
-    // (undocumented)
-    readonly reason?: TriageRegressionReason;
+    readonly reason: TriageRegressionReason.Invariant;
 }
 
 // @public
@@ -4902,7 +4900,7 @@ export interface TriagePlan {
     // (undocumented)
     readonly buckets: {
         readonly regression: readonly TriageLocked[];
-        readonly structural: readonly TriageLocked[];
+        readonly structural: readonly TriageStructural[];
     };
     // (undocumented)
     readonly clusters: readonly TriageCluster[];
@@ -4992,6 +4990,14 @@ export interface TriageSorted {
     readonly caseId: string;
     // (undocumented)
     readonly reason?: string;
+}
+
+// @public
+export interface TriageStructural {
+    // (undocumented)
+    readonly caseId: string;
+    // (undocumented)
+    readonly nextStep: string;
 }
 
 // @public
@@ -5703,6 +5709,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "nextStep".
 // src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseId".
 // src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "caseId".
 // src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "nextStep".
 // src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/intent/triage-types.ts - (ae-undocumented) Missing documentation for "runId".
