@@ -144,6 +144,14 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
         supported: "reasoning is mandatory, it cannot be turned off",
       },
       {
+        // the provider's caching is set on purpose (#1518), and this model has none to set
+        code: "model.unsupported-setting",
+        key: "agents.writer.cache",
+        value: "on (5m; system-prompt, tools, history)",
+        model: "openai/gpt-5",
+        supported: "no settable prompt caching",
+      },
+      {
         code: "model.unsupported-setting",
         key: "agents.writer.temperature",
         value: "0",
@@ -206,7 +214,7 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
     });
   });
 
-  it("AC6: a model without reasoning cannot be asked to reason; caching where unsupported is simply none", async () => {
+  it("AC6: a model without reasoning cannot be asked to reason, nor to cache on purpose (#1518)", async () => {
     const noReasoning = {
       id: "plain/model",
       supported_parameters: ["temperature", "max_tokens"],
@@ -236,6 +244,7 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
 
     expect(problems.map((p) => [p.key, p.supported])).toEqual([
       ["agents.plain.thinking", "no reasoning"],
+      ["agents.plain.cache", "no settable prompt caching"],
     ]);
   });
 
