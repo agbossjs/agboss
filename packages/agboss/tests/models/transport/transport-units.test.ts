@@ -4,7 +4,12 @@ import { ConfigError } from "../../../src/core/error-families/config-errors.js";
  * only), the answer's shape checked, `ModelProviderFailureError`, the late container binding, and a
  * gateway without the lazily loaded transport chat models.
  */
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { lateTransports } from "../../../src/app/late-transports.js";
 import { providerClients } from "../../../src/llm/provider-clients.js";

@@ -1,5 +1,10 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { AIMessage, ChatMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  BaseCallbackHandler,
+  AIMessage,
+  ChatMessage,
+  HumanMessage,
+  ToolMessage,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
 import { AnthropicError, errorOfObject } from "../../../src/models/anthropic/anthropic-errors.js";

@@ -1,5 +1,5 @@
-import { AIMessageChunk } from "@langchain/core/messages";
-import { ChatGenerationChunk } from "@langchain/core/outputs";
+import { AIMessageChunk } from "../../langchain-adapter/messages.js";
+import { ChatGenerationChunk } from "../../langchain-adapter/models.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { EventStreamError } from "../calls/event-stream-guard.js";
 import type { PartialSpend } from "../transport/stream-partial.js";

@@ -1,4 +1,4 @@
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { callUsageOf } from "../../../src/models/anthropic/anthropic-usage.js";
 import { capabilitiesOf } from "../../../src/models/anthropic/anthropic-models.js";

@@ -3,8 +3,7 @@
  * erasure takes it with the run's rows and another tenant's (the default one's included) is never touched, and the
  * latest checkpoint of a marked thread is read under the run's tenant.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { type RunnableConfig, emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { OUT_OF_ORDER, threadOf } from "../../src/app/checkpoint-keys.js";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";

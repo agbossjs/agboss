@@ -1,18 +1,26 @@
-import type { CallbackManagerForLLMRun, Callbacks } from "@langchain/core/callbacks/manager";
-import type {
-  BaseLanguageModelInput,
-  StructuredOutputMethodOptions,
-} from "@langchain/core/language_models/base";
 import {
+  type CallbackManagerForLLMRun,
+  type Callbacks,
+  RunnableLambda,
+  type Runnable,
+} from "../langchain-adapter/runnables.js";
+import {
+  type BaseLanguageModelInput,
+  type StructuredOutputMethodOptions,
   BaseChatModel,
   type BaseChatModelCallOptions,
   type BindToolsInput,
   type LangSmithParams,
-} from "@langchain/core/language_models/chat_models";
-import type { AIMessageChunk, BaseMessage, BaseMessageLike } from "@langchain/core/messages";
-import type { ChatGenerationChunk, ChatResult, LLMResult } from "@langchain/core/outputs";
-import type { BasePromptValueInterface } from "@langchain/core/prompt_values";
-import { RunnableLambda, type Runnable } from "@langchain/core/runnables";
+  type ChatGenerationChunk,
+  type ChatResult,
+  type LLMResult,
+  type BasePromptValueInterface,
+} from "../langchain-adapter/models.js";
+import type {
+  AIMessageChunk,
+  BaseMessage,
+  BaseMessageLike,
+} from "../langchain-adapter/messages.js";
 import type { ModelCapabilities } from "./capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "./handler.js";
 

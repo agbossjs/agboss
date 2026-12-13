@@ -2,7 +2,7 @@
  * #1518: what a failed Gemini call is — retried as the provider's own failures are, never as its own
  * request's — and what a stream that fails says; stream and complete fail alike (#1298).
  */
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { isFailoverError } from "../../../src/models/failover-error.js";
 import { GeminiApiError } from "../../../src/models/gemini/gemini-api.js";

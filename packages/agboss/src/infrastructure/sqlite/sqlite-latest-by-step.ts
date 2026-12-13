@@ -1,4 +1,4 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { z } from "zod";
 import { newestFirstOrder, stepOf } from "../latest-by-step.js";
 import {

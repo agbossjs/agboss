@@ -1,5 +1,5 @@
 import type { FrameworkLog } from "../../infrastructure/logger.js";
-import { interrupt, isGraphInterrupt } from "@langchain/langgraph";
+import { interrupt, isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { redactedArguments, redactedDto } from "../../dto/redact.js";
 import { validate } from "../../dto/schema.js";
 import type { UsageRecord } from "../../finops/usage.js";

@@ -1,5 +1,5 @@
 import type { ActorKeyring } from "./actor-keys.js";
-import { BaseCheckpointSaver } from "@langchain/langgraph";
+import { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { InMemoryCheckpointSaver } from "./in-memory-checkpoint-saver.js";
 import type { Class, InjectionToken } from "../components/injection.js";
 import { Clock, IdGenerator, RandomIdGenerator, RUNTIME_CLOCK, SystemClock } from "./clock.js";

@@ -1,4 +1,4 @@
-import type { UsageMetadata } from "@langchain/core/messages";
+import type { UsageMetadata } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { isTokenCount } from "../transport/usage-shape.js";
 import { isRecord } from "./anthropic-types.js";

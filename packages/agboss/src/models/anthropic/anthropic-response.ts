@@ -1,4 +1,4 @@
-import { AIMessage, type MessageContent } from "@langchain/core/messages";
+import { AIMessage, type MessageContent } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { FinishReason } from "../finish-reason.js";
 import { callUsageOf, usageMetadataOf, type CallUsage } from "./anthropic-usage.js";

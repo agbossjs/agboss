@@ -1,7 +1,12 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
+import {
+  BaseCallbackHandler,
+  BaseChatModel,
+  AIMessage,
+  HumanMessage,
+  ToolMessage,
+  type BaseMessage,
+  type ChatResult,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { FallbackChatModel } from "../../../src/models/fallback-chat-model.js";
 import { ANTHROPIC_DIALECT, messagesForDialect } from "../../../src/models/fallback.js";

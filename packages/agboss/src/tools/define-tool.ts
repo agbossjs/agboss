@@ -6,7 +6,7 @@ import { AGBossError } from "../core/errors.js";
 import type { z } from "zod";
 import { pathOf } from "../dto/errors.js";
 import type { Tool, ToolInvocationContext, ToolOutput, ToolPromptLink } from "./types.js";
-import { isGraphInterrupt } from "@langchain/langgraph";
+import { isGraphInterrupt } from "../langchain-adapter/graph.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { timeoutOn } from "../infrastructure/clock.js";
 import { kilobytes, seconds, type Bytes, type Milliseconds } from "../units/index.js";

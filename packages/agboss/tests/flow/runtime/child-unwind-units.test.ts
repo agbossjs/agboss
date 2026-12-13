@@ -29,7 +29,7 @@ import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { VirtualClock } from "../../../src/testing/index.js";
 import { seconds, type Milliseconds } from "../../../src/units/index.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../src/langchain-adapter/index.js";
 import { closedOf, entryOf, TREE } from "./fixtures/compensation-entries.js";
 
 const mocks = vi.hoisted(() => ({ unwound: vi.fn(), entriesInCheckpoint: vi.fn() }));

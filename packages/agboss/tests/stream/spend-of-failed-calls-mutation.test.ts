@@ -4,7 +4,7 @@
  * carries (its report, else counted from the chunks, split between a fallback chain's providers), the carriers of it
  * that follow an error's causes, and the counter of what a stream heard.
  */
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { BaseCallbackHandler } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import {

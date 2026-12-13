@@ -1,10 +1,13 @@
 /** #1048: the fallback model's streamed call — its tokens, its failure, the answer it marks. */
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
-import type { BaseMessage } from "@langchain/core/messages";
-import type { ChatGenerationChunk } from "@langchain/core/outputs";
-import { FakeStreamingChatModel } from "@langchain/core/utils/testing";
-import { AIMessageChunk, HumanMessage } from "@langchain/core/messages";
+import {
+  BaseCallbackHandler,
+  CallbackManagerForLLMRun,
+  type BaseMessage,
+  type ChatGenerationChunk,
+  AIMessageChunk,
+  HumanMessage,
+} from "../../../src/langchain-adapter/index.js";
+import { FakeStreamingChatModel } from "../../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { fallbackMarkOf } from "../../../src/finops/fallback-mark.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";

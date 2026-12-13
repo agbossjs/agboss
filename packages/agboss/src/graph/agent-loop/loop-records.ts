@@ -1,5 +1,5 @@
-import { isGraphInterrupt } from "@langchain/langgraph";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import {
   CarriedOrder,
   carryRecords,

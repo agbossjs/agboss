@@ -1,12 +1,15 @@
-import type { BaseLanguageModelInput } from "@langchain/core/language_models/base";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { AIMessageChunk, BaseMessage } from "@langchain/core/messages";
-import type { Runnable } from "@langchain/core/runnables";
-import { tool } from "@langchain/core/tools";
+import type {
+  BaseLanguageModelInput,
+  BaseChatModel,
+  AIMessageChunk,
+  BaseMessage,
+  Runnable,
+} from "../../../src/langchain-adapter/index.js";
+import { tool } from "../../../src/langchain-adapter/testing.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVED_BY_FIELD } from "../../../src/finops/served-by.js";
 import { recordUsage } from "../../../src/finops/usage.js";
-import { loadChatOpenAI } from "../../../src/models/chat-openai.js";
+import { loadChatOpenAI } from "../../../src/langchain-adapter/openai.js";
 import { StreamAsker, clientOn } from "./streamed-client.js";
 import { sseServer, type SseServer } from "./sse-server.js";
 import { UsageShape, WIRE_HOST, WIRE_USAGE, streamWithUsage } from "./usage-shapes.js";

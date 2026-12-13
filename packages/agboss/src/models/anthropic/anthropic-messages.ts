@@ -1,4 +1,9 @@
-import type { AIMessage, BaseMessage, MessageContent, ToolMessage } from "@langchain/core/messages";
+import type {
+  AIMessage,
+  BaseMessage,
+  MessageContent,
+  ToolMessage,
+} from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { partBlockOf } from "./anthropic-parts.js";
 import type { WireBlock, WireTurn } from "./anthropic-types.js";

@@ -34,8 +34,8 @@ import { PauseRespondent } from "../../src/pause/respondent.js";
 import { targetOfChannel, type FlatChannel } from "../helpers/pause-target.js";
 
 const mocks = vi.hoisted(() => ({ interrupt: vi.fn() }));
-vi.mock("@langchain/langgraph", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@langchain/langgraph")>()),
+vi.mock("../../src/langchain-adapter/graph.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/langchain-adapter/graph.js")>()),
   interrupt: mocks.interrupt,
 }));
 

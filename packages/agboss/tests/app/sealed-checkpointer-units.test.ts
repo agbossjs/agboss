@@ -3,14 +3,14 @@
  * a real one has at least, what a write leaves unsealed (nothing to seal) and what a read gives back when the store's
  * tuple has no metadata, no writes or no pending writes.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { asFixture } from "../helpers/as-fixture.js";
 import {
+  type RunnableConfig,
   BaseCheckpointSaver,
   emptyCheckpoint,
   MemorySaver,
   type CheckpointTuple,
-} from "@langchain/langgraph";
+} from "../../src/langchain-adapter/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import {
   CheckpointUnsealError,

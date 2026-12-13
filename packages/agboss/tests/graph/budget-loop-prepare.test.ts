@@ -4,7 +4,7 @@
  * nobody, what the PII search and a hook's reported usage cost is the loop's spend, the tokens it made are kept, and
  * a hook's reported remote execution is kept with the call.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { usd } from "../../src/units/index.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";

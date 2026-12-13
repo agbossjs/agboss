@@ -1,5 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import { connectionOf } from "../models/connections.js";
 import type { ProviderConnection } from "../models/handler.js";

@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import { testRules } from "./eslint.tests.js";
 import { agbossRules } from "./scripts/eslint-agboss-plugin.mjs";
-import { isolationRules } from "./scripts/eslint-isolation.mjs";
+import { cliLangchainPatterns, isolationRules } from "./scripts/eslint-isolation.mjs";
 import { flowStyleRules } from "./scripts/flow-style.mjs";
 import { cliImportPatterns, packageImportPatterns } from "./scripts/public-entries.mjs";
 
@@ -81,6 +81,17 @@ export default tseslint.config(
   {
     // the `agboss` CLI (#205) is built on the framework's entries, `@agboss/core/internal` included
     files: ["packages/agboss-cli/src/**/*.ts"],
+    // #1553: LangChain only in the Studio server
+    ignores: ["packages/agboss-cli/src/cli/studio*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...cliImportPatterns(), ...cliLangchainPatterns] },
+      ],
+    },
+  },
+  {
+    files: ["packages/agboss-cli/src/cli/studio*.ts"],
     rules: { "no-restricted-imports": ["error", { patterns: cliImportPatterns() }] },
   },
   ...isolationRules,

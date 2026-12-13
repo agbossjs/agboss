@@ -1,4 +1,4 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
 import type { RunContext } from "../../../core/run-context.js";
 import type { GraphDeps } from "../../../graph/deps.js";
 import { isQueued } from "../../child-placement.js";

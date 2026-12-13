@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BaseMessage, type ContentBlock } from "@langchain/core/messages";
+import { BaseMessage, type ContentBlock } from "../../langchain-adapter/messages.js";
 import { definedOf } from "../../infrastructure/clock.js";
 import { partMetaOf, partOfBlock } from "../../models/content.js";
 import { messageWithBlocks } from "../../pii/message-mask.js";

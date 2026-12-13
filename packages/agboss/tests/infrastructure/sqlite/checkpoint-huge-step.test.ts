@@ -3,7 +3,7 @@
  * `latestByStep`), and the newest by step is the one the scan names: an integer step of 2^53 or
  * more is not a read that throws.
  */
-import { emptyCheckpoint, type CheckpointTuple } from "@langchain/langgraph";
+import { emptyCheckpoint, type CheckpointTuple } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { newestFirstOrder, stepOf } from "../../../src/infrastructure/latest-by-step.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";

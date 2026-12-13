@@ -4,17 +4,17 @@
 
 ```ts
 
-import type { BaseCallbackHandler } from '@langchain/core/callbacks/base';
-import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { BaseCheckpointSaver } from '@langchain/langgraph';
-import { CheckpointTuple } from '@langchain/langgraph';
+import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
+import { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
+import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Graph } from '@langchain/core/runnables/graph';
+import { Graph } from '@langchain/core/runnables/graph';
 import { inspect } from 'node:util';
 import { KeyObject } from 'node:crypto';
-import type { MessageContent } from '@langchain/core/messages';
+import { MessageContent } from '@langchain/core/messages';
 import type { MeterProvider } from '@opentelemetry/api';
-import type { RunnableConfig } from '@langchain/core/runnables';
+import { RunnableConfig } from '@langchain/core/runnables';
 import type { TracerProvider } from '@opentelemetry/api';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
@@ -4064,6 +4064,141 @@ export function semanticMovesOf(itemKind: string, before: Readonly<Record<string
 export const sha256Hex: (text: string | Uint8Array) => string;
 
 // @public
+export enum ShadowBoundary {
+    // (undocumented)
+    A2A = "a2a",
+    // (undocumented)
+    Action = "action",
+    // (undocumented)
+    Channel = "channel",
+    // (undocumented)
+    Mcp = "mcp",
+    Network = "network",
+    // (undocumented)
+    Rag = "rag",
+    // (undocumented)
+    Tool = "tool"
+}
+
+// @public
+export class ShadowBoundaryError extends Error {
+    constructor(options: {
+        readonly miss: ShadowBoundaryMiss;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code: ShadowBoundaryCode;
+    // (undocumented)
+    readonly miss: ShadowBoundaryMiss;
+    // (undocumented)
+    readonly name = "ShadowBoundaryError";
+}
+
+// @public
+export interface ShadowBoundaryMiss {
+    // (undocumented)
+    readonly boundary: ShadowBoundary;
+    // (undocumented)
+    readonly name: string;
+}
+
+// @public
+export enum ShadowDivergenceKind {
+    DivergedBoundary = "diverged-boundary",
+    Matched = "matched",
+    MissingPause = "missing-pause",
+    NewError = "new-error",
+    NewPause = "new-pause",
+    ResolvedError = "resolved-error",
+    RouteChanged = "route-changed"
+}
+
+// @public
+export enum ShadowEnd {
+    // (undocumented)
+    Cancelled = "cancelled",
+    // (undocumented)
+    Failed = "failed",
+    // (undocumented)
+    Finished = "finished",
+    // (undocumented)
+    Paused = "paused",
+    // (undocumented)
+    Stopped = "stopped"
+}
+
+// @public
+export interface ShadowReplay {
+    readonly boundary?: ShadowBoundaryMiss;
+    // (undocumented)
+    readonly candidate: ShadowSide;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly kept: ShadowSide;
+    // (undocumented)
+    readonly kind: ShadowDivergenceKind;
+    readonly pauseTarget?: string;
+    readonly served: number;
+    // (undocumented)
+    readonly start: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public (undocumented)
+export function shadowReplay(options: ShadowReplayOptions): Promise<ShadowReplayRun>;
+
+// @public
+export interface ShadowReplayOptions {
+    // (undocumented)
+    readonly application: Class;
+    readonly build: BuildApplicationOptions;
+    // (undocumented)
+    readonly concurrency: number;
+    // (undocumented)
+    readonly limit: number;
+    // (undocumented)
+    readonly meter: SpendMeter;
+    readonly records: readonly ExecutionHistoryRecord[];
+    readonly saltOverride?: string | undefined;
+    readonly sample: number;
+}
+
+// @public
+export interface ShadowReplayRun {
+    readonly notReplayed: number;
+    readonly replays: readonly ShadowReplay[];
+    readonly selected: number;
+    // (undocumented)
+    readonly skipped: ShadowSkipped;
+}
+
+// @public
+export interface ShadowSide {
+    // (undocumented)
+    readonly end: ShadowEnd;
+    readonly errorCode?: string;
+    readonly finish?: string;
+    readonly latencyMs?: number;
+    readonly routeSignature?: string;
+    // (undocumented)
+    readonly tokens: number;
+    // (undocumented)
+    readonly usd: number;
+}
+
+// @public
+export interface ShadowSkipped {
+    readonly compacted: number;
+    readonly interrupted: number;
+    readonly running: number;
+    readonly unknownStart: number;
+}
+
+// @public
 export const shortVersion: (version: string) => string;
 
 // @public
@@ -5420,6 +5555,38 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "drafts".
 // src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "refused".
 // src/eval/seed/variants.ts - (ae-undocumented) Missing documentation for "budgetExceeded".
+// src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "miss".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Tool".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Mcp".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Rag".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Action".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "A2A".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Channel".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "boundary".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Finished".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Paused".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Stopped".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Cancelled".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "end".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "usd".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "start".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "kept".
+// src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "candidate".
+// src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "application".
+// src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "limit".
+// src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "concurrency".
+// src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "meter".
+// src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "skipped".
+// src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "shadowReplay".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
 // src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".

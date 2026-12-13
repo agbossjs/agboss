@@ -1,5 +1,9 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { AIMessageChunk, HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import {
+  BaseCallbackHandler,
+  AIMessageChunk,
+  HumanMessage,
+  type BaseMessage,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { partialUsageRecordOf } from "../../../src/finops/partial-usage.js";
 import { recordUsage } from "../../../src/finops/usage.js";

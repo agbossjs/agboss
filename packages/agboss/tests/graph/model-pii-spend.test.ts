@@ -3,7 +3,7 @@ import { usd } from "../../src/units/index.js";
  * #1366: the spend of the agent's model boundary — what the check of a final answer cost is kept whether the answer
  * is taken or is invalid (a token nobody gave the model), so the ledger holds every paid detection.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { outgoingMove } from "../../src/graph/agent-loop/model-pii.js";

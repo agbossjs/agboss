@@ -6,7 +6,7 @@
  */
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
-import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, SystemMessage } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeModelNode, toolDefinitionsOf } from "../../src/graph/agent-loop/model-node.js";
 import { withCallIds } from "../../src/graph/agent-loop/call-ids.js";

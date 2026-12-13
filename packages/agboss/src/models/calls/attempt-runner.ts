@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import { waitOf } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -32,6 +33,15 @@ export interface ResilienceOptions {
   readonly clock?: Clock;
   readonly random?: () => number;
 }
+
+/**
+ * The attempts of a model call in flight (#1477): what `agboss eval shadow-replay` reads to let a
+ * `@ModelProvider`'s own requests through its network block, and nothing else's.
+ */
+const modelCalls = new AsyncLocalStorage<true>();
+
+/** Whether the code running now is an attempt of a model call (a provider's request, its transport's `complete`). */
+export const isInsideModelCall = (): boolean => modelCalls.getStore() === true;
 
 /** The error of a call to a provider whose breaker is open. */
 const circuitOpenError = (provider: string): ModelCallError =>
@@ -134,7 +144,7 @@ export async function runModelCall<T>(
   // open, or half-open with every probe taken: the call is refused
   if ((await options.breaker?.admit()) === "refused") throw circuitOpenError(options.provider);
   for (let tries = 1; ; tries++) {
-    const attempt = await attemptOnce(carrier, limits, caller);
+    const attempt = await modelCalls.run(true, () => attemptOnce(carrier, limits, caller));
     const outcome = await outcomeOf(attempt, tries, options, carrier);
     if (outcome.kind === "answer") return outcome.answer;
     if (outcome.kind === "failed") throw outcome.error;

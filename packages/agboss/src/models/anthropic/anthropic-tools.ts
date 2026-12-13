@@ -1,5 +1,4 @@
-import type { BindToolsInput } from "@langchain/core/language_models/chat_models";
-import { convertToOpenAITool } from "@langchain/core/utils/function_calling";
+import { type BindToolsInput, convertToOpenAITool } from "../../langchain-adapter/models.js";
 import { compareNames } from "../../llm/canonical-order.js";
 import type { WireTool } from "./anthropic-types.js";
 

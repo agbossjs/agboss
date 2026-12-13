@@ -1,5 +1,5 @@
-import type { BaseMessage } from "@langchain/core/messages";
-import type { BindToolsInput } from "@langchain/core/language_models/chat_models";
+import type { BaseMessage } from "../../langchain-adapter/messages.js";
+import type { BindToolsInput } from "../../langchain-adapter/models.js";
 import type { PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
 import { withBreakpoints } from "./anthropic-cache-plan.js";

@@ -1,6 +1,6 @@
 import { FileView } from "../files/model-files.js";
 import { ModelKind } from "./decision-errors.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../langchain-adapter/models.js";
 import { maxTokensMissing } from "../models/token-bound-rules.js";
 import { promptCachingOfSetting } from "../models/prompt-caching.js";
 import { reasoningOfThinking } from "../models/reasoning.js";

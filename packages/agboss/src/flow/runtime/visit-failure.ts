@@ -1,4 +1,4 @@
-import { isGraphInterrupt } from "@langchain/langgraph";
+import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
 import { errorRecordOf } from "../../core/error-record.js";
 import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
 import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";

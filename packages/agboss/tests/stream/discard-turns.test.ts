@@ -3,10 +3,12 @@
  * the next attempt; the text of a model call that breaks after partial chunks is retracted
  * (`stream-broken`) before the failure goes on.
  */
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
-import type { BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import type {
+  CallbackManagerForLLMRun,
+  BaseMessage,
+  ChatResult,
+} from "../../src/langchain-adapter/index.js";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import {
   StreamDiscardReason,

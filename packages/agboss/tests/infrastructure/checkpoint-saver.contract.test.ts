@@ -3,8 +3,11 @@
  * on the core's savers in store-conformance.in-memory.test.ts and store-conformance.sqlite.test.ts
  * (#526, `storeConformance`).
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  type RunnableConfig,
+  BaseCheckpointSaver,
+  emptyCheckpoint,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { SqliteCheckpointSaver } from "../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { withTarget } from "../../src/testing/contracts/instance-context.js";

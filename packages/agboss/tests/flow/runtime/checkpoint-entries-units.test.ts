@@ -5,7 +5,7 @@
  * namespace — and nothing the framework did not write taken for an entry.
  */
 import { describe, expect, it } from "vitest";
-import type { BaseCheckpointSaver, CheckpointTuple } from "@langchain/langgraph";
+import type { BaseCheckpointSaver, CheckpointTuple } from "../../../src/langchain-adapter/index.js";
 import { CompensationEntryStatus } from "../../../src/flow/compensation.js";
 import { entriesInCheckpoint } from "../../../src/flow/runtime/compensation/checkpoint-entries.js";
 import { entryOf } from "./fixtures/compensation-entries.js";

@@ -1,5 +1,5 @@
 import { StepError } from "../core/error-families/step-errors.js";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { SILENT_LOG, type FrameworkLog } from "../infrastructure/logger.js";
 import { type UsageRecord } from "../finops/usage.js";

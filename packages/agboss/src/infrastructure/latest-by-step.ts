@@ -1,5 +1,5 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver, CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver, CheckpointTuple } from "../langchain-adapter/checkpoints.js";
 
 /**
  * An optional capability of a checkpoint saver (#962): its checkpoint of one thread and namespace

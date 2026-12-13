@@ -2,7 +2,7 @@
  * #1356 (files-pii mutation shard): the cost caller a file model's spend is reported under when its call fails
  * after the provider billed: `files:transcriber` and `files:redactor`.
  */
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { transcribed } from "../../src/files/model-file-transcriber-work.js";
 import { runInFrame } from "../../src/flow/context/frame.js";

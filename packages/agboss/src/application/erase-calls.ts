@@ -1,5 +1,5 @@
 import type { Class } from "../components/injection.js";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import { lazyLoad } from "../infrastructure/clock.js";

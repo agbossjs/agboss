@@ -130,7 +130,9 @@ export function streamShard() {
       // #1231: a streamed call's usage taken once — the cost and the host every budget reads —, in
       // the client's fetch, which every LangChain copy of the client keeps; #1329: the host a call
       // records (`served-by`) and the events both read
-      "src/models/{chat-openai,usage-once,event-stream-lines,served-by}.ts",
+      "src/models/{usage-once,event-stream-lines,served-by}.ts",
+      // #1553: the OpenAI client's streamed metadata (#1005, #1231), in the LangChain adapter
+      "src/langchain-adapter/openai.ts",
       "src/a2a/server/a2a-{sse-write,subscriber-queue,artifact-view}.ts",
       "src/models/calls/event-stream-guard.ts",
       // #1462: the whole stream's ceiling of a transport's call

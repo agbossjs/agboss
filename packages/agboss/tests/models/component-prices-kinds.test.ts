@@ -8,7 +8,7 @@ import { ConfigError } from "../../src/core/error-families/config-errors.js";
  * were billed at an agent's price for a model of the same name on another provider. Each record
  * prices as the table says, and a provider with no `cost` marks the use unpriced.
  */
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { repliesFor } from "../../src/app/parts.js";
 import { detectionSettingsOf } from "../../src/app/pii-parts.js";

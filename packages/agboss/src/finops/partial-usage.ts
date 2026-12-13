@@ -1,7 +1,7 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import { NO_PROVIDER } from "./no-provider.js";
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../langchain-adapter/messages.js";
 import { markedFallbackMessage } from "../models/fallback.js";
 import {
   failoverTraceOf,

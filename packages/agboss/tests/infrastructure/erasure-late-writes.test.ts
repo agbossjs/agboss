@@ -4,7 +4,7 @@
  * queued child, a key of the tree's shared state, a checkpoint and a checkpoint's writes. Another tree and another tenant
  * are written as before.
  */
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";

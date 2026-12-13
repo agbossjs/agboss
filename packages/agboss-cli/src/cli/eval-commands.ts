@@ -7,6 +7,7 @@ import { RUN_PROJECT_OPTIONS } from "./eval-run-project-options.js";
 import { EVAL_EXTRACT_SUBCOMMAND } from "./eval-extract-command.js";
 import { EVAL_MIGRATE_SUBCOMMAND } from "./eval-migrate-command.js";
 import { EVAL_MATRIX_SUBCOMMAND } from "./eval-matrix-command.js";
+import { EVAL_SHADOW_SUBCOMMAND } from "./eval-shadow-command.js";
 import { EVAL_CALIBRATE_SUBCOMMAND } from "./eval-calibrate-command.js";
 import { EVAL_JUDGE_SUBCOMMANDS } from "./eval-judges-commands.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
@@ -20,11 +21,11 @@ export const EVAL_COMMAND: CommandSpec = {
   category: "Testing & Eval",
   description: EVAL_GROUP_DESCRIPTION,
   summary:
-    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces) or scored against the suites' checks without re-running a model (score-traces)",
+    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces), scored against the suites' checks without re-running a model (score-traces) or replayed through a candidate build in a frozen world (shadow-replay)",
   usage:
-    "agboss eval <run|matrix|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|variants|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|matrix|plan|status|coverage|show|diff|calibrate|rescore-baseline|ui|seed|variants|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|shadow-replay|find-provenance|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | matrix | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | variants | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
+    "run | matrix | plan | status | coverage | show | diff | calibrate | rescore-baseline | ui | seed | variants | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | shadow-replay | find-provenance | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -188,5 +189,6 @@ export const EVAL_COMMAND: CommandSpec = {
     ...EVAL_MIGRATE_SUBCOMMAND,
     ...EVAL_TRUST_SUBCOMMANDS,
     ...EVAL_MINE_SUBCOMMANDS,
+    ...EVAL_SHADOW_SUBCOMMAND,
   },
 };

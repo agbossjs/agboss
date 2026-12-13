@@ -16,7 +16,7 @@ import { SUBJECTS, type ErasureContractTarget, type RawRow, type Subject } from 
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
 import { expectNone, inWorld, treeCanaries, where } from "./erasure-world.js";
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { emptyCheckpoint } from "../../langchain-adapter/checkpoints.js";
 
 /**
  * The cases of the erasure contract that need the application's layer over the stores (#1472, decisions 25 and 46): the

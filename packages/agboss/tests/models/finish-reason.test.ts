@@ -1,4 +1,4 @@
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { FinishReason, finishReasonOf, isCutAtLimit } from "../../src/models/finish-reason.js";
 

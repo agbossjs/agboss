@@ -15,7 +15,7 @@ import {
 } from "../../../src/core/error-families/limit-errors.js";
 import { isPaidError } from "../../../src/core/error-families/paid.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
-import { GraphInterrupt } from "@langchain/langgraph";
+import { GraphInterrupt } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { BudgetMeter } from "../../../src/budgets/execution-budgets.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";

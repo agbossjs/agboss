@@ -1,5 +1,5 @@
 import { argsDigestOf, freshEntriesOf } from "./move-entries.js";
-import { Send } from "@langchain/langgraph";
+import { Send } from "../../langchain-adapter/graph.js";
 import { loopUsage } from "./state.js";
 import { invalidArgumentsMessage, unknownToolMessage } from "../../prompts/agents.js";
 import { AgentRetryReason, reportAgentRetry } from "./retry-event.js";

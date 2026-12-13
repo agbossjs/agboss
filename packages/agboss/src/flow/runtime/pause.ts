@@ -1,4 +1,4 @@
-import { interrupt } from "@langchain/langgraph";
+import { interrupt } from "../../langchain-adapter/graph.js";
 import { AGBossError, type MessageErrorOptions } from "../../core/errors.js";
 import type { PauseToolCallSummary } from "../../channels/pause-contexts.js";
 import { firstPollOf } from "./pause-first-poll.js";

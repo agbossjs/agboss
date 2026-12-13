@@ -2,7 +2,7 @@
  * #1244: the scrub walks, pinned: what counts as a descriptor, the depth they stop at, symbol keys,
  * messages with file parts, and the DTO-guided scrub on every shape of value.
  */
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { FileDto } from "../../../../src/dto/standard/file.js";
 import {
