@@ -312,6 +312,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "embeddingModel",
       "dimensions",
       "embeddingProvider",
+      "retrieval",
       "deps",
     ],
   },

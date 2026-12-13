@@ -17,6 +17,18 @@ beforeAll(async () => {
 }, 120_000);
 
 /** The failing cases of `target`'s suite, by the start of their names. */
+/** The cases of `target`'s suite that ran: #1551's dense and hybrid cases skip a source that declares no capabilities. */
+const ranOf = (target: string) =>
+  run.cases.filter(
+    (found) => found.suites[0] === `RAG source contract (${target})` && found.state !== "skip",
+  );
+
+/** The #1551 cases a source of no declared capabilities skips, by scope: 9 for a per-tenant one, 7 for a shared one. */
+const skippedOf = (target: string) =>
+  run.cases.filter(
+    (found) => found.suites[0] === `RAG source contract (${target})` && found.state === "skip",
+  );
+
 const failedOf = (target: string): readonly string[] =>
   run.cases
     .filter((found) => found.suites[0] === `RAG source contract (${target})`)
@@ -53,15 +65,20 @@ const RETRIEVING = [
 
 describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite", () => {
   it("the sound source passes every case (10)", () => {
-    const cases = run.cases.filter((found) => found.suites[0] === "RAG source contract (sound)");
-    expect(cases.map((found) => found.state)).toEqual(Array(10).fill("pass"));
+    expect(ranOf("sound").map((found) => found.state)).toEqual(Array(10).fill("pass"));
+  });
+
+  it("#1551: a source that declares no capabilities skips the dense and hybrid cases, saying so — never a pass", () => {
+    const skipped = skippedOf("sound");
+    expect(skipped).toHaveLength(9);
+    for (const found of skipped)
+      expect(found.note).toMatch(
+        /^the source declares no static capabilities: its (dense|hybrid) .* is not proven/u,
+      );
   });
 
   it("#799 AC2: a sound reranker in place passes every case (10)", () => {
-    const cases = run.cases.filter(
-      (found) => found.suites[0] === "RAG source contract (sound, reranked)",
-    );
-    expect(cases.map((found) => found.state)).toEqual(Array(10).fill("pass"));
+    expect(ranOf("sound, reranked").map((found) => found.state)).toEqual(Array(10).fill("pass"));
   });
 
   it.each([
@@ -82,9 +99,8 @@ describe("#700 AC2: a connector that breaks a rule fails the RAG contract suite"
   it.each(["shared", "shared, reranked"])(
     "#818 AC5: a %s corpus passes the Shared cases and the cases of every scope (8)",
     (target) => {
-      const cases = run.cases.filter(
-        (found) => found.suites[0] === `RAG source contract (${target})`,
-      );
+      const cases = ranOf(target);
+      expect(skippedOf(target)).toHaveLength(7);
       expect(cases.map((found) => found.name.split(" — ")[0])).toEqual([
         TOP_K,
         ABORT,

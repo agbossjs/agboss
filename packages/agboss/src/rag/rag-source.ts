@@ -5,8 +5,10 @@ import { currentFrame, type Frame } from "../flow/context/frame.js";
 import { SpendOutsideStepError } from "../components/spend-recorder.js";
 import type { RagSearchResultsDto } from "./dto.js";
 import { retrievalRecordsOf } from "./retrieval-spend.js";
+import type { RagSearchReport } from "../flow/runtime/rag-calls.js";
 import type {
   KnowledgeRetrieval,
+  RagArmRetrievals,
   RagDeleteOptions,
   RagIndexOptions,
   RagIndexReport,
@@ -19,6 +21,8 @@ import type {
 export interface RagRuntime {
   readonly name: string;
   readonly topK: number;
+  /** How it retrieves, for its searches' records (#1551); absent: lexical, declared by nothing. */
+  readonly retrieval?: Pick<RagSearchReport, "retrievalMode" | "fusion">;
   readonly retrieve: (
     query: string,
     options: { readonly topK: number; readonly signal: AbortSignal; readonly filter?: unknown },
@@ -79,6 +83,16 @@ export abstract class RagSource<TFilter = never> {
     options: RagRetrieveOptions<TFilter>,
   ): RagRetrieval | Promise<RagRetrieval>;
 
+  /**
+   * Optional (#1551): the two arms of a hybrid retrieval — a lexical one and a dense one, each `options.topK`
+   * (the policy's `candidatesPerArm`) of the scope's passages — for the core to fuse with `fuseRetrievals`. A
+   * source whose `capabilities.nativeFusion` covers the `@Rag`'s fusion runs it in `retrieve` instead.
+   */
+  protected retrieveArms?(
+    query: string,
+    options: RagRetrieveOptions<TFilter>,
+  ): RagArmRetrievals | Promise<RagArmRetrievals>;
+
   /** Optional: build or update one scope's index (`agboss rag index --scope <id>`). */
   protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
 
@@ -118,7 +132,12 @@ export abstract class RagSource<TFilter = never> {
       ...(options?.filter === undefined ? {} : { filter: options.filter }),
     });
     reportSpend(frame, runtime.name, retrieval);
-    frame.services.reportRetrieval?.({ rag: runtime.name, query, results: retrieval.results });
+    frame.services.reportRetrieval?.({
+      rag: runtime.name,
+      query,
+      results: retrieval.results,
+      ...runtime.retrieval,
+    });
     return { results: retrieval.results };
   }
 }
@@ -129,6 +148,10 @@ interface Sourced {
     options: RagRetrieveOptions<unknown>,
   ): RagRetrieval | Promise<RagRetrieval>;
   index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
+  retrieveArms?(
+    query: string,
+    options: RagRetrieveOptions<unknown>,
+  ): RagArmRetrievals | Promise<RagArmRetrievals>;
   deleteScope?(options: RagDeleteOptions): number | Promise<number>;
 }
 
@@ -139,6 +162,20 @@ export async function retrieveOf(
   options: RagRetrieveOptions<unknown>,
 ): Promise<RagRetrieval> {
   return await (source as Sourced).retrieve(query, options);
+}
+
+/** The core's way into a source's protected `retrieveArms` (internal); a source without it fails closed. */
+export async function retrieveArmsOf(
+  source: object,
+  query: string,
+  options: RagRetrieveOptions<unknown>,
+): Promise<RagArmRetrievals> {
+  const sourced = source as Sourced;
+  if (sourced.retrieveArms === undefined)
+    throw new ConfigError.Component({
+      message: `[rag.unsupported-capability] ${source.constructor.name} has no retrieveArms to fuse and no native fusion`,
+    });
+  return await sourced.retrieveArms(query, options);
 }
 
 /** The core's way into a source's protected `index`; `undefined` when it has none (internal). */

@@ -212,7 +212,7 @@ describe("#1519 AC1: resolves providers by profile, exempts maxStreamDuration & 
 
     expect(describeWorkflow(bundle)).toContainEqual(
       expect.stringMatching(
-        /rag: docs-rag-\d+ \(k 3, tenant, embeds with text-embedding-3-small \(512 dimensions\)\)$/,
+        /rag: docs-rag-\d+ \(k 3, tenant, embeds with text-embedding-3-small \(512 dimensions\), retrieves dense\)$/,
       ),
     );
     const slots = new Map(modelSlotsOf(bundle));

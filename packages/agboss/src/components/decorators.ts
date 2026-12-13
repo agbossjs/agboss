@@ -9,6 +9,7 @@ import {
 import type { McpServerConfig } from "../config/mcp-server-config.js";
 import type { RagScope } from "../rag/types.js";
 import type { RagSource } from "../rag/rag-source.js";
+import type { RagRetrievalPolicy } from "../rag/retrieval-policy.js";
 import type { DtoClass } from "../dto/types.js";
 import type { Bytes, Milliseconds } from "../units/index.js";
 import type { Class, ResolvedAll, Token } from "./injection.js";
@@ -262,6 +263,13 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
   readonly dimensions?: number;
   /** The `@ModelProvider` of `embeddingModel` when the application has several embeddings providers. */
   readonly embeddingProvider?: Class;
+  /**
+   * How it retrieves (#1551): by words (`{ mode: "lexical" }`, the default), by meaning (`{ mode: "dense", dense:
+   * { embeddingModel, dimensions } }`) or both fused (`{ mode: "hybrid", dense, fusion? }`, reciprocal rank fusion
+   * by default). Checked at assembly against its source's `static capabilities` (`[rag.unsupported-capability]`,
+   * `[rag.invalid-fusion]`); the core embeds the query once and passes `options.queryVector`.
+   */
+  readonly retrieval?: RagRetrievalPolicy;
   readonly deps?: D;
 }
 

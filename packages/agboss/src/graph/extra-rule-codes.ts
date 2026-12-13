@@ -67,6 +67,10 @@ export type ExtraRuleCode =
   // a @Rag's embedding model served by one embeddings provider, its `dimensions` a whole number from 1 (#1519)
   | "model.unserved-embedding-model"
   | "rag.invalid-dimensions"
+  // a @Rag's retrieval well formed and served by its source's capabilities (#1551)
+  | "rag.invalid-retrieval"
+  | "rag.invalid-fusion"
+  | "rag.unsupported-capability"
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode

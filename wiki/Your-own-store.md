@@ -1042,3 +1042,12 @@ that does not load, or one that registers no case, rejects: never an empty run t
       (#831). An opted-out set fails its `fences atomically …` case (#584).
       `faultStores.storeTime` says what the stores decide by (#799).
 - [ ] The README lists the stores together, links this page, and says which backend they declare.
+
+## A knowledge-base backend (#1551)
+
+A vector or hybrid database behind a `@Rag` is a `RagSource`, not a store of this page: it declares `static readonly
+capabilities: RagCapabilities` (its lexical kinds, its vectors' `maxDimensions` and similarities, the fusions it runs
+natively, whether it applies a `filter`), reads `options.retrieval` and `options.queryVector` in `retrieve`, embeds
+only its changed chunks with `options.embedDocuments` in `index`, keys every row by the pair (`tenantId`, `scopeId`)
+and implements `deleteScope` — then proves it with `ragSourceContract`, whose dense and hybrid cases run on what its
+capabilities say ([Knowledge-bases → Hybrid retrieval](Knowledge-bases#hybrid-retrieval-1551)).

@@ -22,3 +22,25 @@ export function embeddingsShard() {
     ],
   };
 }
+
+/**
+ * The `rag-hybrid` shard (#1551): hybrid retrieval — the resolved policy and its defaults, a source's capabilities,
+ * the assembly checks that refuse what a backend cannot serve, the core's reference fusion (RRF and weighted, its
+ * deterministic order), the pipeline's dense and hybrid read (the query embedded once, native fusion or the arms
+ * fused) and `CompositeHybridRagSource`. A fused list that mixes two scopes, a ranking that depends on the run, a
+ * hybrid `@Rag` run lexical-only or a query embedded twice is a wrong answer or a wrong bill: no mutant lives.
+ */
+export function ragHybridShard() {
+  return {
+    configFile: "vitest.mutation-rag-hybrid.config.ts",
+    mutate: [
+      "src/rag/retrieval-policy.ts",
+      "src/rag/capabilities.ts",
+      "src/rag/retrieval-checks.ts",
+      "src/rag/retrieval-shape-checks.ts",
+      "src/rag/fusion.ts",
+      "src/rag/hybrid-read.ts",
+      "src/rag/composite-hybrid-source.ts",
+    ],
+  };
+}

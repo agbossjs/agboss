@@ -1,6 +1,8 @@
 import { type Usd } from "../units/index.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { RagSearchResultDto } from "./dto.js";
+import type { EmbeddedBatch } from "../components/embeddings.js";
+import type { ResolvedRagRetrievalPolicy } from "./retrieval-policy.js";
 
 /** What a knowledge base found for a query: its search results (each cited as `[source]`). */
 export interface RagRetrieval {
@@ -9,6 +11,15 @@ export interface RagRetrieval {
   readonly costUsd?: Usd;
   /** The tokens an embedding model read for it: they count toward `@Budget({ maxTokens })`. */
   readonly tokens?: number;
+}
+
+/**
+ * The two arms of a hybrid retrieval a source ran for the core to fuse (#1551, `retrieveArms`): each a retrieval of
+ * its own, best first, with what it cost.
+ */
+export interface RagArmRetrievals {
+  readonly lexical: RagRetrieval;
+  readonly dense: RagRetrieval;
 }
 
 /** What one index build did (`agboss rag index` prints it). */
@@ -69,6 +80,17 @@ export interface RagRetrieveOptions<TFilter = never> {
   readonly scope?: RagScope;
   /** What `search(query, { filter })` was called with. */
   readonly filter?: TFilter;
+  /**
+   * How to retrieve (#1551): the `@Rag`'s resolved `retrieval` — present when the `@Rag` declares one (or an
+   * `embeddingModel`); absent: lexical. A hybrid one carries its fusion and `candidatesPerArm` for a source that
+   * fuses natively; each arm of a `retrieveArms` call carries a lexical or a dense one.
+   */
+  readonly retrieval?: ResolvedRagRetrievalPolicy;
+  /**
+   * The query's vector (#1551), embedded once by the core with the `@Rag`'s embedding model (`taskType: "query"`)
+   * whenever the policy has a dense arm — charged to the call by the pipeline: a source never embeds the query itself.
+   */
+  readonly queryVector?: Float32Array;
 }
 
 /** What one index build is asked for. */
@@ -79,6 +101,14 @@ export interface RagIndexOptions {
   /** The `@Rag`'s declared scope (`Shared` when `tenantId` and `scopeId` are both `undefined`). */
   readonly scope?: RagScope;
   readonly signal: AbortSignal;
+  /** How the `@Rag` retrieves (#1551): its resolved `retrieval`, when it declares one. */
+  readonly retrieval?: ResolvedRagRetrievalPolicy;
+  /**
+   * The vectors of documents (#1551), present when the `@Rag` retrieves by meaning: the `@Rag`'s embedding model
+   * (`taskType: "document"`), its `dimensions`, every request budget-checked and charged once by the pipeline —
+   * embed only the chunks that changed, so an unchanged re-index costs `$0`.
+   */
+  readonly embedDocuments?: (texts: readonly string[]) => Promise<EmbeddedBatch>;
 }
 
 /**
@@ -161,4 +191,9 @@ export interface KnowledgeSource {
   readonly name: string;
   readonly topK: number;
   readonly retrieve: KnowledgeRetrieve;
+  /** How it retrieves, for its searches' records (#1551); absent: declared by nothing. */
+  readonly retrieval?: {
+    readonly retrievalMode?: "lexical" | "dense" | "hybrid";
+    readonly fusion?: "rrf" | "weighted";
+  };
 }

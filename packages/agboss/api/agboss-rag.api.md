@@ -18,6 +18,32 @@ export interface CodeRagRerankerOptions<D extends readonly Token[] = readonly To
 }
 
 // @public
+export interface CompositeHybridParts {
+    readonly dense: RagSource;
+    readonly lexical: RagSource;
+}
+
+// @public
+export class CompositeHybridRagSource extends RagSource {
+    constructor(parts: CompositeHybridParts);
+    static readonly capabilities: RagCapabilities;
+    protected deleteScope(options: RagDeleteOptions): Promise<number>;
+    protected index(options: RagIndexOptions): Promise<RagIndexReport>;
+    onDestroy(): Promise<void>;
+    protected retrieve(query: string, options: RagRetrieveOptions): Promise<RagRetrieval>;
+    protected retrieveArms(query: string, options: RagRetrieveOptions): Promise<RagArmRetrievals>;
+}
+
+// @public (undocumented)
+export const DEFAULT_LEXICAL_LANGUAGE = "simple";
+
+// @public
+export const DEFAULT_RAG_CAPABILITIES: RagCapabilities;
+
+// @public
+export const DEFAULT_RRF_K = 60;
+
+// @public
 export interface EmbeddedBatch {
     readonly costUsd: Usd;
     readonly tokens: number;
@@ -49,6 +75,9 @@ export interface EmbedOptions {
 }
 
 // @public
+export function fuseRetrievals(arms: RagRetrievalArms, policy: ResolvedRagFusionPolicy, limit: number): readonly RagSearchResultDto[];
+
+// @public
 export interface ModelRagRerankerOptions extends RagRerankerBase {
     // (undocumented)
     readonly deps?: never;
@@ -61,6 +90,25 @@ export interface ModelRagRerankerOptions extends RagRerankerBase {
 export function Rag<const D extends readonly Token[] = []>(options: RagOptions<D>): <C extends new (...args: ResolvedAll<D>) => RagSource>(value: C) => C;
 
 // @public
+export interface RagArmRetrievals {
+    // (undocumented)
+    readonly dense: RagRetrieval;
+    // (undocumented)
+    readonly lexical: RagRetrieval;
+}
+
+// @public
+export interface RagCapabilities {
+    readonly dense: false | true | {
+        readonly maxDimensions?: number;
+        readonly similarities?: readonly RagSimilarity[];
+    };
+    readonly lexical: readonly RagLexicalKind[];
+    readonly metadataFilter: boolean;
+    readonly nativeFusion?: readonly RagFusionStrategy[];
+}
+
+// @public
 export interface RagDeleteOptions {
     readonly scope: RagScope;
     // (undocumented)
@@ -70,7 +118,47 @@ export interface RagDeleteOptions {
 }
 
 // @public
+export interface RagDenseMode {
+    // (undocumented)
+    readonly dimensions: number;
+    // (undocumented)
+    readonly embeddingModel: string;
+    // (undocumented)
+    readonly similarity?: RagSimilarity;
+}
+
+// @public
+export type RagFusionNormalization = "min-max" | "rank";
+
+// @public
+export type RagFusionPolicy = {
+    readonly strategy: "rrf";
+    readonly k?: number;
+    readonly weights?: {
+        readonly lexical?: number;
+        readonly dense?: number;
+    };
+} | {
+    readonly strategy: "weighted";
+    readonly weights: RagFusionWeights;
+    readonly normalization?: RagFusionNormalization;
+};
+
+// @public
+export type RagFusionStrategy = "rrf" | "weighted";
+
+// @public
+export interface RagFusionWeights {
+    // (undocumented)
+    readonly dense: number;
+    // (undocumented)
+    readonly lexical: number;
+}
+
+// @public
 export interface RagIndexOptions {
+    readonly embedDocuments?: (texts: readonly string[]) => Promise<EmbeddedBatch>;
+    readonly retrieval?: ResolvedRagRetrievalPolicy;
     readonly scope?: RagScope;
     // (undocumented)
     readonly scopeId?: string;
@@ -92,6 +180,15 @@ export interface RagIndexReport {
 }
 
 // @public
+export type RagLexicalKind = "bm25" | "full-text";
+
+// @public
+export type RagLexicalMode = true | {
+    readonly kind?: RagLexicalKind;
+    readonly language?: string;
+};
+
+// @public
 export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
     // (undocumented)
     readonly deps?: D;
@@ -103,6 +200,7 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
     // (undocumented)
     readonly name: string;
     readonly reranker?: Class;
+    readonly retrieval?: RagRetrievalPolicy;
     readonly scope: RagScope;
     readonly topK: number;
     readonly version?: string;
@@ -132,8 +230,36 @@ export interface RagRetrieval {
 }
 
 // @public
+export interface RagRetrievalArms {
+    // (undocumented)
+    readonly dense: readonly RagSearchResultDto[];
+    // (undocumented)
+    readonly lexical: readonly RagSearchResultDto[];
+}
+
+// @public
+export type RagRetrievalMode = "lexical" | "dense" | "hybrid";
+
+// @public
+export type RagRetrievalPolicy = {
+    readonly mode: "lexical";
+    readonly lexical?: RagLexicalMode;
+} | {
+    readonly mode: "dense";
+    readonly dense: RagDenseMode;
+} | {
+    readonly mode: "hybrid";
+    readonly lexical?: RagLexicalMode;
+    readonly dense: RagDenseMode;
+    readonly fusion?: RagFusionPolicy;
+    readonly candidatesPerArm?: number;
+};
+
+// @public
 export interface RagRetrieveOptions<TFilter = never> {
     readonly filter?: TFilter;
+    readonly queryVector?: Float32Array;
+    readonly retrieval?: ResolvedRagRetrievalPolicy;
     readonly scope?: RagScope;
     // (undocumented)
     readonly scopeId?: string;
@@ -182,12 +308,16 @@ export class RagSearchResultsDto {
 }
 
 // @public
+export type RagSimilarity = "cosine" | "dot" | "l2";
+
+// @public
 export abstract class RagSource<TFilter = never> {
     protected deleteScope?(options: RagDeleteOptions): number | Promise<number>;
     fingerprint?(): Promise<string>;
     protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
     resolveScope?(context: ExecutionContext): string;
     protected abstract retrieve(query: string, options: RagRetrieveOptions<TFilter>): RagRetrieval | Promise<RagRetrieval>;
+    protected retrieveArms?(query: string, options: RagRetrieveOptions<TFilter>): RagArmRetrievals | Promise<RagArmRetrievals>;
     search(query: string, options?: RagSearchOptions<TFilter>): Promise<RagSearchResultsDto>;
 }
 
@@ -225,6 +355,49 @@ export interface RerankResult {
 }
 
 // @public
+export interface ResolvedRagDense {
+    // (undocumented)
+    readonly dimensions?: number;
+    // (undocumented)
+    readonly embeddingModel: string;
+    // (undocumented)
+    readonly similarity: RagSimilarity;
+}
+
+// @public
+export type ResolvedRagFusionPolicy = {
+    readonly strategy: "rrf";
+    readonly k: number;
+    readonly weights: RagFusionWeights;
+} | {
+    readonly strategy: "weighted";
+    readonly weights: RagFusionWeights;
+    readonly normalization: RagFusionNormalization;
+};
+
+// @public
+export interface ResolvedRagLexical {
+    readonly kind?: RagLexicalKind;
+    // (undocumented)
+    readonly language: string;
+}
+
+// @public
+export type ResolvedRagRetrievalPolicy = {
+    readonly mode: "lexical";
+    readonly lexical: ResolvedRagLexical;
+} | {
+    readonly mode: "dense";
+    readonly dense: ResolvedRagDense;
+} | {
+    readonly mode: "hybrid";
+    readonly lexical: ResolvedRagLexical;
+    readonly dense: ResolvedRagDense;
+    readonly fusion: ResolvedRagFusionPolicy;
+    readonly candidatesPerArm: number;
+};
+
+// @public
 export type SqliteFtsDirectory = string | ((key: SqliteFtsDirectoryKey) => string | undefined);
 
 // @public
@@ -247,6 +420,7 @@ export interface SqliteFtsOptions {
 // @public
 export class SqliteFtsRagSource extends RagSource {
     constructor(options: SqliteFtsOptions);
+    static readonly capabilities: RagCapabilities;
     static readonly dataMap: DataMap;
     protected deleteScope(options: RagDeleteOptions): Promise<number>;
     fingerprint(): Promise<string>;
@@ -273,15 +447,29 @@ export class SqliteFtsRagSource extends RagSource {
 // src/rag/dto.ts - (ae-undocumented) Missing documentation for "title".
 // src/rag/dto.ts - (ae-undocumented) Missing documentation for "url".
 // src/rag/dto.ts - (ae-undocumented) Missing documentation for "quote".
+// src/rag/fusion.ts - (ae-undocumented) Missing documentation for "lexical".
+// src/rag/fusion.ts - (ae-undocumented) Missing documentation for "dense".
 // src/rag/reranker.decorator.ts - (ae-undocumented) Missing documentation for "model".
 // src/rag/reranker.decorator.ts - (ae-undocumented) Missing documentation for "modelProvider".
 // src/rag/reranker.decorator.ts - (ae-undocumented) Missing documentation for "prompt".
 // src/rag/reranker.decorator.ts - (ae-undocumented) Missing documentation for "deps".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "embeddingModel".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "dimensions".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "similarity".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "lexical".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "dense".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "language".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "embeddingModel".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "dimensions".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "similarity".
+// src/rag/retrieval-policy.ts - (ae-undocumented) Missing documentation for "DEFAULT_LEXICAL_LANGUAGE".
 // src/rag/sqlite-fts-directory.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/rag/sqlite-fts-directory.ts - (ae-undocumented) Missing documentation for "scopeId".
 // src/rag/sqlite-fts-directory.ts - (ae-undocumented) Missing documentation for "scope".
 // src/rag/sqlite-fts.ts - (ae-undocumented) Missing documentation for "retrieve".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "results".
+// src/rag/types.ts - (ae-undocumented) Missing documentation for "lexical".
+// src/rag/types.ts - (ae-undocumented) Missing documentation for "dense".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "documents".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "chunks".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "costUsd".

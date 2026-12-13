@@ -89,6 +89,8 @@ export type ComponentMeta =
         readonly embeddingModel?: string;
         readonly dimensions?: number;
         readonly embeddingProvider?: Class;
+        /** How it retrieves (#1551); checked at assembly. */
+        readonly retrieval?: import("../rag/retrieval-policy.js").RagRetrievalPolicy;
         readonly deps: readonly Token[];
       };
     }

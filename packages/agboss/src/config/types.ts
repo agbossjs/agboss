@@ -6,6 +6,7 @@ import type { ModelPrice } from "../models/cost.js";
 import { ModelKind } from "../models/model-kind.js";
 
 import { z } from "zod";
+import { RagRetrievalSettingSchema } from "./rag-retrieval-schema.js";
 import { ReasoningEffort, type Reasoning } from "../models/reasoning.js";
 import { RagScope, RerankFailurePolicy } from "../rag/types.js";
 import { CachedPart, CacheRetention, type PromptCaching } from "../models/prompt-caching.js";
@@ -176,6 +177,8 @@ export const AgentSettingsSchema = ModelSettingsSchema.extend({
             provider: z.string().optional(),
           })
           .optional(),
+        /** How it retrieves (#1551), every default set: present when the `@Rag` declares a retrieval. */
+        retrieval: RagRetrievalSettingSchema.optional(),
       }),
     )
     .optional(),

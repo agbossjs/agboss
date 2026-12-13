@@ -76,12 +76,23 @@ describe("#1519: a @Rag's embedding settings", () => {
     } as never);
     expect(entries).toStrictEqual([
       { name: "docs-rag", topK: 2, scope: RagScope.Shared },
-      { name: "docs-rag", topK: 2, scope: RagScope.Shared, embedding: { model: "m" } },
+      {
+        name: "docs-rag",
+        topK: 2,
+        scope: RagScope.Shared,
+        embedding: { model: "m" },
+        // #1551: the shorthand is a dense retrieval, resolved
+        retrieval: { mode: "dense", dense: { embeddingModel: "m", similarity: "cosine" } },
+      },
       {
         name: "docs-rag",
         topK: 2,
         scope: RagScope.Shared,
         embedding: { model: "m", dimensions: 4, provider: "openai-embeddings-provider" },
+        retrieval: {
+          mode: "dense",
+          dense: { embeddingModel: "m", dimensions: 4, similarity: "cosine" },
+        },
       },
     ]);
   });

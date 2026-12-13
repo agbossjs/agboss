@@ -102,6 +102,7 @@ export function ledgerRetentionShard() {
       "src/components/rag.ts",
       "src/components/rag-reranker.ts",
       "src/components/rag-retrieval.ts",
+      "src/components/rag-wiring.ts",
       "src/components/rag-scope.ts",
       "src/rag/rag-source.ts",
       "src/rag/retrieval-spend.ts",

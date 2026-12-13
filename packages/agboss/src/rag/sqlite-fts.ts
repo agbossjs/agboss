@@ -7,6 +7,7 @@ import { z } from "zod";
 import { documentsIn, hashOf, keyOf, scopeOf } from "./sqlite-fts-key.js";
 import { OncePerScope } from "./once-per-scope.js";
 import { RagSource } from "./rag-source.js";
+import type { RagCapabilities } from "./capabilities.js";
 import { chunkMarkdown, ftsQuery } from "./sqlite-fts-chunks.js";
 import { indexFingerprintOf } from "./sqlite-fts-fingerprint.js";
 import { folderOf, type SqliteFtsDirectory } from "./sqlite-fts-directory.js";
@@ -70,6 +71,13 @@ const FileRow = z.object({ source: z.string(), hash: z.string() });
 export class SqliteFtsRagSource extends RagSource {
   /** What the index file keeps (#1470, ADR-0037). */
   static readonly dataMap = SQLITE_FTS_DATA_MAP;
+
+  /** What it serves (#1551): FTS5's BM25 only — no vectors, no filter; a dense or hybrid `@Rag` on it fails assembly. */
+  static readonly capabilities: RagCapabilities = {
+    lexical: ["bm25", "full-text"],
+    dense: false,
+    metadataFilter: false,
+  };
 
   private db: DatabaseSync | undefined;
   /** The open in flight, shared by every caller until the connection is up (#1576). */

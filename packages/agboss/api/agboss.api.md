@@ -455,6 +455,7 @@ export interface AgentSettings extends ModelSettings {
             dimensions?: number | undefined;
             provider?: string | undefined;
         } | undefined;
+        retrieval?: RagRetrievalSetting | undefined;
     }[] | undefined;
     tools?: string[] | undefined;
     uncompactedTurns?: number | TurnLimit.All | undefined;
@@ -4129,7 +4130,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -8631,11 +8632,13 @@ export enum RagCallMode {
 export interface RagCallRecord {
     readonly agent: string;
     readonly callId?: string;
+    readonly fusion?: "rrf" | "weighted";
     // (undocumented)
     readonly mode: RagCallMode;
     readonly query: string;
     readonly rag: string;
     readonly results: readonly RagSearchResultDto[];
+    readonly retrievalMode?: "lexical" | "dense" | "hybrid";
     readonly turnIndex: number;
 }
 
@@ -8646,6 +8649,14 @@ export function ragCallsOf(rag: Class<RagSource>, retrievals: readonly RagCallRe
 export type RagEndEvent = EndEvent<RagRetrieval>;
 
 // @public
+export interface RagFusionWeightsSetting {
+    // (undocumented)
+    dense: number;
+    // (undocumented)
+    lexical: number;
+}
+
+// @public
 interface RagRerankerBase {
     readonly candidates: number;
     // (undocumented)
@@ -8653,6 +8664,32 @@ interface RagRerankerBase {
     readonly maxCandidateLength?: number;
     readonly name?: string;
     readonly onFailure?: RerankFailurePolicy;
+}
+
+// @public
+export interface RagRetrievalSetting {
+    // (undocumented)
+    candidatesPerArm?: number | undefined;
+    // (undocumented)
+    dense?: {
+        embeddingModel: string;
+        dimensions?: number | undefined;
+        similarity: "cosine" | "dot" | "l2";
+    } | undefined;
+    // (undocumented)
+    fusion?: {
+        strategy: "rrf" | "weighted";
+        k?: number | undefined;
+        weights: RagFusionWeightsSetting;
+        normalization?: "min-max" | "rank" | undefined;
+    } | undefined;
+    // (undocumented)
+    lexical?: {
+        kind?: "bm25" | "full-text" | undefined;
+        language: string;
+    } | undefined;
+    // (undocumented)
+    mode: "lexical" | "dense" | "hybrid";
 }
 
 // @public
@@ -11963,6 +12000,13 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "description".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "maxRetries".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "lexical".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "dense".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "mode".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "lexical".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "dense".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "fusion".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "candidatesPerArm".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "defaults".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "agents".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "All".

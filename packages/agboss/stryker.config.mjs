@@ -145,6 +145,8 @@ export const SHARDS = {
   gemini: gemini.geminiShard(),
   // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks
   embeddings: embeddings.embeddingsShard(),
+  // #1551: hybrid retrieval — the policy, the capabilities and their checks, the fusion, the pipeline's read, the composite
+  "rag-hybrid": embeddings.ragHybridShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

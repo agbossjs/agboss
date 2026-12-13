@@ -14,6 +14,7 @@ export {
 export { RagSource } from "./rag-source.js";
 export { RagScope, RerankFailurePolicy } from "./types.js";
 export type {
+  RagArmRetrievals,
   RagDeleteOptions,
   RagIndexOptions,
   RagIndexReport,
@@ -30,6 +31,27 @@ export {
   type RagRerankerOptions,
 } from "./reranker.decorator.js";
 export { SqliteFtsRagSource, type SqliteFtsOptions } from "./sqlite-fts.js";
+export { DEFAULT_RAG_CAPABILITIES, type RagCapabilities } from "./capabilities.js";
+export { fuseRetrievals, type RagRetrievalArms } from "./fusion.js";
+export { CompositeHybridRagSource, type CompositeHybridParts } from "./composite-hybrid-source.js";
+export {
+  DEFAULT_LEXICAL_LANGUAGE,
+  DEFAULT_RRF_K,
+  type RagDenseMode,
+  type RagFusionNormalization,
+  type RagFusionPolicy,
+  type RagFusionStrategy,
+  type RagFusionWeights,
+  type RagLexicalKind,
+  type RagLexicalMode,
+  type RagRetrievalMode,
+  type RagRetrievalPolicy,
+  type RagSimilarity,
+  type ResolvedRagDense,
+  type ResolvedRagFusionPolicy,
+  type ResolvedRagLexical,
+  type ResolvedRagRetrievalPolicy,
+} from "./retrieval-policy.js";
 export type { SqliteFtsDirectory, SqliteFtsDirectoryKey } from "./sqlite-fts-directory.js";
 export {
   Embeddings,

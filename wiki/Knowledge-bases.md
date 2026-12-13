@@ -237,12 +237,13 @@ value is refused, never an empty suite.
 
 ## Embeddings (#1519)
 
-A vector source declares its embedding model, and embeds with the injected `Embeddings`
-([Model-providers → Embeddings](Model-providers#embeddings-1519)):
+A vector source declares its embedding model; the pipeline embeds the query once with it and passes the vector in
+`options.queryVector` (#1551 — a source never embeds the query itself), and embeds an index's documents through
+`options.embedDocuments` ([Model-providers → Embeddings](Model-providers#embeddings-1519)):
 
 <!-- snippet-context
-import { Embeddings, Rag, RagScope, RagSource, type RagRetrieval, type RagRetrieveOptions } from "@agboss/core/rag";
-declare function nearest(vector: Float32Array, topK: number, scopeId: string | undefined): RagRetrieval["results"];
+import { Rag, RagScope, RagSource, type RagRetrieval, type RagRetrieveOptions } from "@agboss/core/rag";
+declare function nearest(vector: Float32Array | undefined, topK: number, scopeId: string | undefined): RagRetrieval["results"];
 -->
 
 ```ts
@@ -253,19 +254,17 @@ declare function nearest(vector: Float32Array, topK: number, scopeId: string | u
   topK: 5,
   embeddingModel: "text-embedding-3-small", // served by the application's embeddings provider
   dimensions: 1536, // asked of the model and checked in every answer
-  deps: [Embeddings],
 })
 export class ManualsRag extends RagSource {
-  constructor(private readonly embeddings: Embeddings) {
-    super();
-  }
-
-  protected override async retrieve(query: string, options: RagRetrieveOptions): Promise<RagRetrieval> {
-    const { vector } = await this.embeddings.embedQuery("text-embedding-3-small", query, { dimensions: 1536 });
-    return { results: nearest(vector, options.topK, options.scopeId) };
+  protected override retrieve(query: string, options: RagRetrieveOptions): RagRetrieval {
+    return { results: nearest(options.queryVector, options.topK, options.scopeId) };
   }
 }
 ```
+
+`embeddingModel` + `dimensions` is the shorthand of `retrieval: { mode: "dense", dense: { embeddingModel,
+dimensions } }` (next section). A source that injects `Embeddings` (`deps: [Embeddings]`) for something else — a
+re-ranking by vectors, a cache — is charged the same way.
 
 - **Checked at assembly.** `embeddingModel` resolves to one `ModelKind.Embeddings` provider
   (`[model.unserved-embedding-model]`, `[model.incompatible-provider]`; `embeddingProvider` names one when the
@@ -274,12 +273,94 @@ export class ManualsRag extends RagSource {
   start, `agboss gate check --models` checks it is served and priced —, `describe` prints `embeds with <model>
   (<n> dimensions)`, `configHash` covers it and the build manifest locks it as `<workflow>/embeddings:<rag>` with
   `dimensions` as its parameter.
-- **Charged once.** What the source's `Embeddings` calls spend inside its `retrieve` (or `index`) is added by the
-  pipeline to the retrieval's spend under `rag:<name>` (or to the index report's tokens and cost) — a source never
-  adds it to its own `costUsd` / `tokens`, and a record it hands on in `usage` too is counted once. A retrieval
-  that fails after it embedded reports what it spent to the step before the failure goes on.
+- **Charged once.** What the pipeline's and the source's `Embeddings` calls spend inside its `retrieve` (or `index`)
+  is added by the pipeline to the retrieval's spend under `rag:<name>` (or to the index report's tokens and cost) —
+  a source never adds it to its own `costUsd` / `tokens`, and a record it hands on in `usage` too is counted once. A
+  retrieval that fails after it embedded reports what it spent to the step before the failure goes on.
 - **Tests.** `testUnit(ManualsRag, { services: [mockEmbeddings("text-embedding-3-small",
   deterministicHashVector(1536))] })` runs it at `$0` with no provider; equal texts get equal unit vectors.
+
+## Hybrid retrieval (#1551)
+
+`@Rag({ retrieval })` says how a knowledge base retrieves, in words every backend reads the same way — PostgreSQL
+(`@agboss/postgres/rag`), OpenSearch, SQLite plus a vector store:
+
+| `mode`    | reads                          | what the source gets                                        |
+| --------- | ------------------------------ | ----------------------------------------------------------- |
+| `lexical` | words (the default)            | `options.retrieval` — `lexical: { kind?, language }`        |
+| `dense`   | meaning: the query's vector    | `options.queryVector`, `retrieval.dense`                    |
+| `hybrid`  | both, fused into one list      | both, and `retrieval.fusion` and `retrieval.candidatesPerArm` |
+
+<!-- snippet-context
+import { CompositeHybridRagSource, Rag, RagScope, SqliteFtsRagSource, type RagSource } from "@agboss/core/rag";
+declare const vectors: RagSource<never>; // your vector store's source
+-->
+
+```ts
+@Rag({
+  name: "docs-rag",
+  description: "The handbook, by words and by meaning",
+  scope: RagScope.Tenant,
+  topK: 5,
+  retrieval: {
+    mode: "hybrid",
+    lexical: { language: "english" }, // kind: "bm25" | "full-text", default: the backend's own
+    dense: { embeddingModel: "text-embedding-3-small", dimensions: 1536 }, // similarity: "cosine" by default
+    fusion: { strategy: "rrf" }, // k: 60 and weights { lexical: 1, dense: 1 } by default
+  },
+})
+export class DocsRag extends CompositeHybridRagSource {
+  constructor() {
+    super({
+      lexical: new SqliteFtsRagSource({ directory: "./docs", path: ".agboss/docs.sqlite" }),
+      dense: vectors,
+    });
+  }
+}
+```
+
+- **The pipeline.** For a `dense` or `hybrid` retrieval the core embeds the query once with the dense arm's model
+  (`taskType: "query"`, its `dimensions`), inside the retrieval's spend: the request is checked against the budgets
+  before it is sent, refused with no price (`ConfigError.ModelCost`), and charged once under `rag:<name>`. A source
+  whose `capabilities.nativeFusion` covers the fusion runs it in one query (PostgreSQL's CTE); else the core asks its
+  `retrieveArms` for `candidatesPerArm` results per arm (default `max(4 × candidates, 40)`, candidates being the
+  reranker's or `topK`) and fuses them with `fuseRetrievals`. A `@RagReranker` reranks the fused list
+  (`1 ≤ topK ≤ candidates`); it can only reorder passages the fusion gave, never rewrite one. Both arms of one call
+  carry the call's `tenantId` and `scopeId` as given: a fusion never mixes two scopes.
+- **Fusion.** `rrf` (the default) needs ranks only — `w_lex / (k + rank_lex) + w_dense / (k + rank_dense)`, so BM25
+  and cosine scores never have to be compared. `weighted` normalizes each arm's scores to `[0, 1]` first —
+  `min-max` (all equal → 1) or `rank` (`1 − (rank − 1) / count`) — then `(w_lex · n_lex + w_dense · n_dense) / (w_lex
+  + w_dense)`. Ties are broken by the best rank in either arm, then the dense rank: the same arms give the same
+  list on every machine. A passage is one passage by its `id` (else its `source` and `text`), keeping its title,
+  URL and metadata.
+- **Capabilities, checked at assembly.** A source declares what it serves — `static readonly capabilities:
+  RagCapabilities` (`lexical` kinds, `dense`: `false`, `true` or `{ maxDimensions?, similarities? }`,
+  `nativeFusion?`, `metadataFilter`). `agboss check` refuses a `@Rag` that asks more (exit 3):
+
+  | source                                  | lexical             | dense                        | native fusion   | filter |
+  | --------------------------------------- | ------------------- | ---------------------------- | --------------- | ------ |
+  | `SqliteFtsRagSource`                    | `bm25`, `full-text` | no                           | —               | no     |
+  | `CompositeHybridRagSource`              | its lexical part's  | its dense part's (each call) | by `retrieveArms` | no   |
+  | `InMemoryVectorRagSource` (tests)       | `bm25`, `full-text` | `cosine`, `dot`, `l2`        | `rrf`, `weighted` | no   |
+  | `PostgresHybridRagSource` (#1533)       | `full-text`         | ≤ 4000, `cosine`             | `rrf`, `weighted` | yes  |
+  | a custom source that declares none      | `bm25`, `full-text` | any                          | — (`retrieveArms`) | yes |
+
+  `[rag.unsupported-capability]`: a mode, lexical kind, vector length (or none declared under a `maxDimensions`),
+  similarity or fusion the source does not serve — a hybrid `@Rag` on `SqliteFtsRagSource` is never run lexical-only;
+  at run time a `filter` on a source without `metadataFilter` is refused, never dropped. `[rag.invalid-fusion]`: `rrf`
+  `k` not a whole number from 1, a negative weight, weights adding up to 0, `candidatesPerArm` below the candidates.
+  `[rag.invalid-retrieval]`: a malformed policy, or `embeddingModel` / `dimensions` beside `retrieval` that name
+  another dense arm.
+- **Shown and hashed.** `describe` prints `retrieves hybrid (rrf k 60, lexical 1 / dense 1, 40 per arm)`, the
+  resolved policy is in the agent's config entry (`configHash`, the eval replay's `runtime:config`), the dense arm
+  is the model use `ragEmbeddings.<rag>` (keys at start, the manifest's slot), and each search's record says
+  `retrievalMode` and `fusion`. A `@Rag` that declares nothing is lexical, as before: its config does not change.
+- **A backend of your own.** Read `options.retrieval` and `options.queryVector` in `retrieve`, embed only the
+  changed chunks with `options.embedDocuments` in `index` (an unchanged re-index costs `$0`), and declare
+  `capabilities`. `ragSourceContract` runs its dense and hybrid cases on what the capabilities say — hybrid recall of
+  an exact keyword and a zero-overlap meaning, cross-tenant isolation of a passage whose vector equals the query
+  (cosine 1.0), both fusions' weights, the `$0` re-index, `${source}#${chunkIndex}` expectations, `deleteScope` of
+  the vectors — on the suite's own concept vectors; a case the capabilities do not cover is skipped, saying why.
 
 ## Reranking
 
