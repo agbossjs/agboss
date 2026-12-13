@@ -77,6 +77,33 @@ function driverHeadersOf(
   );
 }
 
+/** A driver's further settings (`settings.parameters`) with their `env(…)` references read; `undefined` for a driver without. */
+function driverParametersOf(
+  options: KeptModelProviderOptions & {
+    readonly driver: { readonly settings: { readonly parameters?: unknown } };
+  },
+  source: ProviderSettingSource,
+): Readonly<Record<string, string>> | undefined {
+  const { parameters } = options.driver.settings;
+  if (parameters === undefined) return undefined;
+  const resolved = driverSettingOf(options, "parameters", parameters, source) as Readonly<
+    Record<string, unknown>
+  >;
+  return Object.fromEntries(
+    Object.entries(resolved).flatMap(([name, value]) =>
+      typeof value === "string" ? [[name, value] as const] : [],
+    ),
+  );
+}
+
+/** The driver's further settings read from the process (Vertex AI's project and location); none for a transport provider or a driver without. */
+export function providerParametersOf(
+  options: KeptModelProviderOptions,
+  source: ProviderSettingSource,
+): Readonly<Record<string, string>> | undefined {
+  return isDriverOptions(options) ? driverParametersOf(options, source) : undefined;
+}
+
 /** The headers its driver adds to every request (#1313); none for a transport provider. */
 export function providerHeadersOf(
   options: KeptModelProviderOptions,
@@ -100,5 +127,10 @@ export function providerBaseUrlOf(
   options: KeptModelProviderOptions,
   source: ProviderSettingSource,
 ): string {
-  return isDriverOptions(options) ? driverBaseUrlOf(options, source) : "";
+  if (!isDriverOptions(options)) return "";
+  const { endpointOf } = options.driver;
+  const parameters = driverParametersOf(options, source);
+  // a driver that derives its endpoint (Vertex AI's regional one) from its read settings
+  if (endpointOf !== undefined && parameters !== undefined) return endpointOf(parameters);
+  return driverBaseUrlOf(options, source);
 }

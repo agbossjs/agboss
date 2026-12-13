@@ -19,6 +19,8 @@ export default defineConfig({
       "tests/{ledger,usage,record-stream}.test.ts",
       "tests/models/{cost,usage-contract}.test.ts",
       "tests/models/streaming/*usage*.test.ts",
+      // #1518: the tokens of a Gemini body, for the provider's token rate limit
+      "tests/models/gemini/gemini-tokens.test.ts",
       "tests/app/{restored-usage,router-spend,pause-extension,pause-expiry-log-levels,queued-child-spend-units}.test.ts",
       "tests/app/remote-child-*.test.ts",
       "tests/flow/context/spend.test.ts",

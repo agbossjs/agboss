@@ -34,6 +34,11 @@ export interface ModelDriverSettings {
   readonly baseUrl: TextSetting;
   readonly apiKey?: SecretRef | OptionalSecretRef | undefined;
   readonly headers?: DriverHeaders | undefined;
+  /**
+   * Further settings the driver's protocol needs besides its endpoint and key (Vertex AI's project,
+   * location and token URL), each a text or an `env(…)`, read once at start like the base URL.
+   */
+  readonly parameters?: Readonly<Record<string, TextSetting>> | undefined;
 }
 
 /** One model driver for the kind `TKind`. */
@@ -53,6 +58,11 @@ export interface ModelDriver<TKind extends ModelKind = ModelKind> {
   readonly requestFields: Readonly<Record<string, unknown>>;
   /** A line for `agboss describe`: where it points, never a secret. */
   readonly describes: string;
+  /**
+   * The base URL a driver derives from its `settings.parameters` once they are read (Vertex AI's
+   * regional endpoint); absent, `settings.baseUrl` is the endpoint.
+   */
+  readonly endpointOf?: (parameters: Readonly<Record<string, string>>) => string;
 }
 
 /** What a driver package gives `defineModelDriver`: the driver's fields and the handler that speaks the protocol. */
