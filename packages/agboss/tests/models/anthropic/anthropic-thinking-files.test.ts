@@ -4,10 +4,7 @@ import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from "@langcha
 import type { ChatResult } from "@langchain/core/outputs";
 import { describe, expect, it } from "vitest";
 import { FallbackChatModel } from "../../../src/models/fallback-chat-model.js";
-import {
-  ANTHROPIC_DIALECT,
-  messagesForDialect,
-} from "../../../src/models/anthropic/anthropic-strip.js";
+import { ANTHROPIC_DIALECT, messagesForDialect } from "../../../src/models/fallback.js";
 import { messagesBodyOf, type WireInput } from "../../../src/models/anthropic/anthropic-wire.js";
 import { ModelProviderInputError } from "../../../src/models/transport/input-error.js";
 import { PromptCaching, Reasoning } from "../../../src/models/index.js";

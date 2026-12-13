@@ -12,7 +12,7 @@ import type { Runnable } from "@langchain/core/runnables";
 import { ModelCallError, type CircuitBreaker } from "./circuit-breaker.js";
 import type { ModelCost } from "./cost.js";
 import { isFailoverError } from "./failover-error.js";
-import { markedFallbackMessage } from "./fallback.js";
+import { markedFallbackMessage, messagesForDialect } from "./fallback.js";
 import {
   partialSpendOf,
   withFailoverTrace,
@@ -20,7 +20,6 @@ import {
 } from "./transport/stream-partial.js";
 import { markedChunk, streamedAnswer } from "./fallback-stream.js";
 import { discardStreamedText } from "./stream-discard.js";
-import { messagesForDialect } from "./anthropic/anthropic-strip.js";
 
 /** One provider a call falls back to: its chat model, the model it is asked for, its prices. */
 export interface FallbackTarget {

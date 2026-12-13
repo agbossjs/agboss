@@ -2,19 +2,13 @@ import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import { AIMessage, ChatMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
-import {
-  AnthropicError,
-  errorOfObject,
-  statusOfErrorType,
-} from "../../../src/models/anthropic/anthropic-errors.js";
+import { AnthropicError, errorOfObject } from "../../../src/models/anthropic/anthropic-errors.js";
 import { AnthropicHandler } from "../../../src/models/anthropic/anthropic-handler.js";
-import { anthropicSignalsOf } from "../../../src/models/anthropic/anthropic-signals.js";
+import { anthropicSignalsOf } from "../../../src/models/calls/event-stream.js";
+import { statusOfErrorType } from "../../../src/models/model-failure.js";
 import { eventsOf } from "../../../src/models/anthropic/anthropic-sse.js";
 import { MessageAssembly } from "../../../src/models/anthropic/anthropic-stream.js";
-import {
-  ANTHROPIC_DIALECT,
-  messagesForDialect,
-} from "../../../src/models/anthropic/anthropic-strip.js";
+import { ANTHROPIC_DIALECT, messagesForDialect } from "../../../src/models/fallback.js";
 import { withBreakpoints } from "../../../src/models/anthropic/anthropic-cache-plan.js";
 import { messagesBodyOf, type WireInput } from "../../../src/models/anthropic/anthropic-wire.js";
 import { AnthropicDriver } from "../../../src/models/model-drivers.js";

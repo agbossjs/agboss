@@ -91,3 +91,22 @@ export function refusalOfStatus(status: number, body?: string): "provider" | "re
     return "provider";
   return "request";
 }
+
+/** The HTTP status each error type of Anthropic's API means (#1517); a type it does not know — `api_error` among them — is the server's (500). */
+const ANTHROPIC_STATUS: ReadonlyMap<unknown, number> = new Map([
+  ["invalid_request_error", 400],
+  ["authentication_error", 401],
+  ["billing_error", 402],
+  ["permission_error", 403],
+  ["not_found_error", 404],
+  ["request_too_large", 413],
+  ["rate_limit_error", 429],
+  ["timeout_error", 504],
+  ["overloaded_error", 529],
+]);
+
+const HTTP_INTERNAL = 500;
+
+/** The status an Anthropic error type means: what a fallback reads (`isFailoverError`) and the failure of an error event is made from. */
+export const statusOfErrorType = (type: unknown): number =>
+  ANTHROPIC_STATUS.get(type) ?? HTTP_INTERNAL;

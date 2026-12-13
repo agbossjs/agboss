@@ -12,8 +12,9 @@ import {
   type DriverConnectionSettings,
   type TextSetting,
 } from "./model-driver.js";
-import { AnthropicHandler } from "./anthropic/anthropic-handler.js";
+import { LazyProviderHandler } from "./lazy-chat-model.js";
 import { ModelKind } from "./model-kind.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import { OpenAiCompatibleProvider } from "./openai-compatible.provider.js";
 import type { OpenRouterRouting } from "./openrouter-routing.js";
 import { OpenRouterProvider, type OpenRouterFields } from "./openrouter.provider.js";
@@ -239,7 +240,11 @@ export function AnthropicDriver(options: AnthropicDriverOptions): ChatModelDrive
     settings: connectionOf(baseUrl, { apiKey, headers }),
     // part of the provider's identity: another version or beta may behave as another upstream
     requestFields: { anthropicVersion, ...(betas.length === 0 ? {} : { betas: [...betas] }) },
-    createHandler: () => new AnthropicHandler({ anthropicVersion, betas: [...betas] }),
+    createHandler: () =>
+      new LazyProviderHandler(async () => {
+        const { AnthropicHandler } = await lazyLoad(import("./anthropic/anthropic-handler.js"));
+        return new AnthropicHandler({ anthropicVersion, betas: [...betas] });
+      }),
     describes: `anthropic ${describesUrl(baseUrl)}`,
   });
   return recorded(driver, "AnthropicDriver", options, ANTHROPIC_DRIVER_KEYS);

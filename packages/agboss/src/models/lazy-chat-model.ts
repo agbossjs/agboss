@@ -13,6 +13,8 @@ import type { AIMessageChunk, BaseMessage, BaseMessageLike } from "@langchain/co
 import type { ChatGenerationChunk, ChatResult, LLMResult } from "@langchain/core/outputs";
 import type { BasePromptValueInterface } from "@langchain/core/prompt_values";
 import { RunnableLambda, type Runnable } from "@langchain/core/runnables";
+import type { ModelCapabilities } from "./capabilities.js";
+import type { ChatRequest, ProviderConnection, ProviderHandler } from "./handler.js";
 
 /** A chat model made on its first call, once: a failed make is not kept, the next call makes it again. */
 export class LateModel {
@@ -142,5 +144,44 @@ export class LazyChatModel extends BaseChatModel {
             .withStructuredOutput(outputSchema, { ...config, includeRaw: false })
             .invoke(input, options);
     });
+  }
+}
+
+/** A handler's chat and model list, the part a driver of its own protocol keeps. */
+export type ChatHandler = Required<Pick<ProviderHandler, "chat" | "capabilities">>;
+
+/**
+ * The handler of a driver whose protocol is loaded on its first call (#1517): the real handler — its wire, its
+ * stream, its parts — is made once, and a chat model it makes is the real one on its first call. The root import
+ * of the package then loads none of it: the module budget of `tests/public-api/side-effects.test.ts` counts
+ * what the root loads.
+ */
+export class LazyProviderHandler implements ChatHandler {
+  #real: Promise<ChatHandler> | undefined;
+
+  constructor(private readonly load: () => Promise<ChatHandler>) {}
+
+  /** The real handler, made once. */
+  #handler(): Promise<ChatHandler> {
+    this.#real ??= this.load();
+    return this.#real;
+  }
+
+  chat(request: ChatRequest): BaseChatModel {
+    const { settings, connection } = request;
+    return new LazyChatModel(new LateModel(async () => (await this.#handler()).chat(request)), {
+      ls_provider: connection.provider,
+      ls_model_type: "chat",
+      ls_model_name: settings.model,
+      ls_temperature: settings.temperature,
+      ls_max_tokens: settings.maxTokens,
+    });
+  }
+
+  async capabilities(
+    model: string,
+    connection: ProviderConnection,
+  ): Promise<ModelCapabilities | undefined> {
+    return (await this.#handler()).capabilities(model, connection);
   }
 }

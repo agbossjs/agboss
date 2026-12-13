@@ -1,5 +1,3 @@
-import { anthropicTokensIn } from "../anthropic/anthropic-tokens.js";
-
 /**
  * The real usage of a call, read from its answer as it is streamed to the caller (#266: a
  * provider's `perMinute.tokens`): OpenAI-compatible bodies — JSON or server-sent events — end with
@@ -17,6 +15,26 @@ const lastNumber = (text: string, field: string): number | undefined => {
   const last = matches.at(-1)?.[1];
   return last === undefined ? undefined : Number(last);
 };
+
+/** What an Anthropic body bills (#1517): the input, the cache reads and writes, and the output. */
+const ANTHROPIC_FIELDS = [
+  "input_tokens",
+  "cache_read_input_tokens",
+  "cache_creation_input_tokens",
+  "output_tokens",
+] as const;
+
+/**
+ * The tokens of a body that reports Anthropic usage; `undefined` for any other body. A JSON answer holds its
+ * usage once; a stream tells the input in `message_start` (the head of the body) and the output, cumulative,
+ * in `message_delta` (its tail): each field is read from the tail, else from the head.
+ */
+function anthropicTokensIn(tail: string, head: string): number | undefined {
+  const read = (field: string): number | undefined =>
+    lastNumber(tail, field) ?? lastNumber(head, field);
+  if (read("input_tokens") === undefined) return undefined;
+  return ANTHROPIC_FIELDS.reduce((sum, field) => sum + (read(field) ?? 0), 0);
+}
 
 /** The tokens a body's usage reports: `total_tokens`, else prompt + completion; 0 when none. */
 export function tokensIn(

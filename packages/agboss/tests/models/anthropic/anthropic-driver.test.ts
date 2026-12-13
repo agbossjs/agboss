@@ -15,7 +15,7 @@ import {
 import { driverHandlerOf, isModelDriver } from "../../../src/models/model-driver.js";
 import { ModelKind } from "../../../src/models/model-kind.js";
 import { CacheRetention, PromptCaching, Reasoning } from "../../../src/models/index.js";
-import { AnthropicChatModel } from "../../../src/models/anthropic/anthropic-chat-model.js";
+import { LazyChatModel } from "../../../src/models/lazy-chat-model.js";
 import { ModelCallError } from "../../../src/models/circuit-breaker.js";
 import { servedModelOf } from "../../../src/run/snapshot-guard.js";
 import { ConfigError } from "../../../src/core/error-families/config-errors.js";
@@ -54,7 +54,7 @@ describe("#1517: AnthropicDriver", () => {
       promptCaching: PromptCaching.off(),
       connection,
     });
-    expect(model).toBeInstanceOf(AnthropicChatModel);
+    expect(model).toBeInstanceOf(LazyChatModel);
   });
 
   it("keeps its version and betas as part of its identity", () => {
@@ -69,6 +69,42 @@ describe("#1517: AnthropicDriver", () => {
     expect(driver.requestFields).toEqual({ anthropicVersion: "2024-01-01", betas: ["b1", "b2"] });
     expect(driver.settings.headers).toEqual({ "x-team": "a" });
     expect(driver.describes).toBe("anthropic https://proxy.test");
+  });
+});
+
+describe("#1517: the driver's handler loads on its first call", () => {
+  it("answers a call and the model list through the one real handler, made when it is first used", async () => {
+    const { connection, sent } = fakeConnection([
+      message([{ type: "text", text: "lazy" }]),
+      Response.json({ data: [{ id: MODEL }] }),
+    ]);
+    const handler = driverHandlerOf(
+      AnthropicDriver({
+        apiKey: secret("ANTHROPIC_API_KEY"),
+        anthropicVersion: "2024-03-03",
+        betas: ["b"],
+      }),
+    );
+
+    const answer = await handler
+      .chat?.({
+        settings: { model: MODEL, temperature: 0, maxTokens: 10 },
+        reasoning: Reasoning.off(),
+        promptCaching: PromptCaching.off(),
+        connection,
+      })
+      .invoke([new HumanMessage("hi")]);
+    const capabilities = await handler.capabilities?.(MODEL, connection);
+
+    expect(answer?.content).toBe("lazy");
+    expect(capabilities?.model).toBe(MODEL);
+    expect(sent[0]?.headers).toMatchObject({
+      "anthropic-version": "2024-03-03",
+      "anthropic-beta": "b",
+    });
+    expect(sent[1]?.url).toContain("/v1/models");
+    expect(await handler.capabilities?.("nope", connection)).toBeUndefined();
+    expect(sent).toHaveLength(2);
   });
 });
 
