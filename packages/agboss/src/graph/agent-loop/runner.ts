@@ -67,6 +67,10 @@ export function loopInputOf(
     from: { usage: state.usage.length, approvals: state.approvals.length },
     messages: [],
     move: null,
+    // a run's reminder token is its own (#1527): minted at its first guide, never handed over
+    reminderToken: "",
+    // a visit's spin log is its own (#1525): a loop policy counts the calls of this visit only
+    spinLog: [],
     results: {},
     decisions: {},
     prepared: {},

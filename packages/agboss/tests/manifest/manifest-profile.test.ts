@@ -27,6 +27,10 @@ import { minutes, seconds } from "../../src/units/index.js";
 import type { AssembledWorkflow } from "../../src/workflow.js";
 import { assembledHelp } from "./fixture.js";
 import { asFixture } from "../helpers/as-fixture.js";
+import { Tool } from "../../src/index.js";
+import { Text, jsonSchemaOf } from "../../src/dto/index.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
+import type { Class } from "../../src/components/injection.js";
 
 describe("the keys of a profile selection", () => {
   it("joins the names with a comma, whichever way the selection joins them", () => {
@@ -97,6 +101,7 @@ const fakeWorkflow = (extra: object = {}): AssembledWorkflow =>
     },
     routers: [],
     prompts: {},
+    graph: { nodes: new Map() },
     ...{},
   });
 
@@ -291,5 +296,68 @@ describe("the runtime configuration", () => {
         workflows: assembled.workflows.map(operationalOf),
       }),
     );
+  });
+});
+
+describe("#1527: the prompt slot of a tool that declares words for its model", () => {
+  class PathDto {
+    @Text({ prompt: "a path" })
+    path!: string;
+  }
+
+  @Tool({
+    name: "shell-tool",
+    description: "Runs",
+    effect: "read-only",
+    input: PathDto,
+    output: PathDto,
+    parameterPrompts: { path: "inside the workspace" },
+  })
+  class ShellTool {
+    execute(input: PathDto): PathDto {
+      return input;
+    }
+  }
+
+  @Tool({
+    name: "plain-tool",
+    description: "Plain",
+    effect: "read-only",
+    input: PathDto,
+    output: PathDto,
+  })
+  class PlainTool {
+    execute(input: PathDto): PathDto {
+      return input;
+    }
+  }
+
+  const agentNode = (tools: readonly Class[]) => ({
+    declaration: { kind: ComponentKind.Agent, options: { tools } },
+  });
+
+  it("digests the description and the parameters its model reads; a tool that declares neither has none", () => {
+    const workflow = fakeWorkflow();
+    const graph = {
+      nodes: new Map([
+        ["a", agentNode([ShellTool, PlainTool])],
+        ["b", agentNode([ShellTool])],
+      ]),
+    };
+
+    expect(promptSlotsOf(asFixture<AssembledWorkflow>({ ...workflow, graph }))).toStrictEqual([
+      [
+        "w/tool:shell-tool",
+        {
+          renderedPromptDigest: canonicalDigest({
+            description: "Runs",
+            parameters: {
+              ...jsonSchemaOf(PathDto),
+              properties: { path: { type: "string", description: "a path\ninside the workspace" } },
+            },
+          }),
+        },
+      ],
+    ]);
   });
 });

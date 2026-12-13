@@ -185,6 +185,14 @@ export function AfterTool<const TTools extends ToolTargets>(...tools: TTools): <
 }) => void;
 
 // @public
+export function AfterToolError(...tools: ToolTargets): <This>(value: AfterToolErrorMethod<This>, context: ClassMethodDecoratorContext<This, AfterToolErrorMethod<This>> & {
+    readonly static: false;
+}) => void;
+
+// @public
+export type AfterToolErrorMethod<This> = (this: This, error: ToolErrorContext) => ToolErrorResult | ToolCallDecision | Promise<ToolErrorResult | ToolCallDecision>;
+
+// @public
 export type AfterToolMethod<This, TTools extends ToolTargets> = (this: This, output: ToolOutputOf<InstanceType<TTools[number]>>, input: ToolInputOf<InstanceType<TTools[number]>>) => UnionToIntersection<ToolOutputOf<InstanceType<TTools[number]>>> | Promise<UnionToIntersection<ToolOutputOf<InstanceType<TTools[number]>>>>;
 
 // @public
@@ -284,6 +292,7 @@ export type AgentEndEvent = EndEvent<NodeValue>;
 
 // @public
 export interface AgentExecutionLimits {
+    readonly loopPolicy?: AgentLoopPolicy;
     readonly maxModelCalls?: number;
     readonly maxRetries?: number;
     readonly maxToolCalls?: number;
@@ -316,6 +325,17 @@ export interface AgentExecutionOutput {
     readonly traceUrl?: string;
     // (undocumented)
     readonly turnId: string;
+}
+
+// @public
+export interface AgentLoopPolicy {
+    // (undocumented)
+    readonly consecutiveErrors?: SpinThreshold;
+    // (undocumented)
+    readonly identicalCalls?: SpinThreshold;
+    // (undocumented)
+    readonly ignoreTools?: readonly AgentToolClass[];
+    readonly windowSize?: number;
 }
 
 // @public
@@ -416,6 +436,7 @@ export interface AgentSettings extends ModelSettings {
     description: string;
     files?: ResolvedModelFiles | undefined;
     judges?: string[] | undefined;
+    loopPolicy?: LoopPolicySettings | undefined;
     maxModelCalls?: number | undefined;
     // (undocumented)
     maxRetries?: number | undefined;
@@ -1166,7 +1187,7 @@ export interface ChannelHandler<TTarget> {
     readonly onPauseJoinFailed?: (event: ChannelPauseJoinFailedEvent<TTarget>) => Promise<void>;
     readonly onPauseReassigned?: (event: ChannelPauseReassignedEvent<TTarget>) => Promise<void>;
     readonly onPauseTimeoutChanged?: (event: ChannelPauseTimeoutChangedEvent<TTarget>) => Promise<void>;
-    readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
+    readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelPollOutcome<TTarget>>;
     // (undocumented)
     readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
 }
@@ -1373,13 +1394,20 @@ export const ChannelOutcome: {
         readonly externalRef?: string;
         readonly nextPollIn?: Milliseconds;
     }) => AwaitReplyOutcome;
-    readonly decided: <TDecision>(decision: TDecision) => DecidedOutcome<TDecision>;
+    readonly decided: <TDecision>(decision: TDecision, options?: ChannelOutcomeOptions) => DecidedOutcome<TDecision>;
+    readonly replied: (reply: string, options?: ChannelOutcomeOptions) => RepliedOutcome;
 };
 
 // @public
 export enum ChannelOutcomeKind {
     AwaitReply = "await-reply",
-    Decided = "decided"
+    Decided = "decided",
+    Replied = "replied"
+}
+
+// @public
+export interface ChannelOutcomeOptions {
+    readonly actor?: PauseActor;
 }
 
 // @public
@@ -1393,6 +1421,7 @@ export interface ChannelPauseAnswerNotTakenEvent<TTarget> extends PauseDelivered
     readonly actor?: PauseActor;
     readonly answer: PauseOutputOf<TTarget>;
     readonly at: Date;
+    readonly externalRef?: string;
     // (undocumented)
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
@@ -1407,6 +1436,7 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
     readonly actor?: PauseActor;
     readonly answer?: PauseOutputOf<TTarget>;
     readonly closedAt: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly pauseId: string;
     // (undocumented)
@@ -1417,6 +1447,7 @@ export interface ChannelPauseClosedEvent<TTarget> extends PauseDeliveredEvent {
 // @public
 export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent {
     readonly expiresAt: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;
@@ -1427,6 +1458,7 @@ export interface ChannelPauseExpiringEvent<TTarget> extends PauseDeliveredEvent 
 export interface ChannelPauseJoinFailedEvent<TTarget> extends PauseDeliveredEvent {
     readonly at: Date;
     readonly errorCode: string;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly launch: string;
     // (undocumented)
@@ -1460,6 +1492,7 @@ export interface ChannelPauseReassignedEvent<TTarget> extends PauseDeliveredEven
 export interface ChannelPauseTimeoutChangedEvent<TTarget> extends PauseDeliveredEvent {
     readonly actor?: PauseActor;
     readonly expiresAt?: Date;
+    readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     // (undocumented)
     readonly pauseId: string;
@@ -1480,6 +1513,9 @@ export interface ChannelPollAsk<TTarget> {
     readonly signal: AbortSignal;
     readonly toolCall?: PauseToolCallSummary;
 }
+
+// @public
+export type ChannelPollOutcome<TTarget> = ChannelOutcome<TTarget> | RepliedOutcome;
 
 // @public
 export interface ChannelSelectContext<TTarget> {
@@ -2447,6 +2483,7 @@ export enum DecidedBy {
 
 // @public
 export interface DecidedOutcome<TDecision> {
+    readonly actor?: PauseActor;
     // (undocumented)
     readonly decision: TDecision;
     // (undocumented)
@@ -3959,7 +3996,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -3991,7 +4028,7 @@ export interface FailedToolCall<TInput> extends ToolCallRecord {
     // (undocumented)
     readonly output: undefined;
     // (undocumented)
-    readonly status: ToolCallStatus.Failed | ToolCallStatus.TimedOut;
+    readonly status: ToolCallStatus.Failed | ToolCallStatus.TimedOut | ToolCallStatus.Refused;
 }
 
 // @public
@@ -5849,11 +5886,13 @@ export interface LimitDefaulted {
     // (undocumented)
     Steps: ("limit" | "actual" | "key" | "path" | "spentUsd") | "workflow";
     // (undocumented)
+    ToolSpin: ("limit" | "actual" | "key" | "path" | "spentUsd") | "agent" | "tool" | "reason" | "count";
+    // (undocumented)
     Visits: ("limit" | "actual" | "key" | "path" | "spentUsd") | "nodeId";
 }
 
 // @public
-export type LimitError = LimitError.Budget | LimitError.Agent | LimitError.Deadline | LimitError.Items | LimitError.Steps | LimitError.Visits | LimitError.Depth | LimitError.Hops | LimitError.MeshLoop;
+export type LimitError = LimitError.Budget | LimitError.Agent | LimitError.Deadline | LimitError.Items | LimitError.Steps | LimitError.Visits | LimitError.Depth | LimitError.Hops | LimitError.MeshLoop | LimitError.ToolSpin;
 
 // @public
 export namespace LimitError {
@@ -5907,6 +5946,13 @@ export namespace LimitError {
         readonly maxSteps?: number | undefined;
         readonly steps?: number | undefined;
     };
+    export type ToolSpin = PaidErrorVariant<LimitErrorKind.ToolSpin, "limit.tool-spin"> & Where & Counted & {
+        readonly agent: string;
+        readonly tool: string;
+        readonly reason: ToolSpinReason;
+        readonly count: number;
+        readonly failAt?: number | undefined;
+    };
     export type Visits = PaidErrorVariant<LimitErrorKind.Visits, "limit.visits"> & Where & Counted & {
         readonly nodeId: string;
         readonly component?: ComponentRecord | undefined;
@@ -5932,6 +5978,7 @@ export const LimitError: FamilyConstructor<LimitError, {
     Depth: LimitError.Depth;
     Hops: LimitError.Hops;
     MeshLoop: LimitError.MeshLoop;
+    ToolSpin: LimitError.ToolSpin;
 }, LimitDefaulted>;
 
 // @public
@@ -5951,6 +5998,7 @@ export enum LimitErrorKind {
     MeshLoop = "mesh-loop",
     // (undocumented)
     Steps = "steps",
+    ToolSpin = "tool-spin",
     // (undocumented)
     Visits = "visits"
 }
@@ -6064,6 +6112,18 @@ export interface LookupRecovery<out TResult> {
     readonly kind: "permanent-lookup" | "lookup-within";
     // (undocumented)
     readonly reconcile: (call: OutboundCallLookup) => Reconciliation<TResult> | Promise<Reconciliation<TResult>>;
+}
+
+// @public
+export interface LoopPolicySettings {
+    // (undocumented)
+    consecutiveErrors?: SpinThresholdSettings | undefined;
+    // (undocumented)
+    identicalCalls?: SpinThresholdSettings | undefined;
+    // (undocumented)
+    ignoreTools?: string[] | undefined;
+    // (undocumented)
+    windowSize?: number | undefined;
 }
 
 // @public
@@ -7662,7 +7722,7 @@ export abstract class PausePollRepository {
     abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -7756,6 +7816,7 @@ export interface PausesQuery extends PageQuery {
     readonly expiringBefore?: Date | string;
     readonly externalRef?: string;
     readonly includePauseIds?: boolean;
+    readonly pauseId?: string;
     readonly status?: PauseStatus | readonly PauseStatus[];
     readonly target?: Class | string;
 }
@@ -8150,6 +8211,12 @@ export type PortEffectOptions = {
 
 // @public
 export type PortInstances<TPorts> = TPorts extends abstract new (...args: never[]) => infer TInstance ? TInstance : TPorts extends readonly [infer THead, ...infer TRest] ? PortInstances<THead> & PortInstances<TRest> : unknown;
+
+// @public
+export interface PreferredToolLink {
+    readonly tool: AgentToolClass | (() => AgentToolClass);
+    readonly when: string;
+}
 
 // @public
 export interface PreviousLeaseHolder {
@@ -8550,6 +8617,14 @@ export interface ReplayRecovery {
 }
 
 // @public
+export interface RepliedOutcome {
+    readonly actor?: PauseActor;
+    // (undocumented)
+    readonly kind: ChannelOutcomeKind.Replied;
+    readonly reply: string;
+}
+
+// @public
 export interface ReplyResumeRequest {
     // (undocumented)
     readonly decision?: never;
@@ -8844,7 +8919,7 @@ export type RouteStep<THead extends PathHead, TRemaining> = [TRemaining] extends
 };
 
 // @public
-export type RuleCode = "graph.not-a-node" | "graph.choose-from-non-router" | "graph.duplicate-node-name" | "graph.no-workflow-start" | "graph.unreachable-node" | "graph.dead-end" | "graph.next-after-workflow-finish" | "router.routes-mismatch" | "router.no-prompt" | "graph.wrong-kind" | "graph.cycle-without-max-visits" | "flow.shared-node-inline" | "flow.single-entry-own-path" | "flow.continuation-twice" | "flow.one-of-not-exhaustive" | "flow.one-of-ambiguous" | "flow.duplicate-error-handler" | "flow.path-too-deep" | "flow.analysis-too-large" | "flow.unused-output" | "flow.ambiguous-field" | "flow.text-agent-target" | "input.missing-on-path" | "input.never-produced" | "input.several-on-path" | "input.history-max-previous" | "input.outdated-on-path" | "router.duplicate-route" | "router.empty-input" | "launch.join-required" | "launch.item-not-read" | "launch.unjoinable-output" | "launch.branch-continued" | "launch.branch-outdates-sibling" | "flow.quorum-impossible" | "arbiter.not-an-arbiter" | "arbiter.unhandled-target" | "arbiter.unknown-target" | "arbiter.duplicate-target" | "arbiter.branch-has-no-output" | "arbiter.model-without-arbiter-model" | "arbiter.both-model-kinds" | "graph.no-matching-start" | "graph.ambiguous-start" | "graph.child-without-failure-finish" | "graph.limit-handler-uses-model" | "graph.recursion-without-depth" | "graph.recursion-without-exit" | "graph.mutual-recursion" | "limits.max-concurrent-executions-invalid" | "limits.child-concurrency-above-parent" | "action.compensator-not-an-action" | "action.committer-not-an-action" | "action.self-compensation" | "action.compensator-compensates" | "action.invalid-compensator-input" | "action.committer-without-compensator" | "flow.uncompensated-action" | "flow.uncommitted-action" | "flow.compensation-out-of-order" | "flow.committer-unreachable" | "limits.max-concurrent-steps-invalid" | "limits.max-mesh-hops-invalid" | "limits.timeout-invalid" | "limits.timeout-required" | "limits.max-tokens-required" | "limits.max-tokens-invalid" | "limits.reasoning-unbounded" | "limits.max-model-calls-required" | "limits.max-model-calls-invalid" | "application.store-backend-mismatch" | "application.store-backend-undeclared" | "application.store-descriptor-invalid" | "application.lease-check-not-atomic" | "store.data-map-missing" | "application.idempotency-key-required" | "a2a.endpoint-description-required" | "a2a.task-store-not-shared" | "a2a.message-store-not-shared" | "effect.undeclared" | "effect.invalid" | "effect.reason-required" | "effect.read-only-reaches-write" | "effect.idempotent-unprotected" | "effect.port-incompatible" | "effect.undo-not-idempotent" | "effect.read-only-with-undo" | "a2a.message-skill-pause" | "a2a.message-skill-effect" | "a2a.message-skill-tool" | "a2a.message-skill-compensation" | "a2a.message-skill-child" | "a2a.unknown-skill-option" | "a2a.file-options-invalid" | "a2a.file-store-required" | "a2a.file-store-not-shared" | "a2a.nested-file-field" | "a2a.unknown-finish" | "a2a.cost-per-call-invalid" | "a2a.unpriced-foreign-peer" | "application.retention-invalid" | "mesh.not-a-mesh" | "mesh.limit-invalid" | "mesh.peer-without-keys" | "mesh.unknown-endpoint" | "mesh.duplicate-peer" | "application.not-an-endpoint" | "application.duplicate-endpoint" | "application.endpoint-unknown-start" | "name.kind-suffix" | "name.not-kebab-case" | "dto.name" | "dto.duplicate-name" | "dto.cyclic" | "dto.ambiguous-one-of" | "tool.name-too-long" | "tool.name-invalid" | "tools.max-result-size-invalid" | "limits.max-steps-too-low" | "limits.max-steps-below-worst-case" | "limits.max-steps-above-0.1.0-default" | "limits.branch-exceeds-max-steps" | "limits.max-steps-unused" | "limits.count-invalid" | "agent.dynamic-options" | "agent.duplicate-rag" | "model.no-tool-calling" | "types.unexported-class" | "application.no-workflows" | "application.not-a-workflow" | "application.duplicate-workflow" | "application.ambiguous-start" | "budget.not-a-budget" | "health.not-a-health-check" | "health.duplicate-name" | "channel-listener.duplicate-name" | "budget.execution-budget-required" | "budget.duplicate-execution-budget" | "budget.duplicate-default-execution-budget" | "budget.tenant-budget-required" | "budget.missing-limit" | "budget.conflicting-limit" | "budget.application-budget-required" | "di.infrastructure-in-workflow" | "guardrail.not-a-guardrail" | "guardrail.exclude-not-inherited" | "guardrail.missing-refusal" | "guardrail.refusal-twice" | "guardrail.no-prompt" | "guardrail.threshold-invalid" | "guardrail.output-on-router" | "guardrail.no-model-call" | "rag.rerank-invalid" | "rag.scope-required" | "rag.custom-scope-missing-resolver" | "rag.not-a-reranker" | "guardrail.missing-handler" | "tool-interceptor.not-an-interceptor" | "tool-interceptor.exclude-not-inherited" | "tool-interceptor.missing-handler" | "tool-interceptor.target-not-a-tool" | "tool-interceptor.duplicate-hook" | "tool-interceptor.override-drops-target" | "tool-interceptor.unresolved-tool" | "tool-interceptor.duplicate-tool-name" | "tool-interceptor.unknown-hook" | "memory.not-a-memory" | "memory.invalid-setting" | "memory.uncompacted-turns-invalid" | "memory.conflicting-compaction" | "model.missing-provider" | "model.incompatible-provider" | "model.missing" | "model.price-invalid" | "model.duplicate-provider-name" | "model-provider.both-modes" | "context.prompt-unused" | "channel.wrong-tool" | "channel.shared-interpreter" | "channel.poll-interval-required" | "channel.poll-handler-missing" | "channel.poll-interval-too-short" | "pause.remind-before-invalid" | "pause.remind-before-below-tick" | "pause.remind-before-working-without-working-timeout" | "working-calendar.invalid" | "working-calendar.duplicate-name" | "di.ambiguous-implementation" | "judge.wrong-output" | "judge.same-model-family" | "judge.zero-retries" | "eval.unknown-start" | "eval.duplicate-case" | "eval.judge-wrong-output" | "application.isolated-worker-invalid" | ExtraRuleCode;
+export type RuleCode = "graph.not-a-node" | "graph.choose-from-non-router" | "graph.duplicate-node-name" | "graph.no-workflow-start" | "graph.unreachable-node" | "graph.dead-end" | "graph.next-after-workflow-finish" | "router.routes-mismatch" | "router.no-prompt" | "graph.wrong-kind" | "graph.cycle-without-max-visits" | "flow.shared-node-inline" | "flow.single-entry-own-path" | "flow.continuation-twice" | "flow.one-of-not-exhaustive" | "flow.one-of-ambiguous" | "flow.duplicate-error-handler" | "flow.path-too-deep" | "flow.analysis-too-large" | "flow.unused-output" | "flow.ambiguous-field" | "flow.text-agent-target" | "input.missing-on-path" | "input.never-produced" | "input.several-on-path" | "input.history-max-previous" | "input.outdated-on-path" | "router.duplicate-route" | "router.empty-input" | "launch.join-required" | "launch.item-not-read" | "launch.unjoinable-output" | "launch.branch-continued" | "launch.branch-outdates-sibling" | "flow.quorum-impossible" | "arbiter.not-an-arbiter" | "arbiter.unhandled-target" | "arbiter.unknown-target" | "arbiter.duplicate-target" | "arbiter.branch-has-no-output" | "arbiter.model-without-arbiter-model" | "arbiter.both-model-kinds" | "graph.no-matching-start" | "graph.ambiguous-start" | "graph.child-without-failure-finish" | "graph.limit-handler-uses-model" | "graph.recursion-without-depth" | "graph.recursion-without-exit" | "graph.mutual-recursion" | "limits.max-concurrent-executions-invalid" | "limits.child-concurrency-above-parent" | "action.compensator-not-an-action" | "action.committer-not-an-action" | "action.self-compensation" | "action.compensator-compensates" | "action.invalid-compensator-input" | "action.committer-without-compensator" | "flow.uncompensated-action" | "flow.uncommitted-action" | "flow.compensation-out-of-order" | "flow.committer-unreachable" | "limits.max-concurrent-steps-invalid" | "limits.max-mesh-hops-invalid" | "limits.timeout-invalid" | "limits.timeout-required" | "limits.max-tokens-required" | "limits.max-tokens-invalid" | "limits.reasoning-unbounded" | "limits.max-model-calls-required" | "limits.max-model-calls-invalid" | "application.store-backend-mismatch" | "application.store-backend-undeclared" | "application.store-descriptor-invalid" | "application.lease-check-not-atomic" | "store.data-map-missing" | "application.idempotency-key-required" | "a2a.endpoint-description-required" | "a2a.task-store-not-shared" | "a2a.message-store-not-shared" | "effect.undeclared" | "effect.invalid" | "effect.reason-required" | "effect.read-only-reaches-write" | "effect.idempotent-unprotected" | "effect.port-incompatible" | "effect.undo-not-idempotent" | "effect.read-only-with-undo" | "a2a.message-skill-pause" | "a2a.message-skill-effect" | "a2a.message-skill-tool" | "a2a.message-skill-compensation" | "a2a.message-skill-child" | "a2a.unknown-skill-option" | "a2a.file-options-invalid" | "a2a.file-store-required" | "a2a.file-store-not-shared" | "a2a.nested-file-field" | "a2a.unknown-finish" | "a2a.cost-per-call-invalid" | "a2a.unpriced-foreign-peer" | "application.retention-invalid" | "mesh.not-a-mesh" | "mesh.limit-invalid" | "mesh.peer-without-keys" | "mesh.unknown-endpoint" | "mesh.duplicate-peer" | "application.not-an-endpoint" | "application.duplicate-endpoint" | "application.endpoint-unknown-start" | "name.kind-suffix" | "name.not-kebab-case" | "dto.name" | "dto.duplicate-name" | "dto.cyclic" | "dto.ambiguous-one-of" | "tool.name-too-long" | "tool.name-invalid" | "tool.missing-preferred-tool" | "tool.unknown-parameter-prompt" | "tools.max-result-size-invalid" | "limits.max-steps-too-low" | "limits.max-steps-below-worst-case" | "limits.max-steps-above-0.1.0-default" | "limits.branch-exceeds-max-steps" | "limits.max-steps-unused" | "limits.count-invalid" | "agent.dynamic-options" | "agent.duplicate-rag" | "model.no-tool-calling" | "types.unexported-class" | "application.no-workflows" | "application.not-a-workflow" | "application.duplicate-workflow" | "application.ambiguous-start" | "budget.not-a-budget" | "health.not-a-health-check" | "health.duplicate-name" | "channel-listener.duplicate-name" | "budget.execution-budget-required" | "budget.duplicate-execution-budget" | "budget.duplicate-default-execution-budget" | "budget.tenant-budget-required" | "budget.missing-limit" | "budget.conflicting-limit" | "budget.application-budget-required" | "di.infrastructure-in-workflow" | "guardrail.not-a-guardrail" | "guardrail.exclude-not-inherited" | "guardrail.missing-refusal" | "guardrail.refusal-twice" | "guardrail.no-prompt" | "guardrail.threshold-invalid" | "guardrail.output-on-router" | "guardrail.no-model-call" | "rag.rerank-invalid" | "rag.scope-required" | "rag.custom-scope-missing-resolver" | "rag.not-a-reranker" | "guardrail.missing-handler" | "tool-interceptor.not-an-interceptor" | "tool-interceptor.exclude-not-inherited" | "tool-interceptor.missing-handler" | "tool-interceptor.target-not-a-tool" | "tool-interceptor.duplicate-hook" | "tool-interceptor.override-drops-target" | "tool-interceptor.unresolved-tool" | "tool-interceptor.duplicate-tool-name" | "tool-interceptor.unknown-hook" | "memory.not-a-memory" | "memory.invalid-setting" | "memory.uncompacted-turns-invalid" | "memory.conflicting-compaction" | "model.missing-provider" | "model.incompatible-provider" | "model.missing" | "model.price-invalid" | "model.duplicate-provider-name" | "model-provider.both-modes" | "context.prompt-unused" | "channel.wrong-tool" | "channel.shared-interpreter" | "channel.poll-interval-required" | "channel.poll-handler-missing" | "channel.poll-interval-too-short" | "pause.remind-before-invalid" | "pause.remind-before-below-tick" | "pause.remind-before-working-without-working-timeout" | "working-calendar.invalid" | "working-calendar.duplicate-name" | "di.ambiguous-implementation" | "judge.wrong-output" | "judge.same-model-family" | "judge.zero-retries" | "eval.unknown-start" | "eval.duplicate-case" | "eval.judge-wrong-output" | "application.isolated-worker-invalid" | ExtraRuleCode;
 
 // @public
 export interface RuleViolation {
@@ -9096,6 +9171,22 @@ export abstract class SpendRecorder {
 }
 
 // @public
+export interface SpinThreshold {
+    // (undocumented)
+    readonly failAt: number;
+    // (undocumented)
+    readonly remindAt?: number;
+}
+
+// @public
+export interface SpinThresholdSettings {
+    // (undocumented)
+    failAt: number;
+    // (undocumented)
+    remindAt?: number | undefined;
+}
+
+// @public
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
@@ -9118,6 +9209,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
 }
@@ -10295,6 +10387,8 @@ export interface ToolBaseOptions<In extends DtoClass, Out extends DtoClass, D ex
     readonly name: string;
     // (undocumented)
     readonly output: Out;
+    readonly parameterPrompts?: Readonly<Partial<Record<keyof InstanceType<In> & string, string>>>;
+    readonly preferInstead?: readonly PreferredToolLink[];
     readonly timeout?: Milliseconds;
     readonly toolInterceptors?: readonly Class[];
 }
@@ -10314,9 +10408,12 @@ export interface ToolCallContext {
 
 // @public
 export class ToolCallDecision<out TInput = never> {
-    static allow(): ToolCallDecision;
+    static allow(options?: {
+        readonly guide: string;
+    }): ToolCallDecision;
     static allow<TInput extends object>(options: {
         readonly input: TInput;
+        readonly guide?: string;
     }): ToolCallDecision<TInput>;
     static block(reason: string): ToolCallDecision;
     static reply(message: string): ToolCallDecision;
@@ -10362,6 +10459,7 @@ export enum ToolCallStatus {
     Declined = "declined",
     Failed = "failed",
     InvalidArguments = "invalid-arguments",
+    Refused = "refused",
     Replied = "replied",
     Succeeded = "succeeded",
     TimedOut = "timed-out",
@@ -10370,6 +10468,7 @@ export enum ToolCallStatus {
 
 // @public (undocumented)
 export interface ToolDefaults {
+    readonly loopPolicy?: AgentLoopPolicy;
     readonly maxResultSize?: Bytes;
     // (undocumented)
     readonly maxToolCalls?: number;
@@ -10386,9 +10485,28 @@ export interface ToolEndEvent extends NodeEvent {
 }
 
 // @public
+export interface ToolErrorContext extends ToolCallContext {
+    readonly isRemote: boolean;
+    readonly kind: ToolFailureKind;
+    readonly message: string;
+}
+
+// @public
+export interface ToolErrorResult {
+    readonly guide?: string;
+    readonly message: string;
+}
+
+// @public
+export enum ToolFailureKind {
+    Error = "error",
+    Refused = "refused"
+}
+
+// @public
 export interface ToolHandler<TInput, TOutput> {
     // (undocumented)
-    execute: (input: TInput) => TOutput | Promise<TOutput>;
+    execute: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
 }
 
 // @public
@@ -10428,7 +10546,37 @@ export type ToolOptions<In extends DtoClass, Out extends DtoClass, D extends rea
 // @public
 export type ToolOutputOf<TTool> = TTool extends {
     execute(input: never): infer TReturn;
-} ? Awaited<TReturn> : never;
+} ? Exclude<Awaited<TReturn>, ToolRefusal> : never;
+
+// @public
+export class ToolRefusal extends Error {
+    constructor(options: ToolRefusalErrorOptions);
+    // (undocumented)
+    static readonly code: "tool.refused";
+    readonly code: typeof ToolRefusal.code;
+    readonly guide: string | undefined;
+    readonly name = "ToolRefusal";
+    static of(options: ToolRefusalOptions): ToolRefusal;
+    readonly reason: string;
+}
+
+// @public
+export interface ToolRefusalErrorOptions extends ToolRefusalOptions {
+    // (undocumented)
+    readonly cause?: unknown;
+}
+
+// @public
+export interface ToolRefusalOptions {
+    readonly guide?: string;
+    readonly reason: string;
+}
+
+// @public
+export enum ToolSpinReason {
+    ConsecutiveErrors = "consecutive-errors",
+    IdenticalCall = "identical-call"
+}
 
 // @public
 export interface ToolStartEvent extends NodeEvent {
@@ -10846,6 +10994,9 @@ export type WithoutTrack<T> = T extends {
 } ? {
     [K in keyof T as K extends typeof valueMetadata ? never : K]: T[K];
 } : T;
+
+// @public
+export function withToolGuide<T extends object>(output: T, guide: string): T;
 
 // @public (undocumented)
 export function Workflow<const TName extends string, const TFlow extends readonly FlowPath[]>(options: WorkflowOptions<TName, TFlow>): (value: Class) => void;
@@ -11269,6 +11420,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "decision".
+// src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "kind".
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "ChannelOutcome".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "description".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "selectChannel".
@@ -11427,6 +11579,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "model".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "turnsBetweenCompactions".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "summaryQueueLength".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "remindAt".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "failAt".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "windowSize".
+// src/config/settings-types.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "description".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "maxRetries".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "defaults".
@@ -11528,6 +11686,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Depth".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Hops".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "MeshLoop".
+// src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "ToolSpin".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "InFlight".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Superseded".
 // src/core/error-families/outbound-call-errors.ts - (ae-undocumented) Missing documentation for "Unreconciled".
@@ -11858,6 +12017,11 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "temperature".
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "cache".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "remindAt".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "failAt".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "identicalCalls".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "consecutiveErrors".
+// src/flow/decorators/agent.ts - (ae-undocumented) Missing documentation for "ignoreTools".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "prompt".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "description".
 // src/flow/decorators/arbiter.ts - (ae-undocumented) Missing documentation for "deps".
@@ -12556,6 +12720,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "code".
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "code".
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "name".
+// src/tools/tool-trust.ts - (ae-undocumented) Missing documentation for "cause".
+// src/tools/tool-trust.ts - (ae-undocumented) Missing documentation for "code".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "version".

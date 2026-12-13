@@ -23,6 +23,8 @@ export function budgetLoopShard() {
       "src/graph/agent-loop/move-entries.ts",
       "src/graph/agent-loop/call-output.ts",
       "src/graph/agent-loop/limits.ts",
+      // a declared loop policy (#1525): the spin a run fails on and the spend its error carries
+      "src/graph/agent-loop/loop-policy.ts",
       "src/graph/agent-loop/judge-budget.ts",
       // what a judge reads of the answer is left out: it is not spend, and its checks are those of the answer's shape
       ...wholeFile("src/graph/agent-loop/judge-node.ts", {

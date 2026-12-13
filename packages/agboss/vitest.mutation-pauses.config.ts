@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/app/pause-{closed-error,decide-stale,expiry-*,extension,limits-stored,set-timeout,reassign-moved-extension,reassign-targets,reassignment*,reminders,working-time}.test.ts",
       "tests/app/{tree-end-pauses,tree-end-pauses-units,list-pauses,pause-answer-log,pause-dates-public}.test.ts",
       "tests/metrics/pause-metrics.test.ts",
+      // #1520: whose answer asks permitAnswer (answer-permit.ts's isPersonsAnswer)
+      "tests/app/poll-actor-units.test.ts",
       // #1458: a hold's lift shifts the open pauses' deadlines once per epoch
       "tests/app/lift-hold.test.ts",
       // #1307, Q-D: where the limits are first written

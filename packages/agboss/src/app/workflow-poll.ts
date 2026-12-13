@@ -2,7 +2,8 @@ import type { PollPause } from "../application/pause-poll-look.js";
 import { answerValidatorOf } from "../channels/decision.js";
 import type { ReplacementSends } from "./channel-decision.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
-import { pollOf, type PollParts } from "./pause-poll.js";
+import type { PollParts } from "./pause-poll.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import { pollGateOf } from "./poll-gate.js";
 import type { ResendReassigned } from "../application/pause-resend-look.js";
 import { resendOf } from "./pause-resend.js";
@@ -14,7 +15,7 @@ export const workflowPollOf = (
   leasing: PollParts["leasing"],
 ): PollPause => {
   const parts = sends.resumeParts;
-  return pollOf({
+  const pollParts: PollParts = {
     pauses: sends.pauses,
     clock: sends.clock,
     deps: sends.deps,
@@ -24,7 +25,12 @@ export const workflowPollOf = (
       answerValidatorOf(pause, parts)(decision);
     },
     decide: sends.decidePoll,
-  });
+  };
+  // the poll's code is loaded with the first poll (#205, #1520: the root import stays lean, like reply reading)
+  return async (pause, signal, onClaimed) => {
+    const { pollOf } = await lazyLoad(import("./pause-poll.js"));
+    await pollOf(pollParts)(pause, signal, onClaimed);
+  };
 };
 
 /** The looks of the pause timers a workflow's app serves (#946, #1492): the new send of a replacement, the poll of a channel; and an actor erasure's own move of a pause (#1471). */

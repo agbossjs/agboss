@@ -99,6 +99,19 @@ function outcomeOf(call: EndedCall): Pick<ToolCallRecord, "status" | "output" | 
     return { status: ToolCallStatus.Failed, output: undefined, error: call.refusal };
   const { output } = call;
   if (output?.kind === "ok") return { status: ToolCallStatus.Succeeded, output: output.value };
+  if (output?.kind === "refused")
+    return {
+      status: ToolCallStatus.Refused,
+      output: undefined,
+      error: errorRecordOf(output.reason),
+    };
+  return failedOutcomeOf(output);
+}
+
+/** The status and error of a call that failed (its tool threw, ran out of time or gave no output). */
+function failedOutcomeOf(
+  output: Extract<ToolOutput<unknown>, { readonly kind: "error" }> | undefined,
+): Pick<ToolCallRecord, "status" | "output" | "error"> {
   const cause = output?.cause;
   const status =
     cause instanceof ToolTimeoutError ? ToolCallStatus.TimedOut : ToolCallStatus.Failed;

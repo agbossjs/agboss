@@ -22,6 +22,7 @@ const RAN: ReadonlySet<ToolCallStatus> = new Set([
   ToolCallStatus.Succeeded,
   ToolCallStatus.Failed,
   ToolCallStatus.TimedOut,
+  ToolCallStatus.Refused,
 ]);
 
 /** Calls whose arguments no input check passed: the model's own, never the tool's input. */

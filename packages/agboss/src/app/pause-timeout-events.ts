@@ -3,7 +3,7 @@ import type { PauseActor } from "../channels/pause-contexts.js";
 import type { ChannelSenderTimeoutChanged } from "../channels/channel-sender.js";
 import type { ChannelListenerTimeoutChangedEvent } from "../pause/notice-events.js";
 import type { PauseNotice } from "../infrastructure/pause-notices.js";
-import { askedOf, changedDeadlinesOf, maskedActor } from "./pause-notice-shape.js";
+import { askedOf, changedDeadlinesOf, maskedActor, referencedOf } from "./pause-notice-shape.js";
 import { listenerBaseOf, type EventSources } from "./pause-notices.js";
 
 /** What a channel and a listener are told of a timeout change (#942, #1307): split from `pause-notices.ts`. */
@@ -20,6 +20,7 @@ export function channelTimeoutChangedOf(sources: EventSources): ChannelSenderTim
     deliveryId,
     pauseId: pause.pauseId,
     ...askedOf(pause),
+    ...referencedOf(pause),
     ...changedDeadlinesOf(notice),
     ...changedByOf(notice),
   };

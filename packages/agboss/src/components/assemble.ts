@@ -1,3 +1,4 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { withAgentFiles } from "../files/assemble-files.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import {
@@ -11,6 +12,7 @@ import {
 import { validateAgentsConfig } from "../config/types.js";
 import { throwIfViolated } from "../graph/rule-error.js";
 import { configBoundViolations } from "../models/token-bound-rules.js";
+import { loopPolicyViolations } from "../graph/agent-loop/limits.js";
 import { analyseWorkflow, type FlowAnalysis } from "../flow/analyse/analyse.js";
 import { maxStepsOf as stepsLimitOf } from "../flow/analyse/steps.js";
 import { agentMetasOf } from "../flow/runtime/agents.js";
@@ -18,18 +20,12 @@ import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { loadRouters } from "../flow/runtime/routers.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { providerModulesOf, ragParts, toolBuilder } from "./runtime.js";
-import {
-  mcpOf,
-  mcpPartsOf,
-  mcpServerClassesOf,
-  resultSizeViolations,
-  toolsOf,
-} from "./assemble-tools.js";
+import { mcpOf, mcpPartsOf, mcpServerClassesOf, toolsOf } from "./assemble-tools.js";
 import { checkedRagClassesOf } from "./rag.js";
 import type { Class, Provider, Token } from "./injection.js";
 import type { ProviderModule } from "./container/registrations.js";
 import { containerPartsOf, toolDependenciesOf } from "./assemble-parts.js";
-import { checkComponents, componentClassesOf, promptsOf, toolNames } from "./assemble-checks.js";
+import { checkComponents, componentClassesOf, promptsOf } from "./assemble-checks.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import type { ApplicationStorage } from "../storage/storage-assembly.js";
 import { channelPartsOf, questionRolesOf } from "./channel-parts.js";
@@ -91,7 +87,10 @@ function configOf(
     ...(Object.keys(memories.settings).length === 0 ? {} : { memories: memories.settings }),
     ...judgeSettingsOf(judges.classes),
     agents: Object.fromEntries(
-      agents.map((agent) => [agent.name, agentSettings(agent, names, bundle.memoryOverrides)]),
+      agents.map((agent) => [
+        agent.name,
+        agentSettings(agent, names, bundle.memoryOverrides, bundle.loopPolicy),
+      ]),
     ),
   };
 }
@@ -112,7 +111,7 @@ function toolClassesOf(
 
 /** The config's bounds — a ceiling that is no whole number, a thinking with no budget (#1462) — before its schema reads it. */
 function validatedConfig(config: AgentsConfigOf<string>, names: readonly string[]): void {
-  throwIfViolated(configBoundViolations(config));
+  throwIfViolated([...configBoundViolations(config), ...loopPolicyViolations(config)]);
   validateAgentsConfig(config, names);
 }
 
@@ -150,6 +149,7 @@ function withApplicationDefaults(
       defaults,
       workflowWindowOf(memoryOf(options, owner.patch), owner.patch?.memoryOverrides),
     ),
+    ...(defaults?.tools?.loopPolicy === undefined ? {} : { loopPolicy: defaults.tools.loopPolicy }),
     modelCascade,
   };
 }
@@ -176,6 +176,12 @@ function graphedModule(workflow: Class, owner: WorkflowOwner | undefined) {
   const graph = graphOf(analysis, workflow, owner);
   return { bundle, graph, agents: agentMetasOf(graph) };
 }
+
+/** The tools' names with every rule of them checked (#336, #1527); its rules load with the first assembly. */
+const checkedToolNamesOf = async (
+  ...args: Parameters<typeof import("./tool-link-rules.js").checkedToolNames>
+): Promise<Map<Class, string>> =>
+  (await lazyLoad(import("./tool-link-rules.js"))).checkedToolNames(...args);
 
 /**
  * Assembles a v2 `@Workflow` class into the workflow the core runs (#272): its paths analysed (every
@@ -209,7 +215,7 @@ export async function workflowOf(
   const files = { ...sources, pii: policies.assembled.pii, options: optionsOf(owner?.patch) };
   const mcp = mcpOf(mcpServerClassesOf(components, modules), files.options);
   checkComponents(bundle, { components, modules, mcp, contexts });
-  const names = toolNames(tools, resultSizeViolations(bundle, tools));
+  const names = await checkedToolNamesOf(bundle, tools, agents);
   const plain = withAgentFiles(configOf(bundle, agents, names, judges, memories), files);
   const config = cascadedConfigOf(patchedConfig(plain, owner?.patch), bundle, agents, resolver);
   validatedConfig(config, [...names.values()]);

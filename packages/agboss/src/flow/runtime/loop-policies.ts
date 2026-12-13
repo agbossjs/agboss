@@ -15,8 +15,15 @@ export const loopPoliciesOf = (
   definition: AgentDefinition,
 ): Pick<
   AgentLoopDeps,
-  "pii" | "guardrails" | "interceptors" | "fileRuntime" | "inlineFiles" | "snapshotGuard"
+  | "pii"
+  | "guardrails"
+  | "interceptors"
+  | "fileRuntime"
+  | "inlineFiles"
+  | "snapshotGuard"
+  | "reminderTokens"
 > => ({
+  reminderTokens: deps.reminderTokens,
   snapshotGuard: snapshotGuardOf(deps.build, `${deps.config.name}/agent:${agent}`),
   fileRuntime: fileRuntimeOf(deps, definition),
   inlineFiles: toolInlineFilesOf(deps),

@@ -4,7 +4,7 @@ import type { WorkflowRecord } from "../../flow/context/execution-context.js";
 import type { ComponentRecord } from "../../flow/runtime/records.js";
 import type { MeshEntry, MeshHop } from "../../mesh/mesh-hop.js";
 import { plainly } from "./family.js";
-import { countedMessageOf, LIMIT_SPECS } from "./limit-error-specs.js";
+import { counted, countedMessageOf, LIMIT_SPECS } from "./limit-error-specs.js";
 import { MESH_LIMIT_SPECS } from "./mesh-limit-specs.js";
 import type { Milliseconds, Usd } from "../../units/index.js";
 // a paid family: its errors read their spend through the report finops/cost-report sets
@@ -22,6 +22,16 @@ export enum LimitErrorKind {
   Depth = "depth",
   Hops = "hops",
   MeshLoop = "mesh-loop",
+  /** An agent's tool loop spun past its declared `loopPolicy` (#1525). */
+  ToolSpin = "tool-spin",
+}
+
+/** Why `LimitError.ToolSpin` failed a run (#1525): which threshold of the agent's `loopPolicy` it reached. */
+export enum ToolSpinReason {
+  /** The same tool with the same arguments again, within the policy's window (`identicalCalls`). */
+  IdenticalCall = "identical-call",
+  /** One tool refused, failed or got invalid arguments, call after call (`consecutiveErrors`). */
+  ConsecutiveErrors = "consecutive-errors",
 }
 
 /** A limit was hit (#261): the execution fails, never stops quietly, with its path and its spend. Catch the family with `.onError(LimitError, …)` or `err instanceof LimitError`. */
@@ -34,7 +44,8 @@ export type LimitError =
   | LimitError.Visits
   | LimitError.Depth
   | LimitError.Hops
-  | LimitError.MeshLoop;
+  | LimitError.MeshLoop
+  | LimitError.ToolSpin;
 
 /** The variants of `LimitError`, each with the facts it carries. */
 export declare namespace LimitError {
@@ -132,6 +143,20 @@ export declare namespace LimitError {
     Where &
     Counted &
     Mesh;
+  /**
+   * An agent's tool loop spun past its declared `loopPolicy` (#1525): `count` calls of `tool` with the
+   * same arguments, or refused or failed in a row, reached `failAt` (`limit`); `usage` holds the spend.
+   */
+  export type ToolSpin = PaidErrorVariant<LimitErrorKind.ToolSpin, "limit.tool-spin"> &
+    Where &
+    Counted & {
+      readonly agent: string;
+      readonly tool: string;
+      readonly reason: ToolSpinReason;
+      /** The call that reached `failAt`, counted from 1. */
+      readonly count: number;
+      readonly failAt?: number | undefined;
+    };
 }
 
 /** The facts a limit error derives itself (its numbers, its key, where the execution was). */
@@ -143,7 +168,45 @@ export interface LimitDefaulted {
   Depth: ("limit" | "actual" | "key" | "path" | "spentUsd") | "workflow";
   Hops: ("limit" | "actual" | "key" | "path" | "spentUsd") | "entry";
   MeshLoop: ("limit" | "actual" | "key" | "path" | "spentUsd") | "entry";
+  ToolSpin:
+    ("limit" | "actual" | "key" | "path" | "spentUsd") | "agent" | "tool" | "reason" | "count";
 }
+
+/** What a tool spin is made of (#1525). */
+type SpinFacts = Partial<
+  Record<"agent" | "tool", string> &
+    Record<"count" | "failAt" | "limit", number> & { reason: ToolSpinReason }
+>;
+
+/** `LimitError.ToolSpin`'s sentence and the facts it derives (#1525): `count`, `failAt` and the threshold's key. */
+const TOOL_SPIN_SPEC = plainly(
+  [
+    (f: SpinFacts) =>
+      `${f.agent ?? ""} called ${f.tool ?? ""} ${String(f.count ?? 0)} times ${
+        f.reason === ToolSpinReason.ConsecutiveErrors
+          ? "refused or failing in a row"
+          : "with the same arguments"
+      }; its loopPolicy fails at ${String(f.limit ?? 0)}`,
+    undefined,
+    counted((f: SpinFacts) => {
+      const agent = f.agent ?? "";
+      const reason = f.reason ?? ToolSpinReason.IdenticalCall;
+      const threshold =
+        reason === ToolSpinReason.ConsecutiveErrors ? "consecutiveErrors" : "identicalCalls";
+      return {
+        agent,
+        tool: f.tool ?? "",
+        reason,
+        count: f.count ?? 0,
+        key: `agents.${agent}.loopPolicy.${threshold}`,
+        limit: f.failAt ?? 0,
+        actual: f.count ?? 0,
+      };
+    }),
+  ],
+  ["agent"],
+  "an agent's tool loop spun past its loopPolicy",
+);
 
 /** `LimitError`: the family's constructor and its variants'. */
 export const LimitError: FamilyConstructor<
@@ -158,6 +221,7 @@ export const LimitError: FamilyConstructor<
     Depth: LimitError.Depth;
     Hops: LimitError.Hops;
     MeshLoop: LimitError.MeshLoop;
+    ToolSpin: LimitError.ToolSpin;
   },
   LimitDefaulted
 > = defineFamily({
@@ -175,6 +239,7 @@ export const LimitError: FamilyConstructor<
     Depth: LIMIT_SPECS.depth,
     Hops: MESH_LIMIT_SPECS.hops,
     MeshLoop: MESH_LIMIT_SPECS.meshLoop,
+    ToolSpin: TOOL_SPIN_SPEC,
   },
 });
 

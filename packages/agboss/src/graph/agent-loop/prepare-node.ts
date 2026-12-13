@@ -31,6 +31,7 @@ import { beforeCall, interceptorsOf } from "./tool-interception.js";
 import { argumentsRefusalOf, screenedArguments, type ScreenedArguments } from "./tool-pii.js";
 import { keepStopCause } from "./tool-stops.js";
 import type { ToolCallRemote } from "../../mesh/mesh-call.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 
 /**
  * Prepares the calls of a move before any is asked about or run (#1295c): each call's arguments
@@ -64,7 +65,11 @@ export function makePrepareNode(
       throwIfCancelled(runCtx.run);
       const known = { ...state.piiTokens, ...tokens };
       const prepared = await preparedCallOf({ state, deps, config, runCtx }, { call, tool, known });
-      ended[call.callId] = prepared.call;
+      // a declared loop policy (#1525): before any approval, on the arguments the hooks settled
+      const guarded = deps.agent.loopPolicy?.identicalCalls !== undefined;
+      const spin = guarded ? await lazyLoad(import("./loop-policy.js")) : undefined;
+      const site = { state, deps, ended, call, spent: [...usage, ...prepared.usage] };
+      ended[call.callId] = spin?.preparedSpinChecked(site, prepared.call) ?? prepared.call;
       const kept = withoutOverride(state.decisions[call.callId]);
       if (kept !== undefined) decisions[call.callId] = kept;
       usage.push(...prepared.usage);
@@ -190,7 +195,8 @@ async function preparedCallOf(site: PrepareSite, target: PrepareTarget): Promise
       : await screenedArguments(loopPoliciesOf(site.state, deps), input, target.known);
   const refusedFinal =
     input === checked ? undefined : await refusedBy(loopPoliciesOf(state, deps), final);
-  const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked };
+  const guides = end.guides.length === 0 ? {} : { guides: end.guides };
+  const ready: PreparedCallEnd = refusedFinal ?? { kind: "ready", shown: final.masked, ...guides };
   const usage = input === checked ? spent : [...spent, ...final.usage];
   const result = own.end(ready, { usage, tokens: { ...screened.tokens, ...final.tokens } });
   return withRemote({ ...result, call: { ...result.call, args: input } }, remote);

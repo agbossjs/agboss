@@ -105,7 +105,7 @@ function withFilesShown(
   dto: ReturnType<typeof dtoOf>,
   output: ToolOutput<unknown>,
 ): ToolOutput<unknown> {
-  if (output.kind === "error" || dto === undefined) return output;
+  if (output.kind !== "ok" || dto === undefined) return output;
   return { kind: "ok", value: scrubbedFilesOfDto(dto, output.value) };
 }
 
@@ -142,7 +142,7 @@ export async function closedResult(
   }
   // a text an interceptor gave the model (#384) has no output DTO: its text through the policies
   const dto = tool === undefined ? undefined : dtoOf(tool.output);
-  if (set === undefined || output.kind === "error") {
+  if (set === undefined || output.kind !== "ok") {
     const { kept, marker, isTruncated } = await bounded(
       renderToolResult(withFilesShown(dto, output)),
       maxResultSize,

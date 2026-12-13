@@ -1348,6 +1348,9 @@ export interface TestRunOptions {
 }
 
 // @public
+export const testSecret: (value: string, variable?: string) => Secret;
+
+// @public
 export function testService<TService extends Class, TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(service: TService, options?: UnitOptions<TExecution, TTenant>): ServiceRunner<InstanceType<TService>>;
 
 // @public
@@ -1467,6 +1470,11 @@ export interface ToolInterceptorRunner extends UnitClock {
 export type ToolOutput<TOutput> = {
     readonly kind: "ok";
     readonly value: TOutput;
+    readonly guide?: string;
+} | {
+    readonly kind: "refused";
+    readonly reason: string;
+    readonly guide?: string;
 } | {
     readonly kind: "error";
     readonly message: string;
@@ -1476,7 +1484,7 @@ export type ToolOutput<TOutput> = {
 // @public
 export type ToolOutputOf<TTool> = TTool extends {
     execute(input: never): infer TReturn;
-} ? Awaited<TReturn> : never;
+} ? Exclude<Awaited<TReturn>, ToolRefusal> : never;
 
 // @public
 export interface ToolRunner<TInput, TOutput> extends UnitClock {

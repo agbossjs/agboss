@@ -6,6 +6,7 @@ import {
   type PauseRecord,
 } from "./pause-record.js";
 import type { PauseRecipients } from "./pause-record.js";
+import type { PauseActor } from "../channels/pause-contexts.js";
 import { unclaimed } from "./pause-poll-state.js";
 import type { PauseTransition } from "./pause-transitions.js";
 import { closing, isOpenAt, withExternalRef } from "./pause-transitions.js";
@@ -108,9 +109,11 @@ export function releasePollChange(pause: PauseRecord, token: string): PauseTrans
 }
 
 /**
- * `resolveOnPoll`: the poll found the answer — `Pending → Resolved` with `PauseResolution.DecidedOnPoll` (no one gave
- * it: no actor, never a delegate's mark), its `closed` notice written with it, its poll state cleared. Only for the
- * holder of the claim's token, and only while the pause is open at `at` (an expiry owns the pause from its deadline: I1, I2).
+ * `resolveOnPoll`: the poll found the answer — `Pending → Resolved` with `PauseResolution.DecidedOnPoll` (never a
+ * delegate's mark), its `closed` notice written with it, its poll state cleared. Who gave it is `actor` alone (#1520: the
+ * person the channel's system verified, checked by the core before the write; absent: no one) — the answer's own `actor`
+ * is never read, so a store that drops the argument writes no one rather than an unchecked id. Only for the holder of the
+ * claim's token, and only while the pause is open at `at` (an expiry owns the pause from its deadline: I1, I2).
  */
 export function resolveOnPollChange(
   pause: PauseRecord,
@@ -118,16 +121,17 @@ export function resolveOnPollChange(
   answer: PauseAnswer,
   at: Date,
   recipients: PauseRecipients,
+  actor?: PauseActor,
 ): PauseTransition | undefined {
   assertValidInstant(at, "at");
   if (!isClaimedBy(pause, token) || !isOpenAt(pause, at)) return undefined;
   const resolved: PauseRecord = {
     ...pause,
     status: PauseStatus.Resolved,
-    // no one gave it: no actor and no delegate's mark (a poll's answer is repaired and logged as itself)
+    // who the core checked gave it, or no one; never a delegate's mark (a poll's answer is repaired and logged as itself)
     answer: {
       decision: answer.decision,
-      actor: undefined,
+      actor: actor === undefined ? undefined : { ...actor },
       ...(answer.usage === undefined ? {} : { usage: answer.usage }),
     },
     resolution: PauseResolution.DecidedOnPoll,

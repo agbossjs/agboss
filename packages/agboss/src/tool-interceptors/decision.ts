@@ -21,6 +21,7 @@ interface DecisionReaders {
   readonly outcome: (decision: ToolCallDecision<unknown>) => ToolCallOutcome;
   readonly text: (decision: ToolCallDecision<unknown>) => string;
   readonly input: (decision: ToolCallDecision<unknown>) => { readonly value: unknown } | undefined;
+  readonly guide: (decision: ToolCallDecision<unknown>) => string | undefined;
 }
 let readers: DecisionReaders;
 
@@ -37,6 +38,7 @@ export class ToolCallDecision<out TInput = never> {
     private readonly outcome: ToolCallOutcome,
     private readonly text: string,
     private readonly rewritten: { readonly value: TInput } | undefined,
+    private readonly guide?: string,
   ) {
     Object.freeze(this);
   }
@@ -46,21 +48,33 @@ export class ToolCallDecision<out TInput = never> {
       outcome: (decision) => decision.outcome,
       text: (decision) => decision.text,
       input: (decision) => decision.rewritten,
+      guide: (decision) => decision.guide,
     };
   }
 
-  /** The call goes on: the next hook decides, then the tool runs. */
-  static allow(): ToolCallDecision;
+  /**
+   * The call goes on: the next hook decides, then the tool runs. With `guide` (#1527), its model
+   * reads it as a trusted `<system-reminder>` beside the call's result.
+   */
+  static allow(options?: { readonly guide: string }): ToolCallDecision;
   /**
    * The call goes on with `input` in place of the model's arguments: validated against the tool's
-   * input DTO again, then seen by the next hooks and by the tool.
+   * input DTO again, then seen by the next hooks and by the tool. With `guide` (#1527), the model
+   * reads it as a trusted `<system-reminder>` beside the call's result — kept across an approval's
+   * pause and resume.
    */
   static allow<TInput extends object>(options: {
     readonly input: TInput;
+    readonly guide?: string;
   }): ToolCallDecision<TInput>;
-  static allow(options?: { readonly input: unknown }): ToolCallDecision<unknown> {
-    if (options === undefined) return new ToolCallDecision(ToolCallOutcome.Allow, "", undefined);
-    return new ToolCallDecision(ToolCallOutcome.Allow, "", { value: options.input });
+  static allow(options?: {
+    readonly input?: unknown;
+    readonly guide?: string;
+  }): ToolCallDecision<unknown> {
+    const guide = checkedGuide(options?.guide);
+    const rewritten =
+      options !== undefined && "input" in options ? { value: options.input } : undefined;
+    return new ToolCallDecision(ToolCallOutcome.Allow, "", rewritten, guide);
   }
 
   /**
@@ -75,6 +89,14 @@ export class ToolCallDecision<out TInput = never> {
   static block(reason: string): ToolCallDecision {
     return new ToolCallDecision(ToolCallOutcome.Block, reason, undefined);
   }
+}
+
+/** A guide as given: absent, or non-empty text — anything else is the hook's mistake, refused at once. */
+function checkedGuide(guide: unknown): string | undefined {
+  if (guide === undefined) return undefined;
+  if (typeof guide !== "string" || guide === "")
+    throw new TypeError("ToolCallDecision.allow: guide, when given, must be a non-empty string");
+  return guide;
 }
 
 /** Whether a value is a decision built by `ToolCallDecision`'s factories. */
@@ -94,6 +116,10 @@ export const decisionInputOf = (
   decision: ToolCallDecision<unknown>,
 ): { readonly value: unknown } | undefined => readers.input(decision);
 
+/** The guide an `allow({ guide })` gives (#1527); none for any other decision. */
+export const decisionGuideOf = (decision: ToolCallDecision<unknown>): string | undefined =>
+  readers.guide(decision);
+
 /** One tool call as an interceptor sees it: the tool, and its arguments with PII revealed. */
 export interface ToolCallContext {
   /** The `@Tool` called, by its `name`. */
@@ -110,6 +136,39 @@ export interface ToolCallContext {
 export interface ToolCallResultContext extends ToolCallContext {
   /** The tool's result — or the value an inner hook gave. */
   readonly output: unknown;
+}
+
+/** How a failed call ended (#1527): the tool's business refusal, or an error. */
+export enum ToolFailureKind {
+  /** The tool declined the call (`ToolRefusal`): its business answer. */
+  Refused = "refused",
+  /** The tool threw, timed out, gave an invalid output, or its remote side failed. */
+  Error = "error",
+}
+
+/**
+ * One call that failed or was refused, as `@AfterToolError` / `afterAnyToolError` see it (#1527): the
+ * text its model would read and whether a remote server or agent (`@McpServer`, `@A2AAgent`) is
+ * behind the failure — its words are data, never instructions.
+ */
+export interface ToolErrorContext extends ToolCallContext {
+  /** Refused by the tool, or failed. */
+  readonly kind: ToolFailureKind;
+  /** What the model would read: the refusal's reason, or the error's message. */
+  readonly message: string;
+  /** A remote server or agent failed the call: an `McpError`, an `A2AError` or a mesh call's. */
+  readonly isRemote: boolean;
+}
+
+/**
+ * What an error hook gives back (#1527): the text its model reads in place of the failure's, and a
+ * trusted guide for it. A hook that ends the step returns `ToolCallDecision.block(reason)` instead.
+ */
+export interface ToolErrorResult {
+  /** What the model reads in place of the failure's text (data, framed and neutralized as such). */
+  readonly message: string;
+  /** Trusted advice for the model: read as a `<system-reminder>` beside the result. */
+  readonly guide?: string;
 }
 
 const toolTypes = new WeakMap<object, Class>();

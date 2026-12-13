@@ -209,7 +209,9 @@ export abstract class McpServerClient<TTools extends ServerTools> {
       );
       // a failure that is already an AGBoss error (a mesh limit, a tool timeout, a lost lease)
       // passes as it is: the step that called fails with it
-      if (result.kind === "error") throw this.#failureOf(result.cause);
+      // a facade never refuses: a refusal here is a broken contract, never a value
+      if (result.kind !== "ok")
+        throw this.#failureOf(result.kind === "error" ? result.cause : undefined);
       this.#charge(server, callId);
       // the facade validated the value against the declared output DTO
       return result.value;

@@ -74,6 +74,7 @@ export type {
   DescribedImplementation,
   DescribedRouter,
   DescribedTool,
+  DescribedToolLink,
   DescribedWorkflow,
 } from "./describe-data.js";
 export type {
@@ -113,6 +114,7 @@ export type { WorstCase, WorstCaseChild } from "../flow/analyse/worst-case.js";
 export type { TreeBounds } from "./worst-bounds.js";
 export type {
   AgentSnapshot,
+  LoopPolicySnapshot,
   NodeSnapshot,
   RagSnapshot,
   RouteSnapshot,

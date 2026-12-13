@@ -1314,6 +1314,21 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/tools/mcp/resolve.ts",
     ],
   ),
+  ...reviewed(
+    "trusted guidance and tool data for an agent's model (#1527): a refusal, a guide on an output, the frame tags neutralized, a tool's links and parameter prompts laid over what its model reads, the run's reminder token and the tool message it frames, the error hooks — prompt text and its trust boundary, no number, limit, deadline, step count, spend, ledger id, fence or cancel is decided there; pinned by tests/tools/trust-primitives.test.ts, tests/tool-interceptors/guides.test.ts, tests/graph/agent-loop/reminder-envelope.test.ts and tool-trust-envelopes.test.ts",
+    [
+      "src/tools/tool-trust.ts",
+      "src/graph/agent-loop/call-reminders.ts",
+      "src/graph/agent-loop/reminder-envelope.ts",
+      "src/graph/agent-loop/tool-data.ts",
+      "src/graph/agent-loop/tool-error-hooks.ts",
+      "src/graph/agent-loop/tool-hook-parts.ts",
+    ],
+  ),
+  ...reviewed(
+    "a tool's model-facing links (#1527): the assembly rules [tool.missing-preferred-tool] and [tool.unknown-parameter-prompt], the links resolved to names and the facts configHash, the manifest and describe read — shape rules on declared text, no limit, deadline, spend or money code; pinned by tests/check/tool-coherence.test.ts and tests/manifest/manifest-profile.test.ts",
+    ["src/components/tool-link-rules.ts", "src/components/tool-links.ts"],
+  ),
   ...reviewed("tracing: read-only", ["src/tracing/**"]),
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",

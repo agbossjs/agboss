@@ -216,6 +216,7 @@ const NOT_COMPONENTS: Readonly<Record<string, string>> = {
   AnthropicDriver: "a driver factory (#1517): settings for a model provider, not a class",
   BeforeTool: "a method decorator (of a @ToolInterceptor)",
   AfterTool: "a method decorator (of a @ToolInterceptor)",
+  AfterToolError: "a method decorator (of a @ToolInterceptor, #1527)",
 };
 
 /**

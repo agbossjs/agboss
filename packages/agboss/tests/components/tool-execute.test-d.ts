@@ -1,6 +1,6 @@
 /** #1294 at compile time: `execute` is the tool method, sync or async; `run` is not one. */
 import { describe, expectTypeOf, it } from "vitest";
-import { Tool, type ToolHandler } from "../../src/index.js";
+import { Tool, type ToolHandler, type ToolRefusal } from "../../src/index.js";
 import { Text } from "../../src/dto/index.js";
 import type { ToolInputOf, ToolOutputOf } from "../../src/testing/index.js";
 
@@ -23,9 +23,9 @@ const options = {
 } as const;
 
 describe("#1294: the tool method", () => {
-  it("ToolHandler is execute, returning the output or a promise of it", () => {
+  it("ToolHandler is execute, returning the output (or a refusal, #1527) or a promise of it", () => {
     expectTypeOf<ToolHandler<Query, Found>["execute"]>().toEqualTypeOf<
-      (input: Query) => Found | Promise<Found>
+      (input: Query) => Found | ToolRefusal | Promise<Found | ToolRefusal>
     >();
     expectTypeOf<ToolHandler<Query, Found>>().not.toHaveProperty("run");
   });

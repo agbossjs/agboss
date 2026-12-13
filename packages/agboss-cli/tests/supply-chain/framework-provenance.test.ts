@@ -17,6 +17,11 @@ describe("the table of origins", () => {
     ["@agboss/postgres", "https://github.com/agbossjs/postgres", RELEASE, "postgres-"],
     ["@agboss/mongodb", "https://github.com/agbossjs/mongodb", RELEASE, "mongodb-"],
     ["@agboss/redis", "https://github.com/agbossjs/redis", RELEASE, "redis-"],
+    // #1520: the 0.1.3 cars
+    ["@agboss/mysql", "https://github.com/agbossjs/mysql", RELEASE, "mysql-"],
+    ["@agboss/github", "https://github.com/agbossjs/github", RELEASE, "github-"],
+    ["@agboss/telegram", "https://github.com/agbossjs/telegram", RELEASE, "telegram-"],
+    ["@agboss/slack", "https://github.com/agbossjs/slack", RELEASE, "slack-"],
   ])(
     "%s is built from %s by %s, from tags with the prefix %j",
     (name, repository, workflow, prefix) => {
@@ -38,6 +43,8 @@ describe("the table of origins", () => {
     expect(originOf("@agboss/core")?.ref.test("refs/tags/postgres-v1.0.0")).toBe(false);
     expect(originOf("@agboss/skills")?.ref.test("refs/tags/v1.0.0")).toBe(false);
     expect(originOf("@agboss/postgres")?.ref.test("refs/tags/redis-v1.0.0")).toBe(false);
+    expect(originOf("@agboss/telegram")?.ref.test("refs/tags/slack-v1.0.0")).toBe(false);
+    expect(originOf("@agboss/github")?.ref.test("refs/tags/mysql-v1.0.0")).toBe(false);
   });
 
   it("is the same on every look, and a change of what a look gave changes nothing", () => {

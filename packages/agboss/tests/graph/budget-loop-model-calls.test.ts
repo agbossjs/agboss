@@ -27,7 +27,9 @@ vi.mock("../../src/flow/observers/execution-event.js", () => ({
 vi.mock("../../src/flow/runtime/answer-tools.js", () => ({
   toolBindingOf: vi.fn(() => ({ bound: true })),
 }));
-vi.mock("../../src/tools/index.js", () => ({
+// the rest of the tools module is the real one: the prompt texts read its own (#1527)
+vi.mock("../../src/tools/index.js", async (original) => ({
+  ...(await original<typeof import("../../src/tools/index.js")>()),
   toolDefinitionOf: vi.fn((tool: { name: string; parameters: object }) => ({
     type: "function",
     function: { name: tool.name, parameters: tool.parameters },

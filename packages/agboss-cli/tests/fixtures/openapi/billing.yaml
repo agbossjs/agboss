@@ -1,0 +1,117 @@
+openapi: 3.1.0
+info:
+  title: Billing
+  version: 1.0.0
+servers:
+  - url: https://billing.example.com/v2
+security:
+  - bearerAuth: []
+paths:
+  /invoices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getInvoice
+      summary: Read one invoice
+      responses:
+        "200":
+          description: The invoice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+    put:
+      operationId: replaceInvoice
+      summary: Replace an invoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewInvoice"
+      responses:
+        "200":
+          description: The invoice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+    delete:
+      operationId: deleteInvoice
+      summary: Delete an invoice
+      responses:
+        "204":
+          description: Deleted
+  /invoices:
+    post:
+      operationId: createInvoice
+      summary: Create an invoice, once per key
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewInvoice"
+      responses:
+        "201":
+          description: The invoice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+  /reminders:
+    post:
+      operationId: sendReminder
+      summary: Send a reminder mail
+      parameters:
+        - name: X-Req-Id
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invoice]
+              properties:
+                invoice:
+                  type: string
+      responses:
+        "202":
+          description: Queued
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    NewInvoice:
+      type: object
+      required: [customer, cents]
+      properties:
+        customer:
+          type: string
+        cents:
+          type: integer
+        note:
+          type: [string, "null"]
+    Invoice:
+      allOf:
+        - $ref: "#/components/schemas/NewInvoice"
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string

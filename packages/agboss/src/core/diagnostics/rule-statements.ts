@@ -36,7 +36,7 @@ export interface RuleStatement {
   /** Absent for a code another layer reports: its layer decides. */
   readonly severity?: "error" | "warning";
   /** The first release whose source holds the code. */
-  readonly since: "0.1.0" | "0.1.1" | "0.1.2";
+  readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3";
   /** A warning that became an error in this release, because a guarantee rests on it. */
   readonly promotedIn?: "0.1.2";
 }
@@ -77,12 +77,11 @@ const PROMOTED: ReadonlySet<string> = new Set(SINCE.get("promoted"));
 /** The warnings that no guarantee names and that are not in the "advice" class. */
 const OTHER_WARNINGS: ReadonlySet<string> = new Set(["federation.version-not-bumped"]);
 
+/** The releases with a block of their own, oldest first; a code in none is new in 0.1.2. */
+const RELEASES = ["0.1.0", "0.1.1", "0.1.3"] as const;
+
 const sinceOf = (code: string): RuleStatement["since"] =>
-  SINCE.get("0.1.0")?.includes(code) === true
-    ? "0.1.0"
-    : SINCE.get("0.1.1")?.includes(code) === true
-      ? "0.1.1"
-      : "0.1.2";
+  RELEASES.find((release) => SINCE.get(release)?.includes(code) === true) ?? "0.1.2";
 
 /** The grade of a rule: a warning is advice (or `federation.version-not-bumped`); another layer's code has none here. */
 function severityOf(serves: string, code: string): RuleStatement["severity"] {

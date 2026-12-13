@@ -1,10 +1,10 @@
 import { testUnit } from "@agboss/core/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { {{vitest}} } from "vitest";
 {{imports}}
 
-afterEach(() => {
+{{hooks}}afterEach(() => {
   vi.unstubAllGlobals();
-});
+{{unstub}}});
 
 describe("{{snake}}", () => {
   it("sends {{method}} to the API and answers what it returns", async () => {
@@ -16,11 +16,11 @@ describe("{{snake}}", () => {
     });
     const input: {{inputType}} = {{input}};
 
-    // the tool on its own container (its API service created there), in a tool call's frame
-    await testUnit({{pascal}}Tool, { allowNetwork: [{{host}}] })(input);
+    // the tool on its own container (the API's client created there), in a tool call's frame
+    await testUnit({{pascal}}Tool, { allowNetwork: [{{host}}], services: [{{service}}] })(input);
 
     expect(calls).toHaveLength(1);
 {{urlCheck}}
     expect(calls[0]?.init.method).toBe("{{method}}");
-{{bodyCheck}}  });
+{{bodyCheck}}{{headerCheck}}{{keyCheck}}  });
 });

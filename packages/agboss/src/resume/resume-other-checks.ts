@@ -1,7 +1,14 @@
 import { incompatibilitiesOf } from "../federation/schema-compat.js";
 import { reach } from "./resume-flow.js";
 import { ResumeProblemCode } from "./resume-problems.js";
-import { problemsOf, type Check, type Site, type TreeCheck } from "./resume-site.js";
+import {
+  loopPolicyCeilings,
+  loopPolicyWidened,
+  problemsOf,
+  type Check,
+  type Site,
+  type TreeCheck,
+} from "./resume-site.js";
 
 /**
  * Channels 2 to 6 of ADR-0043: the agent loop's call in flight and answer, the contexts, the open launches, the
@@ -194,13 +201,20 @@ export const limits: Check = (site) => {
       [`${name}: `, "maxVisits", was.maxVisits, now.maxVisits],
       [`${name}: `, "maxModelCalls", was.agent?.maxModelCalls, now.agent?.maxModelCalls],
       [`${name}: `, "maxToolCalls", was.agent?.maxToolCalls, now.agent?.maxToolCalls],
+      ...loopPolicyCeilings(name, was.agent?.loopPolicy, now.agent?.loopPolicy),
     ] as const;
   });
-  return problemsOf(
-    site,
-    ResumeProblemCode.TightenedLimit,
-    nodes
+  const widened = [...reach(site.next.edges, [site.point.node])].flatMap((name) =>
+    loopPolicyWidened(
+      name,
+      site.old.nodes[name]?.agent?.loopPolicy,
+      site.next.nodes[name]?.agent?.loopPolicy,
+    ),
+  );
+  return problemsOf(site, ResumeProblemCode.TightenedLimit, [
+    ...nodes
       .filter(([, , was, now]) => tightened(was, now))
       .map(([prefix, label, was, now]) => say(prefix, label, was, now)),
-  );
+    ...widened,
+  ]);
 };

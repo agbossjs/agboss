@@ -86,6 +86,7 @@ const RAN: ReadonlySet<ToolCallStatus> = new Set([
   ToolCallStatus.Succeeded,
   ToolCallStatus.Failed,
   ToolCallStatus.TimedOut,
+  ToolCallStatus.Refused,
 ]);
 
 /** The calls it ran, each tool with the same arguments once, in call order. */
