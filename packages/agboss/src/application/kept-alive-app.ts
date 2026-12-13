@@ -18,6 +18,7 @@ export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
     stop: (threadId, options) => keepingAlive(() => app.stop(threadId, options)),
     pause: (threadId, options) => keepingAlive(() => app.pause(threadId, options)),
     unpause: (threadId, options) => keepingAlive(() => app.unpause(threadId, options)),
+    steer: (threadId, options) => keepingAlive(() => app.steer(threadId, options)),
     setPauseTimeout: (request, options) =>
       keepingAlive(() => app.setPauseTimeout(request, options)),
     reassignPause: (request, options) => keepingAlive(() => app.reassignPause(request, options)),

@@ -23,6 +23,7 @@ import { inLoopFrame } from "../../flow/context/frame.js";
 import type { AsyncNode } from "../types.js";
 import { makeToolNode } from "./tools-node.js";
 import { carryingLoopRecords as carrying } from "./loop-records.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
 
 /**
  * After a model turn: an answer tool → the answer; other tool calls (read or not) → the boundary;
@@ -55,17 +56,44 @@ const inLoopFrameOf =
   (state: AgentLoopStateType, config?: RunnableConfig): Promise<AgentLoopUpdate> =>
     inLoopFrame(loopProgressOf(state, next), () => node(state, config));
 
+/** The delivery of each boundary an operator's directive is read at (#1529). */
+const STEERED = {
+  model: "steeredModelCall",
+  reply: "steeredReplyCall",
+  answer: "steeredAnswerCall",
+} as const;
+
+/**
+ * A boundary node with an operator's directive read at it (#1529, `steer-delivery.ts`): the module is loaded
+ * only for a tree that may be steered — a unit runner's agent runs the node as it is.
+ */
+function steered(
+  node: AsyncNode<AgentLoopStateType, AgentLoopUpdate>,
+  deps: AgentLoopDeps,
+  boundary: keyof typeof STEERED,
+): AsyncNode<AgentLoopStateType, AgentLoopUpdate> {
+  const { steering } = deps;
+  if (steering === undefined) return node;
+  return async (state, config) => {
+    const delivery = await lazyLoad(import("./steer-delivery.js"));
+    return delivery[STEERED[boundary]](node, state, config, { ...deps, steering });
+  };
+}
+
 function createLoopGraph(deps: AgentLoopDeps, checkpointer: BaseCheckpointSaver | undefined) {
   return new StateGraph(AgentLoopState)
     .addNode(LOOP_NODE.input, carrying(makeInputNode(deps)))
-    .addNode(LOOP_NODE.model, inLoopFrameOf(carrying(makeModelNode(deps)), 1))
+    .addNode(
+      LOOP_NODE.model,
+      inLoopFrameOf(carrying(steered(makeModelNode(deps), deps, "model")), 1),
+    )
     .addNode(LOOP_NODE.boundary, carrying(makeBoundaryNode(deps)))
     .addNode(LOOP_NODE.prepare, inLoopFrameOf(carrying(makePrepareNode(deps)), 0))
     .addNode(LOOP_NODE.approval, inLoopFrameOf(carrying(makeApprovalNode(deps)), 0))
     .addNode<typeof LOOP_NODE.tool, ToolTask>(LOOP_NODE.tool, makeToolNode(deps))
     .addNode(LOOP_NODE.collect, carrying(makeCollectNode(deps)))
-    .addNode(LOOP_NODE.reply, carrying(makeReplyNode(deps)))
-    .addNode(LOOP_NODE.answer, carrying(makeAnswerNode(deps)))
+    .addNode(LOOP_NODE.reply, carrying(steered(makeReplyNode(deps), deps, "reply")))
+    .addNode(LOOP_NODE.answer, carrying(steered(makeAnswerNode(deps), deps, "answer")))
     .addNode(LOOP_NODE.judge, carrying(makeJudgeNode(deps)))
     .addEdge(START, LOOP_NODE.input)
     .addEdge(LOOP_NODE.input, LOOP_NODE.model)

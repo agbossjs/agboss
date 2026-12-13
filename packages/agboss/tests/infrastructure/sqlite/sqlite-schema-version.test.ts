@@ -14,7 +14,10 @@ import {
   BASELINE_TABLES,
   ensureBaselineSchema,
 } from "../../../src/infrastructure/sqlite/sqlite-baseline-schema.js";
-import { stampOf } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
+import {
+  MIGRATED_FROM,
+  stampOf,
+} from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 
@@ -180,7 +183,7 @@ describe("#1321c: a file that predates the 0.1.2 baseline is refused, never stam
     expect(versionOf(path)).toBe(0);
   });
 
-  it.each([1, 2, SQLITE_SCHEMA_VERSION - 1])(
+  it.each([1, 2, MIGRATED_FROM - 1])(
     "a file stamped %i, a version an older build wrote, is refused and its stamp kept",
     (version) => {
       const path = temporarySqlitePath();

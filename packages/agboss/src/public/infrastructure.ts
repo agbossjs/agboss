@@ -76,6 +76,14 @@ export {
   type HeldTreeQuery,
 } from "../infrastructure/execution-hold.js";
 export type { HoldShift } from "../infrastructure/pause-hold-shift.js";
+// an operator's pending directive on a tree (#1529)
+export type {
+  PendingSteer,
+  SteerClaim,
+  SteerRecorded,
+  SteerRecording,
+  SteerTransition,
+} from "../infrastructure/execution-steer.js";
 export type {
   PauseMarks,
   PauseRequest,
