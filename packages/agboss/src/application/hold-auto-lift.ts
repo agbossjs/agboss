@@ -31,7 +31,8 @@ export interface HoldProbe {
 /** The facts a lift is decided on. */
 export interface AutoLiftFacts {
   readonly tree: HeldTree;
-  readonly record: Turn;
+  /** The root's record; absent when it is gone (nothing then names the root's workflow). */
+  readonly record?: Turn | undefined;
   readonly policy: ResolvedHoldPolicy;
   /** Now, on the clock the hold's `heldAt` was taken on (ms). */
   readonly now: number;
@@ -89,10 +90,12 @@ const snapshotOf = (own: OwnBuild, ref: BuildRef, latest: BuildRef): Promise<Old
 async function buildRefusal(
   sources: AutoLiftSources,
   facts: AutoLiftFacts,
+  workflow: string,
 ): Promise<AutoLiftRefusal | undefined> {
   const { own } = sources;
   const ref = own.ref;
-  if (ref === undefined || own.isReadOnly) return "unregistered";
+  // an operator's read of the store registers no build: it has no ref
+  if (ref === undefined) return "unregistered";
   if (isOwnBuild(sources, ref, facts.tree.hold.heldByBuildId)) return "same-build";
   const { tenantId, rootExecutionId } = facts.tree;
   const taken = await own.records.executionBuild(tenantId, rootExecutionId);
@@ -102,8 +105,7 @@ async function buildRefusal(
   if (old.kind !== "snapshot") return "unreadable-snapshot";
   const points = await pointsOf(sources, facts.tree);
   const fits = points.every(
-    (point) =>
-      restingProblems(old.snapshot, own.snapshot, point, facts.record.workflow).length === 0,
+    (point) => restingProblems(old.snapshot, own.snapshot, point, workflow).length === 0,
   );
   return fits ? undefined : "resting-point";
 }
@@ -130,10 +132,10 @@ export async function autoLiftRefusalOf(
   sources: AutoLiftSources,
   facts: AutoLiftFacts,
 ): Promise<AutoLiftRefusal | undefined> {
-  return (
-    policyRefusal(facts) ??
-    modelRefusal(sources, facts) ??
-    (await buildRefusal(sources, facts)) ??
-    (await checkpointRefusal(facts))
-  );
+  const early = policyRefusal(facts) ?? modelRefusal(sources, facts);
+  if (early !== undefined) return early;
+  // a root whose record is gone names no workflow: nothing to prove a lift on
+  const workflow = facts.record?.workflow;
+  if (workflow === undefined) return "unknown-workflow";
+  return (await buildRefusal(sources, facts, workflow)) ?? (await checkpointRefusal(facts));
 }

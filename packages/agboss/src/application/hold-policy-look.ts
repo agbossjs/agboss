@@ -10,9 +10,13 @@ import {
   isStillHeld,
   subjectOf,
   ttlCancelled,
+  TtlOutcome,
   type HoldPolicySources,
+  type HoldPolicyWorkflow,
   type Looked,
 } from "./hold-policy-actions.js";
+import type { HoldProbe } from "./hold-auto-lift.js";
+import type { Turn } from "../turns/index.js";
 
 export {
   HOLD_POLICY_ACTOR,
@@ -70,10 +74,23 @@ async function escalated(
       },
       { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
     );
-    if (outcome === NoticeOutcome.Gone) return;
-    if (outcome !== NoticeOutcome.Already && outcome !== NoticeOutcome.Busy)
+    // told now, or failed now: counted; told before, by another, busy or no longer this hold: not
+    if (
+      outcome !== NoticeOutcome.Already &&
+      outcome !== NoticeOutcome.Busy &&
+      outcome !== NoticeOutcome.Gone
+    )
       counted(sources, looked, HoldPolicyAction.Escalation, `${stage}-${outcome}`);
   }
+}
+
+/** The checkpoint probe of the root's workflow on this build; none when this build has no such workflow. */
+function probeIn(
+  tree: HeldTree,
+  root: { readonly record: Turn; readonly workflow?: HoldPolicyWorkflow | undefined },
+): (() => Promise<HoldProbe>) | undefined {
+  const { record, workflow } = root;
+  return workflow === undefined ? undefined : () => workflow.probe(tree, record);
 }
 
 /** One held tree: lift, else the timed cancel, else (and after a blocked undo) the notices. */
@@ -83,19 +100,22 @@ async function lookedAt(sources: HoldPolicySources, tree: HeldTree): Promise<voi
     tree.tenantId,
     tree.rootExecutionId,
   );
-  const workflow = record === undefined ? undefined : sources.workflows.get(record.workflow);
+  const root =
+    record === undefined ? undefined : { record, workflow: sources.workflows.get(record.workflow) };
+  const workflow = root?.workflow;
   const looked: Looked = {
     tree,
     record,
     workflow,
+    probe: root === undefined ? undefined : probeIn(tree, root),
     policy: resolvedHoldPolicy(tree.hold.reason, sources.application, workflow?.holdPolicy),
     now: infrastructure.clock.now().getTime(),
   };
   // a tree lifted now, or whose hold another lift took first, is held no more: nothing else is done
-  if ((await autoLifted(sources, looked)) !== "refused") return;
+  if (await autoLifted(sources, looked)) return;
   const ttl = await ttlCancelled(sources, looked);
-  if (ttl === "ended") return;
-  await escalated(sources, looked, ttl === "undo-blocked");
+  if (ttl === TtlOutcome.Ended) return;
+  await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked);
 }
 
 /** The look: a page of held trees per tick, from where the last tick stopped. */
@@ -107,8 +127,8 @@ export function holdPolicyLookOf(sources: HoldPolicySources): {
   return {
     name: "hold-policy",
     run: async () => {
-      // an instance that registered no build (an operator's read of the store) acts on nothing
-      if (sources.own.ref === undefined || sources.own.isReadOnly) return;
+      // an instance that registered no build (an operator's read of the store) has no ref: it acts on nothing
+      if (sources.own.ref === undefined) return;
       const page = await leasingOf(sources.infrastructure).repository.listFrameworkHolds({
         limit: HOLD_POLICY_PAGE,
         after: cursor,

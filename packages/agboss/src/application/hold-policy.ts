@@ -111,7 +111,6 @@ const LIFTED_BY_DEFAULT: ReadonlySet<HoldReason> = new Set([
 function levelOf<T extends { readonly enabled?: boolean }>(
   value: boolean | T | undefined,
 ): Partial<T> | undefined {
-  if (value === undefined) return undefined;
   return typeof value === "boolean" ? ({ enabled: value } as Partial<T>) : value;
 }
 

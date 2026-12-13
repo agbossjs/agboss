@@ -43,7 +43,7 @@ describe("#1552 AC1: the defaults", () => {
         escalateTo: { channel: undefined, assignees: [] },
       },
     });
-    expect(policy.ttl).toBeUndefined();
+    expect("ttl" in policy).toBe(false);
   });
 
   it("the defaults are 4 hours and 3 attempts", () => {

@@ -320,3 +320,135 @@ describe("#1552 AC1: at assembly", () => {
     expect(String(failed)).toContain("ask is not an option of @Application (in holdPolicy)");
   });
 });
+
+describe("#1552 AC1: the rules' edges", () => {
+  const found = (options: Partial<ApplicationOptions>) =>
+    holdPolicyViolations({
+      name: "hold-rule-application",
+      workflows: [],
+      ...options,
+    } as ApplicationOptions);
+
+  it("an infinite ttl or minHoldAge is no duration; 0 is a minHoldAge; an autoLift without maxAttempts is fine", () => {
+    const policy = Object.fromEntries([
+      [
+        HoldReason.NoCompatibleBuild,
+        { ttl: Number.POSITIVE_INFINITY, autoLift: { enabled: true } },
+      ],
+      [
+        HoldReason.RestoredValueInvalid,
+        { autoLift: { enabled: true, minHoldAge: Number.POSITIVE_INFINITY } },
+      ],
+      [HoldReason.RequiredInputMissing, { autoLift: { enabled: true, minHoldAge: 0 } }],
+    ]);
+
+    expect(found({ holdPolicy: policy }).map((one) => one.message)).toEqual([
+      "hold-rule-application: holdPolicy.restored-value-invalid.autoLift.minHoldAge is no duration of 0 or more",
+      "hold-rule-application: holdPolicy.no-compatible-build.ttl is no positive duration",
+    ]);
+  });
+
+  it("each violation names its owner; a ttl without undo names the steps too", () => {
+    const workflow = workflowOf([{ node: ShipAction, kind: "action" }]);
+    const violations = found({
+      holdPolicy: {
+        escalation: { escalateAfter: 0 as never },
+        [HoldReason.NoCompatibleBuild]: { ttl: days(1) },
+      },
+      workflows: [workflow],
+    });
+
+    expect(violations.map((one) => [one.code, one.nodes])).toEqual([
+      ["hold-policy.invalid-duration", ["hold-rule-application"]],
+      ["hold-policy.ttl-without-undo", ["hold-rule-application", "hold-ship-action"]],
+    ]);
+  });
+
+  it("a workflow's own ttl is reported under the workflow's name", () => {
+    const workflow = workflowOf([{ node: ShipAction, kind: "action" }], {
+      [HoldReason.NoCompatibleBuild]: { ttl: days(1) },
+    });
+    const [only] = found({ workflows: [workflow] });
+
+    expect(only?.message).toMatch(
+      /^hold-rule-\d+-workflow: holdPolicy sets a ttl, but a cancel of hold-rule-\d+-workflow does not undo hold-ship-action/u,
+    );
+    expect(only?.nodes).toEqual([
+      expect.stringMatching(/^hold-rule-\d+-workflow$/u),
+      "hold-ship-action",
+    ]);
+  });
+
+  it("a class listed as a workflow that is none (a JavaScript caller) is skipped, an application ttl included", () => {
+    class NotAWorkflow {
+      readonly name = "not";
+    }
+
+    expect(
+      found({
+        workflows: [NotAWorkflow, ReadAction],
+        holdPolicy: { [HoldReason.NoCompatibleBuild]: { ttl: days(1) } },
+      }),
+    ).toEqual([]);
+  });
+
+  it("an anonymous channel class is named so; an escalation of null is no escalation", () => {
+    const anonymous = [
+      class {
+        readonly kind = "anonymous";
+      },
+    ][0];
+    if (anonymous === undefined) throw new Error("a class");
+    const policy = Object.fromEntries([
+      ["escalation", { channel: anonymous }],
+      [HoldReason.NoCompatibleBuild, { escalation: null }],
+    ]);
+
+    expect(found({ holdPolicy: policy }).map((one) => one.message)).toEqual([
+      "hold-rule-application: holdPolicy.escalation.channel (anonymous class) is no @Channel({ target: HoldEscalationNotice })",
+    ]);
+  });
+
+  it("a tool that is no @Tool in an agent's list is not one a cancel leaves standing", () => {
+    class LooseTool {
+      readonly name = "loose";
+    }
+    @Agent({
+      name: "hold-loose-agent",
+      description: "x",
+      prompt: "./x.prompt.md",
+      tools: [LooseTool],
+    })
+    class LooseAgent {}
+
+    expect(
+      found({
+        workflows: [workflowOf([{ node: LooseAgent, kind: "agent" }])],
+        holdPolicy: { [HoldReason.NoCompatibleBuild]: { ttl: days(1) } },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("#1552 AC1: a node class that is no component (a JavaScript caller)", () => {
+  it("is no step a cancel leaves standing, and an agent without tools has none", () => {
+    class LooseNode {
+      readonly kind = "loose";
+    }
+    @Agent({ name: "hold-toolless-agent", description: "x", prompt: "./x.prompt.md" })
+    class ToolessAgent {}
+
+    expect(
+      holdPolicyViolations({
+        name: "hold-rule-application",
+        workflows: [
+          workflowOf([
+            { node: LooseNode, kind: "action" },
+            { node: ToolessAgent, kind: "agent" },
+          ]),
+        ],
+        holdPolicy: { [HoldReason.NoCompatibleBuild]: { ttl: days(1) } },
+      } as Partial<ApplicationOptions> as ApplicationOptions),
+    ).toEqual([]);
+  });
+});

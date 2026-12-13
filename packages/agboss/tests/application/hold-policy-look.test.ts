@@ -8,10 +8,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executionLeasesOf } from "../../src/app/execution-leases.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { AGBossError } from "../../src/core/errors.js";
 import { OwnBuild } from "../../src/app/own-build.js";
 import type { ChannelSender } from "../../src/channels/channel-sender.js";
 import {
-  HOLD_POLICY_ACTOR,
   HOLD_POLICY_PAGE,
   HoldPolicyAction,
   holdPolicyLookOf,
@@ -114,12 +114,17 @@ async function ownOf(
 }
 
 /** A log that keeps its codes. */
-function logOf(): FrameworkLog & { readonly codes: string[] } {
+function logOf(): FrameworkLog & {
+  readonly codes: string[];
+  readonly entries: { code: string; message: string; subject: unknown }[];
+} {
   const codes: string[] = [];
-  const keep = (code: string) => {
+  const entries: { code: string; message: string; subject: unknown }[] = [];
+  const keep = (code: string, message: string, subject?: unknown) => {
     codes.push(code);
+    entries.push({ code, message, subject });
   };
-  return { codes, info: keep, warn: keep, error: keep };
+  return { codes, entries, info: keep, warn: keep, error: keep };
 }
 
 /** A channel that counts its sends. */
@@ -153,8 +158,15 @@ function workflowOf(
 
 const pauses = new InMemoryPausedExecutionRepository();
 
+/** A failure of a store, with its code. */
+class StoreDownError extends AGBossError {
+  static override readonly code: string = "store.down-for-test";
+}
+
 interface Instance {
-  readonly look: { readonly run: () => Promise<void> };
+  readonly look: { readonly name: string; readonly run: () => Promise<void> };
+  /** How many times the look took a tree's lease. */
+  readonly leasesTaken: { count: number };
   readonly actions: HoldPolicyActionRecord[];
   readonly log: ReturnType<typeof logOf>;
 }
@@ -169,12 +181,15 @@ async function instanceOf(
     readonly buildId?: string;
     readonly registers?: boolean;
     readonly records?: Record<string, { threadId: string; workflow: string } | undefined>;
+    /** No meter: nothing counts the actions. */
+    readonly isUnmetered?: boolean;
   } = {},
 ): Promise<Instance> {
   const gate = new LeaseGate();
   gate.close();
   const leases = executionLeasesOf(stores.leases, gate.clockOf(clock));
   const actions: HoldPolicyActionRecord[] = [];
+  const leasesTaken = { count: 0 };
   const log = logOf();
   const records = options.records;
   const infrastructure = asFixture<Infrastructure>({
@@ -201,15 +216,19 @@ async function instanceOf(
     workflows: new Map([["desk-workflow", options.workflow ?? workflowOf()]]),
     configHashes: new Set(["config-3"]),
     takeLease: async (tree) => {
+      leasesTaken.count += 1;
       const held = await leases.tryHold(tree);
       if (held?.token === undefined) return undefined;
       return { token: held.token, release: () => held.release() };
     },
-    onAction: (record) => {
-      actions.push(record);
-    },
+    onAction:
+      options.isUnmetered === true
+        ? undefined
+        : (record) => {
+            actions.push(record);
+          },
   };
-  return { look: holdPolicyLookOf(sources), actions, log };
+  return { look: holdPolicyLookOf(sources), actions, log, leasesTaken };
 }
 
 const ROOT = { tenantId: "default", rootExecutionId: "root-1" };
@@ -249,7 +268,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
         threadId: "thread-of-root-1",
         toStatus: ThreadStatus.Paused,
         trigger: StatusTrigger.LiftHold,
-        actor: HOLD_POLICY_ACTOR,
+        actor: "system:hold-policy",
         reason: "auto-lift: compatible build build-3",
       });
     }),
@@ -320,7 +339,7 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
 
       expect(cancel).toHaveBeenCalledWith("thread-of-root-1", {
         tenantId: "default",
-        ownerId: HOLD_POLICY_ACTOR,
+        ownerId: "system:hold-policy",
         reason: `hold-ttl-expired (${String(days(1))}ms)`,
       });
       expect(one.actions).toContainEqual({
@@ -400,6 +419,241 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
       expect(one.log.codes).toContain("hold.ttl-failed");
       expect(one.actions.map((record) => record.outcome)).toEqual(["failed", "initial-sent"]);
       expect(channel.sent).toHaveLength(1);
+    }),
+  );
+
+  describe("what each step of the look leaves behind", () => {
+    const held = (
+      stores: Stores,
+      heldByBuildId = "build-2",
+      reason = HoldReason.NoCompatibleBuild,
+    ) => stores.leases.raiseFrameworkHold(ROOT, { reason, heldByBuildId });
+
+    it(
+      "the look is named; an instance without a meter acts the same, uncounted; the lift is logged with the build and the tree",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first);
+        const one = await instanceOf(first, clock, { isUnmetered: true });
+        await one.look.run();
+
+        expect(one.look.name).toBe("hold-policy");
+        expect(one.actions).toEqual([]);
+        expect((await first.leases.pauseOf(ROOT)).hold).toBeUndefined();
+        expect(one.log.entries).toContainEqual({
+          code: "hold.auto-lifted",
+          message: expect.stringContaining(
+            "lifted execution root-1 (no-compatible-build, epoch 1) onto build build-3",
+          ) as string,
+          subject: { executionId: "root-1", tenantId: "default" },
+        });
+      }),
+    );
+
+    it(
+      "a lifted tree is done for the tick: no timed cancel though its ttl passed, and the lease is given back",
+      withTarget(target, async ({ clock, first, second }) => {
+        await held(first);
+        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+        const application: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: minutes(1) } };
+        const one = await instanceOf(first, clock, {
+          workflow: workflowOf({ cancel }),
+          application,
+        });
+        await clock.advance(minutes(1));
+        await one.look.run();
+
+        expect(cancel).not.toHaveBeenCalled();
+        expect(one.actions.map((record) => record.action)).toEqual([HoldPolicyAction.AutoLift]);
+        expect(await second.leases.acquire("default", "root-1", minutes(1))).toBeDefined();
+      }),
+    );
+
+    it(
+      "a proven tree whose lease another holds is not lifted, cancelled nor told this tick",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first);
+        await first.leases.acquire("default", "root-1", hours(1));
+        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+        const application: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: minutes(1) } };
+        const one = await instanceOf(first, clock, {
+          workflow: workflowOf({ cancel }),
+          application,
+        });
+        await clock.advance(minutes(1));
+        await one.look.run();
+
+        expect(cancel).not.toHaveBeenCalled();
+        expect((await first.leases.pauseOf(ROOT)).hold).toBeDefined();
+        expect(one.log.codes).not.toContain("hold.policy-failed");
+        expect(one.actions).toEqual([
+          {
+            workflow: "desk-workflow",
+            reason: HoldReason.NoCompatibleBuild,
+            action: HoldPolicyAction.AutoLift,
+            outcome: "gone",
+          },
+        ]);
+      }),
+    );
+
+    it(
+      "lifted and held again between the proof and the lift: the new hold is not lifted",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first);
+        const probe = vi.fn<HoldPolicyWorkflow["probe"]>(async () => {
+          await first.leases.latchHoldLift(ROOT);
+          await first.leases.clearFrameworkHold(ROOT);
+          await held(first);
+          return { isReadable: true, doValuesFit: true };
+        });
+        const one = await instanceOf(first, clock, { workflow: workflowOf({ probe }) });
+        await one.look.run();
+
+        expect((await first.leases.pauseOf(ROOT)).hold).toMatchObject({
+          holdEpoch: 2,
+          liftAt: null,
+        });
+      }),
+    );
+
+    it(
+      "the escalated notice goes to escalateTo's channel and assignees",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first, "build-3");
+        class OnCallChannel {
+          readonly name = "on-call";
+        }
+        const pager = channelOf();
+        const onCall = channelOf();
+        const workflow = workflowOf({
+          channelOf: (cls) => (cls === OnCallChannel ? onCall : pager),
+        });
+        const application: HoldPolicy = {
+          escalation: {
+            channel: PagerChannel,
+            assignees: ["ops"],
+            escalateTo: { channel: OnCallChannel, assignees: ["cto"] },
+          },
+        };
+        const one = await instanceOf(first, clock, { workflow, application });
+        await clock.advance(hours(4));
+        await one.look.run();
+
+        expect(pager.sent.map((sent) => sent.pauseId)).toEqual([
+          "hold-notice:root-1:epoch-1:initial",
+        ]);
+        expect(onCall.sent.map((sent) => sent.pauseId)).toEqual([
+          "hold-notice:root-1:epoch-1:escalated",
+        ]);
+        expect(onCall.sent[0]?.input).toMatchObject({ assignees: ["cto"] });
+        expect(pager.sent[0]?.input).toMatchObject({ assignees: ["ops"] });
+      }),
+    );
+
+    it(
+      "a tree whose root workflow this build does not have is told through the log, never lifted",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first);
+        const channelOfCalls = vi.fn<HoldPolicyWorkflow["channelOf"]>(() => channelOf());
+        const one = await instanceOf(first, clock, {
+          workflow: workflowOf({ channelOf: channelOfCalls }),
+          application: { escalation: { channel: PagerChannel } },
+          records: { "root-1": { threadId: "t-1", workflow: "other-workflow" } },
+        });
+        await one.look.run();
+
+        expect((await first.leases.pauseOf(ROOT)).hold).toBeDefined();
+        expect(channelOfCalls).not.toHaveBeenCalled();
+        expect(one.log.codes).toEqual(["hold.escalation-due"]);
+        expect(one.actions).toEqual([
+          {
+            workflow: "other-workflow",
+            reason: HoldReason.NoCompatibleBuild,
+            action: HoldPolicyAction.Escalation,
+            outcome: "initial-logged",
+          },
+        ]);
+      }),
+    );
+
+    it(
+      "a tree cancelled by its ttl is not told after: no lease is taken for a notice",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first, "build-3", HoldReason.RequiredInputMissing);
+        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(async () => {
+          await first.leases.clearFrameworkHold(ROOT);
+          return {};
+        });
+        const application: HoldPolicy = { [HoldReason.RequiredInputMissing]: { ttl: minutes(1) } };
+        const one = await instanceOf(first, clock, {
+          workflow: workflowOf({ cancel }),
+          application,
+        });
+        await clock.advance(minutes(1));
+        await one.look.run();
+
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(one.leasesTaken.count).toBe(0);
+      }),
+    );
+
+    it(
+      "a failed look is logged with the tree's ids; a ttl failure with its code",
+      withTarget(target, async ({ clock, first }) => {
+        await held(first, "build-3");
+        const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() =>
+          Promise.reject(new StoreDownError("the store is down")),
+        );
+        const application: HoldPolicy = { [HoldReason.NoCompatibleBuild]: { ttl: minutes(1) } };
+        const one = await instanceOf(first, clock, {
+          workflow: workflowOf({ cancel }),
+          application,
+        });
+        await clock.advance(minutes(1));
+        await one.look.run();
+        vi.spyOn(first.leases, "pauseOf").mockRejectedValue(new Error("the lease store is down"));
+        await one.look.run();
+
+        expect(one.log.entries).toContainEqual({
+          code: "hold.ttl-failed",
+          message:
+            "the hold policy could not cancel held execution root-1 after its ttl (store.down-for-test): it stays held",
+          subject: { executionId: "root-1", tenantId: "default" },
+        });
+        expect(one.log.entries).toContainEqual({
+          code: "hold.policy-failed",
+          message: expect.stringContaining(
+            "could not look at held execution root-1: Error: the lease store is down",
+          ) as string,
+          subject: { executionId: "root-1", tenantId: "default" },
+        });
+      }),
+    );
+  });
+
+  it(
+    "a tree lifted between the listing and its notice is told nothing and nothing is counted",
+    withTarget(target, async ({ clock, first }) => {
+      await first.leases.raiseFrameworkHold(ROOT, {
+        reason: HoldReason.RequiredInputMissing,
+        heldByBuildId: "build-2",
+      });
+      const listed = first.leases.listFrameworkHolds.bind(first.leases);
+      vi.spyOn(first.leases, "listFrameworkHolds").mockImplementationOnce(async (query) => {
+        const page = await listed(query);
+        await first.leases.latchHoldLift(ROOT);
+        await first.leases.clearFrameworkHold(ROOT);
+        return page;
+      });
+      const one = await instanceOf(first, clock);
+      await clock.advance(hours(5));
+      await one.look.run();
+
+      expect(one.actions).toEqual([]);
+      expect(one.log.codes).toEqual([]);
+      expect(await first.calls.findAllByTenantIdAndRootExecutionId("default", "root-1")).toEqual(
+        [],
+      );
     }),
   );
 
@@ -496,6 +750,13 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
 
           expect(cancel).not.toHaveBeenCalled();
           expect((await first.leases.pauseOf(ROOT)).hold).toBeUndefined();
+          expect(one.log.codes).not.toContain("hold.policy-failed");
+          expect(one.actions).toContainEqual({
+            workflow: "desk-workflow",
+            reason: HoldReason.RequiredInputMissing,
+            action: HoldPolicyAction.TtlCancel,
+            outcome: "gone",
+          });
         })(),
     );
 

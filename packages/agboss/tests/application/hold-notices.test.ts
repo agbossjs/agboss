@@ -34,7 +34,8 @@ import { withTarget } from "../../src/testing/contracts/instance-context.js";
 import type { VirtualClock } from "../../src/testing/clock.js";
 import { LeaseGate } from "../../src/testing/leases.js";
 import type { FrameworkLog } from "../../src/infrastructure/logger.js";
-import { hours } from "../../src/units/index.js";
+import { days, hours } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { storeTargets } from "../infrastructure/contracts/store-kinds.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 
@@ -61,13 +62,19 @@ const kinds = storeTargets<Stores>(
 const ROOT = { tenantId: "acme", rootExecutionId: "root-1" };
 
 /** A log that keeps what it was told. */
-function logOf(): FrameworkLog & { readonly warned: string[] } {
+function logOf(): FrameworkLog & {
+  readonly warned: string[];
+  readonly entries: { code: string; message: string; subject: unknown }[];
+} {
   const warned: string[] = [];
+  const entries: { code: string; message: string; subject: unknown }[] = [];
   return {
     warned,
+    entries,
     info: () => undefined,
-    warn: (code) => {
+    warn: (code, message, subject) => {
       warned.push(code);
+      entries.push({ code, message, subject });
     },
     error: () => undefined,
   };
@@ -319,6 +326,118 @@ describe.each(kinds)("#1552: a notice of a hold that is gone ($name)", (target) 
       expect(await first.calls.findAllByTenantIdAndRootExecutionId("acme", "root-1")).toEqual([]);
     }),
   );
+});
+
+describe.each(kinds)("#1552: what a notice's row and log keep ($name)", (target) => {
+  it(
+    "the row names the tree's workflow, the target and the hold's epoch as its step; a told one keeps its outcome for 30 days",
+    withTarget(target, async ({ clock, first }) => {
+      const tree = await heldOn(first);
+      const channel = channelOf();
+      await sentNotice(sourcesOf(first, clock, logOf()), noticeOf(tree, channel));
+      const [row] = await first.calls.findAllByTenantIdAndRootExecutionId("acme", "root-1");
+
+      expect(row).toMatchObject({
+        workflow: "desk-workflow",
+        target: "hold-escalation",
+        executionId: "root-1",
+        rootExecutionId: "root-1",
+        step: { nodeId: "hold-policy", visitNumber: 1 },
+        result: JSON.stringify({ outcome: NoticeOutcome.Sent }),
+      });
+      expect(channel.sent[0]).toMatchObject({ trail: [], assignees: ["ops"] });
+      expect(await first.calls.deleteExpired(new Date(clock.now().getTime() + days(29)))).toBe(0);
+      expect(await first.calls.deleteExpired(new Date(clock.now().getTime() + days(31)))).toBe(1);
+    }),
+  );
+
+  it(
+    "a failed send keeps its failure by code; the log names the tree",
+    withTarget(target, async ({ clock, first }) => {
+      const tree = await heldOn(first);
+      const log = logOf();
+      await sentNotice(sourcesOf(first, clock, log), noticeOf(tree, channelOf(1)));
+      const [row] = await first.calls.findAllByTenantIdAndRootExecutionId("acme", "root-1");
+
+      expect(row?.failure).toMatchObject({ name: "HoldNoticeFailed", code: "hold.notice-failed" });
+      expect(log.entries).toEqual([
+        {
+          code: "hold.notice-failed",
+          message: "the initial notice of held execution root-1 failed; a later tick tries again",
+          subject: { executionId: "root-1", tenantId: "acme" },
+        },
+      ]);
+    }),
+  );
+
+  it(
+    "a tree whose record is gone is told with no workflow; the log notice names the tree and its advice",
+    withTarget(target, async ({ clock, first }) => {
+      const tree = await heldOn(first);
+      const log = logOf();
+      await sentNotice(sourcesOf(first, clock, log), {
+        ...noticeOf(tree, undefined),
+        record: undefined,
+      });
+      const [row] = await first.calls.findAllByTenantIdAndRootExecutionId("acme", "root-1");
+
+      expect(row?.workflow).toBe("");
+      expect(log.entries).toEqual([
+        {
+          code: "hold.escalation-due",
+          message: expect.stringContaining(
+            "execution root-1 is held (no-compatible-build, initial notice, held 0 ms) and no escalation channel is wired",
+          ) as string,
+          subject: { executionId: "root-1", tenantId: "acme" },
+        },
+      ]);
+    }),
+  );
+});
+
+describe("#1552: a notice's claim against a store that answers otherwise", () => {
+  const tree: HeldTree = {
+    tenantId: "acme",
+    rootExecutionId: "root-1",
+    hold: { reason: HoldReason.NoCompatibleBuild, heldAt: 0, liftAt: null, holdEpoch: 1 },
+  };
+
+  /** Sources over a store whose key is taken and whose row reads `found`. */
+  const sourcesOver = (found: unknown): NoticeSources => ({
+    outboundCalls: asFixture<OutboundCallRepository>({
+      saveIfAbsent: () => Promise.resolve(false),
+      findByKey: () => Promise.resolve(found),
+      markPending: () => Promise.resolve(true),
+      markCompleted: () => Promise.resolve(true),
+    }),
+    log: logOf(),
+    now: () => new Date(0),
+    isStillHeld: () => Promise.resolve(true),
+    takeLease: () => Promise.resolve({ token: 7, release: () => Promise.resolve() }),
+  });
+
+  it.each([
+    ["a row gone between the claim and its read (swept)", undefined],
+    [
+      "a pending row written under this very lease's token",
+      { status: OutboundCallStatus.Pending, attempt: 1, attemptOwner: "x", token: 7 },
+    ],
+  ])("%s: not sent", async (_, found) => {
+    const channel = channelOf();
+
+    expect(await sentNotice(sourcesOver(found), noticeOf(tree, channel))).toBe(
+      NoticeOutcome.Already,
+    );
+    expect(channel.sent).toEqual([]);
+  });
+
+  it("a pending row of an older token is sent again", async () => {
+    const channel = channelOf();
+    const found = { status: OutboundCallStatus.Pending, attempt: 1, attemptOwner: "x", token: 6 };
+
+    expect(await sentNotice(sourcesOver(found), noticeOf(tree, channel))).toBe(NoticeOutcome.Sent);
+    expect(channel.sent).toHaveLength(1);
+  });
 });
 
 describe("#1552: what a notice says", () => {

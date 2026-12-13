@@ -1,7 +1,7 @@
 import { cancelHeldIn, liftedTree } from "../app/hold-changes.js";
 import { AGBossError } from "../core/errors.js";
 import type { HoldSurface } from "../app/hold-commands.js";
-import { HeldChangeOutcome } from "../app/hold-types.js";
+import { HeldChangeOutcome, type HeldChange } from "../app/hold-types.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import type { Class } from "../components/injection.js";
@@ -24,6 +24,7 @@ import type { HoldPolicy, ResolvedHoldPolicy } from "./hold-policy.js";
 
 /** The hold a timed cancel was decided on is gone (lifted, ended, or held again under another epoch): nothing is cancelled. */
 class HoldMovedOn extends AGBossError {
+  // Stryker disable next-line StringLiteral: compared only with itself (`HoldMovedOn.code`), never shown
   static override readonly code: string = "hold.moved-on";
 }
 
@@ -83,6 +84,8 @@ export interface Looked {
   readonly tree: HeldTree;
   readonly record?: Turn | undefined;
   readonly workflow?: HoldPolicyWorkflow | undefined;
+  /** The checkpoint probe of the root's workflow on this build; none when its record is gone or this build has no such workflow. */
+  readonly probe?: (() => Promise<HoldProbe>) | undefined;
   readonly policy: ResolvedHoldPolicy;
   readonly now: number;
 }
@@ -107,21 +110,13 @@ export const subjectOf = (tree: HeldTree): { executionId: string; tenantId: stri
   tenantId: tree.tenantId,
 });
 
-/** What the lift and the cancel read and write: the operator's commands' own surface. */
-const surfaceOf = (sources: HoldPolicySources): HoldSurface => {
-  const { infrastructure, own } = sources;
-  return {
-    leases: leasingOf(infrastructure).repository,
-    pauses: infrastructure.pausedExecutions,
-    records: infrastructure.records,
-    clock: infrastructure.clock,
-    build: {
-      rank: () => own.refreshedRank(true),
-      latestRank: async (tenantId, rootExecutionId) =>
-        (await own.records.executionBuild(tenantId, rootExecutionId))?.latest.buildSequence,
-    },
-  };
-};
+/** What the lift and the cancel read and write: the operator's commands' own surface (the proof checked the rank already). */
+const surfaceOf = (sources: HoldPolicySources): HoldSurface => ({
+  leases: leasingOf(sources.infrastructure).repository,
+  pauses: sources.infrastructure.pausedExecutions,
+  records: sources.infrastructure.records,
+  clock: sources.infrastructure.clock,
+});
 
 /**
  * Whether the tree is still held under the very hold it was listed with: the same epoch and reason, and no lift begun
@@ -131,18 +126,15 @@ export async function isStillHeld(sources: HoldPolicySources, tree: HeldTree): P
   const { hold } = await leasingOf(sources.infrastructure).repository.pauseOf(tree);
   return (
     hold?.holdEpoch === tree.hold.holdEpoch &&
+    // Stryker disable next-line ConditionalExpression: a hold's reason is set once per epoch (a raise on a held tree keeps the first reason and the epoch), so the epoch alone tells it; kept as the statement of what "this hold" is
     hold.reason === tree.hold.reason &&
     hold.liftAt === null
   );
 }
 
-/** How an automatic lift went: lifted, refused by the proof, or the hold was gone (lifted by another meanwhile). */
-type LiftOutcome = "lifted" | "refused" | "gone";
-
 /** Whether the strict proof of `hold-auto-lift.ts` lets this instance lift the tree. */
 async function isProven(sources: HoldPolicySources, looked: Looked): Promise<boolean> {
-  const { tree, record, workflow, policy } = looked;
-  if (!policy.autoLift.enabled || record === undefined) return false;
+  const { tree, record, policy, probe } = looked;
   const refusal = await autoLiftRefusalOf(
     {
       own: sources.own,
@@ -150,47 +142,58 @@ async function isProven(sources: HoldPolicySources, looked: Looked): Promise<boo
       configHashes: sources.configHashes,
       pausedExecutions: sources.infrastructure.pausedExecutions,
     },
-    {
-      tree,
-      record,
-      policy,
-      now: looked.now,
-      probe: workflow === undefined ? undefined : () => workflow.probe(tree, record),
-    },
+    { tree, record, policy, now: looked.now, probe },
   );
   return refusal === undefined;
 }
 
-/** Lifts the tree when the proof passes. */
-export async function autoLifted(sources: HoldPolicySources, looked: Looked): Promise<LiftOutcome> {
-  if (!(await isProven(sources, looked))) return "refused";
+/** Lifts the tree under its own lease, once proven; returns the hold's tick as done (lifted, or taken by another). */
+async function liftedUnderLease(
+  sources: HoldPolicySources,
+  looked: Looked,
+  buildId: string | undefined,
+): Promise<boolean> {
   const { tree } = looked;
-  const buildId = sources.own.ref?.buildId ?? "";
-  // one instance lifts a tree at a time, under the tree's own lease: another that proved it too finds it busy, then gone
+  // one instance lifts a tree at a time, under the tree's own lease: another that proved it too finds it busy
   const lease = await sources.takeLease(tree);
-  if (lease === undefined) return "gone";
-  let isLifted = false;
+  if (lease === undefined) return false;
   try {
-    if (await isStillHeld(sources, tree))
-      isLifted = await liftedTree(surfaceOf(sources), tree, {
-        ownerId: HOLD_POLICY_ACTOR,
-        operatorReason: `auto-lift: compatible build ${buildId}`,
-      });
+    if (!(await isStillHeld(sources, tree))) return false;
+    return await liftedTree(surfaceOf(sources), tree, {
+      ownerId: HOLD_POLICY_ACTOR,
+      operatorReason: `auto-lift: compatible build ${String(buildId)}`,
+    });
   } finally {
     await lease.release();
   }
+}
+
+/** Lifts the tree when the proof passes; `true` when nothing else is to be done this tick (lifted, or no longer this hold). */
+export async function autoLifted(sources: HoldPolicySources, looked: Looked): Promise<boolean> {
+  if (!(await isProven(sources, looked))) return false;
+  const { tree } = looked;
+  // Stryker disable next-line OptionalChaining: the look runs only on an instance whose build registered (holdPolicyLookOf returns at once otherwise)
+  const buildId = sources.own.ref?.buildId;
+  const isLifted = await liftedUnderLease(sources, looked, buildId);
   counted(sources, looked, HoldPolicyAction.AutoLift, isLifted ? "lifted" : "gone");
   if (isLifted)
     sources.log.warn(
       "hold.auto-lifted",
-      `the hold policy lifted execution ${tree.rootExecutionId} (${tree.hold.reason}, epoch ${String(tree.hold.holdEpoch)}) onto build ${buildId}, which proved it can continue it`,
+      `the hold policy lifted execution ${tree.rootExecutionId} (${tree.hold.reason}, epoch ${String(tree.hold.holdEpoch)}) onto build ${String(buildId)}, which proved it can continue it`,
       subjectOf(tree),
     );
-  return isLifted ? "lifted" : "gone";
+  return true;
 }
 
-/** How a timed cancel ended: the tree is gone (cancelled, or ended meanwhile), still held, or held because its undo is blocked. */
-type TtlOutcome = "ended" | "held" | "undo-blocked";
+/** How a timed cancel ended. */
+export enum TtlOutcome {
+  /** The tree ended (cancelled, or gone meanwhile), or its hold moved on: nothing more this tick. */
+  Ended = "ended",
+  /** It stays held: no ttl, not due, or a cancel that failed. */
+  Held = "held",
+  /** It stays held because its undo cannot run: escalated at once. */
+  UndoBlocked = "undo-blocked",
+}
 
 /** Cancels the tree with its undo once its `ttl` passed; fail closed. */
 export async function ttlCancelled(
@@ -200,7 +203,7 @@ export async function ttlCancelled(
   const { tree, workflow } = looked;
   const { ttl } = looked.policy;
   if (ttl === undefined || workflow === undefined || looked.now - tree.hold.heldAt < ttl)
-    return "held";
+    return TtlOutcome.Held;
   const output = await cancelHeldIn(
     surfaceOf(sources),
     {
@@ -214,18 +217,25 @@ export async function ttlCancelled(
     // under a new epoch or reason) since the look is not cancelled — the next tick decides on its new hold
     async (threadId, options) => {
       if (!(await isStillHeld(sources, tree)))
+        // Stryker disable next-line StringLiteral: the message is never shown — the cancel reports the error's code only
         throw new HoldMovedOn(`the hold of ${tree.rootExecutionId} the ttl was decided on is gone`);
       return workflow.cancel(threadId, options);
     },
   );
-  const [item] = output.items;
-  if (item?.code === HoldMovedOn.code) {
-    counted(sources, looked, HoldPolicyAction.TtlCancel, HeldChangeOutcome.Gone);
-    return "ended";
-  }
-  if (item?.outcome === HeldChangeOutcome.Failed) return ttlFailed(sources, looked, item.code);
-  counted(sources, looked, HoldPolicyAction.TtlCancel, item?.outcome ?? HeldChangeOutcome.Gone);
-  return "ended";
+  return ttlOutcomeOf(sources, looked, output.items[0]);
+}
+
+/** What a timed cancel's one item says: failed (its hold stands), or ended — cancelled, gone, or moved on. */
+function ttlOutcomeOf(
+  sources: HoldPolicySources,
+  looked: Looked,
+  item: HeldChange | undefined,
+): TtlOutcome {
+  const isFailed = item?.outcome === HeldChangeOutcome.Failed;
+  if (isFailed && item.code !== HoldMovedOn.code) return ttlFailed(sources, looked, item.code);
+  const ended = isFailed ? HeldChangeOutcome.Gone : (item?.outcome ?? HeldChangeOutcome.Gone);
+  counted(sources, looked, HoldPolicyAction.TtlCancel, ended);
+  return TtlOutcome.Ended;
 }
 
 /** A timed cancel that failed: the tree stays held; a blocked undo is escalated at once. */
@@ -239,8 +249,8 @@ function ttlFailed(
   counted(sources, looked, HoldPolicyAction.TtlCancel, isBlocked ? "undo-blocked" : "failed");
   sources.log.warn(
     isBlocked ? "hold.ttl-undo-blocked" : "hold.ttl-failed",
-    `the hold policy could not cancel held execution ${tree.rootExecutionId} after its ttl (${code ?? "unknown"}): it stays held`,
+    `the hold policy could not cancel held execution ${tree.rootExecutionId} after its ttl (${String(code)}): it stays held`,
     subjectOf(tree),
   );
-  return isBlocked ? "undo-blocked" : "held";
+  return isBlocked ? TtlOutcome.UndoBlocked : TtlOutcome.Held;
 }

@@ -9,9 +9,12 @@ import { HoldEscalationNotice } from "../../../channels/hold-targets.js";
 import { channelTargetOf } from "../../../channels/pause-targets.js";
 import type { Class } from "../../../components/injection.js";
 import { componentOf } from "../../../components/metadata.js";
+import { isBag } from "../../../components/option-keys.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import { HoldReason } from "../../../infrastructure/execution-hold.js";
 import { declarationOf } from "../../decorators/declaration.js";
+import type { WorkflowOptions } from "../../decorators/workflow.js";
+import type { FlowPath } from "../../ast.js";
 import { ComponentKind } from "../../runtime/records.js";
 import { flowClassesOf, withChildWorkflows } from "../child-workflow.js";
 
@@ -30,12 +33,18 @@ import { flowClassesOf, withChildWorkflows } from "../child-workflow.js";
  * Loaded with the assembly, never by the root import. Messages name classes and fields, never a value.
  */
 
+/** A workflow of the application, as the rules read it. */
+interface DeclaredWorkflow {
+  readonly cls: Class;
+  readonly options: WorkflowOptions;
+}
+
 /** Where a policy is declared: the application or a workflow, by name. */
 interface Declared {
   readonly owner: string;
   readonly policy: HoldPolicy;
   /** The workflows a `ttl` of it reaches: the workflow itself, or every workflow of the application. */
-  readonly workflows: readonly Class[];
+  readonly workflows: readonly DeclaredWorkflow[];
 }
 
 /** One reason's policy at a level, read as JavaScript may have written it. */
@@ -44,20 +53,19 @@ const reasonPolicyOf = (policy: HoldPolicy, reason: HoldReason): HoldReasonPolic
 
 /** The escalation policies a level sets (its inherited one, each reason's object), with where. */
 function escalationsOf(policy: HoldPolicy): readonly [string, HoldEscalationPolicy][] {
-  const found: [string, HoldEscalationPolicy][] = [];
-  if (policy.escalation !== undefined) found.push(["escalation", policy.escalation]);
-  for (const reason of Object.values(HoldReason)) {
-    const escalation = reasonPolicyOf(policy, reason)?.escalation;
-    if (typeof escalation === "object") found.push([`${reason}.escalation`, escalation]);
-  }
-  return found;
+  const levels: readonly [string, unknown][] = [
+    ["escalation", policy.escalation],
+    ...Object.values(HoldReason).map((reason): [string, unknown] => [
+      `${reason}.escalation`,
+      reasonPolicyOf(policy, reason)?.escalation,
+    ]),
+  ];
+  return levels.filter((level): level is [string, HoldEscalationPolicy] => isBag(level[1]));
 }
 
-const isPositive = (value: unknown): boolean =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
+const isPositive = (value: unknown): boolean => Number.isFinite(value) && Number(value) > 0;
 
-const isAge = (value: unknown): boolean =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0;
+const isAge = (value: unknown): boolean => Number.isFinite(value) && Number(value) >= 0;
 
 /** The durations of one reason's policy that are not durations. */
 function reasonDurationProblems(policy: HoldPolicy, reason: HoldReason): readonly string[] {
@@ -66,7 +74,7 @@ function reasonDurationProblems(policy: HoldPolicy, reason: HoldReason): readonl
   if (own?.ttl !== undefined && !isPositive(own.ttl))
     problems.push(`${reason}.ttl is no positive duration`);
   const lift = own?.autoLift;
-  if (typeof lift === "object" && lift.minHoldAge !== undefined && !isAge(lift.minHoldAge))
+  if (isBag(lift) && lift.minHoldAge !== undefined && !isAge(lift.minHoldAge))
     problems.push(`${reason}.autoLift.minHoldAge is no duration of 0 or more`);
   return problems;
 }
@@ -88,9 +96,9 @@ function durationProblems(policy: HoldPolicy): readonly string[] {
 function countProblems(policy: HoldPolicy): readonly string[] {
   return Object.values(HoldReason).flatMap((reason) => {
     const lift = reasonPolicyOf(policy, reason)?.autoLift;
-    if (typeof lift !== "object" || lift.maxAttempts === undefined) return [];
+    if (!isBag(lift) || lift.maxAttempts === undefined) return [];
     const { maxAttempts } = lift;
-    return Number.isInteger(maxAttempts) && maxAttempts >= 1
+    return Number.isInteger(maxAttempts) && Number(maxAttempts) >= 1
       ? []
       : [`${reason}.autoLift.maxAttempts is no whole number from 1`];
   });
@@ -119,55 +127,62 @@ function channelProblems(policy: HoldPolicy, listed: ReadonlySet<Class>): readon
 const hasTtl = (policy: HoldPolicy): boolean =>
   Object.values(HoldReason).some((reason) => reasonPolicyOf(policy, reason)?.ttl !== undefined);
 
-/** The name a step is told by. */
-function stepNameOf(cls: Class): string {
-  const tool = componentOf(cls);
-  return (tool?.kind === "tool" ? tool.meta.name : declarationOf(cls)?.options.name) ?? cls.name;
+/** `@Workflow`'s options of a class; none for any other class (a JavaScript caller may list one). */
+function workflowOptionsOf(cls: Class): WorkflowOptions | undefined {
+  const declared = declarationOf(cls);
+  return declared?.kind === ComponentKind.Workflow ? declared.options : undefined;
 }
 
-/** The steps of one flow class whose effect a cancel does not undo. */
-function undoneNot(node: Class): readonly Class[] {
-  const declared = declarationOf(node);
-  if (declared?.kind === ComponentKind.Action)
-    return declared.options.effect === "read-only" || declared.options.compensateWith !== undefined
-      ? []
-      : [node];
-  if (declared?.kind !== ComponentKind.Agent) return [];
-  return (declared.options.tools ?? []).filter((tool) => {
+/** The names of an agent's tools a cancel does not undo: any that is not read-only. */
+function toolsNotUndone(tools: readonly Class[] | undefined): readonly string[] {
+  if (tools === undefined) return [];
+  return tools.flatMap((tool) => {
     const component = componentOf(tool);
-    return component?.kind === "tool" && component.meta.effect !== "read-only";
+    return component?.kind === "tool" && component.meta.effect !== "read-only"
+      ? [component.meta.name]
+      : [];
   });
 }
 
+/** The names of the steps of one flow class whose effect a cancel does not undo. */
+function undoneNot(node: Class): readonly string[] {
+  const declared = declarationOf(node);
+  if (declared?.kind === ComponentKind.Agent) return toolsNotUndone(declared.options.tools);
+  if (declared?.kind !== ComponentKind.Action) return [];
+  const { effect, compensateWith, name } = declared.options;
+  return effect === "read-only" || compensateWith !== undefined ? [] : [name];
+}
+
+/** The flow of a class that is no workflow: none. */
+// Stryker disable next-line ArrayDeclaration: never read — `withChildWorkflows` of a workflow gives workflows only
+const NO_FLOW: readonly FlowPath[] = [];
+
 /** The steps of a workflow and of the children it launches that a cancel does not undo, each once. */
-function stepsWithoutUndo(workflow: Class): readonly Class[] {
-  const steps = new Set<Class>();
-  for (const one of withChildWorkflows([workflow])) {
-    const declared = declarationOf(one);
-    if (declared?.kind !== ComponentKind.Workflow) continue;
-    for (const node of flowClassesOf(declared.options.flow))
-      for (const step of undoneNot(node)) steps.add(step);
-  }
-  return [...steps];
+function stepsWithoutUndo(workflow: Class): readonly string[] {
+  const flows = withChildWorkflows([workflow]).map(
+    // Stryker disable next-line OptionalChaining: `withChildWorkflows` of a workflow gives workflows only, each with its options
+    (one) => workflowOptionsOf(one)?.flow ?? NO_FLOW,
+  );
+  return [...new Set(flows.flatMap((flow) => flowClassesOf(flow).flatMap(undoneNot)))];
 }
 
 /** Where a policy is declared in the application: its own, then each workflow's. */
 function declaredOf(options: ApplicationOptions): readonly Declared[] {
-  const workflows = withChildWorkflows(options.workflows).filter(
-    (one) => declarationOf(one)?.kind === ComponentKind.Workflow,
-  );
-  const found: Declared[] =
+  const workflows = withChildWorkflows(options.workflows).flatMap((cls) => {
+    const declared = workflowOptionsOf(cls);
+    return declared === undefined ? [] : [{ cls, options: declared }];
+  });
+  const own: readonly Declared[] =
     options.holdPolicy === undefined
       ? []
       : [{ owner: options.name, policy: options.holdPolicy, workflows }];
-  for (const workflow of workflows) {
-    const declared = declarationOf(workflow);
-    const policy =
-      declared?.kind === ComponentKind.Workflow ? declared.options.holdPolicy : undefined;
-    if (policy !== undefined)
-      found.push({ owner: declared?.options.name ?? workflow.name, policy, workflows: [workflow] });
-  }
-  return found;
+  const each = workflows.flatMap((workflow): Declared[] => {
+    const policy = workflow.options.holdPolicy;
+    return policy === undefined
+      ? []
+      : [{ owner: workflow.options.name, policy, workflows: [workflow] }];
+  });
+  return [...own, ...each];
 }
 
 /** The problems of one declared policy. */
@@ -191,12 +206,12 @@ function problemsOf(declared: Declared, listed: ReadonlySet<Class>): RuleViolati
   ];
   if (!hasTtl(policy)) return found;
   for (const workflow of declared.workflows) {
-    const missing = stepsWithoutUndo(workflow).map(stepNameOf);
+    const missing = stepsWithoutUndo(workflow.cls);
     if (missing.length > 0)
       found.push(
         violation(
           "hold-policy.ttl-without-undo",
-          `${owner}: holdPolicy sets a ttl, but a cancel of ${declarationOf(workflow)?.options.name ?? workflow.name} does not undo ${missing.join(", ")} — give each action a compensateWith (a tool cannot be undone), or drop the ttl`,
+          `${owner}: holdPolicy sets a ttl, but a cancel of ${workflow.options.name} does not undo ${missing.join(", ")} — give each action a compensateWith (a tool cannot be undone), or drop the ttl`,
           [owner, ...missing],
         ),
       );

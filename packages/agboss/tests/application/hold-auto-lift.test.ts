@@ -333,3 +333,38 @@ describe("#1552 AC2 (a): a mismatched model snapshot", () => {
     expect(await autoLiftRefusalOf(await sourcesOf(), sameFacts)).toBe("same-build");
   });
 });
+
+describe("#1552 AC2 (a): the proof's edges", () => {
+  it("a reason other than a model snapshot needs no attested build: an unattested one, or none checked at all, lifts", async () => {
+    expect(
+      await autoLiftRefusalOf(
+        await sourcesOf({ build: { status: BuildStatus.Unattested } }),
+        factsOf(),
+      ),
+    ).toBeUndefined();
+    expect(
+      await autoLiftRefusalOf(await sourcesOf({ build: undefined }), factsOf()),
+    ).toBeUndefined();
+  });
+
+  it("the rank is read again from the store, not the instance's cache: a rollback's new rank counts at once", async () => {
+    const sources = await sourcesOf();
+    const latest: BuildRef = {
+      buildId: "build-4",
+      snapshotHash: snapshotHashOf(OLD),
+      buildSequence: 6,
+    };
+    taken = { application: "shop", started: latest, latest };
+    expect(await autoLiftRefusalOf(sources, factsOf())).toBe("lower-rank");
+    // `agboss snapshots activate` gave this build the highest rank meanwhile
+    rank = 7;
+
+    expect(await autoLiftRefusalOf(sources, factsOf())).toBeUndefined();
+  });
+
+  it("a root whose record is gone names no workflow: refused before any resting point is read", async () => {
+    expect(await autoLiftRefusalOf(await sourcesOf(), factsOf({ record: undefined }))).toBe(
+      "unknown-workflow",
+    );
+  });
+});
