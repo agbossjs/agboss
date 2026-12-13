@@ -58,6 +58,8 @@
     "vitest.mutation-erasure.config.ts",
     "vitest.mutation-holdout.config.ts",
     "vitest.mutation-replay.config.ts",
+    "vitest.mutation-shadow.config.ts",
+    "vitest.mutation-gemini.config.ts",
     "vitest.mutation-manifest.config.ts",
     "vitest.mutation-resume.config.ts",
     "vitest.mutation-pause-poll.config.ts",

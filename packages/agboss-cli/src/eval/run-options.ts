@@ -16,7 +16,8 @@ const commandOf = (context: CommandContext): string => {
     verb === "score-traces" ||
     verb === "variants" ||
     verb === "calibrate" ||
-    verb === "matrix"
+    verb === "matrix" ||
+    verb === "shadow-replay"
   )
     return `eval ${verb}`;
   return COMMAND;

@@ -65,6 +65,52 @@ npx agboss eval matrix \
 - It never writes a profile file or a baseline. To block on a regression use `agboss eval diff` (exit `5`) or
   `agboss gate run`; to adopt the winner, change `src/config/` or the base decorators in a reviewed change.
 
+### Step B2 — Last week's production traffic through the candidate (`eval shadow-replay`)
+
+Before a cutover, replay real kept executions through the candidate — an `agboss executions export` file, or read-only
+from the live history — without firing a single live tool, MCP call, knowledge-base fetch, action, A2A request,
+channel message or database write. Every boundary answers from a cassette of what that execution did, only the
+candidate's `@ModelProvider` reaches the network, the stores are in memory, the business clock is pinned at each
+execution's start, and masked PII is replaced by deterministic surrogates under the project's salt (never the
+production key). A cap is required (`--max-spend` or `--max-tokens`; exit `2` without one):
+
+```bash
+# a week of one tenant's traffic, exported (the export needs the store's credentials; the replay does not)
+npx agboss executions export --tenant acme --since 7d --out .agboss/traces.jsonl
+
+# the candidate replays it; one cap for every model call
+npx agboss eval shadow-replay \
+  --records .agboss/traces.jsonl \
+  --profile candidate-model \
+  --concurrency 4 \
+  --max-spend 2.00 \
+  --report .agboss/eval/shadow.json \
+  --json
+
+# or a deterministic fifth of the live history, read-only
+npx agboss eval shadow-replay --tenant acme --since 7d --sample 0.2 --profile candidate-model --max-tokens 400000 --json
+```
+
+- Read `result.divergence`: `matched`, `route-changed` (its route or finish changed within the frozen world),
+  `diverged-boundary` (it called a tool, MCP tool, knowledge base or action with arguments production never used — or
+  reached the network, `network fetch` / `net.connect` — and was halted there), `new-pause` / `missing-pause` (a pause
+  production did not open / one it was answered at that the candidate never opened), `new-error` / `resolved-error`.
+- `result.replays[]` names, for each divergence, the boundary (`{ boundary, name }`), the pause target or the error code
+  — never an argument, an input, an output or a text. `result.byRoute` groups the shifts by the kept route signature,
+  `result.byStart` by start; `result.kept` and `result.candidate` hold USD, tokens and latency p50/p95.
+- A `diverged-boundary` replay is not a verdict on the candidate: production never answered that call, so the replay
+  cannot tell what would have happened. Look at it as a case to promote (`eval mine-traces`, Playbook 2), never as a
+  pass. A failed kept execution keeps no calls of the step that failed: a candidate that gets past it and calls out
+  diverges there.
+- Exit `8` (`eval.budget-exceeded`) means the cap stopped it before every selected execution ran (`result.notReplayed`):
+  raise the cap or narrow the window (`--workflow`, `--since`, `--limit`, `--sample`), never read a partial breakdown as
+  the whole. Compacted, running and operator-stopped executions are skipped and counted in `result.skipped`.
+- What guarantees no declared boundary runs live is the cassette (a frozen tool, action, knowledge base or MCP call never
+  runs its own code; a miss halts the replay). The network block is defence in depth for stray calls of code the replay does
+  not freeze — an in-process guard over Node's modules, not a sandbox: native code or a module that kept a function from
+  before the block is outside it.
+- It is a diagnostic: it never writes to the production history or ledger, never writes a profile or a baseline.
+
 ### Step C — Budget-capped stability run & boundary comparison of the chosen candidate
 
 ```bash

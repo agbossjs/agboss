@@ -28,6 +28,8 @@ import {
 } from "../../src/testing/gateway/fake-payment-gateway.js";
 import { ModelCallFailedError } from "../../src/testing/script.js";
 import { RescoreBudgetExceeded } from "../../src/eval/rescore/rescorer.js";
+import { ShadowBoundaryError } from "../../src/eval/shadow/shadow-boundary-error.js";
+import { ShadowBoundary } from "../../src/eval/shadow/shadow-kinds.js";
 import { CalibrateBudgetExceeded } from "../../src/eval/calibrate/live-runner.js";
 import { EvalDraftNameTakenError } from "../../src/eval/seed/draft-of-run.js";
 import { HoldoutRefusal, HoldoutUnavailableError } from "../../src/eval/holdout/refusal.js";
@@ -39,6 +41,7 @@ export const plainFixtures: Readonly<Record<string, object>> = Object.fromEntrie
   fx(ProfileError, { message }),
   fx(EvalDraftNameTakenError, { message }),
   fx(RescoreBudgetExceeded, { message }),
+  fx(ShadowBoundaryError, { miss: { boundary: ShadowBoundary.Tool, name: "lookup-tool" } }),
   fx(CalibrateBudgetExceeded, { message }),
   fx(HoldoutStoreError, { reason: "conflict" }),
   fx(HoldoutUnavailableError, { reason: HoldoutRefusal.NoStore }),

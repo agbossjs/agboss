@@ -5,6 +5,7 @@ import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
+import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -125,6 +126,14 @@ export const SHARDS = {
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
   replay: replay.replayShard(),
+  // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
+  // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
+  shadow: {
+    configFile: "vitest.mutation-shadow.config.ts",
+    mutate: ["src/eval/shadow/*.ts"],
+  },
+  // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
+  gemini: gemini.geminiShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

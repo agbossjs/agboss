@@ -9304,6 +9304,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     readonly scrubStorage: () => Promise<StorageScrub>;
+    watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
 }

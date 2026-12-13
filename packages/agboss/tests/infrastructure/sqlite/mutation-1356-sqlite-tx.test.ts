@@ -14,6 +14,7 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-mutex.js";
 import {
   inSqliteOperation,
+  outsideSqliteOperation,
   ServedGroups,
 } from "../../../src/infrastructure/sqlite/sqlite-served.js";
 import {
@@ -489,6 +490,33 @@ describe("#1356: the mark of a served request", () => {
         }),
       ).toBeUndefined();
     });
+  });
+});
+
+describe("#1555: work outside every operation", () => {
+  it("a continuation of work started outside an operation is not marked as one, whoever started it, and the work's value is returned", async () => {
+    const owner = {};
+    const groups = new ServedGroups(owner);
+    const value = await inSqliteOperation(owner, async () => {
+      const outside = outsideSqliteOperation(async () => {
+        await Promise.resolve();
+        expect(
+          settle(() => {
+            groups.assertServed();
+          }),
+        ).toBeUndefined();
+        return "started outside";
+      });
+      // the operation's own continuation is still marked
+      await Promise.resolve();
+      expect(
+        settle(() => {
+          groups.assertServed();
+        }),
+      ).toBeInstanceOf(Error);
+      return outside;
+    });
+    expect(value).toBe("started outside");
   });
 });
 

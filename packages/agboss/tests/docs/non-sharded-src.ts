@@ -1111,7 +1111,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/metrics/metrics-observer.ts",
   ]),
   ...reviewed("the model call's gate, queue and attempts: no spend rule (the usage is sharded)", [
-    "src/models/calls/event-stream.ts",
     "src/models/calls/input-refusal.ts",
   ]),
   ...reviewed(

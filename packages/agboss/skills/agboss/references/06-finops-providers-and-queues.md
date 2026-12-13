@@ -217,8 +217,8 @@ or a transport with `complete(request)`.
 - **The cascade**: a component's `modelProvider`, else its `@Workflow({ modelProvider })`, else the
   application's. A model nothing in the cascade serves, or a component that names no model and no
   provider, is `[model.missing-provider]`, at assembly, before any call.
-- **A model's kind is its provider's**: a `ModelDriver` (what the three driver functions return) speaks chat (`OpenRouterDriver`,
-  `OpenAiCompatibleDriver`, or a transport class) or decisions (`DecisionsDriver` — Jev and the
+- **A model's kind is its provider's**: a `ModelDriver` (what the driver functions return) speaks chat (`OpenRouterDriver`,
+  `OpenAiCompatibleDriver`, `GeminiDriver`, `VertexGeminiDriver`, or a transport class) or decisions (`DecisionsDriver` — Jev and the
   other decision models in `DECISION_MODELS`, for routers, guardrails, decision judges and arbiters). A chat model
   on a decisions provider, or a decision model on a chat one, is `[model.incompatible-provider]`. So
   the application's `modelProvider` is the chat one, and a router, guardrail or arbiter on Jev names
@@ -356,6 +356,11 @@ served model's endpoints: a pinned host that does not serve it, or no allowed ho
 quantization, is `[model.no-matching-endpoint]`; the endpoints are never asked at start. Other drivers'
 options: `OpenAiCompatibleDriver({ baseUrl, apiKey?, headers?, requestFields? })` (the request fields an
 OpenAI-compatible server takes beyond the Chat Completions ones), `DecisionsDriver({ baseUrl, apiKey?, headers?, path?, knownModels? })`.
+Gemini speaks its own API on no SDK (#1518): `GeminiDriver({ apiKey: secret("GEMINI_API_KEY"), baseUrl?, headers? })` (Google AI Studio)
+and `VertexGeminiDriver({ project, location, credentials: secret("GCP_SERVICE_ACCOUNT_JSON"), tokenUrl?, headers? })` (Vertex AI, a region or
+`"global"`; the service-account key's JSON is exchanged for an OAuth2 token, signed with `node:crypto`, never read from the machine's own
+credentials); thinking is `Reasoning.on({ budget })` on Gemini 2.5 and `Reasoning.on({ effort })` on Gemini 3, the thinking is billed as output,
+and an explicit `PromptCaching.on(…)` on a Gemini model is `[model.unsupported-setting]` (its caching is automatic).
 A fallback hop must be of the same kind as its provider (`[model.incompatible-fallback-provider]`),
 and a chain may not loop (`[model-provider.fallback-cycle]`).
 

@@ -85,6 +85,8 @@ export const TIMEOUTS_MS = {
   erasure: 120_000,
   holdout: 120_000,
   replay: 120_000,
+  shadow: 120_000,
+  gemini: 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
   "cli-supply-chain": 120_000,
@@ -94,6 +96,7 @@ export const TIMEOUTS_MS = {
   "cli-trust-approvals": 120_000,
   "cli-trust-gate-run": 120_000,
   "cli-eval-matrix": 120_000,
+  "cli-eval-shadow": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
 };
