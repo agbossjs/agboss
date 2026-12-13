@@ -5,6 +5,8 @@ import type { RecordedRerankerMeta } from "../rag/reranker.decorator.js";
 import { RerankFailurePolicy, type KnowledgeSource } from "../rag/types.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { AgentsConfigOf } from "../config/types.js";
+import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
+import type { RagEmbeddingUse } from "../workflow.js";
 import type { Class, Token } from "./injection.js";
 import { componentOf, requireComponent } from "./metadata.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
@@ -94,6 +96,22 @@ const rerankSettingOf = (meta: RagMeta): { readonly rerank?: RagRerankSetting } 
   return { rerank: { reranker: name, candidates, onFailure } };
 };
 
+/** A knowledge base's embedding model for describe and `configHash` (#1519); none without `embeddingModel`. */
+const embeddingSettingOf = (
+  cls: Class,
+): { readonly embedding?: { model: string; dimensions?: number; provider?: string } } => {
+  const [use] = ragEmbeddingsOf([cls]);
+  if (use === undefined) return {};
+  const { model, dimensions, modelProvider } = use;
+  return {
+    embedding: {
+      model,
+      ...(dimensions === undefined ? {} : { dimensions }),
+      ...(modelProvider === undefined ? {} : { provider: modelProvider }),
+    },
+  };
+};
+
 /** An agent's knowledge bases as config entries (describe, profiles, `configHash`). */
 export const ragSettings = (
   agent: AgentMeta,
@@ -101,8 +119,38 @@ export const ragSettings = (
   (agent.rag ?? []).map((cls) => {
     const meta = ragMeta(cls);
     const { name, topK, scope } = meta;
-    return { name, topK, scope, ...rerankSettingOf(meta) };
+    return { name, topK, scope, ...rerankSettingOf(meta), ...embeddingSettingOf(cls) };
   });
+
+/**
+ * The embedding models of knowledge bases (#1519), each `@Rag` that names one: its name, model, `dimensions`
+ * and the `name` of the provider it names (`embeddingProvider`, read off its `@ModelProvider`).
+ */
+export const ragEmbeddingsOf = (rags: readonly Class[]): readonly RagEmbeddingUse[] =>
+  rags.flatMap((cls) => {
+    const { name, embeddingModel, dimensions, embeddingProvider } = ragMeta(cls);
+    if (embeddingModel === undefined) return [];
+    const named = providerNameOf(embeddingProvider);
+    return [
+      {
+        name,
+        model: embeddingModel,
+        ...(named === undefined ? {} : { modelProvider: named }),
+        ...(dimensions === undefined ? {} : { dimensions }),
+      },
+    ];
+  });
+
+/** The `@ModelProvider` classes knowledge bases name for their embeddings (`embeddingProvider`, #1519). */
+export const ragEmbeddingProvidersOf = (rags: readonly Class[]): readonly Class[] =>
+  rags.flatMap((cls) => {
+    const { embeddingProvider } = ragMeta(cls);
+    return isModelProviderClass(embeddingProvider) ? [embeddingProvider] : [];
+  });
+
+/** The `name` of a `@ModelProvider` class; none for a class that is no provider (assembly reports it). */
+const providerNameOf = (cls: unknown): string | undefined =>
+  isModelProviderClass(cls) ? modelProviderOf(cls).name : undefined;
 
 /** The `@RagReranker` classes of knowledge bases, for the container. */
 export const rerankerClassesOf = (rags: readonly Class[]): Class[] =>

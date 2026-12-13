@@ -216,6 +216,12 @@ const NOT_COMPONENTS: Readonly<Record<string, string>> = {
   AnthropicDriver: "a driver factory (#1517): settings for a model provider, not a class",
   GeminiDriver: "a driver factory (#1518): settings for a model provider, not a class",
   VertexGeminiDriver: "a driver factory (#1518): settings for a model provider, not a class",
+  OpenAiCompatibleEmbeddingsDriver:
+    "a driver factory (#1519): settings for an embeddings model provider, not a class",
+  GeminiEmbeddingsDriver:
+    "a driver factory (#1519): settings for an embeddings model provider, not a class",
+  VertexGeminiEmbeddingsDriver:
+    "a driver factory (#1519): settings for an embeddings model provider, not a class",
   BeforeTool: "a method decorator (of a @ToolInterceptor)",
   AfterTool: "a method decorator (of a @ToolInterceptor)",
   AfterToolError: "a method decorator (of a @ToolInterceptor, #1527)",

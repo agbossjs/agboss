@@ -32,7 +32,7 @@ const CANCEL_WAIT = 500 as Milliseconds;
 /** What the case saw: the cancel answered while the work ran, and its promise. */
 interface Seen {
   isAnsweredDuringWork: boolean;
-  cancel: Promise<void> | undefined;
+  cancel: Promise<boolean> | undefined;
 }
 
 /** The write's work: its row, then the cancel asked and waited for, a bounded while. */

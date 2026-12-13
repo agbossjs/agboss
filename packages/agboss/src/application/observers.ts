@@ -17,6 +17,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { InstanceMetrics } from "../metrics/instance-metrics.js";
 import { auditLogWriterOf, type AuditLogWriter } from "../app/execution-leases.js";
+import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { executionControlOf } from "../app/execution-control.js";
 import { componentOf } from "../components/metadata.js";
@@ -76,6 +77,8 @@ export async function observersOf(
   readonly auditLog: AuditLogWriter;
   /** Counts an execution left to a newer build for its snapshot's format (#1465); none without a meter provider. */
   readonly onNewerFormat: (() => void) | undefined;
+  /** Counts what the hold policy did on its own (#1552); none without a meter provider. */
+  readonly onHoldPolicyAction: ((record: HoldPolicyActionRecord) => void) | undefined;
 }> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
   const metrics = await instanceMetricsOf(meterProvider, parts);
@@ -100,6 +103,12 @@ export async function observersOf(
         ? undefined
         : () => {
             metrics.resumeSkippedNewerFormat.add(1);
+          },
+    onHoldPolicyAction:
+      metrics === undefined
+        ? undefined
+        : (record) => {
+            metrics.holdPolicyActions.add(1, { ...record });
           },
   };
 }

@@ -17,6 +17,8 @@ import type {
   WorkflowExecutionLimits,
   WorkflowOptions,
 } from "../../flow/decorators/workflow.js";
+import type { HoldPolicy } from "../../application/hold-policy.js";
+import { HoldReason } from "../../infrastructure/execution-hold.js";
 import { optionKeys } from "../option-keys.js";
 import { LOOP_POLICY_KEYS } from "./flow.js";
 
@@ -51,6 +53,16 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
   "redactionModel",
   "redactionValues",
   "transcriptionMaxTokens",
+]);
+
+/** The keys of `holdPolicy` (#1552): the escalation every reason inherits, and one policy per reason. */
+const HOLD_POLICY_KEYS = optionKeys<HoldPolicy>()([
+  "escalation",
+  HoldReason.RestoredValueInvalid,
+  HoldReason.NoCompatibleBuild,
+  HoldReason.CheckpointUnreadable,
+  HoldReason.RequiredInputMissing,
+  HoldReason.ModelSnapshotMismatch,
 ]);
 
 const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
@@ -108,8 +120,10 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "guardrails",
     "toolInterceptors",
     "defaults",
+    "holdPolicy",
   ],
   {
+    holdPolicy: HOLD_POLICY_KEYS,
     executionLimits: optionKeys<ApplicationExecutionLimits>()([
       "childClaimTimeout",
       "shutdownTimeout",
@@ -147,8 +161,10 @@ export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
     "memory",
     "filePolicy",
     "promptVariables",
+    "holdPolicy",
   ],
   {
+    holdPolicy: HOLD_POLICY_KEYS,
     defaults: WORKFLOW_DEFAULTS,
     executionLimits: optionKeys<WorkflowExecutionLimits>()([
       "maxSteps",

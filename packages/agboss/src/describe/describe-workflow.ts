@@ -40,6 +40,16 @@ const rerankText = (
     ? ""
     : `, reranked by ${rerank.reranker} from ${String(rerank.candidates)}, on failure ${rerank.onFailure}`;
 
+/** A knowledge base's embedding model as describe prints it (#1519). */
+const embeddingText = (
+  embedding:
+    | { readonly model: string; readonly dimensions?: number; readonly provider?: string }
+    | undefined,
+): string =>
+  embedding === undefined
+    ? ""
+    : `, embeds with ${embedding.model}${embedding.dimensions === undefined ? "" : ` (${String(embedding.dimensions)} dimensions)`}${embedding.provider === undefined ? "" : ` on ${embedding.provider}`}`;
+
 /**
  * Tools are built with a router that is never called and the contexts of a workflow outside an
  * application — describing needs no key, no network and no environment.
@@ -166,7 +176,8 @@ function settingsLines(
     limitsLine(agent, config),
     ...loopPolicyLines(agent, config),
     ...(agent.rag ?? []).map(
-      (kb) => `    rag: ${kb.name} (k ${String(kb.topK)}, ${kb.scope}${rerankText(kb.rerank)})`,
+      (kb) =>
+        `    rag: ${kb.name} (k ${String(kb.topK)}, ${kb.scope}${rerankText(kb.rerank)}${embeddingText(kb.embedding)})`,
     ),
   ];
 }

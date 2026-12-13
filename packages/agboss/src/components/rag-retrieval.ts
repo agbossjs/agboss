@@ -1,13 +1,18 @@
 import type { ModelCascade } from "../models/model-cascade.js";
-import { retrieveOf, type RagRuntime } from "../rag/rag-source.js";
+import { indexOf, retrieveOf, type RagRuntime } from "../rag/rag-source.js";
+import { usd } from "../units/index.js";
 import type {
   KnowledgeRetrieval,
   RagRetrieval,
+  RagIndexOptions,
+  RagIndexReport,
   RagRetrieveOptions,
   RagScopeKey,
 } from "../rag/types.js";
 import type { BoundReranker } from "../rag/rerank.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { UsageRecord } from "../finops/usage.js";
+import { collectingRagSpend } from "./embeddings.js";
 import type { WorkflowServices } from "../workflow.js";
 import type { Class } from "./injection.js";
 import type { RagMeta } from "./rag.js";
@@ -31,7 +36,9 @@ export function knowledgeRetrieveOf(
   services: WorkflowServices,
   fetchOver?: RagFetch,
 ): RagRuntime["retrieve"] {
-  const read: RagFetch = fetchOver ?? ((query, options) => retrieveOf(source, query, options));
+  const read: RagFetch = withEmbeddingSpend(
+    fetchOver ?? ((query, options) => retrieveOf(source, query, options)),
+  );
   const fetchOf =
     (query: string, signal: AbortSignal, key: RagScopeKey, filter: unknown) => (topK: number) =>
       read(query, {
@@ -53,6 +60,41 @@ export function knowledgeRetrieveOf(
       signal,
     });
   };
+}
+
+/**
+ * A read whose `Embeddings` spend joins its retrieval's (#1519): the pipeline charges what the source's
+ * embeddings spent, once — a record the source also returned in its own `usage` is not counted twice.
+ */
+export const withEmbeddingSpend =
+  (read: RagFetch): RagFetch =>
+  async (query, options) => {
+    const { value, records } = await collectingRagSpend(() => read(query, options));
+    if (records.length === 0) return value;
+    const own: readonly UsageRecord[] = (value as KnowledgeRetrieval).usage ?? [];
+    const seen = new Set(own);
+    const usage = [...own, ...records.filter((record) => !seen.has(record))];
+    return { ...value, usage } as KnowledgeRetrieval;
+  };
+
+/**
+ * A source's index build with what its `Embeddings` spent added to its report (#1519): the report's tokens
+ * and cost are the source's own plus its embeddings', counted once.
+ */
+export async function indexWithEmbeddingSpend(
+  source: object,
+  options: RagIndexOptions,
+): Promise<RagIndexReport | undefined> {
+  const { value: report, records } = await collectingRagSpend(() => indexOf(source, options));
+  if (records.length === 0) return report;
+  // a source with no index (no report) embedded nothing in it: records come with a report
+  return (
+    report && {
+      ...report,
+      tokens: records.reduce((sum, record) => sum + record.inputTokens, report.tokens ?? 0),
+      costUsd: usd(records.reduce((sum, record) => sum + record.costUsd, report.costUsd ?? 0)),
+    }
+  );
 }
 
 /** What the container binds to a `@Rag` instance it creates: its name, `topK` and retrieval pipeline. */

@@ -86,6 +86,8 @@ export interface WorkflowModels {
   readonly graph?: Pick<RuntimeGraph, "nodes">;
   /** Its knowledge bases' model rerankers (#703), by `name` and `model`. */
   readonly rerankers?: readonly ModelNamingRouter[];
+  /** Its knowledge bases' embedding models (#1519), by the `@Rag`'s `name` and its `embeddingModel`. */
+  readonly embeddings?: readonly ModelNamingRouter[];
   /** The application lists its own `FileTranscriber` (#899): the built-in's model is no use then. */
   readonly ownFileTranscriber?: unknown;
   /** The application lists its own `FileRedactor` (#899): the built-in's model is no use then. */
@@ -126,6 +128,7 @@ export function workflowModelUsesOf(
     interpreters: workflow.replyInterpreters,
     guardrails: guardrailUsesOf(workflow),
     rerankers: workflow.rerankers,
+    embeddings: workflow.embeddings?.map((one) => ({ ...one, modelKind: ModelKind.Embeddings })),
     builtInFileModels: workflow.ownFileTranscriber === undefined,
     builtInFileRedactor: workflow.ownFileRedactor === undefined,
   } satisfies Record<keyof ModelNamingComponents, unknown>;
@@ -149,17 +152,22 @@ function guardrailUsesOf(
   }));
 }
 
-type ResolutionRule = "model.missing-provider" | "model.incompatible-provider";
+type ResolutionRule =
+  "model.missing-provider" | "model.incompatible-provider" | "model.unserved-embedding-model";
 
 /** The rule a directory problem is reported as. */
 const ruleOf = (code: string): ResolutionRule =>
-  code === "model.incompatible-provider" ? code : "model.missing-provider";
+  code === "model.incompatible-provider" || code === "model.unserved-embedding-model"
+    ? code
+    : "model.missing-provider";
 
 const FIX: Readonly<Record<ResolutionRule, string>> = {
   "model.missing-provider":
     "set modelProvider on the component, its @Workflow or its @Application, and list the provider in @Application({ providers })",
   "model.incompatible-provider":
-    "a chat model needs a provider with a chat driver (OpenAiCompatibleDriver, OpenRouterDriver) or a transport, a decision model one with DecisionsDriver",
+    "a chat model needs a provider with a chat driver (OpenAiCompatibleDriver, OpenRouterDriver) or a transport, a decision model one with DecisionsDriver, an embedding model one with an embeddings driver",
+  "model.unserved-embedding-model":
+    "list one ModelKind.Embeddings provider that serves it (OpenAiCompatibleEmbeddingsDriver, GeminiEmbeddingsDriver, VertexGeminiEmbeddingsDriver), or name it with @Rag({ embeddingProvider })",
 };
 
 /** `[model.missing-provider]` / `[model.incompatible-provider]` for every model use no listed provider serves. */

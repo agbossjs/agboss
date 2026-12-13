@@ -38,6 +38,7 @@ import type { ModelUseKind } from "../../../src/models/uses.js";
 import { arbiterWorkflow, AnswerDto } from "./arbiter.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { LocalModelProvider } from "../providers.fixture.js";
+import { embeddingsProviderFor } from "./providers.js";
 
 /** The model each kind of model use is given: the keyless `local/llama`, or the one under test. */
 export type KindModels = Readonly<Record<ModelUseKind, string>>;
@@ -84,6 +85,8 @@ export function everyKindWorkflows(
     scope: RagScope.Tenant,
     topK: 2,
     reranker: DocsReranker,
+    embeddingModel: models.ragEmbeddings,
+    embeddingProvider: embeddingsProviderFor(providers.ragEmbeddings),
   })
   class DocsRag extends RagSource {
     protected override retrieve(): Promise<RagRetrieval> {

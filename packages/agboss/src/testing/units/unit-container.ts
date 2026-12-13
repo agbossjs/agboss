@@ -11,6 +11,7 @@ import { LiveJudgeModel } from "../../components/judge-call.js";
 import { ArbiterChatModel, ArbiterDecisionModel } from "../../flow/decorators/arbiter.js";
 import { LiveArbiterModel } from "../../flow/runtime/launch/arbiter-live.js";
 import { DecisionModel } from "../../components/decision-model.js";
+import { Embeddings } from "../../components/embeddings.js";
 import { ROUTER_FACTORY } from "../../components/runtime.js";
 import { LiveSpendRecorder, SpendRecorder } from "../../components/spend-recorder.js";
 import type { RuntimeContexts } from "../../flow/context/runtime-contexts.js";
@@ -34,6 +35,11 @@ const noDecisionModel = new UnavailableValue(
     `${dependant} injects DecisionModel, which a unit runner does not have — override the class that uses it`,
 );
 
+const noEmbeddings = new UnavailableValue(
+  (dependant) =>
+    `${dependant} injects Embeddings, which a unit runner does not have — pass services: [mockEmbeddings(model, deterministicHashVector(dimensions))]`,
+);
+
 /** What a runner adds to its container: values in place of classes (mocks), a list of what it created. */
 export interface UnitContainerExtras {
   readonly values?: ReadonlyMap<Token, unknown>;
@@ -54,6 +60,7 @@ export function unitContainer(
     ...fencedEffects.core,
     [ROUTER_FACTORY, noRouterFactory],
     [DecisionModel, noDecisionModel],
+    [Embeddings, noEmbeddings],
     ...contextValuesOf(contexts),
     [JudgeChatModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],
     [JudgeDecisionModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],

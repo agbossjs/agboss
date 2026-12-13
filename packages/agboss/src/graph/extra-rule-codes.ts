@@ -62,9 +62,17 @@ export type ExtraRuleCode =
   | "limits.loop-policy-invalid"
   | ContextRuleCode
   | DecoratorRuleCode
+  // a @Rag's embedding model served by one embeddings provider, its `dimensions` a whole number from 1 (#1519)
+  | "model.unserved-embedding-model"
+  | "rag.invalid-dimensions"
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode
+  // `holdPolicy`'s rules (#1552), reported at assembly by `src/flow/analyse/rules/hold-policy-rules.ts`
+  | "hold-policy.ttl-on-unreadable"
+  | "hold-policy.ttl-without-undo"
+  | "hold-policy.invalid-channel"
+  | "hold-policy.invalid-duration"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode

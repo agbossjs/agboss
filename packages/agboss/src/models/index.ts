@@ -127,8 +127,19 @@ export {
   type VertexGeminiDriverOptions,
 } from "./model-drivers.js";
 export {
+  GeminiEmbeddingsDriver,
+  OpenAiCompatibleEmbeddingsDriver,
+  VertexGeminiEmbeddingsDriver,
+  type EmbeddingsDriverLimits,
+  type GeminiEmbeddingsDriverOptions,
+  type OpenAiCompatibleEmbeddingsDriverOptions,
+  type VertexGeminiEmbeddingsDriverOptions,
+} from "./embeddings/embeddings-drivers.js";
+export { type EmbeddingTask } from "./handler.js";
+export {
   type ChatModelDriver,
   type DecisionsModelDriver,
+  type EmbeddingsModelDriver,
   type DriverConnectionSettings,
   type DriverHeaders,
   type ModelDriver,
@@ -138,6 +149,7 @@ export {
 export {
   type ChatDriverModelProviderOptions,
   type DecisionsDriverModelProviderOptions,
+  type EmbeddingsDriverModelProviderOptions,
   type DriverModelProviderBase,
   type DriverModelProviderOptions,
   type DriverModelProviderType,

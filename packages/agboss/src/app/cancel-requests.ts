@@ -15,6 +15,7 @@ import {
 } from "./interrupt-requests.js";
 import { InterruptMode } from "./interrupt-types.js";
 import { writeStopRequest } from "./stop-requests.js";
+import type { CancelRequestOptions } from "../infrastructure/execution-lease-contract.js";
 import { treeOf, WITHOUT_RECOVERY_KEY } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { rootTakeOf } from "./execution-leases.js";
@@ -70,7 +71,8 @@ export async function isEndedAtTakeover(
  * Writes a tree's cancel request, the one place every cancel path does (#1073): the lease store's
  * mark first (#909, the fence on every instance), then the tree key everything that decides
  * whether the tree goes on reads — the holder's watch, a lease taken over, the expiry look's two
- * checks. A cancel that wrote only the mark would not be seen by them.
+ * checks. A cancel that wrote only the mark would not be seen by them. With `options.expectedHoldEpoch` (#1552) both
+ * are written only while the tree is held at that epoch with no lift latched: `false` otherwise, nothing written.
  */
 export async function writeCancelRequest(
   parts: Pick<CancelParts, "leases" | "trees">,
@@ -81,17 +83,24 @@ export async function writeCancelRequest(
     /** `Stop` writes a stop request instead (#1341b) — with the mode of `request.mode`. */
     readonly kind?: InterruptKind;
   },
-): Promise<void> {
-  if (request.kind === InterruptKind.Stop)
-    return writeStopRequest(parts, tree, {
+  options?: CancelRequestOptions,
+): Promise<boolean> {
+  if (request.kind === InterruptKind.Stop) {
+    await writeStopRequest(parts, tree, {
       ...request,
       mode: request.mode ?? InterruptMode.AfterStep,
     });
+    return true;
+  }
   const { threadId } = request;
   const transition =
     threadId === undefined ? undefined : cancelTransitionOf({ ...tree, threadId }, request);
-  await parts.leases.requestCancel(tree, transition);
+  // #1552: a cancel bound to a hold the tree no longer has (lifted, held again) writes nothing at all
+  // an unbound request asks as it always did, the two arguments, and its mark always lands
+  if (options === undefined) await parts.leases.requestCancel(tree, transition);
+  else if (!(await parts.leases.requestCancel(tree, transition, options))) return false;
   await parts.trees.saveIfAbsentInTree(tree, CANCEL_REQUEST_KEY, requestValueOf(request));
+  return true;
 }
 
 /**

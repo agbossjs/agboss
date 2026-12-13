@@ -14,6 +14,7 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
+import { groupHeld, groupLines } from "./holds-groups.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -116,6 +117,13 @@ function selectionText(context: CommandContext): string {
   );
 }
 
+/** The tenant options of the list, repeated in the commands its groups recommend. */
+function tenantSelectionOf(context: CommandContext): string {
+  if (flagOption(context.values, "all-tenants")) return " --all-tenants";
+  const tenant = textOption(context.values, "tenant");
+  return tenant === undefined ? "" : ` --tenant ${tenant}`;
+}
+
 const changeLines = (context: CommandContext, verb: string, output: HeldChangeOutput): void => {
   context.say(
     `${output.dryRun ? "would " : ""}${verb}: ${String(output.changed)} of ${String(output.matched)} held${output.hasMore ? " (more match: call again)" : ""}`,
@@ -162,12 +170,20 @@ async function listPage(
     limit,
     ...(cursor === undefined ? {} : { cursor }),
   });
+  const groups = groupHeld(page.items, new Date(), tenantSelectionOf(context));
   context.say(`held: ${String(page.items.length)}`);
-  for (const held of page.items) context.say(`  ${heldLine(held)}`);
+  for (const group of groups) {
+    context.say("");
+    for (const line of groupLines(group)) context.say(line);
+    for (const held of page.items)
+      if (held.reason === group.reason && held.heldByBuildId === group.heldByBuildId)
+        context.say(`  ${heldLine(held)}`);
+  }
   if (page.nextCursor !== undefined) context.say(`  next: --cursor ${page.nextCursor}`);
   return {
     result: {
       items: page.items,
+      groups,
       truncated: page.nextCursor !== undefined,
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     },

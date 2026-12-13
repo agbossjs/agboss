@@ -66,6 +66,7 @@ export const TIMEOUTS_MS = {
   "fence-tree": 120_000,
   "fence-workers": 120_000,
   "fence-config": 120_000,
+  "hold-policy": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,
@@ -89,6 +90,7 @@ export const TIMEOUTS_MS = {
   steer: 120_000,
   shadow: 120_000,
   gemini: 120_000,
+  embeddings: 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
   "cli-supply-chain": 120_000,

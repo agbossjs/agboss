@@ -52,9 +52,21 @@ export function geminiTokensIn(text: string): number {
 }
 
 /**
+ * The tokens a Vertex AI embeddings body reports (#1519): the sum of its predictions' `token_count`s that are
+ * in the kept tail (each prediction carries its own); 0 when none.
+ */
+export function vertexEmbeddingTokensIn(text: string): number {
+  return [...text.matchAll(/"token_count"\s*:\s*(\d+)/g)].reduce(
+    (sum, match) => sum + Number(match[1]),
+    0,
+  );
+}
+
+/**
  * The tokens a body's usage reports: `total_tokens`, else an Anthropic body's input, cache and output (read from
- * its tail, its input from its head); else prompt + completion, with a Gemini body's `totalTokenCount`, or its
- * prompt, candidates and thinking; 0 when none.
+ * its tail, its input from its head); else prompt + completion (an OpenAI-compatible embeddings body: its prompt
+ * tokens); a Gemini body's `totalTokenCount`, else its prompt, candidates and thinking; a Vertex AI embeddings body's
+ * `token_count`s (#1519); 0 when none.
  */
 export function tokensIn(
   text: string,
@@ -67,8 +79,8 @@ export function tokensIn(
   if (anthropic !== undefined) return anthropic;
   const openAi =
     (lastNumber(text, "prompt_tokens") ?? 0) + (lastNumber(text, "completion_tokens") ?? 0);
-  // a body has the usage of one dialect only: the other adds nothing
-  return openAi + geminiTokensIn(text);
+  // a body has the usage of one dialect only: the others add nothing
+  return openAi + geminiTokensIn(text) + vertexEmbeddingTokensIn(text);
 }
 
 /**

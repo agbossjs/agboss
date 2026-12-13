@@ -3,3 +3,12 @@ export type { ApplicationExecutionLimits } from "../application/application.js";
 
 /** The `@Application({ deployment })` options (#1465, ADR-0043): the liveness row's interval and time to live, and the scale-to-zero rules. */
 export type { ApplicationDeploymentOptions } from "../application/deployment.js";
+
+/** The `@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` options (#1552): what the framework does on its own about a held tree. */
+export type {
+  HoldAutoLiftPolicy,
+  HoldEscalationPolicy,
+  HoldPolicy,
+  HoldReasonPolicy,
+  UnreadableHoldPolicy,
+} from "../application/hold-policy.js";

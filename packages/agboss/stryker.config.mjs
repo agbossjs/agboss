@@ -7,6 +7,7 @@ import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
+import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -92,6 +93,8 @@ export const SHARDS = {
   "fence-tree": ranges.fenceTreeShard(),
   "fence-workers": ranges.fenceWorkersShard(),
   "fence-config": ranges.fenceConfigShard(),
+  // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
+  "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),
   "cancel-x-pauses": ranges.cancelPausesShard(),
   // the ledger written (#1366): how a run's spend reaches the ledger and its turn, the spend of a thread's memory,
@@ -137,6 +140,8 @@ export const SHARDS = {
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
+  // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks
+  embeddings: embeddings.embeddingsShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

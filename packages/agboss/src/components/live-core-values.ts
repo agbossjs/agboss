@@ -4,6 +4,7 @@ import { LiveArbiterModel } from "../flow/runtime/launch/arbiter-live.js";
 import { DependantValue } from "./container/container.js";
 import { DecisionModel, LiveDecisionModel } from "./decision-model.js";
 import { LiveJudgeModel } from "./judge-call.js";
+import { Embeddings, LiveEmbeddings } from "./embeddings.js";
 import { JudgeChatModel, JudgeDecisionModel } from "./judge-decorators.js";
 import type { Token } from "./injection.js";
 import { LiveSpendRecorder, SpendRecorder } from "./spend-recorder.js";
@@ -23,7 +24,7 @@ export const MODEL_TOKENS = [
  * decision of a decisions model, charged to the step (#1313).
  */
 export const liveCoreValuesOf = (
-  services: Pick<WorkflowServices, "decide">,
+  services: Pick<WorkflowServices, "decide" | "embed">,
 ): [Token, unknown][] => [
   [JudgeChatModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],
   [JudgeDecisionModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],
@@ -34,4 +35,5 @@ export const liveCoreValuesOf = (
     DecisionModel,
     new DependantValue((dependant) => new LiveDecisionModel(dependant, services.decide)),
   ],
+  [Embeddings, new DependantValue((dependant) => new LiveEmbeddings(dependant, services.embed))],
 ];

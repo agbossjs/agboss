@@ -152,6 +152,7 @@ describe("#941 AC8: a cancel beats an expiry", () => {
       vi.spyOn(leases, "requestCancel").mockImplementation(async (tree) => {
         await mark(tree);
         marked();
+        return true;
       });
       const cancelled = app.cancel(THREAD);
       await isMarked;

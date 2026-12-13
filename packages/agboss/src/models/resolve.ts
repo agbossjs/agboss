@@ -42,9 +42,17 @@ export interface ProviderQuery {
 const canServe = (provider: RegisteredModelProvider, purpose: ModelKind): boolean => {
   const { driver } = driverOf(provider);
   if (driver !== undefined) return driver.kind === purpose;
+  // a custom class embeds nothing (#1519): embeddings come from an embeddings driver only
+  if (purpose === ModelKind.Embeddings) return false;
   return purpose === ModelKind.Chat
     ? hasProviderMethod(provider.type, "complete")
     : hasProviderMethod(provider.type, "decide");
+};
+
+/** Whether an embeddings provider serves `model` (#1519): its driver's `knownModels` list it, or it has none. */
+const servesModel = (provider: RegisteredModelProvider, model: string): boolean => {
+  const known = driverOf(provider).driver?.knownModels;
+  return known === undefined || known.includes(model);
 };
 
 /** The provider's driver, when it is a driver provider (#1313). */
@@ -114,6 +122,7 @@ export class ModelProviderDirectory {
       kind: "problem",
       problem: { code, key: query.key, value: query.model, model: query.model, supported },
     });
+    if (query.purpose === ModelKind.Embeddings) return this.#embeddingsFor(query, problem);
     if (query.modelProvider === undefined)
       return problem(
         "model.missing-provider",
@@ -137,6 +146,72 @@ export class ModelProviderDirectory {
       return problem(
         "model.incompatible-provider",
         `${name} does not serve ${query.purpose} models (it is a ${kindOf(provider)} provider)`,
+      );
+    return { kind: "resolved", provider };
+  }
+
+  /**
+   * The embeddings providers that serve `model` (#1519): of kind `ModelKind.Embeddings`, whose driver lists
+   * the model or lists none.
+   */
+  servingEmbeddings(model: string): readonly RegisteredModelProvider[] {
+    return this.providers.filter(
+      (provider) => canServe(provider, ModelKind.Embeddings) && servesModel(provider, model),
+    );
+  }
+
+  /**
+   * An embedding model's provider (#1519): the one named, which must be an embeddings provider that serves the
+   * model; none named, the one embeddings provider of the application that serves it — a profile swaps a
+   * cloud provider for a local one with no change to the code. None, or several, is
+   * `[model.unserved-embedding-model]`.
+   */
+  #embeddingsFor(
+    query: ProviderQuery,
+    problem: (code: ModelProblem["code"], supported: string) => ProviderResolution,
+  ): ProviderResolution {
+    const unserved = (why: string): ProviderResolution =>
+      problem("model.unserved-embedding-model", why);
+    if (query.modelProvider === undefined) {
+      const serving = this.servingEmbeddings(query.model);
+      const [only] = serving;
+      if (only !== undefined && serving.length === 1) return { kind: "resolved", provider: only };
+      return unserved(
+        serving.length === 0
+          ? `no ModelKind.Embeddings provider of the application serves it (listed: ${names(this.providers)})`
+          : `${String(serving.length)} embeddings providers serve it (${names(serving)}) — name one`,
+      );
+    }
+    return this.#namedEmbeddings(query, query.modelProvider, problem);
+  }
+
+  /** A named provider of an embedding model: listed once, an embeddings one, serving the model. */
+  #namedEmbeddings(
+    query: ProviderQuery,
+    name: string,
+    problem: (code: ModelProblem["code"], supported: string) => ProviderResolution,
+  ): ProviderResolution {
+    const named = this.providers.filter((candidate) => candidate.options.name === name);
+    const [provider] = named;
+    if (provider === undefined)
+      return problem(
+        "model.missing-provider",
+        `modelProvider ${name} is not listed in @Application({ providers }) (listed: ${names(this.providers)})`,
+      );
+    if (named.length > 1)
+      return problem(
+        "model.duplicate-provider-name",
+        `${String(named.length)} model providers are named ${name}`,
+      );
+    if (!canServe(provider, ModelKind.Embeddings))
+      return problem(
+        "model.incompatible-provider",
+        `${name} does not serve embeddings models (it is a ${kindOf(provider)} provider)`,
+      );
+    if (!servesModel(provider, query.model))
+      return problem(
+        "model.unserved-embedding-model",
+        `${name} lists only ${(driverOf(provider).driver?.knownModels ?? []).join(", ")}`,
       );
     return { kind: "resolved", provider };
   }

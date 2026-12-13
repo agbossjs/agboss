@@ -248,7 +248,11 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
   it("marks a tree with no lease on its fence row alone: no seed lease row, every other column empty", () => {
     const connection = sqlite();
 
-    markedCancelRequested(connection.database, { tenantId: "t1", rootExecutionId: "root" }, 7);
+    markedCancelRequested(
+      connection.database,
+      { tenantId: "t1", rootExecutionId: "root" },
+      { now: 7 },
+    );
 
     expect({ ...rowOf(connection, "root") }).toEqual({
       tenant_id: "t1",
@@ -280,8 +284,8 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
     );
     const tree = { tenantId: "t1", rootExecutionId: "root" };
 
-    markedCancelRequested(connection.database, tree, 7);
-    markedCancelRequested(connection.database, tree, 9);
+    markedCancelRequested(connection.database, tree, { now: 7 });
+    markedCancelRequested(connection.database, tree, { now: 9 });
 
     expect({ ...rowOf(connection, "root") }).toMatchObject({ cancel_requested_at: 7 });
     expect({ ...rowOf(connection, "root", "execution_leases") }).toEqual({
@@ -298,7 +302,11 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
   it("marks only its own tenant's tree", () => {
     const connection = sqlite();
 
-    markedCancelRequested(connection.database, { tenantId: "t2", rootExecutionId: "root" }, 7);
+    markedCancelRequested(
+      connection.database,
+      { tenantId: "t2", rootExecutionId: "root" },
+      { now: 7 },
+    );
 
     expect(rowOf(connection, "root")).toBeUndefined();
     expect(rowOf(connection, "root", "execution_leases")).toBeUndefined();

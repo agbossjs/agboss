@@ -6,7 +6,8 @@ import type { LoadedGuardrail } from "../guardrails/assembly.js";
 import { resolvedModelProvidersOf, type WorkflowModels } from "../models/resolution.js";
 import { providerNameViolations, providerRuleViolations } from "../models/provider-mode-rules.js";
 import type { AssembledPii } from "../pii/assembly.js";
-import type { AssembledWorkflow, RerankerModelUse } from "../workflow.js";
+import type { AssembledWorkflow, RagEmbeddingUse, RerankerModelUse } from "../workflow.js";
+import { ragEmbeddingProvidersOf, ragEmbeddingsOf } from "./rag.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import { referencedModelProvidersOf, type ModelCascade } from "../models/model-cascade.js";
 import { withModelProviders } from "../models/config-cascade.js";
@@ -35,6 +36,8 @@ export interface ModelUsers extends PolicyModels {
   readonly replyInterpreters: readonly AssembledReplyInterpreter[];
   /** The knowledge bases' model rerankers (#703). */
   readonly rerankers: readonly RerankerModelUse[];
+  /** The knowledge bases' embedding models (#1519). */
+  readonly embeddings: readonly RagEmbeddingUse[];
   /** The model arbiters with their models resolved (#1313); none given: as declared. */
   readonly arbiters?: readonly ModelArbiterUse[];
 }
@@ -55,12 +58,13 @@ export function modelPartsOf(
   | "modelProviders"
   | "replyInterpreters"
   | "rerankers"
+  | "embeddings"
   | "ownFileTranscriber"
   | "ownFileRedactor"
   | "hasFileStore"
 > {
   const arbiters = users.arbiters ?? modelArbitersOf(graph.launches);
-  const { replyInterpreters, rerankers } = users;
+  const { replyInterpreters, rerankers, embeddings } = users;
   // a provider only a workflow or a component names is checked like a listed one (#1313)
   const referenced = referencedModelProvidersOf(cascade);
   const named = [
@@ -77,6 +81,7 @@ export function modelPartsOf(
     hasFileStore: hasFileStore(owner?.providers),
     replyInterpreters,
     rerankers,
+    embeddings,
     modelProviders: resolvedModelProvidersOf(
       owner?.providers,
       {
@@ -86,6 +91,7 @@ export function modelPartsOf(
         guardrails: { guardrails: users.guardrails },
         replyInterpreters,
         rerankers,
+        embeddings,
       },
       referenced,
     ),
@@ -147,7 +153,9 @@ interface WorkflowModelParts {
 /** The workflow's model parts: its policies', interpreters' and rerankers' models resolved with its cascade (#1313). */
 export const workflowModelPartsOf = (
   parts: WorkflowModelParts,
-  users: Omit<ModelUsers, "rerankers"> & { readonly rags: Parameters<typeof rerankerModelsOf>[0] },
+  users: Omit<ModelUsers, "rerankers" | "embeddings"> & {
+    readonly rags: Parameters<typeof rerankerModelsOf>[0];
+  },
 ): ReturnType<typeof modelPartsOf> & { readonly decisionTargetOf: DecisionTargetOf } => {
   const { owner, bundle, agents, config, routers, graph, resolver, modelPrompts } = parts;
   const { rags, ...rest } = users;
@@ -163,7 +171,15 @@ export const workflowModelPartsOf = (
   resolver.check();
   const base = modelCascadeOf(bundle, agents);
   // the providers the components named and the cascade's own are all subject to the provider rules
-  const cascade = { ...base, components: [...(base.components ?? []), ...resolver.providers()] };
+  const cascade = {
+    ...base,
+    components: [
+      ...(base.components ?? []),
+      ...resolver.providers(),
+      // a provider a @Rag names for its embeddings is part of the application, like one a component names (#1519)
+      ...ragEmbeddingProvidersOf(rags),
+    ],
+  };
   return {
     decisionTargetOf: decisionTargetOfWorkflow(bundle.name, base, config),
     ...modelPartsOf(
@@ -173,6 +189,7 @@ export const workflowModelPartsOf = (
       {
         ...rest,
         rerankers,
+        embeddings: ragEmbeddingsOf(rags),
         arbiters,
       },
       cascade,

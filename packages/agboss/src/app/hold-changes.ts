@@ -2,6 +2,7 @@ import { AGBossError } from "../core/errors.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
 import { PauseStatus } from "../infrastructure/pause-record.js";
+import type { HeldCancelBinding } from "./cancel-paused.js";
 import {
   HeldChangeOutcome,
   type HeldChange,
@@ -162,16 +163,23 @@ export function cancelHeldIn(
   command: HeldCommand & { readonly tenantId?: string; readonly allTenants?: true } = {},
   cancel: (
     threadId: string,
-    options: { tenantId: string; ownerId?: string; reason?: string },
-  ) => Promise<unknown>,
+    options: {
+      tenantId: string;
+      ownerId?: string;
+      reason?: string;
+      heldBy: HeldCancelBinding;
+    },
+  ) => Promise<{ readonly cancelled: boolean }>,
 ): Promise<HeldChangeOutput> {
-  return changedAll(surface, command, async (held) => {
+  return changedAll(surface, command, async (held, tree) => {
     if (held.threadId === undefined) return changeOf(held, HeldChangeOutcome.Gone);
-    await cancel(held.threadId, {
+    // #1552: bound to the hold it was selected under — a tree lifted or held again since is not cancelled
+    const { cancelled } = await cancel(held.threadId, {
       tenantId: held.tenantId,
       ...(command.ownerId === undefined ? {} : { ownerId: command.ownerId }),
       ...(command.operatorReason === undefined ? {} : { reason: command.operatorReason }),
+      heldBy: { rootExecutionId: tree.rootExecutionId, holdEpoch: tree.hold.holdEpoch },
     });
-    return changeOf(held, HeldChangeOutcome.Cancelled);
+    return changeOf(held, cancelled ? HeldChangeOutcome.Cancelled : HeldChangeOutcome.Gone);
   });
 }

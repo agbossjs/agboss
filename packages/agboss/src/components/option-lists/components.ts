@@ -83,6 +83,9 @@ export const RAG_KEYS = optionKeys<RagOptions>()([
   "topK",
   "reranker",
   "version",
+  "embeddingModel",
+  "dimensions",
+  "embeddingProvider",
   "deps",
 ]);
 

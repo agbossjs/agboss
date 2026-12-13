@@ -2,7 +2,7 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { endHeld, writeCancelRequest, type CancelParts } from "./cancel-requests.js";
-import type { CancelCommand } from "./cancel-paused.js";
+import { boundOf, type CancelCommand } from "./cancel-paused.js";
 import type { ThreadKey } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -73,14 +73,8 @@ export async function remoteInterrupt(
     threadId: thread.threadId,
     ...(command.kind === undefined ? {} : { kind: command.kind, mode: command.mode }),
   };
-  for (const { runId } of running)
-    if (runId !== null)
-      await writeCancelRequest(
-        parts,
-        { tenantId: thread.tenantId, rootExecutionId: runId },
-        request,
-      );
-  const now = running.length === 0 ? [] : await deps.turns.byIds(running.map(({ id }) => id));
+  const asked = await askedRoots(parts, thread, running, { request, command });
+  const now = asked.length === 0 ? [] : await deps.turns.byIds(asked.map(({ id }) => id));
   const settlements = new Set<InterruptSettlement>();
   for (const record of now) settlements.add(await settled(parts, record));
   return (
@@ -90,12 +84,45 @@ export async function remoteInterrupt(
   );
 }
 
+/**
+ * The roots asked and read again: every running or resting one, each with a run written a request — or, bound to a
+ * hold (#1552), the held root only, and only when the lease store took the bound request (the tree still held so).
+ */
+async function askedRoots(
+  parts: CancelParts,
+  thread: ThreadKey,
+  running: readonly Turn[],
+  ask: {
+    readonly request: Parameters<typeof writeCancelRequest>[2];
+    readonly command: CancelCommand;
+  },
+): Promise<readonly Turn[]> {
+  const { heldBy } = ask.command;
+  if (heldBy === undefined) {
+    for (const { runId } of running)
+      if (runId !== null)
+        await writeCancelRequest(
+          parts,
+          { tenantId: thread.tenantId, rootExecutionId: runId },
+          ask.request,
+        );
+    return running;
+  }
+  const held = running.filter((record) => record.runId === heldBy.rootExecutionId);
+  const tree = { tenantId: thread.tenantId, rootExecutionId: heldBy.rootExecutionId };
+  const isAsked =
+    held.length > 0 && (await writeCancelRequest(parts, tree, ask.request, boundOf(ask.command)));
+  return isAsked ? held : [];
+}
+
 /** `remoteInterrupt` of a cancel: `true` when the thread counts as cancelled. */
 export async function remoteCancel(
   parts: CancelParts,
   thread: ThreadKey,
   ownerId: string | undefined,
   reason?: string,
+  heldBy?: CancelCommand["heldBy"],
 ): Promise<boolean> {
-  return (await remoteInterrupt(parts, thread, { ownerId, reason })) !== InterruptSettlement.None;
+  const command = { ownerId, reason, heldBy };
+  return (await remoteInterrupt(parts, thread, command)) !== InterruptSettlement.None;
 }

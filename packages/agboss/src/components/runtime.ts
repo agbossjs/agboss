@@ -3,7 +3,6 @@ import { ComponentOptions } from "./component-options.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import {
   bindRagRuntime,
-  indexOf,
   RagSource,
   ragRuntimeOf as boundRagRuntimeOf,
   type RagRuntime,
@@ -17,6 +16,7 @@ import { DecisionModel } from "./decision-model.js";
 import { liveCoreValuesOf, MODEL_TOKENS } from "./live-core-values.js";
 import { accountedRouters } from "./accounted-router.js";
 import { SpendRecorder } from "./spend-recorder.js";
+import { Embeddings } from "./embeddings.js";
 import { deferredEnvOf } from "../environments/define-env.js";
 import { contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { CONTEXT_TOKENS, contextValuesOf } from "./context-tokens.js";
@@ -27,7 +27,7 @@ import { InjectionToken, type Class, type Token } from "./injection.js";
 import { componentOf, requireComponent, type ToolMeta } from "./metadata.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import { contextSources, ragMeta } from "./rag.js";
-import { buildRagRuntime } from "./rag-retrieval.js";
+import { buildRagRuntime, indexWithEmbeddingSpend } from "./rag-retrieval.js";
 import { externalTaskOf } from "../channels/discovery.js";
 import type { ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
@@ -46,6 +46,7 @@ export const CORE_TOKENS = [
   ...MODEL_TOKENS,
   SpendRecorder,
   DecisionModel,
+  Embeddings,
   ComponentOptions,
 ];
 
@@ -245,7 +246,7 @@ export const ragParts = (
       return {
         name: meta.name,
         scope: meta.scope,
-        index: (options) => indexOf(source, options),
+        index: (options) => indexWithEmbeddingSpend(source, options),
       };
     }),
 });

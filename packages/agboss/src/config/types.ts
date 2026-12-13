@@ -168,6 +168,14 @@ export const AgentSettingsSchema = ModelSettingsSchema.extend({
             onFailure: z.enum(RerankFailurePolicy),
           })
           .optional(),
+        /** Its embedding model (#1519): the model, its vectors' length, the provider it names. */
+        embedding: z
+          .object({
+            model: z.string(),
+            dimensions: z.number().int().positive().optional(),
+            provider: z.string().optional(),
+          })
+          .optional(),
       }),
     )
     .optional(),

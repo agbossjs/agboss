@@ -7,6 +7,7 @@
 import {
   ExecutionLeaseRepository,
   type ApplicationContext,
+  type CancelRequestOptions,
   type Clock,
   type ExecutionIdentity,
   type ExecutionLease,
@@ -15,6 +16,7 @@ import {
   type FrameworkHoldRequest,
   type HeldTreePage,
   type HeldTreeQuery,
+  type NewStatusTransition,
   heldCursorOf,
   heldCursorParsed,
   InterruptMode,
@@ -84,9 +86,19 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve(true);
   }
 
-  requestCancel(tree: ExecutionTree): Promise<void> {
-    this.table.cancelRequested.add(keyOf(tree.tenantId, tree.rootExecutionId));
-    return Promise.resolve();
+  requestCancel(
+    tree: ExecutionTree,
+    _transition?: NewStatusTransition,
+    options?: CancelRequestOptions,
+  ): Promise<boolean> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const hold = this.table.holds.get(key);
+    const expected = options?.expectedHoldEpoch;
+    // #1552: bound to the hold at that epoch, no lift latched
+    if (expected !== undefined && (hold?.liftAt !== null || hold.holdEpoch !== expected))
+      return Promise.resolve(false);
+    this.table.cancelRequested.add(key);
+    return Promise.resolve(true);
   }
 
   requestStop(tree: ExecutionTree, mode: InterruptMode): Promise<void> {

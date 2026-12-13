@@ -102,7 +102,10 @@ describe("#716: a provider only one kind of model use needs fails createApp with
     // the kind's own uses resolve to the keyed provider: the key it fails on is theirs
     const { ofKind, count, others } = await providersByKind(application, kind);
     expect(count).toBeGreaterThan(0);
-    expect([...ofKind]).toEqual(["keyed-model-provider"]);
+    // an embedding model's provider is an embeddings one (#1519): the keyed server's embeddings provider
+    expect([...ofKind]).toEqual([
+      kind === "ragEmbeddings" ? "keyed-embeddings-provider" : "keyed-model-provider",
+    ]);
     // a file model follows the agent that reads its files: that agent is on the keyed one too
     const followers = others.filter((use) => use.modelProvider === "keyed-model-provider");
     expect(followers.map((use) => kindOfKey(use.key))).toEqual(

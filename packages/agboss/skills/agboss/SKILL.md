@@ -241,6 +241,22 @@ export class OrderStatusTool {
 }
 ```
 
+## Held executions: the hold policy (#1552)
+
+A tree the framework cannot continue safely is **held** (`HoldReason`: `restored-value-invalid`,
+`no-compatible-build`, `checkpoint-unreadable`, `required-input-missing`, `model-snapshot-mismatch`), never failed.
+`@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` say what the framework does on its own, per reason:
+
+- leave the defaults unless asked — they lift only onto a build proven to continue the tree, escalate every reason
+  (`initial`, then `escalated` after 4 h, once across the cluster) and **never cancel**;
+- to page somebody, list a `@Channel({ target: HoldEscalationNotice })` in `@Application({ channels })` and name it in
+  `holdPolicy.escalation.channel` (`[hold-policy.invalid-channel]` otherwise);
+- a `ttl` (a timed cancel with the full undo) is opt-in and refused under `checkpoint-unreadable`
+  (`[hold-policy.ttl-on-unreadable]`) and on a workflow whose tools are not read-only or whose actions lack
+  `compensateWith` (`[hold-policy.ttl-without-undo]`) — never add a `ttl` to get past a rule;
+- operators read `npx agboss holds list --json` (`groups` by reason and build, each with its recommended command) and
+  lift or cancel with `--dry-run` first.
+
 ## Code graph (optional)
 
 When the project has `graphify-out/graph.json` ([graphify](https://github.com/safishamsi/graphify)),

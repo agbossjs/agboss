@@ -157,6 +157,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/eval/ui-cli.ts",
       "src/executions.ts",
       "src/explain.ts",
+      "src/holds-groups.ts",
       "src/holds.ts",
       "src/steer.ts",
       "src/rag-index.ts",
