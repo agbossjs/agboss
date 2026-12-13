@@ -1,5 +1,5 @@
 /** #1518 AC3: a thoughtSignature rides on its tool call with the model that signed it, and only that model gets it back. */
-import type { ToolCall } from "@langchain/core/messages";
+import type { ToolCall } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { signatureFor, signedCall } from "../../../src/models/gemini/gemini-signature.js";
 

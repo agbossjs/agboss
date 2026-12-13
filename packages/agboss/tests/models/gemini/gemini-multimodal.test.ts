@@ -3,7 +3,7 @@
  * of a tool loop and is left off a call another model made, and what the answer used — input, cached,
  * thinking and output — is what the ledger charges.
  */
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, ToolMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, recordUsage } from "../../../src/finops/usage.js";
 import { contentOf } from "../../../src/models/content.js";

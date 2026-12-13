@@ -1,11 +1,12 @@
-import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
+import type { CallbackManagerForLLMRun } from "../../langchain-adapter/runnables.js";
 import {
   BaseChatModel,
   type BindToolsInput,
   type LangSmithParams,
-} from "@langchain/core/language_models/chat_models";
-import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
-import { ChatGenerationChunk, type ChatResult } from "@langchain/core/outputs";
+  ChatGenerationChunk,
+  type ChatResult,
+} from "../../langchain-adapter/models.js";
+import { AIMessage, AIMessageChunk, type BaseMessage } from "../../langchain-adapter/messages.js";
 import type { ChatRequest } from "../handler.js";
 import { toolDefinitionsOf } from "../transport/messages.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
