@@ -59,6 +59,30 @@ export interface ExecutionAnomalyMark {
   readonly markedAt: string;
 }
 
+/**
+ * What a whole tree cost and how long it took (#1550), kept inside the record's JSON so a payload
+ * compaction (#865) leaves it: the numbers the expected cost and latency by percentile read. Counts and
+ * milliseconds only — never an id, a tenant or a value of the execution.
+ */
+export interface ExecutionTreeSummary {
+  /** What the whole tree spent: the root's spend holds its children's. */
+  readonly totalUsd: number;
+  readonly outputTokens: number;
+  readonly totalTokens: number;
+  /** `wallDurationMs - pauseWaitMs`: the time it ran, its human waits left out. */
+  readonly activeDurationMs: number;
+  /** From its start to its end, waits included. */
+  readonly wallDurationMs: number;
+  /** The time some pause of its tree was open: overlapping pauses counted once. */
+  readonly pauseWaitMs: number;
+  /** The build that ran it (`manifestHash` of an attested one); absent when the instance had none. */
+  readonly buildId?: string;
+  /** The digest of the resume snapshot of the assembly that ran it. */
+  readonly snapshotHash?: string;
+  /** The profiles it ran under, as named (`prod+economy`). */
+  readonly profile?: string;
+}
+
 /** Where an operator's directive stands (#1529, `app.steer`), as the history keeps it. */
 export enum ExecutionSteerStatus {
   /** Recorded on the tree's fence row; no `@Agent` has read it yet. */
@@ -154,4 +178,10 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
    * Absent otherwise.
    */
   readonly payloadCompacted?: true;
+  /**
+   * What its tree cost and how long it ran (#1550), set when it ended; none while it runs or rests, and
+   * none in a record saved before #1550 (`treeSummaryOf` derives one from `spend` and its times). Kept
+   * by a payload compaction.
+   */
+  readonly treeSummary?: ExecutionTreeSummary;
 }

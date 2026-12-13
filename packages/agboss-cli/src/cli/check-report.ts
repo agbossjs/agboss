@@ -1,3 +1,5 @@
+import type { StartExpectationStats } from "@agboss/core";
+import { startExpectationOf } from "./check-expected.js";
 import {
   describedLimitsOf,
   referencedVariablesOf,
@@ -5,6 +7,7 @@ import {
   notCountedLine,
   worstCaseReportLines,
   worstCaseRowsOf,
+  assemblySnapshotHashOf,
   type AssembledApplication,
   type ProcessVariable,
   type WorstCaseRow,
@@ -22,6 +25,10 @@ export interface StartReport {
   readonly start: string;
   readonly workflow: string;
   readonly rows: readonly WorstCaseRow[];
+  /** What ran, beside the worst case (#1550); only with `--stats <path>`. */
+  readonly expected?: StartExpectationStats;
+  /** The printed lines of `expected`, with the `[stats.mixed-builds]` note when it is of another build. */
+  readonly expectedLines?: readonly string[];
 }
 
 /** The process variables the application's components read, as data. */
@@ -64,7 +71,10 @@ function variableLines(report: VariablesReport): readonly string[] {
  * read, so the report is the same on every machine (#1464); whether a variable is set is the project
  * gate's to say (`agboss gate check`).
  */
-export function checkReportOf(assembled: AssembledApplication): CheckReport {
+export function checkReportOf(
+  assembled: AssembledApplication,
+  stats?: readonly StartExpectationStats[],
+): CheckReport {
   const title = `${assembled.name} ${assembled.version}${assembled.profiles.length === 0 ? "" : `, profiles ${assembled.profiles.join("+")}`}`;
   const cases = assembled.workflows.flatMap((workflow) => {
     const limits = describedLimitsOf(workflow, assembled.workflows);
@@ -72,18 +82,31 @@ export function checkReportOf(assembled: AssembledApplication): CheckReport {
   });
   const variables = referencedVariablesOf(assembled);
   const environment = variables.length === 0 ? undefined : { variables };
+  const file =
+    stats === undefined ? undefined : { stats, ownHash: assemblySnapshotHashOf(assembled) };
+  const startsOf = cases.map(({ worst, limits }) => {
+    const rows = worstCaseRowsOf(worst, limits);
+    return { worst, limits, rows, expected: file && startExpectationOf(worst, rows, file) };
+  });
   const lines = [
     title,
-    ...cases.flatMap(({ worst, limits }) => ["", ...worstCaseReportLines(worst, limits)]),
+    ...startsOf.flatMap(({ worst, limits, expected }) => [
+      "",
+      ...worstCaseReportLines(worst, limits),
+      ...(expected?.lines ?? []),
+    ]),
     ...(cases.length === 0 ? [] : ["", notCountedLine()]),
     ...(environment === undefined ? [] : ["", ...variableLines(environment)]),
   ];
   return {
     title,
-    starts: cases.map(({ worst, limits }) => ({
+    starts: startsOf.map(({ worst, rows, expected }) => ({
       start: worst.start,
       workflow: worst.workflow,
-      rows: worstCaseRowsOf(worst, limits),
+      rows,
+      ...(expected === undefined
+        ? {}
+        : { expected: expected.stats, expectedLines: expected.lines }),
     })),
     ...(environment === undefined ? {} : { environment }),
     lines,

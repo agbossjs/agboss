@@ -1,3 +1,4 @@
+import type { ExpectationQuery, StartExpectationStats } from "../describe/expected-bounds.js";
 import type {
   PauseExecutionOptions,
   PauseOutput,
@@ -357,6 +358,15 @@ export interface App<TApp = unknown>
    * that throws or times out is `Unhealthy` with its reason; the call never rejects.
    */
   checkReadiness(): Promise<HealthReport>;
+  /**
+   * The expected cost and latency of each start beside its worst case (#1550): the p50, p95 and p99 of the
+   * active duration, the wall duration, the output tokens and the spend of the `Finished` root executions
+   * this instance ran, from its rolling window of the latest 1,000 per start. A percentile whose sample is
+   * too small (10, 20 and 100 for p50, p95, p99) is `null`, never extrapolated. Advisory: nothing it reports
+   * changes a hard bound. `query`: `tenantId`, `windowMs`, `maxSamples`, `build` (`current` by default, a build
+   * id or `all`), `profile`; numbers only, no tenant id or execution id in the answer.
+   */
+  executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
   /**
    * The audit log of one execution tree (#501), oldest first: who took its lease over and which of
    * its steps stopped because it lost it — the rows of `ExecutionAuditLogRepository`, masked like

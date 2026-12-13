@@ -86,6 +86,7 @@ export const TIMEOUTS_MS = {
   erasure: 120_000,
   holdout: 120_000,
   replay: 120_000,
+  expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
   steer: 120_000,
   shadow: 120_000,
@@ -100,6 +101,7 @@ export const TIMEOUTS_MS = {
   "cli-trust-approvals": 120_000,
   "cli-trust-gate-run": 120_000,
   "cli-eval-matrix": 120_000,
+  "cli-expectations": 120_000,
   "cli-eval-shadow": 120_000,
   "cli-eval-gates": 120_000,
   "cli-eval-triage": 120_000,

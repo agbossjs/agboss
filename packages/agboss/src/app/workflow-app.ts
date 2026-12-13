@@ -15,6 +15,7 @@ export type WorkflowApp = Omit<
   | "recordFeedback"
   | "checkLiveness"
   | "checkReadiness"
+  | "executionExpectations"
   | "auditLogOf"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"

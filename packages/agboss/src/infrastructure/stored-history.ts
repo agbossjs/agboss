@@ -7,6 +7,7 @@ import {
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
+  type ExecutionTreeSummary,
 } from "./execution-history.repository.js";
 import {
   ExecutionAuditEventKind,
@@ -163,6 +164,19 @@ const StoredFeedback: z.ZodType<ExecutionFeedbackEntry> = z.object({
 /** One anomaly mark as the history keeps it (#1030). */
 const StoredAnomaly: z.ZodType<ExecutionAnomalyMark> = z.object({ code: text, markedAt: text });
 
+/** A tree's summary as the history keeps it (#1550): milliseconds and counts, no id. */
+const StoredTreeSummary: z.ZodType<ExecutionTreeSummary> = z.object({
+  totalUsd: count,
+  outputTokens: count,
+  totalTokens: count,
+  activeDurationMs: count,
+  wallDurationMs: count,
+  pauseWaitMs: count,
+  buildId: text.optional(),
+  snapshotHash: text.optional(),
+  profile: text.optional(),
+});
+
 /** One operator directive as the history keeps it (#1529). */
 const StoredSteer: z.ZodType<ExecutionSteerEntry> = z.object({
   steerId: text,
@@ -203,6 +217,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   anomalies: z.array(StoredAnomaly),
   steers: z.array(StoredSteer).optional(),
   payloadCompacted: z.literal(true).optional(),
+  treeSummary: StoredTreeSummary.optional(),
   children: z.array(Child),
 });
 

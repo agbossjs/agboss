@@ -54,6 +54,18 @@ const DOCUMENTED = {
   "agboss.instance.leases.takeovers": [MetricKind.Counter, "{takeover}", ["reason"]],
   "agboss.instance.steps.handed_over": [MetricKind.Counter, "{step}", ["reason"]],
   "agboss.instance.executions.ended": [MetricKind.Counter, "{execution}", ["workflow", "outcome"]],
+  "agboss.instance.executions.active_duration": [MetricKind.Histogram, "s", ["workflow", "start"]],
+  "agboss.instance.executions.output_tokens": [
+    MetricKind.Histogram,
+    "{token}",
+    ["workflow", "start"],
+  ],
+  "agboss.instance.executions.spend": [MetricKind.Histogram, "USD", ["workflow", "start"]],
+  "agboss.instance.executions.soft_limit_exceeded": [
+    MetricKind.Counter,
+    "{execution}",
+    ["workflow", "start", "dimension"],
+  ],
   "agboss.instance.costs.unknown": [MetricKind.Counter, "{pass}", ["workflow"]],
   "agboss.instance.costs.unknown_unrecorded": [MetricKind.Counter, "{read}", ["workflow"]],
   "agboss.instance.store_calls.timed_out": [
@@ -130,6 +142,9 @@ const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
   ],
   outcome: ["finished", "failed", "cancelled", ...Object.values(CompensationStatus)],
   workflow: ["metrics-batch-workflow", "remote-item-workflow"],
+  // the start an execution entered through (#1550): the application's own names
+  start: ["remote-item-workflow-start", "metrics-batch-workflow-start"],
+  dimension: ["duration", "output-tokens", "usd"],
   // an instance with no manifest: the one build there is (#1461)
   build_id: ["none"],
   attested: [false],

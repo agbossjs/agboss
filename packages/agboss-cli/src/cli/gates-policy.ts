@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { CliError } from "./errors.js";
+import { percentileLines } from "./gates-percentile-policy.js";
 import { notifyLines, periodLines, shadowLines, spendStoreLines } from "./gates-policy-lines.js";
 
 /**
@@ -48,6 +49,8 @@ const evalLines = z.strictObject({
   driftMinSamples: z.number().int().min(5).optional(),
   // the gate fails while a node of the application is not verified by an approved case that ran it live (#867)
   noBlindNodes: z.boolean().optional(),
+  // opt-in ratchets of the suite's p95 latency and spend against its baseline (#1550): never production history
+  ...percentileLines,
 });
 
 /** One gate: what must hold when the project is asked for this trigger. */

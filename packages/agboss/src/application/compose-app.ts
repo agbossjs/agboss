@@ -1,3 +1,4 @@
+import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
@@ -66,6 +67,8 @@ export interface InstanceSurface
   readonly auditLog: ExecutionAuditLogRepository;
   /** `app.outboundCallsOf` / `app.pendingOutboundCallsOf` (#505): the instance's outbound calls. */
   readonly outboundCalls: OutboundCallRepository;
+  /** `app.executionExpectations` (#1550): the instance's window of ended executions. */
+  readonly expectations?: ExpectationRecorder | undefined;
 }
 
 /** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
@@ -154,6 +157,8 @@ export interface InstanceAppParts extends InstanceParts {
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
   readonly build?: StartedBuild | undefined;
+  /** The instance's window of ended executions (#1550). */
+  readonly expectations?: ExpectationRecorder | undefined;
 }
 
 /** The instance's stop and sweep started, its start logged, its app composed (the sweep's erasures bound last, #1471). */
@@ -170,7 +175,10 @@ export function instanceAppOf(
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
   const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
-  const surface = { stop, warnings, health, rags, ownBuild: parts.ownBuild, ...infrastructure };
+  const surface = {
+    ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    ...infrastructure,
+  };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
   erasures.resume = erasureResumeOf(surface, () => app);
   return { app, infrastructure, closed: stop.closed, log };

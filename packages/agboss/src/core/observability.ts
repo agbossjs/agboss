@@ -195,6 +195,22 @@ export interface ExecutionEndEvent extends ExecutionEvent {
 }
 
 /**
+ * A finished root execution went past a soft limit of its workflow (#1550, `onExecutionSoftLimitExceeded`):
+ * above `p99 × exceedP99Factor` of its start's rolling window, or above a `maxExpected*` ceiling. A mark,
+ * never a failure: the execution finished as it did. Counts and names only — never a value of the execution.
+ */
+export interface ExecutionSoftLimitExceededEvent extends ExecutionEvent {
+  /** The start it entered through. */
+  readonly start: string;
+  /** What went past: `duration` (active time, in ms), `output-tokens` or `usd`. */
+  readonly dimension: "duration" | "output-tokens" | "usd";
+  /** What it was held to: a rolling `p99` times its factor, or a `static` ceiling. */
+  readonly basis: "p99" | "static";
+  readonly observed: number;
+  readonly threshold: number;
+}
+
+/**
  * An execution paused (`ExecutionStatus.Paused`) because nothing else of it can move: `pending` is
  * every pause it waits for (#267 S35) — fired again after a partial resume when others remain; a
  * `PauseRespondent.Delegate` pause comes without its `pauseId`.

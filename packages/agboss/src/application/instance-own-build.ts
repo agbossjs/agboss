@@ -1,4 +1,7 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import { describedDataOf } from "../describe/describe-data.js";
+import type { ExpectationRecorder } from "./expectation-reservoir.js";
+import type { ExpectationParts } from "./instance-expectations.js";
 import { OwnBuild } from "../app/own-build.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -9,6 +12,8 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { AssembledApplication } from "./assemble.js";
+import { applicationDeclarationOf } from "./application.js";
+import type { InstanceParts } from "./graceful-stop.js";
 
 /**
  * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
@@ -71,3 +76,43 @@ export const withBuild = <
   ...instance,
   remoteChildren: { ...instance.remoteChildren, build: () => own.ownBuild?.ref },
 });
+
+/** The instance's expectations (#1550), their module loaded when the instance is built, never with the root. */
+export const expectationsOf = async (
+  assembled: AssembledApplication,
+  parts: ExpectationParts,
+): Promise<ExpectationRecorder> =>
+  (await lazyLoad(import("./instance-expectations.js"))).expectationsOf(assembled, parts);
+
+/** The instance's build (#1465), its expectations (#1550) and its hold policy with its metric (#1552: `@Application({ holdPolicy })` as declared, no profile changes it). */
+export async function buildPartsOf(
+  assembled: AssembledApplication,
+  observed: Pick<InstanceParts, "onHoldPolicyAction"> & {
+    readonly onNewerFormat: Parameters<typeof ownBuildOf>[2]["onNewerFormat"];
+    readonly expectationMeters: Pick<ExpectationParts, "onEnded" | "onSoftLimit">;
+  },
+  parts: Parameters<typeof ownBuildOf>[2] extends infer P
+    ? Omit<P, "onNewerFormat"> & {
+        readonly build: StartedBuild | undefined;
+        readonly clock: ExpectationParts["clock"];
+      }
+    : never,
+): Promise<
+  Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> & {
+    ownBuild: OwnBuild | undefined;
+    expectations: ExpectationRecorder;
+  }
+> {
+  const { build, clock, ...rest } = parts;
+  const ownBuild = ownBuildOf(assembled, build, { ...rest, onNewerFormat: observed.onNewerFormat });
+  return {
+    ownBuild,
+    expectations: await expectationsOf(assembled, {
+      clock,
+      ownBuild,
+      ...observed.expectationMeters,
+    }),
+    holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
+    onHoldPolicyAction: observed.onHoldPolicyAction,
+  };
+}

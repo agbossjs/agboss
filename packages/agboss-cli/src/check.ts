@@ -17,7 +17,10 @@ import { writeCheckedTypes } from "./cli/flow-types.js";
 /** The report as `--json` carries it: everything but the printed lines. */
 const reportData = ({ title, starts, environment }: CheckReport): Record<string, unknown> => ({
   title,
-  starts,
+  // the printed lines of an expected figure are for the terminal: `--json` carries the figures
+  starts: starts.map((one) =>
+    Object.fromEntries(Object.entries(one).filter(([key]) => key !== "expectedLines")),
+  ),
   ...(environment === undefined ? {} : { environment }),
 });
 

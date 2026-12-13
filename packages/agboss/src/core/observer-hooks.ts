@@ -49,6 +49,7 @@ import type {
   ExecutionCancelEvent,
   ExecutionErrorEvent,
   ExecutionStopEvent,
+  ExecutionSoftLimitExceededEvent,
   InterruptCleanupErrorEvent,
   ExecutionPauseEvent,
   ExecutionRejectedEvent,
@@ -60,9 +61,9 @@ import type {
 } from "./observability.js";
 import type { Class, ResolvedAll, Token } from "../components/injection.js";
 import { componentOf, recordComponent } from "../components/metadata.js";
-import { resolvedName } from "../flow/names.js";
 import { nameOf } from "../components/name-of.js";
 import { ComponentKind } from "../flow/runtime/records.js";
+import { resolvedName } from "../flow/names.js";
 
 /**
  * Every observer hook, all optional (#261, #1343): an observer class — `@Observer`, listed in
@@ -83,6 +84,8 @@ export interface ExecutionObserver extends SteerObserverHooks {
   onExecutionEnd?(event: ExecutionEndEvent): void | Promise<void>;
   /** The execution was stopped: halted where it stood, nothing undone; once per execution. */
   onExecutionStop?(event: ExecutionStopEvent): void | Promise<void>;
+  /** A finished root execution went past a soft limit of its workflow (#1550): a mark for tail analysis, never a failure; a throw here is only a warning. */
+  onExecutionSoftLimitExceeded?(event: ExecutionSoftLimitExceededEvent): void | Promise<void>;
   /** The execution was cancelled (running or paused): aborted and its open undoable actions undone; once per execution. */
   onExecutionCancel?(event: ExecutionCancelEvent): void | Promise<void>;
   /** The execution failed (also after a resume), or a resume of a paused one was refused as incompatible (`ExecutionError.IncompatibleResume`; it stays paused). A cancel is `onExecutionCancel`. */
@@ -273,17 +276,15 @@ function workflowNameOf(event: object): string | undefined {
   return typeof workflow === "string" ? workflow : workflow.name;
 }
 
+/** Whether a side of the filter lets a name through: an empty side lets all (an unfiltered side). */
+const lets = (names: ReadonlySet<string>, name: string | undefined): boolean =>
+  names.size === 0 || (name !== undefined && names.has(name));
+
 /** Whether the observer's `workflows` / `agents` let the event through (an unfiltered side lets all). */
 export function isWanted(observer: ExecutionObserver, event: object): boolean {
   const filter = filterOf(observer);
-  if (filter === undefined) return true;
-  if (filter.workflows.size > 0) {
-    const name = workflowNameOf(event);
-    if (name === undefined || !filter.workflows.has(name)) return false;
-  }
-  if (filter.agents.size > 0) {
-    const agent = agentOf(event);
-    if (agent === undefined || !filter.agents.has(agent)) return false;
-  }
-  return true;
+  return (
+    filter === undefined ||
+    (lets(filter.workflows, workflowNameOf(event)) && lets(filter.agents, agentOf(event)))
+  );
 }
