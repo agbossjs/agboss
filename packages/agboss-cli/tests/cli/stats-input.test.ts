@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { EvalTier } from "@agboss/core/eval";
 import { ExecutionHistoryStatus } from "@agboss/core";
 import { computeStartExpectations, expectationSnapshotOf } from "@agboss/core/internal";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { readStatsFile } from "../../src/cli/stats-input.js";
@@ -17,7 +18,7 @@ import { baselineTextOf } from "../../src/eval/baseline-compact.js";
 import { baselineOf, caseOf, metricsOf, sectionOf } from "../eval/baseline-fixtures.js";
 
 const dir = mkdtempSync(join(tmpdir(), "agboss-stats-input-"));
-const context = {
+const context = asFixture<CommandContext>({
   command: "check",
   values: {},
   positionals: [],
@@ -25,7 +26,7 @@ const context = {
   io: { stdout: process.stdout, stderr: process.stderr, env: {}, cwd: dir },
   say: () => undefined,
   warn: () => undefined,
-} as unknown as CommandContext;
+});
 const write = (name: string, text: string): string => (writeFileSync(join(dir, name), text), name);
 const refusal = (path: string): CliError => {
   try {

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionHistoryStatus } from "@agboss/core";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 
@@ -79,7 +80,7 @@ const record = (
 const cwd = mkdtempSync(join(tmpdir(), "agboss-exec-stats-"));
 const said: string[] = [];
 const contextOf = (values: Record<string, string | boolean | undefined> = {}) =>
-  ({
+  asFixture<CommandContext>({
     command: "executions",
     values,
     positionals: ["stats"],
@@ -87,7 +88,7 @@ const contextOf = (values: Record<string, string | boolean | undefined> = {}) =>
     io: { cwd, env: {}, stdout: process.stdout, stderr: process.stderr },
     say: (line: string) => said.push(line),
     warn: () => undefined,
-  }) as unknown as CommandContext;
+  });
 const statsOf = async (
   values: Record<string, string | boolean | undefined> = {},
   tenant?: string,
