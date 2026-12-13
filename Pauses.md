@@ -1632,15 +1632,59 @@ export class GithubCiChannel {
 `agbossjs/slack`; no vendor SDK) are channel transports: a `@Channel` for your target, a signed webhook listener
 (`githubWebhookListener`, `telegramWebhookListener`, `slackWebhookListener`, beside `mcpHttpListener`) and a mode with no
 inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
-proves itself with `channelTransportContract({ name, replayWindow?, harness })` from `@agboss/core/testing/contracts`: over
-its own fake of the vendor and a fake tenanted application the contract gives it (`ChannelTransportApp` — what a listener
-takes; an application of `createApp` is one), a tampered request is `401`, one older than `replayWindow` on the application's
-clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id), a valid answer resumes the pause once
-as the verified actor with its tenant found by `listPauses({ pauseId })`, a person the target refuses gets a `4xx` and nothing
-is recorded, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor, or `app.resume`), each
-of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice with one `deliveryId`
-edits the vendor's message once, and a send with `ask.replaces` takes the old message's buttons off. Their releases are in the
-CLI's provenance table, so `agboss gate run protected` verifies them like the stores.
+proves itself with `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` from
+`@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
+(`ChannelTransportApp` — what a listener takes; an application of `createApp` is one), a tampered request is `401`, one older
+than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
+a valid answer resumes the pause once as the verified actor with its tenant found by `listPauses({ pauseId })`, a person the
+target refuses gets a `4xx` and nothing is recorded, an answer that arrives off the pause's card (its delivery ref is not the
+pause's `externalRef`) is not resumed, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor,
+or `app.resume`), each of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice
+with one `deliveryId` edits the vendor's message once — on a second pod too — and a send with `ask.replaces` takes the old
+message's buttons off. Their releases are in the CLI's provenance table, so `agboss gate run protected` verifies them like the
+stores.
+
+**What a transport author writes for the contract (#1565)**
+
+- **Find the card from the event, not from memory.** Every notice a channel is told — `onPauseClosed`,
+  `onPauseAnswerNotTaken`, `onPauseTimeoutChanged`, `onPauseExpiring`, `onPauseReassigned`, `onPauseJoinFailed` — carries
+  `event.externalRef`: the `externalRef` your `send` returned in `ChannelOutcome.awaitReply({ externalRef })`. A notice is
+  delivered to any pod, not the one that sent the card, so a per-pod map of sent cards finds nothing there; encode what you need
+  to reach the card (a chat and message id, an issue and comment id) in that ref and edit by it. A pause whose `send` returned
+  no ref (or an empty one) is told with no `externalRef` key: make the notice a no-op and log it at debug — never search for
+  the card by a marker or guess it.
+- **Bind every inbound answer to the card.** The pause's `externalRef` is on `app.listPauses({ pauseId })`. An answer
+  (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
+  signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook
+  and with no inbound port.
+- **The harness gives the contract two more things.** `harness.externalRef` is the ref its channel's `send` returned for
+  `TRANSPORT_PAUSE` (the contract records it on the fake application's pause, as the core does) and `harness.anotherPod()` is
+  a second channel instance over the same fake vendor with none of the first's memory. `TransportAnswer.delivery` says where an
+  answer arrives (`TransportDelivery.OnCard`, the default, or `OffCard`): write an `OffCard` one on another thread, chat or
+  message than the card.
+- **A shared-secret header instead of a signature.** A vendor that signs no body (Telegram's `X-Telegram-Bot-Api-Secret-Token`)
+  names its header in `secretHeader`; the contract then asks, instead of the tampered-body case, that a request missing the
+  header or carrying another value is `401` before its body is read — an unreadable body with the wrong secret is still `401`,
+  never `400` — and that nothing is resumed. The request your harness's `webhookRequest` returns must carry the header.
+- **The fixtures are public.** `FakeTransportApp`, `TRANSPORT_PAUSE` and `TRANSPORT_TENANT` are exported from
+  `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application that lists the
+  contract's pause (`recordExternalRef(ref)` gives it the card), answers `resume` as the core does, and `resolve`s the three
+  services a listener or a poller needs: `Clock`, `Logger` (its entries are `app.logged`) and `RateLimitRepository` (in memory).
+- **Which clock.** Inject `Clock` (`deps: [Clock]`, `app.resolve(Clock)`): the application's business clock, which is the
+  runtime's in production and under `testWith`. `RUNTIME_CLOCK` is the stores' token (`@agboss/core/stores`), for what leases
+  and fences: a transport package does not need it.
+- **A resolved `Secret` in a test.** `testSecret("ghp_x")` from `@agboss/core/testing` is a `Secret` whose `reveal()` gives the
+  value, as `defineEnv` hands it to a component; a package that types a setting as `Secret` builds it by hand in a unit test
+  with it. In production a secret comes only from a process variable.
+- **A channel's types in a unit test.** `PauseInputOf<TTarget>` (and `PauseOutputOf`) are looked up in the types
+  `agboss check` generates, and give `MissingGeneratedTypes` without them — on purpose: a target the generator has not seen has no
+  type to trust. A package's own unit test, which has no generated file, types its channel's notice handlers through the
+  contract's erased `TransportChannel` and passes `input` as data, or casts the event once at the call (`event as never`).
+- **Polling.** `testUnit(Channel)` hands out the channel with `poll` under the read-only effect guard; every method runs on the
+  channel itself, so a `#private` member of your class works in `send`, `poll` and the notices alike. `poll` is not told which
+  candidate the core refused last: a channel that scans a thread keeps its own cursor (`ask.attempt` and `ask.lastPolledAt` say
+  how far the polling has come) — the refused person's answer is refused again on the next round until a later candidate
+  replaces it.
 
 In a test, `testWith(App)`'s clock drives the polls: `await clock.advance(minutes(2))` runs the due ones and waits for them
 to settle; `testUnit(GithubCiChannel).run((channel) => channel.poll(ask))` calls `poll` on its own.
