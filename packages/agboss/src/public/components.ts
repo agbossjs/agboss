@@ -43,8 +43,14 @@ export {
   type GuardrailHandler,
 } from "../components/guardrail-handler.js";
 export { ToolInterceptor, type ToolInterceptorOptions } from "../tool-interceptors/decorator.js";
-export { AfterTool, BeforeTool } from "../tool-interceptors/hooks.js";
-export { ToolCall, ToolCallDecision } from "../tool-interceptors/decision.js";
+export { AfterTool, AfterToolError, BeforeTool } from "../tool-interceptors/hooks.js";
+export { ToolCall, ToolCallDecision, ToolFailureKind } from "../tool-interceptors/decision.js";
+export {
+  ToolRefusal,
+  withToolGuide,
+  type ToolRefusalErrorOptions,
+  type ToolRefusalOptions,
+} from "../tools/index.js";
 export { TurnLimit } from "../config/types.js";
 export {
   Memory,
@@ -175,7 +181,10 @@ export {
   ChannelOutcome,
   ChannelOutcomeKind,
   type AwaitReplyOutcome,
+  type ChannelOutcomeOptions,
+  type ChannelPollOutcome,
   type DecidedOutcome,
+  type RepliedOutcome,
 } from "../channels/channel-outcome.js";
 export { ChannelInterpretationKind } from "../channels/channel-interpreter.js";
 export type { ModelProviderRuleCode } from "../models/model-rule-codes.js";

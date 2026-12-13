@@ -1,4 +1,5 @@
 import type { JsonSchema } from "../dto/schema.js";
+import type { LoopPolicySnapshot } from "../describe/snapshot-nodes.js";
 import { versionOf } from "../turns/index.js";
 
 /**
@@ -68,6 +69,8 @@ export interface ResumeAgentLoop {
   readonly answerTools: readonly string[];
   readonly maxModelCalls: number;
   readonly maxToolCalls: number;
+  /** Its declared spin protection (#1525); absent: none — an older contract has none either. */
+  readonly loopPolicy?: LoopPolicySnapshot;
 }
 
 /** An action's undo, as an open entry holds it (channel 1). */

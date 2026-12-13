@@ -217,6 +217,7 @@ const NOT_COMPONENTS: Readonly<Record<string, string>> = {
   VertexGeminiDriver: "a driver factory (#1518): settings for a model provider, not a class",
   BeforeTool: "a method decorator (of a @ToolInterceptor)",
   AfterTool: "a method decorator (of a @ToolInterceptor)",
+  AfterToolError: "a method decorator (of a @ToolInterceptor, #1527)",
 };
 
 /**

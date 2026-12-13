@@ -43,6 +43,7 @@ const REPLACED: readonly (readonly [string, unknown])[] = [
   ["answeredWith", []],
   ["piiValues", []],
   ["piiKey", null],
+  ["reminderToken", ""],
 ];
 
 const APPENDED = [
@@ -54,6 +55,8 @@ const APPENDED = [
   "retrievals",
   "judgeVerdicts",
   "guardrailDecisions",
+  // a declared loop policy's log of the visit's calls (#1525)
+  "spinLog",
 ] as const;
 
 const MERGED = [

@@ -29,6 +29,11 @@ export enum ToolCallStatus {
   /** The tool ran past its `timeout`. */
   TimedOut = "timed-out",
   /**
+   * The tool ran and declined the call (#1527: `ToolRefusal`) — a business answer, never its failure;
+   * `error` holds the refusal's reason as the model read it.
+   */
+  Refused = "refused",
+  /**
    * A tool interceptor answered the model instead (#384: `ToolCallDecision.reply`): the tool
    * never ran; `output` is the message the model read.
    */
@@ -81,7 +86,7 @@ export interface SucceededToolCall<TInput, TOutput> extends ToolCallRecord {
 
 /** A call of one tool that ran (or was refused) on valid arguments and gave no output. */
 export interface FailedToolCall<TInput> extends ToolCallRecord {
-  readonly status: ToolCallStatus.Failed | ToolCallStatus.TimedOut;
+  readonly status: ToolCallStatus.Failed | ToolCallStatus.TimedOut | ToolCallStatus.Refused;
   readonly input: TInput;
   readonly output: undefined;
 }

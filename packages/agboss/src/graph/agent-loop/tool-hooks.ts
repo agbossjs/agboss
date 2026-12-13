@@ -1,83 +1,35 @@
 import { ValidationError } from "../../core/error-families/effect-errors.js";
-import { handedOverOf, recordedHandOver } from "../../app/handed-over.js";
-import { HandOverSite } from "../../infrastructure/execution-audit-log.repository.js";
 import { pathOf, invalidDto } from "../../dto/errors.js";
-import { bareRecordOf, ComponentKind } from "../../flow/runtime/records.js";
-import type { Class } from "../../components/injection.js";
-import { componentOf } from "../../components/metadata.js";
 import { validate } from "../../dto/schema.js";
 import type { DtoClass } from "../../dto/types.js";
 import {
+  decisionGuideOf,
   decisionInputOf,
   decisionTextOf,
   isToolCallDecision,
   outcomeOf,
   ToolCallOutcome,
   withToolType,
-  type ToolCallContext,
   type ToolCallDecision,
 } from "../../tool-interceptors/decision.js";
 import type { RuntimeToolInterceptor } from "../../tool-interceptors/runtime.js";
-import type { AnyTool } from "../../tools/index.js";
-import type { Before, InterceptedCallScope } from "./tool-interception.js";
+import { takenGuideOf } from "../../tools/index.js";
+import type { Before } from "./tool-interception.js";
+import {
+  called,
+  contextOf,
+  dtosOf,
+  InterceptorFailure,
+  methodOf,
+  type CallSite,
+} from "./tool-hook-parts.js";
+
+export { InterceptorFailure, messageOf } from "./tool-hook-parts.js";
 import { ToolCallStopKind } from "./tool-stops.js";
 
 /**
  * The hooks of one call's interceptor chain (#384, #1295): `before` in list order, `after` in reverse.
  */
-export const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
-/** A failure of one interceptor: what the step's error carries. */
-export class InterceptorFailure extends Error {
-  override name = "InterceptorFailure";
-
-  constructor(
-    readonly interceptor: string,
-    readonly error: unknown,
-  ) {
-    super(messageOf(error));
-  }
-}
-
-/** One interceptor's method, its failure wrapped with its name. */
-async function called(interceptor: RuntimeToolInterceptor, work: () => unknown): Promise<unknown> {
-  try {
-    return await work();
-  } catch (error) {
-    // a fenced write of an interceptor (#471) is a hand-over, never the interceptor's failure
-    const handedOver = handedOverOf(error, undefined);
-    if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.ToolInterceptor);
-    throw new InterceptorFailure(interceptor.name, error);
-  }
-}
-
-/** The tool a chain is for, as its DTOs: what a target-bound method is given hydrated. */
-export interface CallSite {
-  readonly tool: AnyTool;
-  readonly scope: InterceptedCallScope;
-  readonly type: Class | undefined;
-}
-
-const dtosOf = (type: Class | undefined): { input?: DtoClass; output?: DtoClass } => {
-  const component = type === undefined ? undefined : componentOf(type);
-  return component?.kind === "tool"
-    ? { input: component.meta.input, output: component.meta.output }
-    : {};
-};
-
-/** The context a catch-all hook reads. */
-const contextOf = (site: CallSite, input: unknown): ToolCallContext =>
-  withToolType(
-    {
-      tool: bareRecordOf(site.tool.name, ComponentKind.Tool),
-      agent: bareRecordOf(site.scope.agent, ComponentKind.Agent),
-      callId: site.scope.callId,
-      input,
-    },
-    site.type,
-  );
-
 /** A DTO instance of valid raw data; none when it is not valid. */
 function hydrated(
   dto: DtoClass | undefined,
@@ -91,10 +43,6 @@ function hydrated(
     throw error;
   }
 }
-
-/** The method of an instance by name. */
-const methodOf = (instance: object, name: string): ((...args: unknown[]) => unknown) =>
-  (Reflect.get(instance, name) as (...args: unknown[]) => unknown).bind(instance);
 
 /** What a before hook decided, read: a decision, or the failure of an interceptor that gave none. */
 function decisionOf(
@@ -152,6 +100,7 @@ export async function before(
 ): Promise<Before> {
   const { input: inputDto } = dtosOf(site.type);
   let current = input;
+  const guides: string[] = [];
   for (const interceptor of chain) {
     const hooks: { name: string; run: () => unknown }[] = [];
     if (interceptor.instance.beforeAnyTool !== undefined) {
@@ -179,17 +128,37 @@ export async function before(
       const ended = endOf(interceptor, decision);
       if (ended !== undefined) return { ended };
       current = rewritten(interceptor, site, decision, current);
+      const guide = decisionGuideOf(decision);
+      if (guide !== undefined) guides.push(guide);
     }
   }
-  return { input: current };
+  return { input: current, guides };
 }
 
 const SKIPPED = Symbol("skipped");
 
-/** The output a hook gave, validated against the tool's output. */
-function validOutput(interceptor: RuntimeToolInterceptor, site: CallSite, produced: unknown) {
-  const parsed = site.tool.output.safeParse(produced);
-  if (parsed.success) return parsed.data;
+/** What the `after` hooks gave: the output its model reads and the guides they attached (#1527). */
+export interface GuidedOutput {
+  readonly value: unknown;
+  readonly guides: readonly string[];
+}
+
+/**
+ * The output a hook gave, validated against the tool's output — its guide (`withToolGuide`, #1527)
+ * taken off first and kept in `guides`, so the next hook and the model's data see the pure DTO.
+ */
+function validOutput(
+  interceptor: RuntimeToolInterceptor,
+  site: CallSite,
+  produced: unknown,
+  guides: string[],
+): unknown {
+  const { value, guide } = takenGuideOf(produced);
+  const parsed = site.tool.output.safeParse(value);
+  if (parsed.success) {
+    if (guide !== undefined) guides.push(guide);
+    return parsed.data;
+  }
   const issues = parsed.error.issues.map((issue) => ({
     path: pathOf(issue.path),
     reason: issue.message,
@@ -206,9 +175,10 @@ export async function after(
   site: CallSite,
   input: unknown,
   output: unknown,
-): Promise<unknown> {
+): Promise<GuidedOutput> {
   const dtos = dtosOf(site.type);
   let current = output;
+  const guides: string[] = [];
   for (const interceptor of [...chain].reverse()) {
     if (interceptor.afterMethod !== undefined) {
       const own = methodOf(interceptor.instance, interceptor.afterMethod);
@@ -220,14 +190,14 @@ export async function after(
           new TypeError(`${site.tool.name}: its input or output does not fit its DTO`),
         );
       const produced = await called(interceptor, () => own(given.value, seen.value));
-      current = validOutput(interceptor, site, produced);
+      current = validOutput(interceptor, site, produced, guides);
     }
     if (interceptor.instance.afterAnyTool !== undefined) {
       const any = methodOf(interceptor.instance, "afterAnyTool");
       const call = { ...contextOf(site, input), output: current };
       const produced = await called(interceptor, () => any(withToolType(call, site.type)));
-      current = validOutput(interceptor, site, produced);
+      current = validOutput(interceptor, site, produced, guides);
     }
   }
-  return current;
+  return { value: current, guides };
 }

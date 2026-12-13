@@ -21,7 +21,7 @@ describe("#1313e: PromptCaching.on, executionLimits, cache prices, decide", () =
       AgentExecutionLimits | undefined
     >();
     expectTypeOf<keyof AgentExecutionLimits>().toEqualTypeOf<
-      "maxVisits" | "maxModelCalls" | "maxToolCalls" | "maxRetries"
+      "maxVisits" | "maxModelCalls" | "maxToolCalls" | "maxRetries" | "loopPolicy"
     >();
     expectTypeOf<AgentOptions>().not.toHaveProperty("maxToolCalls");
     expectTypeOf<AgentOptions>().not.toHaveProperty("maxRetries");

@@ -3,7 +3,7 @@ import { copyOfOptional } from "../infrastructure/instants.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
 import type { ChannelSenderReassigned } from "../channels/channel-sender.js";
 import type { ChannelListenerReassignedEvent } from "../pause/notice-events.js";
-import { askedOf, maskedActor } from "./pause-notice-shape.js";
+import { askedOf, maskedActor, referencedOf } from "./pause-notice-shape.js";
 import { listenerBaseOf, type EventSources } from "./pause-notices.js";
 
 /** What a channel and a listener are told of a reassignment (#1307d): split from `pause-notices.ts`. */
@@ -25,12 +25,12 @@ export function channelReassignedOf(sources: EventSources): ChannelSenderReassig
     ...definedFields({
       assignees: pause.assignees,
       previousAssignees: notice.previousAssignees,
-      externalRef: pause.externalRef,
       expiresAt: copyOfOptional(notice.expiresAt),
       previousExpiresAt: copyOfOptional(notice.previousExpiresAt),
       reason: entry?.reason,
       actor: entry?.actor,
     }),
+    ...referencedOf(pause),
   };
 }
 

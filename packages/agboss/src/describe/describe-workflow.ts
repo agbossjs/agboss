@@ -2,7 +2,11 @@ import { ComponentKind } from "../flow/runtime/records.js";
 import { resolveTools, type AssembledWorkflow, type WorkflowServices } from "../workflow.js";
 import type { Thinking } from "../config/types.js";
 import { memoryPlanOf, readerOf } from "../memory/plan.js";
-import { resolveAgentLimits, type AgentLimit } from "../graph/agent-loop/index.js";
+import {
+  resolveAgentLimits,
+  resolveLoopPolicy,
+  type AgentLimit,
+} from "../graph/agent-loop/index.js";
 import { reasoningLabel, reasoningOfThinking } from "../models/reasoning.js";
 import { flowLines } from "../flow/print.js";
 import { ModelKind } from "../models/model-kind.js";
@@ -58,7 +62,12 @@ function toolLine(tool: AnyTool, bundle: AssembledWorkflow): string {
   const approval = tool.approval;
   const waits = approval ? ", waits for approval" : "";
   const deps = bundle.toolDependencies?.[tool.name];
-  return `${tool.name} (${approval ? `approval:${approval}, ` : ""}${kind}${waits})${deps === undefined ? "" : ` ← ${deps}`} — ${tool.description} · ${maxResultSizeLabel(bundle, tool)}`;
+  const prefers = (tool.preferInstead ?? []).map(
+    (link) => ` · prefers ${link.tool} when ${link.when}`,
+  );
+  const prompted = Object.keys(tool.parameterPrompts ?? {});
+  const prompts = prompted.length === 0 ? "" : ` · parameter prompts: ${prompted.join(", ")}`;
+  return `${tool.name} (${approval ? `approval:${approval}, ` : ""}${kind}${waits})${deps === undefined ? "" : ` ← ${deps}`} — ${tool.description} · ${maxResultSizeLabel(bundle, tool)}${prefers.join("")}${prompts}`;
 }
 
 /** The start each edge into a child workflow enters through (#263), when the workflow has one. */
@@ -117,6 +126,37 @@ function limitsLine(
   return `    limits: ${label("modelCalls")} · ${label("toolCalls")}`;
 }
 
+/** One threshold of a loop policy: `identicalCalls remind 2, fail 3`. */
+const thresholdText = (
+  name: string,
+  threshold: { readonly remindAt?: number; readonly failAt: number } | undefined,
+): string[] =>
+  threshold === undefined
+    ? []
+    : [
+        `${name}${threshold.remindAt === undefined ? "" : ` remind ${String(threshold.remindAt)},`} fail ${String(threshold.failAt)}`,
+      ];
+
+/**
+ * `loopPolicy: identicalCalls remind 2, fail 3 · consecutiveErrors fail 4 · window 20 · ignores x-tool`
+ * (#1525) — only for an agent that declares one.
+ */
+function loopPolicyLines(
+  agent: AssembledWorkflow["config"]["agents"][string],
+  config: AssembledWorkflow["config"],
+): string[] {
+  const { limits } = resolveAgentLimits(agent, config.defaults.tools?.maxToolCalls);
+  const policy = resolveLoopPolicy(agent.loopPolicy, limits.toolCalls);
+  if (policy === undefined) return [];
+  const parts = [
+    ...thresholdText("identicalCalls", policy.identicalCalls),
+    ...thresholdText("consecutiveErrors", policy.consecutiveErrors),
+    `window ${String(policy.windowSize)}`,
+    ...(policy.ignoreTools.length === 0 ? [] : [`ignores ${policy.ignoreTools.join(", ")}`]),
+  ];
+  return [`    loopPolicy: ${parts.join(" · ")}`];
+}
+
 /** An agent's limits and knowledge bases. */
 function settingsLines(
   agent: AssembledWorkflow["config"]["agents"][string],
@@ -124,6 +164,7 @@ function settingsLines(
 ): string[] {
   return [
     limitsLine(agent, config),
+    ...loopPolicyLines(agent, config),
     ...(agent.rag ?? []).map(
       (kb) => `    rag: ${kb.name} (k ${String(kb.topK)}, ${kb.scope}${rerankText(kb.rerank)})`,
     ),

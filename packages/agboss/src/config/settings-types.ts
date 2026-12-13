@@ -66,6 +66,20 @@ export interface CompactionSettings {
   summaryQueueLength?: number | undefined;
 }
 
+/** When a spin counts (#1525): the reminder's count and the failing one. */
+export interface SpinThresholdSettings {
+  remindAt?: number | undefined;
+  failAt: number;
+}
+
+/** An agent's spin protection as the config holds it (#1525): its tools to ignore by name. */
+export interface LoopPolicySettings {
+  identicalCalls?: SpinThresholdSettings | undefined;
+  consecutiveErrors?: SpinThresholdSettings | undefined;
+  windowSize?: number | undefined;
+  ignoreTools?: string[] | undefined;
+}
+
 /** One agent's settings: its model, tools, judges, knowledge bases and memory. */
 export interface AgentSettings extends ModelSettings {
   description: string;
@@ -77,6 +91,11 @@ export interface AgentSettings extends ModelSettings {
   maxModelCalls?: number | undefined;
   /** Tool calls per call of the agent; crossing it fails the run. */
   maxToolCalls?: number | undefined;
+  /**
+   * Its spin protection (#1525): its own `executionLimits.loopPolicy`, else its workflow's
+   * `defaults.tools.loopPolicy`, ignored tools by name; absent = its loop is never guarded.
+   */
+  loopPolicy?: LoopPolicySettings | undefined;
   /** Judges of the agent's reply (names in `judges`), and how often a rejected reply is retried. */
   judges?: string[] | undefined;
   maxRetries?: number | undefined;

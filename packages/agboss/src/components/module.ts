@@ -4,7 +4,7 @@ import { workflowWindowOf } from "../memory/memory.decorator.js";
 import { withoutUndefined } from "../types/defined.js";
 import type { AgentsConfig, ChatDefaults, RouterModel } from "../config/types.js";
 import { declarationOf, type WorkflowDeclaration } from "../flow/decorators/declaration.js";
-import type { ModelDefaults, WorkflowDefaults } from "../flow/decorators/workflow.js";
+import type { ModelDefaults, ToolDefaults, WorkflowDefaults } from "../flow/decorators/workflow.js";
 import { DEFAULT_UNCOMPACTED_TURNS, type UncompactedTurns } from "../memory/memory.decorator.js";
 import type { Class } from "./injection.js";
 import type { WorkflowMeta } from "./meta-types.js";
@@ -33,6 +33,10 @@ const chatDefaultsOf = (models: ModelDefaults | undefined): ChatDefaults =>
  * The config's defaults: the cascaded `defaults` and the workflow's window — its `memory`'s
  * `uncompactedTurns`, else `DEFAULT_UNCOMPACTED_TURNS` (#1303).
  */
+/** The tool defaults the config holds: the counts, never the loop policy (#1525). */
+const toolSettingsOf = (tools: ToolDefaults): AgentsConfig["defaults"]["tools"] =>
+  withoutUndefined({ maxToolCalls: tools.maxToolCalls, maxResultSize: tools.maxResultSize });
+
 export function configDefaultsOf(
   defaults: WorkflowDefaults | undefined,
   uncompactedTurns: UncompactedTurns | undefined,
@@ -41,7 +45,8 @@ export function configDefaultsOf(
     uncompactedTurns: uncompactedTurns ?? DEFAULT_UNCOMPACTED_TURNS,
     models: chatDefaultsOf(defaults?.models),
     router: defaults?.router === undefined ? undefined : routerModelOfId(defaults.router.model),
-    tools: defaults?.tools,
+    // the loop policy holds tool classes: an agent's settings take it by name (#1525)
+    tools: defaults?.tools === undefined ? undefined : toolSettingsOf(defaults.tools),
     actions: defaults?.actions,
   });
 }
@@ -70,6 +75,7 @@ export function moduleOf(workflow: Class): WorkflowMeta {
     version: options.version,
     source,
     defaults: configDefaultsOf(options.defaults, workflowWindowOf(options.memory)),
+    loopPolicy: options.defaults?.tools?.loopPolicy,
     piiPolicies: options.piiPolicies,
     excludePiiPolicies: options.excludePiiPolicies,
     guardrails: options.guardrails,

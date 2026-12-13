@@ -246,7 +246,9 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
     expect(result.stderr).not.toContain("Docs out of date");
     expect(result.status).toBe(0);
     const allText = Object.values(files).join("\n");
-    for (const stretch of ["eval curate", "eval matrix", "eval shadow-replay"])
+    for (const stretch of ["eval curate", "eval shadow-replay"])
       expect(allText, stretch).not.toContain(stretch);
+    // #1476 shipped `eval matrix`, and the skill documents it (#1476 AC2).
+    expect(allText).toContain("agboss eval matrix");
   });
 });

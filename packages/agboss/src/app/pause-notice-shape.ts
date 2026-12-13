@@ -23,6 +23,16 @@ export const askedOf = (
 });
 
 /**
+ * The pause's `externalRef` as its channel is told it (#1565): the delivery ref its `send` returned, so a pod that did
+ * not send the card finds it from the event alone. Only a ref there is — a pause with none, or an empty one, has
+ * nothing to find, and the event says so by carrying no `externalRef`: the channel never guesses a card.
+ */
+export const referencedOf = (pause: PauseRecord): { readonly externalRef?: string } =>
+  pause.externalRef === undefined || pause.externalRef === ""
+    ? {}
+    : { externalRef: pause.externalRef };
+
+/**
  * What a pause asks and who has it, as a listener is told: every text through the mask of the
  * pause's own workflow (its PII policy) — the input, the tool call, the assignees, the external
  * reference and the whole chain of custody, a reassignment's reason included.

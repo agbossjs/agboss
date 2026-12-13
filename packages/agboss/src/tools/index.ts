@@ -14,6 +14,21 @@ export {
   type ToolDefinition,
 } from "./define-tool.js";
 
+export {
+  ToolRefusal,
+  isToolRefusal,
+  withToolGuide,
+  takenGuideOf,
+  toolRefusalText,
+  preferInsteadText,
+  neutralizedToolText,
+  preferInsteadLinesOf,
+  describedToolOf,
+  toolParametersOf,
+  type ToolRefusalOptions,
+  type ToolRefusalErrorOptions,
+  type GuidedValue,
+} from "./tool-trust.js";
 export type { ToolInputOf, ToolOutputOf, UnionToIntersection } from "./tool-io.js";
 export { renderToolResult, toolDefinitionOf } from "./langchain.js";
 export type {
@@ -22,6 +37,7 @@ export type {
   Tool,
   ToolInvocationContext,
   ToolOutput,
+  ToolPromptLink,
 } from "./types.js";
 export { schemaDifferences } from "./mcp/compat.js";
 export type { McpConnections, McpIdentity, TransportFactory } from "./mcp/connect.js";

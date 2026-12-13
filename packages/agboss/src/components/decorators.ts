@@ -18,15 +18,30 @@ import type { DecisionModel } from "./decision-model.js";
 import type { StepEffectOptions } from "./step-effect.js";
 import type { ExternalEffectOptions, ServiceEffectOptions } from "./service-effect.js";
 import { recordInjectAs, type InjectAs, type PortInstances } from "./injection.js";
+import type { ToolRefusal } from "../tools/index.js";
 
 /**
  * The shape of a tool (`@Tool`): `execute(input)` returns its output DTO, or a promise
- * of it. `@Tool({ input, output })` checks the method against its DTOs, so a tool class needs no
+ * of it — or declines the call with `ToolRefusal.of({ reason, guide? })` (#1527), returned or thrown.
+ * `@Tool({ input, output })` checks the method against its DTOs, so a tool class needs no
  * `implements`. `execute` gets only its input; the execution it runs in comes through
  * `deps: [ExecutionContext]` (#280).
  */
 export interface ToolHandler<TInput, TOutput> {
-  execute: (input: TInput) => TOutput | Promise<TOutput>;
+  execute: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
+}
+
+/**
+ * A sibling tool a tool's model should prefer, and when (#1527): `{ tool: ReadFileTool, when:
+ * "reading a file" }` — read by its model after the tool's description; the sibling must be in the
+ * `tools` of every `@Agent` that lists this tool (`[tool.missing-preferred-tool]`). `tool` is a class,
+ * or a thunk of one declared below (`() => ReadFileTool`).
+ */
+export interface PreferredToolLink {
+  /** The sibling: a `@Tool` or an `@ExternalTask` class, or a thunk of one declared below. */
+  readonly tool: AgentToolClass | (() => AgentToolClass);
+  /** When to prefer it, in the developer's words: "reading a file". */
+  readonly when: string;
 }
 
 /** `@Tool` classes: the ones with a `ToolHandler`-shaped `execute`. */
@@ -72,6 +87,14 @@ export interface ToolBaseOptions<
   readonly toolInterceptors?: readonly Class[];
   /** Inherited tool interceptors removed for this tool's calls (#384). */
   readonly excludeToolInterceptors?: readonly Class[];
+  /**
+   * The tool's own words per top-level field of its input (#1527), read after that parameter's
+   * description — a shared input DTO keeps its own `prompt`s, nothing is cloned. A key that is no
+   * field of `input` does not compile (`[tool.unknown-parameter-prompt]` for a JavaScript caller).
+   */
+  readonly parameterPrompts?: Readonly<Partial<Record<keyof InstanceType<In> & string, string>>>;
+  /** Sibling tools its model should prefer, each with when (#1527); each must be bound beside it. */
+  readonly preferInstead?: readonly PreferredToolLink[];
   readonly input: In;
   readonly output: Out;
   /** Constructor dependencies, in order; checked against the constructor by the compiler. */

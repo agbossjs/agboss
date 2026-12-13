@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { Milliseconds } from "../../units/index.js";
 import type { DeclaredCriterion } from "../../judges/declarative-judge.js";
 import { UNREADABLE_ARGUMENTS } from "../../prompts/agents.js";
@@ -17,7 +18,7 @@ import type { RuntimeGuardrail } from "../../guardrails/runtime.js";
 import type { ToolInterceptorChains } from "../../tool-interceptors/runtime.js";
 import type { ToolCallApproval } from "./approval.js";
 import type { JudgePoints } from "./judge-points.js";
-import type { AgentLoopLimits } from "./limits.js";
+import type { AgentLoopLimits, ResolvedLoopPolicy } from "./limits.js";
 import type { JudgeOutputShape, RunnableJudge } from "../../components/judge-decorators.js";
 
 /** Everything needed to run one configured agent. */
@@ -30,6 +31,8 @@ export interface AgentDefinition {
   /** How it answers with its `output` (S6); none for a text agent. */
   readonly answerTools: AnswerTools;
   readonly limits: AgentLoopLimits;
+  /** Its declared spin protection (#1525); absent: its loop is never stopped or reminded for repeating itself. */
+  readonly loopPolicy?: ResolvedLoopPolicy;
   /**
    * What its model reads of one tool result (a tool without its own) and of each context-mode
    * knowledge block at most (#336): its workflow's `defaults.tools.maxResultSize`, else 128 KB.
@@ -83,6 +86,12 @@ export interface AgentLoopDeps {
   readonly fileRuntime?: FileRuntime | undefined;
   /** Brings the inline files of a tool's output under the inline cap (#1316); absent: nothing is held to it. */
   readonly inlineFiles?: ((value: unknown) => Promise<void>) | undefined;
+  /**
+   * Mints the run's `<system-reminder>` token (#1527), at its first guide: from the application's
+   * `IdGenerator` (random in production, sequential under `testWith` and an eval attempt, so a
+   * replay reads the same bytes); random bytes for a loop of no application.
+   */
+  readonly reminderTokens?: (() => string) | undefined;
 }
 
 /** One tool call of a move, with its id (assigned by the loop when the model gives none). */
@@ -130,3 +139,17 @@ export const isAnswerCall = (
   agent: AgentDefinition,
   call: Pick<ToolCallRequest, "tool">,
 ): boolean => agent.answerTools.tools.some((tool) => tool.name === call.tool);
+
+/** The run's token of 64 bits, as 16 hex digits, from a fresh id or random bytes. */
+export const reminderTokenOf = (seed: string): string =>
+  createHash("sha256").update(`agboss/system-reminder/v1:${seed}`).digest("hex").slice(0, 16);
+
+/** A token of random bytes: what a loop with no id source mints. */
+export const randomReminderToken = (): string => randomBytes(8).toString("hex");
+
+/**
+ * The run's reminder token as kept (#1527): its text, or `""` — none yet, and a state that holds no
+ * text there (a loop state built before the channel) has none either: never framed with a stray value.
+ */
+export const keptReminderTokenOf = (state: { readonly reminderToken?: unknown }): string =>
+  typeof state.reminderToken === "string" ? state.reminderToken : "";

@@ -34,6 +34,7 @@ const CHECKED_INPUT: ReadonlySet<ToolCallStatus> = new Set([
   ToolCallStatus.Succeeded,
   ToolCallStatus.Failed,
   ToolCallStatus.TimedOut,
+  ToolCallStatus.Refused,
 ]);
 
 const calledText = (run: ExecutionOutput): string => {

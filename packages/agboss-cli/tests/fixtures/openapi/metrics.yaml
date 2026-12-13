@@ -1,0 +1,41 @@
+openapi: 3.0.3
+info:
+  title: Metrics
+  version: 1.0.0
+servers:
+  - url: https://metrics.example.com
+security:
+  - keyHeader: []
+    keyQuery: []
+paths:
+  /series:
+    get:
+      operationId: listSeries
+      summary: Every series
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The series
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+components:
+  securitySchemes:
+    keyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    keyQuery:
+      type: apiKey
+      in: query
+      name: api_key
+    basic:
+      type: http
+      scheme: basic

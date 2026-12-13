@@ -113,6 +113,7 @@ const FIELDS: ReadonlySet<string> = new Set([
   "channel",
   "assignee",
   "externalRef",
+  "pauseId",
   "expiringBefore",
   "includePauseIds",
   "limit",
@@ -123,6 +124,7 @@ const checkFields = (query: object): readonly DtoIssue[] => unknownFieldIssues(q
 
 const checkAssignee = checkText("assignee", "an assignee is a non-empty text");
 const checkReference = checkText("externalRef", "an external reference is a non-empty text");
+const checkPauseId = checkText("pauseId", "a pause id is a non-empty text");
 
 /** Every problem of the query's fields. */
 const problemsOf = (query: object, limit: unknown): readonly DtoIssue[] => {
@@ -134,6 +136,7 @@ const problemsOf = (query: object, limit: unknown): readonly DtoIssue[] => {
     ...checkChannel(field("channel")),
     ...checkAssignee(field("assignee")),
     ...checkReference(field("externalRef")),
+    ...checkPauseId(field("pauseId")),
     ...checkBefore(field("expiringBefore")),
     ...checkLimit(limit),
     ...checkCursor(field("cursor")),
@@ -147,9 +150,11 @@ function filterOf(query: object, statuses: readonly PauseStatus[]): PauseFilter 
   const target = targetOf(field("target"));
   const channel = channelOf(field("channel"));
   const before = instantOf(field("expiringBefore"));
-  const [assignee, externalRef] = [field("assignee"), field("externalRef")] as (
-    string | undefined
-  )[];
+  const [assignee, externalRef, pauseId] = [
+    field("assignee"),
+    field("externalRef"),
+    field("pauseId"),
+  ] as (string | undefined)[];
   return {
     statuses,
     ...(target === undefined ? {} : { target }),
@@ -157,6 +162,7 @@ function filterOf(query: object, statuses: readonly PauseStatus[]): PauseFilter 
     ...(before === undefined ? {} : { expiresBefore: before }),
     ...(assignee === undefined ? {} : { assignee }),
     ...(externalRef === undefined ? {} : { externalRef }),
+    ...(pauseId === undefined ? {} : { pauseId }),
   };
 }
 

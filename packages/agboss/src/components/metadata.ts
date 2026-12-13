@@ -6,7 +6,7 @@ import type { ServerTools } from "./mcp-client.js";
 import type { Class, Token } from "./injection.js";
 import type { StepEffectClass } from "./step-effect.js";
 import type { ServiceEffectClass } from "./service-effect.js";
-import type { ChannelOptions } from "./decorators.js";
+import type { ChannelOptions, PreferredToolLink } from "./decorators.js";
 import type { McpEndpointOptions } from "../mcp/mcp-endpoint.decorator.js";
 
 /** `@Tool` — its options as recorded. */
@@ -29,6 +29,10 @@ export interface ToolMeta {
   readonly toolInterceptors?: readonly Class[];
   /** Inherited tool interceptors this tool removes (#384). */
   readonly excludeToolInterceptors?: readonly Class[];
+  /** Its own words per top-level input field (#1527). */
+  readonly parameterPrompts?: Readonly<Partial<Record<string, string>>>;
+  /** Sibling tools its model should prefer (#1527). */
+  readonly preferInstead?: readonly PreferredToolLink[];
   readonly input: DtoClass;
   readonly output: DtoClass;
   readonly deps: readonly Token[];

@@ -27,7 +27,7 @@ S5:
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
-  limits.timeout-invalid
+  limits.timeout-invalid limits.loop-policy-invalid
 S6:
   action.committer-not-an-action action.committer-without-compensator
   action.compensator-compensates action.compensator-not-an-action action.invalid-compensator-input
@@ -103,8 +103,8 @@ shape:
   router.no-prompt storage.ttl-invalid tool-interceptor.duplicate-hook
   tool-interceptor.duplicate-tool-name tool-interceptor.exclude-not-inherited
   tool-interceptor.missing-handler tool-interceptor.override-drops-target
-  tool-interceptor.unknown-hook tools.max-result-size-invalid types.unexported-class
-  working-calendar.invalid
+  tool-interceptor.unknown-hook tool.missing-preferred-tool tool.unknown-parameter-prompt
+  tools.max-result-size-invalid types.unexported-class working-calendar.invalid
 naming:
   a2a.duplicate-skill agent.duplicate-rag application.duplicate-endpoint
   application.duplicate-workflow budget.duplicate-default-execution-budget

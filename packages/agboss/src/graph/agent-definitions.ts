@@ -4,7 +4,12 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import type { AgentSettingsOf, AgentsConfigOf } from "../config/types.js";
 import { AnswerFiles } from "../files/model-files.js";
 import { answerToolsOf, NO_ANSWER_TOOLS, type AnswerTools } from "../flow/runtime/answer-tools.js";
-import { resolveAgentLimits, type AgentDefinition, type AgentJudge } from "./agent-loop/index.js";
+import {
+  resolveAgentLimits,
+  resolveLoopPolicy,
+  type AgentDefinition,
+  type AgentJudge,
+} from "./agent-loop/index.js";
 import type { GraphDeps } from "./deps.js";
 import { defaultMaxResultSizeOf } from "../tools/index.js";
 
@@ -12,11 +17,16 @@ import { defaultMaxResultSizeOf } from "../tools/index.js";
 const limitsOf = <TName extends string>(
   agent: AgentSettingsOf<string> | undefined,
   config: AgentsConfigOf<TName>,
-): Pick<AgentDefinition, "limits" | "maxResultSize" | "files"> => ({
-  ...(agent?.files === undefined ? {} : { files: agent.files }),
-  limits: resolveAgentLimits(agent, config.defaults.tools?.maxToolCalls).limits,
-  maxResultSize: defaultMaxResultSizeOf(config.defaults.tools?.maxResultSize),
-});
+): Pick<AgentDefinition, "limits" | "maxResultSize" | "files" | "loopPolicy"> => {
+  const { limits } = resolveAgentLimits(agent, config.defaults.tools?.maxToolCalls);
+  const loopPolicy = resolveLoopPolicy(agent?.loopPolicy, limits.toolCalls);
+  return {
+    ...(agent?.files === undefined ? {} : { files: agent.files }),
+    limits,
+    maxResultSize: defaultMaxResultSizeOf(config.defaults.tools?.maxResultSize),
+    ...(loopPolicy === undefined ? {} : { loopPolicy }),
+  };
+};
 
 /** An agent's judges (`agents.<name>.judges`): each one's instance and its own model (none for a code judge). */
 function judgesOf<TName extends string>(

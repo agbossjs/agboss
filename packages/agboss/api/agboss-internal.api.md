@@ -2061,6 +2061,7 @@ export interface GraphDeps<TName extends string> {
     readonly prompts: AgentPrompts<TName>;
     // (undocumented)
     readonly registry: ModelRegistry;
+    readonly reminderTokens?: (() => string) | undefined;
     readonly remoteChildren?: RemoteChildren | undefined;
     readonly routerFor: (router: LoadedRouter) => RouterEngine;
     readonly routers: readonly LoadedRouter[];
@@ -2996,6 +2997,9 @@ export interface MiningReport {
     readonly schemaVersion: typeof MINE_REPORT_SCHEMA_VERSION;
     readonly skippedCompacted: number;
 }
+
+// @public
+export function modelFamilyOf(model: string): string | undefined;
 
 // @public
 export interface ModelHop {
@@ -3935,7 +3939,7 @@ export interface RuleStatement {
     // (undocumented)
     readonly serves: RuleClass;
     readonly severity?: "error" | "warning";
-    readonly since: "0.1.0" | "0.1.1" | "0.1.2";
+    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3";
 }
 
 // @public

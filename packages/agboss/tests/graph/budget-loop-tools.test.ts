@@ -125,7 +125,7 @@ function setup(
     observer: options.observer,
   };
   vi.mocked(afterCall).mockImplementation((_chain, _tool, call) =>
-    Promise.resolve({ kind: "ran" as const, output: call.output }),
+    Promise.resolve({ kind: "ran" as const, output: call.output, guides: [] }),
   );
   vi.mocked(runTool).mockResolvedValue({ kind: "ok", value: { ok: true } } as never);
   const tools = "tool" in options ? options.tool : toolOf();

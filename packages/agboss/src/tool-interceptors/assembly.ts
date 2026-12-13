@@ -21,12 +21,17 @@ export interface ToolInterceptorHooks {
   readonly after: readonly string[];
   readonly beforeAny: boolean;
   readonly afterAny: boolean;
+  /** The tools of its `@AfterToolError` methods (#1527); absent when it has none, so its hash stays. */
+  readonly afterError?: readonly string[];
+  /** Whether it has `afterAnyToolError` (#1527); absent when not. */
+  readonly afterAnyError?: true;
 }
 
 /** The method each target tool's calls go to, by phase. */
 export interface ToolInterceptorMethods {
   readonly before: ReadonlyMap<Class, string>;
   readonly after: ReadonlyMap<Class, string>;
+  readonly afterError: ReadonlyMap<Class, string>;
 }
 
 /** One tool interceptor as assembled: its class, its record, its methods. */
@@ -68,7 +73,11 @@ export const methodsOf = (cls: Class): ToolInterceptorMethods => {
         for (const tool of hook.tools) if (!map.has(tool)) map.set(tool, hook.method);
     return map;
   };
-  return { before: by(ToolHookPhase.Before), after: by(ToolHookPhase.After) };
+  return {
+    before: by(ToolHookPhase.Before),
+    after: by(ToolHookPhase.After),
+    afterError: by(ToolHookPhase.AfterError),
+  };
 };
 
 /** The hooks of an interceptor's class. */
@@ -76,15 +85,25 @@ export const hooksOf = (cls: Class): ToolInterceptorHooks => {
   const methods = methodsOf(cls);
   const names = (map: ReadonlyMap<Class, string>): string[] =>
     [...map.keys()].flatMap((tool) => toolNameOf(tool) ?? []);
+  const afterError = names(methods.afterError);
   return {
     before: names(methods.before),
     after: names(methods.after),
     beforeAny: hasMethod(cls, "beforeAnyTool"),
     afterAny: hasMethod(cls, "afterAnyTool"),
+    ...(afterError.length === 0 ? {} : { afterError }),
+    ...(hasMethod(cls, "afterAnyToolError") ? { afterAnyError: true as const } : {}),
   };
 };
 
-const ANY_HOOKS = new Set(["beforeAnyTool", "afterAnyTool"]);
+const ANY_HOOKS = new Set(["beforeAnyTool", "afterAnyTool", "afterAnyToolError"]);
+
+/** The decorator of a phase, as a message names it. */
+const DECORATOR_OF: Readonly<Record<ToolHookPhase, string>> = {
+  [ToolHookPhase.Before]: "BeforeTool",
+  [ToolHookPhase.After]: "AfterTool",
+  [ToolHookPhase.AfterError]: "AfterToolError",
+};
 const HOOK_LIKE = /^(before|after)\w*Tool\w*$/u;
 
 /** The rules of the target-bound methods: tools only, one method per tool and phase. */
@@ -95,7 +114,7 @@ function targetViolations(cls: Class, meta: ToolInterceptorMeta): RuleViolation[
     for (const tool of hook.tools) {
       const name = toolNameOf(tool);
       const key = `${hook.phase}:${name ?? ""}`;
-      const decorator = hook.phase === ToolHookPhase.Before ? "BeforeTool" : "AfterTool";
+      const decorator = DECORATOR_OF[hook.phase];
       if (name === undefined)
         found.push(
           violation(
@@ -118,7 +137,7 @@ function targetViolations(cls: Class, meta: ToolInterceptorMeta): RuleViolation[
     found.push(
       violation(
         "tool-interceptor.override-drops-target",
-        `${meta.name}: ${cls.name}.${dropped.method} overrides a parent's @${dropped.phase === ToolHookPhase.Before ? "BeforeTool" : "AfterTool"} method and leaves out ${dropped.tools.map((tool) => tool.name || "(anonymous class)").join(", ")} — list every target of the parent's method, or give the new hook another method name`,
+        `${meta.name}: ${cls.name}.${dropped.method} overrides a parent's @${DECORATOR_OF[dropped.phase]} method and leaves out ${dropped.tools.map((tool) => tool.name || "(anonymous class)").join(", ")} — list every target of the parent's method, or give the new hook another method name`,
         [cls.name],
       ),
     );
@@ -140,7 +159,7 @@ function unknownHookViolations(cls: Class, meta: ToolInterceptorMeta): RuleViola
     .map((method) =>
       violation(
         "tool-interceptor.unknown-hook",
-        `${meta.name}: ${cls.name}.${method} is no hook of a tool interceptor — decorate it with @BeforeTool(Tool) / @AfterTool(Tool), or name it beforeAnyTool / afterAnyTool`,
+        `${meta.name}: ${cls.name}.${method} is no hook of a tool interceptor — decorate it with @BeforeTool(Tool) / @AfterTool(Tool) / @AfterToolError(Tool), or name it beforeAnyTool / afterAnyTool / afterAnyToolError`,
         [cls.name],
       ),
     );
@@ -152,11 +171,11 @@ export function toolInterceptorViolations(cls: Class, meta: ToolInterceptorMeta)
   const problem = kebabNameProblem(meta.name, "a tool interceptor");
   if (problem !== undefined) found.push(violation(problem.code, problem.message, [cls.name]));
   const hooks = toolHooksOf(cls);
-  if (hooks.length === 0 && !hasMethod(cls, "beforeAnyTool") && !hasMethod(cls, "afterAnyTool"))
+  if (hooks.length === 0 && ![...ANY_HOOKS].some((name) => hasMethod(cls, name)))
     found.push(
       violation(
         "tool-interceptor.missing-handler",
-        `${meta.name}: ${cls.name} has no @BeforeTool(Tool), @AfterTool(Tool), beforeAnyTool(call) or afterAnyTool(call) method`,
+        `${meta.name}: ${cls.name} has no @BeforeTool(Tool), @AfterTool(Tool), @AfterToolError(Tool), beforeAnyTool(call), afterAnyTool(call) or afterAnyToolError(error) method`,
         [cls.name],
       ),
     );

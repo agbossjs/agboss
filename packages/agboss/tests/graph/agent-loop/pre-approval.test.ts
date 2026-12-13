@@ -61,6 +61,7 @@ function interceptors(seen: Record<string, unknown>[], hook: BeforeHook): ToolIn
     toolType: undefined,
     beforeMethod: undefined,
     afterMethod: undefined,
+    afterErrorMethod: undefined,
   };
   return (tool) => (tool === "write_file" ? [chain] : []);
 }

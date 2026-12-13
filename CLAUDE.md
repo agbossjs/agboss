@@ -58,7 +58,11 @@ failureWindow, openDuration, halfOpenProbes? })` (or `.exponential`) — its sta
     `invoke` or `decide` on the wrong kind of model → `ConfigError.ModelKind`.
   - Agents: cheap chat models, each with `maxTokens` (through the cascade `defaults.models.maxTokens`: no built-in value, `[limits.max-tokens-required]`), `reasoning`
     (`Reasoning.off()` or `Reasoning.on({ budget, effort? })`, `@agboss/core/models`), `cache`, and `executionLimits: { maxVisits, maxModelCalls,
-maxToolCalls, maxRetries }`.
+maxToolCalls, maxRetries, loopPolicy }` — `loopPolicy` (#1525, explicit only; also `defaults.tools.loopPolicy`):
+    `identicalCalls` / `consecutiveErrors` `{ remindAt?, failAt }`, `windowSize`, `ignoreTools`; decided in the prepare node
+    (identical calls, before any approval: the call at `remindAt` is answered with a trusted reminder, `failAt` throws
+    `LimitError.ToolSpin`) and the collect node (error streaks), in `graph/agent-loop/loop-policy.ts`, loaded only for an
+    agent that declares one (`[limits.loop-policy-invalid]`).
   - Everything is set in the workflow's components (`@Workflow` with its `flow` of paths,
     `@Router`, `@Agent`) and its application (`@Application`, its `@Budget`s) — reference: Architecture below (compiled by `make check`), then Wiki →
     Workflow, Routers, Components, Configuration (compiled by CI, see Quality gates).
@@ -1661,7 +1665,7 @@ export class SeenJobsRepository {
   fails the step (`StepError.Agent`, its error the `cause`). Never on answer tools, knowledge-base
   search tools or a tool called on its own. `agboss describe` prints `tool interceptors`, `--json`
   each agent's chains by tool, `configHash` covers them; `testUnit(I, options)` →
-  `beforeToolCall(Tool, input)` / `afterToolCall(Tool, input, output)` → `{ output, spend }` (a phase with no hook at all: `TestSetupError`).
+  `beforeToolCall(Tool, input)` / `afterToolCall(Tool, input, output)` → `{ output, spend }` (a phase with no hook at all: `TestSetupError`). **Guides and tool data (#1527):** a `@Tool` declines with `ToolRefusal.of({ reason, guide? })` (returned or thrown; `ToolCallStatus.Refused`) or attaches advice with `withToolGuide(output, guide)` (a non-enumerable symbol taken off before validation — the output stays a pure DTO); an interceptor adds `ToolCallDecision.allow({ guide })` (kept in `PreparedCall.guides` across an approval's pause) and reads failures with `@AfterToolError(Tool)` / `afterAnyToolError(error)` (`ToolErrorContext`: `kind`, `message`, `isRemote`) → `{ message, guide? }` or `block(reason)`. The collect node (`graph/agent-loop/reminder-envelope.ts`) mints the run's `reminderToken` at the first guide (`IdGenerator`-seeded) and frames each guide once as `<system-reminder token>` and every later result as `<tool-data origin status>`; frame tags inside tool data are always neutralized; no guide → nothing changes. `@Tool({ parameterPrompts, preferInstead })`: `[tool.unknown-parameter-prompt]`, `[tool.missing-preferred-tool]`, in `configHash`, the manifest's `<workflow>/tool:<name>` slot and `describe`.
 - **Pause targets and channels (#267, #1307)**: a pause waits under a **target** — `@ToolApproval({ name, description,
 respondent, timeout, remindBefore?, calendar?, channelInterpreter?, escalation…? })` for a tool call (a tool names it:
   `@Tool({ approval })`; its input is the tool's input) or `@ExternalTask({ name, description, input: AskDto, output:

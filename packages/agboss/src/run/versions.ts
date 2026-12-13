@@ -17,7 +17,11 @@ import { stripFunctions } from "./strip-functions.js";
 import { componentModels, withoutOperational } from "./operational-config.js";
 import type { AssembledToolInterceptors } from "../tool-interceptors/assembly.js";
 import { effectsOfGraph } from "../describe/effects.js";
-import { guardrailSnapshot, toolInterceptorSnapshot } from "./policy-snapshots.js";
+import {
+  guardrailSnapshot,
+  toolInterceptorSnapshot,
+  toolPromptSnapshot,
+} from "./policy-snapshots.js";
 import { transportSnapshot } from "./transport-snapshot.js";
 import {
   guardrailModels,
@@ -123,6 +127,8 @@ const ownSnapshot = <TName extends string>(
   ...guardrailSnapshot(deps.guardrails?.guardrails ?? []),
   // the tool interceptors (#384): only a workflow that has one, so the others keep their hash
   ...toolInterceptorSnapshot(deps.toolInterceptors),
+  // the tools' own words for their models (#1527): likewise
+  ...toolPromptSnapshot(deps.graph),
   // transport providers (#385): likewise
   ...transportSnapshot(deps.modelProviders),
   // the application's own file redactor and transcriber (#1269): likewise
