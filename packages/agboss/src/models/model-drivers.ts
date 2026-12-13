@@ -204,3 +204,10 @@ export function DecisionsDriver(options: DecisionsDriverOptions): DecisionsModel
   });
   return recorded(driver, "DecisionsDriver", options, DECISIONS_DRIVER_KEYS);
 }
+
+export {
+  GeminiDriver,
+  VertexGeminiDriver,
+  type GeminiDriverOptions,
+  type VertexGeminiDriverOptions,
+} from "./gemini/gemini-drivers.js";

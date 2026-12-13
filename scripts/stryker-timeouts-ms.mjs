@@ -86,6 +86,7 @@ export const TIMEOUTS_MS = {
   replay: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
   steer: 120_000,
+  gemini: 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
   "cli-supply-chain": 120_000,

@@ -5,6 +5,7 @@ import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
+import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -125,6 +126,8 @@ export const SHARDS = {
   replay: replay.replayShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
+  // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
+  gemini: gemini.geminiShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";
