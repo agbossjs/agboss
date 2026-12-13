@@ -1,0 +1,159 @@
+import {
+  type IntentChange,
+  type IntentEvidence,
+  type TriageCluster,
+  type TriagePlan,
+} from "@agboss/core/internal";
+import type { ClusterDecision } from "./triage-answers.js";
+
+/** The intent changes the answers draft (#1558): a draft completed, or a new file named after its cohorts and the day. */
+
+/** An intent change file already in the project, by its item id. */
+export interface ExistingIntent {
+  readonly intent: IntentChange;
+  /** Nobody signed it: a draft that completing may rewrite. */
+  readonly isDraft: boolean;
+}
+
+/** A group of clusters that drafts one intent change. */
+export interface Candidate {
+  readonly workflow: string;
+  readonly cohorts: readonly string[];
+  readonly statement: string;
+  readonly clusters: TriageCluster[];
+}
+
+/** The cohorts as a file name: lower case, one hyphen between words, no more than 36 characters, none at the ends. */
+const slugOf = (cohorts: readonly string[]): string =>
+  cohorts
+    .join("-")
+    .toLowerCase()
+    .replace(/\*/gu, "all")
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-|-$/gu, "")
+    .slice(0, 36)
+    .replace(/-$/gu, "");
+
+export const itemOf = (workflow: string, id: string): string => `intent-change:${workflow}/${id}`;
+
+/** What names a triage's evidence of one cluster of one run. */
+const triageKeyOf = (runId: string, clusterId: string): string => `${runId}|${clusterId}`;
+
+/** Whether a piece of evidence is a triage's answer for one of these keys; mining evidence never is. */
+const isTriageOf = (evidence: IntentEvidence, keys: ReadonlySet<string>): boolean =>
+  evidence.kind === "eval-triage" && keys.has(triageKeyOf(evidence.runId, evidence.clusterId));
+
+/** The draft this candidate completes — the first, by item id, that this run wrote for one of its clusters or that its cases agree with — and not one already taken. */
+function completedBy(
+  candidate: Candidate,
+  existing: ReadonlyMap<string, ExistingIntent>,
+  used: ReadonlySet<string>,
+  runId: string,
+): readonly [string, IntentChange] | undefined {
+  const keys = new Set(candidate.clusters.map((one) => triageKeyOf(runId, one.clusterId)));
+  const ours = [...existing]
+    .filter(([, one]) => one.intent.evidence?.some((item) => isTriageOf(item, keys)) === true)
+    .map(([itemId]) => itemId);
+  const agreeing = candidate.clusters.flatMap((one) =>
+    one.agreeingDrafts.map((draft) => draft.itemId),
+  );
+  for (const itemId of [...ours, ...agreeing].sort()) {
+    const found = existing.get(itemId);
+    if (found?.isDraft === true && !used.has(itemId)) return [itemId, found.intent];
+  }
+  return undefined;
+}
+
+const evidenceOf = (plan: TriagePlan, candidate: Candidate): readonly IntentEvidence[] =>
+  candidate.clusters.map((cluster) => ({
+    kind: "eval-triage",
+    runId: plan.runId,
+    clusterId: cluster.clusterId,
+    caseIds: cluster.caseIds,
+    answers: { ruleChanged: "yes", cohorts: candidate.cohorts, newBehaviourWanted: "yes" },
+    summary: `${String(cluster.caseIds.length)} approved case(s) of ${plan.suite} sorted by a person as an intended change (eval triage)`,
+  }));
+
+/** A new id: the cohorts and the day, never taken twice. */
+function freshId(candidate: Candidate, today: string, taken: (id: string) => boolean): string {
+  const base = `${slugOf(candidate.cohorts)}-${today}`;
+  for (let n = 1; ; n += 1) {
+    const id = n === 1 ? base : `${base}-${String(n)}`;
+    if (!taken(id)) return id;
+  }
+}
+
+/** What a draft is made from. */
+export interface TriageDraftInput {
+  readonly plan: TriagePlan;
+  readonly today: string;
+  readonly existing: ReadonlyMap<string, ExistingIntent>;
+  readonly scopeNodes: readonly string[];
+}
+
+/** The intent change a candidate drafts: a draft completed, or a new file. */
+export function draftOf(
+  input: TriageDraftInput,
+  candidate: Candidate,
+  used: Set<string>,
+): { readonly intent: IntentChange; readonly completes?: string } {
+  const evidence = evidenceOf(input.plan, candidate);
+  const completing = completedBy(candidate, input.existing, used, input.plan.runId);
+  if (completing !== undefined) {
+    const [completes, base] = completing;
+    const answered = new Set(
+      candidate.clusters.map((one) => triageKeyOf(input.plan.runId, one.clusterId)),
+    );
+    const kept = (base.evidence ?? []).filter((one) => !isTriageOf(one, answered));
+    used.add(completes);
+    return {
+      completes,
+      intent: {
+        ...base,
+        statement: candidate.statement,
+        scope: { ...base.scope, cohorts: candidate.cohorts },
+        evidence: [...kept, ...evidence],
+      },
+    };
+  }
+  const id = freshId(candidate, input.today, (one) => {
+    const item = itemOf(candidate.workflow, one);
+    return input.existing.has(item) || used.has(item);
+  });
+  used.add(itemOf(candidate.workflow, id));
+  return {
+    intent: {
+      id,
+      workflow: candidate.workflow,
+      statement: candidate.statement,
+      scope: {
+        cohorts: candidate.cohorts,
+        ...(input.scopeNodes.length === 0 ? {} : { nodes: input.scopeNodes }),
+      },
+      evidence,
+    },
+  };
+}
+
+/** Groups the answered clusters that name one (workflow, cohorts, statement). */
+export function candidatesOf(
+  plan: TriagePlan,
+  decisions: ReadonlyMap<string, ClusterDecision>,
+): readonly Candidate[] {
+  const groups = new Map<string, Candidate>();
+  for (const cluster of plan.clusters) {
+    const decision = decisions.get(cluster.clusterId);
+    if (decision?.kind !== "intent-change") continue;
+    const key = JSON.stringify([cluster.workflow, decision.cohorts, decision.statement]);
+    const known = groups.get(key);
+    if (known === undefined)
+      groups.set(key, {
+        workflow: cluster.workflow,
+        cohorts: decision.cohorts,
+        statement: decision.statement,
+        clusters: [cluster],
+      });
+    else known.clusters.push(cluster);
+  }
+  return [...groups.values()];
+}
