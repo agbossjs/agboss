@@ -22,5 +22,7 @@ export function sealedInfrastructureOf(
           key: piiKey.key,
           previousKey: piiKey.previousKey,
         }),
+        // an operator's directive on the fence row is sealed with the same keys (#1529)
+        steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
       };
 }

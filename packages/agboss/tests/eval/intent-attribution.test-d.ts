@@ -20,7 +20,9 @@ describe("#1449: type pins of the attribution", () => {
   it("the drift annotation names the intent changes and carries their evidence by id, never text", () => {
     expectTypeOf<IntentDriftSuspected["intentChangeIds"]>().toEqualTypeOf<readonly string[]>();
     expectTypeOf<IntentDriftSuspected["evidence"]>().toEqualTypeOf<readonly IntentEvidence[]>();
-    expectTypeOf<IntentEvidence["executionIds"]>().toEqualTypeOf<readonly string[]>();
+    expectTypeOf<
+      Extract<IntentEvidence, { executionIds: unknown }>["executionIds"]
+    >().toEqualTypeOf<readonly string[]>();
   });
 
   it("the attributions are a closed set", () => {

@@ -1,3 +1,4 @@
+import type { SealKeys } from "../app/sealed-checkpointer.js";
 import type { ActorKeyring } from "./actor-keys.js";
 import { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { InMemoryCheckpointSaver } from "./in-memory-checkpoint-saver.js";
@@ -157,6 +158,11 @@ export const boundedContractOf = (cls: Class): Class | undefined => {
 export interface Infrastructure {
   /** The key an actor's anonymisation works under (#1471), the one the stores' write guards were told; none when the application names no key for it. */
   readonly actorKeyring?: ActorKeyring | undefined;
+  /**
+   * The keys an operator's directive is sealed with on the tree's fence row (#1529): the checkpoints' own
+   * (`piiSecret`, #1401), present exactly when the checkpointer seals; none: only its masked text is kept.
+   */
+  readonly steerSeal?: SealKeys | undefined;
   /**
    * The instance's runtime time (#262, #884): the listed `Clock`, else the system's; a test's
    * `VirtualClock`. What leases, the provider gate, rate limits and every wait read.

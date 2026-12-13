@@ -127,6 +127,8 @@ export const SHARDS = {
   replay: replay.replayShard(),
   // #1517: the native Anthropic driver: the wire, the stream, the cache planner, the usage it counts
   anthropic: models.anthropicShard(),
+  // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
+  steer: ranges.steerShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {

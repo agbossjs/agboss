@@ -4,6 +4,7 @@ import { EXIT } from "./command-spec.js";
 import { EVAL_EVOLVE_DOCS } from "./eval-evolve-docs.js";
 import { EVAL_MATRIX_DOCS } from "./eval-matrix-docs.js";
 import { EVAL_SHADOW_DOCS } from "./eval-shadow-docs.js";
+import { EVAL_TRIAGE_DOCS } from "./eval-triage-docs.js";
 
 /** A verb's documentation and the group `agboss help eval` lists it under. */
 export type EvalVerbDoc = CommandDoc & { readonly category: Category };
@@ -29,6 +30,7 @@ export const EVAL_DOCS = {
   ...EVAL_EVOLVE_DOCS,
   ...EVAL_MATRIX_DOCS,
   ...EVAL_SHADOW_DOCS,
+  ...EVAL_TRIAGE_DOCS,
   run: {
     ...EVAL_BASE,
     category: "Run & Compare",

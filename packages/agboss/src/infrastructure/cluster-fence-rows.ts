@@ -1,0 +1,73 @@
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+  TreeKeys,
+} from "./execution-erasure.js";
+import type { Milliseconds } from "../units/index.js";
+import type { ExecutionIdStore } from "./execution-id-store.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
+import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
+
+/**
+ * What `ClusterExecutionLeaseRepository` hands to the database's lease store as it is (#1321e, D6): the
+ * erasure's jobs and fence marks (#1471) and an operator's pending directive (#1529) — rows only the
+ * database keeps, never mirrored to the cluster nor pushed as a mark (`redis#32`).
+ */
+export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
+  constructor(protected readonly database: ExecutionIdStore) {
+    super();
+  }
+
+  readonly recordSteer: ExecutionIdStore["recordSteer"] = (t, r) => this.database.recordSteer(t, r);
+
+  readonly pendingSteerOf: ExecutionIdStore["pendingSteerOf"] = (t) =>
+    this.database.pendingSteerOf(t);
+
+  readonly claimSteer: ExecutionIdStore["claimSteer"] = (t, s, k) =>
+    this.database.claimSteer(t, s, k);
+
+  readonly clearSteer: ExecutionIdStore["clearSteer"] = (t, s) => this.database.clearSteer(t, s);
+
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    return this.database.openErasure(request);
+  }
+
+  readonly actorRewriteOf: ExecutionIdStore["actorRewriteOf"] = (t, h) =>
+    this.database.actorRewriteOf(t, h);
+
+  readonly erasureJobOf: ExecutionIdStore["erasureJobOf"] = (j) => this.database.erasureJobOf(j);
+
+  readonly unfinishedErasures: ExecutionIdStore["unfinishedErasures"] = (l) =>
+    this.database.unfinishedErasures(l);
+
+  readonly claimErasure: ExecutionIdStore["claimErasure"] = (j, d) =>
+    this.database.claimErasure(j, d);
+
+  saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    return this.database.saveErasureState(job, next, duration);
+  }
+
+  finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    return this.database.finishErasure(job, report);
+  }
+
+  readonly cancelErasure: ExecutionIdStore["cancelErasure"] = (j) => this.database.cancelErasure(j);
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return this.database.treesOfScope(scope, page);
+  }
+
+  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
+    return this.database.markErased(tree);
+  }
+}

@@ -563,25 +563,15 @@ export const CLUSTER_SETTINGS: InjectionToken<ResolvedSettings | undefined>;
 export type ClusterDriver = StorageDriver<StorageRole.Cluster>;
 
 // @public
-export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
+export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     constructor(cluster: ClusterLeaseCoordinator, database: ExecutionIdStore);
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
-    // (undocumented)
-    readonly actorRewriteOf: ExecutionIdStore["actorRewriteOf"];
-    // (undocumented)
-    readonly cancelErasure: ExecutionIdStore["cancelErasure"];
-    // (undocumented)
-    readonly claimErasure: ExecutionIdStore["claimErasure"];
     // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     // (undocumented)
     clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     static readonly dataMap: DataMap;
-    // (undocumented)
-    readonly erasureJobOf: ExecutionIdStore["erasureJobOf"];
-    // (undocumented)
-    finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     // (undocumented)
@@ -590,10 +580,6 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
-    // (undocumented)
-    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
-    // (undocumented)
-    openErasure(request: ErasureOpen): Promise<ErasureJob>;
     // (undocumented)
     pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     // (undocumented)
@@ -615,14 +601,47 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     retire(lease: ExecutionLease): Promise<void>;
     // (undocumented)
+    stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
+    // (undocumented)
+    static readonly store: StoreDescriptor;
+    // (undocumented)
+    unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    // (undocumented)
+    yield(lease: ExecutionLease): Promise<Milliseconds | undefined>;
+}
+
+// @public
+export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
+    constructor(database: ExecutionIdStore);
+    // (undocumented)
+    readonly actorRewriteOf: ExecutionIdStore["actorRewriteOf"];
+    // (undocumented)
+    readonly cancelErasure: ExecutionIdStore["cancelErasure"];
+    // (undocumented)
+    readonly claimErasure: ExecutionIdStore["claimErasure"];
+    // (undocumented)
+    readonly claimSteer: ExecutionIdStore["claimSteer"];
+    // (undocumented)
+    readonly clearSteer: ExecutionIdStore["clearSteer"];
+    // (undocumented)
+    protected readonly database: ExecutionIdStore;
+    // (undocumented)
+    readonly erasureJobOf: ExecutionIdStore["erasureJobOf"];
+    // (undocumented)
+    finishErasure(job: ErasureJob, report: string): Promise<boolean>;
+    // (undocumented)
+    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
+    // (undocumented)
+    openErasure(request: ErasureOpen): Promise<ErasureJob>;
+    // (undocumented)
+    readonly pendingSteerOf: ExecutionIdStore["pendingSteerOf"];
+    // (undocumented)
+    readonly recordSteer: ExecutionIdStore["recordSteer"];
+    // (undocumented)
     saveErasureState(job: ErasureJob, next: {
         readonly status: ErasureStatus;
         readonly state: string;
     }, duration: Milliseconds): Promise<boolean>;
-    // (undocumented)
-    stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
-    // (undocumented)
-    static readonly store: StoreDescriptor;
     // (undocumented)
     treesOfScope(scope: ErasureScope, page: {
         readonly after?: string | undefined;
@@ -630,10 +649,6 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     }): Promise<ScopedTreePage>;
     // (undocumented)
     readonly unfinishedErasures: ExecutionIdStore["unfinishedErasures"];
-    // (undocumented)
-    unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
-    // (undocumented)
-    yield(lease: ExecutionLease): Promise<Milliseconds | undefined>;
 }
 
 // @public
@@ -1201,6 +1216,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly startedAt: string;
     // (undocumented)
     readonly status: ExecutionHistoryStatus;
+    readonly steers?: readonly ExecutionSteerEntry[] | undefined;
     // (undocumented)
     readonly tenantId: string;
     // (undocumented)
@@ -1224,6 +1240,7 @@ export abstract class ExecutionHistoryRepository {
     abstract markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
+    abstract recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
 }
 
@@ -1283,7 +1300,9 @@ export abstract class ExecutionLeaseRepository {
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+    abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
@@ -1293,9 +1312,11 @@ export abstract class ExecutionLeaseRepository {
     abstract markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
+    abstract pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
     abstract ping(): Promise<void>;
     abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
     abstract release(executionLease: ExecutionLease): Promise<void>;
     abstract renew(executionLease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
     abstract requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
@@ -2734,7 +2755,8 @@ export enum PiiKeyPurpose {
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
     PolicyHash = "agboss/pii/policy-hash/v2",
-    Pseudonym = "agboss/pii/pseudonym/v2"
+    Pseudonym = "agboss/pii/pseudonym/v2",
+    SteerSeal = "agboss/pii/steer-seal/v1"
 }
 
 // @public
@@ -3111,7 +3133,11 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 // @public
 export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     // (undocumented)
+    claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
+    // (undocumented)
     clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    // (undocumented)
+    clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     // (undocumented)
     protected abstract readonly clock: Pick<StoreClock, "now">;
     // (undocumented)
@@ -3119,7 +3145,11 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
+    pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
+    // (undocumented)
     raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
+    // (undocumented)
+    recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
 }
 
 // @public
@@ -3825,6 +3855,21 @@ export interface WrittenLedgerMark {
 // src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "buildSequence".
 // src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "entryKey".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "database".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "recordSteer".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "claimSteer".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "clearSteer".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "openErasure".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "claimErasure".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "saveErasureState".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "finishErasure".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "cancelErasure".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "treesOfScope".
+// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "state".
@@ -3848,16 +3893,6 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "openErasure".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "claimErasure".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "saveErasureState".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "finishErasure".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "cancelErasure".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "treesOfScope".
-// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markedOf".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "CostLedgerRepository".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -4062,6 +4097,10 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "recordSteer".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "claimSteer".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearSteer".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "changes".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "lastInsertRowid".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "run".

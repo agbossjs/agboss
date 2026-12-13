@@ -229,7 +229,7 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
     expect(result.stderr).toContain("frontmatter name is the folder name agboss-pipeline");
   });
 
-  it("#1032 AC1/AC2/AC3: the shipped agboss-evolve skill and its 5 playbooks pass check:docs and name no unreleased stretch commands", async () => {
+  it("#1032 AC1/AC2/AC3: the shipped agboss-evolve skill and its 6 playbooks pass check:docs and name no unreleased stretch commands", async () => {
     const evolveDir = join(SKILLS_ROOT, "agboss-evolve");
     const playbooks = readdirSync(join(evolveDir, "playbooks")).sort();
     const files = Object.fromEntries([
@@ -242,7 +242,7 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
 
     const result = await checkSkills(files, "agboss-evolve");
 
-    expect(playbooks).toHaveLength(5);
+    expect(playbooks).toHaveLength(6);
     expect(result.stderr).not.toContain("Docs out of date");
     expect(result.status).toBe(0);
     const allText = Object.values(files).join("\n");
