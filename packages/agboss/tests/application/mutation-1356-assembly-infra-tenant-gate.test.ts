@@ -15,6 +15,7 @@ const NAMES = [
   "stop",
   "pause",
   "unpause",
+  "steer",
   "setPauseTimeout",
   "reassignPause",
   "getExecution",
@@ -166,12 +167,14 @@ describe("#1356: a gated app refuses each call that names no tenant", () => {
     await gated.stop("t-1", options);
     await gated.pause("t-2", options);
     await gated.unpause("t-3", options);
+    await callOf(gated, "steer")("t-4", options);
     await callOf(gated, "eraseData")(selection, eraseOptions);
 
     expect(calls).toEqual([
       { name: "stop", args: ["t-1", options] },
       { name: "pause", args: ["t-2", options] },
       { name: "unpause", args: ["t-3", options] },
+      { name: "steer", args: ["t-4", options] },
       { name: "eraseData", args: [selection, eraseOptions] },
     ]);
     expect(Reflect.get(gated, "untouched") as unknown).toBe("kept");

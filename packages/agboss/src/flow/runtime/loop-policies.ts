@@ -22,8 +22,10 @@ export const loopPoliciesOf = (
   | "inlineFiles"
   | "snapshotGuard"
   | "reminderTokens"
+  | "steering"
 > => ({
   reminderTokens: deps.reminderTokens,
+  ...(deps.steering === undefined ? {} : { steering: deps.steering }),
   snapshotGuard: snapshotGuardOf(deps.build, `${deps.config.name}/agent:${agent}`),
   fileRuntime: fileRuntimeOf(deps, definition),
   inlineFiles: toolInlineFilesOf(deps),

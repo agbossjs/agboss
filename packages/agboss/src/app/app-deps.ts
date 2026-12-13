@@ -1,4 +1,8 @@
 import type { StartedBuild } from "../manifest/build-status.js";
+import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
+import type { BudgetListing } from "./budget-listing.js";
+
+export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
@@ -58,7 +62,6 @@ import type { AuditLogWriter } from "./execution-leases.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
 import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
 import type { BudgetHandler } from "../budgets/budget.js";
-import type { OverlaidBudgets } from "../budgets/budget-overlay.js";
 import type { Class } from "../components/injection.js";
 import { lifecycleOf } from "./workflow-lifecycle.js";
 import {
@@ -71,6 +74,8 @@ import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
 export interface AppDeps extends AgentExecutionDeps<string> {
+  /** Where its agents read an operator's directive and `app.steer` records one (#1529): always set for a workflow of an application. */
+  readonly steering: SteerSeam;
   /** The application's observers (`@Application({ observers })`); none for a workflow on its own. */
   readonly observer: ExecutionObserverManager;
   /** The application's log (its `Logger`, stamped by its clock). */
@@ -198,15 +203,6 @@ export interface WorkflowDepsParts {
   readonly executionHistory?: Infrastructure["executionHistory"] | undefined;
   /** The instance's pause notices (#940): each workflow's seam is made with them; absent = none. */
   readonly notices?: PauseNoticeHub;
-}
-
-/** The budgets an application lists, and its name (the key of its application budgets). */
-export interface BudgetListing extends OverlaidBudgets {
-  /** Every budget: the ones listed and the ones workflows attach (#1318). */
-  readonly budgets: readonly Class[];
-  /** The ones some workflow attaches: never another workflow's default. */
-  readonly attached?: readonly Class[] | undefined;
-  readonly applicationName: string;
 }
 
 /** The application's budgets as a workflow runs them: instances from its container, its ledger. */

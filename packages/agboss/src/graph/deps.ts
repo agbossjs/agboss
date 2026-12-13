@@ -1,3 +1,4 @@
+import type { SteerSeam } from "./agent-loop/steer-seam.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { FingerprintKeys } from "../infrastructure/fenced-effect-key.js";
@@ -127,6 +128,8 @@ export interface GraphDeps<TName extends string> {
   readonly executionIds?: ExecutionIds | undefined;
   /** Mints an agent run's `<system-reminder>` token (#1527) from the application's `IdGenerator`; absent: random. */
   readonly reminderTokens?: (() => string) | undefined;
+  /** Where its agents read an operator's directive (#1529); absent (a unit runner): none is read. */
+  readonly steering?: SteerSeam | undefined;
   /**
    * The application instance's step slots (#332, `@Application({ maxConcurrentSteps })`): one for
    * every workflow of the instance; absent = no cap.

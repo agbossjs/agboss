@@ -10,6 +10,7 @@ import {
   ExecutionHistoryRepository,
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
+  type ExecutionSteerEntry,
   type ExecutionHistoryRecord,
 } from "../execution-history.repository.js";
 import {
@@ -20,7 +21,11 @@ import {
   type ExecutionHistorySearch,
 } from "../execution-history-search.js";
 import type { Page } from "../../app/page.js";
-import { markedRecordOf } from "../execution-history-compaction.js";
+import {
+  markedRecordOf,
+  savedOverStored,
+  steeredRecordOf,
+} from "../execution-history-compaction.js";
 import { executionHistoryRecordOfJson } from "../stored-history.js";
 import { parsedStoredJson } from "../stored-step.js";
 import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
@@ -72,17 +77,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     return stepOf(() => {
       this.connection.transaction(() => {
         refusedIfErased(this.connection.database, record, "saveExecutionHistory");
-        const stored = this.#find(record.tenantId, record.executionId);
-        const kept: ExecutionHistoryRecord =
-          stored === undefined
-            ? record
-            : {
-                ...record,
-                startedAt: stored.startedAt,
-                feedback: stored.feedback,
-                anomalies: stored.anomalies,
-              };
-        this.#write(kept);
+        this.#write(savedOverStored(record, this.#find(record.tenantId, record.executionId)));
       });
     });
   }
@@ -92,21 +87,30 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     executionId: string,
     entry: ExecutionFeedbackEntry,
   ): Promise<boolean> {
-    return Promise.resolve(
-      this.connection.transaction(() => {
-        const stored = this.#find(tenantId, executionId);
-        if (stored === undefined) return false;
-        this.#write({ ...stored, feedback: [...stored.feedback, entry] });
-        return true;
-      }),
-    );
+    return this.#merged(tenantId, executionId, (stored) => ({
+      ...stored,
+      feedback: [...stored.feedback, entry],
+    }));
   }
 
   markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean> {
+    return this.#merged(tenantId, executionId, (stored) => markedRecordOf(stored, mark));
+  }
+
+  recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean> {
+    return this.#merged(tenantId, executionId, (stored) => steeredRecordOf(stored, entry));
+  }
+
+  /** The stored record rewritten by `next` in one transaction; `false`, nothing written, without one. */
+  #merged(
+    tenantId: string,
+    executionId: string,
+    next: (stored: ExecutionHistoryRecord) => ExecutionHistoryRecord,
+  ): Promise<boolean> {
     return Promise.resolve(
       this.connection.transaction(() => {
         const stored = this.#find(tenantId, executionId);
-        if (stored !== undefined) this.#write(markedRecordOf(stored, mark));
+        if (stored !== undefined) this.#write(next(stored));
         return stored !== undefined;
       }),
     );

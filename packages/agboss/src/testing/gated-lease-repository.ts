@@ -150,6 +150,24 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.listFrameworkHolds(query);
   }
 
+  readonly recordSteer: ExecutionLeaseRepository["recordSteer"] = (t, r) =>
+    this.#passed(() => this.repository.recordSteer(t, r));
+
+  readonly pendingSteerOf: ExecutionLeaseRepository["pendingSteerOf"] = (t) =>
+    this.repository.pendingSteerOf(t);
+
+  readonly claimSteer: ExecutionLeaseRepository["claimSteer"] = (t, s, k) =>
+    this.#passed(() => this.repository.claimSteer(t, s, k));
+
+  readonly clearSteer: ExecutionLeaseRepository["clearSteer"] = (t, s) =>
+    this.#passed(() => this.repository.clearSteer(t, s));
+
+  /** `call` once the gate lets calls through. */
+  async #passed<TValue>(call: () => Promise<TValue>): Promise<TValue> {
+    await this.gate.passed();
+    return call();
+  }
+
   async openErasure(request: ErasureOpen): Promise<ErasureJob> {
     await this.gate.passed();
     return this.repository.openErasure(request);

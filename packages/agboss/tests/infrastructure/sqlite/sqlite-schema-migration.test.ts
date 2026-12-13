@@ -1,0 +1,89 @@
+/**
+ * #1529: a file the released 0.1.2 baseline wrote (stamp `MIGRATED_FROM`, 107) is migrated at open, never
+ * refused — its stamp moves to this build's and `agboss_tree_fences` gains `pending_steer` by the file's
+ * shape, its rows kept; a crash between the stamp and the column is finished by the next open; any older
+ * stamp is still refused.
+ */
+import { describe, expect, it } from "vitest";
+import { StoreError } from "../../../src/core/error-families/store-errors.js";
+import {
+  openSqliteDatabase,
+  SQLITE_SCHEMA_VERSION,
+} from "../../../src/infrastructure/sqlite/sqlite-connection.js";
+import {
+  MIGRATED_FROM,
+  stampOf,
+} from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
+import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
+
+const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
+
+/** A file as 0.1.2 left it: today's schema without `pending_steer`, stamped `stamp`, one fence row kept. */
+function releasedFile(stamp: number): string {
+  const path = temporarySqlitePath();
+  connectionTo(path).onDestroy();
+  const old = openSqliteDatabase(path);
+  old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN pending_steer");
+  old
+    .prepare(
+      "INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at) VALUES (?, ?, 1)",
+    )
+    .run(TREE.tenantId, TREE.rootExecutionId);
+  old.prepare("UPDATE agboss_schema SET version = ? WHERE id = 1").run(stamp);
+  old.close();
+  return path;
+}
+
+const versionOf = (path: string): number => {
+  const database = openSqliteDatabase(path);
+  try {
+    return stampOf(database);
+  } finally {
+    database.close();
+  }
+};
+
+describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
+  it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
+    expect(MIGRATED_FROM).toBe(107);
+    expect(SQLITE_SCHEMA_VERSION).toBe(108);
+    const path = releasedFile(MIGRATED_FROM);
+
+    const connection = connectionTo(path);
+
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+    expect(connection.columnsOf("agboss_tree_fences")).toContain("pending_steer");
+    const row = connection.database
+      .prepare(
+        "SELECT cancel_requested_at, pending_steer FROM agboss_tree_fences WHERE root_execution_id = ?",
+      )
+      .get(TREE.rootExecutionId);
+    expect(row).toEqual({ cancel_requested_at: 1, pending_steer: null });
+    // the column as a fresh file declares it: TEXT
+    const declared = connection.database
+      .prepare(
+        "SELECT type FROM pragma_table_info('agboss_tree_fences') WHERE name = 'pending_steer'",
+      )
+      .get();
+    expect(declared).toEqual({ type: "TEXT" });
+    connection.onDestroy();
+    // a second open finds it current: nothing added twice
+    expect(connectionTo(path).columnsOf("agboss_tree_fences")).toContain("pending_steer");
+  });
+
+  it("a crash between the stamp and the column is finished by the next open (the column is keyed by the shape)", () => {
+    const path = releasedFile(SQLITE_SCHEMA_VERSION);
+
+    const connection = connectionTo(path);
+
+    expect(connection.columnsOf("agboss_tree_fences")).toContain("pending_steer");
+    expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+  });
+
+  it("a stamp below the 0.1.2 baseline is still refused, its file untouched", () => {
+    const path = releasedFile(MIGRATED_FROM - 1);
+
+    expect(() => connectionTo(path)).toThrow(StoreError.SchemaMissing);
+    expect(versionOf(path)).toBe(MIGRATED_FROM - 1);
+  });
+});

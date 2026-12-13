@@ -23,6 +23,8 @@ export {
   type HoldCommands,
   type ListHeldQuery,
 } from "../app/hold-types.js";
+// an operator's directive to a paused or running execution (#1529)
+export type { SteerArgs, SteerCommands, SteerOptions, SteerOutput } from "../app/steer-types.js";
 // the operator's calls over the builds (#1465)
 export type {
   ActivateBuildCommand,

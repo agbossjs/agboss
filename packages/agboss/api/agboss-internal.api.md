@@ -83,6 +83,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
     readonly replies: ReplyReaderParts;
+    readonly steering: SteerSeam;
     readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
@@ -2065,6 +2066,7 @@ export interface GraphDeps<TName extends string> {
     readonly remoteChildren?: RemoteChildren | undefined;
     readonly routerFor: (router: LoadedRouter) => RouterEngine;
     readonly routers: readonly LoadedRouter[];
+    readonly steering?: SteerSeam | undefined;
     readonly stepEntries?: StepEntries | undefined;
     readonly stepSlots?: StepSlots | undefined;
     readonly targetOf?: (targetName: string) => PauseTarget;
@@ -3140,7 +3142,7 @@ export interface ObservedTurn {
     readonly start: string;
 }
 
-// @public (undocumented)
+// @public
 export const OBSERVER_HOOKS: readonly ObserverHook[];
 
 // @public
@@ -5077,8 +5079,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
-// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "createWorkflowDeps".
+// src/app/budget-listing.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "threadId".
@@ -5149,7 +5151,6 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "message".
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "name".
-// src/core/observer-hooks.ts - (ae-undocumented) Missing documentation for "OBSERVER_HOOKS".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "unknownCosts".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "each".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionStart".
