@@ -8,7 +8,7 @@ import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
 import { expiringPauseOf } from "./paused-execution-data.js";
 
-/** #1307e: the listing's filters (assignee, external reference) and its look across tenants. */
+/** #1307e: the listing's filters (assignee, external reference, #1520: the pause's id) and its look across tenants. */
 type Instances = ContractInstances<PausedExecutionRepository>;
 type Filter = Parameters<PausedExecutionRepository["findPageByTenantId"]>[1];
 const ids = (pauses: readonly PauseRecord[]): readonly string[] =>
@@ -119,6 +119,30 @@ export const LIST_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
       await expect(second.findPageOfAllTenants({ statuses: pending }, 0)).rejects.toBeInstanceOf(
         RangeError,
       );
+    },
+  },
+  {
+    name: "pauseId (#1520) selects the pause of that id: every tenant's that has one across tenants, the tenant's own within one, with the other filters",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      await seeded(first);
+      // an id is a tenant's: another tenant may hold a pause of the same id
+      await first.findOrCreateByStepKey(listedPause("p1", "acme", { externalRef: "JIRA-9" }));
+      const all = async (filter: Partial<Filter>): Promise<readonly string[]> =>
+        (await second.findPageOfAllTenants({ statuses: pending, ...filter }, 10)).pauses.map(
+          (pause) => `${pause.tenantId}/${pause.pauseId}`,
+        );
+      const own = async (tenant: string, filter: Partial<Filter>): Promise<readonly string[]> =>
+        ids((await second.findPageByTenantId(tenant, { statuses: pending, ...filter }, 10)).pauses);
+
+      expect(await all({ pauseId: "p2" })).toEqual(["default/p2"]);
+      expect(await all({ pauseId: "p1" })).toEqual(["default/p1", "acme/p1"]);
+      expect(await all({ pauseId: "p1", externalRef: "JIRA-9" })).toEqual(["acme/p1"]);
+      expect(await all({ pauseId: "no-such-pause" })).toEqual([]);
+      expect(await own("acme", { pauseId: "p1" })).toEqual(["p1"]);
+      expect(await own("acme", { pauseId: "p2" })).toEqual([]);
+      expect(await own("default", { pauseId: "p1", assignee: "ann" })).toEqual(["p1"]);
+      expect(await own("default", { pauseId: "p1", assignee: "nobody" })).toEqual([]);
+      expect(await all({ pauseId: "p1", statuses: [PauseStatus.Cancelled] })).toEqual([]);
     },
   },
   {

@@ -53,11 +53,12 @@ function guardedPoll(channel: object, name: string): object {
   return new Proxy(channel, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key, target);
-      if (key !== "poll" || typeof value !== "function") return value;
+      if (typeof value !== "function") return value;
+      const method = value as (...call: unknown[]) => unknown;
+      // every method runs on the channel itself, never on the proxy: a `#private` member of its class is not on the proxy (#1565)
+      if (key !== "poll") return (...args: unknown[]): unknown => method.apply(target, args);
       return (...args: unknown[]): unknown =>
-        inEffectScope("poll", name, () =>
-          (value as (...call: unknown[]) => unknown).apply(target, args),
-        );
+        inEffectScope("poll", name, () => method.apply(target, args));
     },
   });
 }

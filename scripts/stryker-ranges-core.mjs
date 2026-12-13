@@ -103,7 +103,7 @@ export function sqliteGateShard() {
  * The `sqlite-calls` shard (#1356): the lock wait (#1317c), the outbound call's store and its tables (#1317, #825,
  * #1321c: the keys, primary keys and unique indexes that fence and deduplicate) and the claim of a queued child
  * (#1286: a row an instance excludes or an isolated worker owns is never its claim; #1286b: the targeted claim of an
- * isolated worker's child, once, by its id)
+ * isolated worker's child, once, by its id), and the watch that wakes the waiting claimers of other processes (#1555)
  */
 export function sqliteCallsShard() {
   return {
@@ -117,6 +117,8 @@ export function sqliteCallsShard() {
       "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-save.ts",
       "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
+      // #1555: the wake-up of the queue's waiting claimers — the file's data_version, read at a period
+      "src/infrastructure/sqlite/sqlite-child-queue-watch.ts",
     ],
   };
 }

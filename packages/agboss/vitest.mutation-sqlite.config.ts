@@ -22,6 +22,8 @@ export default defineConfig({
       // #1356: the behavioral tests that kill the mutants of the four sqlite shards
       "tests/infrastructure/sqlite/mutation-1356-sqlite-*.test.ts",
       "tests/infrastructure/pause-fence-units.test.ts",
+      // #1555: the queue's wake-up across connections of one file (the two-process test runs in the unit project)
+      "tests/infrastructure/sqlite/sqlite-child-queue-watch.test.ts",
       // #1471: the outbound-call tombstone and the erasure surface of the call stores
       "tests/infrastructure/erase-tombstones.test.ts",
       // #1471 D25: each store names its writer in the refusal of a write after an erasure

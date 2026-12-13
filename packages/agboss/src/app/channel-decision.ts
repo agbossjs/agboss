@@ -6,6 +6,7 @@ import { endedByRun } from "./tree-expiry.js";
 import { isHandedOver } from "./handed-over.js";
 import { recordedAnswer, type RecordedAnswer, type ResumeParts } from "./resume.js";
 import { PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
+import type { PauseActor } from "../channels/pause-contexts.js";
 
 /**
  * A channel's own decision for a pause (#946): the channel that was asked again by a reassignment
@@ -70,26 +71,40 @@ async function movedAfterAnswer(
 }
 
 /**
- * Records `decision` as the answer its channel's `poll()` found (#1492) and moves the tree: `true` when this call
- * recorded it. The store's compare-and-set under the poll's claim decides — of the poll and a webhook's `app.resume`
- * (or an expiry, a cancel) exactly one records; the loser finds the pause closed (or the claim no longer its own) and
- * changes nothing, so no step runs twice. The answer is no person's: no actor, no check of who asked.
+ * What a channel's `poll()` found (#1492, #1520): a decision, or a person's free-text reply its `@ChannelInterpreter` reads —
+ * with the actor the channel's system verified, already checked as a key's text (`poll-actor.ts`), or none (a CI run).
+ */
+export type PolledAnswer =
+  | { readonly kind: "decision"; readonly decision: unknown; readonly actor?: PauseActor }
+  | { readonly kind: "reply"; readonly reply: string; readonly actor?: PauseActor };
+
+/**
+ * Records the answer its channel's `poll()` found (#1492) and moves the tree: `true` when this call recorded it. The store's
+ * compare-and-set under the poll's claim decides — of the poll and a webhook's `app.resume` (or an expiry, a cancel) exactly
+ * one records; the loser finds the pause closed (or the claim no longer its own) and changes nothing, so no step runs twice.
+ * An answer with no actor is no person's: nobody's permit is asked. With an actor (#1520) it is that person's, checked as an
+ * `app.resume` is — the target's `permitAnswer` asked before anything is marked or recorded — and kept on the pause's own
+ * actor-indexed records only; a refusal (`PauseError.PermissionDenied`, or `UninterpretableReply` for a reply) is thrown.
  */
 export type PollDecision = (
   pause: PauseRecord,
-  decision: unknown,
+  answer: PolledAnswer,
   claimToken: string,
 ) => Promise<boolean>;
 
 export const pollDecisionOf =
   (parts: ChannelDecisionParts): PollDecision =>
-  async (pause, decision, claimToken) => {
-    const request = { pauseId: pause.pauseId, decision };
+  async (pause, polled, claimToken) => {
+    const { pauseId } = pause;
+    const request =
+      polled.kind === "decision"
+        ? { pauseId, decision: polled.decision }
+        : { pauseId, reply: polled.reply };
     const answer = await recordedAnswer(
       parts,
       pause,
       request,
-      undefined,
+      polled.actor,
       PauseResolution.DecidedOnPoll,
       claimToken,
     ).catch((error: unknown) => {

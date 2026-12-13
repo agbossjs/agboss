@@ -1,6 +1,7 @@
 import type { PauseRecipients, PauseScanAfter } from "./pause-notices.js";
 import type { PauseAnswer, PauseRecord } from "./pause-record.js";
 import type { PollSchedule } from "./pause-poll-transitions.js";
+import type { PauseActor } from "../channels/pause-contexts.js";
 
 /**
  * The poll of a pause its channel sent (#1492, decision 72): the part of `PausedExecutionRepository` a `PollLook` reads and
@@ -57,10 +58,17 @@ export abstract class PausePollRepository {
 
   /**
    * Atomic: the pause's channel's poll found its answer (#1492) — `Pending → Resolved` with `answer`
-   * (`PauseResolution.DecidedOnPoll`, no actor, resolved `at`) **only while the claim is `claimToken`'s and `expiresAt` is
+   * (`PauseResolution.DecidedOnPoll`, resolved `at`) **only while the claim is `claimToken`'s and `expiresAt` is
    * absent or after `at`** (an answer at or after the deadline is the expiry's), in the same transaction writing a sent
    * pause's `closed` (`Answered`) to the channel and the listeners and clearing the poll state. Returns the record,
    * `undefined` when it does not apply: of a webhook's resume and the poll's answer exactly one records.
+   *
+   * `actor` (#1520) is who the channel's system verified gave the answer, checked by the core before the call (a key's
+   * text, the pause's respondent, its target's `permitAnswer`): kept as the answer's `actor` — `answer.actor` itself is
+   * never read — and, like every actor a pause names, under the store's actor write guard (`agboss_actor_rewrites`: an
+   * anonymised id is written as its pseudonym) and indexed by its id in the same transaction as the pause's row (the
+   * SQLite `agboss_actor_index`; a backend of its own indexes it its way), so `app.eraseData({ actorId })` reaches it.
+   * Absent: no one gave it.
    */
   abstract resolveOnPollByTenantIdAndPauseId(
     tenantId: string,
@@ -69,5 +77,6 @@ export abstract class PausePollRepository {
     at: Date,
     recipients: PauseRecipients,
     claimToken: string,
+    actor?: PauseActor,
   ): Promise<PauseRecord | undefined>;
 }

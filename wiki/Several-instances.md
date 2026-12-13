@@ -1899,16 +1899,31 @@ to 30 s while children wait. A store that can be woken implements the optional
 - **A lost wake-up never loses work.** A dropped connection, a notification never delivered, a watch
   that did not open: the child stays `Queued` and the next sweep (every 30 s) claims it. A watch
   whose connection comes back calls `onQueued` once, for a child queued while it was down.
-- **No load on an empty queue**: a watch waits on the store's own push; nothing is polled.
+- **No load on an empty queue**: a watch waits on the store's own push; nothing is polled — except on SQLite,
+  which has no push: its watch reads one counter of the file at a fixed period (below).
 
 | Store | Wake-up |
 | --- | --- |
-| in-memory, SQLite | none: a child queued in the same process wakes its claimers at once (an in-process hint), any other at the sweep |
+| in-memory | none: a child queued in the same process wakes its claimers at once (an in-process hint), any other at the sweep |
+| SQLite (#1555) | a poll of the file's `PRAGMA data_version` every 100 ms (`QUEUE_WATCH_EVERY`): a child queued — or queued again — by another process wakes the claimers within a period, not at the sweep |
 | PostgreSQL ([Running on PostgreSQL](Running-on-PostgreSQL)) | `LISTEN` / `NOTIFY`: the save that queues a child notifies in its own statement, delivered at commit; one listening connection per instance |
 | MongoDB ([MongoDB](MongoDB)) | a change stream on the queue's collection (the replica set the stores require anyway): a document that becomes `queued` |
 
 The contract suite (`childExecutionQueueContract`) checks a store's watch when it has one: a child
 queued — or queued again — on another instance wakes it, and it is claimed on the wake-up.
+
+**How SQLite's watch works (#1555).** SQLite keeps for each connection a counter, `data_version`, that
+moves when *another* connection — another process, or another connection of the same one — commits. The
+watch reads it every 100 ms on the host's clock (a clock a test drives by hand has no say in when another
+process commits, as in the lock wait) and, only when it moved and a `Queued` row exists, calls `onQueued`.
+It reads the counter *before* the queue and remembers it only after the queue was read, so a commit
+after the read moves the counter again at the next look, and a look that failed — the file locked longer
+than the lock wait, a closing connection — is made again: a missed wake-up delays a child, never loses
+it, and the sweep (30 s) claims it whatever the watch does. An idle file costs one read per period, in
+one process each; nothing is written, and a watch does not keep the process alive. Commits of the
+watching connection itself do not move its counter: the child a process queues itself wakes its own
+claimers through the in-process hint, as before. An in-memory database (`SqliteDriver.inMemory()`) has one
+connection and nobody to wake it: no poll.
 
 ### Finished work is never taken over (#520)
 

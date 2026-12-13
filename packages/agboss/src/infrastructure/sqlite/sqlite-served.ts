@@ -22,6 +22,16 @@ export function inSqliteOperation<TValue>(owner: object, work: () => TValue): TV
   return operations.run({ owner }, work);
 }
 
+/**
+ * `work` outside every operation (#1555): what it starts — a timer, a callback, the work a callback
+ * starts — is nobody's continuation. A watch is opened by a gated method, but what it wakes (a claimer's
+ * look, the children it claims and runs) must not inherit that method's mark, or each of their
+ * statements would be refused as one that slipped past the gate.
+ */
+export function outsideSqliteOperation<TValue>(work: () => TValue): TValue {
+  return operations.exit(work);
+}
+
 /** The served groups of one connection: how deep the synchronous gated work running now is. */
 export class ServedGroups {
   readonly #owner: object;
