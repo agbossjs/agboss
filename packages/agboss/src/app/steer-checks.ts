@@ -3,6 +3,7 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
 import { invalidDto } from "../dto/errors.js";
+import type { ValidationError } from "../core/error-families/effect-errors.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { GraphDeps } from "../graph/deps.js";
@@ -27,19 +28,19 @@ export interface CheckedSteer {
   readonly targetAgent?: string | undefined;
 }
 
-const refused = (path: string, reason: string) =>
-  invalidDto({ dto: OPTIONS, issues: [{ path, reason }] });
+function refused(path: string, reason: string): ValidationError.DtoInvalid {
+  return invalidDto({ dto: OPTIONS, issues: [{ path, reason }] });
+}
 
 /** The actor: required, an object of keys' text with a non-blank id. */
 function actorOf(tenantId: string, options: Partial<SteerOptions>): PauseActor {
-  const given: unknown = options.actor;
-  if (given === undefined || given === null)
+  const { actor } = options;
+  // a JavaScript caller's `null` is no actor either
+  if (actor === undefined || (actor as unknown) === null)
     throw refused("actor", "who steers is required: { id, orgId? }");
   // an object whose id and organisation are keys' text, or `DtoInvalid` (a non-text id included)
-  checkedCallers(OPTIONS, { tenantId, ownerId: options.ownerId, actor: given });
-  const { actor } = options;
-  if (actor === undefined || actor.id.trim() === "")
-    throw refused("actor.id", "who steers is named by a non-blank id");
+  checkedCallers(OPTIONS, { tenantId, ownerId: options.ownerId, actor });
+  if (actor.id.trim() === "") throw refused("actor.id", "who steers is named by a non-blank id");
   return actor.orgId === undefined ? { id: actor.id } : { id: actor.id, orgId: actor.orgId };
 }
 

@@ -3,7 +3,13 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 import { isStartBlockedInMemory } from "./in-memory-erasure.js";
-import { assertSteerable, claimedSteerOf, steerStatusRowOf, supersededOf } from "./steer-rows.js";
+import {
+  assertSteerable,
+  claimedSteerOf,
+  steerStatusRowOf,
+  supersededOf,
+  type SteerFenceFacts,
+} from "./steer-rows.js";
 
 /**
  * A tree's pending directive on its in-memory fence row (#1529, `pendingSteer`): each operation one
@@ -12,17 +18,17 @@ import { assertSteerable, claimedSteerOf, steerStatusRowOf, supersededOf } from 
  */
 
 /** The fence row's facts a steer's checks read. */
-const factsOf = (row: TreeFenceRow | undefined) =>
-  row === undefined
-    ? undefined
-    : {
-        isErased: row.erasedAt !== undefined,
-        isCancelRequested: row.cancelRequestedAt !== undefined,
-        isStopRequested: row.stopMode !== undefined,
-        isHeld: row.hold !== undefined,
-        ownerId: row.ownerId,
-        threadId: row.threadId,
-      };
+function factsOf(row: TreeFenceRow | undefined): SteerFenceFacts | undefined {
+  if (row === undefined) return undefined;
+  return {
+    isErased: row.erasedAt !== undefined,
+    isCancelRequested: row.cancelRequestedAt !== undefined,
+    isStopRequested: row.stopMode !== undefined,
+    isHeld: row.hold !== undefined,
+    ownerId: row.ownerId,
+    threadId: row.threadId,
+  };
+}
 
 /** `recordSteer`: checked, written and its history row appended in one step, at `now` (ms). */
 export function recordedInMemorySteer(
@@ -37,17 +43,15 @@ export function recordedInMemorySteer(
     isStartBlockedInMemory(database, keys),
   );
   // the owner and thread the steer names, kept where the row has none: an erasure by either finds the tree
-  const ownerId = stored?.ownerId ?? recording.ownerId;
   database.treeFences.set(key, {
     ...stored,
-    ...(ownerId === undefined ? {} : { ownerId }),
+    ownerId: stored?.ownerId ?? recording.ownerId,
     threadId: stored?.threadId ?? recording.transition.threadId,
     pendingSteer: { ...recording.steer },
   });
   const log = memoryStatusLog(database.statusTransitions, database.actors.guard);
   log.appended(steerStatusRowOf(log, recording.transition), new Date(now));
-  const superseded = supersededOf(stored?.pendingSteer);
-  return superseded === undefined ? {} : { superseded };
+  return { superseded: supersededOf(stored?.pendingSteer) };
 }
 
 /** `pendingSteerOf`: a copy of the row's directive. */

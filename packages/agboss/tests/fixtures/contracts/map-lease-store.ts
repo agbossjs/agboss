@@ -162,9 +162,9 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
       return Promise.reject(new ExecutionError.Held({ message: "held" }));
     const stored = this.table.steers.get(key);
     this.table.steers.set(key, { ...recording.steer });
-    return Promise.resolve(
-      stored === undefined || stored.claimKey !== undefined ? {} : { superseded: stored },
-    );
+    return Promise.resolve({
+      superseded: stored === undefined || stored.claimKey !== undefined ? undefined : stored,
+    });
   }
 
   pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined> {

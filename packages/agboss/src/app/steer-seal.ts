@@ -31,7 +31,7 @@ export function sealedInstructionOf(
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", purposeKeyOf(keys.key, PiiKeyPurpose.SteerSeal), iv);
   cipher.setAAD(aadOf(site));
-  const body = Buffer.concat([cipher.update(instruction, "utf8"), cipher.final()]);
+  const body = Buffer.concat([cipher.update(instruction), cipher.final()]);
   return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64");
 }
 
@@ -42,11 +42,11 @@ export function openedInstructionOf(
   sealed: string,
 ): string | undefined {
   const raw = Buffer.from(sealed, "base64");
-  if (raw.length < IV_BYTES + TAG_BYTES) return undefined;
   const roots = keys.previousKey === undefined ? [keys.key] : [keys.key, keys.previousKey];
-  for (const root of roots) {
+  // the keys derived first, outside the attempts: only a seal they do not open is `undefined`
+  for (const key of roots.map((root) => purposeKeyOf(root, PiiKeyPurpose.SteerSeal))) {
     try {
-      const key = purposeKeyOf(root, PiiKeyPurpose.SteerSeal);
+      // a text too short to hold an iv and a tag fails here too: no key opens it
       const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES));
       decipher.setAAD(aadOf(site));
       decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));

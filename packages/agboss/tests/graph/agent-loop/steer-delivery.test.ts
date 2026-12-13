@@ -31,6 +31,7 @@ function seamOf(pending: PendingSteer | undefined) {
   const row: { steer: PendingSteer | undefined } = { steer: pending };
   const reports: unknown[] = [];
   const warnings: string[] = [];
+  const warned: unknown[][] = [];
   const seam: SteerSeam = {
     leases: {
       recordSteer: () => Promise.reject(new Error("not recorded here")),
@@ -51,13 +52,14 @@ function seamOf(pending: PendingSteer | undefined) {
     clock: { now: () => new Date("2026-12-13T10:00:01.000Z") },
     log: {
       info: vi.fn(),
-      warn: (code: string) => {
+      warn: (code: string, ...rest: unknown[]) => {
         warnings.push(code);
+        warned.push([code, ...rest]);
       },
       error: vi.fn(),
     },
   };
-  return { seam, row, reports, warnings };
+  return { seam, row, reports, warnings, warned };
 }
 
 const depsOf = (seam: SteerSeam, agent = "research-agent", modelCalls = 5) =>
@@ -107,10 +109,13 @@ describe("#1529: the model boundary", () => {
       }),
     ]);
 
+    // the run's token is kept: a replay reads the directive under it, minting none
     const replay = await inTestFrame(() =>
-      steeredModelCall(node, stateOf(1, "0123456789abcdef"), undefined, depsOf(seam)),
+      steeredModelCall(node, stateOf(1, "fedcba9876543210"), undefined, depsOf(seam)),
     );
-    expect(textsOf(replay.messages as BaseMessage[])).toEqual([reminder]);
+    expect(textsOf(replay.messages as BaseMessage[])).toEqual([
+      reminder.replace("0123456789abcdef", "fedcba9876543210"),
+    ]);
     expect(replay.reminderToken).toBeUndefined();
     expect(reports).toHaveLength(1);
   });
@@ -178,6 +183,46 @@ describe("#1529: the model boundary", () => {
   });
 });
 
+describe("#1529: claims that do not land", () => {
+  it("a directive another call claimed is not claimed again: no claim is asked", async () => {
+    const { seam } = seamOf({ ...PENDING, claimKey: "other-step#model:1" });
+    const claimSteer = vi.fn(seam.leases.claimSteer);
+    const { node } = modelNode();
+
+    await inTestFrame(() =>
+      steeredModelCall(
+        node,
+        stateOf(1),
+        undefined,
+        depsOf({ ...seam, leases: { ...seam.leases, claimSteer } }),
+      ),
+    );
+
+    expect(claimSteer).not.toHaveBeenCalled();
+  });
+
+  it("a claim that never lands is read again three times, then the call goes on without a directive", async () => {
+    const { seam } = seamOf(PENDING);
+    const pendingSteerOf = vi.fn(seam.leases.pendingSteerOf);
+    const claimSteer = vi.fn(() => Promise.resolve(undefined));
+    const { node, seen } = modelNode();
+    const state = stateOf(1);
+
+    await inTestFrame(() =>
+      steeredModelCall(
+        node,
+        state,
+        undefined,
+        depsOf({ ...seam, leases: { ...seam.leases, pendingSteerOf, claimSteer } }),
+      ),
+    );
+
+    expect(pendingSteerOf).toHaveBeenCalledTimes(3);
+    expect(claimSteer).toHaveBeenCalledTimes(3);
+    expect(seen[0]).toBe(state);
+  });
+});
+
 describe("#1529: the reply and answer boundaries", () => {
   const answered: AgentLoopUpdate = {
     messages: [new AIMessage("done")],
@@ -224,6 +269,17 @@ describe("#1529: the reply and answer boundaries", () => {
     expect(retried).toBe(invalid);
     expect(row.steer).toEqual(PENDING);
   });
+
+  it("a directive for another agent leaves the answer as the node took it", async () => {
+    const { seam, row } = seamOf({ ...PENDING, targetAgent: "summary-agent" });
+
+    const update = await inTestFrame(() =>
+      steeredReplyCall(answering, stateOf(1), undefined, depsOf(seam)),
+    );
+
+    expect(update).toBe(answered);
+    expect(row.steer?.claimKey).toBeUndefined();
+  });
 });
 
 describe("#1529: the instruction an agent reads", () => {
@@ -248,7 +304,7 @@ describe("#1529: the instruction an agent reads", () => {
   });
 
   it("a seal no key opens, or one moved to another tree or directive, is read as the masked text with a warning", () => {
-    const { seam, warnings } = seamOf(PENDING);
+    const { seam, warnings, warned } = seamOf(PENDING);
     const sealedInstruction = sealedInstructionOf(
       keys,
       { ...tree, steerId: "steer-1" },
@@ -275,6 +331,11 @@ describe("#1529: the instruction an agent reads", () => {
     expect(
       instructionOf({ ...seam, seal: keys }, tree, { ...PENDING, sealedInstruction: "AAAA" }),
     ).toBe(PENDING.maskedInstruction);
+    expect(warned[0]).toStrictEqual([
+      "steer.unsealable",
+      "operator directive steer-1 is sealed under a key this instance does not hold: its masked text is read",
+      { executionId: "root-1", tenantId: "default" },
+    ]);
     expect(warnings).toEqual([
       "steer.unsealable",
       "steer.unsealable",

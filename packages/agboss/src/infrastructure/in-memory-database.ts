@@ -230,8 +230,8 @@ export interface FencedEffectResultRow extends StoredKeyFacts {
   /** Where an erasure finds the row (#1471). */
   readonly tenantId: string;
   readonly rootExecutionId: string;
-  readonly ownerId?: string;
-  readonly threadId?: string;
+  readonly ownerId?: string | undefined;
+  readonly threadId?: string | undefined;
   readonly isErased?: true;
 }
 
@@ -292,8 +292,8 @@ export interface TreeFenceRow {
     readonly liftAt: number | null;
   };
   /** The owner and the thread the tree was started for (#1471): where an erasure finds its trees. */
-  readonly ownerId?: string;
-  readonly threadId?: string;
+  readonly ownerId?: string | undefined;
+  readonly threadId?: string | undefined;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */

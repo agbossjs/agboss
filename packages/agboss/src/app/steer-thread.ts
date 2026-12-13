@@ -1,6 +1,5 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation, SteerOutcome } from "../core/observability.js";
-import { PauseError } from "../core/error-families/pause-errors.js";
 import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { CheckedIdGenerator, IdGenerator } from "../infrastructure/clock.js";
@@ -93,7 +92,6 @@ export async function steerThread(
     return checked;
   });
   const seam = parts.deps.steering;
-  if (seam === undefined) throw new Error("app.steer runs on an application's workflow");
   const state = await liveRootOf(parts, thread);
   const tree = { tenantId: thread.tenantId, rootExecutionId: state.runId };
   const steerId = steerIdOf(parts);
@@ -127,7 +125,11 @@ export async function steerThread(
   return { executionId: state.runId, steerId, unpaused };
 }
 
-/** `unpause: true`: the operator's pause lifted when there is one; `false` when the thread was not frozen from outside. */
+/**
+ * `unpause: true`: the operator's pause lifted through `app.unpause` when the thread is frozen from outside; `false`
+ * when it is not. Another operator who lifts it between the read and the call makes this call's unpause refused
+ * (`PauseError.NotPaused`) — the directive stays recorded.
+ */
 async function unpausedFor(
   parts: SteerThreadParts,
   tree: ExecutionTree,
@@ -135,15 +137,9 @@ async function unpausedFor(
   options: SteerOptions,
 ): Promise<boolean> {
   if ((await parts.leases.pauseOf(tree)).pause === undefined) return false;
-  try {
-    await parts.unpause(thread.threadId, {
-      ...(options.tenantId === undefined ? {} : { tenantId: options.tenantId }),
-      ...(options.ownerId === undefined ? {} : { ownerId: options.ownerId }),
-    });
-    return true;
-  } catch (error) {
-    // another operator lifted it between the read and the call: nothing of this call's is lost
-    if (error instanceof PauseError.NotPaused) return false;
-    throw error;
-  }
+  await parts.unpause(thread.threadId, {
+    ...(options.tenantId === undefined ? {} : { tenantId: options.tenantId }),
+    ...(options.ownerId === undefined ? {} : { ownerId: options.ownerId }),
+  });
+  return true;
 }

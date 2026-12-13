@@ -49,29 +49,44 @@ describe("#1529: an outcome told", () => {
       actor: { id: "ops-lead" },
     });
 
-    expect(history).toHaveBeenCalledWith("default", "root-1", {
-      steerId: "steer-1",
-      status: "pending",
-      targetAgent: "research-agent",
-      createdAt: "1970-01-01T00:00:00.000Z",
-      actor: { id: "ops-lead" },
-    });
-    expect(observer.onExecutionSteered).toHaveBeenCalledWith({
-      ...BASE,
-      steerId: "steer-1",
-      outcome: SteerOutcome.Recorded,
-      targetAgent: "research-agent",
-    });
+    expect(history.mock.calls).toStrictEqual([
+      [
+        "default",
+        "root-1",
+        {
+          steerId: "steer-1",
+          status: "pending",
+          targetAgent: "research-agent",
+          createdAt: "1970-01-01T00:00:00.000Z",
+          actor: { id: "ops-lead" },
+        },
+      ],
+    ]);
+    expect(observer.onExecutionSteered.mock.calls).toStrictEqual([
+      [
+        {
+          ...BASE,
+          steerId: "steer-1",
+          outcome: SteerOutcome.Recorded,
+          targetAgent: "research-agent",
+        },
+      ],
+    ]);
     expect(log.info).toHaveBeenCalledWith(
       "steer.recorded",
       "operator directive steer-1 for research-agent: recorded",
       { executionId: "root-1", tenantId: "default" },
     );
-    expect(span.addEvent).toHaveBeenCalledWith("agboss.steer.recorded", {
-      "agboss.steer.id": "steer-1",
-      "agboss.steer.outcome": "recorded",
-      "agboss.steer.target_agent": "research-agent",
-    });
+    expect(span.addEvent.mock.calls).toStrictEqual([
+      [
+        "agboss.steer.recorded",
+        {
+          "agboss.steer.id": "steer-1",
+          "agboss.steer.outcome": "recorded",
+          "agboss.steer.target_agent": "research-agent",
+        },
+      ],
+    ]);
     expect(span.setAttribute).not.toHaveBeenCalled();
   });
 
@@ -82,36 +97,96 @@ describe("#1529: an outcome told", () => {
 
     await steerReported(seam, observer, BASE, { ...TOLD, outcome: SteerOutcome.MissedTargetAgent });
 
-    expect(history).toHaveBeenCalledWith("default", "root-1", {
-      steerId: "steer-1",
-      status: "missed-target-agent",
-      settledAt: "1970-01-01T00:00:00.000Z",
-    });
+    expect(history.mock.calls).toStrictEqual([
+      [
+        "default",
+        "root-1",
+        {
+          steerId: "steer-1",
+          status: "missed-target-agent",
+          settledAt: "1970-01-01T00:00:00.000Z",
+        },
+      ],
+    ]);
+    expect(observer.onExecutionSteered.mock.calls).toStrictEqual([
+      [{ ...BASE, steerId: "steer-1", outcome: SteerOutcome.MissedTargetAgent }],
+    ]);
     expect(log.warn).toHaveBeenCalledWith(
       "steer.missed-target-agent",
-      expect.stringContaining("operator directive steer-1 for the next agent was never read"),
+      "operator directive steer-1 for the next agent was never read: the execution ended without it — it was delivered to no other agent",
       { executionId: "root-1", tenantId: "default" },
     );
-    expect(span.addEvent).toHaveBeenCalledWith(
-      "agboss.steer.missed_target_agent",
-      expect.objectContaining({ "agboss.steer.outcome": "missed-target-agent" }),
-    );
+    expect(span.addEvent.mock.calls).toStrictEqual([
+      [
+        "agboss.steer.missed_target_agent",
+        { "agboss.steer.id": "steer-1", "agboss.steer.outcome": "missed-target-agent" },
+      ],
+    ]);
     expect(span.setAttribute).toHaveBeenCalledWith("agboss.steer.outcome", "missed-target-agent");
 
-    vi.spyOn(trace, "getActiveSpan").mockReturnValue(undefined);
-    await steerReported(seam, undefined, BASE, {
+    const consumed = {
       ...TOLD,
       outcome: SteerOutcome.Consumed,
+      targetAgent: "summary-agent",
       consumedBy: "summary-agent",
       consumedByExecutionId: "child-1",
-    });
-    expect(history).toHaveBeenLastCalledWith("default", "root-1", {
-      steerId: "steer-1",
-      status: "consumed",
-      settledAt: "1970-01-01T00:00:00.000Z",
-      consumedBy: "summary-agent",
-      consumedByExecutionId: "child-1",
-    });
+    };
+    await steerReported(seam, observer, BASE, consumed);
+    expect(history.mock.calls[1]).toStrictEqual([
+      "default",
+      "root-1",
+      {
+        steerId: "steer-1",
+        status: "consumed",
+        targetAgent: "summary-agent",
+        settledAt: "1970-01-01T00:00:00.000Z",
+        consumedBy: "summary-agent",
+        consumedByExecutionId: "child-1",
+      },
+    ]);
+    expect(observer.onExecutionSteered.mock.calls[1]).toStrictEqual([
+      {
+        ...BASE,
+        steerId: "steer-1",
+        outcome: SteerOutcome.Consumed,
+        targetAgent: "summary-agent",
+        consumedBy: "summary-agent",
+        consumedByExecutionId: "child-1",
+      },
+    ]);
+    expect(span.addEvent.mock.calls[1]).toStrictEqual([
+      "agboss.steer.consumed",
+      {
+        "agboss.steer.id": "steer-1",
+        "agboss.steer.outcome": "consumed",
+        "agboss.steer.target_agent": "summary-agent",
+        "agboss.steer.consumed_by": "summary-agent",
+      },
+    ]);
+    expect(span.setAttribute).toHaveBeenCalledOnce();
+    expect(log.info).toHaveBeenCalledWith(
+      "steer.consumed",
+      "operator directive steer-1 for summary-agent: consumed",
+      { executionId: "root-1", tenantId: "default" },
+    );
+
+    vi.spyOn(trace, "getActiveSpan").mockReturnValue(undefined);
+    await steerReported(seam, undefined, BASE, consumed);
+    expect(span.addEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("a recording given no actor keeps none: its entry is the id, the status, the target and the time", async () => {
+    const { seam, history } = partsOf();
+
+    await steerReported(seam, undefined, BASE, { ...TOLD, outcome: SteerOutcome.Recorded });
+
+    expect(history.mock.calls).toStrictEqual([
+      [
+        "default",
+        "root-1",
+        { steerId: "steer-1", status: "pending", createdAt: "1970-01-01T00:00:00.000Z" },
+      ],
+    ]);
   });
 
   it("a history store that fails is a warning: the observers are still told and the call resolves", async () => {
@@ -121,7 +196,7 @@ describe("#1529: an outcome told", () => {
 
     expect(log.warn).toHaveBeenCalledWith(
       "steer.history-unwritten",
-      expect.stringContaining("steer-1 (superseded)"),
+      "the execution history did not take operator directive steer-1 (superseded): its status history keeps who steered",
       { executionId: "root-1", tenantId: "default" },
     );
     expect(observer.onExecutionSteered).toHaveBeenCalledOnce();
@@ -131,20 +206,27 @@ describe("#1529: an outcome told", () => {
 describe("#1529: a directive at its tree's end", () => {
   const STATE = { runId: "root-1", threadId: "thread-1", tenantId: "default", startedVersion: "1" };
 
-  function depsOf(pending: PendingSteer | undefined, status = "answered") {
+  function depsOf(
+    pending: PendingSteer | undefined,
+    status: string | null = "answered",
+    isCleared = true,
+  ) {
     const clearSteer = vi.fn((_tree: unknown, steerId: string) =>
-      Promise.resolve(pending?.steerId === steerId ? pending : undefined),
+      Promise.resolve(isCleared && pending?.steerId === steerId ? pending : undefined),
     );
+    // no workflow, no history: a miss told here would throw
     const deps = {
       steering: { leases: { pendingSteerOf: () => Promise.resolve(pending), clearSteer } },
-      turns: { findByTenantIdAndRunId: () => Promise.resolve({ status }) },
+      turns: {
+        findByTenantIdAndRunId: () => Promise.resolve(status === null ? undefined : { status }),
+      },
     } as never;
     return { deps, clearSteer };
   }
 
-  it("nothing pending: nothing cleared; a directive an agent claimed is cleared without a miss; an app without steering reads nothing", async () => {
+  it("nothing pending: nothing cleared; a directive an agent claimed is cleared without a miss; and nothing is told", async () => {
     const none = depsOf(undefined);
-    expect(await missedSteerCleared(none.deps, STATE)).toBe(false);
+    await missedSteerCleared(none.deps, STATE);
     expect(none.clearSteer).not.toHaveBeenCalled();
 
     const claimed = depsOf({
@@ -153,21 +235,37 @@ describe("#1529: a directive at its tree's end", () => {
       createdAt: "t",
       claimKey: "k",
     });
-    expect(await missedSteerCleared(claimed.deps, STATE)).toBe(true);
+    await missedSteerCleared(claimed.deps, STATE);
     expect(claimed.clearSteer).toHaveBeenCalledWith(
       { tenantId: "default", rootExecutionId: "root-1" },
       "steer-1",
     );
-    expect(await missedSteerCleared({} as never, STATE)).toBe(false);
+
+    // another pass cleared it between the read and the clear: that pass told it, this one tells nothing
+    const raced = depsOf(
+      { steerId: "steer-1", maskedInstruction: "x", createdAt: "t" },
+      "answered",
+      false,
+    );
+    await missedSteerCleared(raced.deps, STATE);
+    expect(raced.clearSteer).toHaveBeenCalledOnce();
   });
 
   it("a steer that lands after its tree ended is cleared and refused; one on a live tree passes", async () => {
     const pending = { steerId: "steer-1", maskedInstruction: "x", createdAt: "t", claimKey: "k" };
     const ended = depsOf(pending, "answered");
-    await expect(assertSteeredLive(ended.deps, STATE)).rejects.toBeInstanceOf(
-      ExecutionError.AlreadyTerminal,
+    await expect(assertSteeredLive(ended.deps, STATE)).rejects.toThrow(
+      new ExecutionError.AlreadyTerminal({
+        message:
+          'thread "thread-1" ended while it was steered: the directive was delivered to no agent',
+      }),
     );
     expect(ended.clearSteer).toHaveBeenCalledOnce();
+    // a root whose record is gone ended too
+    const gone = depsOf(pending, null);
+    await expect(assertSteeredLive(gone.deps, STATE)).rejects.toBeInstanceOf(
+      ExecutionError.AlreadyTerminal,
+    );
 
     for (const status of ["running", "paused"]) {
       const live = depsOf(pending, status);

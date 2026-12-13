@@ -1,4 +1,5 @@
 import { steeringOf } from "./lease-marks.js";
+import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
 import { reminderTokenOf } from "../graph/agent-loop/deps.js";
 import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
@@ -134,8 +135,7 @@ export const treeDepsOf = (
   | "remoteChildren"
   | "fingerprintKeys"
   | "reminderTokens"
-  | "steering"
-> => ({
+> & { readonly steering: SteerSeam } => ({
   executionIds: executionIdsOf(infrastructure.idGenerator, infrastructure.executionLeases),
   steering: steeringOf(infrastructure),
   // the agents' <system-reminder> tokens (#1527): from the ids, so a test or an eval replays them

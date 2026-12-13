@@ -78,8 +78,7 @@ export async function forgetTree(
   cause: unknown = TREE_FINISHED,
 ): Promise<void> {
   // an operator's directive no agent read (#1529): cleared and told missed, never delivered elsewhere
-  if (parts.deps.steering !== undefined)
-    await (await lazyLoad(import("./steer-end.js"))).missedSteerCleared(parts.deps, state);
+  await (await lazyLoad(import("./steer-end.js"))).missedSteerCleared(parts.deps, state);
   await parts.trees.deleteAllInTree(treeOf(state));
   // its files age from now (#1316): never before, a running or a paused tree keeps them
   await parts.deps.container.get(FileRepository).markOwnerCompleted({

@@ -37,7 +37,7 @@ function siteOf(state: AgentLoopStateType, phase: SteerPhase) {
     rootExecutionId: rootFactsOf(frame.execution).executionId,
   };
   const claimKey = `${frame.step.idempotencyKey}#${phase}:${String(state.modelCalls)}`;
-  return { tree, claimKey, executionId: frame.execution.executionId };
+  return { tree, claimKey, frame };
 }
 
 /** Whether the directive is this agent's: it names none, or it names it. */
@@ -79,6 +79,9 @@ function reminderOf(
   return { message: new HumanMessage(systemReminderBlock(token, text)), token };
 }
 
+/** An agent's loop deps with the seam it reads directives through (`loop-graph.ts` wraps only a loop that has one). */
+export type Steered = AgentLoopDeps & { readonly steering: SteerSeam };
+
 /** What a delivered directive adds to the loop: its message and, when it minted one, the run's token. */
 interface Delivered {
   readonly message: BaseMessage;
@@ -88,12 +91,12 @@ interface Delivered {
 /** Claims and reads the directive for this call, reporting its consumption once; `undefined` when none is this agent's. */
 async function deliveredOf(
   state: AgentLoopStateType,
-  deps: AgentLoopDeps,
+  deps: Steered,
   phase: SteerPhase,
 ): Promise<Delivered | undefined> {
   const seam = deps.steering;
   const site = siteOf(state, phase);
-  if (seam === undefined || site === undefined) return undefined;
+  if (site === undefined) return undefined;
   const claim = await claimedFor(seam, site, deps.agent.name);
   if (claim === undefined) return undefined;
   const instruction = instructionOf(seam, site.tree, claim.steer);
@@ -121,7 +124,7 @@ export async function steeredModelCall(
   node: AsyncNode<AgentLoopStateType, AgentLoopUpdate>,
   state: AgentLoopStateType,
   config: RunnableConfig | undefined,
-  deps: AgentLoopDeps,
+  deps: Steered,
 ): Promise<AgentLoopUpdate> {
   const delivered = await deliveredOf(state, deps, SteerPhase.Model);
   if (delivered === undefined) return node(state, config);
@@ -142,12 +145,13 @@ async function steeredAnswer(
   node: AsyncNode<AgentLoopStateType, AgentLoopUpdate>,
   state: AgentLoopStateType,
   config: RunnableConfig | undefined,
-  deps: AgentLoopDeps,
+  deps: Steered,
   phase: SteerPhase.Reply | SteerPhase.Answer,
 ): Promise<AgentLoopUpdate> {
   const update = await node(state, config);
-  const isAnswered = update.reply !== undefined && update.reply !== null;
-  if (!isAnswered || state.modelCalls >= deps.agent.limits.modelCalls) return update;
+  // a node that took no answer (an invalid one goes back to the model) leaves `reply` unset
+  if (typeof update.reply !== "string" || state.modelCalls >= deps.agent.limits.modelCalls)
+    return update;
   const delivered = await deliveredOf(state, deps, phase);
   if (delivered === undefined) return update;
   return {
@@ -163,7 +167,7 @@ export const steeredReplyCall = (
   node: AsyncNode<AgentLoopStateType, AgentLoopUpdate>,
   state: AgentLoopStateType,
   config: RunnableConfig | undefined,
-  deps: AgentLoopDeps,
+  deps: Steered,
 ): Promise<AgentLoopUpdate> => steeredAnswer(node, state, config, deps, SteerPhase.Reply);
 
 /** The answer node (an answer tool) under `steeredAnswer`. */
@@ -171,5 +175,5 @@ export const steeredAnswerCall = (
   node: AsyncNode<AgentLoopStateType, AgentLoopUpdate>,
   state: AgentLoopStateType,
   config: RunnableConfig | undefined,
-  deps: AgentLoopDeps,
+  deps: Steered,
 ): Promise<AgentLoopUpdate> => steeredAnswer(node, state, config, deps, SteerPhase.Answer);

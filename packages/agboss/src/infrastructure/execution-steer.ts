@@ -42,9 +42,9 @@ export interface SteerRecording {
   readonly transition: SteerTransition;
 }
 
-/** What `recordSteer` replaced: a directive nobody had claimed yet, superseded by the new one. */
+/** What `recordSteer` replaced: a directive nobody had claimed yet, superseded by the new one; `undefined` otherwise. */
 export interface SteerRecorded {
-  readonly superseded?: PendingSteer | undefined;
+  readonly superseded: PendingSteer | undefined;
 }
 
 /** A claim of the pending directive: what it is, and whether this call claimed it first (not a replay). */

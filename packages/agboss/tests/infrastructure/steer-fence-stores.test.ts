@@ -4,10 +4,8 @@
  * file) — through the published contract's own cases (`LEASE_STEER_CASES`), as an external store runs them.
  */
 import { pingOf, registerContract } from "../../src/testing/contracts/define.js";
-import {
-  LEASE_STEER_CASES,
-  LEASE_STEER_ERASURE_CASES,
-} from "../../src/testing/contracts/execution-lease-steer.cases.js";
+import { LEASE_STEER_CASES } from "../../src/testing/contracts/execution-lease-steer.cases.js";
+import { LEASE_STEER_ERASURE_CASES } from "../../src/testing/contracts/execution-lease-steer-erasure.cases.js";
 import { inMemoryStores, sqliteStores } from "./contracts/core-store-sets.js";
 
 for (const stores of [inMemoryStores(), sqliteStores()]) {

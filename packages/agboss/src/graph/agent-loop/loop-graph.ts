@@ -71,10 +71,11 @@ function steered(
   deps: AgentLoopDeps,
   boundary: keyof typeof STEERED,
 ): AsyncNode<AgentLoopStateType, AgentLoopUpdate> {
-  if (deps.steering === undefined) return node;
+  const { steering } = deps;
+  if (steering === undefined) return node;
   return async (state, config) => {
     const delivery = await lazyLoad(import("./steer-delivery.js"));
-    return delivery[STEERED[boundary]](node, state, config, deps);
+    return delivery[STEERED[boundary]](node, state, config, { ...deps, steering });
   };
 }
 

@@ -110,8 +110,7 @@ export function recordedSqliteSteer(
   written(database, tree, { ...recording.steer });
   const log = sqliteStatusLog(database);
   log.appended(steerStatusRowOf(log, recording.transition), new Date(now));
-  const superseded = supersededOf(stored);
-  return superseded === undefined ? {} : { superseded };
+  return { superseded: supersededOf(stored) };
 }
 
 /** `claimSteer` in the caller's transaction. */

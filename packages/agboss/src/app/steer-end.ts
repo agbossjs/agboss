@@ -13,23 +13,21 @@ import type { TreeState } from "./tree-move-types.js";
  * comes first, and no directive outlives its tree.
  */
 
-/** Clears the tree's unread directive and tells it missed; `true` when one was there (read or not). */
-export async function missedSteerCleared(deps: AppDeps, state: TreeState): Promise<boolean> {
+/** Clears the tree's unread directive and tells it missed. */
+export async function missedSteerCleared(deps: AppDeps, state: TreeState): Promise<void> {
   const seam = deps.steering;
-  if (seam === undefined) return false;
   const tree = { tenantId: state.tenantId, rootExecutionId: state.runId };
   const pending = await seam.leases.pendingSteerOf(tree);
-  if (pending === undefined) return false;
+  if (pending === undefined) return;
   const cleared = await seam.leases.clearSteer(tree, pending.steerId);
   // a directive an agent claimed was read: it was told consumed then
-  if (cleared === undefined || cleared.claimKey !== undefined) return true;
+  if (cleared === undefined || cleared.claimKey !== undefined) return;
   await steerReported(seam, deps.observer, executionEventAt(state, deps), {
     ...tree,
     steerId: cleared.steerId,
     outcome: SteerOutcome.MissedTargetAgent,
     targetAgent: cleared.targetAgent,
   });
-  return true;
 }
 
 /**
