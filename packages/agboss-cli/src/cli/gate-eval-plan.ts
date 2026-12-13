@@ -51,6 +51,8 @@ const JUDGE_TRIGGERS: Readonly<Record<Trigger, JudgeGateTrigger>> = {
   protected: JudgeGateTrigger.Protected,
   release: JudgeGateTrigger.Release,
   schedule: JudgeGateTrigger.Schedule,
+  // a switch of model or provider is reviewed as a change is (#726)
+  "model-switch": JudgeGateTrigger.PullRequest,
 };
 
 /** `2 USD` → 2. */
@@ -104,7 +106,7 @@ function refuseReplay(trigger: Trigger, lines: NonNullable<TriggerGate["eval"]>)
     lines.replayCacheTtl === undefined ? 0 : durationOf("replayCacheTtl", lines.replayCacheTtl);
   if (lines.replayCache === true || asked > 0)
     throw invalid(
-      `gates.${trigger}.eval asks for the replay cache: a schedule, a release and a holdout run replay nothing (replayCache: false)`,
+      `gates.${trigger}.eval asks for the replay cache: a schedule, a release, a model switch and a holdout run replay nothing (replayCache: false)`,
     );
 }
 
@@ -118,7 +120,8 @@ function replayTtlOf(
   lines: NonNullable<TriggerGate["eval"]>,
 ): number | undefined {
   // a hidden set is asked for on a release or a schedule only (the policy refuses it elsewhere), so these two are the forbidden triggers
-  if (trigger === "release" || trigger === "schedule") {
+  // a model switch replays nothing either: a cached step of the base's model would stand for the candidate's (#726)
+  if (trigger === "release" || trigger === "schedule" || trigger === "model-switch") {
     refuseReplay(trigger, lines);
     return 0;
   }

@@ -4,6 +4,8 @@ import { filesViolations } from "../files/file-rules.js";
 import type { Class } from "../components/injection.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import type { AssembledWorkflow } from "../workflow.js";
+import { declarationOf } from "../flow/decorators/declaration.js";
+import { softLimitViolations } from "./limit-rules.js";
 
 /**
  * The rules across the workflows of one application (#261): workflow names are unique, a start is
@@ -50,8 +52,22 @@ function nodesByName(
   return byName;
 }
 
+/** Each workflow's own `softLimits` (#1550): a threshold that is no number above its floor is `[soft-limits.invalid-threshold]`. */
+function softLimitViolationsOf(workflows: readonly AssembledWorkflow[]): RuleViolation[] {
+  return workflows.flatMap((workflow) => {
+    const declaration = declarationOf(workflow.graph.type);
+    return declaration?.kind === ComponentKind.Workflow
+      ? softLimitViolations(declaration.options.softLimits, workflow.config.name)
+      : [];
+  });
+}
+
 export function crossWorkflowViolations(workflows: readonly AssembledWorkflow[]): RuleViolation[] {
-  const found = [...duplicateWorkflows(workflows), ...filesViolations(workflows)];
+  const found = [
+    ...duplicateWorkflows(workflows),
+    ...filesViolations(workflows),
+    ...softLimitViolationsOf(workflows),
+  ];
   for (const [name, { kind, classes }] of nodesByName(workflows)) {
     if (classes.size > 1) {
       const names = [...classes.keys()].map(nameOf).join(" and ");

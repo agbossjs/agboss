@@ -12,13 +12,16 @@ import {
   type DriverConnectionSettings,
   type TextSetting,
 } from "./model-driver.js";
+import { LazyProviderHandler } from "./lazy-chat-model.js";
 import { ModelKind } from "./model-kind.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import { OpenAiCompatibleProvider } from "./openai-compatible.provider.js";
 import type { OpenRouterRouting } from "./openrouter-routing.js";
 import { OpenRouterProvider, type OpenRouterFields } from "./openrouter.provider.js";
 import type { SecretRef, OptionalSecretRef } from "../environments/env-ref.js";
 import { recordOptionKeys, type OptionKeys } from "../components/option-keys.js";
 import {
+  ANTHROPIC_DRIVER_KEYS,
   DECISIONS_DRIVER_KEYS,
   OPENAI_COMPATIBLE_DRIVER_KEYS,
   OPENROUTER_DRIVER_KEYS,
@@ -43,6 +46,24 @@ export interface OpenRouterDriverOptions {
   readonly routing?: OpenRouterRouting;
   /** OpenRouter's request transforms (`["middle-out"]`). */
   readonly transforms?: readonly string[];
+}
+
+/** Anthropic's API, the default of `AnthropicDriver`. */
+export const ANTHROPIC_API_URL = "https://api.anthropic.com";
+
+/** The API version `AnthropicDriver` sends unless told another. */
+export const ANTHROPIC_API_VERSION = "2023-06-01";
+
+/** What `AnthropicDriver` takes: its key, and the protocol fields of Anthropic's own API. */
+export interface AnthropicDriverOptions {
+  readonly apiKey: SecretRef;
+  /** Default `https://api.anthropic.com`; a proxy or a stub otherwise. */
+  readonly baseUrl?: TextSetting;
+  /** The `anthropic-version` header; default `2023-06-01`. */
+  readonly anthropicVersion?: string;
+  /** The `anthropic-beta` features every request asks for. */
+  readonly betas?: readonly string[];
+  readonly headers?: DriverConnectionSettings["headers"];
 }
 
 /** What `DecisionsDriver` takes: the gateway, its endpoint and the models it serves. */
@@ -205,6 +226,29 @@ export function DecisionsDriver(options: DecisionsDriverOptions): DecisionsModel
   return recorded(driver, "DecisionsDriver", options, DECISIONS_DRIVER_KEYS);
 }
 
+/**
+ * Anthropic's own API, with no SDK: `POST /v1/messages` and `GET /v1/models`. What the OpenAI-compatible
+ * shims lose it keeps — `cache_control` breakpoints, `thinking` blocks with their signatures, native
+ * image and PDF blocks — and `usage` is counted with the cached tokens in (`inputTokens`).
+ */
+export function AnthropicDriver(options: AnthropicDriverOptions): ChatModelDriver {
+  const { baseUrl = ANTHROPIC_API_URL, apiKey, headers, betas = [] } = options;
+  const anthropicVersion = options.anthropicVersion ?? ANTHROPIC_API_VERSION;
+  const driver = defineModelDriver<ModelKind.Chat>({
+    kind: ModelKind.Chat,
+    dialect: "anthropic",
+    settings: connectionOf(baseUrl, { apiKey, headers }),
+    // part of the provider's identity: another version or beta may behave as another upstream
+    requestFields: { anthropicVersion, ...(betas.length === 0 ? {} : { betas: [...betas] }) },
+    createHandler: () =>
+      new LazyProviderHandler(async () => {
+        const { AnthropicHandler } = await lazyLoad(import("./anthropic/anthropic-handler.js"));
+        return new AnthropicHandler({ anthropicVersion, betas: [...betas] });
+      }),
+    describes: `anthropic ${describesUrl(baseUrl)}`,
+  });
+  return recorded(driver, "AnthropicDriver", options, ANTHROPIC_DRIVER_KEYS);
+}
 export {
   GeminiDriver,
   VertexGeminiDriver,

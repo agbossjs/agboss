@@ -30,6 +30,7 @@ import type {
   ExecutionCancelEvent,
   ExecutionErrorEvent,
   ExecutionStopEvent,
+  ExecutionSoftLimitExceededEvent,
   ExecutionPauseEvent,
   ExecutionRejectedEvent,
   ExecutionResumeEvent,
@@ -107,6 +108,11 @@ export class ExecutionObserverManager
   }
   onExecutionStop(event: ExecutionStopEvent): Promise<void> {
     return this.each("onExecutionStop", event, (o, e) => o.onExecutionStop?.(e));
+  }
+  onExecutionSoftLimitExceeded(event: ExecutionSoftLimitExceededEvent): Promise<void> {
+    return this.each("onExecutionSoftLimitExceeded", event, (o, e) =>
+      o.onExecutionSoftLimitExceeded?.(e),
+    );
   }
   onExecutionCancel(event: ExecutionCancelEvent): Promise<void> {
     return this.each("onExecutionCancel", event, (o, e) => o.onExecutionCancel?.(e));

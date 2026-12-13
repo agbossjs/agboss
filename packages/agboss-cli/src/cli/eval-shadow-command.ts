@@ -9,7 +9,7 @@ export const EVAL_SHADOW_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
     summary:
       "kept production executions replayed through a candidate build in a frozen world — no live tool, webhook, write or message; only the model calls are real — each classified as matched, route-changed, diverged-boundary, new-pause, missing-pause, new-error or resolved-error, with cost, tokens and latency against production (a cap is required; exit 8 when it stops the replay)",
     usage:
-      "agboss eval shadow-replay [--profile <candidate>] (--records <export.jsonl> | --tenant <id> | --all-tenants) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--sample <0..1>] [--concurrency <N>] (--max-spend <usd> | --max-tokens <n>) [--report <file.json>] [--application <path>] [--json]",
+      "agboss eval shadow-replay [--profile <candidate>] (--records <export.jsonl> | --tenant <id> | --all-tenants) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--sample <0..1>] [--concurrency <N>] (--max-spend <usd> | --max-tokens <n>) [--report <file.json>] [--judges] [--application <path>] [--json]",
     options: [
       text(
         "records",
@@ -50,6 +50,10 @@ export const EVAL_SHADOW_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
         "report",
         "<file.json>",
         "write the report (agboss.shadow-replay: the breakdown, the shifts and every replay as structure) to this file",
+      ),
+      flag(
+        "judges",
+        "also run the eval suites' judges of each replayed start on production's output and on the candidate's (both sides must finish; their model calls count against the cap): the report's judges gives each judge's pass rate on both sides and the delta",
       ),
       APPLICATION,
       {

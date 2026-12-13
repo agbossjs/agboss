@@ -192,3 +192,23 @@ npx agboss gate run pull-request --base origin/main --json
 AGBOSS_VCR_MODE=record-stale npm test
 npm test
 ```
+
+## Gate the switch: `agboss gate run model-switch` (#726)
+
+A model or provider change is a change of a profile: gate it with the `model-switch` gate of `gates.yaml` (Wiki →
+Eval-Discipline). Replay production through the candidate first (credentials the gate never holds), then hand the report to
+the gate:
+
+```bash
+npx agboss eval shadow-replay --profile candidate --tenant acme --judges --max-spend 3 --report shadow.json --json
+npx agboss gate run model-switch --base-profile prod --candidate-profile candidate --shadow-report shadow.json --json
+```
+
+- Exit `5` (`eval.model-switch-regressed`): the shadow verdict (`new-error`, `diverged-boundary`, route changes, a judge's pass
+  rate) or the matrix (a regressed case or cohort, a Pareto budget, `maxCostIncreasePct`) says the candidate is worse: keep the
+  base profile.
+- Exit `7` (`gate.shadow-report-missing` / `gate.shadow-report-invalid`): the report is no evidence of this candidate — of
+  another profile, cut short by its cap, too small, without `--judges` where `maxJudgePassRateDrop` is set, or committed. Replay
+  again; never edit or commit a report.
+- Exit `8`: a cap stopped a profile (`eval.budget-exceeded`) or the period limit is spent (`eval.period-budget-exceeded`, at
+  `$0`). Never raise a limit of `gates.yaml` yourself: it is a signed change a person makes.

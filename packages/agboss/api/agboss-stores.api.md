@@ -1233,6 +1233,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly tenantId: string;
     // (undocumented)
     readonly threadId: string;
+    readonly treeSummary?: ExecutionTreeSummary;
     // (undocumented)
     readonly workflow: WorkflowRecord;
 }

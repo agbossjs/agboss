@@ -75,7 +75,7 @@ describe("AC6: agboss gate check --models", () => {
 
   it("AC6: agboss help lists the three layers: check, check --against and gate check --models", () => {
     expect(COMMANDS.check?.usage).toBe(
-      "agboss check [--against <path>]… [--sync-only] [--profile <list>] [--application <path>] [--json]",
+      "agboss check [--against <path>]… [--stats <path>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
     );
     expect(COMMANDS.gate?.subcommands?.check?.usage).toBe(
       "agboss gate check <trigger> [--models] [--cassettes] [--pr <dir>] [--base <ref>] [--project <dir>] [--profile <list>] [--application <path>] [--json]",

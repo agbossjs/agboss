@@ -27,7 +27,7 @@ S5:
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
-  limits.timeout-invalid limits.loop-policy-invalid
+  limits.timeout-invalid limits.loop-policy-invalid soft-limits.invalid-threshold
 S6:
   action.committer-not-an-action action.committer-without-compensator
   action.compensator-compensates action.compensator-not-an-action action.invalid-compensator-input
@@ -127,7 +127,7 @@ other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
   environment.missing-variable eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema
   federation.missing-target federation.snapshot-schema federation.version-not-bumped
-  http.not-an-authenticator model.no-matching-endpoint retention.compaction-shorter-than-schedule skills.link-blocked skills.link-failed
+  gate.period-budget-needs-store http.not-an-authenticator model.no-matching-endpoint retention.compaction-shorter-than-schedule skills.link-blocked skills.link-failed
   skills.local-edit skills.no-framework skills.outside-project skills.setting-invalid
   skills.shadowed skills.sync-failed skills.unmanaged-file spend.outside-step types.no-flow
   test.agent-needs-test-agent test.incomplete test.missing types.not-written vcr.record-in-ci

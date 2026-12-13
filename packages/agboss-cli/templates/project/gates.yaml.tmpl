@@ -10,3 +10,13 @@ gates:
   protected: {}
   release: {}
   schedule: {}
+# A model or provider change (agboss gate run model-switch --base-profile prod --candidate-profile next): the suites
+# under both profiles and the candidate's shadow replay of production; a regression is exit 5 (Wiki: Eval-Discipline).
+#   model-switch:
+#     eval: { mode: stability, maxTokens: 2000000, maxCostIncreasePct: 20 }
+#     shadow: { maxNewErrorRate: 0.02, maxDivergedBoundaryRate: 0.05 }
+# A limit per period over every gate's evals needs a spendStore every run writes to:
+#   spendStore: { kind: local-disk }
+#   eval: { maxSpendPerPeriod: { maxSpend: 50 USD, window: calendar-month } }
+# A scheduled run that regresses opens one GitHub issue per suite and comments on it while it is open:
+#   schedule: { eval: { maxTokens: 2000000 }, notify: { channel: github } }

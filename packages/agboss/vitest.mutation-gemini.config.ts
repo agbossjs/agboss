@@ -16,6 +16,8 @@ export default defineConfig({
       "tests/models/gemini/*.test.ts",
       // the OpenAI events the guard reads beside Gemini's
       "tests/models/streaming/event-stream.test.ts",
+      // #1517: the Anthropic events the guard reads beside them (the signals live in the same module)
+      "tests/models/anthropic/anthropic-{details,stream}.test.ts",
     ],
     // the whole application over the driver is the acceptance test: no mutant of the wire needs it
     exclude: ["tests/models/gemini/gemini-app.test.ts"],

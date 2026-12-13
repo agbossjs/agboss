@@ -79,6 +79,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     // (undocumented)
     readonly evaluation: EvalDeps;
     readonly executionHistory?: ExecutionHistoryKeeper | undefined;
+    readonly expectations?: ExpectationRecorder | undefined;
     readonly log: FrameworkLog;
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
@@ -208,15 +209,13 @@ export interface ApprovalLedgerEntry {
 export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry, start?: SigningMode): SigningMode | undefined;
 
 // @public
-export interface AssembledApplication extends StorageFields, P.ProfileFields {
+export interface AssembledApplication extends StorageFields, P.ProfileFields, ChildFields {
     // (undocumented)
     readonly application: Class;
     readonly auditLogRetention?: Milliseconds | undefined;
     readonly budgetOverlays?: BudgetOverlays | undefined;
     // (undocumented)
     readonly budgets: readonly Class[];
-    readonly childClaimTimeout: Milliseconds;
-    readonly childPlacement?: ChildPlacement;
     readonly compensationTimeout: Milliseconds;
     readonly deployment: ApplicationDeployment;
     readonly endpoints: readonly Class[];
@@ -227,7 +226,6 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
     readonly idleThreadTtl?: Milliseconds | undefined;
-    readonly isolatedWorker?: IsolatedWorkerOptions;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;
     readonly maxMeshHops: number;
@@ -299,6 +297,9 @@ export interface AssembledWorkflow<TName extends string = string> {
     // (undocumented)
     readonly tools: WorkflowTools;
 }
+
+// @public
+export function assemblySnapshotHashOf(assembled: AssembledApplication): string;
 
 // @public
 export interface AttemptDivergence {
@@ -777,6 +778,9 @@ export const COMPONENT_DECORATORS: readonly ["Application", "Workflow", "Workflo
 
 // @public
 export type ComponentDecoratorName = (typeof COMPONENT_DECORATORS)[number];
+
+// @public
+export function computeStartExpectations(samples: Iterable<ExpectationSample>, query: ExpectationQuery, ctx: ExpectationContext): readonly StartExpectationStats[];
 
 // @public
 export function configJsonSchemaOf(assembled: AssembledApplication): Schema;
@@ -1654,6 +1658,8 @@ export class ExecutionObserverManager extends ObserverHookCalls implements Requi
     // (undocumented)
     onExecutionResume(event: ExecutionResumeEvent): Promise<void>;
     // (undocumented)
+    onExecutionSoftLimitExceeded(event: ExecutionSoftLimitExceededEvent): Promise<void>;
+    // (undocumented)
     onExecutionStart(event: ExecutionStartEvent): Promise<void>;
     // (undocumented)
     onExecutionStop(event: ExecutionStopEvent): Promise<void>;
@@ -1798,12 +1804,68 @@ export function executionVersions<TName extends string>(deps: AgentExecutionDeps
 };
 
 // @public
+export const EXPECTATION_STATS_KIND = "agboss.expectation-stats";
+
+// @public
 export enum ExpectationChange {
     RewrittenUnderIntent = "rewritten-under-intent",
     RewrittenUnsigned = "rewritten-unsigned",
     // (undocumented)
     Unchanged = "unchanged"
 }
+
+// @public
+export function expectationOfStart(all: readonly StartExpectationStats[], start: {
+    readonly workflow: string;
+    readonly start: string;
+}, snapshotHash: string | undefined): {
+    readonly stats: StartExpectationStats;
+    readonly isCurrent: boolean;
+} | undefined;
+
+// @public
+export interface ExpectationSample {
+    readonly endedAtMs: number;
+    // (undocumented)
+    readonly start: string;
+    readonly status: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly summary: ExecutionTreeSummary;
+    readonly tenantId?: string | undefined;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export const expectationSnapshotOf: (parts: {
+    readonly application: string;
+    readonly generatedAt: Date;
+    readonly source: ExpectationSource;
+    readonly snapshotHash?: string | undefined;
+    readonly stats: readonly StartExpectationStats[];
+}) => ExpectationStatsSnapshot;
+
+// @public
+export interface ExpectationStatsSnapshot {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly generatedAt: string;
+    // (undocumented)
+    readonly kind: typeof EXPECTATION_STATS_KIND;
+    // (undocumented)
+    readonly minSamples: typeof MIN_SAMPLES;
+    // (undocumented)
+    readonly schema: typeof EXPECTATION_STATS_SCHEMA;
+    readonly snapshotHash?: string;
+    // (undocumented)
+    readonly source: ExpectationSource;
+    // (undocumented)
+    readonly stats: readonly StartExpectationStats[];
+}
+
+// @public
+export function expectedReportLines(stats: StartExpectationStats, worst: WorstCaseTotals, isCurrent?: boolean): readonly string[];
 
 // @public
 export const explainedRuleCodes: () => readonly string[];
@@ -2497,6 +2559,9 @@ export const isReplayable: (manifest: ReplayManifest) => boolean;
 // @public
 export const isRetirement: (kind: ChangeKind) => boolean;
 
+// @public
+export const isS3RequestError: (error: unknown) => error is S3RequestError;
+
 // @public (undocumented)
 export const isSame: (difference: InventoryDifference) => boolean;
 
@@ -2967,6 +3032,13 @@ export interface MessageErrorOptions extends AGBossErrorOptions {
 export function migratedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv, options: StorageMigrationOptions): Promise<DatabaseMigrationRun | undefined>;
 
 // @public
+export const MIN_SAMPLES: {
+    readonly p50: 10;
+    readonly p95: 20;
+    readonly p99: 100;
+};
+
+// @public
 export class Miner {
     constructor(options: MiningOptions);
     add(record: ExecutionHistoryRecord, onDisagreement?: (record: ExecutionHistoryRecord, signal: Signal) => void): void;
@@ -3177,6 +3249,8 @@ export interface OpenedExecutionHistory {
     // (undocumented)
     readonly history: ExecutionHistoryRepository;
     readonly isKept: boolean;
+    readonly profile: string;
+    readonly snapshotHash: string;
 }
 
 // @public
@@ -3299,6 +3373,9 @@ export function pausedStatusOf(pending: readonly PendingPause[]): A2ATaskStatus;
 
 // @public
 export const perBucket: <T>(make: (bucket: MiningBucket) => T) => Readonly<Record<MiningBucket, T>>;
+
+// @public
+export function percentilesOf(values: readonly number[]): PercentilesOf;
 
 // @public
 export function planOfSuite(meta: EvalSuiteMeta, options?: PlanOptions): SuitePlan;
@@ -4025,6 +4102,39 @@ export interface RuntimeContexts {
     readonly tenantContext: TenantContextClass;
 }
 
+// @public (undocumented)
+export class S3Client {
+    constructor(location: S3Location, clock: Pick<Clock, "now">, fetcher: typeof fetch);
+    // (undocumented)
+    delete(key: string): Promise<void>;
+    get(key: string, firstBytes?: number): Promise<Uint8Array | undefined>;
+    keys(prefix: string, startAfter?: string): AsyncGenerator<string>;
+    ping(): Promise<void>;
+    putIfAbsent(key: string, body: Uint8Array, metadata: Readonly<Record<string, string>>): Promise<boolean>;
+}
+
+// @public
+export interface S3Credentials {
+    // (undocumented)
+    readonly accessKeyId: string;
+    // (undocumented)
+    readonly secretAccessKey: string;
+}
+
+// @public
+export interface S3Location {
+    // (undocumented)
+    readonly bucket: string;
+    // (undocumented)
+    readonly credentials: S3Credentials;
+    readonly endpoint?: string | undefined;
+    // (undocumented)
+    readonly region: string;
+}
+
+// @public
+export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined;
+
 // @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];
 
@@ -4146,12 +4256,44 @@ export enum ShadowEnd {
 }
 
 // @public
+export interface ShadowJudge {
+    // (undocumented)
+    readonly judge: Class<object>;
+    // (undocumented)
+    readonly suiteProvider?: Class | undefined;
+}
+
+// @public
+export enum ShadowJudgeOutcome {
+    // (undocumented)
+    Failed = "failed",
+    NoVerdict = "no-verdict",
+    // (undocumented)
+    Passed = "passed"
+}
+
+// @public
+export interface ShadowJudgeVerdict {
+    // (undocumented)
+    readonly candidate: ShadowJudgeOutcome;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly kept: ShadowJudgeOutcome;
+}
+
+// @public
 export interface ShadowReplay {
     readonly boundary?: ShadowBoundaryMiss;
     // (undocumented)
     readonly candidate: ShadowSide;
     // (undocumented)
     readonly executionId: string;
+    readonly judges?: readonly ShadowJudgeVerdict[];
+    readonly judgeSpend?: {
+        readonly usd: number;
+        readonly tokens: number;
+    };
     // (undocumented)
     readonly kept: ShadowSide;
     // (undocumented)
@@ -4176,6 +4318,7 @@ export interface ShadowReplayOptions {
     readonly build: BuildApplicationOptions;
     // (undocumented)
     readonly concurrency: number;
+    readonly judges?: ReadonlyMap<string, readonly ShadowJudge[]>;
     // (undocumented)
     readonly limit: number;
     // (undocumented)
@@ -5226,6 +5369,7 @@ export interface WorkflowDepsParts {
     readonly created?: unknown[];
     // (undocumented)
     readonly executionHistory?: Infrastructure["executionHistory"] | undefined;
+    readonly expectations?: ExpectationRecorder | undefined;
     // (undocumented)
     readonly infrastructure: Infrastructure;
     readonly notices?: PauseNoticeHub;
@@ -5351,6 +5495,12 @@ export interface WorstCaseRow {
 export function worstCaseRowsOf(worst: WorstCase, limits: WorstCaseLimits): readonly WorstCaseRow[];
 
 // @public
+export interface WorstCaseTotals {
+    readonly outputTokens?: number | undefined;
+    readonly seconds?: number | undefined;
+}
+
+// @public
 export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult>;
 
 // @public
@@ -5445,6 +5595,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionResume".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionEnd".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionStop".
+// src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionSoftLimitExceeded".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionCancel".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionError".
 // src/core/observer-manager.ts - (ae-undocumented) Missing documentation for "onExecutionRejected".
@@ -5491,6 +5642,16 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/describe/contracts-types.ts - (ae-undocumented) Missing documentation for "exports".
 // src/describe/contracts-types.ts - (ae-undocumented) Missing documentation for "imports".
 // src/describe/contracts-types.ts - (ae-undocumented) Missing documentation for "schemas".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "start".
+// src/describe/expected-bounds.ts - (ae-undocumented) Missing documentation for "summary".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "kind".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "schema".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "application".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "generatedAt".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "source".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "minSamples".
+// src/describe/expected-snapshot.ts - (ae-undocumented) Missing documentation for "stats".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "maxSteps".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "steps".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "worstCases".
@@ -5916,6 +6077,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "miss".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "suiteProvider".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "Passed".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "kept".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "candidate".
 // src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Tool".
 // src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Mcp".
 // src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Rag".
@@ -6000,6 +6168,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "observer".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "from".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "to".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "region".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "credentials".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "S3Client".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "delete".
+// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "accessKeyId".
+// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "getTuple".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "latestByStep".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "list".

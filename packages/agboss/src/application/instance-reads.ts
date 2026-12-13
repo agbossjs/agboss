@@ -91,6 +91,7 @@ export type InstanceReads = Pick<
   AnyTenantApp,
   | "checkLiveness"
   | "checkReadiness"
+  | "executionExpectations"
   | "auditLogOf"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
@@ -105,6 +106,7 @@ export const instanceReadsOf = ({
   outboundCalls,
   executionHistory,
   records,
+  expectations,
 }: InstanceSurface): InstanceReads => ({
   ...executionReadsOf(executionHistory),
   // #1341d: a thread's status history, oldest first — another tenant's thread has none
@@ -120,6 +122,8 @@ export const instanceReadsOf = ({
   // every call that returns a promise is async: a failure rejects, it is never thrown at the call (#1325)
   checkLiveness: async () => health.checkLiveness(),
   checkReadiness: async () => health.checkReadiness(),
+  // #1550: the instance's window of ended executions; numbers only, no tenant or execution id
+  executionExpectations: async (query) => expectations?.expectations(query) ?? [],
   // #568, #580: a tenant id and a root execution id are keys' text here too — on UTF-8 stores
   // t\uD800 would read t\uFFFD's rows
   // rows written before #825 read with this version's names

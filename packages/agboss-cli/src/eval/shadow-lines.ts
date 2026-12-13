@@ -1,5 +1,5 @@
 import { ShadowDivergenceKind, type ShadowReplay } from "@agboss/core/internal";
-import type { ShadowReport, ShadowTotals } from "./shadow-report.js";
+import type { ShadowJudgeRate, ShadowReport, ShadowTotals } from "./shadow-report.js";
 
 /** What a person reads of a shadow replay (#1477): the breakdown, the cost and latency side by side, each divergence by its structure. */
 
@@ -36,6 +36,24 @@ function skippedLine(report: ShadowReport): string | undefined {
   return named.length === 0 ? undefined : `skipped: ${named.join(", ")}`;
 }
 
+const rate = (value: number | null): string =>
+  value === null ? "-" : `${(value * 100).toFixed(1)}%`;
+
+/** One judge's pass rates, production against the candidate. */
+function judgeLine(one: ShadowJudgeRate): string {
+  const delta =
+    one.delta === null ? "" : ` (${one.delta >= 0 ? "+" : ""}${(one.delta * 100).toFixed(1)} pts)`;
+  return `judge ${one.judge}: production ${rate(one.keptPassRate)} → candidate ${rate(one.candidatePassRate)}${delta} over ${String(one.judged)} judged, ${String(one.noVerdict)} without a verdict`;
+}
+
+/** The judges' lines under `--judges`; a word when no suite judges a replayed start. */
+function judgeLines(judges: readonly ShadowJudgeRate[] | undefined): readonly string[] {
+  if (judges === undefined) return [];
+  if (judges.length === 0)
+    return ["judges: no eval suite judges a replayed start — no pass rate to compare"];
+  return judges.map(judgeLine);
+}
+
 export function shadowLines(report: ShadowReport): string[] {
   const through =
     report.profile === null ? "the application as written" : `profile ${report.profile}`;
@@ -50,6 +68,7 @@ export function shadowLines(report: ShadowReport): string[] {
   if (report.notReplayed > 0)
     lines.push(`${String(report.notReplayed)} not replayed: the cap was reached`);
   lines.push(`production: ${sideText(report.kept)}`, `candidate:  ${sideText(report.candidate)}`);
+  lines.push(...judgeLines(report.judges));
   const diverged = report.replays.filter((replay) => replay.kind !== ShadowDivergenceKind.Matched);
   for (const replay of diverged.slice(0, LISTED))
     lines.push(

@@ -16,6 +16,7 @@ import {
   type CommandHandler,
 } from "./cli/context.js";
 import { tenantOptionOf, CliError, usageError } from "./cli/errors.js";
+import { executionStats } from "./executions-stats.js";
 
 /**
  * `agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>]
@@ -88,11 +89,13 @@ async function writeRecords(
 }
 
 export const handle: CommandHandler = async (context) => {
+  if (context.positionals[0] === "stats" && context.positionals.length === 1)
+    return executionStats(context, tenantOf(context));
   if (context.positionals[0] !== "export" || context.positionals.length > 1)
     throw usageError(
       "executions",
       "usage.missing-argument",
-      'expected "agboss executions export …"',
+      'expected "agboss executions export …" or "agboss executions stats …"',
     );
   const query = queryOf(context);
   const out = requiredText(context.values, "out");

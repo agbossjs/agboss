@@ -4,7 +4,7 @@ import { reminderTokenOf } from "../graph/agent-loop/deps.js";
 import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import { ExecutionObserverManager } from "../core/observer-manager.js";
-import { executionIdsOf, type Clock } from "../infrastructure/clock.js";
+import { executionIdsOf, lazyLoad, type Clock } from "../infrastructure/clock.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import { frameworkLogOf, type FrameworkLog } from "../infrastructure/logger.js";
 import {
@@ -249,3 +249,10 @@ export const connectConfigured =
       transport,
       identity,
     );
+
+/** The application's budgets as a workflow runs them (#1318): their module loads when a workflow's deps are made, never with the root. */
+type BudgetsOf = typeof import("./budgets-of.js").budgetsOf;
+
+export const lazyBudgetsOf = async (
+  ...args: Parameters<BudgetsOf>
+): Promise<ReturnType<BudgetsOf>> => (await lazyLoad(import("./budgets-of.js"))).budgetsOf(...args);

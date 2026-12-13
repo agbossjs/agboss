@@ -14,6 +14,7 @@ import type { Bytes, Milliseconds, Ttl } from "../../units/index.js";
 import type { FlowPath } from "../ast.js";
 import type { ChildPlacement } from "../child-placement.js";
 import { declarationOf, declared, recordDeclaration } from "./declaration.js";
+import type { SoftLimitOptions } from "../../application/soft-limits.js";
 
 /** Defaults of every chat model (agents, model routers): no `thinking` strings (#269). */
 export interface ModelDefaults {
@@ -99,6 +100,8 @@ export interface ChildWorkflowDefaults {
  */
 export interface ApplicationDefaults extends WorkflowDefaults {
   readonly workflows?: ChildWorkflowDefaults;
+  /** Soft tail limits of every workflow (#1550), under each workflow's own `softLimits`. */
+  readonly softLimits?: SoftLimitOptions;
 }
 
 /**
@@ -215,6 +218,12 @@ export interface WorkflowOptions<
   readonly filePolicy?: Class;
   /** Static `{{key}}` values of every prompt of the workflow, over the application's; a component's own win. */
   readonly promptVariables?: PromptVariables;
+  /**
+   * Soft tail limits (#1550): a finished execution above `p99 × exceedP99Factor` of its start's rolling window, or
+   * above a `maxExpected*` ceiling, is marked — logged, counted, `onExecutionSoftLimitExceeded`, kept whole by
+   * a payload compaction — and never failed or stopped. Over `@Application({ defaults: { softLimits } })`, field by field.
+   */
+  readonly softLimits?: SoftLimitOptions;
   /** What the framework does on its own about this workflow's held trees (#1552), over its application's `holdPolicy`, field by field. */
   readonly holdPolicy?: HoldPolicy;
 }

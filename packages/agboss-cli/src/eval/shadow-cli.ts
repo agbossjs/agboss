@@ -1,20 +1,23 @@
 import {
   ProfileError,
+  loadEvalSuites,
   ShadowBoundaryError,
   SpendMeter,
   shadowReplay,
+  type ShadowJudge,
   type ShadowReplayRun,
 } from "@agboss/core/internal";
 import type { ExecutionHistoryRecord } from "@agboss/core/stores";
 import type { Class } from "@agboss/core";
 import { loadCliApplication } from "../cli/cli-application.js";
-import type { CommandContext, CommandOutcome } from "../cli/context.js";
+import { loadOptions, type CommandContext, type CommandOutcome } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { openRecordsOf } from "./mine-records.js";
 import { writeOutputFile } from "./output-file.js";
 import { COMMAND, shadowOptionsOf, type ShadowOptions } from "./shadow-options.js";
 import { shadowLines } from "./shadow-lines.js";
 import { shadowBudgetFailureOf, shadowReportOf } from "./shadow-report.js";
+import { shadowJudgesOf } from "./shadow-judges.js";
 import { surrogateSaltOverride } from "./surrogate-salt.js";
 
 /**
@@ -48,6 +51,7 @@ async function replayedOf(
   records: readonly ExecutionHistoryRecord[],
   options: ShadowOptions,
   meter: SpendMeter,
+  judges: ReadonlyMap<string, readonly ShadowJudge[]> | undefined,
 ): Promise<ShadowReplayRun> {
   try {
     return await shadowReplay({
@@ -59,6 +63,7 @@ async function replayedOf(
       concurrency: options.concurrency,
       meter,
       saltOverride: surrogateSaltOverride(context),
+      ...(judges === undefined ? {} : { judges }),
     });
   } catch (error) {
     if (error instanceof ProfileError)
@@ -81,8 +86,11 @@ export async function evalShadowReplayCommand(context: CommandContext): Promise<
     ...(options.maxSpendUsd === undefined ? {} : { maxSpendUsd: options.maxSpendUsd }),
     ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
   });
-  const run = await replayedOf(context, loaded.application, records, options, meter);
-  const report = shadowReportOf(run, meter.report(), options.profile);
+  const judges = options.judges
+    ? shadowJudgesOf(await loadEvalSuites(loaded.application, loadOptions(context)))
+    : undefined;
+  const run = await replayedOf(context, loaded.application, records, options, meter, judges);
+  const report = shadowReportOf(run, meter.report(), options.profile, options.judges);
   shadowLines(report).forEach(context.say);
   const { report: path } = options;
   if (path !== undefined) {
@@ -93,6 +101,13 @@ export async function evalShadowReplayCommand(context: CommandContext): Promise<
   return {
     result: report,
     ...(path === undefined ? {} : { created: [path] }),
+    ...(report.judges?.length === 0
+      ? {
+          warnings: [
+            "--judges: no eval suite judges a replayed start, so no pass rate was compared",
+          ],
+        }
+      : {}),
     ...(failure === undefined ? {} : { failure }),
   };
 }

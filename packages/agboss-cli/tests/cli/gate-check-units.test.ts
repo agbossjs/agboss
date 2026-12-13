@@ -118,7 +118,7 @@ beforeEach(() => {
 });
 
 describe("the checks of the gate", () => {
-  it("are, in order: the environment, the approvals, the cassettes, the tests, the coverage, the eval cache, the models", () => {
+  it("are, in order: the environment, the approvals, the cassettes, the tests, the coverage, the eval cache, the period budget, the models", () => {
     expect(
       GATE_CHECKS.map((one) => ({
         name: one.name,
@@ -151,6 +151,7 @@ describe("the checks of the gate", () => {
       { name: "tests", stage: "gate", declared: true, active: false, data: true },
       { name: "coverage", stage: "gate", declared: true, active: true, data: false },
       { name: "eval-cache", stage: "gate", declared: false, active: true, data: true },
+      { name: "period-budget", stage: "gate", declared: true, active: false, data: true },
       {
         name: "models",
         stage: "models",

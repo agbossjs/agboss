@@ -1,3 +1,5 @@
+import type { ShadowJudgeVerdict } from "./shadow-judges.js";
+
 /**
  * What `agboss eval shadow-replay` (#1477) says of one kept execution replayed through a candidate build: how it
  * diverged from what production did, structure only — names, statuses, route signatures, codes and numbers, never an
@@ -79,6 +81,10 @@ export interface ShadowReplay {
   readonly pauseTarget?: string;
   /** How many boundary calls the cassette served. */
   readonly served: number;
+  /** The suites' judges of its start on both sides (`--judges`, #726); absent when none was asked for, or its start has none. */
+  readonly judges?: readonly ShadowJudgeVerdict[];
+  /** What those judges' model calls cost, charged to the cap beside the candidate's spend. */
+  readonly judgeSpend?: { readonly usd: number; readonly tokens: number };
 }
 
 /** Kept executions that were not replayed, by why. */

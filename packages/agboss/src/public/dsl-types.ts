@@ -34,6 +34,13 @@ export {
 export { type UnavailableRead } from "../flow/context/errors.js";
 export { type ChosenRouterRoute } from "../flow/decorators/router.js";
 export { type TargetRef } from "../flow/target-ref.js";
+export {
+  type ExpectationQuery,
+  type ExpectationSource,
+  type PercentileTriplet,
+  type StartExpectationStats,
+} from "../describe/expected-bounds.js";
+export { type SoftLimitOptions } from "../application/soft-limits.js";
 export { type WorkflowStartInput } from "../flow/decorators/workflow-start.js";
 export {
   type ListElementOf,

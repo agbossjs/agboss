@@ -49,7 +49,7 @@ const tenantOf = (record: ExecutionHistoryRecord): TenantFields => {
 };
 
 /** The record as a judge reads it: the stored task line and output (already masked), the tool calls, every search of the tree. */
-const judgedTurnOf = (record: ExecutionHistoryRecord): JudgedTurn => ({
+export const traceJudgedTurnOf = (record: ExecutionHistoryRecord): JudgedTurn => ({
   executionId: record.executionId,
   threadId: record.threadId,
   values: { tenant: tenantOf(record), execution: record.contexts.execution },
@@ -117,7 +117,7 @@ export async function judgeCheckOf(
   const result = await runJudgeCheck(
     scorer.deps,
     judge,
-    judgedTurnOf(record),
+    traceJudgedTurnOf(record),
     scorer.suite.modelProvider,
     scorer.criterionLoader(),
   );

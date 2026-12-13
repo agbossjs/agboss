@@ -213,6 +213,7 @@ const NOT_COMPONENTS: Readonly<Record<string, string>> = {
   DecisionsDriver: "a driver factory (#1313): settings for a model provider, not a class",
   OpenAiCompatibleDriver: "a driver factory (#1313): settings for a model provider, not a class",
   OpenRouterDriver: "a driver factory (#1313): settings for a model provider, not a class",
+  AnthropicDriver: "a driver factory (#1517): settings for a model provider, not a class",
   GeminiDriver: "a driver factory (#1518): settings for a model provider, not a class",
   VertexGeminiDriver: "a driver factory (#1518): settings for a model provider, not a class",
   OpenAiCompatibleEmbeddingsDriver:

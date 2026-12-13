@@ -233,3 +233,52 @@ describe("#1477 AC2: eval shadow-replay", () => {
     expect(shadowWorld.modelCalls).toBe(calls);
   });
 });
+
+describe("#726: eval shadow-replay --judges", () => {
+  it("rates the suites' judges on production's output against the candidate's, charging their calls to the cap", async () => {
+    const plain = reportOf(await run(["--records", world.file, "--max-spend", "10", "--json"]));
+    const call = await run(["--records", world.file, "--max-spend", "10", "--judges", "--json"]);
+    const report = reportOf(call);
+
+    expect(call.code).toBe(0);
+    expect("judges" in plain).toBe(false);
+    // judged on both sides: 59 normal, 8 turns of the threads, 5 refunds; the rest did not finish on a side, or the candidate
+    // handed over (a finish the judges do not judge)
+    const judged = 59 + 8 + 5;
+    expect(report.judges).toEqual([
+      {
+        judge: "shadow-answered-judge",
+        judged,
+        keptPassed: judged,
+        candidatePassed: judged,
+        keptPassRate: 1,
+        candidatePassRate: 1,
+        delta: 0,
+        noVerdict: 100 - judged,
+      },
+      {
+        judge: "shadow-broken-judge",
+        judged: 0,
+        keptPassed: 0,
+        candidatePassed: 0,
+        keptPassRate: null,
+        candidatePassRate: null,
+        delta: null,
+        noVerdict: 100,
+      },
+      {
+        judge: "shadow-refunded-judge",
+        judged,
+        keptPassed: 5,
+        candidatePassed: 0,
+        keptPassRate: 5 / judged,
+        candidatePassRate: 0,
+        delta: -5 / judged,
+        noVerdict: 100 - judged,
+      },
+    ]);
+    // every replay is as it was; the judges' model calls are what the cap counted more
+    expect(report.divergence).toEqual(plain.divergence);
+    expect(report.budget.spentUsd).toBeGreaterThan(plain.budget.spentUsd);
+  });
+});

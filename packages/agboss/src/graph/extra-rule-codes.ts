@@ -60,6 +60,8 @@ export type ExtraRuleCode =
   | A2AEndpointRuleCode
   // an agent's declared spin protection (#1525), reported at assembly by `src/graph/agent-loop/limits.ts`
   | "limits.loop-policy-invalid"
+  // a declared `softLimits` (#1550): a factor not above 1 or a ceiling not above 0
+  | "soft-limits.invalid-threshold"
   | ContextRuleCode
   | DecoratorRuleCode
   // a @Rag's embedding model served by one embeddings provider, its `dimensions` a whole number from 1 (#1519)
