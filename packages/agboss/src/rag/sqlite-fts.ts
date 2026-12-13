@@ -1,7 +1,6 @@
 import { usd } from "../units/index.js";
-import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SQLITE_FTS_DATA_MAP } from "./sqlite-fts-data-map.js";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -9,10 +8,10 @@ import { documentsIn, hashOf, keyOf, scopeOf } from "./sqlite-fts-key.js";
 import { OncePerScope } from "./once-per-scope.js";
 import { RagSource } from "./rag-source.js";
 import { chunkMarkdown, ftsQuery } from "./sqlite-fts-chunks.js";
-import { openSchema, requireFts5 } from "./sqlite-fts-schema.js";
 import { indexFingerprintOf } from "./sqlite-fts-fingerprint.js";
 import { folderOf, type SqliteFtsDirectory } from "./sqlite-fts-directory.js";
 import { deletedScope, writeScope } from "./sqlite-fts-write.js";
+import { openIndex } from "./sqlite-fts-open.js";
 import {
   type RagScope,
   type RagDeleteOptions,
@@ -73,10 +72,14 @@ export class SqliteFtsRagSource extends RagSource {
   static readonly dataMap = SQLITE_FTS_DATA_MAP;
 
   private db: DatabaseSync | undefined;
+  /** The open in flight, shared by every caller until the connection is up (#1576). */
+  private opening: Promise<DatabaseSync> | undefined;
   /** The declared scope of each key seen on a retrieval: a lazy first build asks its folder with it. */
   private readonly declared = new Map<string, RagScope>();
   /** Per scope, its first retrieval's look at the index on this instance — once (#818). */
-  private readonly firstLook = new OncePerScope((key, signal) => this.buildIfEmpty(key, signal));
+  private readonly firstLook = new OncePerScope(async (key, signal) =>
+    this.buildIfEmpty(await this.ready(), key, signal),
+  );
 
   constructor(private readonly options: SqliteFtsOptions) {
     super();
@@ -108,8 +111,8 @@ export class SqliteFtsRagSource extends RagSource {
     };
     const key = keyOf(scope);
     signal.throwIfAborted();
-    const db = this.open();
-    const known = this.knownFilesOf(key);
+    const db = await this.ready();
+    const known = this.knownFilesOf(db, key);
     const documents = await this.documentsOf(scope, signal);
     const changed = documents.filter(({ hash, source }) => known.get(source) !== hash);
     const sources = new Set(documents.map(({ source }) => source));
@@ -136,15 +139,16 @@ export class SqliteFtsRagSource extends RagSource {
   }
 
   /** The identity of what the index serves (#863): the digest of every indexed document, the chunk length and the schema version. */
-  override fingerprint(): Promise<string> {
-    return Promise.resolve(
-      indexFingerprintOf(this.open(), this.options.maxChunkLength ?? DEFAULT_CHUNK_LENGTH),
+  override async fingerprint(): Promise<string> {
+    return indexFingerprintOf(
+      await this.ready(),
+      this.options.maxChunkLength ?? DEFAULT_CHUNK_LENGTH,
     );
   }
 
   /** Deletes the scope's passages and files, or every scope of the tenant's (#1471): one transaction; how many passages went. */
-  protected override deleteScope(options: RagDeleteOptions): number {
-    return deletedScope(this.open(), options);
+  protected override async deleteScope(options: RagDeleteOptions): Promise<number> {
+    return deletedScope(await this.ready(), options);
   }
 
   protected override async retrieve(
@@ -160,7 +164,7 @@ export class SqliteFtsRagSource extends RagSource {
     if (scope !== undefined) this.declared.set(key, scope);
     await this.firstLook.run(key, signal);
     signal.throwIfAborted();
-    const db = this.open();
+    const db = await this.ready();
     const match = ftsQuery(query);
     if (match === undefined) return { results: [], costUsd: usd(0) };
     const hits = db
@@ -185,13 +189,12 @@ export class SqliteFtsRagSource extends RagSource {
    * first, then all written in one transaction — an abort, an unreadable file or a crash midway
    * leaves nothing, so the next look builds it whole (a partial index would read as built).
    */
-  private async buildIfEmpty(key: string, signal: AbortSignal): Promise<void> {
-    if (this.fileCount(key) > 0) return;
+  private async buildIfEmpty(db: DatabaseSync, key: string, signal: AbortSignal): Promise<void> {
+    if (this.fileCount(db, key) > 0) return;
     const documents = await this.documentsOf(
       { ...scopeOf(key), ...scopeKind(this.declared.get(key)) },
       signal,
     );
-    this.open();
     await writeScope(this.options.path, signal, {
       scopeId: key,
       // another connection (or run) may have built it meanwhile: its index stands
@@ -221,9 +224,9 @@ export class SqliteFtsRagSource extends RagSource {
   }
 
   /** The documents the scope's index holds, by source, with the hash each was indexed at. */
-  private knownFilesOf(key: string): ReadonlyMap<string, string> {
+  private knownFilesOf(db: DatabaseSync, key: string): ReadonlyMap<string, string> {
     return new Map(
-      this.open()
+      db
         .prepare("SELECT source, hash FROM files WHERE scope_id = ?")
         .all(key)
         .map((row) => {
@@ -233,10 +236,8 @@ export class SqliteFtsRagSource extends RagSource {
     );
   }
 
-  private fileCount(key: string): number {
-    return Count.parse(
-      this.open().prepare("SELECT COUNT(*) AS n FROM files WHERE scope_id = ?").get(key),
-    ).n;
+  private fileCount(db: DatabaseSync, key: string): number {
+    return Count.parse(db.prepare("SELECT COUNT(*) AS n FROM files WHERE scope_id = ?").get(key)).n;
   }
 
   private chunksOf(text: string): string[] {
@@ -247,18 +248,18 @@ export class SqliteFtsRagSource extends RagSource {
     return folderOf(this.options.directory, key);
   }
 
-  private open(): DatabaseSync {
+  /**
+   * The index's connection, opened once per instance (#1576): every caller waits for the one open in
+   * flight (`openIndex` waits for another connection's lock); a failed open leaves nothing, the next
+   * call opens again.
+   */
+  private async ready(): Promise<DatabaseSync> {
     if (this.db !== undefined) return this.db;
-    mkdirSync(dirname(this.options.path), { recursive: true });
-    const db = new DatabaseSync(this.options.path);
-    try {
-      requireFts5(db);
-      openSchema(db);
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-    this.db = db;
-    return db;
+    this.opening ??= openIndex(this.options.path)
+      .then((db) => (this.db = db))
+      .finally(() => {
+        this.opening = undefined;
+      });
+    return this.opening;
   }
 }
