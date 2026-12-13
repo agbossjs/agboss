@@ -275,6 +275,30 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
   );
 
   it(
+    "a lift another began after the look (a latched lift, the same epoch) is not this policy's to finish: no lift, no clear",
+    withTarget(target, async ({ clock, first }) => {
+      await first.leases.raiseFrameworkHold(ROOT, {
+        reason: HoldReason.NoCompatibleBuild,
+        heldByBuildId: "build-2",
+      });
+      const listed = first.leases.listFrameworkHolds.bind(first.leases);
+      vi.spyOn(first.leases, "listFrameworkHolds").mockImplementationOnce(async (query) => {
+        const page = await listed(query);
+        await first.leases.latchHoldLift(ROOT);
+        return page;
+      });
+      const cleared = vi.spyOn(first.leases, "clearFrameworkHold");
+      const one = await instanceOf(first, clock);
+      await one.look.run();
+
+      expect(cleared).not.toHaveBeenCalled();
+      expect((await first.leases.pauseOf(ROOT)).hold).toMatchObject({ holdEpoch: 1 });
+      expect(one.actions.filter((record) => record.outcome === "lifted")).toEqual([]);
+      expect(one.log.codes).not.toContain("hold.auto-lifted");
+    }),
+  );
+
+  it(
     "the build that held the tree never lifts it: it tells somebody instead, once, and the escalated notice after 4 hours",
     withTarget(target, async ({ clock, first, second }) => {
       await first.leases.raiseFrameworkHold(ROOT, {
