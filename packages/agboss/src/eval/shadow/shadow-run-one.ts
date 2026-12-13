@@ -68,10 +68,12 @@ async function replayOn(
   // the selection took only records whose start the candidate has, and a start's workflow is built with it
   const start = definedOf(
     run.starts.get(record.start.name),
+    // Stryker disable next-line StringLiteral: the invariant's text, never reached (the selection checked it)
     "a selected record's start is the candidate's",
   );
   const workflow = definedOf(
     built.workflows.find((one) => one.deps.config.name === start.workflow),
+    // Stryker disable next-line StringLiteral: the invariant's text, never reached (a start's workflow is built with it)
     "a start's workflow is built",
   );
   await writePastTurns(workflow.deps, record, input.past);

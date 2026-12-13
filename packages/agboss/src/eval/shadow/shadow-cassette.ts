@@ -68,9 +68,4 @@ export class ShadowCassette {
     this.#served += 1;
     return answer;
   }
-
-  /** A call that must never leave the process during a replay (an index write, a channel's notice): always a leak. */
-  refuse(boundary: ShadowBoundary, name: string): never {
-    throw this.tripwire.trip({ boundary, name });
-  }
 }

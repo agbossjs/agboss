@@ -129,6 +129,8 @@ function desk(request: ModelProviderRequest, kase: string): ModelProviderRespons
   cost: ModelCost.fromPrices({
     "shadow/prod": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
     "shadow/next": { inputPerMillion: usd(0.1), outputPerMillion: usd(0.1) },
+    // the evals fixture's lookup workflow, listed beside the desk by a test, names this model
+    "cli/desk": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
   }),
 })
 export class ShadowModelProvider implements ModelProviderHandler {

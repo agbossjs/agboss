@@ -110,9 +110,6 @@ describe("the cassette", () => {
     expect(() => cassette.take(ShadowBoundary.Tool, "lookup-tool", { a: 1 })).toThrow(
       "eval.cassette-miss: tool lookup-tool is outside the replay's frozen world",
     );
-    expect(() => cassette.refuse(ShadowBoundary.A2A, "billing-a2a-agent")).toThrow(
-      ShadowBoundaryError,
-    );
     expect(tripwire.first).toEqual({ boundary: ShadowBoundary.Mcp, name: "lookup-tool" });
     expect(trips).toBe(1);
     expect(cassette.served).toBe(1);

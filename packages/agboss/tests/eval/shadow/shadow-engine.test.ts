@@ -29,6 +29,7 @@ import {
 } from "../../../src/eval/shadow/shadow-kinds.js";
 import { ShadowBoundaryError } from "../../../src/eval/shadow/shadow-boundary-error.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { LookupWorkflow } from "../../flow/fixtures/evals.fixture.js";
 import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { ShadowModelProvider, shadowWorld } from "./fixtures/shadow-model.js";
 import {
@@ -335,6 +336,15 @@ describe("#1477: the shadow replay engine", () => {
     expect(replayOf(run, "t-late-0").candidate.usd).toBeCloseTo(0.00011, 10);
   });
 
+  it("writes a thread's earlier turns into the workflow its start opens, not the application's first", async () => {
+    const run = await replayed({}, TwoWorkflowApplication);
+
+    expect(replayOf(run, "t-thread-0", 1)).toMatchObject({
+      kind: ShadowDivergenceKind.Matched,
+      served: 3,
+    });
+  });
+
   it("closes the candidate's instance and every replay's, however each ended", async () => {
     stops.length = 0;
 
@@ -395,6 +405,19 @@ describe("#1477: the shadow replay engine", () => {
   budgets: TEST_BUDGETS,
 })
 class ForgetfulApplication {}
+
+/** The forgetful desk listed after another workflow. */
+@Application({
+  name: "shadow-replay-application",
+  modelProvider: ShadowModelProvider,
+  providers: [ShadowModelProvider],
+  version: "1.0.0",
+  workflows: [LookupWorkflow, ShadowDeskWorkflow],
+  piiPolicies: [ShadowEmailPiiPolicy],
+  toolInterceptors: [ShadowRogueToolInterceptor],
+  budgets: TEST_BUDGETS,
+})
+class TwoWorkflowApplication {}
 
 /** What every instance closed. */
 const stops: string[] = [];
