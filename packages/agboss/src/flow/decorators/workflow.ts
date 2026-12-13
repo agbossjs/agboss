@@ -9,6 +9,7 @@ import type { CacheSetting, MaxTokens } from "../../config/settings-types.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type { Reasoning } from "../../models/reasoning.js";
 import type { AgentLoopPolicy } from "./agent.js";
+import type { HoldPolicy } from "../../application/hold-policy.js";
 import type { Bytes, Milliseconds, Ttl } from "../../units/index.js";
 import type { FlowPath } from "../ast.js";
 import type { ChildPlacement } from "../child-placement.js";
@@ -214,6 +215,8 @@ export interface WorkflowOptions<
   readonly filePolicy?: Class;
   /** Static `{{key}}` values of every prompt of the workflow, over the application's; a component's own win. */
   readonly promptVariables?: PromptVariables;
+  /** What the framework does on its own about this workflow's held trees (#1552), over its application's `holdPolicy`, field by field. */
+  readonly holdPolicy?: HoldPolicy;
 }
 
 /** The flow is recorded as plain data: each path's source and steps, never the builder objects. */

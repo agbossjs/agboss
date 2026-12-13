@@ -1,0 +1,150 @@
+import { HoldEscalationStage } from "../channels/hold-targets.js";
+import { leasingOf } from "../infrastructure/contracts.js";
+import type { HeldTree } from "../infrastructure/execution-hold.js";
+import { sentNotice, NoticeOutcome } from "./hold-notices.js";
+import { resolvedHoldPolicy } from "./hold-policy.js";
+import {
+  autoLifted,
+  counted,
+  HoldPolicyAction,
+  isStillHeld,
+  subjectOf,
+  ttlCancelled,
+  TtlOutcome,
+  type HoldPolicySources,
+  type HoldPolicyWorkflow,
+  type Looked,
+} from "./hold-policy-actions.js";
+import type { HoldProbe } from "./hold-auto-lift.js";
+import type { Turn } from "../turns/index.js";
+
+export {
+  HOLD_POLICY_ACTOR,
+  HoldPolicyAction,
+  type HoldPolicyActionRecord,
+  type HoldPolicySources,
+  type HoldPolicyWorkflow,
+} from "./hold-policy-actions.js";
+
+/**
+ * The hold policy's look of the pause timers (#1552): each tick it reads a page of the held trees
+ * (`HOLD_POLICY_PAGE`, a cursor carried across ticks) and, per tree, by its root workflow's policy over the
+ * application's: lifts it onto this build when the strict proof of `hold-auto-lift.ts` passes; cancels it with its undo
+ * once its opt-in `ttl` passed (`ExecutionError.HoldUndoBlocked` keeps it held, fail closed, and escalates at once); and
+ * tells somebody — the `initial` notice, then the `escalated` one after `escalateAfter` — once across the cluster
+ * (`hold-notices.ts`). Every automatic lift and cancel goes through the operator's own commands (`liftedTree`,
+ * `cancelHeldIn`), attributed to `system:hold-policy`: the same history row, audit and pause-deadline shift. An instance
+ * that registered no build (an operator's read) changes nothing. One tree's failure is logged and the others go on.
+ */
+
+/** Held trees one tick reads. */
+export const HOLD_POLICY_PAGE = 50;
+/** The stages due now: the first always, the second once `escalateAfter` passed (or at once when forced). */
+function stagesDue(looked: Looked, isForced: boolean): readonly HoldEscalationStage[] {
+  const age = looked.now - looked.tree.hold.heldAt;
+  const isLate = isForced || age >= looked.policy.escalation.escalateAfter;
+  return isLate
+    ? [HoldEscalationStage.Initial, HoldEscalationStage.Escalated]
+    : [HoldEscalationStage.Initial];
+}
+
+/** Tells the due notices, each once across the cluster. */
+async function escalated(
+  sources: HoldPolicySources,
+  looked: Looked,
+  isForced: boolean,
+): Promise<void> {
+  const { escalation } = looked.policy;
+  if (!escalation.enabled) return;
+  for (const stage of stagesDue(looked, isForced)) {
+    const isSecond = stage === HoldEscalationStage.Escalated;
+    const target = isSecond ? escalation.escalateTo : escalation;
+    const channelClass = target.channel;
+    const channel =
+      channelClass === undefined || looked.workflow === undefined
+        ? undefined
+        : looked.workflow.channelOf(channelClass);
+    const outcome = await sentNotice(
+      {
+        outboundCalls: sources.infrastructure.outboundCalls,
+        log: sources.log,
+        now: () => sources.infrastructure.clock.now(),
+        takeLease: sources.takeLease,
+        isStillHeld: (held) => isStillHeld(sources, held),
+      },
+      { tree: looked.tree, record: looked.record, stage, channel, assignees: target.assignees },
+    );
+    // told now, or failed now: counted; told before, by another, busy or no longer this hold: not
+    if (
+      outcome !== NoticeOutcome.Already &&
+      outcome !== NoticeOutcome.Busy &&
+      outcome !== NoticeOutcome.Gone
+    )
+      counted(sources, looked, HoldPolicyAction.Escalation, `${stage}-${outcome}`);
+  }
+}
+
+/** The checkpoint probe of the root's workflow on this build; none when this build has no such workflow. */
+function probeIn(
+  tree: HeldTree,
+  root: { readonly record: Turn; readonly workflow?: HoldPolicyWorkflow | undefined },
+): (() => Promise<HoldProbe>) | undefined {
+  const { record, workflow } = root;
+  return workflow === undefined ? undefined : () => workflow.probe(tree, record);
+}
+
+/** One held tree: lift, else the timed cancel, else (and after a blocked undo) the notices. */
+async function lookedAt(sources: HoldPolicySources, tree: HeldTree): Promise<void> {
+  const { infrastructure } = sources;
+  const record = await infrastructure.records.findByTenantIdAndRunId(
+    tree.tenantId,
+    tree.rootExecutionId,
+  );
+  const root =
+    record === undefined ? undefined : { record, workflow: sources.workflows.get(record.workflow) };
+  const workflow = root?.workflow;
+  const looked: Looked = {
+    tree,
+    record,
+    workflow,
+    probe: root === undefined ? undefined : probeIn(tree, root),
+    policy: resolvedHoldPolicy(tree.hold.reason, sources.application, workflow?.holdPolicy),
+    now: infrastructure.clock.now().getTime(),
+  };
+  // a tree lifted now, or whose hold another lift took first, is held no more: nothing else is done
+  if (await autoLifted(sources, looked)) return;
+  const ttl = await ttlCancelled(sources, looked);
+  if (ttl === TtlOutcome.Ended) return;
+  await escalated(sources, looked, ttl === TtlOutcome.UndoBlocked);
+}
+
+/** The look: a page of held trees per tick, from where the last tick stopped. */
+export function holdPolicyLookOf(sources: HoldPolicySources): {
+  readonly name: string;
+  readonly run: () => Promise<void>;
+} {
+  let cursor: string | undefined;
+  return {
+    name: "hold-policy",
+    run: async () => {
+      // an instance that registered no build (an operator's read of the store) has no ref: it acts on nothing
+      if (sources.own.ref === undefined) return;
+      const page = await leasingOf(sources.infrastructure).repository.listFrameworkHolds({
+        limit: HOLD_POLICY_PAGE,
+        after: cursor,
+      });
+      cursor = page.next;
+      for (const tree of page.items) {
+        try {
+          await lookedAt(sources, tree);
+        } catch (error) {
+          sources.log.error(
+            "hold.policy-failed",
+            `the hold policy could not look at held execution ${tree.rootExecutionId}: ${String(error)}`,
+            subjectOf(tree),
+          );
+        }
+      }
+    },
+  };
+}

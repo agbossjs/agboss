@@ -467,6 +467,15 @@ classes follow the same convention (`SupportAgent`) without a check.
 | `[flow.uncommitted-action]`              | with `committedBy`, a path reaches a finish with neither committer nor undo            | add the committer (or the undo) to that path, or leave `committedBy` out                      |
 | `[flow.committer-unreachable]`           | no path from the action reaches its committer (a warning before 0.1.2: S6 rests on it) | add the committer after the action, or leave `committedBy` out                                |
 
+### Hold policy (#1552)
+
+| Code                              | Means                                                                                                                                                                 | Before → after                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `[hold-policy.ttl-on-unreadable]` | `holdPolicy` sets a `ttl` under `checkpoint-unreadable`: its undo cannot be read, so it is never cancelled on a timer                                                 | drop the `ttl`; restore the key and lift, or `app.stop`                          |
+| `[hold-policy.ttl-without-undo]`  | a `ttl` on a workflow (or a child it launches) with a tool that is not read-only or an action without `compensateWith`: a timed cancel would leave an effect standing | give each action a `compensateWith` (a tool cannot be undone), or drop the `ttl` |
+| `[hold-policy.invalid-channel]`   | an `escalation.channel` / `escalateTo.channel` is no `@Channel({ target: HoldEscalationNotice })`, or is not listed in `@Application({ channels })`                   | `@Channel({ name, target: HoldEscalationNotice, ttl })`, listed in `channels`    |
+| `[hold-policy.invalid-duration]`  | a `ttl` or `escalateAfter` that is no positive duration, or a negative `autoLift.minHoldAge`                                                                          | `ttl: days(7)`, `escalateAfter: hours(4)`, `minHoldAge: minutes(5)`              |
+
 ### The application, budgets, variables, DI
 
 | Code                                          | Means                                                                                                                                                                                                                              | Before → after                                                                              |

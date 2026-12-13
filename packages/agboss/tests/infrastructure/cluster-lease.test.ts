@@ -158,6 +158,20 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     expect((await two.leases.markedOf(TREE)).stop).toEqual({ mode: InterruptMode.Immediate });
   });
 
+  it("#1552: a cancel bound to a hold the tree no longer has is refused by the database and pushes nothing; a taken one is pushed", async () => {
+    const { one, cluster } = world();
+    cluster.isDown = true;
+
+    // never held: refused before the cluster is asked, so its outage cannot reject it
+    expect(await one.leases.requestCancel(TREE, undefined, { expectedHoldEpoch: 1 })).toBe(false);
+    expect(await one.database.isCancelRequested(TREE)).toBe(false);
+
+    cluster.isDown = false;
+    await one.leases.raiseFrameworkHold(TREE, { reason: HoldReason.NoCompatibleBuild });
+    expect(await one.leases.requestCancel(TREE, undefined, { expectedHoldEpoch: 1 })).toBe(true);
+    expect(await one.database.isCancelRequested(TREE)).toBe(true);
+  });
+
   it("framework holds are written to the database row with their transitions, pushed to the cluster, listed, latched and cleared", async () => {
     const { one, two, cluster, clock, database } = world();
     const holdTransition = {

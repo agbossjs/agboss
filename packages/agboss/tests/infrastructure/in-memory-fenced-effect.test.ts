@@ -143,8 +143,8 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   reclaim(): Promise<undefined> {
     return Promise.resolve(undefined);
   }
-  requestCancel(): Promise<void> {
-    return Promise.resolve();
+  requestCancel(): Promise<boolean> {
+    return Promise.resolve(true);
   }
   isCancelRequested(): Promise<boolean> {
     return Promise.resolve(false);

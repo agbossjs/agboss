@@ -101,6 +101,17 @@ const DOCUMENTED = {
   "agboss.cluster.pauses.notices.dead": [MetricKind.ObservableGauge, "{mailbox}", []],
   "agboss.instance.executions.held": [MetricKind.Counter, "{execution}", ["workflow", "reason"]],
   "agboss.cluster.executions.held": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.executions.held.by_reason": [
+    MetricKind.ObservableGauge,
+    "{execution}",
+    ["reason"],
+  ],
+  "agboss.cluster.executions.oldest_held.age": [MetricKind.ObservableGauge, "s", ["reason"]],
+  "agboss.instance.holds.policy_actions": [
+    MetricKind.Counter,
+    "{action}",
+    ["workflow", "reason", "action", "outcome"],
+  ],
   "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
 } as const;
 

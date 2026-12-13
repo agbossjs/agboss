@@ -20,7 +20,7 @@ const turn = (over: Record<string, unknown>) => ({
 
 function partsOf(records: readonly unknown[], now: readonly unknown[] = records) {
   const leases = {
-    requestCancel: vi.fn((_tree: unknown, _row?: unknown) => Promise.resolve()),
+    requestCancel: vi.fn((_tree: unknown, _row?: unknown) => Promise.resolve(true)),
     requestStop: vi.fn((_tree: unknown, _mode: unknown, _row?: unknown) => Promise.resolve()),
   };
   const trees = {

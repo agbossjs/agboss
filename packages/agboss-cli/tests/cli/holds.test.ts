@@ -24,7 +24,11 @@ const ENV = {
 const BASE = ["--application", APPLICATION] as const;
 
 interface Listed {
-  readonly items: readonly { readonly executionId: string; readonly reason: string }[];
+  readonly items: readonly {
+    readonly executionId: string;
+    readonly reason: string;
+    readonly heldAt?: string;
+  }[];
   readonly nextCursor: string | null;
 }
 
@@ -117,5 +121,132 @@ describe("#1458 AC5: agboss holds", () => {
     const left = envelope(await agboss(["holds", "list", ...BASE, "--json"], CWD, ENV))
       .result as Listed;
     expect(left.items.map((one) => one.executionId)).toEqual(["run-b"]);
+  });
+});
+
+const NO_COMPATIBLE_BUILD: string = HoldReason.NoCompatibleBuild;
+const GROUP_CWD = mkdtempSync(join(tmpdir(), "agboss-holds-groups-"));
+const GROUP_ENV = { ...ENV, AGBOSS_SQLITE_TEST_PATH: join(GROUP_CWD, "app.db") };
+
+interface Group {
+  readonly reason: string;
+  readonly heldByBuildId?: string;
+  readonly count: number;
+  readonly oldestHeldAt: string;
+  readonly oldestAgeMs: number;
+  readonly recommendedAction: string;
+  readonly recommendedCommand: string;
+}
+
+/** Holds of all five reasons on one file: two trees on one build for one reason, one with no build. */
+async function seededAllReasons(): Promise<void> {
+  const app = await createAppWith(SqliteCheckoutApplication, { processEnv: GROUP_ENV });
+  try {
+    const leases = app.resolve(ExecutionLeaseRepository);
+    const rows: readonly [string, HoldReason, string | undefined][] = [
+      ["g-1", HoldReason.NoCompatibleBuild, "build-v2"],
+      ["g-2", HoldReason.NoCompatibleBuild, "build-v2"],
+      ["g-3", HoldReason.ModelSnapshotMismatch, "build-v3"],
+      ["g-4", HoldReason.RestoredValueInvalid, "build-v2"],
+      ["g-5", HoldReason.CheckpointUnreadable, undefined],
+      ["g-6", HoldReason.RequiredInputMissing, "build-v1"],
+    ];
+    for (const [rootExecutionId, reason, heldByBuildId] of rows)
+      await leases.raiseFrameworkHold(
+        { tenantId: "default", rootExecutionId },
+        { reason, ...(heldByBuildId === undefined ? {} : { heldByBuildId }) },
+      );
+  } finally {
+    await app.close();
+  }
+}
+
+describe("#1552 AC3: agboss holds list groups", () => {
+  it("--reason accepts every HoldReason value, derived from the enum, and still rejects an unknown one", async () => {
+    await seededAllReasons();
+
+    for (const reason of Object.values(HoldReason)) {
+      const run = await agboss(
+        ["holds", "list", ...BASE, "--reason", reason, "--json"],
+        GROUP_CWD,
+        GROUP_ENV,
+      );
+      expect(run.code).toBe(0);
+      const items = (envelope(run).result as Listed).items;
+      expect(items.length).toBeGreaterThan(0);
+      expect(new Set(items.map((one) => one.reason))).toEqual(new Set([reason]));
+    }
+    for (const verb of ["lift", "cancel"]) {
+      const run = await agboss(
+        [
+          "holds",
+          verb,
+          ...BASE,
+          "--reason",
+          HoldReason.ModelSnapshotMismatch,
+          "--dry-run",
+          "--json",
+        ],
+        GROUP_CWD,
+        GROUP_ENV,
+      );
+      expect(run.code).toBe(0);
+      expect(envelope(run).result).toMatchObject({ dryRun: true, matched: 1 });
+    }
+    expect(
+      (await agboss(["holds", "list", ...BASE, "--reason", "nope"], GROUP_CWD, GROUP_ENV)).code,
+    ).toBe(2);
+  });
+
+  it("--json keeps items and adds groups by (reason, build) with count, oldest and the recommendation", async () => {
+    const result = envelope(
+      await agboss(["holds", "list", ...BASE, "--all-tenants", "--json"], GROUP_CWD, GROUP_ENV),
+    ).result as Listed & { readonly groups: readonly Group[] };
+
+    expect(result.items).toHaveLength(6);
+    expect(result.groups.map((one) => [one.reason, one.heldByBuildId, one.count])).toEqual([
+      [HoldReason.CheckpointUnreadable, undefined, 1],
+      [HoldReason.RequiredInputMissing, "build-v1", 1],
+      [HoldReason.RestoredValueInvalid, "build-v2", 1],
+      [HoldReason.NoCompatibleBuild, "build-v2", 2],
+      [HoldReason.ModelSnapshotMismatch, "build-v3", 1],
+    ]);
+    const heldAt = (reason: string): (string | undefined)[] =>
+      result.items
+        .filter((one) => one.reason === reason)
+        .map((one) => one.heldAt)
+        .sort();
+    const noBuild = result.groups.find((one) => one.reason === NO_COMPATIBLE_BUILD);
+    expect(noBuild?.oldestHeldAt).toBe(heldAt(HoldReason.NoCompatibleBuild)[0]);
+    expect(noBuild?.oldestAgeMs).toBeGreaterThanOrEqual(0);
+    expect(noBuild?.recommendedCommand).toBe(
+      "agboss holds lift --reason no-compatible-build --build build-v2 --all-tenants --dry-run",
+    );
+    expect(noBuild?.recommendedAction).toContain("agboss snapshots activate --build");
+    for (const group of result.groups)
+      expect(group.recommendedCommand).toMatch(/^agboss holds lift --reason \S+ .*--dry-run$/u);
+  });
+
+  it("text mode renders a section per group: header with build and count, the recommendation, the command, then the executions", async () => {
+    const run = await agboss(
+      ["holds", "list", ...BASE, "--tenant", "default"],
+      GROUP_CWD,
+      GROUP_ENV,
+    );
+
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain("held: 6");
+    expect(run.stdout).toMatch(
+      /no-compatible-build {2}build build-v2 {2}2 held {2}oldest \d+[smhd]/u,
+    );
+    expect(run.stdout).toMatch(/checkpoint-unreadable {2}build unknown build {2}1 held/u);
+    expect(run.stdout).toContain(
+      "run: agboss holds lift --reason model-snapshot-mismatch --build build-v3 --tenant default --dry-run",
+    );
+    expect(run.stdout).toContain(
+      "run: agboss holds lift --reason checkpoint-unreadable --tenant default --dry-run",
+    );
+    expect(run.stdout).toContain("recommended: restore the piiSecret / piiPreviousSecrets keyring");
+    expect(run.stdout).toContain("g-1");
   });
 });

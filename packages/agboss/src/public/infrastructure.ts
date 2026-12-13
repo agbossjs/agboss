@@ -85,6 +85,8 @@ export type {
   SteerTransition,
 } from "../infrastructure/execution-steer.js";
 export type {
+  CancelRequestArgs,
+  CancelRequestOptions,
   PauseMarks,
   PauseRequest,
   StopMark,

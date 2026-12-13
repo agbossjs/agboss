@@ -10,6 +10,7 @@ import { z } from "zod";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import type { EffectKey } from "../effect-key.js";
 import { cancelTreeOf } from "../issued-keys.js";
+import type { CancelRequestOptions } from "../execution-lease-contract.js";
 
 /**
  * The cancel mark on a SQLite file (#909, #1117, #1336): the column `cancel_requested_at` of the
@@ -22,14 +23,21 @@ import { cancelTreeOf } from "../issued-keys.js";
 /**
  * Marks the tree's cancel at `now` (ms) on its fence row: once, a repeat changes nothing. A tree
  * with no lease yet (a cancel before its first acquire) has the fence row and no lease row, so its
- * acquire is token 1 and no takeover.
+ * acquire is token 1 and no takeover. With `expectedHoldEpoch` (#1552) only while the row holds the tree at that epoch
+ * with no lift latched — read in the caller's `BEGIN IMMEDIATE` — else `false`, nothing written.
  */
 export function markedCancelRequested(
   database: DatabaseSync,
   tree: { readonly tenantId: string; readonly rootExecutionId: string },
-  now: number,
-  transition?: NewStatusTransition,
-): void {
+  request: {
+    readonly now: number;
+    readonly transition?: NewStatusTransition | undefined;
+    readonly options?: CancelRequestOptions | undefined;
+  },
+): boolean {
+  const { now, transition, options } = request;
+  const expected = options?.expectedHoldEpoch;
+  if (expected !== undefined && !isHeldAt(database, tree, expected)) return false;
   const wasMarked =
     database
       .prepare(
@@ -48,7 +56,21 @@ export function markedCancelRequested(
   // the mark and its history row are one transaction: the caller's `BEGIN IMMEDIATE` (#1341d)
   if (transition !== undefined && !wasMarked)
     sqliteStatusLog(database).appended(transition, new Date(now));
+  return true;
 }
+
+/** Whether the tree's fence row holds it at `epoch` with no lift latched (#1552), in the caller's transaction. */
+const isHeldAt = (
+  database: DatabaseSync,
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+  epoch: number,
+): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?
+       AND hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch = ?`,
+    )
+    .get(tree.tenantId, tree.rootExecutionId, epoch) !== undefined;
 
 /**
  * The cancel check of the SQLite stores, inside the caller's transaction: the key's tree — its

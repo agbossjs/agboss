@@ -31,6 +31,8 @@ import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
+import { applicationDeclarationOf } from "./application.js";
+import type { InstanceParts } from "./graceful-stop.js";
 import { buildOf } from "./instance-build.js";
 import { ownBuildOf, withBuild } from "./instance-own-build.js";
 
@@ -180,6 +182,7 @@ async function builtOn(
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const observed = await observersOf(seen, { ...container, onCreate }, options);
   const { observer, auditLog, onNewerFormat } = observed;
+  const hold = holdPartsOf(assembled, observed);
   const registers = seams.registersBuild;
   const ownBuild = ownBuildOf(assembled, build, {
     infrastructure,
@@ -189,7 +192,7 @@ async function builtOn(
     registers,
   });
   const common = withBuild(
-    { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild },
+    { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild, ...hold },
     instance,
   );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
@@ -205,6 +208,15 @@ async function builtOn(
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   return { ...app, assembled, workflows, rebuild };
 }
+
+/** The hold policy's parts of an instance (#1552): `@Application({ holdPolicy })` as declared (no profile changes it) and its metric. */
+const holdPartsOf = (
+  assembled: AssembledApplication,
+  observed: { readonly onHoldPolicyAction: InstanceParts["onHoldPolicyAction"] },
+): Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> => ({
+  holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
+  onHoldPolicyAction: observed.onHoldPolicyAction,
+});
 
 /**
  * Builds an `@Application` into an app instance: every workflow assembled (all assembly errors at
