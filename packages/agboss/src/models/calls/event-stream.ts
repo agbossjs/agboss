@@ -201,9 +201,12 @@ export function anthropicSignalsOf(event: Record<string, unknown>): StreamSignal
 /** The signals of one parsed event, in order; none for one that says nothing (a role, a usage chunk). */
 function signalsOfEvent(event: unknown): StreamSignal[] {
   if (!isRecord(event)) return [];
-  // a dialect's own events first (Anthropic's `type`d ones); OpenAI-compatible `choices` below
-  const anthropic = anthropicSignalsOf(event);
-  if (anthropic !== undefined) return anthropic;
+  // Anthropic's `type`d events first; Gemini's and OpenAI-compatible `choices` below
+  return anthropicSignalsOf(event) ?? chunkSignalsOf(event);
+}
+
+/** The signals of a Gemini or OpenAI-compatible event. */
+function chunkSignalsOf(event: Record<string, unknown>): StreamSignal[] {
   const { error, choices } = event;
   // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no choices is no choice (no record): it finishes nothing and says nothing
   const list: unknown[] = Array.isArray(choices) ? choices : [];
