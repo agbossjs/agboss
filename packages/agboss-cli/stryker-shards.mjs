@@ -226,4 +226,16 @@ export const SHARDS = {
       "src/eval/run-matrix.ts",
     ],
   },
+  // #1550: the expected cost and latency of a start — the stats file read by its marker, the rows and the note printed
+  // under a worst case, `executions stats`, and the opt-in p95 ratchets of an eval gate: a mutant no test kills is a figure
+  // that reads another build's samples as this one's, an unknown percentile shown as a number, or a gate that passes a slower suite
+  expectations: {
+    configFile: "vitest.mutation-expectations.config.ts",
+    mutate: [
+      "src/cli/check-expected.ts",
+      "src/cli/gates-percentile-policy.ts",
+      "src/cli/stats-input.ts",
+      "src/executions-stats.ts",
+    ],
+  },
 };

@@ -5,6 +5,7 @@ import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
+import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -123,6 +124,8 @@ export const SHARDS = {
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
   replay: replay.replayShard(),
+  // #1550: the expected cost and latency of a start — the percentiles, the tree summary, the soft limits
+  expectations: expectations.expectationsShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

@@ -13,8 +13,10 @@ import {
   percentileText,
   sampleOfRecord,
   type ExpectationSample,
+  type StartExpectationStats,
 } from "../../src/describe/expected-bounds.js";
 import { expectationSnapshotOf } from "../../src/describe/expected-snapshot.js";
+import { expectationOfStart, expectedReportLines } from "../../src/describe/expected-report.js";
 import { MIN_SAMPLES, percentilesOf } from "../../src/eval/percentile.js";
 import { CostReport } from "../../src/finops/usage.js";
 import { compactedRecordOf } from "../../src/infrastructure/execution-history-compaction.js";
@@ -369,5 +371,68 @@ describe("#1550 AC1: the record, from before #1550 and after a compaction", () =
     expect(() =>
       executionHistoryRecordOfJson({ ...json, treeSummary: { totalUsd: "x" } }),
     ).toThrow();
+  });
+});
+
+describe("#1550 AC2: the expected rows beside the worst case", () => {
+  const first = (found: readonly StartExpectationStats[]): StartExpectationStats => {
+    const [one] = found;
+    if (one === undefined) throw new Error("no stats");
+    return one;
+  };
+  const full = first(stats(runs(120)));
+  const small = first(stats(runs(12)));
+
+  it("p50 plain, p95 and p99 with their share of the worst case, aligned under one title", () => {
+    const lines = expectedReportLines(full, { seconds: 1, outputTokens: 600 }, true);
+
+    expect(lines).toEqual([
+      "Expected (execution-history, n=120, current build, profile prod)",
+      "  active time    p50 60 ms · p95 114 ms (11% of worst case) · p99 119 ms (12% of worst case)",
+      "  output tokens  p50 60 · p95 114 (19% of worst case) · p99 119 (20% of worst case)",
+      "  spend USD      p50 $0.0600 · p95 $0.1140 · p99 $0.1190",
+    ]);
+  });
+
+  it("an unknown percentile says how many samples it needs; a share under 1% is never a false zero", () => {
+    const lines = expectedReportLines(small, { seconds: 1_000_000 }, false);
+
+    expect(lines[0]).toBe("Expected (execution-history, n=12, another build, profile prod)");
+    expect(lines[1]).toContain(
+      "p50 6 ms · p95 unknown (n=12, need ≥20) · p99 unknown (n=12, need ≥100)",
+    );
+    expect(expectedReportLines(full, { seconds: 1_000_000 }, true)[1]).toContain(
+      "(<1% of worst case)",
+    );
+  });
+
+  it("failed runs are counted under the rows; all builds say so", () => {
+    const failed = Array.from({ length: 3 }, () =>
+      sampleOf(5, { status: ExecutionHistoryStatus.Failed }),
+    );
+    const mixed = first(stats([...runs(12), ...failed], { build: "all" }));
+
+    expect(expectedReportLines({ ...mixed, mixedBuilds: true }, {}).at(-1)).toBe(
+      "  3 did not finish (failed, stopped or cancelled): not in the percentiles",
+    );
+    expect(expectedReportLines({ ...mixed, mixedBuilds: true }, {})[0]).toContain("all builds");
+  });
+
+  it("picks the stats of the current snapshot, else the one with most samples, said not to be current", () => {
+    const other = { ...full, snapshotHash: "snap-z", sampleCount: 5 };
+    const start = { workflow: "desk-workflow", start: "desk-start" };
+
+    expect(expectationOfStart([other, full], start, "snap-a")).toEqual({
+      stats: full,
+      isCurrent: true,
+    });
+    expect(expectationOfStart([other, full], start, "snap-q")).toEqual({
+      stats: full,
+      isCurrent: false,
+    });
+    expect(expectationOfStart([full], { ...start, start: "none" }, "snap-a")).toBeUndefined();
+    expect(expectationOfStart([{ ...full, source: "eval" }], start, "snap-q")?.isCurrent).toBe(
+      true,
+    );
   });
 });

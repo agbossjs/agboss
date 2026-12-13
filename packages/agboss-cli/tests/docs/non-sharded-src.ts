@@ -62,6 +62,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/check-profiles.ts",
       "src/cli/check-prompts.ts",
       "src/cli/check-report.ts",
+      "src/cli/gate-eval-ratchets.ts",
       "src/cli/check-state.ts",
       "src/cli/cli-application.ts",
       "src/cli/code-layers.ts",
