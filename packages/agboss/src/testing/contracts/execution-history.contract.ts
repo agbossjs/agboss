@@ -8,6 +8,7 @@ import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 import type { ContractTarget } from "./instance-context.js";
 import { allOf, idsOf, recordOf } from "./execution-history-data.js";
 import { HISTORY_COMPACTION_CASES } from "./execution-history-compaction.cases.js";
+import { HISTORY_SUMMARY_CASES } from "./execution-history-summary.cases.js";
 import { HISTORY_FEEDBACK_CASES } from "./execution-history-feedback.cases.js";
 import { HISTORY_QUERY_CASES } from "./execution-history-query.cases.js";
 
@@ -111,6 +112,7 @@ export function executionHistoryContract(target: ContractTarget<ExecutionHistory
       { title: "query", cases: HISTORY_QUERY_CASES },
       { title: "feedback", cases: HISTORY_FEEDBACK_CASES },
       { title: "compaction", cases: [...HISTORY_COMPACTION_CASES, BATCH_COMPACTION_CASE] },
+      { title: "tree summary", cases: HISTORY_SUMMARY_CASES },
     ],
     pingOf,
   );
