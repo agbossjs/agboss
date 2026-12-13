@@ -210,3 +210,4 @@ export * from "./internal-trust.js";
 export * from "./internal-holdout.js";
 export * from "./internal-manifest.js";
 export * from "./internal-storage.js";
+export { indexEmbeddingServicesOf } from "./components/index-embeddings.js";

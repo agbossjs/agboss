@@ -1,6 +1,7 @@
 /** Stable codes of a model setting that cannot work (startup and `agboss gate check --models`). */
 export type ModelProblemCode =
   | "model.missing-provider"
+  | "model.unserved-embedding-model"
   | "model.incompatible-provider"
   | "model.duplicate-provider-name"
   | "model.missing"

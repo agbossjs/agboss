@@ -26,8 +26,9 @@ export interface GeminiTransportParts {
   readonly auth: GeminiAuth;
 }
 
-/** The two methods of a model the driver calls. */
-export type GeminiMethod = "generateContent" | "streamGenerateContent";
+/** The methods of a model the drivers call: chat's two, and the embeddings drivers' (#1519) of AI Studio and Vertex AI. */
+export type GeminiMethod =
+  "generateContent" | "streamGenerateContent" | "batchEmbedContents" | "predict";
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 

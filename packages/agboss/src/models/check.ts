@@ -6,6 +6,7 @@ import { inputProblems } from "./input-check.js";
 import { sharedInputs } from "./capabilities.js";
 import type { ModelInputKind } from "./content.js";
 import { hasProviderMethod } from "./model-provider.decorator.js";
+import { ModelKind } from "./model-kind.js";
 import type { TransportResolver } from "./transport/transport-resolver.js";
 import type { ModelProblem } from "./problems.js";
 import { type ModelProviderDirectory, type RegisteredModelProvider } from "./resolve.js";
@@ -48,15 +49,23 @@ export function resolutionProblems(
 function priceProblems(use: ModelUse, provider: RegisteredModelProvider): readonly ModelProblem[] {
   const cost = provider.options.cost;
   // no cost: the provider is unpriced, its calls are recorded at 0 USD with their tokens (#1313)
-  if (cost === undefined || cost.kind === "from-response" || use.settings === undefined) return [];
-  if (use.settings.price !== undefined || priceOf(cost, use.model) !== undefined) return [];
+  if (cost === undefined) return [];
+  // an embedding call reports no cost (#1519): a provider of embeddings priced from its answers prices nothing
+  const embeds = use.purpose === ModelKind.Embeddings;
+  if (!embeds && (cost.kind === "from-response" || use.settings === undefined)) return [];
+  if (use.settings?.price !== undefined) return [];
+  if (cost.kind === "from-prices" && priceOf(cost, use.model) !== undefined) return [];
+  const priced =
+    cost.kind === "from-prices"
+      ? Object.keys(cost.prices).join(", ")
+      : "from its answers, which carry no cost";
   return [
     {
       code: "model.no-price",
       key: use.key,
       value: use.model,
       model: use.model,
-      supported: `${provider.options.name} prices only ${Object.keys(cost.prices).join(", ")}`,
+      supported: `${provider.options.name} prices only ${priced}`,
     },
   ];
 }

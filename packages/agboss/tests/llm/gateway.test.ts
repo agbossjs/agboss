@@ -99,7 +99,7 @@ describe("AC12: the default model gateway", () => {
           env: ENV,
         }),
       ),
-    ).toEqual(["chatModel", "routeTo", "decide", "kindOf"]);
+    ).toEqual(["chatModel", "routeTo", "decide", "kindOf", "embed", "embeddingBatchSize"]);
   });
 });
 

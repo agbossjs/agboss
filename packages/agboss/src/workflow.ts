@@ -19,6 +19,7 @@ import type { RuntimeGraph } from "./flow/runtime/graph-model.js";
 import type { ModelArbiterUse } from "./flow/runtime/launch/runtime-launch.js";
 import type { LoadedRouter } from "./flow/runtime/routers.js";
 import type { DecisionService, DecisionTargetOf } from "./components/decision-model.js";
+import type { EmbeddingService } from "./components/embeddings.js";
 import type { ModelProviderType } from "./models/model-provider.decorator.js";
 import type { ContainerOptions } from "./components/container/container.js";
 import type { Clock } from "./infrastructure/clock.js";
@@ -35,12 +36,23 @@ export interface RerankerModelUse {
   readonly unpriced?: true;
 }
 
+/** A knowledge base's embedding model (#1519): the `@Rag`'s name, its `embeddingModel` and `dimensions`. */
+export interface RagEmbeddingUse {
+  readonly name: string;
+  readonly model: string;
+  /** The `name` of the provider `@Rag({ embeddingProvider })` names; none: the one that serves the model. */
+  readonly modelProvider?: string;
+  readonly dimensions?: number;
+}
+
 /** What the core offers the tools of a workflow. */
 export interface WorkflowServices {
   /** A router on the workflow's default router model (Jev) — cheap decisions inside tools. */
   readonly router: (name: string) => RouterEngine;
   /** The model behind the injectable `DecisionModel` (#1313): a call resolved through the cascade, the gateway, its cost in the outcome; absent: none. */
   readonly decide?: DecisionService;
+  /** The model behind the injectable `Embeddings` (#1519): a model's embeddings provider, its batches and price; absent: none. */
+  readonly embed?: EmbeddingService;
   /**
    * The application's context levels (#261, framework wiring — `RuntimeContexts` is internal,
    * `@agboss/core/internal`): its `ApplicationContext` (with the environment) and
@@ -120,6 +132,11 @@ export interface AssembledWorkflow<TName extends string = string> {
     /** Its `prompt` as assembly read it (#1347). */
     readonly prompt?: string;
   })[];
+  /**
+   * Its knowledge bases' embedding models (#1519): model uses `ragEmbeddings.<rag>`, each with the provider it
+   * names (`embeddingProvider`) — none named, the one embeddings provider that serves the model.
+   */
+  readonly embeddings?: readonly RagEmbeddingUse[];
   /** Its `@Rag` classes (describe prints each one's data map, #1470). */
   readonly ragClasses?: readonly Class[];
   /** Every knowledge base of the workflow (for `npm run rag:index`). */

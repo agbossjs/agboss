@@ -260,6 +260,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     // (undocumented)
     readonly config: AgentsConfigOf<TName>;
     readonly decisionTargetOf?: DecisionTargetOf;
+    readonly embeddings?: readonly RagEmbeddingUse[];
     readonly graph: RuntimeGraph;
     readonly guardrails?: AssembledGuardrails;
     readonly hasFileStore?: boolean;
@@ -2342,6 +2343,11 @@ export interface HoldoutVerifyOptions {
 export type HookResult = Promise<void> | void;
 
 // @public
+export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[], env: NodeJS.ProcessEnv): {
+    readonly embed?: EmbeddingService;
+};
+
+// @public
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
@@ -3042,6 +3048,7 @@ export class ModelProviderDirectory {
     // (undocumented)
     readonly providers: readonly RegisteredModelProvider[];
     resolve(query: ProviderQuery): ProviderResolution;
+    servingEmbeddings(model: string): readonly RegisteredModelProvider[];
 }
 
 // @public
@@ -5311,6 +5318,7 @@ export interface WorkflowServices {
     readonly contexts?: RuntimeContexts;
     readonly decide?: DecisionService;
     readonly deferredEnv?: boolean | ((contract: EnvContract) => unknown);
+    readonly embed?: EmbeddingService;
     readonly rerankInstructions?: (reranker: string) => string;
     readonly rerankModel?: (reranker: RerankerModelUse) => ModelBinding;
     readonly router: (name: string) => RouterEngine;

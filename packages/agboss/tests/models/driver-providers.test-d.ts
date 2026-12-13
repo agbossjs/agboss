@@ -25,7 +25,7 @@ describe("#1313a: drivers and the cascade", () => {
     expectTypeOf(OpenAiCompatibleDriver).returns.toEqualTypeOf<ChatModelDriver>();
     expectTypeOf(OpenRouterDriver).returns.toEqualTypeOf<ChatModelDriver>();
     expectTypeOf(DecisionsDriver).returns.toEqualTypeOf<DecisionsModelDriver>();
-    expectTypeOf<keyof typeof ModelKind>().toEqualTypeOf<"Chat" | "Decisions">();
+    expectTypeOf<keyof typeof ModelKind>().toEqualTypeOf<"Chat" | "Decisions" | "Embeddings">();
   });
 
   it("a provider has no serves, baseUrl or apiKey of its own (F2: the HTTP form is gone)", () => {

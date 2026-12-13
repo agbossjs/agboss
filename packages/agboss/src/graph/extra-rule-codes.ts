@@ -62,6 +62,9 @@ export type ExtraRuleCode =
   | "limits.loop-policy-invalid"
   | ContextRuleCode
   | DecoratorRuleCode
+  // a @Rag's embedding model served by one embeddings provider, its `dimensions` a whole number from 1 (#1519)
+  | "model.unserved-embedding-model"
+  | "rag.invalid-dimensions"
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode

@@ -24,6 +24,8 @@ import {
 import type { ModelProviderDirectory } from "../models/resolve.js";
 import type { ModelKind } from "../models/model-kind.js";
 import type { ReplyInterpreterInput } from "../channels/reply-reader.js";
+import type { EmbeddingAnswer, EmbeddingTask, ModelEmbeddingRequest } from "../models/handler.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 
 /** Who a chat model is for: what a substitute gateway (scripted, replayed) keys its answers on. */
 export type ChatModelUser =
@@ -78,6 +80,24 @@ export interface DecideSpec {
   readonly request: DecisionRequest;
 }
 
+/** One batch of texts to embed (#1519): who asks (its cost caller), the model, its provider's `name`, the texts. */
+export interface EmbedSpec {
+  readonly caller: string;
+  readonly model: string;
+  readonly modelProvider?: string | undefined;
+  readonly texts: readonly string[];
+  readonly dimensions?: number | undefined;
+  readonly taskType?: EmbeddingTask | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** A batch embedded: one vector per text, and the call's spend as one record under the spec's caller. */
+export interface EmbeddingOutcome {
+  readonly vectors: readonly Float32Array[];
+  readonly usage: UsageRecord;
+  readonly modelVersion?: string;
+}
+
 /**
  * The one seam every model call goes through. Agents, judges and compaction get their chat model from
  * `chatModel`; routers and guards routeTo through `routeTo`; judges on a decision model `decide`.
@@ -96,6 +116,10 @@ export interface ModelGateway {
    * for no provider named — the model's name decides, as it did before drivers.
    */
   readonly kindOf?: (modelProvider: string | undefined) => ModelKind | undefined;
+  /** One batch of texts embedded (#1519), priced by its provider; absent: the gateway embeds nothing. */
+  readonly embed?: (spec: EmbedSpec) => Promise<EmbeddingOutcome>;
+  /** The most texts one embeddings request of a provider carries (#1519): its driver's `maxBatchSize`. */
+  readonly embeddingBatchSize?: (modelProvider: string | undefined, model: string) => number;
 }
 
 /** A gateway that also decides (the default, scripted and recording gateways). */
@@ -108,6 +132,12 @@ export interface ModelClients {
   readonly kindOf?: ModelGateway["kindOf"];
   /** Prices a decision its provider reported no cost for, by that provider's table (bughunt 2026-11-25 #2). */
   readonly pricing?: ModelPricing;
+  /** One batch embedded by the provider of the model (#1519). */
+  readonly embedClient?: (
+    request: ModelEmbeddingRequest,
+    modelProvider: string | undefined,
+  ) => Promise<EmbeddingAnswer>;
+  readonly embeddingBatchSize?: ModelGateway["embeddingBatchSize"];
 }
 
 /** Settings that make a different client; identical ones share one. */
@@ -144,6 +174,18 @@ async function decisionOf(
   }
 }
 
+/** The gateway's embeddings (#1519), when its clients embed: the call loaded on its first use. */
+const embeddingsOf = (clients: ModelClients): Pick<ModelGateway, "embed" | "embeddingBatchSize"> =>
+  clients.embedClient === undefined
+    ? {}
+    : {
+        embed: async (spec) =>
+          (await lazyLoad(import("./embedding-call.js"))).embeddingOf(clients, spec),
+        ...(clients.embeddingBatchSize === undefined
+          ? {}
+          : { embeddingBatchSize: clients.embeddingBatchSize }),
+      };
+
 /** The default gateway over raw clients: one chat client per settings, Jev or LLM decisions. */
 export function createModelGateway(clients: ModelClients): DecidingGateway {
   const cache = new Map<string, BaseChatModel>();
@@ -174,6 +216,7 @@ export function createModelGateway(clients: ModelClients): DecidingGateway {
     routeTo: (spec) => strategyOf(spec).route(spec.request),
     decide,
     ...(clients.kindOf === undefined ? {} : { kindOf: clients.kindOf }),
+    ...embeddingsOf(clients),
   };
 }
 

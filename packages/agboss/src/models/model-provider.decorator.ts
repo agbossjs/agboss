@@ -6,7 +6,12 @@ import type { Milliseconds } from "../units/index.js";
 import type { CircuitBreakerPolicy } from "./circuit-breaker-policy.js";
 import type { ModelCost } from "./cost.js";
 import type { ModelProviderHandler } from "./handler.js";
-import { isModelDriver, type ChatModelDriver, type DecisionsModelDriver } from "./model-driver.js";
+import {
+  isModelDriver,
+  type ChatModelDriver,
+  type DecisionsModelDriver,
+  type EmbeddingsModelDriver,
+} from "./model-driver.js";
 import { AUTO_PROMPT_CACHING, type PromptCaching } from "./prompt-caching.js";
 import type { RateLimitPolicy } from "./policies/rate-limit-policy.js";
 import { Reasoning } from "./reasoning.js";
@@ -136,9 +141,22 @@ export interface DecisionsDriverModelProviderOptions extends DriverModelProvider
   readonly maxStreamDuration?: undefined;
 }
 
-/** A driver provider's options: a chat driver names `maxStreamDuration`, a decisions driver has none. */
+/**
+ * An embeddings driver provider (#1519, `OpenAiCompatibleEmbeddingsDriver(…)` & co.): texts in, vectors out —
+ * no stream and no output tokens, so `timeout` bounds the whole call and there is no `maxStreamDuration`.
+ */
+export interface EmbeddingsDriverModelProviderOptions extends DriverModelProviderBase {
+  /** The protocol and the connection: `OpenAiCompatibleEmbeddingsDriver(…)`, `GeminiEmbeddingsDriver(…)`, `VertexGeminiEmbeddingsDriver(…)`. */
+  readonly driver: EmbeddingsModelDriver;
+  /** None: an embedding does not stream, `timeout` bounds the whole call. */
+  readonly maxStreamDuration?: undefined;
+}
+
+/** A driver provider's options: a chat driver names `maxStreamDuration`, a decisions or embeddings driver has none. */
 export type DriverModelProviderOptions =
-  ChatDriverModelProviderOptions | DecisionsDriverModelProviderOptions;
+  | ChatDriverModelProviderOptions
+  | DecisionsDriverModelProviderOptions
+  | EmbeddingsDriverModelProviderOptions;
 
 /** `@ModelProvider({ … })`: where models are served from and how calls to it behave (#266). */
 export type ModelProviderOptions = TransportModelProviderOptions | DriverModelProviderOptions;
