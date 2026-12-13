@@ -68,6 +68,7 @@ import {
 import type { GraphDeps } from "../graph/deps.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
+import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 
 /** Run dependencies, eval dependencies, and resources to release after the run. */
 export interface AppDeps extends AgentExecutionDeps<string> {
@@ -90,6 +91,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   readonly replies: ReplyReaderParts;
   /** What keeps each root execution\'s record (#401), when the application keeps them. */
   readonly executionHistory?: ExecutionHistoryKeeper | undefined;
+  /** The instance's window of ended executions and its soft limits (#1550); absent for a workflow on its own. */
+  readonly expectations?: ExpectationRecorder | undefined;
   /**
    * Runs `onStop` of the components, waits for `executionsDone` (the running executions), runs
    * `onDestroy`, then closes MCP connections, tracing and the stores it opened.
@@ -169,6 +172,8 @@ export interface WorkflowDepsParts {
   /** The instance's build (#1461), checked at start. */
   readonly build?: StartedBuild;
   readonly ownBuild?: OwnBuild;
+  /** The instance's window of ended executions and its soft limits (#1550). */
+  readonly expectations?: ExpectationRecorder | undefined;
   readonly infrastructure: Infrastructure;
   /** The application's instances in creation order; absent = this workflow runs its own hooks. */
   readonly created?: unknown[];
@@ -280,6 +285,7 @@ export async function createWorkflowDeps(
     pii,
     budgets,
     ...buildDepsOf(parts),
+    ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
     turns,
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway),
     tracing,

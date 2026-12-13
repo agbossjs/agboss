@@ -45,6 +45,7 @@ export interface TestApp extends Pick<
   | "getStatusHistory"
   | "checkLiveness"
   | "checkReadiness"
+  | "executionExpectations"
   | "auditLogOf"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"

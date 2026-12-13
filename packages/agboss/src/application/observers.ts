@@ -11,6 +11,7 @@ import { resolveListed } from "./application-container.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import type { MeterProvider } from "@opentelemetry/api";
+import type { ExpectationRecorderParts } from "./expectation-reservoir.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
@@ -76,6 +77,8 @@ export async function observersOf(
   readonly auditLog: AuditLogWriter;
   /** Counts an execution left to a newer build for its snapshot's format (#1465); none without a meter provider. */
   readonly onNewerFormat: (() => void) | undefined;
+  /** Where an ended execution's figures and a soft-limit breach are counted (#1550); none without a meter provider. */
+  readonly expectationMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
 }> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
   const metrics = await instanceMetricsOf(meterProvider, parts);
@@ -95,6 +98,10 @@ export async function observersOf(
   return {
     observer,
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
+    expectationMeters:
+      metrics === undefined
+        ? {}
+        : { onEnded: metrics.executionEnded, onSoftLimit: metrics.softLimitExceeded },
     onNewerFormat:
       metrics === undefined
         ? undefined

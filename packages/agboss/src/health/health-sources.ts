@@ -1,3 +1,4 @@
+import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { RecoverySweep } from "../infrastructure/recovery.js";
@@ -41,4 +42,6 @@ export interface HealthSources {
   readonly stepSlots?: StepCapacity | undefined;
   /** The build the instance runs (#1461); absent = none checked, no `build` component. */
   readonly build?: StartedBuild | undefined;
+  /** The instance's window of ended executions (#1550); absent or empty = no `execution-expectations` component. */
+  readonly expectations?: ExpectationRecorder | undefined;
 }

@@ -33,6 +33,7 @@ import { startWorkflows } from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
 import { ownBuildOf, withBuild } from "./instance-own-build.js";
+import { expectationsOf } from "./instance-expectations.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -169,7 +170,7 @@ async function builtOn(
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const observed = await observersOf(seen, { ...container, onCreate }, options);
-  const { observer, auditLog, onNewerFormat } = observed;
+  const { observer, auditLog, onNewerFormat, expectationMeters } = observed;
   const registers = seams.registersBuild;
   const ownBuild = ownBuildOf(assembled, build, {
     infrastructure,
@@ -178,8 +179,9 @@ async function builtOn(
     onNewerFormat,
     registers,
   });
+  const expectations = expectationsOf(assembled, { clock, ownBuild, ...expectationMeters });
   const common = withBuild(
-    { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild },
+    { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild, expectations },
     instance,
   );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)

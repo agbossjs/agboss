@@ -47,6 +47,8 @@ export enum HealthComponentKind {
   Build = "build",
   /** A framework package the gate verified or overrode (#1485): `Degraded` while a signed override stands for its provenance. */
   PackageProvenance = "package-provenance",
+  /** The expected cost and latency of the instance's starts (#1550): always `Healthy` — a summary of its rolling window, never a verdict; a soft-limit outlier does not degrade readiness. */
+  ExecutionExpectations = "execution-expectations",
 }
 
 /** One component of a report. */

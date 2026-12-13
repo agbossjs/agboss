@@ -3,6 +3,7 @@ import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { providerTimeoutViolations } from "../models/provider-mode-rules.js";
 import type { Provider } from "../components/injection.js";
 import type { ApplicationOptions } from "./application.js";
+import { softLimitProblemsOf, type SoftLimitOptions } from "./soft-limits.js";
 
 /**
  * `shutdownTimeout` and `compensationTimeout` bound a timer: above `MAX_TIMEOUT` (24 hours) Node
@@ -40,8 +41,20 @@ export const withNamedModelProvider = (options: ApplicationOptions): readonly Pr
   ]),
 ];
 
-/** The application's limits: its caps, its timers (#1141) and its providers' timeouts. */
+/** A declared `softLimits` that holds a threshold no run can be held to (#1550). */
+export const softLimitViolations = (
+  limits: SoftLimitOptions | undefined,
+  owner: string,
+): RuleViolation[] =>
+  limits === undefined
+    ? []
+    : softLimitProblemsOf(limits).map((problem) =>
+        violation("soft-limits.invalid-threshold", `its softLimits: ${problem}`, [owner]),
+      );
+
+/** The application's limits: its caps, its timers (#1141), its soft limits (#1550) and its providers' timeouts. */
 export const limitViolations = (options: ApplicationOptions): RuleViolation[] => [
+  ...softLimitViolations(options.defaults?.softLimits, options.name),
   ...stepCapViolations(options),
   ...timerSettingViolations(options),
   ...providerTimeoutViolations(options.name, withNamedModelProvider(options)),

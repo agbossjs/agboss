@@ -55,6 +55,19 @@ const histogram = (
 /** The bounds, in seconds, of how long a pause waits for its answer: 1 min to 3 days (#943). */
 export const TIME_TO_ANSWER_BUCKETS: readonly number[] = [60, 300, 900, 3600, 14400, 86400, 259200];
 
+/** The bounds, in seconds, of the active time of an execution: 100 ms to an hour (#1550). */
+export const EXECUTION_DURATION_BUCKETS: readonly number[] = [
+  0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600,
+];
+/** The bounds of the output tokens of an execution (#1550). */
+export const EXECUTION_TOKEN_BUCKETS: readonly number[] = [
+  100, 500, 1000, 2000, 5000, 10000, 50000, 100000, 500000,
+];
+/** The bounds, in USD, of the spend of an execution (#1550). */
+export const EXECUTION_SPEND_BUCKETS: readonly number[] = [
+  0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50,
+];
+
 /** An info gauge: the value is always `1`, what it tells is in its labels. */
 const info = (name: string, description: string, labels: readonly string[]): MetricSpec => ({
   name,
@@ -120,6 +133,33 @@ export const METRICS = {
     "{execution}",
     "Executions that ended on the instance, children included, by workflow and outcome",
     ["workflow", "outcome"],
+  ),
+  executionActiveDuration: histogram(
+    "agboss.instance.executions.active_duration",
+    "s",
+    "Active time of the root executions that finished on the instance (#1550): their wall time without the time a human or a channel was asked, by workflow and start",
+    ["workflow", "start"],
+    EXECUTION_DURATION_BUCKETS,
+  ),
+  executionOutputTokens: histogram(
+    "agboss.instance.executions.output_tokens",
+    "{token}",
+    "Output tokens billed by the root executions that finished on the instance (#1550), the whole tree, by workflow and start",
+    ["workflow", "start"],
+    EXECUTION_TOKEN_BUCKETS,
+  ),
+  executionSpend: histogram(
+    "agboss.instance.executions.spend",
+    "USD",
+    "Spend of the root executions that finished on the instance (#1550), the whole tree, by workflow and start",
+    ["workflow", "start"],
+    EXECUTION_SPEND_BUCKETS,
+  ),
+  executionSoftLimitExceeded: counter(
+    "agboss.instance.executions.soft_limit_exceeded",
+    "{execution}",
+    "Finished root executions that went past a soft limit of their workflow (#1550, never a failure), by workflow, start and dimension (duration, output-tokens, usd)",
+    ["workflow", "start", "dimension"],
   ),
   unknownCosts: counter(
     "agboss.instance.costs.unknown",

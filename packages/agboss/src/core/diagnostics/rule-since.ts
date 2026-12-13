@@ -100,6 +100,7 @@ export const SINCE_TEXT = `
   workflow.file-policy-required working-calendar.duplicate-name working-calendar.invalid
 0.1.3:
   tool.missing-preferred-tool tool.unknown-parameter-prompt limits.loop-policy-invalid
+  soft-limits.invalid-threshold
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

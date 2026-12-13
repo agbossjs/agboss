@@ -27,7 +27,7 @@ S5:
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
-  limits.timeout-invalid limits.loop-policy-invalid
+  limits.timeout-invalid limits.loop-policy-invalid soft-limits.invalid-threshold
 S6:
   action.committer-not-an-action action.committer-without-compensator
   action.compensator-compensates action.compensator-not-an-action action.invalid-compensator-input

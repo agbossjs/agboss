@@ -167,6 +167,7 @@ export const probesOf = (
   TestApp,
   | "checkLiveness"
   | "checkReadiness"
+  | "executionExpectations"
   | "auditLogOf"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
@@ -187,6 +188,8 @@ export const probesOf = (
     checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
   checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),
   checkReadiness: () => checked(environment, async () => (await probed()).app.checkReadiness()),
+  executionExpectations: (query) =>
+    checked(environment, async () => (await probed()).app.executionExpectations(query)),
   auditLogOf: (tree) => checked(environment, async () => (await probed()).app.auditLogOf(tree)),
   outboundCallsOf: (tree) =>
     checked(environment, async () => (await probed()).app.outboundCallsOf(tree)),

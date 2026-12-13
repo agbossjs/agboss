@@ -48,6 +48,7 @@ import type {
   ExecutionCancelEvent,
   ExecutionErrorEvent,
   ExecutionStopEvent,
+  ExecutionSoftLimitExceededEvent,
   InterruptCleanupErrorEvent,
   ExecutionPauseEvent,
   ExecutionRejectedEvent,
@@ -82,6 +83,8 @@ export interface ExecutionObserver {
   onExecutionEnd?(event: ExecutionEndEvent): void | Promise<void>;
   /** The execution was stopped: halted where it stood, nothing undone; once per execution. */
   onExecutionStop?(event: ExecutionStopEvent): void | Promise<void>;
+  /** A finished root execution went past a soft limit of its workflow (#1550): a mark for tail analysis, never a failure; a throw here is only a warning. */
+  onExecutionSoftLimitExceeded?(event: ExecutionSoftLimitExceededEvent): void | Promise<void>;
   /** The execution was cancelled (running or paused): aborted and its open undoable actions undone; once per execution. */
   onExecutionCancel?(event: ExecutionCancelEvent): void | Promise<void>;
   /** The execution failed (also after a resume), or a resume of a paused one was refused as incompatible (`ExecutionError.IncompatibleResume`; it stays paused). A cancel is `onExecutionCancel`. */

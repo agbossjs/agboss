@@ -94,6 +94,7 @@ export {
   type ExecutionContextRecord,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
+  type ExecutionTreeSummary,
 } from "../infrastructure/execution-history.repository.js";
 export {
   ResumeDecision,

@@ -20,6 +20,8 @@ import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/bu
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 import { pauseTallyOn } from "./pause-metrics.js";
 import { counterOf, metricsObserverOf, unknownCostTallyOf } from "./metrics-observer.js";
+import { executionFiguresOn, softLimitCounterOn } from "./execution-figures.js";
+import type { EndedFigures } from "../application/expectation-reservoir.js";
 import { HeldLeaseTally } from "./held-lease-tally.js";
 
 /**
@@ -209,12 +211,18 @@ export class InstanceMetrics {
   readonly storeCallsTimedOut: Counter;
   /** Where an execution left to a newer build, for a snapshot format this one does not read, is counted (#1465). */
   readonly resumeSkippedNewerFormat: Counter;
+  /** Where an ended execution's figures are recorded in the execution histograms (#1550). */
+  readonly executionEnded: (ended: EndedFigures) => void;
+  /** Where a soft-limit breach is counted (#1550). */
+  readonly softLimitExceeded: (breach: { workflow: string; start: string; dimension: string }) => void;
   readonly #meter: Meter;
   readonly #registrations: readonly Registration[];
 
   constructor(sources: MetricSources) {
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
     this.observer = metricsObserverOf(this.#meter);
+    this.executionEnded = executionFiguresOn(this.#meter, sources.log);
+    this.softLimitExceeded = softLimitCounterOn(this.#meter, sources.log);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
     this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
