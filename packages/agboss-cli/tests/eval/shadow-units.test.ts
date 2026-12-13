@@ -9,6 +9,7 @@ import {
   ShadowDivergenceKind,
   ShadowEnd,
   ShadowJudgeOutcome,
+  loadEvalSuites,
   type ShadowReplay,
   type ShadowReplayRun,
 } from "@agboss/core/internal";
@@ -447,9 +448,7 @@ describe("shadow-replay --judges (#726)", () => {
     const run = runOf([judgedReplay([["a-judge", Passed, Failed]])]);
 
     expect("judges" in shadowReportOf(run, BUDGET, undefined)).toBe(false);
-    expect(shadowReportOf(run, BUDGET, undefined, true).judges).toEqual(
-      judgeRatesOf(run.replays),
-    );
+    expect(shadowReportOf(run, BUDGET, undefined, true).judges).toEqual(judgeRatesOf(run.replays));
     expect(shadowReportOf(runOf([]), BUDGET, undefined, true).judges).toEqual([]);
   });
 
@@ -498,10 +497,15 @@ describe("shadow-replay --judges (#726)", () => {
   });
 
   it("takes each workflow suite's judges for its start, once each, with the suite's provider", async () => {
-    const judges = await shadowJudgesOf(ShadowReplayApplication, { typescript: false });
+    const suites = await loadEvalSuites(ShadowReplayApplication, { typescript: false });
+    // a class that is no workflow suite gives no judge
+    const judges = shadowJudgesOf([
+      ...suites,
+      { file: "x.eval-suite.ts", suite: ShadowAnsweredJudge, name: "not-a-suite" },
+    ]);
 
     expect([...judges.keys()]).toEqual(["shadow-desk-workflow-start"]);
-    expect(judges.get("shadow-desk-workflow-start")).toEqual([
+    expect(judges.get("shadow-desk-workflow-start")).toStrictEqual([
       { judge: ShadowAnsweredJudge },
       { judge: ShadowRefundedJudge },
       { judge: ShadowBrokenJudge, suiteProvider: ShadowModelProvider },

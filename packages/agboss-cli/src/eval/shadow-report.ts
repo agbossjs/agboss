@@ -7,6 +7,7 @@ import {
 } from "@agboss/core/internal";
 import type { EvalBudgetReport } from "@agboss/core/eval";
 import { CliError } from "../cli/errors.js";
+import { compareText } from "../analysis/closure-text.js";
 
 /**
  * What `agboss eval shadow-replay` reports (#1477): the divergence breakdown, the shifts by the kept route
@@ -154,19 +155,18 @@ export function judgeRatesOf(replays: readonly ShadowReplay[]): readonly ShadowJ
     if (verdict.candidate === ShadowJudgeOutcome.Passed) count.candidatePassed += 1;
   }
   return [...counts.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : 1))
+    .sort(([left], [right]) => compareText(left, right))
     .map(([judge, count]) => {
-      const keptPassRate = count.judged === 0 ? null : count.keptPassed / count.judged;
-      const candidatePassRate = count.judged === 0 ? null : count.candidatePassed / count.judged;
+      if (count.judged === 0)
+        return { judge, ...count, keptPassRate: null, candidatePassRate: null, delta: null };
+      const keptPassRate = count.keptPassed / count.judged;
+      const candidatePassRate = count.candidatePassed / count.judged;
       return {
         judge,
         ...count,
         keptPassRate,
         candidatePassRate,
-        delta:
-          keptPassRate === null || candidatePassRate === null
-            ? null
-            : candidatePassRate - keptPassRate,
+        delta: candidatePassRate - keptPassRate,
       };
     });
 }

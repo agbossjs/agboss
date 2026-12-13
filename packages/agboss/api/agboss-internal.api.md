@@ -4180,7 +4180,7 @@ export interface ShadowJudge {
     // (undocumented)
     readonly judge: Class<object>;
     // (undocumented)
-    readonly suiteProvider?: Class;
+    readonly suiteProvider?: Class | undefined;
 }
 
 // @public

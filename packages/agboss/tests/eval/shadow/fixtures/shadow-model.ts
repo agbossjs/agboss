@@ -146,11 +146,18 @@ export class ShadowModelProvider implements ModelProviderHandler {
     } finally {
       inFlight -= 1;
     }
-    // a declarative judge (#726, `--judges`): it passes an answer that confirms the refund
+    // a declarative judge (#726, `--judges`): it passes an answer that confirms the refund; a judge's binding carries no
+    // price table, so the call reports its own cost (shadow/prod's price for its tokens)
     if (textOf(request.messages).startsWith(JUDGE_INSTRUCTION_LEAD))
-      return answer(
-        JSON.stringify({ passed: textOf(request.messages).includes("order 7 refunded"), reason: "" }),
-      );
+      return {
+        ...answer(
+          JSON.stringify({
+            passed: textOf(request.messages).includes("order 7 refunded"),
+            reason: "",
+          }),
+        ),
+        cost: usd(0.0011),
+      };
     const kase = caseOf(request.messages);
     return request.tools.length === 0 ? route(request, kase) : desk(request, kase);
   }

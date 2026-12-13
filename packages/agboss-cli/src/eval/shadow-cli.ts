@@ -1,5 +1,6 @@
 import {
   ProfileError,
+  loadEvalSuites,
   ShadowBoundaryError,
   SpendMeter,
   shadowReplay,
@@ -86,7 +87,7 @@ export async function evalShadowReplayCommand(context: CommandContext): Promise<
     ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
   });
   const judges = options.judges
-    ? await shadowJudgesOf(loaded.application, loadOptions(context))
+    ? shadowJudgesOf(await loadEvalSuites(loaded.application, loadOptions(context)))
     : undefined;
   const run = await replayedOf(context, loaded.application, records, options, meter, judges);
   const report = shadowReportOf(run, meter.report(), options.profile, options.judges);
@@ -101,7 +102,11 @@ export async function evalShadowReplayCommand(context: CommandContext): Promise<
     result: report,
     ...(path === undefined ? {} : { created: [path] }),
     ...(report.judges?.length === 0
-      ? { warnings: ["--judges: no eval suite judges a replayed start, so no pass rate was compared"] }
+      ? {
+          warnings: [
+            "--judges: no eval suite judges a replayed start, so no pass rate was compared",
+          ],
+        }
       : {}),
     ...(failure === undefined ? {} : { failure }),
   };

@@ -16,9 +16,12 @@ import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.j
 import { ExecutionHistoryStatus } from "../../../src/infrastructure/execution-history-types.js";
 import { SpendMeter } from "../../../src/eval/run/spend-meter.js";
 import { shadowReplay, type ShadowReplayRun } from "../../../src/eval/shadow/shadow-replay.js";
+import { builtForEvalOf } from "../../../src/eval/run/attempt-isolation.js";
+import { criterionLoaderOf } from "../../../src/eval/judge-gate/judge-world.js";
 import {
   ShadowJudgeOutcome,
   candidateTurnOf,
+  judgedReplay,
   keptTurnOf,
   type ShadowJudge,
 } from "../../../src/eval/shadow/shadow-judges.js";
@@ -35,7 +38,7 @@ import { shadowWorld } from "./fixtures/shadow-model.js";
 import { one, productionEnv, productionExport } from "./world.js";
 
 const START = "shadow-desk-workflow-start";
-const CASES = ["normal", "refund", "route", "error", "boundary", "resolved"];
+const CASES = ["normal", "refund", "route", "error", "boundary", "resolved", "rogue", "socket"];
 
 let world: { readonly dir: string; readonly file: string };
 let records: ExecutionHistoryRecord[];
@@ -125,6 +128,9 @@ describe("#726: shadow-replay --judges", () => {
     expect(replayOf(run, "error").judges).toEqual(none);
     expect(replayOf(run, "error").judgeSpend).toEqual({ usd: 0, tokens: 0 });
     expect(replayOf(run, "boundary").judges).toEqual(none);
+    // a candidate that reached the network was halted there: never judged, whatever it ended with
+    expect(replayOf(run, "rogue").judges).toEqual(none);
+    expect(replayOf(run, "socket").judges).toEqual(none);
     // production failed, the candidate handed over: no kept answer to compare with
     expect(replayOf(run, "resolved").judges).toEqual(none);
     // the candidate handed over: a finish whose output these judges do not judge
@@ -145,6 +151,37 @@ describe("#726: shadow-replay --judges", () => {
         expect("judges" in replay).toBe(false);
         expect("judgeSpend" in replay).toBe(false);
       }
+  });
+});
+
+describe("#726: a replay is judged only where both sides finished", () => {
+  it("judges neither side when production did not finish, and costs nothing", async () => {
+    const built = await builtForEvalOf(ShadowReplayApplication, {
+      processEnv: productionEnv(world.dir),
+    });
+    try {
+      const [workflow] = built.workflows;
+      if (workflow === undefined) throw new Error("the desk is built");
+      const finished = records.find((one) => one.threadId === "t-normal-0");
+      const turn = finished === undefined ? undefined : keptTurnOf(finished);
+      const judges = [{ judge: ShadowAnsweredJudge }];
+      const judgeWorld = {
+        deps: workflow.deps,
+        loader: criterionLoaderOf(built.assembled, workflow.deps.config.name, {})(),
+      };
+
+      // the yardstick: the same judge passes the same answer when both sides have it
+      expect(
+        (await judgedReplay(judgeWorld, judges, { kept: turn, candidate: turn })).verdicts,
+      ).toEqual([{ judge: "shadow-answered-judge", kept: Passed, candidate: Passed }]);
+      expect(await judgedReplay(judgeWorld, judges, { kept: undefined, candidate: turn })).toEqual({
+        verdicts: [{ judge: "shadow-answered-judge", kept: NoVerdict, candidate: NoVerdict }],
+        usd: 0,
+        tokens: 0,
+      });
+    } finally {
+      await built.app.close();
+    }
   });
 });
 

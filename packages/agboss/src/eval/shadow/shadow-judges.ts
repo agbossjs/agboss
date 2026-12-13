@@ -24,7 +24,7 @@ import { traceJudgedTurnOf } from "../score/score-judging.js";
 /** One judge of a start: its class and the provider its suite pins its model to. */
 export interface ShadowJudge {
   readonly judge: Class<object>;
-  readonly suiteProvider?: Class;
+  readonly suiteProvider?: Class | undefined;
 }
 
 /** What a judge said of one side. */
@@ -98,7 +98,11 @@ async function outcomeOn(
   world: ShadowJudgeWorld,
   one: ShadowJudge,
   turn: JudgedTurn,
-): Promise<{ readonly outcome: ShadowJudgeOutcome; readonly usd: number; readonly tokens: number }> {
+): Promise<{
+  readonly outcome: ShadowJudgeOutcome;
+  readonly usd: number;
+  readonly tokens: number;
+}> {
   try {
     const { verdict, spent } = await judgeVerdictOn(
       world.deps,

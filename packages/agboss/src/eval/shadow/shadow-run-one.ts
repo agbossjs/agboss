@@ -15,13 +15,8 @@ import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
 import { inShadowScope, SHADOW_SUITE } from "./shadow-scope.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
-import {
-  candidateTurnOf,
-  judgedReplay,
-  keptTurnOf,
-  type ShadowJudge,
-  type ShadowJudged,
-} from "./shadow-judges.js";
+import { requireApplication } from "../../application/application.js";
+import { candidateTurnOf, judgedReplay, keptTurnOf, type ShadowJudge } from "./shadow-judges.js";
 import { endedSideOf, failedSideOf, keptSideOf, type CandidateCost } from "./shadow-sides.js";
 import { ShadowSpend } from "./shadow-spend.js";
 import { ShadowTripwire } from "./shadow-tripwire.js";
@@ -42,7 +37,7 @@ export interface ShadowRun {
   readonly starts: ReadonlyMap<string, { readonly component: Class; readonly workflow: string }>;
   readonly idGenerator: IdGenerator;
   /** The suites' judges by start name (`--judges`, #726): each replay of such a start is judged on both sides. */
-  readonly judges?: ReadonlyMap<string, readonly ShadowJudge[]>;
+  readonly judges?: ReadonlyMap<string, readonly ShadowJudge[]> | undefined;
 }
 
 /** One record to replay: surrogated, with its thread's earlier turns (surrogated too). */
@@ -105,12 +100,6 @@ async function replayOn(
     restingAt: ran.restingAt,
     untaken: ran.kept.untaken(),
   });
-  const judged = await judgedOf(built, workflow.deps, run, {
-    record,
-    recorded,
-    output: ran.output,
-    isHalted: tripwire.first !== undefined,
-  });
   return {
     executionId: record.executionId,
     tenantId: record.tenantId,
@@ -121,16 +110,15 @@ async function replayOn(
     candidate,
     ...(tripwire.first === undefined ? {} : { boundary: tripwire.first }),
     served: parts.cassette.served,
-    ...(judged === undefined
-      ? {}
-      : {
-          judges: judged.verdicts,
-          judgeSpend: { usd: judged.usd, tokens: judged.tokens },
-        }),
+    ...(await judgedOf(built, workflow.deps, run, {
+      record,
+      recorded,
+      output: ran.output,
+    })),
   };
 }
 
-/** What the judges of the record's start say of both sides; none asked for, or none for its start: `undefined`. */
+/** What the judges of the record's start say of both sides, and what they cost; none asked for, or none for its start: nothing. */
 async function judgedOf(
   built: BuiltApplication,
   deps: AppDeps,
@@ -138,19 +126,25 @@ async function judgedOf(
   sides: {
     readonly record: ExecutionHistoryRecord;
     readonly recorded: ExecutionHistoryRecord | undefined;
+    /** The candidate's last output: a replay that left its world was halted there, cancelled, never finished — so never judged. */
     readonly output: ExecutionOutput | undefined;
-    /** It left its world: halted where it stood, its candidate side is never judged. */
-    readonly isHalted: boolean;
   },
-): Promise<ShadowJudged | undefined> {
+): Promise<Pick<ShadowReplay, "judges" | "judgeSpend">> {
   const { record } = sides;
   const judges = run.judges?.get(record.start.name) ?? [];
-  if (judges.length === 0) return undefined;
+  if (judges.length === 0) return {};
+  const { application } = built.assembled;
   const loader = criterionLoaderOf(built.assembled, deps.config.name, process.env)();
-  const candidate = sides.isHalted
-    ? undefined
-    : await candidateTurnOf(deps, record, sides.recorded, sides.output);
-  return judgedReplay({ deps, loader }, judges, { kept: keptTurnOf(record), candidate });
+  // a model judge's provider: its suite's, else the application's — as `score-traces` pins it
+  // Stryker disable next-line StringLiteral: equivalent: the caller's name is only in the error of a class that is no application, and a built candidate is one
+  const appProvider = requireApplication(application, "shadowReplay").options.modelProvider;
+  const pinned = judges.map((one) => ({ ...one, suiteProvider: one.suiteProvider ?? appProvider }));
+  const candidate = await candidateTurnOf(deps, record, sides.recorded, sides.output);
+  const judged = await judgedReplay({ deps, loader }, pinned, {
+    kept: keptTurnOf(record),
+    candidate,
+  });
+  return { judges: judged.verdicts, judgeSpend: { usd: judged.usd, tokens: judged.tokens } };
 }
 
 /** Replays one record on an instance of its own, inside its scope; the instance is closed however it ends. */

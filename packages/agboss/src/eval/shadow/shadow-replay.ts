@@ -151,7 +151,7 @@ export function shadowReplay(options: ShadowReplayOptions): Promise<ShadowReplay
         base: candidate.built,
         starts,
         idGenerator: new SequentialIdGenerator(),
-        ...(options.judges === undefined ? {} : { judges: options.judges }),
+        judges: options.judges,
       };
       const inputs = selected.map(
         (record) => () => surrogatedInput(record, options.records, options.saltOverride),

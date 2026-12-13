@@ -1,5 +1,5 @@
 // `agboss eval shadow-replay --judges` fixture (#726): the desk's suite — its judges are what a shadow replay runs on both sides.
-import { EvalSuite, evalCase, turn } from "../../../../../src/eval/index.js";
+import { EvalSuite } from "../../../../../src/eval/index.js";
 import { ShadowDeskWorkflowStart } from "../shadow.application.js";
 import { ShadowAnsweredJudge, ShadowBrokenJudge, ShadowRefundedJudge } from "../shadow-judges.js";
 import { ShadowModelProvider } from "../shadow-model.js";
@@ -9,7 +9,8 @@ import { ShadowModelProvider } from "../shadow-model.js";
   description: "The desk answers and confirms refunds",
   start: ShadowDeskWorkflowStart,
   judges: [ShadowAnsweredJudge, ShadowRefundedJudge],
-  cases: [evalCase({ name: "refund", turns: [turn({ text: "case:refund order 7" })] })],
+  // a shadow replay reads only the judges: its records are the cases
+  cases: [],
 })
 export class ShadowDeskEvalSuite {}
 
@@ -20,6 +21,6 @@ export class ShadowDeskEvalSuite {}
   start: ShadowDeskWorkflowStart,
   modelProvider: ShadowModelProvider,
   judges: [ShadowAnsweredJudge, ShadowBrokenJudge],
-  cases: [evalCase({ name: "normal", turns: [turn({ text: "case:normal order 7" })] })],
+  cases: [],
 })
 export class ShadowDeskAgainEvalSuite {}
