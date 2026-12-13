@@ -46,7 +46,8 @@ export class SqlitePauseStore extends SqlitePausePollStore {
       const stored = this.pauses.findByStepKey(pause);
       if (stored !== undefined) return stored;
       this.pauses.insert(pause);
-      return pause;
+      // the row as written: an assignee anonymised before the pause opened as its pseudonym (#1471)
+      return this.pauses.guarded(pause);
     });
     return Promise.resolve(found);
   }

@@ -24,6 +24,12 @@ import {
 import { limitOf, sinceOf, tenantOf, untilOf, type Reading } from "./mine-options.js";
 import { recordsOf } from "./mine-records.js";
 import { writeOutputFile } from "./output-file.js";
+import {
+  recordSpinsOf,
+  spinLinesOf,
+  spinPartOf,
+  type ExecutionSpinFinding,
+} from "./spin-findings.js";
 import { surrogateSaltOverride } from "./surrogate-salt.js";
 
 /**
@@ -32,7 +38,8 @@ import { surrogateSaltOverride } from "./surrogate-salt.js";
  * structure: counts, clusters, component names, error codes and a sample's execution id. The free
  * text of production (an input, a comment, a tag) is shown only with `--show-text`, each piece in an
  * envelope marked untrusted that names where it came from (#1453, decision 18). Drafts it writes
- * carry their provenance and are never approved cases (#870, #1467).
+ * carry their provenance and are never approved cases (#870, #1467). Each record's tool calls are read for
+ * tool spins too (#1525): `spinDetected` and `findings` in the result, a line per finding naming `loopPolicy`.
  */
 
 /** The report with at most `limit` clusters per bucket. */
@@ -131,9 +138,14 @@ export async function evalMineTracesCommand(context: CommandContext): Promise<Co
       : (found: ExecutionHistoryRecord, signal: Signal): void => {
           lines.push(disagreementLineOf(found, signal));
         };
-  for await (const record of recordsOf(context, reading)) miner.add(record, onDisagreement);
+  const spins: ExecutionSpinFinding[] = [];
+  for await (const record of recordsOf(context, reading)) {
+    miner.add(record, onDisagreement);
+    spins.push(...recordSpinsOf(record));
+  }
   const mined = miner.report();
-  const report = shortened(mined, limitOf(context));
+  const limit = limitOf(context);
+  const report = shortened(mined, limit);
   const created: string[] = [];
   if (labels !== undefined) {
     writeOutputFile(context, labels, lines.map((line) => `${line}\n`).join(""));
@@ -143,6 +155,6 @@ export async function evalMineTracesCommand(context: CommandContext): Promise<Co
     created.push(writeDrafts(context, miner, reading));
   if (flagOption(context.values, "propose-intents"))
     created.push(...writeIntentDrafts(context, mined, now));
-  for (const line of linesOf(report)) context.say(line);
-  return { result: report, created };
+  for (const line of [...linesOf(report), ...spinLinesOf(spins, limit)]) context.say(line);
+  return { result: { ...report, ...spinPartOf(spins) }, created };
 }

@@ -166,6 +166,7 @@ describe("eval run --all", () => {
   const report = (suite: string, parts: Record<string, unknown> = {}) => ({
     suite,
     spend: { totalUsd: 0 },
+    cases: [],
     ...parts,
   });
   const settledOf = (suite: string, parts: Record<string, unknown> = {}) => ({
@@ -247,6 +248,8 @@ describe("eval run --all", () => {
     expect(settledAllOf.mock.calls[0]?.[3]).toBe(7);
     expect(outcome.result).toEqual({
       suites: [report("a")],
+      spinDetected: false,
+      findings: [],
       skipped: [{ suite: "b", why: "unaffected" }],
     });
   });
@@ -381,7 +384,7 @@ describe("eval run --all", () => {
     const outcome = await runAllOf(contextOf(), loaded, undefined);
 
     expect(outcome).toEqual({
-      result: { suites: [report("a"), report("b")] },
+      result: { suites: [report("a"), report("b")], spinDetected: false, findings: [] },
       created: ["a.run.json", "b.run.json", "a.baseline.json", "b.baseline.json"],
       warnings: ["app warning", "judge a", "judge b", "a warns", "b warns", "note a", "note b"],
     });
@@ -406,8 +409,12 @@ describe("eval run --all", () => {
     const outcome = await runAllOf(contextOf(), loaded, undefined);
 
     expect(Object.keys(outcome).sort()).toEqual(["result", "warnings"]);
-    expect(outcome.result).toEqual({ suites: [report("a"), report("b"), report("c")] });
-    expect(Object.keys(outcome.result as object)).toEqual(["suites"]);
+    expect(outcome.result).toEqual({
+      suites: [report("a"), report("b"), report("c")],
+      spinDetected: false,
+      findings: [],
+    });
+    expect(Object.keys(outcome.result as object)).toEqual(["suites", "spinDetected", "findings"]);
   });
 
   it("closes the built application when a run fails", async () => {

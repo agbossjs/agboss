@@ -28,7 +28,7 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   "mine-traces": {
     ...EVAL_TRUST_DOCS["mine-traces"],
     summary:
-      "kept executions mined at $0 — live from the history or offline from an executions export — into five buckets (judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads); structure only: counts, clusters, component names, codes and a sample's execution id, free text of production only with --show-text, in envelopes that name their origin",
+      "kept executions mined at $0 — live from the history or offline from an executions export — into five buckets (judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads) — and an agent's tool spins (the same call three times in a visit, or one tool failing four times in a row: agent.tool-spin, with the advice to declare loopPolicy); structure only: counts, clusters, component names, codes and a sample's execution id, free text of production only with --show-text, in envelopes that name their origin",
     usage:
       "agboss eval mine-traces (--tenant <id> | --all-tenants | --records <export.jsonl>) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--include-running] [--show-text] [--promote-drafts [--suite <name>] [--out <file>]] [--propose-intents] [--export-judge-labels <labels.jsonl>] [--json]",
     options: [
@@ -46,7 +46,11 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "only executions started after this ISO 8601 time, or this long ago (7d, 12h; default 30d)",
       ),
       text("until", "<ISO>", "only executions started before this ISO 8601 time"),
-      text("limit", "<N>", "at most this many clusters per bucket in the output (default 20)"),
+      text(
+        "limit",
+        "<N>",
+        "at most this many clusters per bucket, and tool spins, in the output (default 20); --json lists every tool spin",
+      ),
       flag(
         "include-running",
         "also the header rows of executions still running (left out by default)",
@@ -85,7 +89,7 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   "score-traces": {
     ...EVAL_TRUST_DOCS["score-traces"],
     summary:
-      "kept executions scored against the checks of the @EvalSuites without re-running a model — live from the history or offline from an executions export: the suite's tools expectations and code judges at $0 on every execution, a model judge on a sample, under a spend limit and through the Judge Gate; structure only, the reason a check failed only with --show-text, in an envelope marked untrusted",
+      "kept executions scored against the checks of the @EvalSuites without re-running a model — live from the history or offline from an executions export: the suite's tools expectations and code judges at $0 on every execution, a model judge on a sample, under a spend limit and through the Judge Gate; structure only, the reason a check failed only with --show-text, in an envelope marked untrusted; each scored execution read for tool spins too (agent.tool-spin, with the advice to declare loopPolicy)",
     usage:
       "agboss eval score-traces [--suite <name> | --workflow <name> | --all] (--tenant <id> | --all-tenants | --records <export.jsonl>) [--since <ISO|duration>] [--until <ISO>] [--sample <0..1>] [--concurrency <N>] [--max-spend <usd>] [--max-tokens <n>] [--include-running] [--mark-anomalies] [--show-text] [--out <score-traces.jsonl>] [--limit <N>] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--trigger local] [--json]",
     options: [
@@ -138,14 +142,18 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       ),
       flag(
         "mark-anomalies",
-        "on the live history: mark an execution that failed a check (anomaly score-traces.failed), so a payload compaction never strips it",
+        "on the live history: mark an execution that failed a check (anomaly score-traces.failed) and one whose agent spun on a tool (anomaly agent.tool-spin), so a payload compaction never strips it",
       ),
       flag(
         "show-text",
         "show why a check failed — inside an envelope marked untrusted and as coming from production; never without it",
       ),
       text("out", "<file>", "write every score as a JSON line to this file"),
-      text("limit", "<N>", "at most this many failed executions in the output (default 20)"),
+      text(
+        "limit",
+        "<N>",
+        "at most this many failed executions, and tool spins, in the output (default 20)",
+      ),
       ...JUDGE_GATE_OPTIONS.filter((option) => option.name !== "skip-judge-gate"),
       APPLICATION,
       PROFILE,

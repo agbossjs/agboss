@@ -2,7 +2,7 @@ import { copyOfOptional, isBefore } from "../infrastructure/instants.js";
 import type { AnswerPermitCall, PauseActor, PermitAnswer } from "../channels/pause-contexts.js";
 import { trailOf } from "../flow/runtime/pause-chain.js";
 import type { PauseTarget } from "../flow/runtime/pause.js";
-import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
+import { pauseKeyOf, PauseResolution, type PauseRecord } from "../infrastructure/pause-record.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import type { AnswerParts } from "./resume.js";
 import { ownDepsOf } from "./own-deps.js";
@@ -244,3 +244,12 @@ export function assertTimeoutChangePermitted(
     }),
   );
 }
+
+/**
+ * Whether a person gave the answer, so its target's `permitAnswer` is asked before anything is recorded (#1307c): a reply,
+ * or a poll's answer that names who gave it (#1520). A channel's own decision (at once, at the deadline, or a poll that names
+ * no one) is the application's.
+ */
+export const isPersonsAnswer = (source: PauseResolution, actor: PauseActor | undefined): boolean =>
+  source === PauseResolution.Replied ||
+  (source === PauseResolution.DecidedOnPoll && actor !== undefined);

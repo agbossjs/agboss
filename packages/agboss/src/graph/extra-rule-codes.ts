@@ -58,6 +58,8 @@ export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
+  // an agent's declared spin protection (#1525), reported at assembly by `src/graph/agent-loop/limits.ts`
+  | "limits.loop-policy-invalid"
   | ContextRuleCode
   | DecoratorRuleCode
   | EvalRuleCode

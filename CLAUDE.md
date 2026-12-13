@@ -58,7 +58,11 @@ failureWindow, openDuration, halfOpenProbes? })` (or `.exponential`) — its sta
     `invoke` or `decide` on the wrong kind of model → `ConfigError.ModelKind`.
   - Agents: cheap chat models, each with `maxTokens` (through the cascade `defaults.models.maxTokens`: no built-in value, `[limits.max-tokens-required]`), `reasoning`
     (`Reasoning.off()` or `Reasoning.on({ budget, effort? })`, `@agboss/core/models`), `cache`, and `executionLimits: { maxVisits, maxModelCalls,
-maxToolCalls, maxRetries }`.
+maxToolCalls, maxRetries, loopPolicy }` — `loopPolicy` (#1525, explicit only; also `defaults.tools.loopPolicy`):
+    `identicalCalls` / `consecutiveErrors` `{ remindAt?, failAt }`, `windowSize`, `ignoreTools`; decided in the prepare node
+    (identical calls, before any approval: the call at `remindAt` is answered with a trusted reminder, `failAt` throws
+    `LimitError.ToolSpin`) and the collect node (error streaks), in `graph/agent-loop/loop-policy.ts`, loaded only for an
+    agent that declares one (`[limits.loop-policy-invalid]`).
   - Everything is set in the workflow's components (`@Workflow` with its `flow` of paths,
     `@Router`, `@Agent`) and its application (`@Application`, its `@Budget`s) — reference: Architecture below (compiled by `make check`), then Wiki →
     Workflow, Routers, Components, Configuration (compiled by CI, see Quality gates).

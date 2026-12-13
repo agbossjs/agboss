@@ -1297,7 +1297,10 @@ by default one tenant's `Pending` ones, by target (a class or its name), assigne
 and `tenantId` always and its `pauseId` only when `includePauseIds: true` is asked (default `false`: the id of
 any pause is the right to answer it; the thread's owner reads his from `result.pending`); its `input` is masked by its workflow's policies; a
 closed one carries `reason`, `closedAt` and who answered. "What expires in the next hour":
-`app.listPauses({ tenantId, expiringBefore: new Date(Date.now() + 3600e3) })`.
+`app.listPauses({ tenantId, expiringBefore: new Date(Date.now() + 3600e3) })`. `pauseId` (#1520) narrows it to the pause
+of that id: a channel transport whose button or comment carries only the id (a Telegram `callback_data` is 64 bytes) learns
+the pause's tenant on a tenanted application with `app.listPauses({ allTenants: true, pauseId, includePauseIds: true })` — one
+read on an index of the id, never `ValidationError.TenantRequired` — and then calls `app.resume` with that `tenantId`.
 
 The instance's meter counts them ([Metrics](Metrics)): `agboss.instance.pauses.opened`, `.closed` by
 `reason`, `.timeout_changed`, `.reassigned`, `.answers_not_taken`, the histogram `.time_to_answer` (human answers only, in
@@ -1578,6 +1581,22 @@ export class GithubCiChannel {
   `result.record.pauses` and in `agboss eval` cases beside a person's, and the workflow goes on as if a webhook had answered.
   A webhook's `app.resume` and a poll's answer record **exactly once** — they are compare-and-sets of the one pause, like an
   expiry and a cancel: the loser changes nothing and no step runs twice.
+- **Who answered, as the channel's system verified it** (#1520): `ChannelOutcome.decided(answer, { actor })` names the person
+  a NAT-free poll found (a GitHub comment's author, a Slack button's user), and `ChannelOutcome.replied(text, { actor? })` hands
+  a person's free-text reply to the target's `@ChannelInterpreter`, read exactly as `app.resume({ reply })` reads one (its model
+  call counted the same way, the spend carried to the step). The actor is checked before anything reads or writes it —
+  `{ id, orgId? }` of key texts (a zero-width space, a control character, a text not in NFC is refused), on a pause a
+  delegate answers (an owner's pause is answered by `ownerId`, never through a poll), and the target's `permitAnswer` asked
+  with it, fail closed. A refusal — the actor, `permitAnswer`, or a reply no interpreter could read
+  (`PauseError.UninterpretableReply`) — leaves the pause **pending**: nothing is marked or recorded, the log says
+  `pause.poll-rejected` (the error's names only, never the actor or the reply), no failure is counted, and the next poll
+  comes at `pollInterval`. A recorded actor is the answer's `actor`, kept only in the pause and history rows an
+  anonymisation reaches (`pauses`, `paused_executions`, `pause_notices`, `pause_answers`, `execution_history.pauses[]`,
+  indexed in `agboss_actor_index`, written through the `agboss_actor_rewrites` guard: an actor anonymised while its poll was in
+  flight is written as its pseudonym) — never the audit log, a checkpoint or a prompt: an approval's `by` is `"an approver"`.
+  `app.eraseData({ actorId })` removes it with every other place the actor is named. No `actor` (a CI run, a batch job) is
+  the default: the channel decided, nobody's permit is asked, its name is the approval's `by`. An `actor` on an outcome
+  `send` returns is ignored (a first send decides as the channel); `replied` is a `poll` outcome only.
 - **When it fails**: a throw, a call past the `timeout`, a value that is no outcome, a `nextPollIn` that is no positive
   finite duration, an `externalRef` that is no key's text or an answer that fits no DTO — none fails the workflow. The log says
   `pause.poll-failed` or `pause.poll-invalid-outcome` (no payload, no message), `agboss.instance.pauses.poll_failures` counts it,
@@ -1606,6 +1625,66 @@ export class GithubCiChannel {
 - **Not in scope**: a cron or `@Schedule` that starts workflows (start them from outside with a deterministic `executionId`, which
   makes the start exactly-once), and a poll with no instance alive: with every instance stopped nothing polls until one
   starts — it then polls every overdue pause that is not past its deadline at once.
+
+### Official channel packages and their contract (#1520)
+
+`@agboss/github`, `@agboss/telegram` and `@agboss/slack` (repositories `agbossjs/github`, `agbossjs/telegram`,
+`agbossjs/slack`; no vendor SDK) are channel transports: a `@Channel` for your target, a signed webhook listener
+(`githubWebhookListener`, `telegramWebhookListener`, `slackWebhookListener`, beside `mcpHttpListener`) and a mode with no
+inbound port (`startTelegramPolling(app, options)`, `startSlackSocketMode(app, options)`, or the channel's own `poll`). Each
+proves itself with `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` from
+`@agboss/core/testing/contracts`: over its own fake of the vendor and a fake tenanted application the contract gives it
+(`ChannelTransportApp` — what a listener takes; an application of `createApp` is one), a tampered request is `401`, one older
+than `replayWindow` on the application's clock is `401` (a vendor that stamps no time refuses a redelivery by its delivery id),
+a valid answer resumes the pause once as the verified actor with its tenant found by `listPauses({ pauseId })`, a person the
+target refuses gets a `4xx` and nothing is recorded, an answer that arrives off the pause's card (its delivery ref is not the
+pause's `externalRef`) is not resumed, the NAT-free mode does the same with no inbound port (`decided`/`replied` with the actor,
+or `app.resume`), each of `onPauseClosed`, `onPauseTimeoutChanged`, `onPauseExpiring` and `onPauseReassigned` delivered twice
+with one `deliveryId` edits the vendor's message once — on a second pod too — and a send with `ask.replaces` takes the old
+message's buttons off. Their releases are in the CLI's provenance table, so `agboss gate run protected` verifies them like the
+stores.
+
+**What a transport author writes for the contract (#1565)**
+
+- **Find the card from the event, not from memory.** Every notice a channel is told — `onPauseClosed`,
+  `onPauseAnswerNotTaken`, `onPauseTimeoutChanged`, `onPauseExpiring`, `onPauseReassigned`, `onPauseJoinFailed` — carries
+  `event.externalRef`: the `externalRef` your `send` returned in `ChannelOutcome.awaitReply({ externalRef })`. A notice is
+  delivered to any pod, not the one that sent the card, so a per-pod map of sent cards finds nothing there; encode what you need
+  to reach the card (a chat and message id, an issue and comment id) in that ref and edit by it. A pause whose `send` returned
+  no ref (or an empty one) is told with no `externalRef` key: make the notice a no-op and log it at debug — never search for
+  the card by a marker or guess it.
+- **Bind every inbound answer to the card.** The pause's `externalRef` is on `app.listPauses({ pauseId })`. An answer
+  (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
+  signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook
+  and with no inbound port.
+- **The harness gives the contract two more things.** `harness.externalRef` is the ref its channel's `send` returned for
+  `TRANSPORT_PAUSE` (the contract records it on the fake application's pause, as the core does) and `harness.anotherPod()` is
+  a second channel instance over the same fake vendor with none of the first's memory. `TransportAnswer.delivery` says where an
+  answer arrives (`TransportDelivery.OnCard`, the default, or `OffCard`): write an `OffCard` one on another thread, chat or
+  message than the card.
+- **A shared-secret header instead of a signature.** A vendor that signs no body (Telegram's `X-Telegram-Bot-Api-Secret-Token`)
+  names its header in `secretHeader`; the contract then asks, instead of the tampered-body case, that a request missing the
+  header or carrying another value is `401` before its body is read — an unreadable body with the wrong secret is still `401`,
+  never `400` — and that nothing is resumed. The request your harness's `webhookRequest` returns must carry the header.
+- **The fixtures are public.** `FakeTransportApp`, `TRANSPORT_PAUSE` and `TRANSPORT_TENANT` are exported from
+  `@agboss/core/testing/contracts` for the package's own tests: `new FakeTransportApp(clock)` is an application that lists the
+  contract's pause (`recordExternalRef(ref)` gives it the card), answers `resume` as the core does, and `resolve`s the three
+  services a listener or a poller needs: `Clock`, `Logger` (its entries are `app.logged`) and `RateLimitRepository` (in memory).
+- **Which clock.** Inject `Clock` (`deps: [Clock]`, `app.resolve(Clock)`): the application's business clock, which is the
+  runtime's in production and under `testWith`. `RUNTIME_CLOCK` is the stores' token (`@agboss/core/stores`), for what leases
+  and fences: a transport package does not need it.
+- **A resolved `Secret` in a test.** `testSecret("ghp_x")` from `@agboss/core/testing` is a `Secret` whose `reveal()` gives the
+  value, as `defineEnv` hands it to a component; a package that types a setting as `Secret` builds it by hand in a unit test
+  with it. In production a secret comes only from a process variable.
+- **A channel's types in a unit test.** `PauseInputOf<TTarget>` (and `PauseOutputOf`) are looked up in the types
+  `agboss check` generates, and give `MissingGeneratedTypes` without them — on purpose: a target the generator has not seen has no
+  type to trust. A package's own unit test, which has no generated file, types its channel's notice handlers through the
+  contract's erased `TransportChannel` and passes `input` as data, or casts the event once at the call (`event as never`).
+- **Polling.** `testUnit(Channel)` hands out the channel with `poll` under the read-only effect guard; every method runs on the
+  channel itself, so a `#private` member of your class works in `send`, `poll` and the notices alike. `poll` is not told which
+  candidate the core refused last: a channel that scans a thread keeps its own cursor (`ask.attempt` and `ask.lastPolledAt` say
+  how far the polling has come) — the refused person's answer is refused again on the next round until a later candidate
+  replaces it.
 
 In a test, `testWith(App)`'s clock drives the polls: `await clock.advance(minutes(2))` runs the due ones and waits for them
 to settle; `testUnit(GithubCiChannel).run((channel) => channel.poll(ask))` calls `poll` on its own.

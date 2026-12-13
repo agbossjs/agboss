@@ -464,6 +464,12 @@ export interface PausesQuery extends PageQuery {
   readonly assignee?: string;
   /** Only the pause that carries this external reference (a ticket id of the channel). */
   readonly externalRef?: string;
+  /**
+   * Only the pause of this id (#1520): what a channel transport (a webhook, a poller, a socket) reads to learn the pause's
+   * `tenantId` from the id its button or comment carries — `{ allTenants: true, pauseId, includePauseIds: true }` on a
+   * tenanted application, one indexed lookup, so a 64-byte Telegram `callback_data` needs only the id.
+   */
+  readonly pauseId?: string;
   /** Only pauses whose deadline is before it (`Date`, or an ISO 8601 text with its zone); one with no deadline is never listed. */
   readonly expiringBefore?: Date | string;
   /**

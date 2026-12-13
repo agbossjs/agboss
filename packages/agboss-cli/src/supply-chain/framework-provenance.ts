@@ -52,6 +52,27 @@ const frameworkProvenance = (): Readonly<Record<string, FrameworkOrigin>> => ({
     workflow: RELEASE,
     ref: tags("redis-"),
   },
+  // #1520, #1535: the 0.1.3 cars — a store and the three channel transports
+  "@agboss/mysql": {
+    repository: "https://github.com/agbossjs/mysql",
+    workflow: RELEASE,
+    ref: tags("mysql-"),
+  },
+  "@agboss/github": {
+    repository: "https://github.com/agbossjs/github",
+    workflow: RELEASE,
+    ref: tags("github-"),
+  },
+  "@agboss/telegram": {
+    repository: "https://github.com/agbossjs/telegram",
+    workflow: RELEASE,
+    ref: tags("telegram-"),
+  },
+  "@agboss/slack": {
+    repository: "https://github.com/agbossjs/slack",
+    workflow: RELEASE,
+    ref: tags("slack-"),
+  },
 });
 
 /** The origin of `name` when it is a package of the framework; undefined for any other name (own properties only). */

@@ -552,7 +552,7 @@ describe("#1356: a mailbox that does not read", () => {
 });
 
 describe("#1356: the pauses table's indexes", () => {
-  it("are all made, the deadline and reminder scans', the due polls' (#1492), the tenant's pages', the external reference's and the unsent's", () => {
+  it("are all made, the deadline and reminder scans', the due polls' (#1492), the tenant's pages', the external reference's, the id's across tenants (#1520) and the unsent's", () => {
     const names = opened()
       .database.prepare(
         "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pauses' AND name LIKE 'pauses_%' ORDER BY name",
@@ -562,6 +562,7 @@ describe("#1356: the pauses table's indexes", () => {
 
     expect(names).toEqual([
       "pauses_by_external_ref",
+      "pauses_by_pause_id",
       "pauses_by_resolved_at",
       "pauses_by_root",
       "pauses_by_tenant",
@@ -570,5 +571,18 @@ describe("#1356: the pauses table's indexes", () => {
       "pauses_pending_by_remind",
       "pauses_pending_unsent",
     ]);
+  });
+});
+
+describe("#1520: a pause looked up by its id across tenants", () => {
+  it("reads the id's index, never a scan of the table", () => {
+    const plan = opened()
+      .database.prepare(
+        "EXPLAIN QUERY PLAN SELECT * FROM pauses p WHERE p.status IN ('pending') AND p.pause_id = ? ORDER BY p.seq",
+      )
+      .all("p1")
+      .map((row) => String(row.detail));
+
+    expect(plan.join(" | ")).toContain("pauses_by_pause_id");
   });
 });

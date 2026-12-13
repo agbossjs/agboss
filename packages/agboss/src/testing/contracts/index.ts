@@ -8,6 +8,12 @@
  * `storeConformance({ name, stores: { executionLease, fencedEffect, … } })` (#526) runs every
  * contract a store set claims in one call and refuses a set that leaves a fencing contract out.
  *
+ * `channelTransportContract({ name, replayWindow?, secretHeader?, harness })` (#1520, #1565) is a channel transport
+ * package's: forged and replayed webhooks refused, an answer resumed once as the verified actor (by webhook and with no
+ * inbound port), an answer off the pause's card refused, a refused person refused, each lifecycle notice applied once per
+ * delivery and on any pod by `event.externalRef`, a replacing send. `FakeTransportApp`, `TRANSPORT_PAUSE` and
+ * `TRANSPORT_TENANT` are the contract's fixtures, for the package's own tests.
+ *
  * `ragSourceContract({ name, source, documents })` is a knowledge base source's:
  * scope isolation, re-indexing that replaces, `topK`, the signal, the cost.
  *
@@ -73,6 +79,26 @@ export {
 export type { FencingContractOptions } from "./fencing-gate.js";
 export type { InterleavingOptions } from "./explorer/register.js";
 export { ragSourceContract } from "./rag-source.contract.js";
+export { channelTransportContract } from "./channel-transport.contract.js";
+export { FakeTransportApp } from "./channel-transport-app.js";
+export {
+  TRANSPORT_PAUSE,
+  TRANSPORT_TENANT,
+  TransportDelivery,
+  TransportUser,
+  type ChannelTransportApp,
+  type ChannelTransportContext,
+  type ChannelTransportHarness,
+  type ChannelTransportScope,
+  type ChannelTransportTarget,
+  type SeenResume,
+  type TransportAnswer,
+  type TransportChannel,
+  type TransportNotice,
+  type TransportPollOutcome,
+  type TransportSendAsk,
+  type TransportWebhookRequest,
+} from "./channel-transport-data.js";
 export { StoreCapability } from "./store-capability.js";
 export {
   runConformanceSabotage,

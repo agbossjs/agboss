@@ -290,4 +290,64 @@ describe("channel 6: PII policies and ceilings", () => {
     // a node the new build dropped from its nodes is no ceiling
     expect(lines(at({ maxVisits: 5 }), { nodes: { a: node(), b: node() } })).toEqual([]);
   });
+
+  it("#1525: adding or tightening a loop policy on an agent at or after the resting point", () => {
+    type Policy = NonNullable<ResumeAgentLoop["loopPolicy"]>;
+    const policy = (over: Partial<Policy> = {}): Policy => ({
+      identicalCalls: { remindAt: 2, failAt: 3 },
+      consecutiveErrors: { failAt: 4 },
+      windowSize: 5,
+      ignoreTools: ["poll"],
+      ...over,
+    });
+    const agent = (loopPolicy?: Policy, where = "c") =>
+      withNode(
+        where,
+        node({ kind: "agent", agent: loop(loopPolicy === undefined ? {} : { loopPolicy }) }),
+      );
+
+    expect(lines(agent(policy()), agent(policy()))).toEqual([]);
+    expect(lines(agent(), agent(policy()))).toEqual([
+      "resume.tightened-limit b: c: loopPolicy.identicalCalls.failAt is 3 now, was unbounded",
+      "resume.tightened-limit b: c: loopPolicy.identicalCalls.remindAt is 2 now, was unbounded",
+      "resume.tightened-limit b: c: loopPolicy.consecutiveErrors.failAt is 4 now, was unbounded",
+    ]);
+    // dropping or loosening it is no problem
+    expect(lines(agent(policy()), agent())).toEqual([]);
+    expect(
+      lines(
+        agent(policy()),
+        agent(
+          policy({
+            identicalCalls: { failAt: 4 },
+            consecutiveErrors: { remindAt: 3, failAt: 5 },
+            windowSize: 4,
+            ignoreTools: ["poll", "ping"],
+          }),
+        ),
+      ),
+    ).toEqual([
+      "resume.tightened-limit b: c: loopPolicy.consecutiveErrors.remindAt is 3 now, was unbounded",
+    ]);
+    expect(
+      lines(
+        agent(policy()),
+        agent(
+          policy({
+            identicalCalls: { remindAt: 2, failAt: 2 },
+            windowSize: 6,
+            ignoreTools: [],
+          }),
+        ),
+      ),
+    ).toEqual([
+      "resume.tightened-limit b: c: loopPolicy.identicalCalls.failAt is 2 now, was 3",
+      "resume.tightened-limit b: c: loopPolicy.windowSize is 6 now, was 5",
+      "resume.tightened-limit b: c: loopPolicy counts poll now, it ignored it",
+    ]);
+    // the resting node counts, a node before it does not
+    expect(lines(agent(undefined, "b"), agent(policy(), "b"))).toHaveLength(3);
+    expect(lines(agent(undefined, "a"), agent(policy(), "a"))).toEqual([]);
+    expect(lines(agent(policy({ windowSize: 1 }), "a"), agent(policy(), "a"))).toEqual([]);
+  });
 });

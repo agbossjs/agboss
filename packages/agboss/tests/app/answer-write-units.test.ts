@@ -54,7 +54,7 @@ describe("#1492 recordedOnStore", () => {
     }
   });
 
-  it("a poll's answer is the claim-fenced write under the token of its claim, never the resolve", async () => {
+  it("a poll's answer is the claim-fenced write under the token of its claim, never the resolve — with who gave it (#1520)", async () => {
     const { pauses, resolve, resolveOnPoll } = store();
 
     await recordedOnStore(pauses, write(PauseResolution.DecidedOnPoll, "token-1"));
@@ -66,8 +66,28 @@ describe("#1492 recordedOnStore", () => {
       AT,
       NO_RECIPIENTS,
       "token-1",
+      APPROVED_BY_MANAGER.actor,
     );
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a poll's answer that names no one hands the store no actor (#1520)", async () => {
+    const { pauses, resolveOnPoll } = store();
+
+    await recordedOnStore(pauses, {
+      ...write(PauseResolution.DecidedOnPoll, "token-1"),
+      answer: { decision: { approved: true }, actor: undefined },
+    });
+
+    expect(resolveOnPoll).toHaveBeenCalledWith(
+      "default",
+      "p1",
+      { decision: { approved: true }, actor: undefined },
+      AT,
+      NO_RECIPIENTS,
+      "token-1",
+      undefined,
+    );
   });
 
   it("a poll's answer with no claim token writes nothing: it is a bug of the caller", () => {

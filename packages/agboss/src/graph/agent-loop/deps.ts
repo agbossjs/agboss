@@ -18,7 +18,7 @@ import type { RuntimeGuardrail } from "../../guardrails/runtime.js";
 import type { ToolInterceptorChains } from "../../tool-interceptors/runtime.js";
 import type { ToolCallApproval } from "./approval.js";
 import type { JudgePoints } from "./judge-points.js";
-import type { AgentLoopLimits } from "./limits.js";
+import type { AgentLoopLimits, ResolvedLoopPolicy } from "./limits.js";
 import type { JudgeOutputShape, RunnableJudge } from "../../components/judge-decorators.js";
 
 /** Everything needed to run one configured agent. */
@@ -31,6 +31,8 @@ export interface AgentDefinition {
   /** How it answers with its `output` (S6); none for a text agent. */
   readonly answerTools: AnswerTools;
   readonly limits: AgentLoopLimits;
+  /** Its declared spin protection (#1525); absent: its loop is never stopped or reminded for repeating itself. */
+  readonly loopPolicy?: ResolvedLoopPolicy;
   /**
    * What its model reads of one tool result (a tool without its own) and of each context-mode
    * knowledge block at most (#336): its workflow's `defaults.tools.maxResultSize`, else 128 KB.
