@@ -9739,7 +9739,7 @@ export interface SteerOutput {
 // @public
 export interface SteerRecorded {
     // (undocumented)
-    readonly superseded?: PendingSteer | undefined;
+    readonly superseded: PendingSteer | undefined;
 }
 
 // @public

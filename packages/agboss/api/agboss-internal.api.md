@@ -83,6 +83,7 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
     readonly replies: ReplyReaderParts;
+    readonly steering: SteerSeam;
     readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
@@ -4943,8 +4944,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
-// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "createWorkflowDeps".
+// src/app/budget-listing.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/app/execution-control.ts - (ae-undocumented) Missing documentation for "threadId".
