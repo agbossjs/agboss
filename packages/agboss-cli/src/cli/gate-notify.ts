@@ -77,13 +77,10 @@ export async function notified(
   const lines = policy.gates?.[trigger]?.notify;
   if (lines === undefined) return outcome;
   if (isUnderReview)
-    return {
-      ...outcome,
-      warnings: [
-        ...(outcome.warnings ?? []),
-        `notify (${lines.channel}): not sent under --pr — the policy read is the pull request's own, which names no channel the gate trusts`,
-      ],
-    };
+    return warned(
+      outcome,
+      `notify (${lines.channel}): not sent under --pr — the policy read is the pull request's own, which names no channel the gate trusts`,
+    );
   const env = trustedEnvOf(context.io);
   const notice = noticeOf(trigger, outcome, env);
   if (notice === undefined) return outcome;
@@ -92,10 +89,11 @@ export async function notified(
     return { ...outcome, result: { ...(outcome.result as object), notified: said } };
   } catch (error) {
     // the error as it names itself (`NotifyError: …`, `TypeError: fetch failed`): never a body the channel answered
-    const why = String(error);
-    return {
-      ...outcome,
-      warnings: [...(outcome.warnings ?? []), `notify (${lines.channel}): not sent — ${why}`],
-    };
+    return warned(outcome, `notify (${lines.channel}): not sent — ${String(error)}`);
   }
+}
+
+/** The outcome with one more warning. */
+function warned(outcome: CommandOutcome, warning: string): CommandOutcome {
+  return { ...outcome, warnings: [...(outcome.warnings ?? []), warning] };
 }
