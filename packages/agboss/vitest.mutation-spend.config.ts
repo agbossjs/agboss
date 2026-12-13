@@ -21,6 +21,8 @@ export default defineConfig({
       "tests/models/streaming/*usage*.test.ts",
       // #1517: the cache and the one-hour writes of a call, and Anthropic's usage read from a body
       "tests/models/anthropic/anthropic-{driver,stream}.test.ts",
+      // #1518: the tokens of a Gemini body, for the provider's token rate limit
+      "tests/models/gemini/gemini-tokens.test.ts",
       "tests/app/{restored-usage,router-spend,pause-extension,pause-expiry-log-levels,queued-child-spend-units}.test.ts",
       "tests/app/remote-child-*.test.ts",
       "tests/flow/context/spend.test.ts",

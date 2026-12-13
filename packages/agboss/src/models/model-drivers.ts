@@ -249,3 +249,9 @@ export function AnthropicDriver(options: AnthropicDriverOptions): ChatModelDrive
   });
   return recorded(driver, "AnthropicDriver", options, ANTHROPIC_DRIVER_KEYS);
 }
+export {
+  GeminiDriver,
+  VertexGeminiDriver,
+  type GeminiDriverOptions,
+  type VertexGeminiDriverOptions,
+} from "./gemini/gemini-drivers.js";

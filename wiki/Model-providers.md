@@ -103,6 +103,8 @@ never asked at startup.
 | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OpenAiCompatibleDriver({ baseUrl, apiKey?, headers?, requestFields? })`  | any OpenAI-compatible server (OpenAI, LiteLLM, vLLM, Ollama, Groq, DeepSeek, …): the Chat Completions API and `GET /models`; `requestFields` are extra body fields                                        |
 | `OpenRouterDriver({ apiKey, baseUrl?, headers?, routing?, transforms? })` | OpenRouter's dialect: `reasoning: { effort \| max_tokens, exclude }`, `usage: { include: true }` (the cost in every answer), `cache_control` markers for Anthropic and Google models                      |
+| `GeminiDriver({ apiKey, baseUrl?, headers? })`                            | Gemini on Google AI Studio, with no SDK: `generateContent` and `streamGenerateContent?alt=sse`, the key in `x-goog-api-key`; tools, `thoughtSignature`, thinking, files, exact usage — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
+| `VertexGeminiDriver({ project, location, credentials, tokenUrl?, headers? })` | the same wire on Vertex AI (a region or `global`), authenticated by a service-account key exchanged for an OAuth2 token, signed with `node:crypto` — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
 | `DecisionsDriver({ baseUrl, apiKey?, headers?, path?, knownModels? })`    | OpenRouter's Decisions API: the decision models (`DECISION_MODELS`: `typesafe/jev-*`, `openai/gpt-6-luna-decisions`, pplx-decider, Clef, …) for **decisions only** — routers, guardrails, judges; no chat |
 | `AnthropicDriver({ apiKey, baseUrl?, anthropicVersion?, betas?, headers? })` | Anthropic's own API, no SDK (#1517): `POST /v1/messages` (JSON and SSE) and `GET /v1/models`, native `cache_control`, `thinking` blocks, image and PDF blocks |
 | a transport class                                                         | `complete(request)`, below — an SDK, a corporate gateway                                                                                                                                                  |
@@ -169,6 +171,99 @@ provider's connection, so every call keeps the provider's `timeout`, `retryPolic
   fails mid-way charges the input tokens `message_start` reported and the output counted from what came.
 - **Snapshot.** `message.model` is the model that served the call: the manifest's `modelSnapshot` guard (#1461)
   compares it with the sealed one.
+
+### Gemini on AI Studio and Vertex AI (#1518)
+
+Two drivers speak Gemini's own API, with no `@google/genai` and no `google-auth-library`: one wire, two
+ways to sign in. Both give the agent's tool loop, streamed or not, the thinking settings of the model,
+images, PDFs and audio, and the exact usage of every answer.
+
+```ts file=src/model-providers/gemini.model-provider.ts
+import { env, secret } from "@agboss/core";
+import {
+  GeminiDriver, ModelCost, ModelProvider, PromptCaching, Reasoning, VertexGeminiDriver,
+} from "@agboss/core/models";
+import { seconds, usd } from "@agboss/core/units";
+
+const PRICES = ModelCost.fromPrices({
+  "gemini-2.5-flash": { inputPerMillion: usd(0.3), outputPerMillion: usd(2.5), cacheReadPerMillion: usd(0.075) },
+});
+
+@ModelProvider({
+  name: "gemini-model-provider",
+  description: "Gemini on Google AI Studio",
+  driver: GeminiDriver({ apiKey: secret("GEMINI_API_KEY") }), // baseUrl? for a proxy or a stub
+  timeout: seconds(60),
+  maxStreamDuration: seconds(300),
+  cost: PRICES,
+  reasoning: Reasoning.off(),
+  promptCaching: PromptCaching.off(),
+})
+export class GeminiModelProvider {}
+
+@ModelProvider({
+  name: "vertex-model-provider",
+  description: "Gemini on Vertex AI, in a region",
+  driver: VertexGeminiDriver({
+    project: env("GCP_PROJECT"),                  // text or env(…); describe prints it
+    location: "europe-west4",                     // a region, or "global"
+    credentials: secret("GCP_SERVICE_ACCOUNT_JSON"), // the key's JSON, in a secret — never a file on the machine
+  }),
+  timeout: seconds(60),
+  maxStreamDuration: seconds(300),
+  cost: PRICES,
+  reasoning: Reasoning.off(),
+  promptCaching: PromptCaching.off(),
+})
+export class VertexModelProvider {}
+```
+
+- **Endpoints.** AI Studio: `https://generativelanguage.googleapis.com/v1beta` (`baseUrl` replaces it).
+  Vertex: `https://<location>-aiplatform.googleapis.com/v1/projects/<project>/locations/<location>/publishers/google`,
+  or `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/publishers/google` for
+  `"global"`. A `project` or `location` that holds anything but letters, digits and `. _ : -` is refused: it
+  would change the URL. The model name is the model id (`gemini-2.5-flash`, a `models/` prefix is dropped).
+- **Credentials, never ambient.** The driver reads the service-account key only from its `credentials`
+  secret; it does not probe a metadata server or `~/.config/gcloud`. `describe` prints the project and the
+  region, never a key. The key is parsed once: `client_email` and an RSA `private_key` that signs.
+  A malformed key fails the start and `agboss gate check --models` with the field that is wrong and none of
+  its bytes (`JSON.parse`'s own message quotes its input, so it is never shown).
+- **The token.** An RS256 assertion (`scope: cloud-platform`, `iat`, `exp = iat + 3600`) is exchanged at the
+  key's `token_uri` (`tokenUrl` overrides it; https only) through the provider's own `fetch` — its timeout,
+  retry policy and breaker, and inside the model transport, so an eval that blocks tool HTTP still
+  reaches the token endpoint. One token is kept per provider; a token with less than five minutes left is
+  exchanged anew, single-flight on the runtime clock, so concurrent calls make one exchange and none is
+  dropped; a refresh that fails while the token is still good does not fail the call. A `401` from the API
+  drops the token and the call is sent once more with a new one.
+- **Thinking.** `Reasoning.on({ budget: { tokens } })` is `thinkingBudget` on Gemini 2.5 (the budget is
+  counted on top of `maxTokens`, so `maxOutputTokens` is their sum; `Reasoning.off()` is a budget of 0 on
+  Flash and Flash-Lite, and is refused on 2.5 Pro). `Reasoning.on({ effort })` is `thinkingLevel`
+  (`minimal`, `low`, `medium`, `high`) on Gemini 3, whose `maxTokens` holds the thinking and the answer
+  together; a model that does not think takes neither. What the model cannot take is `model.unsupported-setting`
+  at start — nothing is replaced by a nearby setting.
+- **Tools and `thoughtSignature`.** Tools go as `functionDeclarations` with their JSON Schema, sorted by
+  name; `tool_choice` as `toolConfig`; a JSON-schema `response_format` as `responseJsonSchema` (not together
+  with tools, which Gemini does not take). Gemini 3 signs the thinking behind a function call
+  (`thoughtSignature`) and wants it back with that call: it travels on the tool call itself, with the model that
+  signed it, through every copy the loop makes, and is sent back to that model only. A call another model
+  made, or a Gemini of another name, goes without one.
+- **Files.** Images (PNG, JPEG, WebP, HEIC, HEIF), PDF, audio (WAV, MP3, AIFF, AAC, OGG, FLAC) and video
+  go as `inlineData`; any other type is `model.unsupported-input`, never retried.
+- **Usage and cost.** `inputTokens` is `promptTokenCount` (it already includes the cached tokens),
+  `outputTokens` is `candidatesTokenCount + thoughtsTokenCount` (the thinking is billed as output and left out
+  of the candidates), `cacheReadTokens` is `cachedContentTokenCount`, `cacheWriteTokens` is 0. The
+  ledger, `@Budget` and the token rate limit (`perMinute.tokens`, read from `totalTokenCount`) all see the thinking.
+  Prices come from the provider's `cost` table: Gemini reports no cost of its own.
+- **Caching.** Gemini 2.5 and later cache a repeated prefix on their own and report it as
+  `cachedContentTokenCount`; no request setting asks for it, so an explicit `PromptCaching.on(…)` on a Gemini
+  model is `model.unsupported-setting`, while the provider's default (automatic) caching stays silent.
+- **Failures.** A `429` / `RESOURCE_EXHAUSTED` is `ModelFailure.RateLimited`, `5xx` / `UNAVAILABLE` / `INTERNAL`
+  a server's, `DEADLINE_EXCEEDED` a timeout; a request error (`400`, `403`, `404`) is not retried and not the
+  provider's. A stream has no `[DONE]`: it is complete when a candidate says why it ended
+  (`finishReason`), and one that ends without it is a failed call. An answer that ends with
+  `MALFORMED_FUNCTION_CALL`, `OTHER` or any reason that is no answer fails the call — its tokens still charged —
+  and is never handed on as a short reply. `modelVersion` is the model the API says it served: a sealed
+  `modelSnapshot` ([ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)) holds the reply to it.
 
 ## A custom transport: `complete(request)` (#385)
 

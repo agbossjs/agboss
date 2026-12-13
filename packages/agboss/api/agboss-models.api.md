@@ -232,6 +232,18 @@ export interface FixedRetryOptions {
 }
 
 // @public
+export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver;
+
+// @public
+export interface GeminiDriverOptions {
+    // (undocumented)
+    readonly apiKey: SecretRef;
+    readonly baseUrl?: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+}
+
+// @public
 export interface JevDecisionRequest {
     // (undocumented)
     readonly model: string;
@@ -327,6 +339,7 @@ export interface ModelDriver<TKind extends ModelKind = ModelKind> {
     readonly [driverBrand]: true;
     readonly describes: string;
     readonly dialect: string;
+    readonly endpointOf?: (parameters: Readonly<Record<string, string>>) => string;
     readonly kind: TKind;
     readonly requestFields: Readonly<Record<string, unknown>>;
     readonly settings: ModelDriverSettings;
@@ -340,6 +353,7 @@ export interface ModelDriverSettings {
     readonly baseUrl: TextSetting;
     // (undocumented)
     readonly headers?: DriverHeaders | undefined;
+    readonly parameters?: Readonly<Record<string, TextSetting>> | undefined;
 }
 
 // @public
@@ -970,6 +984,19 @@ export interface TransportModelProviderOptions<D extends readonly Token[] = read
 // @public
 export type TransportModelProviderType<D extends readonly Token[]> = abstract new (...args: ResolvedAll<D>) => ModelProviderHandler & Required<Pick<ModelProviderHandler, "complete">>;
 
+// @public
+export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatModelDriver;
+
+// @public
+export interface VertexGeminiDriverOptions {
+    readonly credentials: SecretRef;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly location: TextSetting;
+    readonly project: TextSetting;
+    readonly tokenUrl?: TextSetting;
+}
+
 // @public (undocumented)
 export interface WireContentPart {
     readonly [field: string]: unknown;
@@ -1094,6 +1121,9 @@ export interface WireTool {
 // src/models/cost.ts - (ae-undocumented) Missing documentation for "cacheReadPerMillion".
 // src/models/cost.ts - (ae-undocumented) Missing documentation for "cacheWritePerMillion".
 // src/models/cost.ts - (ae-undocumented) Missing documentation for "ModelCost".
+// src/models/gemini/gemini-drivers.ts - (ae-undocumented) Missing documentation for "apiKey".
+// src/models/gemini/gemini-drivers.ts - (ae-undocumented) Missing documentation for "headers".
+// src/models/gemini/gemini-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/handler.ts - (ae-undocumented) Missing documentation for "model".
 // src/models/handler.ts - (ae-undocumented) Missing documentation for "questions".
 // src/models/messages.ts - (ae-undocumented) Missing documentation for "role".

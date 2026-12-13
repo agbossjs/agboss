@@ -9,6 +9,7 @@ import type { OptionKeys } from "../../src/components/option-keys.js";
 import * as application from "../../src/components/option-lists/application.js";
 import * as components from "../../src/components/option-lists/components.js";
 import * as flow from "../../src/components/option-lists/flow.js";
+import * as gemini from "../../src/components/option-lists/gemini.js";
 import * as infrastructure from "../../src/components/option-lists/infrastructure.js";
 import * as pauses from "../../src/components/option-lists/pauses.js";
 
@@ -547,6 +548,14 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
     keys: ["order", "only", "ignore", "sort", "quantizations", "allowFallbacks"],
   },
 };
+const GEMINI: Readonly<Record<string, Shape>> = {
+  GEMINI_DRIVER_KEYS: {
+    keys: ["apiKey", "baseUrl", "headers"],
+  },
+  VERTEX_GEMINI_DRIVER_KEYS: {
+    keys: ["project", "location", "credentials", "tokenUrl", "headers"],
+  },
+};
 const PAUSES: Readonly<Record<string, Shape>> = {
   CHANNEL_INTERPRETER_KEYS: {
     keys: ["name", "description", "model", "modelProvider", "prompt", "promptVariables", "deps"],
@@ -619,6 +628,7 @@ describe("#1356: the key lists of the decorators' options", () => {
     ["application", application, APPLICATION],
     ["components", components, COMPONENTS],
     ["flow", flow, FLOW],
+    ["gemini", gemini, GEMINI],
     ["infrastructure", infrastructure, INFRASTRUCTURE],
     ["pauses", pauses, PAUSES],
   ] as const)("%s: every list is exactly its keys", (_name, lists, expected) => {
