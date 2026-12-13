@@ -1,4 +1,4 @@
-import { END, MemorySaver, START, StateGraph } from "@langchain/langgraph";
+import { END, MemorySaver, START, StateGraph } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CompensationEntryStatus, type CompensationEntry } from "../../../src/flow/compensation.js";
 import { entriesInCheckpoint } from "../../../src/flow/runtime/compensation/checkpoint-entries.js";

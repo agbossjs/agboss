@@ -5,8 +5,7 @@ import { argsDigestOf } from "../../../src/graph/agent-loop/move-entries.js";
  * pauses at the approval node; a boundary with no move adds no message; a move without unreadable calls adds
  * no unreadable-call keys, and one with them counts them.
  */
-import { AIMessage } from "@langchain/core/messages";
-import { Send } from "@langchain/langgraph";
+import { AIMessage, Send } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import {
   awaitingApproval,

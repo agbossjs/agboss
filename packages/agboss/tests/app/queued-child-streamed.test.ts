@@ -5,7 +5,7 @@
  * its checkpoint holds, what it streams); the budgets, the recorder and the drain are the real ones, over a
  * ledger that lists what it was asked to save.
  */
-import { Command, MemorySaver } from "@langchain/langgraph";
+import { Command, MemorySaver } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { ExecutionPausedError } from "../../src/app/lease-stopped.js";

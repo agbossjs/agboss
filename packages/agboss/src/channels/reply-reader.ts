@@ -1,6 +1,6 @@
 import { PauseError } from "../core/error-families/pause-errors.js";
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
+import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
+import { AIMessage, HumanMessage, SystemMessage } from "../langchain-adapter/messages.js";
 import type { ChatDefaults, ModelSettings, ResolvedModelSettings } from "../config/types.js";
 import type { Class } from "../components/injection.js";
 import { recordUsage, type UsageRecord } from "../finops/usage.js";

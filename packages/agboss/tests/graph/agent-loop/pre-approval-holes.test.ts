@@ -85,7 +85,7 @@ describe("#1295c: a tool the agent does not have", () => {
     const node = makePrepareNode({
       agent: { name: "coder", tools: [] },
     } as never);
-    const move = (await import("@langchain/core/messages")).AIMessage;
+    const move = (await import("../../../src/langchain-adapter/messages.js")).AIMessage;
     const state = {
       ...(await stateOfEmpty()),
       move: new move({

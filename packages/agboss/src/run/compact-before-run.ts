@@ -1,5 +1,5 @@
 import { budgetLeftOf } from "../finops/cost-report.js";
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import { memoryPlanOf } from "../memory/plan.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Compacted, CompactionOutcome } from "./compaction.js";

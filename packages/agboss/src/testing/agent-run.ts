@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
 import { meterOf } from "../budgets/execution-budgets.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { Class } from "../components/injection.js";

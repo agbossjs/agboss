@@ -1,5 +1,5 @@
 import { AGBossError, type MessageErrorOptions } from "../core/errors.js";
-import { Command } from "@langchain/langgraph";
+import { Command } from "../langchain-adapter/graph.js";
 import { ExecutionStatus } from "../app/types.js";
 import type { ExecutionDeadline } from "../budgets/execution-deadline.js";
 import type { ExecutionBudgetRecord } from "../budgets/execution-budgets.js";

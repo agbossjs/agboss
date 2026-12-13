@@ -4,7 +4,7 @@ import { usd } from "../../src/units/index.js";
  * arguments names every paid detection that led to it (the loop's own, the call's, each text searched), so the
  * failed step's usage records and the ledger agree.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { maskedRequest, outgoingMove } from "../../src/graph/agent-loop/model-pii.js";

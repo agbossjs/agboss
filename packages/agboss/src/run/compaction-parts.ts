@@ -1,4 +1,4 @@
-import { HumanMessage, SystemMessage, type AIMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage, type AIMessage } from "../langchain-adapter/messages.js";
 import { chargedCall } from "../finops/charged-call.js";
 import type { ModelBinding } from "../llm/registry.js";
 import type { ModelCompactionInUse } from "../memory/plan.js";

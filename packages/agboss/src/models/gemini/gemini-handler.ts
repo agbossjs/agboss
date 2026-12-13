@@ -1,4 +1,4 @@
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseChatModel } from "../../langchain-adapter/models.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";

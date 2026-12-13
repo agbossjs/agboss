@@ -4,7 +4,7 @@
  * the step fails with `StepError.ModelFileLimit` before any model call.
  */
 import { StepError } from "../../../src/core/error-families/step-errors.js";
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { ModelFileLimit } from "../../../src/files/model-files.js";
 

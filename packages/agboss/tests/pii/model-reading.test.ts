@@ -7,7 +7,7 @@
  * criterion and instructions masked before its model reads them.
  */
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { componentOf } from "../../src/components/metadata.js";
 import { JudgeReading } from "../../src/graph/agent-loop/judge-reading.js";

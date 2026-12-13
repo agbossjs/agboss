@@ -5,8 +5,7 @@ import { usd } from "../../../src/units/index.js";
  * checked against — the whole usage so far, the flow's path and the loop's own spend — so that a tool result's
  * files are never read past a budget the step has already used up.
  */
-import { AIMessage } from "@langchain/core/messages";
-import { Send } from "@langchain/langgraph";
+import { AIMessage, Send } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
 import { routeToActions } from "../../../src/graph/agent-loop/boundary.js";

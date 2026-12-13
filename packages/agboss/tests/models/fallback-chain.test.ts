@@ -2,9 +2,13 @@
  * #1313c: a provider's `fallback` — a chain `A → B → C` with the model each hop is asked for, the
  * rules that refuse a cycle and a fallback of the other kind, and which failures go to the next hop.
  */
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
+import {
+  BaseChatModel,
+  AIMessage,
+  HumanMessage,
+  type BaseMessage,
+  type ChatResult,
+} from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { fallbackMarkOf } from "../../src/finops/fallback-mark.js";
 import { fallbackCycleOf, fallbackHopsOf } from "../../src/models/fallback-chain.js";

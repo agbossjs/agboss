@@ -1,4 +1,4 @@
-import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
+import { awaitAllCallbacks } from "../langchain-adapter/runnables.js";
 import type { Span, TracerProvider } from "@opentelemetry/api";
 import type { TraceLinkContext, TraceMask, TracingAdapter } from "./types.js";
 

@@ -1,6 +1,5 @@
 import { StepError } from "../../../core/error-families/step-errors.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { RunnableLambda } from "@langchain/core/runnables";
+import { type RunnableConfig, RunnableLambda } from "../../../langchain-adapter/runnables.js";
 import type { Class } from "../../../components/injection.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import { declarationOf } from "../../decorators/declaration.js";

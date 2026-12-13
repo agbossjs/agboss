@@ -4,7 +4,17 @@
 
 ```ts
 
+import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
+import { ChannelVersions } from '@langchain/langgraph-checkpoint';
+import { Checkpoint } from '@langchain/langgraph-checkpoint';
+import { CheckpointListOptions } from '@langchain/langgraph-checkpoint';
+import { CheckpointMetadata } from '@langchain/langgraph-checkpoint';
+import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
+import { copyCheckpoint } from '@langchain/langgraph-checkpoint';
 import type { DatabaseSync } from 'node:sqlite';
+import { emptyCheckpoint } from '@langchain/langgraph-checkpoint';
+import { PendingWrite } from '@langchain/langgraph-checkpoint';
+import { RunnableConfig } from '@langchain/core/runnables';
 import type { z } from 'zod';
 
 // @public
@@ -398,6 +408,8 @@ export interface AuditEventStep {
     readonly visitNumber: number;
 }
 
+export { BaseCheckpointSaver }
+
 // @public
 export function blockKeyOf(scope: ErasureScope): string;
 
@@ -465,6 +477,16 @@ export const cancelTreeOf: (key: Pick<EffectKeyFields, "tenantId" | "leaseExecut
     readonly tenantId: string;
     readonly rootExecutionId: string;
 };
+
+export { ChannelVersions }
+
+export { Checkpoint }
+
+export { CheckpointListOptions }
+
+export { CheckpointMetadata }
+
+export { CheckpointTuple }
 
 // @public
 export interface ChildExecutionEnd {
@@ -788,6 +810,8 @@ export interface ComponentRecord {
     readonly schemaHash: string | undefined;
 }
 
+export { copyCheckpoint }
+
 // @public
 export enum CostCategory {
     // (undocumented)
@@ -985,6 +1009,8 @@ export function effectKeyOf<TFingerprint>(executionContext: ExecutionContext, na
 
 // @public
 export type EffectKeyOptions<TFingerprint = unknown> = FingerprintedKeyOptions<TFingerprint> | UnfingerprintedKeyOptions | OutboundCallKeyOptions;
+
+export { emptyCheckpoint }
 
 // @public
 export interface EndedChildRecord {
@@ -2697,6 +2723,8 @@ export interface PendingQuestion extends PendingPauseBase {
     readonly kind: PauseKind.ExternalTask;
 }
 
+export { PendingWrite }
+
 // @public
 export enum PiiKeyPurpose {
     ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
@@ -2898,6 +2926,8 @@ export function rootExecutionIdOf(configurable: Readonly<Record<string, unknown>
 
 // @public
 export const routeSignatureOf: (path: readonly string[]) => string;
+
+export { RunnableConfig }
 
 // @public
 export const RUNTIME_CLOCK: InjectionToken<Clock>;

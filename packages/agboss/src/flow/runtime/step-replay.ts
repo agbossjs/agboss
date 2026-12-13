@@ -1,4 +1,4 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { canonicalDigest } from "../../trust/canonical.js";
 import { currentFrame, executionsFromRootOf, type FrameSpec } from "../context/frame.js";
 import { isCodeRouterNode, type RuntimeGraph, type RuntimeNode } from "./graph-model.js";

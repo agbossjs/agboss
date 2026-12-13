@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sortedJson } from "../../flow/runtime/json.js";
 import { PreparedFrom, type CallDecision, type PreparedCall } from "./state.js";
 import { callsOf, invalidCallsOf, type ToolCallRequest } from "./deps.js";
-import type { AIMessage } from "@langchain/core/messages";
+import type { AIMessage } from "../../langchain-adapter/messages.js";
 
 /**
  * Per-move channels by call id (#1295c): a key set to `undefined` is dropped, so a call id the

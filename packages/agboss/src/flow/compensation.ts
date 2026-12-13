@@ -6,7 +6,7 @@ import type { FrameSpec } from "./context/frame.js";
 import type { RuntimeNode } from "./runtime/graph-model.js";
 import type { NodeValue } from "./runtime/scope.js";
 import type { CompensationParts } from "./runtime/compensation/registry.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../langchain-adapter/runnables.js";
 import { extractRunContext } from "../core/run-context.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { DtoClass } from "../dto/types.js";

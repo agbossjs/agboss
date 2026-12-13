@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@langchain/core/language_models/base";
+import type { ToolDefinition } from "../langchain-adapter/models.js";
 import { inputJsonSchema } from "../dto/schema.js";
 import type { AnyTool, ToolOutput } from "./types.js";
 import { describedToolOf, toolParametersOf, toolRefusalText } from "./tool-trust.js";

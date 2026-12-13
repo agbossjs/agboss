@@ -2,7 +2,7 @@
  * #1401: the checkpointer is sealed only when the application names its `piiSecret` and the key is not an
  * instance's own; the rotation's previous key goes with it.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { SealingCheckpointSaver } from "../../src/app/sealed-checkpointer.js";

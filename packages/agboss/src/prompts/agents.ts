@@ -1,4 +1,4 @@
-import type { MessageContent } from "@langchain/core/messages";
+import type { MessageContent } from "../langchain-adapter/messages.js";
 import { mergeContent } from "../graph/multimodal.js";
 import { preferInsteadText, toolRefusalText } from "../tools/index.js";
 

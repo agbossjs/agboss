@@ -6,7 +6,7 @@ import { usd } from "../../src/units/index.js";
  * finished does not), a child workflow's loops are found below its node and on its own thread, a step that waits
  * at its own interrupt has none, and every branch's spend is counted once.
  */
-import { INTERRUPT } from "@langchain/langgraph";
+import { INTERRUPT } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { childGraphOf, waitingForOf } from "../../src/flow/runtime/child-thread.js";

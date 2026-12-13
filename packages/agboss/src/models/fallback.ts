@@ -1,4 +1,4 @@
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage } from "../langchain-adapter/messages.js";
 import { costOf, extractTokenUsage } from "../finops/usage.js";
 import { FALLBACK_MARK, isRecord } from "../finops/fallback-mark.js";
 import { priceOf } from "./cost.js";

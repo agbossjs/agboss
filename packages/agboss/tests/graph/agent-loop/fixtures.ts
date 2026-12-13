@@ -12,8 +12,13 @@ import { systemClock } from "../../../src/infrastructure/clock.js";
  * kill-and-resume child process (`loop-process.ts`) can load it too.
  */
 import { DEFAULT_CONTEXT_VALUES } from "../../../src/flow/context/context-values.js";
-import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import { Command, MemorySaver, type BaseCheckpointSaver } from "@langchain/langgraph";
+import {
+  ToolMessage,
+  type BaseMessage,
+  Command,
+  MemorySaver,
+  type BaseCheckpointSaver,
+} from "../../../src/langchain-adapter/index.js";
 import {
   agentLoopGraph,
   loopInputOf,

@@ -5,7 +5,7 @@
  * never runs; the approver sees the masked arguments; a rewrite of a hook is what is approved and
  * run; a resume and a restart at the approval reuse what was decided.
  */
-import { MemorySaver } from "@langchain/langgraph";
+import { MemorySaver } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ToolCallDecision } from "../../../src/tool-interceptors/decision.js";
 import type {

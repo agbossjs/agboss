@@ -3,7 +3,7 @@
  * redacts a solid 6324 x 6324 PNG (about 40 MP, ~18 KiB) with that many model-given regions and reports
  * its peak resident memory in MB (IPC; stdout is only logs).
  */
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../../src/langchain-adapter/testing.js";
 import sharp from "sharp";
 import { sha256Of } from "../../src/files/file-bytes.js";
 import { redacted } from "../../src/files/model-image-redactor-work.js";

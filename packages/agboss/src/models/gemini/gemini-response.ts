@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ToolCall } from "@langchain/core/messages";
+import type { ToolCall } from "../../langchain-adapter/messages.js";
 import { FinishReason } from "../finish-reason.js";
 import { signedCall } from "./gemini-signature.js";
 

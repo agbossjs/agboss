@@ -1,5 +1,5 @@
 /** #899 §9: a part is shown as `{ kind, mediaType, filename?, sizeBytes, sha256 }` in events, traces and cassettes. */
-import { HumanMessage } from "@langchain/core/messages";
+import { HumanMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { redactedFilesIn, withoutInlineBytes } from "../../src/a2a/files/a2a-file-scrub.js";
 import { blockOfPart, partMetaOf } from "../../src/models/content.js";

@@ -4,7 +4,7 @@ import {
   type BaseMessage,
   type MessageContent,
   type ToolCall,
-} from "@langchain/core/messages";
+} from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { partOfBlock } from "../content.js";
 import { inlineDataOf, type GeminiInlineData } from "./gemini-parts.js";

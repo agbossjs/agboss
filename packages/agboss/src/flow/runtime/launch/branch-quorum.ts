@@ -1,7 +1,7 @@
 import type { CodeBound } from "../../../infrastructure/code-timeout.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
+import type { BaseCheckpointSaver } from "../../../langchain-adapter/checkpoints.js";
 import type { Class } from "../../../components/injection.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import type { UsageRecord } from "../../../finops/usage.js";

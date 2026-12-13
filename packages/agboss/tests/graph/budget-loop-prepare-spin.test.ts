@@ -3,7 +3,7 @@
  * `identicalCalls.failAt` fails the move with `LimitError.ToolSpin`, and the error carries what the loop
  * spent so far and what this preparing spent — the PII search of the very call that spun.
  */
-import { AIMessage } from "@langchain/core/messages";
+import { AIMessage } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import { LimitError } from "../../src/index.js";
 import { usd } from "../../src/units/index.js";

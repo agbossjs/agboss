@@ -2,8 +2,7 @@
  * #1471, decision 25 — a checkpoint write that is in flight when its tree's erasure completes does not survive it:
  * the in-memory saver's write awaits before it stores, so the refusal brackets the await.
  */
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { emptyCheckpoint } from "@langchain/langgraph";
+import { type RunnableConfig, emptyCheckpoint } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryCheckpointSaver } from "../../src/infrastructure/in-memory-checkpoint-saver.js";

@@ -1,5 +1,9 @@
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { BaseCheckpointSaver, MemorySaver, emptyCheckpoint } from "@langchain/langgraph";
+import {
+  BaseCallbackHandler,
+  BaseCheckpointSaver,
+  MemorySaver,
+  emptyCheckpoint,
+} from "../../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../../src/app/types.js";
 import { storedChildOf } from "../../../src/flow/runtime/child-identity.js";

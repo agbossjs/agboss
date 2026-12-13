@@ -1,5 +1,10 @@
 /** #1518: the conversation as Gemini's `contents`: its turns, its system instruction, its tool results. */
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { blockOfPart } from "../../../src/models/content.js";
 import { conversationOf } from "../../../src/models/gemini/gemini-contents.js";

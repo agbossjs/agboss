@@ -1,4 +1,4 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import { expect } from "vitest";
 import { hasLatestByStep } from "../../infrastructure/latest-by-step.js";
 import type { CapabilityCheck, ContractCase } from "./define.js";

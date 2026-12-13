@@ -8,7 +8,7 @@ import { usd } from "../../src/units/index.js";
  * the check after the call that asks for tools.
  */
 import { StreamDiscardReason } from "../../src/run/types.js";
-import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, SystemMessage } from "../../src/langchain-adapter/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";

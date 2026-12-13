@@ -1,6 +1,6 @@
 import { LimitError } from "../src/core/error-families/limit-errors.js";
 import { usd } from "../src/units/index.js";
-import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { FakeListChatModel } from "../src/langchain-adapter/testing.js";
 import { describe, expect, it } from "vitest";
 import { BudgetScope, Decision, DecisionModel, Tool } from "../src/index.js";
 import { Text } from "../src/dto/index.js";

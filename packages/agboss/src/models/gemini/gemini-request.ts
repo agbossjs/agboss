@@ -1,4 +1,4 @@
-import type { BaseMessage } from "@langchain/core/messages";
+import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ResolvedModelSettings } from "../../config/types.js";
 import { canonicalToolsOf } from "./gemini-tools.js";

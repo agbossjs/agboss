@@ -3,8 +3,12 @@ import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHECKPOINT_DATA_MAP } from "../store-data-maps.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
-import { BaseCheckpointSaver, copyCheckpoint, type CheckpointTuple } from "@langchain/langgraph";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import {
+  BaseCheckpointSaver,
+  copyCheckpoint,
+  type CheckpointTuple,
+} from "../../langchain-adapter/checkpoints.js";
 import { Injectable } from "../../components/decorators.js";
 import {
   CHECKPOINT_COLUMNS,

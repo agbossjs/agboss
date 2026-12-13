@@ -2,7 +2,7 @@
  * #1356 — what a paid service that is no model leaves in the cost report (#280 S43), the price table of a
  * provider's cost and the usage a state's checkpoint keeps: each read on its own.
  */
-import { emptyCheckpoint, type CheckpointTuple } from "@langchain/langgraph";
+import { emptyCheckpoint, type CheckpointTuple } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { withUsageRead, withUsageReadOf } from "../../src/app/restored-usage.js";
 import { CostSource, ZERO_USAGE, NO_PROVIDER } from "../../src/finops/usage.js";

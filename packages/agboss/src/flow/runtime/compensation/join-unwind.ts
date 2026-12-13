@@ -1,6 +1,6 @@
 import { ExecutionError } from "../../../core/error-families/run-errors.js";
 import { ExecutionStoppedError } from "../../../app/lease-stopped.js";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import type { RunnableConfig } from "../../../langchain-adapter/runnables.js";
 import { extractRunContext } from "../../../core/run-context.js";
 import type { ExecutionTree } from "../../../infrastructure/execution-tree.repository.js";
 import {
