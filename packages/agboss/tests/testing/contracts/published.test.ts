@@ -95,7 +95,7 @@ describe("#481 AC1: the published entry", () => {
     }
   });
 
-  it("exports one function per contract, storeConformance and its error (#526), the RAG connector's (#700), effectKeyForTesting (#825), the capabilities and the virtual clock (#831), the channel transport's and its users (#1520), nothing else at run time", () => {
+  it("exports one function per contract, storeConformance and its error (#526), the RAG connector's (#700), effectKeyForTesting (#825), the capabilities and the virtual clock (#831), the channel transport's, its fixtures and its users (#1520, #1565), nothing else at run time", () => {
     const named = [...Object.keys(SUITES), "storeConformance", "StoreConformanceError"];
     // the cluster lease contract needs a cluster beside the database: the fixture store has none (#1321e)
     const kit = [
@@ -113,12 +113,19 @@ describe("#481 AC1: the published entry", () => {
         "ragSourceContract",
         "effectKeyForTesting",
         "channelTransportContract",
+        "FakeTransportApp",
+        "TRANSPORT_PAUSE",
+        "TRANSPORT_TENANT",
+        "TransportDelivery",
         "TransportUser",
       ].sort(),
     );
+    const values = ["StoreCapability", "TransportUser", "TransportDelivery"];
     for (const [name, value] of Object.entries(contracts))
-      if (name !== "StoreCapability" && name !== "TransportUser")
+      if (!values.includes(name) && !name.startsWith("TRANSPORT_"))
         expect(value).toBeTypeOf("function");
+    expect(contracts.TRANSPORT_PAUSE).toMatch(/^[0-9a-f]{32}$/);
+    expect(contracts.TRANSPORT_TENANT).toBe("tenant-7");
     expect(contracts.VirtualClock).toBe(VirtualClock);
   });
 
