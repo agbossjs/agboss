@@ -41,8 +41,8 @@ export const withNamedModelProvider = (options: ApplicationOptions): readonly Pr
   ]),
 ];
 
-const isPositiveFinite = (value: unknown): boolean =>
-  typeof value === "number" && Number.isFinite(value) && value > 0;
+// `Number.isFinite` is false for a text, a bigint and NaN, so what it passes compares as the number it is
+const isPositiveFinite = (value: unknown): boolean => Number.isFinite(value) && Number(value) > 0;
 
 /** The problems of the ceilings: each a number above 0. */
 function ceilingProblemsOf(limits: SoftLimitOptions): string[] {
@@ -56,8 +56,7 @@ function ceilingProblemsOf(limits: SoftLimitOptions): string[] {
 
 /** The problems of the factor and the mark: a factor above 1, a boolean. */
 function factorProblemsOf({ exceedP99Factor, markAnomaly }: SoftLimitOptions): string[] {
-  const isFactor =
-    typeof exceedP99Factor === "number" && Number.isFinite(exceedP99Factor) && exceedP99Factor > 1;
+  const isFactor = Number.isFinite(exceedP99Factor) && Number(exceedP99Factor) > 1;
   return [
     ...(exceedP99Factor === undefined || isFactor
       ? []
