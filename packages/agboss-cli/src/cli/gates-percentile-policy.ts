@@ -102,26 +102,23 @@ export function percentileBreachesOf(
   baseline: SuiteFigures,
   candidate: SuiteFigures,
 ): readonly PercentileBreach[] {
-  return (
-    comparedOf(ratchets, baseline, candidate)
-      // Stryker disable next-line MethodExpression: equivalent: a measure not compared has no p95, its increase is NaN and never past a limit
-      .filter(isCompared)
-      .flatMap((one) => {
-        const increasePct = ((one.after - one.before) / one.before) * 100;
-        return increasePct > one.limit
-          ? [
-              {
-                suite: candidate.suite,
-                measure: one.measure,
-                baseline: one.before,
-                candidate: one.after,
-                increasePct,
-                limitPct: one.limit,
-              },
-            ]
-          : [];
-      })
-  );
+  // Stryker disable next-line MethodExpression: equivalent: a measure not compared has no p95, its increase is NaN and never past a limit
+  const known = comparedOf(ratchets, baseline, candidate).filter(isCompared);
+  return known.flatMap((one) => {
+    const increasePct = ((one.after - one.before) / one.before) * 100;
+    return increasePct > one.limit
+      ? [
+          {
+            suite: candidate.suite,
+            measure: one.measure,
+            baseline: one.before,
+            candidate: one.after,
+            increasePct,
+            limitPct: one.limit,
+          },
+        ]
+      : [];
+  });
 }
 
 /** What the gate says of a ratchet it could not apply: an unknown p95 is never a pass or a failure, and is said. */

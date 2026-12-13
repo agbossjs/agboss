@@ -66,13 +66,15 @@ function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
   }));
 }
 
-/** A JSON text read, or `undefined` for text that is none. */
+/** What a text that is no JSON reads as: not `undefined`, which a JSON text cannot be either, but a value of its own. */
+const NOT_JSON = Symbol("not json");
+
+/** A JSON text read, or `NOT_JSON` for text that is none. */
 function jsonOf(text: string): unknown {
   try {
     return JSON.parse(text);
-    // Stryker disable next-line BlockStatement: equivalent: a catch that falls off its end returns undefined as well
   } catch {
-    return undefined;
+    return NOT_JSON;
   }
 }
 
@@ -112,7 +114,7 @@ export function readStatsFile(
   const firstLine = lines[0] ?? "";
   if (kindOf(jsonOf(firstLine)) === "agboss.execution-record") return exportStatsOf(lines);
   const whole = jsonOf(text);
-  if (whole === undefined) throw unreadable(path, "not JSON or JSON Lines");
+  if (whole === NOT_JSON) throw unreadable(path, "not JSON or JSON Lines");
   if (kindOf(whole) === EXPECTATION_STATS_KIND) {
     const { stats } = whole as { stats?: unknown };
     if (!Array.isArray(stats)) throw unreadable(path, "no stats list");
