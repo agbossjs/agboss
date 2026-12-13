@@ -81,12 +81,13 @@ export class EmbeddingsHandler implements ProviderHandler {
     const { connection, model, texts, dimensions, signal } = request;
     const auth: Record<string, string> =
       connection.apiKey === undefined ? {} : { authorization: `Bearer ${connection.apiKey}` };
+    // an option not asked is `undefined`, which the JSON of the body leaves out
     const body = {
       ...this.requestFields,
       model,
       input: texts,
       encoding_format: "float",
-      ...(dimensions === undefined ? {} : { dimensions }),
+      dimensions,
     };
     const response = await connection.fetch(`${connection.baseUrl.replace(/\/$/, "")}/embeddings`, {
       method: "POST",
@@ -105,8 +106,9 @@ export class EmbeddingsHandler implements ProviderHandler {
     const requests = texts.map((text) => ({
       model: `models/${modelIdOf(model)}`,
       content: { parts: [{ text }] },
-      ...(taskType === undefined ? {} : { taskType: GEMINI_TASKS[taskType] }),
-      ...(dimensions === undefined ? {} : { outputDimensionality: dimensions }),
+      // an option not asked is `undefined`, which the JSON of the body leaves out
+      taskType: taskType && GEMINI_TASKS[taskType],
+      outputDimensionality: dimensions,
     }));
     const transport = this.#transportOf(request.connection, AI_STUDIO);
     const response = await transport.post(model, "batchEmbedContents", { requests }, signal);
@@ -125,13 +127,10 @@ export class EmbeddingsHandler implements ProviderHandler {
     const { model, texts, dimensions, taskType, signal } = request;
     const instances = texts.map((content) => ({
       content,
-      ...(taskType === undefined ? {} : { task_type: GEMINI_TASKS[taskType] }),
+      task_type: taskType && GEMINI_TASKS[taskType],
     }));
     // a text too long fails the call: a silently cut text would be searched for what it no longer says
-    const parameters = {
-      autoTruncate: false,
-      ...(dimensions === undefined ? {} : { outputDimensionality: dimensions }),
-    };
+    const parameters = { autoTruncate: false, outputDimensionality: dimensions };
     const transport = this.#transportOf(request.connection, VERTEX);
     const response = await transport.post(model, "predict", { instances, parameters }, signal);
     const answer = await answerOf(response, DIALECTS.vertex);
@@ -196,9 +195,8 @@ function orderedByIndex(data: readonly unknown[], dialect: string): readonly unk
   if (indexes.every((index) => index === undefined)) return data;
   const ordered: unknown[] = [];
   data.forEach((item, at) => {
-    const index = indexes[at];
+    const index = indexes[at] ?? -1;
     if (
-      index === undefined ||
       !Number.isInteger(index) ||
       index < 0 ||
       index >= data.length ||

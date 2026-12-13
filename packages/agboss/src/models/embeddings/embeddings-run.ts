@@ -44,12 +44,10 @@ interface Sink {
   readonly breachIf: ((extra: Spent) => Error | undefined) | undefined;
 }
 
-const NONE_PENDING = (): Spent => ({ usd: 0, tokens: 0 });
-
-/** What `records` spent together: their dollars, their input and output tokens. */
+/** What `records` of embeddings spent together: their dollars and their input tokens (an embedding has no output). */
 const spentOf = (records: readonly UsageRecord[]): Spent => ({
   usd: records.reduce((sum, record) => sum + record.costUsd, 0),
-  tokens: records.reduce((sum, record) => sum + record.inputTokens + record.outputTokens, 0),
+  tokens: records.reduce((sum, record) => sum + record.inputTokens, 0),
 });
 
 function sinkOf(consumer: string): Sink {
@@ -71,7 +69,8 @@ function sinkOf(consumer: string): Sink {
     throw new SpendOutsideStepError({
       message: `[spend.outside-step] ${consumer} embedded texts outside a step, a tool call or a @Rag's retrieve / index — embed while one runs, so its cost has an execution to be billed to`,
     });
-  return { report, pending: NONE_PENDING, signal, breachIf };
+  // a report is tallied the moment it is made: nothing is pending
+  return { report, pending: () => ({ usd: 0, tokens: 0 }), signal, breachIf };
 }
 
 /** The texts and options as given: a list of texts and, when set, a whole number of dimensions from 1. */
@@ -101,7 +100,7 @@ function worstCaseOf(
   service: EmbeddingService,
   target: EmbeddingTarget,
 ): { readonly usd: number; readonly tokens: number } {
-  const tokens = texts.reduce((sum, text) => sum + Buffer.byteLength(text, "utf8"), 0);
+  const tokens = texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
   const price = service.priceOf(target);
   return { usd: price === undefined ? 0 : (tokens * price.inputPerMillion) / 1_000_000, tokens };
 }
@@ -125,9 +124,9 @@ function specOf(
   };
 }
 
-const plus = (a: Spent, b: Spent): Spent => ({ usd: a.usd + b.usd, tokens: a.tokens + b.tokens });
-
-const NOTHING: EmbeddedBatch = { vectors: [], tokens: 0, costUsd: usd(0), usage: [] };
+function plus(a: Spent, b: Spent): Spent {
+  return { usd: a.usd + b.usd, tokens: a.tokens + b.tokens };
+}
 
 export async function runEmbeddings(
   caller: EmbeddingCaller,
@@ -139,7 +138,7 @@ export async function runEmbeddings(
   // a store may run a `runOnce`'s `execute` again: an embedding paid in it would be paid twice
   assertOutsideRunOnce(`Embeddings.embed of ${consumer}`);
   const texts = checkedInput(consumer, given, options);
-  if (texts.length === 0) return NOTHING;
+  if (texts.length === 0) return { vectors: [], tokens: 0, costUsd: usd(0), usage: [] };
   const sink = sinkOf(consumer);
   if (service === undefined)
     throw new TypeError(`${consumer}: this application has no model gateway for embeddings`);

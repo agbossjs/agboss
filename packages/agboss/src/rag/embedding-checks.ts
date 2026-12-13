@@ -46,7 +46,8 @@ export function checkEmbeddings(rags: readonly Class[]): void {
 
 function dimensionViolations(name: string, model: unknown, dimensions: unknown): RuleViolation[] {
   if (dimensions === undefined) return [];
-  if (typeof dimensions !== "number" || !Number.isInteger(dimensions) || dimensions <= 0)
+  // `Number.isInteger` is false for what is no number
+  if (!Number.isInteger(dimensions) || (dimensions as number) <= 0)
     return [
       violation(
         "rag.invalid-dimensions",
@@ -58,7 +59,7 @@ function dimensionViolations(name: string, model: unknown, dimensions: unknown):
     return [
       violation(
         "rag.invalid-dimensions",
-        `${name}: dimensions ${String(dimensions)} without an embeddingModel to ask them of — name the embeddingModel`,
+        `${name}: dimensions ${shownLimit(dimensions)} without an embeddingModel to ask them of — name the embeddingModel`,
         [name],
       ),
     ];

@@ -1,5 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { isRecord, parsedJson } from "../calls/event-stream.js";
+import { NOT_JSON, isRecord, parsedJson } from "../calls/event-stream.js";
 
 /**
  * What every embeddings driver reads of an answer (#1519): vectors that are lists of finite numbers, one per
@@ -25,7 +25,7 @@ const MOST_SHOWN = 400;
 
 /** The error of a non-2xx answer: the `{ error: { message } }` (or `{ error: "…" }`) of its body, cut short. */
 export async function embeddingsErrorOf(response: Response): Promise<EmbeddingsApiError> {
-  const body = parsedJson(await response.text().catch(() => ""));
+  const body = parsedJson(await response.text());
   const error = isRecord(body) ? body.error : undefined;
   const raw = isRecord(error) ? error.message : error;
   const message = typeof raw === "string" ? raw : "the answer carries no error message";
@@ -36,7 +36,7 @@ export async function embeddingsErrorOf(response: Response): Promise<EmbeddingsA
 /** The body of a 2xx answer as JSON; one that is none is a refusal of the provider. */
 export async function answerOf(response: Response, dialect: string): Promise<unknown> {
   const body = parsedJson(await response.text());
-  if (body === undefined) throw malformed(dialect, "an answer that is no JSON");
+  if (body === NOT_JSON) throw malformed(dialect, "an answer that is no JSON");
   return body;
 }
 
@@ -49,9 +49,10 @@ export function vectorOf(values: unknown, dialect: string, index: number): Float
     throw malformed(dialect, `no vector for text ${String(index)}`);
   const vector = new Float32Array(values.length);
   values.forEach((value: unknown, at) => {
-    if (typeof value !== "number" || !Number.isFinite(value))
+    // `Number.isFinite` is false for what is no number (a text, `null`) and for NaN and the infinite
+    if (!Number.isFinite(value))
       throw malformed(dialect, `a value of the vector of text ${String(index)} that is no number`);
-    vector[at] = value;
+    vector[at] = value as number;
   });
   return vector;
 }
@@ -72,6 +73,7 @@ export function checkedVectors(
   if (wrong >= 0)
     throw malformed(
       dialect,
+      // Stryker disable next-line OptionalChaining: equivalent: `wrong` is the index of a vector of the list
       `a vector of ${String(vectors[wrong]?.length)} dimensions for text ${String(wrong)} where ${String(length)} were asked`,
     );
   return vectors;
@@ -79,8 +81,9 @@ export function checkedVectors(
 
 /** A count of tokens an answer reported: a whole number from 0, else none. */
 export const tokenCountOf = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+  // `Number.isInteger` is false for what is no number
+  Number.isInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
 
 /** One token per three UTF-8 bytes of each text, rounded up: the tokens of an answer that reports none. */
 export const estimatedTokensOf = (texts: readonly string[]): number =>
-  texts.reduce((sum, text) => sum + Math.ceil(Buffer.byteLength(text, "utf8") / 3), 0);
+  texts.reduce((sum, text) => sum + Math.ceil(Buffer.byteLength(text) / 3), 0);
