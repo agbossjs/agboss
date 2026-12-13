@@ -1040,6 +1040,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/internal-cancel.ts",
     "src/internal-routers.ts",
     "src/internal-run.ts",
+    "src/internal-storage.ts",
     "src/internal-surface.ts",
     "src/internal.ts",
   ]),

@@ -101,6 +101,7 @@ export const SINCE_TEXT = `
 0.1.3:
   model.unserved-embedding-model rag.invalid-dimensions
   tool.missing-preferred-tool tool.unknown-parameter-prompt limits.loop-policy-invalid
+  gate.period-budget-needs-store
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration
 promoted:

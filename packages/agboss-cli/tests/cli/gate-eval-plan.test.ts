@@ -162,8 +162,8 @@ describe("#864: a policy that cannot be honoured exactly is gates.invalid", () =
     });
   });
 
-  it("asks nothing of replay on a schedule, a release or a holdout run: forced off, and asking for it is refused", () => {
-    for (const trigger of ["schedule", "release"] as const) {
+  it("asks nothing of replay on a schedule, a release, a model switch or a holdout run: forced off, and asking for it is refused", () => {
+    for (const trigger of ["schedule", "release", "model-switch"] as const) {
       expect(
         evalPlanOf(evalOf(trigger, LIMITED, "eval: { replayCacheTtl: 7d }"), trigger).replayTtlMs,
       ).toBe(0);

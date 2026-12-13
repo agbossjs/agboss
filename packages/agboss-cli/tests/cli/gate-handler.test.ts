@@ -85,16 +85,16 @@ describe("agboss gate: the trigger", () => {
     expect(bare.message).toBe("expected agboss gate  <trigger> — see agboss help gate ");
   });
 
-  it("is one of the four, and a near miss is told what was meant", async () => {
+  it("is one of the five, and a near miss is told what was meant", async () => {
     const error = await refusal(() => handle(contextOf(["check", "pull-requst"])));
     const far = await refusal(() => handle(contextOf(["run", "nightly"])));
 
     expect([error.kind, error.code]).toEqual(["usage", "gate.unknown-trigger"]);
     expect(error.message).toBe(
-      'unknown trigger "pull-requst" — expected pull-request | protected | release | schedule. Did you mean "pull-request"? — see agboss help gate check',
+      'unknown trigger "pull-requst" — expected pull-request | protected | release | schedule | model-switch. Did you mean "pull-request"? — see agboss help gate check',
     );
     expect(far.message).toBe(
-      'unknown trigger "nightly" — expected pull-request | protected | release | schedule. — see agboss help gate run',
+      'unknown trigger "nightly" — expected pull-request | protected | release | schedule | model-switch. — see agboss help gate run',
     );
   });
 
@@ -315,6 +315,17 @@ describe("agboss gate check", () => {
 });
 
 describe("agboss gate run", () => {
+  it("reads the model-switch gate's profiles before any stage runs (#726)", () => {
+    stages.readGatesPolicy.mockReturnValue({
+      gates: { "model-switch": { eval: { maxTokens: 1 } } },
+    });
+
+    expect(() => handle(contextOf(["run", "model-switch"]))).toThrow(
+      expect.objectContaining({ code: "usage.missing-option" }) as Error,
+    );
+    expect(stages.gateRun).not.toHaveBeenCalled();
+  });
+
   it("needs the policy: the gate a project asks for is the one it declared", () => {
     stages.readGatesPolicy.mockReturnValue(undefined);
 
@@ -349,5 +360,41 @@ describe("agboss gate run", () => {
     expect(stages.gateRun).toHaveBeenCalledWith(expect.anything(), "protected", POLICY);
     expect(stages.gateRunAsData).toHaveBeenCalledTimes(1);
     expect(stages.gateRunAsData).toHaveBeenCalledWith(expect.anything(), "protected", POLICY);
+  });
+
+  it("a failed gate tells its channel; under --pr the pull request's own policy tells nobody (#726)", async () => {
+    const notifying = {
+      gates: { protected: { notify: { channel: "slack" as const } } },
+    };
+    stages.readGatesPolicy.mockReturnValue(notifying);
+    const failure = new CliError("gate", "gate.failed", "1 problem");
+    stages.gateRun.mockResolvedValue({ result: { failedStage: "gate" }, failure });
+    stages.gateRunAsData.mockResolvedValue({ result: { failedStage: "gate" }, failure });
+    const sent: string[] = [];
+    const io = {
+      cwd: "/work/project/sub",
+      env: {},
+      trustedEnv: { AGBOSS_NOTIFY_SLACK_WEBHOOK: "https://hooks.slack.test/base" },
+      fetch: ((input: string | URL) => {
+        sent.push(String(input));
+        return Promise.resolve(new Response(""));
+      }) as typeof fetch,
+    };
+    const withIo = (values: OptionValues): CommandContext => ({
+      ...contextOf(["run", "protected"], values),
+      io: asFixture<CommandContext["io"]>(io),
+    });
+
+    const trusted = await handle(withIo({}));
+    expect(sent).toEqual(["https://hooks.slack.test/base"]);
+    expect((trusted.result as { notified: object }).notified).toMatchObject({ channel: "slack" });
+
+    stages.prCheckoutOf.mockReturnValue({ dir: "/work/pr" });
+    const reviewed = await handle(withIo({ pr: "pr" }));
+    expect(sent).toEqual(["https://hooks.slack.test/base"]);
+    expect(reviewed.failure).toBe(failure);
+    expect(reviewed.warnings).toEqual([
+      "notify (slack): not sent under --pr — the policy read is the pull request's own, which names no channel the gate trusts",
+    ]);
   });
 });

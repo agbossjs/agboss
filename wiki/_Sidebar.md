@@ -37,6 +37,7 @@
 - [The test split](Test-split)
 - [Suites and Comparisons](Testing-Suites-And-Comparisons)
 - [Eval suites — @EvalSuite](Eval-Suites)
+- [The eval discipline: five gates](Eval-Discipline)
 - [Components](Components)
 - [Naming](Naming)
 - [Standard DTOs](Standard-DTOs)

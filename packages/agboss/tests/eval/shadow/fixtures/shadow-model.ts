@@ -15,6 +15,7 @@ import {
   type ModelProviderResponse,
 } from "../../../../src/models/index.js";
 import { minutes, seconds, usd } from "../../../../src/units/index.js";
+import { JUDGE_INSTRUCTION_LEAD } from "../../../../src/judges/declarative-judge.js";
 
 /** What the test sets and reads: its loopback servers, and how many model calls the provider answered. */
 export const shadowWorld = {
@@ -145,6 +146,18 @@ export class ShadowModelProvider implements ModelProviderHandler {
     } finally {
       inFlight -= 1;
     }
+    // a declarative judge (#726, `--judges`): it passes an answer that confirms the refund; a judge's binding carries no
+    // price table, so the call reports its own cost (shadow/prod's price for its tokens)
+    if (textOf(request.messages).startsWith(JUDGE_INSTRUCTION_LEAD))
+      return {
+        ...answer(
+          JSON.stringify({
+            passed: textOf(request.messages).includes("order 7 refunded"),
+            reason: "",
+          }),
+        ),
+        cost: usd(0.0011),
+      };
     const kase = caseOf(request.messages);
     return request.tools.length === 0 ? route(request, kase) : desk(request, kase);
   }

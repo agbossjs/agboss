@@ -15,6 +15,7 @@ import { asksEval } from "./gate-eval-plan.js";
 import { coverageProblems, noBlindNodesRequired } from "./check-coverage.js";
 import { evalCacheTrackedProblems, hasTrackedEvalCache } from "./check-eval-cache.js";
 import { compactionScheduleWarningOf } from "./check-retention.js";
+import { PERIOD_BUDGET_CHECK } from "./check-period-budget.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
 
@@ -134,6 +135,8 @@ export const GATE_CHECKS: readonly GateCheck[] = [
     run: evalCacheTrackedProblems,
     runAsData: evalCacheTrackedProblems,
   },
+  // a limit per period is summed from a ledger every run writes to (#726): `spendStore` names it
+  PERIOD_BUDGET_CHECK,
   {
     // opt-in: it asks the providers what they serve, over the network (decision 74)
     name: "models",

@@ -98,7 +98,7 @@ describe("the command spec of agboss gate (#1464)", () => {
                 "value": "<list>",
               },
             ],
-            "positionals": "<trigger> (pull-request | protected | release | schedule — declared in gates.yaml)",
+            "positionals": "<trigger> (pull-request | protected | release | schedule | model-switch — declared in gates.yaml)",
             "seeAlso": [
               "agboss gate run <trigger>",
               "agboss check",
@@ -110,7 +110,7 @@ describe("the command spec of agboss gate (#1464)", () => {
           "run": {
             "category": "Trust & Governance",
             "cost": "llm",
-            "description": "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then — on a protected ref or a release — supply-chain (every @agboss/* package of the lockfile verified against npm's Sigstore provenance, before any test or eval runs; the one stage that asks the network), then the tests, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence. With --pr the gate runs from a trusted checkout of the base branch and reads the pull request's tree as data: only the trust checks run, and the stages that load its code (language, compatibility, tests, build) are named in result.deferred, to run in its own checkout afterwards (ADR-0038).",
+            "description": "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then — on a protected ref or a release — supply-chain (every @agboss/* package of the lockfile verified against npm's Sigstore provenance, before any test or eval runs; the one stage that asks the network), then the tests, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence. With --pr the gate runs from a trusted checkout of the base branch and reads the pull request's tree as data: only the trust checks run, and the stages that load its code (language, compatibility, tests, build) are named in result.deferred, to run in its own checkout afterwards (ADR-0038). The model-switch gate (#726) compares --base-profile with --candidate-profile: the candidate's shadow replay of production first (shadow:, $0), then the suites under both profiles on one meter (eval matrix's machinery, no replay cache); a regression is exit 5. Where gates.yaml limits the evals per period (maxSpendPerPeriod, with a spendStore) the stage's limits are clamped to what the window has left, and nothing left is exit 8 at $0. A gate with notify: tells its channel of a failure (exit 8 never: an inconclusive run is no regression).",
             "examples": [
               {
                 "command": "agboss gate run pull-request --json",
@@ -121,6 +121,10 @@ describe("the command spec of agboss gate (#1464)", () => {
               },
               {
                 "command": "agboss gate run protected --json",
+              },
+              {
+                "command": "agboss gate run model-switch --base-profile prod --candidate-profile candidate --shadow-report shadow.json --json",
+                "description": "a model or provider change: the suites under both profiles and the candidate's shadow replay of production, exit 5 when it regressed",
               },
             ],
             "exitCodes": [
@@ -194,15 +198,35 @@ describe("the command spec of agboss gate (#1464)", () => {
                 "type": "string",
                 "value": "<list>",
               },
+              {
+                "help": "model-switch only: the profile in production today (src/config/<name>.config.ts|yaml, a,b layered): the base the candidate is compared with",
+                "name": "base-profile",
+                "type": "string",
+                "value": "<A>",
+              },
+              {
+                "help": "model-switch only: the profile the switch moves to; a regression against the base is exit 5",
+                "name": "candidate-profile",
+                "type": "string",
+                "value": "<B>",
+              },
+              {
+                "help": "model-switch only: the candidate's agboss.shadow-replay report (agboss eval shadow-replay --profile <B> --report, --judges for maxJudgePassRateDrop), required where gates.model-switch.shadow is declared; a committed, incomplete or other profile's report is exit 7",
+                "name": "shadow-report",
+                "type": "string",
+                "value": "<file.json>",
+              },
             ],
-            "positionals": "<trigger> (pull-request | protected | release | schedule — declared in gates.yaml)",
+            "positionals": "<trigger> (pull-request | protected | release | schedule | model-switch — declared in gates.yaml)",
             "seeAlso": [
               "agboss gate check <trigger>",
               "agboss check",
               "agboss eval plan",
+              "agboss eval matrix",
+              "agboss eval shadow-replay",
             ],
             "summary": "the single CI entry point: every stage the trigger declares in gates.yaml, fail-fast, each stage keeping its layer's exit code (3 language · 6 compatibility · 7 gate) — build and attest included: the manifest of the attested profiles, signed with CI's own key",
-            "usage": "agboss gate run <trigger> [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
+            "usage": "agboss gate run <trigger> [--base-profile <A> --candidate-profile <B> [--shadow-report <file.json>]] [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
           },
         },
         "summary": "the project gate by trigger: static checks of the repository and the process (check), or every stage in CI (run)",

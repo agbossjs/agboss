@@ -4,11 +4,11 @@ import { failed, gateStop, outcomeOf, passed, type StageReport } from "./gate-st
 import type { PackageProvenance } from "@agboss/core/internal";
 import { buildStages } from "./gate-build.js";
 import { gateCheckAsData } from "./gate-check-data.js";
-import { evalStage, stagesOf, withEval } from "./gate-cache-attest.js";
+import { stagesOf, withEval } from "./gate-cache-attest.js";
+import { asksGatedEval, gatedEvalStage } from "./gate-eval-gated.js";
 import type { HoldoutStage } from "./gate-eval-holdout.js";
 import { hiddenRunner } from "../eval/holdout-hidden.js";
 import { holdoutSeamOf } from "../eval/holdout-seam.js";
-import { asksEval } from "./gate-eval-plan.js";
 import { asksTests, testsStop } from "./gate-tests-stage.js";
 import { supplyChainStage } from "./gate-supply-chain.js";
 import { compatibilityStop, languageStop, type Stop } from "./gate-stop.js";
@@ -132,8 +132,8 @@ async function afterGate(
   if (testsFailure !== undefined)
     return outcomeOf(trigger, [...gated, failed("tests", "gate")], pending, testsFailure);
   const tested = asksTests(policy, trigger) ? [passed("tests")] : [];
-  const evaluated = asksEval(policy, trigger)
-    ? await evalStage(context, trigger, policy, holdout)
+  const evaluated = asksGatedEval(policy, trigger)
+    ? await gatedEvalStage(context, trigger, policy, holdout)
     : undefined;
   if (evaluated?.stop !== undefined)
     return withEval(

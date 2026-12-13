@@ -21,6 +21,11 @@ export interface CliIo {
    * the Sigstore trusted root. The process sets none and the stage uses the network's; a test hands in recorded ones.
    */
   readonly supplyChain?: SupplyChainPorts;
+  /**
+   * What a gate's notifications and the S3 period spend ledger reach the world through (#726). The process sets none
+   * and they use the global `fetch`; a test hands in a recorded one.
+   */
+  readonly fetch?: typeof fetch;
 }
 
 /** The environment the trigger of a run is read from: the process's own, never the project's `.env`. */

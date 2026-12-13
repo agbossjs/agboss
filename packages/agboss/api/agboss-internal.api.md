@@ -2497,6 +2497,9 @@ export const isReplayable: (manifest: ReplayManifest) => boolean;
 // @public
 export const isRetirement: (kind: ChangeKind) => boolean;
 
+// @public
+export const isS3RequestError: (error: unknown) => error is S3RequestError;
+
 // @public (undocumented)
 export const isSame: (difference: InventoryDifference) => boolean;
 
@@ -4021,6 +4024,36 @@ export interface RuntimeContexts {
     readonly tenantContext: TenantContextClass;
 }
 
+// @public (undocumented)
+export class S3Client {
+    constructor(location: S3Location, clock: Pick<Clock, "now">, fetcher: typeof fetch);
+    // (undocumented)
+    delete(key: string): Promise<void>;
+    get(key: string, firstBytes?: number): Promise<Uint8Array | undefined>;
+    keys(prefix: string, startAfter?: string): AsyncGenerator<string>;
+    ping(): Promise<void>;
+    putIfAbsent(key: string, body: Uint8Array, metadata: Readonly<Record<string, string>>): Promise<boolean>;
+}
+
+// @public
+export interface S3Credentials {
+    // (undocumented)
+    readonly accessKeyId: string;
+    // (undocumented)
+    readonly secretAccessKey: string;
+}
+
+// @public
+export interface S3Location {
+    // (undocumented)
+    readonly bucket: string;
+    // (undocumented)
+    readonly credentials: S3Credentials;
+    readonly endpoint?: string | undefined;
+    // (undocumented)
+    readonly region: string;
+}
+
 // @public
 export function scopeProblemsOf(intent: IntentChange): readonly string[];
 
@@ -4142,12 +4175,44 @@ export enum ShadowEnd {
 }
 
 // @public
+export interface ShadowJudge {
+    // (undocumented)
+    readonly judge: Class<object>;
+    // (undocumented)
+    readonly suiteProvider?: Class | undefined;
+}
+
+// @public
+export enum ShadowJudgeOutcome {
+    // (undocumented)
+    Failed = "failed",
+    NoVerdict = "no-verdict",
+    // (undocumented)
+    Passed = "passed"
+}
+
+// @public
+export interface ShadowJudgeVerdict {
+    // (undocumented)
+    readonly candidate: ShadowJudgeOutcome;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly kept: ShadowJudgeOutcome;
+}
+
+// @public
 export interface ShadowReplay {
     readonly boundary?: ShadowBoundaryMiss;
     // (undocumented)
     readonly candidate: ShadowSide;
     // (undocumented)
     readonly executionId: string;
+    readonly judges?: readonly ShadowJudgeVerdict[];
+    readonly judgeSpend?: {
+        readonly usd: number;
+        readonly tokens: number;
+    };
     // (undocumented)
     readonly kept: ShadowSide;
     // (undocumented)
@@ -4172,6 +4237,7 @@ export interface ShadowReplayOptions {
     readonly build: BuildApplicationOptions;
     // (undocumented)
     readonly concurrency: number;
+    readonly judges?: ReadonlyMap<string, readonly ShadowJudge[]>;
     // (undocumented)
     readonly limit: number;
     // (undocumented)
@@ -5912,6 +5978,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/shadow/shadow-boundary-error.ts - (ae-undocumented) Missing documentation for "miss".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "suiteProvider".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "Passed".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "kept".
+// src/eval/shadow/shadow-judges.ts - (ae-undocumented) Missing documentation for "candidate".
 // src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Tool".
 // src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Mcp".
 // src/eval/shadow/shadow-kinds.ts - (ae-undocumented) Missing documentation for "Rag".
@@ -5996,6 +6069,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "observer".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "from".
 // src/infrastructure/execution-history-export.ts - (ae-undocumented) Missing documentation for "to".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "region".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "credentials".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "S3Client".
+// src/infrastructure/s3/s3-client.ts - (ae-undocumented) Missing documentation for "delete".
+// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "accessKeyId".
+// src/infrastructure/s3/s3-signing.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "getTuple".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "latestByStep".
 // src/infrastructure/sqlite/sqlite-checkpoint-saver.ts - (ae-undocumented) Missing documentation for "list".
