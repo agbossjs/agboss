@@ -169,3 +169,18 @@ export {
 } from "./replay/world.js";
 export { targetIdentityOf, type TargetIdentity } from "./replay/world-target.js";
 export { replayReportOf } from "./replay/report.js";
+export {
+  shadowReplay,
+  type ShadowReplayOptions,
+  type ShadowReplayRun,
+} from "./shadow/shadow-replay.js";
+export {
+  ShadowBoundary,
+  ShadowDivergenceKind,
+  ShadowEnd,
+  type ShadowBoundaryMiss,
+  type ShadowReplay,
+  type ShadowSide,
+  type ShadowSkipped,
+} from "./shadow/shadow-kinds.js";
+export { ShadowBoundaryError } from "./shadow/shadow-boundary-error.js";

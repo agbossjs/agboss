@@ -1,0 +1,141 @@
+import type { McpConnect } from "../../app/app-deps.js";
+import { ChannelOutcome } from "../../channels/channel-outcome.js";
+import type { Class } from "../../components/injection.js";
+import { componentOf } from "../../components/metadata.js";
+import { nameOf } from "../../components/name-of.js";
+import { declarationOf } from "../../flow/decorators/declaration.js";
+import { ComponentKind } from "../../flow/runtime/records.js";
+import { ToolRefusal } from "../../tools/index.js";
+import { MCP_SEPARATOR } from "./shadow-calls.js";
+import { ShadowBoundaryError } from "./shadow-boundary-error.js";
+import type { ShadowAnswer } from "./shadow-cassette.js";
+import { ShadowBoundary } from "./shadow-kinds.js";
+import { currentShadowScope } from "./shadow-scope.js";
+
+/**
+ * The frozen boundaries of a shadow replay (#1477), put on every instance the container creates (its `onCreate`): a
+ * `@Tool`'s `execute`, an `@Action`'s `execute`, a `@Rag`'s `retrieve`, an `@McpServer`'s `call` and every MCP facade's
+ * caller answer from the replay's cassette; an `@A2AAgent`, a knowledge base's index writes and anything a channel would
+ * deliver never leave the process — a channel's `send` and `poll` await a reply (the replay answers each pause with its
+ * kept decision), its notices do nothing. The class is still created — its `deps`, its pipeline run on the answer — but
+ * the call that leaves the process is never made. Each call is answered for the replay whose scope it runs in.
+ */
+
+/** The answer of a call, or the refusal outside any replay (a boundary may not run unscoped). */
+function answered(boundary: ShadowBoundary, name: string, input: unknown): Promise<unknown> {
+  const scope = currentShadowScope();
+  if (scope === undefined)
+    return Promise.reject(new ShadowBoundaryError({ miss: { boundary, name } }));
+  try {
+    return settled(scope.cassette.take(boundary, name, input));
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+function settled(answer: ShadowAnswer): Promise<unknown> {
+  if (answer.kind === "returns") return Promise.resolve(answer.value);
+  if (answer.kind === "refuses") return Promise.resolve(ToolRefusal.of({ reason: answer.reason }));
+  return Promise.reject(new Error(`the kept call failed (${answer.code})`));
+}
+
+/** A call that must never leave the process during a replay: a leak of its replay, refused. */
+function refused(boundary: ShadowBoundary, name: string): Promise<never> {
+  const scope = currentShadowScope();
+  const error =
+    scope === undefined
+      ? new ShadowBoundaryError({ miss: { boundary, name } })
+      : scope.tripwire.trip({ boundary, name });
+  return Promise.reject(error);
+}
+
+const replace = (instance: object, method: string, value: unknown): void => {
+  Object.defineProperty(instance, method, { value, configurable: true });
+};
+
+const CHANNEL_NOTICES = [
+  "onPauseClosed",
+  "onPauseAnswerNotTaken",
+  "onPauseTimeoutChanged",
+  "onPauseExpiring",
+  "onPauseReassigned",
+  "onPauseJoinFailed",
+] as const;
+
+function patchChannel(instance: object): void {
+  replace(instance, "send", () => Promise.resolve(ChannelOutcome.awaitReply()));
+  replace(instance, "poll", () => Promise.resolve(ChannelOutcome.awaitReply()));
+  for (const notice of CHANNEL_NOTICES) replace(instance, notice, () => Promise.resolve());
+}
+
+/** A knowledge base's writes, replaced only where the class has them (their presence is read by the framework). */
+const RAG_WRITES = ["index", "deleteScope"] as const;
+
+const A2A_METHODS = ["execute", "send", "reply", "getTask", "cancel", "agentCard"] as const;
+
+type Patch = (instance: object, name: string) => void;
+
+const patchRag: Patch = (instance, name) => {
+  replace(instance, "retrieve", (query: unknown) => answered(ShadowBoundary.Rag, name, query));
+  for (const write of RAG_WRITES)
+    if (typeof Reflect.get(instance, write) === "function")
+      replace(instance, write, () => refused(ShadowBoundary.Rag, name));
+};
+
+/** How each kind of component that leaves the process is frozen, by its decorator's kind. */
+const PATCHES: Readonly<Record<string, Patch>> = {
+  tool: (instance, name) => {
+    replace(instance, "execute", (input: unknown) => answered(ShadowBoundary.Tool, name, input));
+  },
+  rag: patchRag,
+  "mcp-server": (instance, name) => {
+    replace(instance, "call", (tool: string, args: unknown) =>
+      answered(ShadowBoundary.Mcp, `${name}${MCP_SEPARATOR}${tool}`, args),
+    );
+  },
+  "a2a-agent": (instance, name) => {
+    for (const method of A2A_METHODS)
+      replace(instance, method, () => refused(ShadowBoundary.A2A, name));
+  },
+  channel: (instance) => {
+    patchChannel(instance);
+  },
+};
+
+const patchAction: Patch = (instance, name) => {
+  replace(instance, "execute", (input: unknown) => answered(ShadowBoundary.Action, name, input));
+};
+
+/** The patch of a class: by its component kind, an action by its flow declaration; none for anything else. */
+function patchOf(cls: Class): Patch | undefined {
+  const kind = componentOf(cls)?.kind;
+  if (kind !== undefined) return Object.hasOwn(PATCHES, kind) ? PATCHES[kind] : undefined;
+  return declarationOf(cls)?.kind === ComponentKind.Action ? patchAction : undefined;
+}
+
+/** The container's `onCreate` of a replay's build: every instance gets its frozen boundary. */
+export function freezeBoundaries(instance: unknown): void {
+  if (typeof instance !== "object" || instance === null) return;
+  const cls: unknown = instance.constructor;
+  // an object of no class (`Object.create(null)`) has no component: nothing is patched
+  const patch = patchOf(cls as Class);
+  patch?.(instance, nameOf(cls as Class));
+}
+
+/** How a replay's build connects its MCP servers: never — every facade's caller answers from the cassette. */
+export const frozenMcpConnect: McpConnect = (bundle) => {
+  for (const handle of bundle.mcpServers)
+    handle.bind((tool, args) => {
+      const name = `${handle.name}${MCP_SEPARATOR}${tool}`;
+      return answered(ShadowBoundary.Mcp, name, args).then((value) => ({
+        structuredContent: value,
+        content: [],
+      }));
+    });
+  return Promise.resolve({
+    close: () => {
+      for (const handle of bundle.mcpServers) handle.bind(undefined);
+      return Promise.resolve();
+    },
+  });
+};
