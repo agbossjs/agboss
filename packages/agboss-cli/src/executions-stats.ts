@@ -22,23 +22,18 @@ import { CliError, usageError } from "./cli/errors.js";
  * sample is too small is `null`. Opens the stores only: nothing runs.
  */
 
-const COMMAND = "executions stats";
-const EARLIEST = new Date("1970-01-01T00:00:00.000Z");
-const LATEST = new Date("9999-12-31T23:59:59.999Z");
-const UNITS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+/** A refusal of an option, in the words of this command (a function, so no constant stands for a mutant to hide in). */
+const refused = (option: string, why: string): CliError =>
+  usageError("executions stats", "usage.option-value", `option --${option} needs ${why}`);
 
 /** `7d`, `36h`, `90m`, `30s`, `500ms` as milliseconds. */
 function windowOf(given: string | undefined): number | undefined {
   if (given === undefined) return undefined;
   const found = /^(\d+)(ms|s|m|h|d)$/u.exec(given);
-  const per = found === null ? undefined : UNITS[found[2] as keyof typeof UNITS];
-  if (found === null || per === undefined || Number(found[1]) === 0)
-    throw usageError(
-      COMMAND,
-      "usage.option-value",
-      `option --window needs a duration like 7d, 36h or 90m, got "${given}"`,
-    );
-  return Number(found[1]) * per;
+  if (found === null || Number(found[1]) === 0)
+    throw refused("window", `a duration like 7d, 36h or 90m, got "${given}"`);
+  const units = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+  return Number(found[1]) * units[found[2] as keyof typeof units];
 }
 
 /** `--max-samples`: a whole number from 1. */
@@ -46,11 +41,7 @@ function maxSamplesOf(given: string | undefined): number | undefined {
   if (given === undefined) return undefined;
   const count = Number(given);
   if (Number.isInteger(count) && count >= 1) return count;
-  throw usageError(
-    COMMAND,
-    "usage.option-value",
-    `option --max-samples needs a whole number from 1, got "${given}"`,
-  );
+  throw refused("max-samples", `a whole number from 1, got "${given}"`);
 }
 
 /** The samples of every kept execution of the tenant (all of them: the query windows them). */
@@ -58,12 +49,14 @@ async function samplesOf(
   opened: OpenedExecutionHistory,
   tenantId: string | undefined,
 ): Promise<readonly ExpectationSample[]> {
-  const samples: ExpectationSample[] = [];
-  for await (const record of historyRecordsOf(opened.history, {
+  const records = historyRecordsOf(opened.history, {
     tenantId,
-    from: EARLIEST,
-    to: LATEST,
-  })) {
+    from: new Date(0),
+    to: new Date(8.64e15),
+  });
+  // Stryker disable next-line ArrayDeclaration: equivalent: a value that is no sample has no end time, and is never in a window
+  const samples: ExpectationSample[] = [];
+  for await (const record of records) {
     const sample = sampleOfRecord(record);
     if (sample !== undefined) samples.push(sample);
   }
@@ -77,22 +70,19 @@ async function computedOf(
   tenantId: string | undefined,
   nowMs: number,
 ): Promise<readonly StartExpectationStats[]> {
-  const windowMs = windowOf(textOption(context.values, "window"));
-  const maxSamples = maxSamplesOf(textOption(context.values, "max-samples"));
-  const profile = textOption(context.values, "profile");
   return computeStartExpectations(
     await samplesOf(opened, tenantId),
     {
       build: textOption(context.values, "build") ?? "current",
-      ...(windowMs === undefined ? {} : { windowMs }),
-      ...(maxSamples === undefined ? {} : { maxSamples }),
-      ...(profile === undefined ? {} : { profile: opened.profile }),
+      windowMs: windowOf(textOption(context.values, "window")),
+      maxSamples: maxSamplesOf(textOption(context.values, "max-samples")),
+      profile: textOption(context.values, "profile") === undefined ? undefined : opened.profile,
     },
     { source: "execution-history", nowMs, snapshotHash: opened.snapshotHash },
   );
 }
 
-/** The command: opens the history, computes, and writes the file or prints the stats. */
+/** The command: opens the history, computes, and writes the file or gives the stats. */
 export async function executionStats(
   context: CommandContext,
   tenantId: string | undefined,

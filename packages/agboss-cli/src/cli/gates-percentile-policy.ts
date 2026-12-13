@@ -92,28 +92,33 @@ function comparedOf(
   });
 }
 
+/** A measure that was compared: both p95 known, the baseline's above 0. */
+const isCompared = (one: Compared): one is Extract<Compared, { readonly after: number }> =>
+  "after" in one;
+
 /** The ratchets a run went past against its baseline: none for a measure not compared. */
 export function percentileBreachesOf(
   ratchets: PercentileRatchets,
   baseline: SuiteFigures,
   candidate: SuiteFigures,
 ): readonly PercentileBreach[] {
-  return comparedOf(ratchets, baseline, candidate).flatMap((one) => {
-    if ("skipped" in one) return [];
-    const increasePct = ((one.after - one.before) / one.before) * 100;
-    return increasePct > one.limit
-      ? [
-          {
-            suite: candidate.suite,
-            measure: one.measure,
-            baseline: one.before,
-            candidate: one.after,
-            increasePct,
-            limitPct: one.limit,
-          },
-        ]
-      : [];
-  });
+  return comparedOf(ratchets, baseline, candidate)
+    .filter(isCompared)
+    .flatMap((one) => {
+      const increasePct = ((one.after - one.before) / one.before) * 100;
+      return increasePct > one.limit
+        ? [
+            {
+              suite: candidate.suite,
+              measure: one.measure,
+              baseline: one.before,
+              candidate: one.after,
+              increasePct,
+              limitPct: one.limit,
+            },
+          ]
+        : [];
+    });
 }
 
 /** What the gate says of a ratchet it could not apply: an unknown p95 is never a pass or a failure, and is said. */

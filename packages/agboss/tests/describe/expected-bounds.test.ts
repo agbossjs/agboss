@@ -542,6 +542,7 @@ describe("#1550 AC1: the edges of a read", () => {
 
     expect(only).toHaveLength(1);
     expect(one(only).buildId).toBe("b-1");
+    expect(one(only).sampleCount).toBe(10);
     expect(one(only)).not.toHaveProperty("profile");
   });
 

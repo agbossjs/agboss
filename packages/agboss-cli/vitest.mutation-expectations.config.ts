@@ -20,6 +20,7 @@ export default defineConfig({
   test: {
     include: [
       "tests/cli/executions-stats.test.ts",
+      "tests/cli/executions-stats-units.test.ts",
       "tests/cli/stats-input.test.ts",
       "tests/cli/gate-eval-percentiles.test.ts",
       "tests/cli/check-expected.test.ts",

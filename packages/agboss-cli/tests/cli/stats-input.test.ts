@@ -105,6 +105,9 @@ describe("#1550: a stats file", () => {
 
     expect(error).toMatchObject({ kind: "usage", code: "stats.unreadable" });
     expect(error.message).toBe("nolist.json is not a stats file this agboss reads: no stats list");
+    expect(error.advice.hint).toBe(
+      "write one with agboss executions stats --output <file>, or pass an executions export or an eval baseline / run artifact",
+    );
   });
 });
 
@@ -146,10 +149,7 @@ describe("#1550: an eval baseline", () => {
       baselineTextOf(baselineOf({ full: sectionOf(cases), core: sectionOf(cases) })),
     );
 
-    const [one] = readStatsFile(
-      { ...context, values: { tier: EvalTier.Full } } as CommandContext,
-      file,
-    );
+    const [one] = readStatsFile({ ...context, values: { tier: EvalTier.Full } }, file);
 
     expect(one).toMatchObject({ source: "eval", sampleCount: 20, mixedBuilds: false });
     expect(one?.activeDurationMs).toEqual({ p50: 1000, p95: 1900, p99: null });
@@ -181,5 +181,49 @@ describe("#1550: what is no stats file", () => {
     );
     expect(refusal(write("array.json", "[]")).code).toBe("stats.unreadable");
     expect(refusal(write("empty.json", "")).code).toBe("stats.unreadable");
+  });
+});
+
+describe("#1550: the edges of the files", () => {
+  const cases = Array.from({ length: 12 }, (_, n) =>
+    caseOf(`case-${String(n)}`, { metrics: metricsOf({ latencyMs: (n + 1) * 100 }) }),
+  );
+  const baselineWith = (extra: ReturnType<typeof caseOf>[]) => {
+    const some = [...cases, ...extra];
+    return baselineTextOf(baselineOf({ full: sectionOf(some), core: sectionOf(some) }));
+  };
+
+  it("a case that did not run, or has no figures, is no sample", () => {
+    const extra = [
+      caseOf("never", { executed: 0, planned: 2, skipped: 2, passed: 0 }),
+      caseOf("bare", { metrics: undefined }),
+    ];
+
+    expect(readStatsFile(context, write("edges.json", baselineWith(extra)))[0]?.sampleCount).toBe(
+      12,
+    );
+  });
+
+  it("an export is read whole however long its runs span, with blank lines before and between", () => {
+    const old = (n: number) =>
+      recordLine(n, {
+        startedAt: "2025-01-05T09:00:00.000Z",
+        endedAt: `2025-01-${String(10 + n).padStart(2, "0")}T09:00:00.000Z`,
+      });
+    const text = `\n\n${Array.from({ length: 10 }, (_, n) => old(n + 1)).join("\n\n")}\n`;
+
+    const counts = readStatsFile(context, write("spread.jsonl", text)).map(
+      (one) => one.sampleCount,
+    );
+
+    expect(counts).toEqual([5, 5]);
+  });
+
+  it("a text whose first line is JSON but no record, and a lone line that is no JSON, are unreadable", () => {
+    expect(refusal(write("note.jsonl", `{"note":1}\n${recordLine(1)}\n`)).message).toContain(
+      "not JSON or JSON Lines",
+    );
+    expect(refusal(write("note.json", '{"note":1}')).message).toContain("no marker");
+    expect(refusal(write("lone.txt", "{ nope")).message).toContain("not JSON or JSON Lines");
   });
 });

@@ -56,13 +56,13 @@ export interface StartExpectationStats {
 /** Which samples a read takes. */
 export interface ExpectationQuery {
   /** Only this tenant's executions; every tenant's when absent. */
-  readonly tenantId?: string;
+  readonly tenantId?: string | undefined;
   /** The width of the window back from `now`; default 7 days. */
-  readonly windowMs?: number;
+  readonly windowMs?: number | undefined;
   /** At most this many `Finished` samples per start, the latest; default 1000. */
-  readonly maxSamples?: number;
+  readonly maxSamples?: number | undefined;
   /** `current`: the running assembly's snapshot (default); a build id; `all`: every build, `mixedBuilds` set. */
-  readonly build?: "current" | "all" | (string & {});
+  readonly build?: "current" | "all" | (string & {}) | undefined;
   /** Only the executions that ran under this profile. */
   readonly profile?: string;
 }

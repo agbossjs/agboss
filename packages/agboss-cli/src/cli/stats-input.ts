@@ -14,7 +14,6 @@ import {
 } from "@agboss/core";
 import type { CommandContext } from "./context.js";
 import { CliError } from "./errors.js";
-import { EVAL_BASELINE_KIND } from "../eval/baseline-compact.js";
 import { readBaselineOrRun } from "../eval/baseline-read.js";
 import { tierOf } from "../eval/run-options.js";
 
@@ -37,14 +36,11 @@ const unreadable = (path: string, why: string): CliError =>
 
 /** One eval case's means as a sample: its latency is both active and wall time; its tokens are the total, so output tokens stay unknown. */
 function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
-  const ran = report.cases.filter((one) => one.metrics !== undefined && one.executed > 0);
   const nowMs = report.endedAt.getTime();
-  const samples: ExpectationSample[] = ran.flatMap((one) => {
-    const metrics = one.metrics;
-    if (metrics === undefined) return [];
-    // a case with no measured latency says nothing of the time: left out, never a zero
-    const latency = metrics.latencyMs;
-    if (latency === undefined) return [];
+  const samples: ExpectationSample[] = report.cases.flatMap((one) => {
+    const { metrics } = one;
+    // a case that did not run, or has no measured latency, says nothing of the time: left out, never a zero
+    if (metrics?.latencyMs === undefined || one.executed === 0) return [];
     return [
       {
         workflow: report.workflow.name,
@@ -55,23 +51,48 @@ function evalStatsOf(report: EvalRunReport): readonly StartExpectationStats[] {
           totalUsd: metrics.usd,
           outputTokens: 0,
           totalTokens: metrics.tokens,
-          activeDurationMs: latency,
-          wallDurationMs: latency,
+          activeDurationMs: metrics.latencyMs,
+          wallDurationMs: metrics.latencyMs,
           pauseWaitMs: 0,
-          ...(report.profile === undefined ? {} : { profile: report.profile }),
         },
       },
     ];
   });
-  return computeStartExpectations(
-    samples,
-    { build: "all", windowMs: 365 * 24 * 3600_000 },
-    { source: "eval", nowMs },
-  ).map((one) => ({
+  return computeStartExpectations(samples, {}, { source: "eval", nowMs }).map((one) => ({
     ...one,
     // an eval keeps total tokens only: the output tokens are not known, never zero
     outputTokens: { p50: null, p95: null, p99: null },
   }));
+}
+
+/** A JSON text read, or `undefined` for text that is none. */
+function jsonOf(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Stryker disable next-line BlockStatement: equivalent: a catch that falls off its end returns undefined as well
+    return undefined;
+  }
+}
+
+const kindOf = (value: unknown): unknown => (value as { kind?: unknown } | undefined)?.kind;
+
+/** The stats of an executions export: its records' samples, whatever their age, each line read alone. */
+function exportStatsOf(lines: readonly string[]): readonly StartExpectationStats[] {
+  const samples = lines.flatMap((line) => {
+    const record = jsonOf(line);
+    // a line that is no record of an export (a blank, a note, a partial write) is left out
+    const sample =
+      kindOf(record) === "agboss.execution-record"
+        ? sampleOfRecord(record as ExecutionHistoryRecord)
+        : undefined;
+    return sample === undefined ? [] : [sample];
+  });
+  return computeStartExpectations(
+    samples,
+    { windowMs: Number.MAX_SAFE_INTEGER / 2 },
+    { source: "execution-history", nowMs: Math.max(0, ...samples.map((one) => one.endedAtMs)) },
+  );
 }
 
 /** The stats a file holds, read by its marker. */
@@ -85,42 +106,19 @@ export function readStatsFile(
   } catch {
     throw unreadable(path, "it cannot be read");
   }
-  const lines = text.split("\n").filter((line) => line.trim() !== "");
-  const first = ((): unknown => {
-    try {
-      return JSON.parse(lines[0] ?? "");
-    } catch {
-      return undefined;
-    }
-  })();
-  const kindOf = (value: unknown): unknown => (value as { kind?: unknown } | undefined)?.kind;
-  if (kindOf(first) === "agboss.execution-record") {
-    const samples = lines.flatMap((line) => {
-      try {
-        const sample = sampleOfRecord(JSON.parse(line) as ExecutionHistoryRecord);
-        return sample === undefined ? [] : [sample];
-      } catch {
-        return [];
-      }
-    });
-    return computeStartExpectations(
-      samples,
-      { windowMs: Number.MAX_SAFE_INTEGER / 2 },
-      { source: "execution-history", nowMs: Math.max(0, ...samples.map((one) => one.endedAtMs)) },
-    );
-  }
-  let whole: unknown;
-  try {
-    whole = JSON.parse(text);
-  } catch {
-    throw unreadable(path, "not JSON or JSON Lines");
-  }
+  const lines = text.trimStart().split("\n");
+  // Stryker disable next-line StringLiteral: equivalent: a split always has a first line
+  if (kindOf(jsonOf(lines[0] ?? "")) === "agboss.execution-record") return exportStatsOf(lines);
+  const whole = jsonOf(text);
+  if (whole === undefined) throw unreadable(path, "not JSON or JSON Lines");
   if (kindOf(whole) === EXPECTATION_STATS_KIND) {
     const { stats } = whole as { stats?: unknown };
     if (!Array.isArray(stats)) throw unreadable(path, "no stats list");
     return stats as readonly StartExpectationStats[];
   }
-  if (kindOf(whole) === EVAL_BASELINE_KIND || kindOf(whole) === "agboss.eval-run")
+  try {
     return evalStatsOf(readBaselineOrRun(context, path, tierOf(context)).report);
-  throw unreadable(path, "no marker of a stats, export or eval file");
+  } catch {
+    throw unreadable(path, "no marker of a stats, export or eval file");
+  }
 }

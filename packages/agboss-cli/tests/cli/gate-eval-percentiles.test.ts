@@ -151,7 +151,7 @@ describe("#1550: what is said of a ratchet that could not be applied", () => {
       "desk-eval-suite: p95 latency not compared: fewer than 20 cases on the baseline or on the run",
       "desk-eval-suite: p95 cost not compared: fewer than 20 cases on the baseline or on the run",
     ]);
-    expect(percentileNotesOf(both, small, base)).toHaveLength(2);
+    expect(percentileNotesOf(both, small, base)).toEqual(percentileNotesOf(both, base, small));
     expect(percentileNotesOf(both, base, base)).toEqual([]);
     expect(percentileNotesOf({ maxCostP95IncreasePct: 10 }, base, small)).toHaveLength(1);
     expect(percentileNotesOf({}, base, small)).toEqual([]);

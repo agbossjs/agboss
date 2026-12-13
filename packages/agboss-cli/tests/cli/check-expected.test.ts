@@ -39,7 +39,8 @@ describe("#1550: a start's expected rows", () => {
     expect(found?.lines.at(2)).toBe(
       "  output tokens  p50 100 · p95 200 (10% of worst case) · p99 400 (20% of worst case)",
     );
-    expect(found?.lines.some((line) => line.includes("[stats.mixed-builds]"))).toBe(false);
+    expect(found?.lines).toHaveLength(4);
+    expect(found?.lines.at(-1)).toBe("  spend USD      p50 $0.0000 · p95 $0.0000 · p99 $0.0000");
   });
 
   it("a report with no worst-case rows gives no share, and a start the file does not know gives nothing", () => {
