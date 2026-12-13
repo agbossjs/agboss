@@ -14,13 +14,14 @@ import { METRICS, type MetricSpec } from "./metric-catalog.js";
  * never a tenant, an id or a build; an instrument that throws is a warning, never the execution's failure.
  */
 
-const histogramOf = (meter: Meter, spec: MetricSpec): Histogram =>
+const histogramOf = (
+  meter: Meter,
+  spec: MetricSpec & { readonly buckets: readonly number[] },
+): Histogram =>
   meter.createHistogram(spec.name, {
     unit: spec.unit,
     description: spec.description,
-    ...(spec.buckets === undefined
-      ? {}
-      : { advice: { explicitBucketBoundaries: [...spec.buckets] } }),
+    advice: { explicitBucketBoundaries: [...spec.buckets] },
   });
 
 /** Records the figures of each execution that finished; the ones that ended otherwise are not a distribution of what a call costs. */

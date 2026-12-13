@@ -34,15 +34,13 @@ export function pauseWaitOf(
       from: Math.max(window.startMs, pause.askedAt.getTime()),
       to: Math.min(window.endMs, pause.resolvedAt?.getTime() ?? window.endMs),
     }))
-    .filter((one) => one.to > one.from)
     .sort((a, b) => a.from - b.from);
   let total = 0;
   let reachedTo = Number.NEGATIVE_INFINITY;
   for (const { from, to } of clamped) {
-    // one inside what is already counted adds nothing
-    if (to <= reachedTo) continue;
-    total += to - Math.max(from, reachedTo);
-    reachedTo = to;
+    // what lies inside what is already counted, or outside the window, adds nothing
+    total += Math.max(0, to - Math.max(from, reachedTo));
+    reachedTo = Math.max(reachedTo, to);
   }
   return total;
 }
@@ -91,7 +89,6 @@ export function legacyTreeSummaryOf(record: {
   readonly endedAt?: string | undefined;
   readonly pauses: readonly PauseInterval[];
 }): ExecutionTreeSummary | undefined {
-  return record.endedAt === undefined
-    ? undefined
-    : treeSummaryOf({ ...record, endedAt: record.endedAt });
+  // no end, or one that does not read, is no summary (`treeSummaryOf` reads no time from an empty text)
+  return treeSummaryOf({ ...record, endedAt: record.endedAt ?? "" });
 }

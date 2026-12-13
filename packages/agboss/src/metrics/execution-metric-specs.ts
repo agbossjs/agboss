@@ -1,4 +1,4 @@
-import { counter, histogram } from "./metric-specs.js";
+import { counter, histogram, type MetricSpec } from "./metric-specs.js";
 
 /** The metrics of the distribution of finished root executions (#1550); part of `METRICS`. */
 
@@ -15,26 +15,34 @@ export const EXECUTION_SPEND_BUCKETS: readonly number[] = [
   0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50,
 ];
 
+/** A histogram of the executions: its buckets are part of its type, so a reader never has none. */
+const bucketed = (
+  name: string,
+  unit: string,
+  description: string,
+  buckets: readonly number[],
+): MetricSpec & { readonly buckets: readonly number[] } => ({
+  ...histogram(name, unit, description, ["workflow", "start"], buckets),
+  buckets,
+});
+
 export const EXECUTION_METRICS = {
-  executionActiveDuration: histogram(
+  executionActiveDuration: bucketed(
     "agboss.instance.executions.active_duration",
     "s",
     "Active time of the root executions that finished on the instance (#1550): their wall time without the time a human or a channel was asked, by workflow and start",
-    ["workflow", "start"],
     EXECUTION_DURATION_BUCKETS,
   ),
-  executionOutputTokens: histogram(
+  executionOutputTokens: bucketed(
     "agboss.instance.executions.output_tokens",
     "{token}",
     "Output tokens billed by the root executions that finished on the instance (#1550), the whole tree, by workflow and start",
-    ["workflow", "start"],
     EXECUTION_TOKEN_BUCKETS,
   ),
-  executionSpend: histogram(
+  executionSpend: bucketed(
     "agboss.instance.executions.spend",
     "USD",
     "Spend of the root executions that finished on the instance (#1550), the whole tree, by workflow and start",
-    ["workflow", "start"],
     EXECUTION_SPEND_BUCKETS,
   ),
   executionSoftLimitExceeded: counter(

@@ -142,4 +142,12 @@ describe("#1550: what a finished run is held to", () => {
       ).filter((one) => one.dimension === SoftLimitDimension.Usd),
     ).toHaveLength(2);
   });
+
+  it("a ceiling alone is held to even with a window, and never to a p99 it did not ask for", () => {
+    const breaches = softLimitBreachesOf(summary, { maxExpectedUsd: usd(0.5) }, window(100));
+
+    expect(breaches.map((one) => [one.dimension, one.basis])).toEqual([
+      [SoftLimitDimension.Usd, SoftLimitBasis.Static],
+    ]);
+  });
 });

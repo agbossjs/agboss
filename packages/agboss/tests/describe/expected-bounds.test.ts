@@ -99,6 +99,54 @@ describe("#1550 AC1: percentilesOf and the sample thresholds", () => {
   });
 });
 
+describe("#1550 AC1: the tree summary, edges", () => {
+  const at = (n: number): Date => new Date(Date.parse("2026-01-05T09:00:00.000Z") + n * 1000);
+  const window = { startMs: at(10).getTime(), endMs: at(50).getTime() };
+
+  it("pauses given out of order are united all the same", () => {
+    expect(
+      pauseWaitOf(
+        [
+          { askedAt: at(30), resolvedAt: at(45) },
+          { askedAt: at(12), resolvedAt: at(32) },
+          { askedAt: at(20), resolvedAt: at(25) },
+        ],
+        window,
+      ),
+    ).toBe(33_000);
+  });
+
+  it("a pause wholly outside the window, or of no length, adds nothing and takes nothing off", () => {
+    expect(
+      pauseWaitOf(
+        [
+          { askedAt: at(0), resolvedAt: at(5) },
+          { askedAt: at(55), resolvedAt: at(58) },
+          { askedAt: at(20), resolvedAt: at(20) },
+          { askedAt: at(30), resolvedAt: at(40) },
+        ],
+        window,
+      ),
+    ).toBe(10_000);
+  });
+
+  it("a record's legacy summary needs an end and a start that read", () => {
+    const record = {
+      spend: { totalUsd: 0 as never, outputTokens: 0, totalTokens: 0 },
+      startedAt: "2026-01-05T09:00:00.000Z",
+      pauses: [],
+    };
+
+    expect(
+      legacyTreeSummaryOf({ ...record, endedAt: "2026-01-05T09:00:03.000Z" })?.wallDurationMs,
+    ).toBe(3000);
+    expect(legacyTreeSummaryOf({ ...record, endedAt: undefined })).toBeUndefined();
+    expect(
+      legacyTreeSummaryOf({ ...record, endedAt: "2026-01-05T09:00:03.000Z", startedAt: "garbage" }),
+    ).toBeUndefined();
+  });
+});
+
 describe("#1550 AC1: the tree summary", () => {
   const second = (n: number): Date => at(`2026-01-05T09:00:${String(n).padStart(2, "0")}.000Z`);
 
@@ -449,5 +497,162 @@ describe("#1550 AC2: the expected rows beside the worst case", () => {
     expect(expectationOfStart([{ ...full, source: "eval" }], start, "snap-q")?.isCurrent).toBe(
       true,
     );
+  });
+});
+
+describe("#1550 AC1: the edges of a read", () => {
+  const read = (samples: readonly ExpectationSample[], query = {}, snapshotHash?: string) =>
+    computeStartExpectations(samples, query, {
+      source: "execution-history",
+      nowMs: NOW,
+      snapshotHash,
+    });
+  const one = (found: readonly StartExpectationStats[]): StartExpectationStats => {
+    const [first] = found;
+    if (first === undefined) throw new Error("no stats");
+    return first;
+  };
+
+  it("with no snapshot known, builds stay apart; with `all` they join, each build named when alone", () => {
+    const mixed = [
+      ...runs(10),
+      ...runs(10).map((s) => ({ ...s, summary: { ...s.summary, snapshotHash: "snap-b" } })),
+    ];
+
+    expect(read(mixed).map((s) => [s.snapshotHash, s.sampleCount])).toEqual([
+      ["snap-a", 10],
+      ["snap-b", 10],
+    ]);
+    expect(read(mixed, { build: "all" }).map((s) => s.sampleCount)).toEqual([20]);
+    expect(read(mixed, {}, "snap-b").map((s) => s.snapshotHash)).toEqual(["snap-b"]);
+  });
+
+  it("a build id selects only that build, and a run of no profile has none", () => {
+    const withIds = [
+      ...runs(10).map((s) => ({
+        ...s,
+        summary: { ...s.summary, buildId: "b-1", profile: undefined },
+      })),
+      ...runs(10).map((s) => ({
+        ...s,
+        summary: { ...s.summary, buildId: "b-2", profile: undefined },
+      })),
+    ];
+    const only = read(withIds, { build: "b-1" });
+
+    expect(only).toHaveLength(1);
+    expect(one(only).buildId).toBe("b-1");
+    expect(one(only)).not.toHaveProperty("profile");
+  });
+
+  it("only failed runs: no percentile, all counted apart", () => {
+    const failed = Array.from({ length: 4 }, () =>
+      sampleOf(5, { status: ExecutionHistoryStatus.Failed }),
+    );
+
+    expect(one(read(failed))).toMatchObject({
+      sampleCount: 0,
+      nonFinishedCount: 4,
+      activeDurationMs: { p50: null, p95: null, p99: null },
+      spendUsd: { p50: null, p95: null, p99: null },
+    });
+  });
+
+  it("the window starts at 7 days by default, a run exactly at its start is in, and its ends are stated", () => {
+    const edge = sampleOf(1, { endedAtMs: NOW - 7 * 24 * 3600_000 });
+    const inside = sampleOf(1, { endedAtMs: NOW - 6.9 * 24 * 3600_000 });
+    const outside = sampleOf(1, { endedAtMs: NOW - 7 * 24 * 3600_000 - 1 });
+
+    const found = one(read([edge, inside, outside]));
+
+    expect(found.sampleCount).toBe(2);
+    expect(found.window).toEqual({
+      from: new Date(NOW - 7 * 24 * 3600_000).toISOString(),
+      to: new Date(NOW).toISOString(),
+    });
+  });
+
+  it("the latest runs are the ones kept, whatever order they arrive in", () => {
+    const shuffled = [...runs(12)].reverse();
+
+    expect(one(read(shuffled, { maxSamples: 10 })).activeDurationMs.p50).toBe(7);
+    expect(one(read(shuffled, { maxSamples: 10 })).sampleCount).toBe(10);
+  });
+
+  it("starts of one workflow are told apart by their profiles, sorted, a run of none first", () => {
+    const profiled = (profile: string | undefined) =>
+      runs(10).map((s) => ({ ...s, summary: { ...s.summary, profile } }));
+    const found = read([...profiled("prod"), ...profiled(undefined), ...profiled("dev")]);
+
+    expect(found.map((s) => s.profile)).toEqual([undefined, "dev", "prod"]);
+  });
+
+  it("records that run or rest are no samples, even with an end; a record with no start time reads from its spend", () => {
+    expect(
+      sampleOfRecord({
+        ...recordOf("p1", { status: ExecutionHistoryStatus.Paused }),
+        endedAt: "2026-01-05T09:00:05.000Z",
+      }),
+    ).toBeUndefined();
+    expect(sampleOfRecord({ ...recordOf("p2"), startedAt: "garbage" })).toBeUndefined();
+    expect(
+      sampleOfRecord({ ...recordOf("p3"), treeSummary: summaryOf(7) })?.summary.activeDurationMs,
+    ).toBe(7);
+    expect(
+      sampleOfRecord({ ...recordOf("p4", { treeSummary: summaryOf(7) }), endedAt: "garbage" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("#1550 AC2: the edges of the rows", () => {
+  const stats = (over: Partial<StartExpectationStats> = {}): StartExpectationStats => ({
+    workflow: "w",
+    start: "s",
+    source: "execution-history",
+    mixedBuilds: false,
+    sampleCount: 120,
+    nonFinishedCount: 0,
+    activeDurationMs: { p50: 999, p95: 1000, p99: 1001 },
+    wallDurationMs: { p50: 1, p95: 1, p99: 1 },
+    outputTokens: { p50: 10, p95: 10, p99: 10 },
+    spendUsd: { p50: 0, p95: 0, p99: 0 },
+    ...over,
+  });
+
+  it("under a second is milliseconds, from a second on seconds; the default is the current build", () => {
+    const lines = expectedReportLines(stats(), {});
+
+    expect(lines[0]).toBe("Expected (execution-history, n=120, current build)");
+    expect(lines[1]).toBe("  active time    p50 999 ms · p95 1 s · p99 1 s");
+  });
+
+  it("a share needs a worst case above zero; p50 never has one; 1% is 1%, under it is <1%", () => {
+    const share = (worst: { seconds?: number }, p95 = 1000) =>
+      expectedReportLines(stats({ activeDurationMs: { p50: 10_000, p95, p99: p95 } }), worst)[1];
+
+    expect(share({ seconds: 100 }, 1000)).toBe(
+      "  active time    p50 10 s · p95 1 s (1% of worst case) · p99 1 s (1% of worst case)",
+    );
+    expect(share({ seconds: 101 }, 1000)).toContain("p95 1 s (<1% of worst case)");
+    expect(share({ seconds: 0 })).not.toContain("worst case");
+    expect(share({})).not.toContain("worst case");
+    expect(share({ seconds: 100 })).not.toContain("p50 10 s (");
+  });
+
+  it("names the profile; a start of another workflow with the same name is not this one's", () => {
+    expect(expectedReportLines(stats({ profile: "prod" }), {})[0]).toContain(", profile prod)");
+    const all = [stats({ workflow: "other", sampleCount: 500 })];
+
+    expect(expectationOfStart(all, { workflow: "w", start: "s" }, undefined)).toBeUndefined();
+  });
+
+  it("a mixed-build stats is never the current one, and a stats of no snapshot is current to none", () => {
+    const start = { workflow: "w", start: "s" };
+    const mixed = stats({ mixedBuilds: true, snapshotHash: "x" });
+
+    expect(expectationOfStart([mixed], start, "x")?.isCurrent).toBe(false);
+    expect(expectationOfStart([stats()], start, undefined)?.isCurrent).toBe(false);
+    expect(expectationOfStart([stats({ snapshotHash: "x" })], start, "x")?.isCurrent).toBe(true);
+    expect(expectationOfStart([stats({ snapshotHash: "x" })], start, "y")?.isCurrent).toBe(false);
   });
 });

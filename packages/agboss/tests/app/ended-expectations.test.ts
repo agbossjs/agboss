@@ -40,7 +40,7 @@ const usage = (costUsd: number, outputTokens: number) => ({
   cacheReadTokens: 0,
   cacheWriteTokens: 0,
   costUsd: usd(costUsd),
-  costSource: CostSource.Reported,
+  costSource: CostSource.Api,
   provider: "p",
 });
 const values = (startedAt = T0) =>
@@ -50,6 +50,7 @@ const state = asFixture<never>({ tenantId: "acme", runId: "run-1" });
 interface Seen {
   info: { code: string; message: string; subject: unknown }[];
   warn: string[];
+  warned: { code: string; subject: unknown }[];
   events: unknown[];
   marks: unknown[];
   counted: unknown[];
@@ -61,11 +62,11 @@ function depsOf(options: {
   answers?: readonly unknown[];
   failMark?: boolean;
 }) {
-  const seen: Seen = { info: [], warn: [], events: [], marks: [], counted: [] };
+  const seen: Seen = { info: [], warn: [], warned: [], events: [], marks: [], counted: [] };
   const recorder = new ExpectationRecorder({
     clock: { now: () => new Date(T1) } as never,
     identity: () => ({ buildId: "b", snapshotHash: "s", profile: "prod" }),
-    softLimitsOf: () => options.limits as never,
+    softLimitsOf: () => options.limits,
     onSoftLimit: (breach) => seen.counted.push(breach),
   });
   const deps = asFixture<never>({
@@ -79,7 +80,10 @@ function depsOf(options: {
     log: {
       info: (code: string, message: string, subject: unknown) =>
         seen.info.push({ code, message, subject }),
-      warn: (_code: string, message: string) => seen.warn.push(message),
+      warn: (code: string, message: string, subject: unknown) => (
+        seen.warn.push(message),
+        seen.warned.push({ code, subject })
+      ),
     },
     observer: {
       onExecutionSoftLimitExceeded: (event: unknown) => (
@@ -330,7 +334,9 @@ describe("#1550: what an outlier goes to", () => {
   it("markAnomaly: false leaves the record alone, and no limits, or a run that did not finish, mean no alarm", async () => {
     expect((await ended({ exceedP99Factor: 1.5, markAnomaly: false })).seen.marks).toEqual([]);
     expect((await ended({ exceedP99Factor: 1.5, markAnomaly: false })).seen.events).toHaveLength(3);
-    expect((await ended(undefined)).seen.events).toEqual([]);
+    const free = await ended(undefined);
+    expect(free.seen.events).toEqual([]);
+    expect(free.seen.warn).toEqual([]);
     expect(
       (await ended({ exceedP99Factor: 1.5 }, { status: ExecutionHistoryStatus.Failed })).seen
         .events,
@@ -353,6 +359,71 @@ describe("#1550: what an outlier goes to", () => {
         history: undefined,
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("#1550: the window a run is held to", () => {
+  const known = (over: object) => ({
+    workflow: "desk-workflow",
+    start: "desk-workflow-start",
+    status: ExecutionHistoryStatus.Finished,
+    endedAtMs: Date.parse(T0),
+    tenantId: "acme",
+    summary: {
+      totalUsd: 0.1,
+      outputTokens: 10,
+      totalTokens: 20,
+      activeDurationMs: 5_000,
+      wallDurationMs: 5_000,
+      pauseWaitMs: 0,
+      snapshotHash: "s",
+      profile: "prod",
+      ...over,
+    },
+  });
+
+  it("counts only the finished runs of its own build and profile, and others never raise the p99 it is held to", async () => {
+    const made = depsOf({ limits: { exceedP99Factor: 1.5 } });
+    for (let run = 0; run < 100; run += 1) made.recorder.record(known({}));
+    // 100 more that must not count: another snapshot, another profile, not finished
+    for (let run = 0; run < 100; run += 1) {
+      made.recorder.record(known({ snapshotHash: "other", activeDurationMs: 900_000 }));
+      made.recorder.record(known({ profile: "dev", activeDurationMs: 900_000 }));
+      made.recorder.record({
+        ...known({ activeDurationMs: 900_000 }),
+        status: ExecutionHistoryStatus.Failed,
+      });
+    }
+
+    const slow = await endedOf(made.deps, state, {
+      values: values(),
+      flag: {},
+      end: { status: ExecutionHistoryStatus.Finished },
+      keeper: undefined,
+    });
+    await slow?.observe(undefined);
+
+    expect(made.seen.events.map((event) => (event as { dimension: string }).dimension)).toEqual([
+      "duration",
+      "output-tokens",
+      "usd",
+    ]);
+  });
+
+  it("with fewer than 100 of its own it is held to nothing, however many others there are", async () => {
+    const made = depsOf({ limits: { exceedP99Factor: 1.5 } });
+    for (let run = 0; run < 99; run += 1) made.recorder.record(known({}));
+    for (let run = 0; run < 100; run += 1) made.recorder.record(known({ snapshotHash: "other" }));
+
+    const slow = await endedOf(made.deps, state, {
+      values: values(),
+      flag: {},
+      end: { status: ExecutionHistoryStatus.Finished },
+      keeper: undefined,
+    });
+    await slow?.observe(undefined);
+
+    expect(made.seen.events).toEqual([]);
   });
 });
 

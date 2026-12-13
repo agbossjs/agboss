@@ -79,7 +79,6 @@ export interface ExpectationContext {
   readonly snapshotHash?: string | undefined;
 }
 
-const NONE: PercentileTriplet = { p50: null, p95: null, p99: null };
 const tripletOf = (values: readonly number[]): PercentileTriplet => {
   const { p50, p95, p99 } = percentilesOf(values);
   return { p50, p95, p99 };
@@ -87,15 +86,10 @@ const tripletOf = (values: readonly number[]): PercentileTriplet => {
 
 /** The sample of a kept record: its summary, or one derived from its spend and times (a record from before #1550). */
 export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSample | undefined {
-  if (record.endedAt === undefined) return undefined;
-  const endedAtMs = Date.parse(record.endedAt);
+  const endedAtMs = Date.parse(record.endedAt ?? "");
   const summary = record.treeSummary ?? legacyTreeSummaryOf(record);
-  if (summary === undefined || Number.isNaN(endedAtMs)) return undefined;
-  if (
-    record.status === ExecutionHistoryStatus.Running ||
-    record.status === ExecutionHistoryStatus.Paused
-  )
-    return undefined;
+  if (Number.isNaN(endedAtMs) || summary === undefined) return undefined;
+  if (!isEndedStatus(record.status)) return undefined;
   return {
     workflow: record.workflow.name,
     start: record.start.name,
@@ -105,6 +99,10 @@ export function sampleOfRecord(record: ExecutionHistoryRecord): ExpectationSampl
     summary,
   };
 }
+
+/** Whether a status is one of an execution that ended: a root that runs or rests has no figures yet. */
+const isEndedStatus = (status: ExecutionHistoryStatus): boolean =>
+  status !== ExecutionHistoryStatus.Running && status !== ExecutionHistoryStatus.Paused;
 
 const finishedOf = (sample: ExpectationSample): boolean =>
   sample.status === ExecutionHistoryStatus.Finished;
@@ -130,10 +128,10 @@ function inBuild(sample: ExpectationSample, query: ExpectationQuery, ctx: Expect
 }
 
 /** Which build, snapshot and profile a group of samples is of: the one it holds, or `mixedBuilds` when it holds several. */
-function identityOf(group: readonly ExpectationSample[]) {
+function identityOf(first: ExpectationSample, group: readonly ExpectationSample[]) {
   const builds = new Set(group.map((one) => one.summary.snapshotHash ?? one.summary.buildId));
-  const only = builds.size === 1 ? group[0]?.summary : undefined;
-  const profile = group[0]?.summary.profile;
+  const { profile } = first.summary;
+  const only = builds.size === 1 ? first.summary : undefined;
   return {
     ...(profile === undefined ? {} : { profile }),
     ...(only?.snapshotHash === undefined ? {} : { snapshotHash: only.snapshotHash }),
@@ -160,6 +158,7 @@ function isWanted(
 
 /** `Finished` samples, the latest `maxSamples`; the others only counted (within the same window). */
 function statsOf(
+  first: ExpectationSample,
   group: readonly ExpectationSample[],
   parts: {
     readonly ctx: ExpectationContext;
@@ -168,18 +167,17 @@ function statsOf(
   },
 ): StartExpectationStats {
   const { ctx, query, fromMs } = parts;
-  const [first] = group;
   const sorted = [...group].sort((a, b) => a.endedAtMs - b.endedAtMs);
   const finished = sorted
     .filter(finishedOf)
     .slice(-(query.maxSamples ?? DEFAULT_EXPECTATION_MAX_SAMPLES));
   const column = (pick: (summary: ExecutionTreeSummary) => number): PercentileTriplet =>
-    finished.length === 0 ? NONE : tripletOf(finished.map((one) => pick(one.summary)));
+    tripletOf(finished.map((one) => pick(one.summary)));
   return {
-    workflow: first?.workflow ?? "",
-    start: first?.start ?? "",
+    workflow: first.workflow,
+    start: first.start,
     source: ctx.source,
-    ...identityOf(group),
+    ...identityOf(first, group),
     window: { from: new Date(fromMs).toISOString(), to: new Date(ctx.nowMs).toISOString() },
     sampleCount: finished.length,
     nonFinishedCount: sorted.filter((one) => !finishedOf(one)).length,
@@ -203,16 +201,17 @@ export function computeStartExpectations(
   ctx: ExpectationContext,
 ): readonly StartExpectationStats[] {
   const fromMs = ctx.nowMs - (query.windowMs ?? DEFAULT_EXPECTATION_WINDOW_MS);
-  const isAll = (query.build ?? "current") === "all";
-  const groups = new Map<string, ExpectationSample[]>();
+  const isAll = query.build === "all";
+  const groups = new Map<string, [ExpectationSample, ...ExpectationSample[]]>();
   for (const sample of samples) {
     if (!isWanted(sample, query, ctx, fromMs)) continue;
     const key = groupKeyOf(sample, isAll);
-    groups.set(key, [...(groups.get(key) ?? []), sample]);
+    const held = groups.get(key);
+    if (held === undefined) groups.set(key, [sample]);
+    else held.push(sample);
   }
   return [...groups.values()]
-    .map((group) => statsOf(group, { ctx, query, fromMs }))
-    .filter((stats) => stats.sampleCount > 0 || stats.nonFinishedCount > 0)
+    .map((group) => statsOf(group[0], group, { ctx, query, fromMs }))
     .sort(
       (a, b) =>
         a.workflow.localeCompare(b.workflow) ||

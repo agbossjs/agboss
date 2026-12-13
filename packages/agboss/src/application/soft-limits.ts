@@ -92,27 +92,26 @@ export function softLimitBreachesOf(
       p99: baseline?.spendUsd.p99 ?? null,
     },
   ];
-  const factor = limits.exceedP99Factor;
+  const factor = limits.exceedP99Factor ?? Number.POSITIVE_INFINITY;
   const known = baseline !== undefined && baseline.sampleCount >= MIN_SAMPLES.p99;
   return figures.flatMap((one) => {
     const found: SoftLimitBreach[] = [];
-    if (one.ceiling !== undefined && one.observed > one.ceiling)
+    if (one.observed > (one.ceiling ?? Number.POSITIVE_INFINITY))
       found.push({
         dimension: one.dimension,
         basis: SoftLimitBasis.Static,
         observed: one.observed,
-        threshold: one.ceiling,
+        threshold: one.ceiling ?? 0,
       });
-    if (factor !== undefined && known && one.p99 !== null && one.p99 > 0) {
-      const threshold = one.p99 * factor;
-      if (one.observed > threshold)
-        found.push({
-          dimension: one.dimension,
-          basis: SoftLimitBasis.P99,
-          observed: one.observed,
-          threshold,
-        });
-    }
+    // a p99 that is unknown (too few samples) or zero holds no one: no alarm from a guess or a free start
+    const p99 = known ? (one.p99 ?? 0) : 0;
+    if (p99 > 0 && one.observed > p99 * factor)
+      found.push({
+        dimension: one.dimension,
+        basis: SoftLimitBasis.P99,
+        observed: one.observed,
+        threshold: p99 * factor,
+      });
     return found;
   });
 }

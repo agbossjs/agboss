@@ -101,7 +101,7 @@ describe("#1550: the execution histograms", () => {
         options: {
           unit: spec.unit,
           description: spec.description,
-          advice: { explicitBucketBoundaries: [...(spec.buckets ?? [])] },
+          advice: { explicitBucketBoundaries: [...spec.buckets] },
         },
       })),
     );
@@ -110,9 +110,10 @@ describe("#1550: the execution histograms", () => {
   it("an instrument that throws is a warning, not a failure", () => {
     const { meter, warned, log } = meterOf({ throws: true });
 
-    expect(() =>
-      executionFiguresOn(meter, log)(ended(ExecutionHistoryStatus.Finished)),
-    ).not.toThrow();
+    const record = executionFiguresOn(meter, log);
+    expect(() => {
+      record(ended(ExecutionHistoryStatus.Finished));
+    }).not.toThrow();
     expect(warned).toEqual([
       "metrics.execution-unrecorded: an execution's figures were not recorded: Error: meter down",
     ]);
