@@ -136,22 +136,41 @@ export function providerFallbackViolations(
             ),
           ]
         : [];
-    const backup = modelProviderOf(next);
-    const kind = (candidate: typeof options): string | undefined =>
-      isDriverOptions(candidate) ? candidate.driver.kind : undefined;
-    const [own, other] = [kind(options), kind(backup)];
-    const mismatch =
-      own !== undefined && other !== undefined && own !== other
-        ? [
-            violation(
-              "model.incompatible-fallback-provider",
-              `${options.name} (${cls.name}) is a ${own} provider and falls back to ${backup.name} (${next.name}), a ${other} one`,
-              [scope],
-            ),
-          ]
-        : [];
+    const mismatch = fallbackKindViolations(scope, cls, next);
     return [...cycle, ...mismatch];
   });
+}
+
+/**
+ * `[model.incompatible-fallback-provider]` for a provider that falls back to one of another kind, or an embeddings
+ * provider that falls back at all (#1519): another model's vectors do not match the index.
+ */
+function fallbackKindViolations(
+  scope: string,
+  cls: ModelProviderType,
+  next: ModelProviderType,
+): RuleViolation[] {
+  const options = modelProviderOf(cls);
+  const backup = modelProviderOf(next);
+  const kind = (candidate: typeof options): string | undefined =>
+    isDriverOptions(candidate) ? candidate.driver.kind : undefined;
+  const [own, other] = [kind(options), kind(backup)];
+  if (own === ModelKind.Embeddings)
+    return [
+      violation(
+        "model.incompatible-fallback-provider",
+        `${options.name} (${cls.name}) is an embeddings provider and falls back to ${backup.name} (${next.name}) — another model's vectors do not match the index: leave out fallback`,
+        [scope],
+      ),
+    ];
+  if (own === undefined || other === undefined || own === other) return [];
+  return [
+    violation(
+      "model.incompatible-fallback-provider",
+      `${options.name} (${cls.name}) is a ${own} provider and falls back to ${backup.name} (${next.name}), a ${other} one`,
+      [scope],
+    ),
+  ];
 }
 
 /**

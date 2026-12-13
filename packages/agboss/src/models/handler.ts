@@ -84,6 +84,34 @@ export interface RoutingProblem {
   readonly supported: string;
 }
 
+/** What an embedding is for (#1519): a search query, or a document of the index — a model may embed them apart. */
+export type EmbeddingTask = "query" | "document";
+
+/** One batch of texts an embeddings driver is asked to embed (#1519), vendor-neutral. */
+export interface ModelEmbeddingRequest {
+  readonly model: string;
+  /** The texts, in order: one vector each, in the same order. */
+  readonly texts: readonly string[];
+  /** The length of every vector asked for (a model with Matryoshka dimensions); absent: the model's own. */
+  readonly dimensions?: number | undefined;
+  readonly taskType?: EmbeddingTask | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** A batch as a driver's handler is asked: the request and how the provider is reached. */
+export interface DriverEmbeddingRequest extends ModelEmbeddingRequest {
+  readonly connection: ProviderConnection;
+}
+
+/** What an embeddings driver answered (#1519): one vector per text and the tokens it read. */
+export interface EmbeddingAnswer {
+  readonly vectors: readonly Float32Array[];
+  /** The input tokens the API reported; when it reports none, an estimate (one token per three UTF-8 bytes of each text, rounded up). */
+  readonly inputTokens: number;
+  /** The model's own version, when the API names it (`model` of an OpenAI answer). */
+  readonly modelVersion?: string | undefined;
+}
+
 /** A decision as a driver's handler is asked: the request and how the provider is reached. */
 export interface DriverDecisionRequest extends ModelProviderDecisionRequest {
   readonly connection: ProviderConnection;
@@ -98,6 +126,8 @@ export interface DriverDecisionRequest extends ModelProviderDecisionRequest {
 export interface ProviderHandler extends Omit<ModelProviderHandler, "decide" | "capabilities"> {
   readonly chat?: (request: ChatRequest) => BaseChatModel;
   readonly decide?: (request: DriverDecisionRequest) => Promise<unknown>;
+  /** One batch of texts embedded (#1519): an embeddings driver's. */
+  readonly embed?: (request: DriverEmbeddingRequest) => Promise<EmbeddingAnswer>;
   readonly capabilities?: (
     model: string,
     connection: ProviderConnection,

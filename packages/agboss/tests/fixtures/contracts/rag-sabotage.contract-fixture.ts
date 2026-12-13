@@ -15,6 +15,9 @@ ragSourceContract(memoryTarget("appends on re-index", { appendsOnReindex: true }
 ragSourceContract(memoryTarget("ignores topK", { ignoresTopK: true }));
 ragSourceContract(memoryTarget("ignores the signal", { ignoresSignal: true }));
 ragSourceContract(memoryTarget("reports NaN", { costUsd: Number.NaN }));
+// #1519: ids that change between retrievals, an erasure that erases every scope
+ragSourceContract(memoryTarget("changes its ids", { unstableIds: true }));
+ragSourceContract(memoryTarget("erases every scope", { erasesEverything: true }));
 // #703 AC5: a reranker in place does not hide a source that ignores the tenant
 ragSourceContract({
   ...memoryTarget("ignores the tenant, reranked", { keyOf: () => "everyone" }),

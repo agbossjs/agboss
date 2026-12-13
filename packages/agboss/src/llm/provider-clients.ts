@@ -16,6 +16,8 @@ import type { JevClient } from "./jev-client.js";
 import type * as ProviderChat from "./provider-chat.js";
 import type { TransportResolver } from "../models/transport/transport-resolver.js";
 import type { ModelFactory } from "./registry.js";
+import type { ModelClients } from "./gateway.js";
+import type { ProviderConnection } from "../models/handler.js";
 import { decideDownChain, decideThrough } from "./decisions-failover.js";
 import { withFallback } from "./provider-fallback.js";
 import { chatOfProviders, connectionsOf, registeredIn } from "./provider-chat-of.js";
@@ -78,7 +80,7 @@ export function providerClients(
   readonly jevClient: JevClient;
   readonly kindOf: (modelProvider: string | undefined) => ModelKind | undefined;
   readonly pricing: ModelPricing;
-} {
+} & Required<Pick<ModelClients, "embedClient" | "embeddingBatchSize">> {
   const connectionFor = connectionsOf(options);
   const registeredFor = registeredIn(directory);
   (options.connectAtStart ?? directory.providers).forEach(connectionFor);
@@ -87,16 +89,7 @@ export function providerClients(
     connectionFor,
     ...(extensions === undefined ? {} : { extensions }),
   });
-  const providerFor = (
-    model: string,
-    purpose: ModelKind,
-    modelProvider?: string,
-  ): RegisteredModelProvider => {
-    const resolution = directory.resolve({ key: model, model, purpose, modelProvider });
-    if (resolution.kind === "problem")
-      throw new ConfigError.ModelSettings({ problems: [resolution.problem] });
-    return resolution.provider;
-  };
+  const providerFor = providerIn(directory);
   const chatModel = (settings: ResolvedModelSettings): BaseChatModel => {
     const provider = providerFor(settings.model, ModelKind.Chat, settings.modelProvider);
     const primary = chatOf(provider, settings);
@@ -115,7 +108,74 @@ export function providerClients(
       registeredFor,
       decideOn: decideThrough(connectionFor),
     });
-  return { chatModel, jevClient, kindOf: kindOfIn(directory), pricing: modelPricingOf(directory) };
+  return {
+    chatModel,
+    jevClient,
+    kindOf: kindOfIn(directory),
+    pricing: modelPricingOf(directory),
+    ...embeddingClientsOf(directory, connectionFor),
+  };
+}
+
+/** The provider a model of `purpose` resolves to, or the problem it has, thrown. */
+const providerIn =
+  (directory: ModelProviderDirectory) =>
+  (model: string, purpose: ModelKind, modelProvider?: string): RegisteredModelProvider => {
+    const resolution = directory.resolve({ key: model, model, purpose, modelProvider });
+    if (resolution.kind === "problem")
+      throw new ConfigError.ModelSettings({ problems: [resolution.problem] });
+    return resolution.provider;
+  };
+
+/** The provider an embedding model resolves to (#1519); none, or several, is `[model.unserved-embedding-model]`. */
+const embeddingsProviderIn = (directory: ModelProviderDirectory) => {
+  const providerFor = providerIn(directory);
+  return (modelProvider: string | undefined, model: string): RegisteredModelProvider =>
+    providerFor(model, ModelKind.Embeddings, modelProvider);
+};
+
+/**
+ * The embeddings clients (#1519): a batch asked of its own provider only — another model's vectors would not match
+ * the index, so there is no fallback — over that provider's connection; and its batch size.
+ */
+function embeddingClientsOf(
+  directory: ModelProviderDirectory,
+  connectionFor: (provider: RegisteredModelProvider) => ProviderConnection,
+): Required<Pick<ModelClients, "embedClient" | "embeddingBatchSize">> {
+  const providerOf = embeddingsProviderIn(directory);
+  return {
+    embedClient: (request, modelProvider) => {
+      const provider = providerOf(modelProvider, request.model);
+      const { handler } = provider;
+      if (handler?.embed === undefined)
+        throw new ConfigError.ModelProvider(`${provider.options.name} does not embed`);
+      return handler.embed({ ...request, connection: connectionFor(provider) });
+    },
+    embeddingBatchSize: embeddingBatchSizeIn(directory),
+  };
+}
+
+/** The batch size of the provider an embedding model resolves to (#1519), read off its driver: no connection. */
+export const embeddingBatchSizeIn = (directory: ModelProviderDirectory) => {
+  const providerOf = embeddingsProviderIn(directory);
+  return (modelProvider: string | undefined, model: string): number =>
+    embeddingBatchOf(providerOf(modelProvider, model), model);
+};
+
+/** The texts one embeddings request carries when the driver names no `maxBatchSize` (#1519). */
+const DEFAULT_EMBEDDING_BATCH = 100;
+
+/**
+ * The most texts of one request to an embeddings provider: its driver's `maxBatchSize`, else 100 — on Vertex
+ * AI 1 for a `gemini-embedding-*` model (one text a request), else 250.
+ */
+function embeddingBatchOf(provider: RegisteredModelProvider, model: string): number {
+  const driver = isDriverOptions(provider.options) ? provider.options.driver : undefined;
+  const given = driver?.requestFields.maxBatchSize;
+  if (typeof given === "number") return given;
+  if (driver?.dialect === "vertex-gemini-embeddings")
+    return /(^|\/)gemini-embedding/.test(model) ? 1 : 250;
+  return DEFAULT_EMBEDDING_BATCH;
 }
 
 /**

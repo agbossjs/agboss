@@ -2,6 +2,7 @@ import { ExecutionError } from "../../core/error-families/run-errors.js";
 import type { StoreOutcomeUnknown } from "../../infrastructure/store-call-timeout.js";
 import type { HandledErrorRecord } from "../runtime/child-records.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
+import type { LimitError } from "../../core/error-families/limit-errors.js";
 import { interruptCleanups, type InterruptCleanups } from "./interrupt-cleanup.js";
 import { interruptedOf, withReport } from "./frame-interrupt.js";
 import type { InterruptFenced } from "../../app/lease-stopped.js";
@@ -231,6 +232,14 @@ export interface FrameServices {
   readonly remainingBudget?: () => number | undefined;
   /** The tokens the execution may still use (#1318): claimed beside the dollars; `undefined` without a token budget. */
   readonly remainingTokens?: () => number | undefined;
+  /**
+   * The budget `extra` more spend would exhaust now, as its error (#1519): an embeddings batch's worst case
+   * checked before it is sent. Absent where no budgets are counted (a unit runner): no check.
+   */
+  readonly breachIf?: (extra: {
+    readonly usd: number;
+    readonly tokens: number;
+  }) => LimitError.Budget | undefined;
 }
 
 /** What a frame is opened with. */

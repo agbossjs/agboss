@@ -85,6 +85,10 @@ export type ComponentMeta =
         readonly topK: number;
         /** A `@RagReranker` class: fetch its `candidates`, keep `topK`. */
         readonly reranker?: Class;
+        /** Its embedding model, vector length and provider (#1519); checked at assembly. */
+        readonly embeddingModel?: string;
+        readonly dimensions?: number;
+        readonly embeddingProvider?: Class;
         readonly deps: readonly Token[];
       };
     }

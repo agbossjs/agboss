@@ -1,0 +1,135 @@
+import { assertOutsideRunOnce } from "../../app/idempotency-scope.js";
+import { ConfigError } from "../../core/error-families/config-errors.js";
+import { currentFrame } from "../../flow/context/frame.js";
+import type { UsageRecord } from "../../finops/usage.js";
+import { SpendOutsideStepError } from "../../components/spend-recorder.js";
+import {
+  ragSpendCollector,
+  type EmbedOptions,
+  type EmbeddedBatch,
+  type EmbeddingService,
+  type EmbeddingTarget,
+} from "../../components/embeddings.js";
+import { usd } from "../../units/index.js";
+import type { EmbedSpec } from "../../llm/gateway.js";
+
+/**
+ * One `Embeddings.embed` call (#1519): the texts split into requests of the provider's batch size, each
+ * request's worst case checked against the execution's budgets before it is sent — the input's UTF-8 bytes
+ * as its tokens, at the model's input price — and its spend charged when it is answered, so the next
+ * request sees it. A cancel, or a budget a charge exhausted, stops before the next request.
+ */
+
+/** Who calls and what answers. */
+export interface EmbeddingCaller {
+  readonly consumer: string;
+  readonly service: EmbeddingService | undefined;
+}
+
+/** Where the spend goes: the `@Rag` pipeline's collector, else the step's (or tool call's) report. */
+interface Sink {
+  readonly report: (record: UsageRecord) => void;
+  readonly signal: AbortSignal | undefined;
+  readonly breachIf: ((extra: { usd: number; tokens: number }) => Error | undefined) | undefined;
+}
+
+function sinkOf(consumer: string): Sink {
+  const frame = currentFrame();
+  const open = frame?.isClosed() === false ? frame : undefined;
+  const breachIf = open?.services.breachIf;
+  const signal = open?.execution.signal;
+  const collector = ragSpendCollector();
+  if (collector !== undefined)
+    return { report: (record) => collector.push(record), signal, breachIf };
+  const report = open?.services.reportUsage;
+  if (report === undefined)
+    throw new SpendOutsideStepError({
+      message: `[spend.outside-step] ${consumer} embedded texts outside a step, a tool call or a @Rag's retrieve / index — embed while one runs, so its cost has an execution to be billed to`,
+    });
+  return { report, signal, breachIf };
+}
+
+/** The texts and options as given: a list of texts and, when set, a whole number of dimensions from 1. */
+function checkedInput(consumer: string, texts: unknown, options: EmbedOptions): readonly string[] {
+  if (!Array.isArray(texts) || !texts.every((text) => typeof text === "string"))
+    throw new ConfigError.Component({
+      message: `${consumer}: Embeddings.embed takes a list of texts`,
+    });
+  const { dimensions } = options;
+  if (dimensions !== undefined && (!Number.isInteger(dimensions) || dimensions <= 0))
+    throw new ConfigError.Component({
+      message: `[rag.invalid-dimensions] ${consumer}: dimensions is not a whole number from 1`,
+    });
+  return texts;
+}
+
+/** The requests of `texts`, `size` texts each, in order. */
+function batchesOf(texts: readonly string[], size: number): readonly (readonly string[])[] {
+  const batches: string[][] = [];
+  for (let at = 0; at < texts.length; at += size) batches.push(texts.slice(at, at + size));
+  return batches;
+}
+
+/** A request's worst case: one token per UTF-8 byte of its texts, at the model's input price. */
+function worstCaseOf(
+  texts: readonly string[],
+  service: EmbeddingService,
+  target: EmbeddingTarget,
+): { readonly usd: number; readonly tokens: number } {
+  const tokens = texts.reduce((sum, text) => sum + Buffer.byteLength(text, "utf8"), 0);
+  const price = service.priceOf(target);
+  return { usd: price === undefined ? 0 : (tokens * price.inputPerMillion) / 1_000_000, tokens };
+}
+
+/** One request as the gateway takes it: who asks, the provider and model, the texts and what was asked of them. */
+function specOf(
+  consumer: string,
+  target: EmbeddingTarget,
+  texts: readonly string[],
+  options: Pick<EmbedOptions, "dimensions" | "taskType"> & {
+    readonly signal?: AbortSignal | undefined;
+  },
+): EmbedSpec {
+  return {
+    caller: `embeddings:${consumer}`,
+    ...target,
+    texts,
+    ...(options.dimensions === undefined ? {} : { dimensions: options.dimensions }),
+    ...(options.taskType === undefined ? {} : { taskType: options.taskType }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  };
+}
+
+const NOTHING: EmbeddedBatch = { vectors: [], tokens: 0, costUsd: usd(0), usage: [] };
+
+export async function runEmbeddings(
+  caller: EmbeddingCaller,
+  model: string,
+  given: readonly string[],
+  options: EmbedOptions,
+): Promise<EmbeddedBatch> {
+  const { consumer, service } = caller;
+  // a store may run a `runOnce`'s `execute` again: an embedding paid in it would be paid twice
+  assertOutsideRunOnce(`Embeddings.embed of ${consumer}`);
+  const texts = checkedInput(consumer, given, options);
+  if (texts.length === 0) return NOTHING;
+  const sink = sinkOf(consumer);
+  if (service === undefined)
+    throw new TypeError(`${consumer}: this application has no model gateway for embeddings`);
+  const target = service.target(model, options.modelProvider);
+  const signal = options.signal ?? sink.signal;
+  const vectors: Float32Array[] = [];
+  const usage: UsageRecord[] = [];
+  for (const batch of batchesOf(texts, service.batchSize(target))) {
+    signal?.throwIfAborted();
+    const breach = sink.breachIf?.(worstCaseOf(batch, service, target));
+    if (breach !== undefined) throw breach;
+    const outcome = await service.call(specOf(consumer, target, batch, { ...options, signal }));
+    sink.report(outcome.usage);
+    usage.push(outcome.usage);
+    vectors.push(...outcome.vectors);
+  }
+  const tokens = usage.reduce((sum, record) => sum + record.inputTokens, 0);
+  const cost = usage.reduce((sum, record) => sum + record.costUsd, 0);
+  return { vectors, tokens, costUsd: usd(cost), usage };
+}

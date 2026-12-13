@@ -156,10 +156,28 @@ export interface DriverModelProviderBase {
 }
 
 // @public
-export type DriverModelProviderOptions = ChatDriverModelProviderOptions | DecisionsDriverModelProviderOptions;
+export type DriverModelProviderOptions = ChatDriverModelProviderOptions | DecisionsDriverModelProviderOptions | EmbeddingsDriverModelProviderOptions;
 
 // @public
 export type DriverModelProviderType = abstract new () => ModelProviderHandler;
+
+// @public
+export interface EmbeddingsDriverLimits {
+    readonly knownModels?: readonly string[];
+    readonly maxBatchSize?: number;
+}
+
+// @public
+export interface EmbeddingsDriverModelProviderOptions extends DriverModelProviderBase {
+    readonly driver: EmbeddingsModelDriver;
+    readonly maxStreamDuration?: undefined;
+}
+
+// @public
+export type EmbeddingsModelDriver = ModelDriver<ModelKind.Embeddings>;
+
+// @public
+export type EmbeddingTask = "query" | "document";
 
 // @public
 export type ErrorDetails = Readonly<Record<string, unknown>>;
@@ -226,6 +244,16 @@ export interface GeminiDriverOptions {
     readonly apiKey: SecretRef;
     readonly baseUrl?: TextSetting;
     // (undocumented)
+    readonly headers?: DriverHeaders;
+}
+
+// @public
+export function GeminiEmbeddingsDriver(options: GeminiEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface GeminiEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
+    readonly apiKey: SecretRef;
+    readonly baseUrl?: TextSetting;
     readonly headers?: DriverHeaders;
 }
 
@@ -327,6 +355,7 @@ export interface ModelDriver<TKind extends ModelKind = ModelKind> {
     readonly dialect: string;
     readonly endpointOf?: (parameters: Readonly<Record<string, string>>) => string;
     readonly kind: TKind;
+    readonly knownModels?: readonly string[];
     readonly requestFields: Readonly<Record<string, unknown>>;
     readonly settings: ModelDriverSettings;
 }
@@ -418,7 +447,8 @@ export enum ModelKind {
     // (undocumented)
     Chat = "chat",
     // (undocumented)
-    Decisions = "decisions"
+    Decisions = "decisions",
+    Embeddings = "embeddings"
 }
 
 // @public
@@ -462,7 +492,7 @@ export interface ModelProblem {
 }
 
 // @public
-export type ModelProblemCode = "model.missing-provider" | "model.incompatible-provider" | "model.duplicate-provider-name" | "model.missing" | "model.unknown-model" | "model.unsupported-setting" | "model.no-price" | "model.fallback-no-price" | "model.no-matching-endpoint" | "model.unsupported-input";
+export type ModelProblemCode = "model.missing-provider" | "model.unserved-embedding-model" | "model.incompatible-provider" | "model.duplicate-provider-name" | "model.missing" | "model.unknown-model" | "model.unsupported-setting" | "model.no-price" | "model.fallback-no-price" | "model.no-matching-endpoint" | "model.unsupported-input";
 
 // @public
 export function ModelProvider<const D extends readonly Token[] = []>(options: TransportModelProviderOptions<D>): <C extends TransportModelProviderType<D>>(value: C) => C;
@@ -643,6 +673,14 @@ export function OpenAiCompatibleDriver(options: OpenAiCompatibleDriverOptions): 
 
 // @public
 export interface OpenAiCompatibleDriverOptions extends DriverConnectionSettings {
+    readonly requestFields?: Readonly<Record<string, unknown>>;
+}
+
+// @public
+export function OpenAiCompatibleEmbeddingsDriver(options: OpenAiCompatibleEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface OpenAiCompatibleEmbeddingsDriverOptions extends DriverConnectionSettings, EmbeddingsDriverLimits {
     readonly requestFields?: Readonly<Record<string, unknown>>;
 }
 
@@ -976,6 +1014,18 @@ export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatMode
 export interface VertexGeminiDriverOptions {
     readonly credentials: SecretRef;
     // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly location: TextSetting;
+    readonly project: TextSetting;
+    readonly tokenUrl?: TextSetting;
+}
+
+// @public
+export function VertexGeminiEmbeddingsDriver(options: VertexGeminiEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface VertexGeminiEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
+    readonly credentials: SecretRef;
     readonly headers?: DriverHeaders;
     readonly location: TextSetting;
     readonly project: TextSetting;

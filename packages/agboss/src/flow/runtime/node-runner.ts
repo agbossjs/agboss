@@ -125,6 +125,7 @@ export function reportingOf(
       const left = limits.budgets.remainingTokens();
       return Number.isFinite(left) ? left : undefined;
     },
+    breachIf: (extra) => limits.budgets.breachIf(extra),
   };
   return { reported, services };
 }

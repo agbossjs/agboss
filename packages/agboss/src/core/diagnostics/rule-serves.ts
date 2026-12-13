@@ -56,6 +56,7 @@ S8:
   judge.both-model-kinds judge.model-on-code-judge judge.no-model memory.not-a-memory
   mesh.unknown-endpoint model-provider.both-modes model-provider.fallback-cycle
   model.incompatible-fallback-provider model.incompatible-provider model.missing
+  model.unserved-embedding-model
   model.missing-provider model.price-invalid pause.incompatible-escalation-target pii.not-a-policy
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
@@ -70,6 +71,7 @@ S9:
 assumption:
   state.instance-field state.module-binding state.static-field
 shape:
+  rag.invalid-dimensions
   a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
   a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
   a2a.ttl-invalid a2a.unknown-finish a2a.unknown-skill-option agent.dynamic-options

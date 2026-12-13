@@ -1,0 +1,86 @@
+import { ConfigError } from "../../core/error-families/config-errors.js";
+import { isRecord, parsedJson } from "../calls/event-stream.js";
+
+/**
+ * What every embeddings driver reads of an answer (#1519): vectors that are lists of finite numbers, one per
+ * text and all of one length (the length asked, when one was), and a failed call as an error that names its
+ * HTTP status and the API's own message — never the request, its texts or a credential.
+ */
+
+/** A failed embeddings call: the status the failover and the breaker read, and the API's message. */
+export class EmbeddingsApiError extends Error {
+  override name = "EmbeddingsApiError";
+  readonly status: number;
+  readonly code: string | undefined;
+
+  constructor(status: number, message: string, code?: string) {
+    super(`embeddings API: HTTP ${String(status)}: ${message}`);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The longest message of an answer that is kept. */
+const MOST_SHOWN = 400;
+
+/** The error of a non-2xx answer: the `{ error: { message } }` (or `{ error: "…" }`) of its body, cut short. */
+export async function embeddingsErrorOf(response: Response): Promise<EmbeddingsApiError> {
+  const body = parsedJson(await response.text().catch(() => ""));
+  const error = isRecord(body) ? body.error : undefined;
+  const raw = isRecord(error) ? error.message : error;
+  const message = typeof raw === "string" ? raw : "the answer carries no error message";
+  const code = response.status === 401 ? "invalid_api_key" : undefined;
+  return new EmbeddingsApiError(response.status, message.slice(0, MOST_SHOWN), code);
+}
+
+/** The body of a 2xx answer as JSON; one that is none is a refusal of the provider. */
+export async function answerOf(response: Response, dialect: string): Promise<unknown> {
+  const body = parsedJson(await response.text());
+  if (body === undefined) throw malformed(dialect, "an answer that is no JSON");
+  return body;
+}
+
+export const malformed = (dialect: string, what: string): ConfigError.ModelProvider =>
+  new ConfigError.ModelProvider({ message: `${dialect}: the embeddings API sent ${what}` });
+
+/** A vector of the answer: a non-empty list of finite numbers, else a refusal naming its place. */
+export function vectorOf(values: unknown, dialect: string, index: number): Float32Array {
+  if (!Array.isArray(values) || values.length === 0)
+    throw malformed(dialect, `no vector for text ${String(index)}`);
+  const vector = new Float32Array(values.length);
+  values.forEach((value: unknown, at) => {
+    if (typeof value !== "number" || !Number.isFinite(value))
+      throw malformed(dialect, `a value of the vector of text ${String(index)} that is no number`);
+    vector[at] = value;
+  });
+  return vector;
+}
+
+/**
+ * The answer's vectors checked against what was asked: one per text, all of one length, the length asked
+ * when `dimensions` is set — a vector of another length could not be searched against the index.
+ */
+export function checkedVectors(
+  vectors: readonly Float32Array[],
+  asked: { readonly texts: number; readonly dimensions?: number | undefined },
+  dialect: string,
+): readonly Float32Array[] {
+  if (vectors.length !== asked.texts)
+    throw malformed(dialect, `${String(vectors.length)} vectors for ${String(asked.texts)} texts`);
+  const length = asked.dimensions ?? vectors[0]?.length;
+  const wrong = vectors.findIndex((vector) => vector.length !== length);
+  if (wrong >= 0)
+    throw malformed(
+      dialect,
+      `a vector of ${String(vectors[wrong]?.length)} dimensions for text ${String(wrong)} where ${String(length)} were asked`,
+    );
+  return vectors;
+}
+
+/** A count of tokens an answer reported: a whole number from 0, else none. */
+export const tokenCountOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+
+/** One token per three UTF-8 bytes of each text, rounded up: the tokens of an answer that reports none. */
+export const estimatedTokensOf = (texts: readonly string[]): number =>
+  texts.reduce((sum, text) => sum + Math.ceil(Buffer.byteLength(text, "utf8") / 3), 0);

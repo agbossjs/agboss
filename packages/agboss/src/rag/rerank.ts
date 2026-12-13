@@ -155,6 +155,8 @@ async function rerankedOf(
   // outside the failure policy: a block rule refuses as the agent's own boundary would (#708)
   const masked = await maskedRerankOf(bound, query, fetched.results);
   const shown = masked.reading ?? { query, sources: fetched.results.map((r) => r.source) };
+  // what the retrieval itself spent (its `Embeddings`, #1519) goes on with the reranking's, whatever its outcome
+  const earlier = (fetched as KnowledgeRetrieval).usage ?? [];
   try {
     const reranked = await RunnableLambda.from(async () => {
       const reranking = await handlerOf(bound, masked.reading).rerank(query, fetched.results, {
@@ -172,12 +174,12 @@ async function rerankedOf(
       { runName: `rerank:${bound.rag}` },
     );
     return {
-      retrieval: { ...fetched, results: reranked.results, usage: reranked.usage },
+      retrieval: { ...fetched, results: reranked.results, usage: [...earlier, ...reranked.usage] },
       outcome: RerankOutcome.Reranked,
     };
   } catch (error) {
     if (signal.aborted) throw error;
-    const usage = [...masked.usage, ...failedSpendOf(error)];
+    const usage = [...earlier, ...masked.usage, ...failedSpendOf(error)];
     if (bound.onFailure === RerankFailurePolicy.FailStep)
       throw new StepError.RerankFailed({
         rag: bound.rag,

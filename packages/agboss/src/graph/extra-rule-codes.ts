@@ -55,6 +55,9 @@ export type DecoratorRuleCode = "decorator.unknown-option";
  */
 export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
 
+/** A `@Rag`'s embedding model served by one embeddings provider, its `dimensions` a whole number from 1 (#1519). */
+export type EmbeddingRuleCode = "model.unserved-embedding-model" | "rag.invalid-dimensions";
+
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
@@ -62,6 +65,7 @@ export type ExtraRuleCode =
   | "limits.loop-policy-invalid"
   | ContextRuleCode
   | DecoratorRuleCode
+  | EmbeddingRuleCode
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode

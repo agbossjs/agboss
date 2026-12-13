@@ -18,6 +18,37 @@ export interface CodeRagRerankerOptions<D extends readonly Token[] = readonly To
 }
 
 // @public
+export interface EmbeddedBatch {
+    readonly costUsd: Usd;
+    readonly tokens: number;
+    readonly usage: readonly UsageRecord[];
+    readonly vectors: readonly Float32Array[];
+}
+
+// @public
+export interface EmbeddedQuery {
+    readonly costUsd: Usd;
+    readonly tokens: number;
+    readonly usage: readonly UsageRecord[];
+    readonly vector: Float32Array;
+}
+
+// @public
+export abstract class Embeddings {
+    abstract embed(model: string, texts: readonly string[], options?: EmbedOptions): Promise<EmbeddedBatch>;
+    embedDocuments(model: string, texts: readonly string[], options?: Omit<EmbedOptions, "taskType">): Promise<EmbeddedBatch>;
+    embedQuery(model: string, text: string, options?: Omit<EmbedOptions, "taskType">): Promise<EmbeddedQuery>;
+}
+
+// @public
+export interface EmbedOptions {
+    readonly dimensions?: number;
+    readonly modelProvider?: Class;
+    readonly signal?: AbortSignal;
+    readonly taskType?: EmbeddingTask;
+}
+
+// @public
 export interface ModelRagRerankerOptions extends RagRerankerBase {
     // (undocumented)
     readonly deps?: never;
@@ -66,6 +97,9 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
     readonly deps?: D;
     // (undocumented)
     readonly description: string;
+    readonly dimensions?: number;
+    readonly embeddingModel?: string;
+    readonly embeddingProvider?: Class;
     // (undocumented)
     readonly name: string;
     readonly reranker?: Class;

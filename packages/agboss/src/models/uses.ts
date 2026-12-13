@@ -25,6 +25,7 @@ export const MODEL_USE_KINDS = [
   "channelInterpreters",
   "guardrails",
   "ragRerankers",
+  "ragEmbeddings",
   "fileMaskers",
   "fileTranscribers",
 ] as const;
@@ -110,6 +111,11 @@ export interface ModelNamingComponents {
   readonly guardrails?: readonly ModelNamingRouter[] | undefined;
   /** Model rerankers of knowledge bases: chat models. */
   readonly rerankers?: readonly ModelNamingRouter[] | undefined;
+  /**
+   * The embedding models of knowledge bases (#1519, `@Rag({ embeddingModel })`), by the `@Rag`'s name, each of
+   * `modelKind: ModelKind.Embeddings`: an embeddings provider's, the named one or the one that serves the model.
+   */
+  readonly embeddings?: readonly ModelNamingRouter[] | undefined;
   /**
    * Whether the built-in transcriber is the one in use (#899): its model is a use only then — an
    * application with its own `FileTranscriber` never needs `DEFAULT_FILE_MODEL`. Default: yes.
@@ -202,9 +208,12 @@ function judgeUsesOf(
   });
 }
 
+/** The kinds of use whose component names its own model. */
+type NamedUseKind = "routers" | "arbiters" | "ragRerankers" | "ragEmbeddings";
+
 /** A component that names its model (and maybe its provider): a model router's or an arbiter's use. */
 const namedUse =
-  (kind: "routers" | "arbiters" | "ragRerankers", kinds: ProviderKinds | undefined) =>
+  (kind: NamedUseKind, kinds: ProviderKinds | undefined) =>
   (named: ModelNamingRouter): ModelUse => ({
     key: `${kind}.${named.name}`,
     model: named.model,
@@ -257,5 +266,6 @@ export function modelUsesOf(
       ...fileReadsOf(guardrail.reads),
     })),
     ...(components.rerankers ?? []).map(namedUse("ragRerankers", kinds)),
+    ...(components.embeddings ?? []).map(namedUse("ragEmbeddings", kinds)),
   ];
 }
