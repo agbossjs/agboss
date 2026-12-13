@@ -4,6 +4,7 @@ import { systemClock } from "../clock.js";
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { outsideSqliteOperation } from "./sqlite-served.js";
 
 /**
  * How often a SQLite queue's watch looks at the file (#1555): one read of `PRAGMA data_version`, a
@@ -65,7 +66,8 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
     private readonly sleep: WatchSleep = hostSleep,
   ) {
     this.#seen = this.#versionNow();
-    this.#loop = this.#run();
+    // opened inside a gated method, it is not that method's continuation: its wake-ups run outside it
+    this.#loop = outsideSqliteOperation(() => this.#run());
   }
 
   async close(): Promise<void> {

@@ -287,6 +287,28 @@ describe("#1555: SqliteChildExecutionQueueRepository.watchQueued", () => {
     }
   }, 15_000);
 
+  it("what a wake-up starts is no continuation of the gated open: its statements are not refused (#1555, the faults suite)", async () => {
+    const { mine, queues } = twoOn();
+    const woken: unknown[] = [];
+    // as a claimer's look runs: a statement of its own, outside any served group, after the wake-up
+    const watch = await queues[0].watchQueued(() => {
+      void Promise.resolve().then(() => {
+        woken.push(mine.database.prepare("SELECT 1 AS one").get());
+      });
+    });
+    try {
+      await queues[1].saveIfAbsent(queuedChild("c-1"));
+      await vi.waitFor(
+        () => {
+          expect(woken).toEqual([{ one: 1 }]);
+        },
+        { timeout: 5000 },
+      );
+    } finally {
+      await watch.close();
+    }
+  }, 15_000);
+
   it("on an in-memory database has nobody to wake it and polls nothing", async () => {
     const connection = connectionTo(":memory:");
     const queue = new SqliteChildExecutionQueueRepository(
