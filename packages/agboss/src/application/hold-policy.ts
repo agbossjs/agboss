@@ -30,6 +30,7 @@ export interface HoldEscalationPolicy {
 
 /** When a held tree is lifted without an operator (#1552): only onto another build proven to continue it. */
 export interface HoldAutoLiftPolicy {
+  /** Whether a lift is tried at all. */
   readonly enabled: boolean;
   /** How long a tree stays held before a lift is tried. Default 0. */
   readonly minHoldAge?: Milliseconds;
@@ -62,10 +63,15 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
 export interface HoldPolicy {
   /** The escalation of every reason that sets none of its own. */
   readonly escalation?: HoldEscalationPolicy;
+  /** A restored value no longer fits its DTO: lifted by default onto a build whose DTOs read it. */
   readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
+  /** No live build can continue it: lifted by default onto one that can. */
   readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
+  /** No key opens its checkpoint: escalated by default, never cancelled on a timer. */
   readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
+  /** A required input has no value: escalated by default. */
   readonly [HoldReason.RequiredInputMissing]?: HoldReasonPolicy;
+  /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
 }
 

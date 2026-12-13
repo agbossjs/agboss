@@ -55,13 +55,6 @@ export type DecoratorRuleCode = "decorator.unknown-option";
  */
 export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
 
-/** `holdPolicy`'s rules (#1552), reported at assembly by `src/flow/analyse/rules/hold-policy-rules.ts`. */
-export type HoldPolicyRuleCode =
-  | "hold-policy.ttl-on-unreadable"
-  | "hold-policy.ttl-without-undo"
-  | "hold-policy.invalid-channel"
-  | "hold-policy.invalid-duration";
-
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
@@ -72,7 +65,11 @@ export type ExtraRuleCode =
   | EvalRuleCode
   | FileRuleCode
   | HistoryTtlRuleCode
-  | HoldPolicyRuleCode
+  // `holdPolicy`'s rules (#1552), reported at assembly by `src/flow/analyse/rules/hold-policy-rules.ts`
+  | "hold-policy.ttl-on-unreadable"
+  | "hold-policy.ttl-without-undo"
+  | "hold-policy.invalid-channel"
+  | "hold-policy.invalid-duration"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode

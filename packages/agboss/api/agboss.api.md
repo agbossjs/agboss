@@ -629,6 +629,7 @@ export interface ApplicationOptions {
     readonly executionLimits?: ApplicationExecutionLimits;
     readonly guardrails?: readonly Class[];
     readonly healthChecks?: readonly Class[];
+    readonly holdPolicy?: HoldPolicy;
     readonly isolatedWorker?: IsolatedWorkerOptions;
     readonly mesh?: Class;
     readonly modelProvider?: Class;
@@ -3991,7 +3992,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | ContextRuleCode | DecoratorRuleCode | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -4945,10 +4946,85 @@ export interface HistoryWrapper<TDto extends DtoClass = DtoClass> {
 }
 
 // @public
+export interface HoldAutoLiftPolicy {
+    readonly enabled: boolean;
+    readonly maxAttempts?: number;
+    readonly minHoldAge?: Milliseconds;
+}
+
+// @public
 export interface HoldCommands<TApp> {
     cancelHeld(...command: TenantListArgs<TApp, HeldCommand>): Promise<HeldChangeOutput>;
     liftHold(...command: TenantListArgs<TApp, HeldCommand>): Promise<HeldChangeOutput>;
     listHeld(...query: TenantListArgs<TApp, ListHeldQuery>): Promise<Page<HeldExecution>>;
+}
+
+// @public
+export class HoldEscalationAckDto {
+    // (undocumented)
+    reference: string;
+}
+
+// @public
+export class HoldEscalationNotice {
+}
+
+// @public
+export class HoldEscalationNoticeDto {
+    // (undocumented)
+    assignees: string[];
+    // (undocumented)
+    executionId: string;
+    // (undocumented)
+    heldAt: string;
+    // (undocumented)
+    heldByBuildId: string;
+    // (undocumented)
+    holdAge: number;
+    // (undocumented)
+    holdEpoch: number;
+    // (undocumented)
+    reason: HoldReason;
+    // (undocumented)
+    recommendedAction: string;
+    // (undocumented)
+    recommendedCommand: string;
+    // (undocumented)
+    stage: HoldEscalationStage;
+    // (undocumented)
+    tenantId: string;
+    // (undocumented)
+    threadId: string;
+    // (undocumented)
+    workflow: string;
+}
+
+// @public
+export interface HoldEscalationPolicy {
+    readonly assignees?: readonly string[];
+    readonly channel?: Class;
+    readonly enabled?: boolean;
+    readonly escalateAfter?: Milliseconds;
+    readonly escalateTo?: {
+        readonly channel?: Class;
+        readonly assignees?: readonly string[];
+    };
+}
+
+// @public
+export enum HoldEscalationStage {
+    Escalated = "escalated",
+    Initial = "initial"
+}
+
+// @public
+export interface HoldPolicy {
+    readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
+    readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
+    readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
+    readonly [HoldReason.RequiredInputMissing]?: HoldReasonPolicy;
+    readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
+    readonly escalation?: HoldEscalationPolicy;
 }
 
 // @public
@@ -4958,6 +5034,13 @@ export enum HoldReason {
     NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
     RestoredValueInvalid = "restored-value-invalid"
+}
+
+// @public
+export interface HoldReasonPolicy {
+    readonly autoLift?: boolean | HoldAutoLiftPolicy;
+    readonly escalation?: boolean | HoldEscalationPolicy;
+    readonly ttl?: Milliseconds;
 }
 
 // @public
@@ -10834,6 +10917,12 @@ export interface UnprotectedWriteFacts {
 }
 
 // @public
+export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
+    // (undocumented)
+    readonly ttl?: never;
+}
+
+// @public
 export enum UnsealReason {
     KeyLost = "key-lost",
     Malformed = "malformed",
@@ -11081,6 +11170,7 @@ export interface WorkflowOptions<TName extends string = string, TFlow extends re
     readonly flow: TFlow;
     readonly guardrails?: readonly Class[];
     readonly historyTtl: Milliseconds | Ttl;
+    readonly holdPolicy?: HoldPolicy;
     readonly memory?: Class;
     readonly modelProvider?: Class;
     readonly name: TName;
@@ -11363,6 +11453,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/application/application.ts - (ae-undocumented) Missing documentation for "Application".
+// src/application/hold-policy.ts - (ae-undocumented) Missing documentation for "ttl".
 // src/application/types.ts - (ae-undocumented) Missing documentation for "__error".
 // src/budgets/budget-overlay.ts - (ae-undocumented) Missing documentation for "maxSpend".
 // src/budgets/budget-overlay.ts - (ae-undocumented) Missing documentation for "maxTokens".
@@ -11418,6 +11509,20 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/channels/channel-outcome.ts - (ae-undocumented) Missing documentation for "ChannelOutcome".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "description".
 // src/channels/channel-selector.ts - (ae-undocumented) Missing documentation for "selectChannel".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "reason".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "heldByBuildId".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "heldAt".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "holdAge".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "holdEpoch".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "stage".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "recommendedAction".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "recommendedCommand".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "assignees".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "reference".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "id".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "orgId".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "callId".

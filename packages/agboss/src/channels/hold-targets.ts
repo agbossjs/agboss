@@ -72,6 +72,7 @@ export class HoldEscalationAckDto {
   reference!: string;
 }
 
+/** The target of the hold policy's notices: list a `@Channel({ target: HoldEscalationNotice })` and name it in `holdPolicy.escalation.channel`. */
 @ExternalTask({
   name: "hold-escalation-external-task",
   description: "Tells an operator about an execution the framework holds and what to do about it",
