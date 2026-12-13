@@ -583,6 +583,19 @@ an agent needs no skill and no guess:
   the regressions in `result.comparisons` — a diagnostic; the cap reached is exit 8 (`eval.budget-exceeded`) and a profile it
   cut short or never started is not compared. It reads and writes no baseline and no profile file; `--report` writes the matrix
   and every run's artifact. `cost: llm`, `mutates: read-only`.
+- `agboss eval triage --report <run.json> [--answers <answers.json>] [--write-intents] [--per-case] [--show-text] [--application <path>] [--project <dir>] [--json]` (#1558) —
+  the failed (and stale) approved cases of a saved run sorted at `$0`, offline, into `regression` (a code or prompt fix),
+  `intent-change-candidate` (the business rule intentionally moved for a cohort), `structural` and `undecided`
+  ([Eval suites](Eval-Suites#guided-triage-of-failed-cases-agboss-eval-triage-1558)). Without `--answers` it prints a plan:
+  judge-unreliable, simulator-invalid, suspected-provider-drift and inconclusive failures go to their remediation with no question,
+  every invariant case is locked into `regression`, a signature with no semantic change is `structural`, and the rest are clustered
+  by (workflow, node, cohorts, failed checks, agreeing drafts) into three closed questions per cluster. With `--answers` (bound to
+  the plan's `planHash`) it sorts every case — "not sure" is always `undecided` — and with `--write-intents` drafts one unsigned
+  `eval-suites/intent-changes/<workflow>/<id>.intent.yaml` per (workflow, cohorts, statement), the person's statement and their
+  answers as `eval-triage` evidence, then prints the `agboss eval approve` commands a person types. It never signs and never writes
+  `eval/approvals.jsonl`; an answer that reaches an invariant is `eval.triage-invariant-forbidden`, answers for another plan
+  `eval.triage-stale-plan` (both exit 2); run text only with `--show-text`, marked untrusted. `cost: free`, `network: offline`,
+  `mutates: writes-repo`.
 - `agboss eval shadow-replay [--profile <candidate>] (--records <export.jsonl> | --tenant <id> | --all-tenants) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--sample <0..1>] [--concurrency <N>] (--max-spend <usd> | --max-tokens <n>) [--report <file.json>] [--json]` (#1477) —
   kept production executions (an `agboss executions export`, or read-only from the live history) replayed through a candidate
   build in a frozen world: every tool, MCP tool, knowledge base and action answers from a cassette of what that execution did,

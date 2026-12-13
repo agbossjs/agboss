@@ -3,6 +3,7 @@ import { HOLDOUT_CODES } from "./cli-codes-holdout.js";
 import { RUN_CODES } from "./cli-codes-run.js";
 import { OTHER_CODES } from "./cli-codes-other.js";
 import { GATE_EVAL_CODES } from "./cli-codes-gate-eval.js";
+import { TRIAGE_CODES } from "./cli-codes-triage.js";
 import { SOURCE_CODES } from "./cli-codes-source.js";
 import { SUPPLY_CHAIN_CODES } from "./cli-codes-supply-chain.js";
 import type { CliErrorKind } from "./errors.js";
@@ -200,6 +201,7 @@ export const USAGE_CODES: readonly CliCode[] = [
 export const CLI_CODES: readonly CliCode[] = [
   ...USAGE_CODES,
   ...EVOLVE_CODES,
+  ...TRIAGE_CODES,
   ...HOLDOUT_CODES,
   ...OTHER_CODES,
   ...RUN_CODES,
