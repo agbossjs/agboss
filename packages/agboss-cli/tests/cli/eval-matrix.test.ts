@@ -46,16 +46,22 @@ describe("#1476: eval matrix compares 3 profiles across suites with cache isolat
     });
     expect(base?.spentUsd).toBeCloseTo(3 * BASE_RUN_USD, 8);
     expect(base?.tokens).toBe(3 * BASE_RUN_TOKENS);
-    // the latency is the fixture's: what a step's model calls last on its virtual clock (two for base and cheap, one for weak)
-    expect(base?.latencyP50Ms).toBe(2 * (CALL_MS["cli/desk"] ?? NaN));
-    expect(cheap?.latencyP50Ms).toBe(2 * (CALL_MS["cli/cheap"] ?? NaN));
-    expect(weak?.latencyP50Ms).toBe(CALL_MS["cli/weak"]);
     // cheap: the same quality for a tenth of the price, and faster
     expect(cheap).toMatchObject({ status: "complete", passHatK: 3, pareto: "dominates" });
     expect(cheap?.spentUsd).toBeCloseTo((3 * BASE_RUN_USD) / 10, 8);
     // weak never uses the tool: nothing passes, and it is cheaper: a trade-off
     expect(weak).toMatchObject({ status: "complete", passAtK: 0, passHatK: 0, pareto: "tradeoff" });
     expect(weak?.latencyP50Ms).not.toBeNull();
+  });
+
+  it("a profile's latency is the fixture's: what its model calls last on the virtual clock, whatever the runner's load", async () => {
+    const result = resultOf(await agboss([...THREE, "--all", "--json"], project()));
+
+    const [base, cheap, weak] = result.profiles;
+    // a step of base and of cheap makes two model calls, one of weak's makes one
+    expect(base?.latencyP50Ms).toBe(2 * (CALL_MS["cli/desk"] ?? NaN));
+    expect(cheap?.latencyP50Ms).toBe(2 * (CALL_MS["cli/cheap"] ?? NaN));
+    expect(weak?.latencyP50Ms).toBe(CALL_MS["cli/weak"]);
   });
 
   it("each candidate's suites are compared case by case and its cohorts as one pass rate", async () => {
