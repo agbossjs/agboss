@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { agboss, envelope } from "./agboss.js";
 import { ProfileStatus } from "../../src/eval/matrix-budget.js";
 import type { EvalMatrixResult } from "../../src/eval/matrix-cli.js";
+import { CALL_MS } from "../fixtures/cli/eval-matrix/eval-matrix.application.js";
 
 const APPLICATION = new URL(
   "../fixtures/cli/eval-matrix/eval-matrix.application.ts",
@@ -45,7 +46,11 @@ describe("#1476: eval matrix compares 3 profiles across suites with cache isolat
     });
     expect(base?.spentUsd).toBeCloseTo(3 * BASE_RUN_USD, 8);
     expect(base?.tokens).toBe(3 * BASE_RUN_TOKENS);
-    // cheap: the same quality for a tenth of the price
+    // the latency is the fixture's: what a step's model calls last on its virtual clock (two for base and cheap, one for weak)
+    expect(base?.latencyP50Ms).toBe(2 * (CALL_MS["cli/desk"] ?? NaN));
+    expect(cheap?.latencyP50Ms).toBe(2 * (CALL_MS["cli/cheap"] ?? NaN));
+    expect(weak?.latencyP50Ms).toBe(CALL_MS["cli/weak"]);
+    // cheap: the same quality for a tenth of the price, and faster
     expect(cheap).toMatchObject({ status: "complete", passHatK: 3, pareto: "dominates" });
     expect(cheap?.spentUsd).toBeCloseTo((3 * BASE_RUN_USD) / 10, 8);
     // weak never uses the tool: nothing passes, and it is cheaper: a trade-off
