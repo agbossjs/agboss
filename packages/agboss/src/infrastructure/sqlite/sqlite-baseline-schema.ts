@@ -67,14 +67,15 @@ const BASELINE_DDL: readonly string[] = [
   BASELINE_ACTOR_TRIGGERS,
 ];
 
-/** The columns a later release added to a baseline table, by the file's shape (#1529: `pending_steer` of a 0.1.2 file). */
-const ADDED_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
-  ["agboss_tree_fences", "pending_steer", "TEXT"],
-];
-
-/** Each column of `ADDED_COLUMNS` the file's table lacks, added: keyed by `PRAGMA table_info`, never by the stamp. */
+/**
+ * Each column a later release added to a baseline table that the file's table lacks, added: keyed by
+ * `PRAGMA table_info`, never by the stamp (#1529: `pending_steer` of a 0.1.2 file).
+ */
 function addedColumns(database: DatabaseSync): void {
-  for (const [table, column, type] of ADDED_COLUMNS) {
+  const added: readonly (readonly [table: string, column: string, type: string])[] = [
+    ["agboss_tree_fences", "pending_steer", "TEXT"],
+  ];
+  for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();
     if (!columns.some((row) => row.name === column))
       database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);

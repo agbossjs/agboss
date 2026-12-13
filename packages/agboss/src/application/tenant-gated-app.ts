@@ -74,12 +74,14 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
 });
 
 /** An operator's directive (#1529), gated: it names the tenant of the thread it steers. */
-const steerOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
-  steer: async (threadId, options) => {
-    need(TenantOperation.Steer, tenantIdOf(options));
-    return app.steer(threadId, options);
-  },
-});
+function steerOf(app: AnyTenantApp, need: Need): Partial<AnyTenantApp> {
+  return {
+    steer: async (threadId, options) => {
+      need(TenantOperation.Steer, tenantIdOf(options));
+      return app.steer(threadId, options);
+    },
+  };
+}
 
 /** The reads of `app` over a tenant's data, gated. */
 const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({

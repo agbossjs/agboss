@@ -59,6 +59,13 @@ describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
       )
       .get(TREE.rootExecutionId);
     expect(row).toEqual({ cancel_requested_at: 1, pending_steer: null });
+    // the column as a fresh file declares it: TEXT
+    const declared = connection.database
+      .prepare(
+        "SELECT type FROM pragma_table_info('agboss_tree_fences') WHERE name = 'pending_steer'",
+      )
+      .get();
+    expect(declared).toEqual({ type: "TEXT" });
     connection.onDestroy();
     // a second open finds it current: nothing added twice
     expect(connectionTo(path).columnsOf("agboss_tree_fences")).toContain("pending_steer");
