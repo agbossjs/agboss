@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
+import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -238,42 +239,7 @@ export const SHARDS = {
       "src/eval/shadow-report.ts",
     ],
   },
-  // #726: the eval gates — the model-switch gate's verdicts over the matrix and the shadow report (a report that is no
-  // evidence must block), the period spend ledger (a reservation, its settlement, the clamp, the race between two runs) and
-  // its stores, the notifications: a mutant no test kills is a regressed switch that passes, a period spent past its limit,
-  // or a drift issue opened twice
-  "eval-gates": {
-    configFile: "vitest.mutation-eval-gates.config.ts",
-    mutate: [
-      "src/cli/check-period-budget.ts",
-      "src/cli/gate-eval-gated.ts",
-      "src/cli/gate-model-switch-input.ts",
-      "src/cli/gate-model-switch.ts",
-      "src/cli/gate-notify-github.ts",
-      "src/cli/gate-notify-text.ts",
-      "src/cli/gate-notify.ts",
-      "src/cli/gate-period-budget.ts",
-      "src/cli/gate-period-caps.ts",
-      "src/cli/gate-stage-spend.ts",
-      "src/cli/gates-policy-lines.ts",
-      "src/eval/model-switch-gate.ts",
-      "src/eval/period-spend-ledger.ts",
-      "src/eval/period-spend-store.ts",
-    ],
-  },
-  // #1558: `agboss eval triage` — the precheck order that locks an invariant into regression, the clusters, the closed
-  // questions and the plan hash that binds an answer to them, the answers' checks and the drafts they make: a mutant no test
-  // kills is an invariant offered as an intent change, a "not sure" taken for a yes, a statement invented or an answer
-  // applied to another plan
-  "eval-triage": {
-    configFile: "vitest.mutation-eval-triage.config.ts",
-    mutate: [
-      "src/eval/triage-answers.ts",
-      "src/eval/triage-apply.ts",
-      "src/eval/triage-clusters.ts",
-      "src/eval/triage-drafts.ts",
-      "src/eval/triage-questions.ts",
-      "src/eval/triage-write.ts",
-    ],
-  },
+  // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
+  "eval-gates": evalShards.evalGatesShard(),
+  "eval-triage": evalShards.evalTriageShard(),
 };
