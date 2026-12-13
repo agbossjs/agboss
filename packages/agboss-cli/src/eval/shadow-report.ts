@@ -64,9 +64,9 @@ const zeroKinds = (): Record<ShadowDivergenceKind, number> =>
 
 /** The nearest-rank percentile; `null` for no value. */
 export function percentileOf(values: readonly number[], p: number): number | null {
-  if (values.length === 0) return null;
+  // the rank is from 1 to the count for 0 < p ≤ 1; no value has no rank (index -1)
   const sorted = [...values].sort((left, right) => left - right);
-  return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)] ?? null;
+  return sorted[Math.ceil(p * sorted.length) - 1] ?? null;
 }
 
 function totalsOf(sides: readonly ShadowReplay["kept"][]): ShadowTotals {

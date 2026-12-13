@@ -30,7 +30,8 @@ function limitOf(context: CommandContext): number {
   const given = textOption(context.values, "limit");
   if (given === undefined) return DEFAULT_LIMIT;
   const limit = Number(given);
-  if (given.trim() !== "" && Number.isInteger(limit) && limit >= 1) return limit;
+  // a blank is 0, never a whole number from 1
+  if (Number.isInteger(limit) && limit >= 1) return limit;
   throw usageError(
     COMMAND,
     "usage.option-value",

@@ -218,6 +218,20 @@ describe("shadow-replay report", () => {
       undefined,
     ).kept;
     expect([latencies.latencyP50Ms, latencies.latencyP95Ms]).toEqual([null, null]);
+    // a side with no latency is left out, never ranked as one
+    const mixed = shadowReportOf(
+      runOf([
+        replayOf(ShadowDivergenceKind.Matched, {
+          kept: side(ShadowEnd.Finished, { latencyMs: 10 }),
+        }),
+        replayOf(ShadowDivergenceKind.Matched, {
+          kept: side(ShadowEnd.Paused, { latencyMs: undefined }),
+        }),
+      ]),
+      BUDGET,
+      undefined,
+    ).kept;
+    expect([mixed.latencyP50Ms, mixed.latencyP95Ms]).toEqual([10, 10]);
   });
 
   it("fails with eval.budget-exceeded only when the cap kept a selected record from replaying", () => {
@@ -319,6 +333,19 @@ describe("shadow-replay lines", () => {
     expect(lines).toContain("candidate:  $0.0220, 2200 tokens, p50 -, p95 -");
     expect(lines.filter((line) => line.startsWith("  route-changed"))).toHaveLength(20);
     expect(lines.at(-1)).toBe("  … 2 more: --report <file.json> keeps every replay");
+  });
+
+  it("list exactly 20 divergences with no line of more", () => {
+    const lines = shadowLines(
+      reportWith(
+        Array.from({ length: 20 }, (_none, index) =>
+          replayOf(ShadowDivergenceKind.NewError, { executionId: `n${String(index)}` }),
+        ),
+      ),
+    );
+
+    expect(lines.filter((line) => line.startsWith("  new-error"))).toHaveLength(20);
+    expect(lines.some((line) => line.includes("more: --report"))).toBe(false);
   });
 
   it("name each kind of skip on its own", () => {
