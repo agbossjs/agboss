@@ -1,0 +1,233 @@
+/**
+ * #1550 AC2 — `agboss executions stats`, `agboss check --stats` and `agboss describe --stats`: the expected
+ * p50 / p95 / p99 of a start beside its worst case. 120 kept runs (ten of them with an hour's human pause
+ * wait) are exported to a PII-free file — no tenant id, no execution id, no value —, and the check and the
+ * describe print its figures right under `Worst case of one <start> call`; a stats file of another build is
+ * said so (`[stats.mixed-builds]`); `agboss check` without `--stats` reads no store and prints no figure.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ComponentKind, ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/core";
+import {
+  computeStartExpectations,
+  expectationSnapshotOf,
+  openExecutionHistory,
+  type ExpectationSample,
+} from "@agboss/core/internal";
+import { SqliteHistoryApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.js";
+import { CostReport } from "../../../agboss/src/finops/usage.js";
+import { agboss, envelope, fixture } from "./agboss.js";
+
+const APPLICATION = new URL(
+  "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.ts",
+  import.meta.url,
+).pathname;
+const CWD = mkdtempSync(join(tmpdir(), "agboss-stats-"));
+const ENV = { AGBOSS_SQLITE_TEST_PATH: join(CWD, "app.db") };
+const STATS = ["executions", "stats", "--application", APPLICATION] as const;
+const START = "desk-workflow-start";
+
+/** Run `index`: active `index + 1` s, ten of them with an hour of human wait on top. */
+const recordOf = (index: number): ExecutionHistoryRecord => {
+  const waited = index < 10;
+  const active = (index + 1) * 1000;
+  const wall = active + (waited ? 3_600_000 : 0);
+  const startedAt = new Date(Date.parse("2026-11-01T09:00:00.000Z") + index * 60_000);
+  return {
+    path: [START],
+    scope: [],
+    outdatedValues: [],
+    spend: CostReport.fromUsage([]),
+    children: [],
+    pauses: [],
+    compensations: [],
+    toolCalls: [],
+    retrievals: [],
+    steps: [],
+    feedback: [],
+    anomalies: [],
+    executionId: `secret-execution-${String(index)}`,
+    rootExecutionId: `secret-execution-${String(index)}`,
+    threadId: `thread-${String(index)}`,
+    tenantId: index % 2 === 0 ? "acme-secret-tenant" : "globex-secret-tenant",
+    application: { name: "sqlite-history-application", version: "1.0.0", instanceId: "i-1" },
+    workflow: { name: "eval-desk-workflow", version: "1.0.0", startedVersion: "1.0.0", configHash: "c" },
+    status: ExecutionHistoryStatus.Finished,
+    startedAt: startedAt.toISOString(),
+    endedAt: new Date(startedAt.getTime() + wall).toISOString(),
+    start: { name: START, kind: ComponentKind.WorkflowStart, promptHash: undefined, schemaHash: undefined },
+    input: { text: "Refund order 7 for secret-customer@example.com" },
+    contexts: { tenant: {}, execution: {} },
+    treeSummary: {
+      totalUsd: 0.01,
+      outputTokens: 100 + index,
+      totalTokens: 300,
+      activeDurationMs: active,
+      wallDurationMs: wall,
+      pauseWaitMs: wall - active,
+      profile: "dev",
+      snapshotHash: "another-build",
+    },
+  };
+};
+
+beforeAll(async () => {
+  const opened = await openExecutionHistory(SqliteHistoryApplication, { processEnv: ENV });
+  for (let index = 0; index < 120; index += 1) await opened.history.save(recordOf(index));
+  await opened.close();
+});
+afterAll(() => {
+  rmSync(CWD, { recursive: true, force: true });
+});
+
+const read = (file: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(join(CWD, file), "utf8")) as Record<string, unknown>;
+
+describe("#1550 AC2: agboss executions stats", () => {
+  it("names a tenant or all tenants, and writes a file with no tenant, execution id or value", async () => {
+    const none = await agboss([...STATS, "--output", "x.json"], CWD, ENV);
+    const call = await agboss(
+      [...STATS, "--all-tenants", "--build", "all", "--window", "3650d", "--output", "stats.json"],
+      CWD,
+      ENV,
+    );
+
+    expect(none.code).toBe(2);
+    expect(call.code).toBe(0);
+    const text = readFileSync(join(CWD, "stats.json"), "utf8");
+    for (const secret of ["secret-tenant", "secret-execution", "secret-customer", "thread-"])
+      expect(text).not.toContain(secret);
+    const file = read("stats.json") as { kind: string; stats: { sampleCount: number; mixedBuilds: boolean; activeDurationMs: Record<string, number>; wallDurationMs: Record<string, number>; spendUsd: Record<string, number> }[] };
+    expect(file.kind).toBe("agboss.expectation-stats");
+    const [one] = file.stats;
+    expect(one?.sampleCount).toBe(120);
+    // the active time is the compute time: the hour of human wait is in the wall time only
+    expect(one?.activeDurationMs).toEqual({ p50: 60_000, p95: 114_000, p99: 119_000 });
+    expect(one?.wallDurationMs.p50).toBeLessThan(3_600_000);
+    expect(one?.wallDurationMs.p99).toBeGreaterThan(3_600_000);
+    expect(one?.spendUsd.p50).toBeCloseTo(0.01);
+  });
+
+  it("the current build is this source's: a file of another build is empty without --build all", async () => {
+    const call = await agboss(
+      [...STATS, "--all-tenants", "--window", "3650d", "--output", "current.json"],
+      CWD,
+      ENV,
+    );
+
+    expect(call.code).toBe(0);
+    expect(read("current.json").stats).toEqual([]);
+  });
+
+  it("bad options are usage errors", async () => {
+    const window = await agboss([...STATS, "--all-tenants", "--window", "soon"], CWD, ENV);
+    const samples = await agboss([...STATS, "--all-tenants", "--max-samples", "0"], CWD, ENV);
+
+    expect([window.code, samples.code]).toEqual([2, 2]);
+  });
+});
+
+const REPORT = fixture("cli/report.workflow.ts");
+const REPORT_START = "batch-report-workflow-start";
+
+/** `count` finished runs of the report fixture's batch start: run n is n + 1 s, 100 tokens and 1 cent. */
+const samplesOf = (count: number, snapshotHash: string): ExpectationSample[] =>
+  Array.from({ length: count }, (_, index) => ({
+    workflow: "batch-report-workflow",
+    start: REPORT_START,
+    status: ExecutionHistoryStatus.Finished,
+    endedAtMs: 1_000 + index,
+    summary: {
+      totalUsd: 0.01,
+      outputTokens: 100,
+      totalTokens: 300,
+      activeDurationMs: (index + 1) * 1000,
+      wallDurationMs: (index + 1) * 1000,
+      pauseWaitMs: 0,
+      snapshotHash,
+    },
+  }));
+
+const statsFileOf = (count: number, snapshotHash: string): string =>
+  JSON.stringify(
+    expectationSnapshotOf({
+      application: "report-application",
+      generatedAt: new Date(2_000),
+      source: "execution-history",
+      stats: computeStartExpectations(samplesOf(count, snapshotHash), { build: "all", windowMs: 1e12 }, {
+        source: "execution-history",
+        nowMs: 5_000,
+      }),
+    }),
+  );
+
+describe("#1550 AC2: check --stats and describe --stats beside the worst case", () => {
+  it("check prints the expected rows right under the worst case, with the share of it, and the JSON carries them", async () => {
+    writeFileSync(join(CWD, "full.json"), statsFileOf(120, "x"));
+    const call = await agboss(["check", "--application", REPORT, "--stats", "full.json"], CWD);
+
+    expect(call.code).toBe(0);
+    const lines = call.stdout.split("\n");
+    const worst = lines.findIndex((line) => line === `Worst case of one ${REPORT_START} call`);
+    const nesting = lines.findIndex((line, at) => at > worst && line.startsWith("  nesting depth"));
+    expect(lines[nesting + 1]).toBe("Expected (execution-history, n=120, another build)");
+    expect(lines[nesting + 2]).toBe(
+      "  active time    p50 60 s · p95 114 s (<1% of worst case) · p99 119 s (<1% of worst case)",
+    );
+    expect(lines[nesting + 4]).toBe("  spend USD      p50 $0.0100 · p95 $0.0100 · p99 $0.0100");
+    const json = envelope(
+      await agboss(["check", "--application", REPORT, "--stats", "full.json", "--json"], CWD),
+    );
+    const starts = (json.result as { report: { starts: { start: string; expected?: unknown }[] } }).report.starts;
+    expect(starts.find((one) => one.start === REPORT_START)?.expected).toMatchObject({ sampleCount: 120 });
+    expect(JSON.stringify(json)).not.toContain("expectedLines");
+  });
+
+  it("without --stats the report has no figure and no note", async () => {
+    const call = await agboss(["check", "--application", REPORT], CWD, {});
+
+    expect(call.code).toBe(0);
+    expect(call.stdout).not.toContain("Expected (");
+    expect(call.stdout).not.toContain("[stats.mixed-builds]");
+  });
+
+  it("a small file: an unknown percentile says how many samples it needs; a file of another build says so", async () => {
+    writeFileSync(join(CWD, "small.json"), statsFileOf(12, "another-build"));
+    const call = await agboss(["check", "--application", REPORT, "--stats", "small.json"], CWD);
+
+    expect(call.stdout).toContain("p95 unknown (n=12, need ≥20)");
+    expect(call.stdout).toContain("p99 unknown (n=12, need ≥100)");
+    expect(call.stdout).toContain("[stats.mixed-builds]");
+  });
+
+  it("describe puts the same rows under each worst case; an executions export is read too", async () => {
+    const lines = Array.from({ length: 10 }, (_, index) => recordOf(index)).map((one) =>
+      JSON.stringify({
+        kind: "agboss.execution-record",
+        schema: 1,
+        ...one,
+        workflow: { ...one.workflow, name: "batch-report-workflow" },
+        start: { ...one.start, name: REPORT_START },
+      }),
+    );
+    writeFileSync(join(CWD, "export.jsonl"), `${lines.join("\n")}\n`);
+    const call = await agboss(["describe", "--application", REPORT, "--stats", "export.jsonl"], CWD);
+
+    expect(call.code).toBe(0);
+    expect(call.stdout).toMatch(
+      /Worst case of one batch-report-workflow-start call[\s\S]*?\n\s+Expected \(execution-history, n=10/u,
+    );
+  });
+
+  it("a file that is no stats file is stats.unreadable (exit 2)", async () => {
+    writeFileSync(join(CWD, "bad.json"), "{}");
+    const bad = await agboss(["check", "--application", REPORT, "--stats", "bad.json"], CWD);
+    const missing = await agboss(["check", "--application", REPORT, "--stats", "nope.json", "--json"], CWD);
+
+    expect(bad.code).toBe(2);
+    expect(bad.stderr + bad.stdout).toContain("is not a stats file");
+    expect(envelope(missing).error).toMatchObject({ code: "stats.unreadable", exitCode: 2 });
+  });
+});

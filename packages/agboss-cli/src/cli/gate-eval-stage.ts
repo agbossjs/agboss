@@ -2,6 +2,13 @@ import { loadEvalSuites } from "@agboss/core/internal";
 import type { EvalRunReport } from "@agboss/core/eval";
 import { driftOfStage, type SuiteDrift } from "../eval/drift-cli.js";
 import { runAllOf } from "../eval/run-all.js";
+import { baselineOf } from "../eval/baseline.js";
+import { tierOf } from "../eval/run-options.js";
+import {
+  percentileBreachesOf,
+  percentileFailure,
+  type PercentileRatchets,
+} from "./gates-percentile-policy.js";
 import { loadCliApplication } from "./cli-application.js";
 import {
   loadOptions,
@@ -159,6 +166,21 @@ const gateFailureOf = (error: CliError, trigger: Trigger): CliError =>
       )
     : error;
 
+/** The p95 ratchets of the gate (#1550): each suite's run against its own baseline; none when the policy asks none. */
+function percentileRatchetOf(
+  context: CommandContext,
+  lines: PercentileRatchets | undefined,
+  reports: readonly EvalRunReport[],
+): CliError | undefined {
+  if (lines?.maxLatencyP95IncreasePct === undefined && lines?.maxCostP95IncreasePct === undefined)
+    return undefined;
+  const breaches = reports.flatMap((report) => {
+    const baseline = baselineOf(context, report.suite, tierOf(context));
+    return baseline === undefined ? [] : percentileBreachesOf(lines, baseline.report, report);
+  });
+  return percentileFailure(breaches);
+}
+
 /** What the stage ran, for `result.eval`. */
 function summaryOf(
   plan: EvalPlan,
@@ -204,6 +226,8 @@ export async function evalStage(
     if (hidden !== undefined) return { ...stopOf(hidden), warnings };
     const blind = await blindNodesOf(context, trigger, policy, reports);
     if (blind !== undefined) return { ...stopOf(blind), warnings, drift: driftOfStage(reports) };
+    const slower = percentileRatchetOf(runContextOf(context, trigger, plan), policy.gates?.[trigger]?.eval, reports);
+    if (slower !== undefined) return { ...stopOf(slower), warnings, drift: driftOfStage(reports) };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,

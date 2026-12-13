@@ -15,7 +15,7 @@ export const CHECK_COMMAND: CommandSpec = {
   description:
     "Writes .agboss/types.d.ts, assembles the whole application (every rule of every workflow at once), checks the prompts, the profiles and the eval suites, and prints the worst-case report. The same verdict on every machine: no git, no network, no process.env. Errors fail it (exit 3), warnings never do. With --against it also compares the declared contracts with the snapshots of other builds (exit 6). With --sync-only it writes the skills and the types and checks nothing.",
   usage:
-    "agboss check [--against <path>]… [--sync-only] [--profile <list>] [--application <path>] [--json]",
+    "agboss check [--against <path>]… [--stats <path>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
   options: [
     APPLICATION,
     text(
@@ -28,6 +28,11 @@ export const CHECK_COMMAND: CommandSpec = {
       "sync-only",
       "write the project skills and the types, check nothing (the one command that writes the project's files)",
     ),
+    text(
+      "stats",
+      "<path>",
+      "beside each start's worst case, what ran: the p50, p95 and p99 of its active time, output tokens and spend, from an agboss executions stats file, an executions export or an eval baseline / run; without it the check reads nothing but the source",
+    ),
     PROFILE,
   ],
   examples: [
@@ -35,6 +40,10 @@ export const CHECK_COMMAND: CommandSpec = {
     {
       command: "agboss check --against snapshots/ --against ../billing/describe.json --json",
       description: "and the compatibility with the neighbours' snapshots",
+    },
+    {
+      command: "agboss check --stats .agboss/stats.json",
+      description: "the worst case of each start beside the expected p50 / p95 / p99",
     },
     {
       command: "agboss check --sync-only",

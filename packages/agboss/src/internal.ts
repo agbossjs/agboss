@@ -150,6 +150,21 @@ export {
   type DescribedExecutionBudget,
 } from "./describe/application.js";
 export type { DescribedModelProvider } from "./describe/model-providers.js";
+export {
+  EXPECTATION_STATS_KIND,
+  computeStartExpectations,
+  expectationSnapshotOf,
+  sampleOfRecord,
+  type ExpectationSample,
+  type ExpectationStatsSnapshot,
+} from "./describe/expected-bounds.js";
+export {
+  expectationOfStart,
+  expectedReportLines,
+  type WorstCaseTotals,
+} from "./describe/expected-report.js";
+export { assemblySnapshotHashOf } from "./describe/assembly-snapshot.js";
+export { MIN_SAMPLES, percentilesOf } from "./eval/percentile.js";
 export { describedLimitsOf, worstCaseLimitsOf, type DescribedLimits } from "./describe/limits.js";
 export { stepsRangeOf, type StepsRange } from "./flow/analyse/steps.js";
 export { executeWithoutInputCheck } from "./app/execute-without-input-check.js";

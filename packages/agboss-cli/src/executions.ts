@@ -1,6 +1,10 @@
-import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
+  computeStartExpectations,
+  expectationSnapshotOf,
+  sampleOfRecord,
+  type ExpectationSample,
   exportedRecordLine,
   historyRecordsOf,
   openExecutionHistory,
@@ -14,6 +18,7 @@ import {
   textOption,
   type CommandContext,
   type CommandHandler,
+  type CommandOutcome,
 } from "./cli/context.js";
 import { tenantOptionOf, CliError, usageError } from "./cli/errors.js";
 
@@ -87,12 +92,112 @@ async function writeRecords(
   return count;
 }
 
+/** `7d`, `36h`, `90m`, `30s`, `500ms` as milliseconds. */
+function windowOf(given: string | undefined): number | undefined {
+  if (given === undefined) return undefined;
+  const found = /^(\d+)(ms|s|m|h|d)$/u.exec(given);
+  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+  const per = found === null ? undefined : unit[found[2] as keyof typeof unit];
+  if (found === null || per === undefined || Number(found[1]) === 0)
+    throw usageError(
+      "executions stats",
+      "usage.option-value",
+      `option --window needs a duration like 7d, 36h or 90m, got "${given}"`,
+    );
+  return Number(found[1]) * per;
+}
+
+/** `--max-samples`: a whole number from 1. */
+function maxSamplesOf(given: string | undefined): number | undefined {
+  if (given === undefined) return undefined;
+  const count = Number(given);
+  if (Number.isInteger(count) && count >= 1) return count;
+  throw usageError(
+    "executions stats",
+    "usage.option-value",
+    `option --max-samples needs a whole number from 1, got "${given}"`,
+  );
+}
+
+/**
+ * `agboss executions stats` (#1550): the expected p50 / p95 / p99 of each start's active time, output
+ * tokens and spend, read from the kept `Finished` executions' tree summaries — numbers only: no tenant id,
+ * no execution id, no value of an execution in the file.
+ */
+async function stats(context: CommandContext): Promise<CommandOutcome> {
+  const tenantId = tenantOf(context);
+  const { application } = await loadCliApplication(context);
+  const profileName = textOption(context.values, "profile");
+  const opened = await openExecutionHistory(application, {
+    profile: profileName,
+    processEnv: context.io.env,
+    command: "agboss executions stats",
+  });
+  try {
+    if (!opened.isKept)
+      throw new CliError(
+        "language",
+        "records.not-kept",
+        `${opened.application} keeps no execution records: set @Application({ retention: { executionRecords } }) to keep them`,
+      );
+    const given = textOption(context.values, "build") ?? "current";
+    const samples: ExpectationSample[] = [];
+    for await (const record of historyRecordsOf(opened.history, {
+      tenantId,
+      from: EARLIEST,
+      to: LATEST,
+    })) {
+      const sample = sampleOfRecord(record);
+      if (sample !== undefined) samples.push(sample);
+    }
+    const nowMs = Date.now();
+    const windowMs = windowOf(textOption(context.values, "window"));
+    const maxSamples = maxSamplesOf(textOption(context.values, "max-samples"));
+    const computed = computeStartExpectations(
+      samples,
+      {
+        build: given,
+        ...(windowMs === undefined ? {} : { windowMs }),
+        ...(maxSamples === undefined ? {} : { maxSamples }),
+        ...(profileName === undefined ? {} : { profile: opened.profile }),
+      },
+      { source: "execution-history", nowMs, snapshotHash: opened.snapshotHash },
+    );
+    const snapshot = expectationSnapshotOf({
+      application: opened.application,
+      generatedAt: new Date(nowMs),
+      source: "execution-history",
+      snapshotHash: opened.snapshotHash,
+      stats: computed,
+    });
+    const output = textOption(context.values, "output");
+    if (output === undefined) {
+      if (!context.json)
+        computed.forEach((one) => {
+          context.say(
+            `${one.workflow} ${one.start} (${one.profile ?? "?"}): n=${String(one.sampleCount)}, p50 ${String(one.activeDurationMs.p50 ?? "unknown")} ms, p95 ${String(one.activeDurationMs.p95 ?? "unknown")} ms, p99 ${String(one.activeDurationMs.p99 ?? "unknown")} ms`,
+          );
+        });
+      return { result: snapshot };
+    }
+    const file = resolve(context.io.cwd, output);
+    const text = `${JSON.stringify(snapshot, null, 2)}\n`;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    context.say(`stats: ${String(computed.length)} starts → ${output}`);
+    return { result: { starts: computed.length, file: output }, created: [output] };
+  } finally {
+    await opened.close();
+  }
+}
+
 export const handle: CommandHandler = async (context) => {
+  if (context.positionals[0] === "stats" && context.positionals.length === 1) return stats(context);
   if (context.positionals[0] !== "export" || context.positionals.length > 1)
     throw usageError(
       "executions",
       "usage.missing-argument",
-      'expected "agboss executions export …"',
+      'expected "agboss executions export …" or "agboss executions stats …"',
     );
   const query = queryOf(context);
   const out = requiredText(context.values, "out");

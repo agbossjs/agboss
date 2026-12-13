@@ -1,3 +1,4 @@
+import type { StartExpectationStats } from "@agboss/core";
 import {
   describedLimitsOf,
   referencedVariablesOf,
@@ -5,6 +6,10 @@ import {
   notCountedLine,
   worstCaseReportLines,
   worstCaseRowsOf,
+  assemblySnapshotHashOf,
+  expectationOfStart,
+  expectedReportLines,
+  WorstCaseMeasure,
   type AssembledApplication,
   type ProcessVariable,
   type WorstCaseRow,
@@ -22,6 +27,10 @@ export interface StartReport {
   readonly start: string;
   readonly workflow: string;
   readonly rows: readonly WorstCaseRow[];
+  /** What ran, beside the worst case (#1550); only with `--stats <path>`. */
+  readonly expected?: StartExpectationStats;
+  /** The printed lines of `expected`, with the `[stats.mixed-builds]` note when it is of another build. */
+  readonly expectedLines?: readonly string[];
 }
 
 /** The process variables the application's components read, as data. */
@@ -64,7 +73,10 @@ function variableLines(report: VariablesReport): readonly string[] {
  * read, so the report is the same on every machine (#1464); whether a variable is set is the project
  * gate's to say (`agboss gate check`).
  */
-export function checkReportOf(assembled: AssembledApplication): CheckReport {
+export function checkReportOf(
+  assembled: AssembledApplication,
+  stats?: readonly StartExpectationStats[],
+): CheckReport {
   const title = `${assembled.name} ${assembled.version}${assembled.profiles.length === 0 ? "" : `, profiles ${assembled.profiles.join("+")}`}`;
   const cases = assembled.workflows.flatMap((workflow) => {
     const limits = describedLimitsOf(workflow, assembled.workflows);
@@ -72,9 +84,33 @@ export function checkReportOf(assembled: AssembledApplication): CheckReport {
   });
   const variables = referencedVariablesOf(assembled);
   const environment = variables.length === 0 ? undefined : { variables };
+  const ownHash = stats === undefined ? undefined : assemblySnapshotHashOf(assembled);
+  const expectedOf = (worst: { start: string; workflow: string }) =>
+    stats === undefined ? undefined : expectationOfStart(stats, worst, ownHash);
+  const totalOf = (rows: readonly WorstCaseRow[], measure: WorstCaseMeasure): number | undefined =>
+    rows.find((row) => row.measure === measure)?.total;
+  const expectedBlock = (worst: { start: string; workflow: string }, rows: readonly WorstCaseRow[]) => {
+    const found = expectedOf(worst);
+    if (found === undefined) return [];
+    return [
+      ...expectedReportLines(found.stats, {
+        seconds: totalOf(rows, WorstCaseMeasure.Time),
+        outputTokens: totalOf(rows, WorstCaseMeasure.Tokens),
+      }, found.isCurrent),
+      ...(found.isCurrent
+        ? []
+        : [
+            `[stats.mixed-builds] these figures are of another build than this source (snapshot ${found.stats.snapshotHash ?? "unknown"}, not ${ownHash ?? "unknown"}): read them as a guide, not as this build's`,
+          ]),
+    ];
+  };
   const lines = [
     title,
-    ...cases.flatMap(({ worst, limits }) => ["", ...worstCaseReportLines(worst, limits)]),
+    ...cases.flatMap(({ worst, limits }) => [
+      "",
+      ...worstCaseReportLines(worst, limits),
+      ...expectedBlock(worst, worstCaseRowsOf(worst, limits)),
+    ]),
     ...(cases.length === 0 ? [] : ["", notCountedLine()]),
     ...(environment === undefined ? [] : ["", ...variableLines(environment)]),
   ];
@@ -84,6 +120,12 @@ export function checkReportOf(assembled: AssembledApplication): CheckReport {
       start: worst.start,
       workflow: worst.workflow,
       rows: worstCaseRowsOf(worst, limits),
+      ...(expectedOf(worst) === undefined
+        ? {}
+        : {
+            expected: expectedOf(worst)?.stats,
+            expectedLines: expectedBlock(worst, worstCaseRowsOf(worst, limits)),
+          }),
     })),
     ...(environment === undefined ? {} : { environment }),
     lines,

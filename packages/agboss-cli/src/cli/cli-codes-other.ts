@@ -83,6 +83,7 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["erase.manifest-invalid", "a provenance manifest is not JSON Lines of { kind, tenantId, id }"],
     ["records.not-kept", "the execution's record was not kept (retention.executionRecords)"],
     ["records.unreadable", "an executions export is not readable"],
+    ["stats.unreadable", "a --stats file is none of an executions stats, an export or an eval baseline or run"],
     ["scaffold.project", "the project the scaffold works on is not valid"],
     ["skills.setting-invalid", '"agboss": { "skills" } in package.json is not a boolean'],
     ["studio.application-export", "the application module does not export the application class"],
@@ -129,6 +130,7 @@ export const OTHER_CODES: readonly CliCode[] = [
   ...of("quality", [
     ["eval.baseline-broken", "a run with a case that did not pass every run is no baseline"],
     ["eval.pareto-regressed", "a cost, token, latency or retry budget moved past its pareto limit"],
+    ["eval.percentile-regressed", "the eval's p95 latency or spend per case went past its gate's ratchet against the baseline"],
     ["eval.regressed", "a case regressed against its baseline"],
     ["eval.slice-regressed", "a cohort's pass rate dropped past sliceTolerance"],
   ]),
