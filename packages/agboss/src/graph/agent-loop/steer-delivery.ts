@@ -1,5 +1,5 @@
-import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import type { RunnableConfig } from "@langchain/core/runnables";
+import { HumanMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { currentFrame, rootFactsOf } from "../../flow/context/frame.js";
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
 import type { PendingSteer } from "../../infrastructure/execution-steer.js";

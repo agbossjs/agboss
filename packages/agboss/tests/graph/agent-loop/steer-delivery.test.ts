@@ -5,7 +5,7 @@
  * again and tells nothing twice, and no other call or agent reads it; a sealed text opened with the key, a
  * seal no key opens read as its masked text with a warning.
  */
-import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, type BaseMessage } from "../../../src/langchain-adapter/index.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   steeredAnswerCall,
