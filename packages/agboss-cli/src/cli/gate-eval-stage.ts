@@ -183,6 +183,18 @@ function summaryOf(
   };
 }
 
+/** What stops the gate after the eval ran: a node the cases never reached, then a p95 ratchet gone past (#726, #1550). */
+async function afterRunStopOf(
+  context: CommandContext,
+  run: { trigger: Trigger; plan: EvalPlan; policy: GatesPolicy; reports: readonly EvalRunReport[] },
+): Promise<CliError | undefined> {
+  const { trigger, plan, policy, reports } = run;
+  return (
+    (await blindNodesOf(context, trigger, policy, reports)) ??
+    (await afterRunRefusalOf(runContextOf(context, trigger, plan), { trigger, policy, reports }))
+  );
+}
+
 /**
  * Runs the stage. Every refusal — a policy that cannot be honoured, a hidden set that is not reachable, a suite that
  * is not there — comes before the first model call; a failure keeps its layer's exit code.
@@ -209,16 +221,9 @@ export async function evalStage(
       return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports), spent };
     const hidden = await holdoutRunOf(context, plan, holdout, reports);
     if (hidden !== undefined) return { ...stopOf(hidden), warnings, spent };
-    const blind = await blindNodesOf(context, trigger, policy, reports);
-    if (blind !== undefined)
-      return { ...stopOf(blind), warnings, drift: driftOfStage(reports), spent };
-    const late = await afterRunRefusalOf(runContextOf(context, trigger, plan), {
-      trigger,
-      policy,
-      reports,
-    });
-    if (late !== undefined)
-      return { ...stopOf(late), warnings, drift: driftOfStage(reports), spent };
+    const later = await afterRunStopOf(context, { trigger, plan, policy, reports });
+    if (later !== undefined)
+      return { ...stopOf(later), warnings, drift: driftOfStage(reports), spent };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,
