@@ -11,9 +11,11 @@ import {
   type OptionValues,
 } from "./context.js";
 import { CliError, EXIT_CODES, usageError } from "./errors.js";
+import { blindNodesOf } from "./gate-eval-blind.js";
 import { afterRunRefusalOf } from "./gate-eval-ratchets.js";
 import { admittedOf, holdoutRunOf, NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
 import { evalPlanOf, type EvalPlan } from "./gate-eval-plan.js";
+import { spentOfReports, type StageSpend } from "./gate-stage-spend.js";
 import type { Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
@@ -43,6 +45,10 @@ export interface EvalStage {
   readonly summary?: EvalSummary;
   /** What each suite's regression is told to be (#866), for `result.drift`: a suspicion at most, never a confirmed drift. */
   readonly drift?: readonly SuiteDrift[];
+  /** What the stage's models spent (#726, the period ledger); absent when the stage cannot say, which counts its whole limit. */
+  readonly spent?: StageSpend;
+  /** What a stage adds to `gate run`'s result beside `eval` and `drift` (#726: `modelSwitch`). */
+  readonly result?: Readonly<Record<string, unknown>>;
 }
 
 /** What the stage ran: the suites and what they cost. */
@@ -143,7 +149,7 @@ async function ranOf(
   });
 }
 
-const stopOf = (failure: CliError): EvalStage => ({
+export const stopOf = (failure: CliError): EvalStage => ({
   report: { stage: "eval", status: "failed", exitCode: EXIT_CODES[failure.kind] },
   stop: { failure, failedStage: "eval" },
   warnings: [],
@@ -190,7 +196,7 @@ export async function evalStage(
   try {
     const plan = evalPlanOf(policy, trigger);
     const refused = await admittedOf(context, plan, holdout);
-    if (refused !== undefined) return stopOf(refused);
+    if (refused !== undefined) return { ...stopOf(refused), spent: { usd: 0, tokens: 0 } };
     context.say(
       `running the eval: ${typeof plan.selection === "string" ? plan.selection : plan.selection.join(", ")} (${plan.mode})`,
     );
@@ -198,21 +204,27 @@ export async function evalStage(
     // Stryker disable next-line ArrayDeclaration: equivalent: `eval run --all` always gives its warnings (a list, empty when it has none)
     const warnings = outcome.warnings ?? [];
     const reports = reportsOf(outcome);
+    const spent = spentOfReports(reports);
     if (outcome.failure !== undefined)
-      return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports) };
+      return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports), spent };
     const hidden = await holdoutRunOf(context, plan, holdout, reports);
-    if (hidden !== undefined) return { ...stopOf(hidden), warnings };
+    if (hidden !== undefined) return { ...stopOf(hidden), warnings, spent };
+    const blind = await blindNodesOf(context, trigger, policy, reports);
+    if (blind !== undefined)
+      return { ...stopOf(blind), warnings, drift: driftOfStage(reports), spent };
     const late = await afterRunRefusalOf(runContextOf(context, trigger, plan), {
       trigger,
       policy,
       reports,
     });
-    if (late !== undefined) return { ...stopOf(late), warnings, drift: driftOfStage(reports) };
+    if (late !== undefined)
+      return { ...stopOf(late), warnings, drift: driftOfStage(reports), spent };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,
       summary: summaryOf(plan, outcome, reports),
       drift: driftOfStage(reports),
+      spent,
     };
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
@@ -228,6 +240,7 @@ export function withEval(outcome: CommandOutcome, said: EvalStage): CommandOutco
       ...(outcome.result as object),
       ...(said.summary === undefined ? {} : { eval: said.summary }),
       ...(said.drift === undefined || said.drift.length === 0 ? {} : { drift: said.drift }),
+      ...said.result,
     },
     warnings: [...(outcome.warnings ?? []), ...said.warnings],
   };

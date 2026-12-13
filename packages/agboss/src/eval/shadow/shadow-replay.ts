@@ -10,6 +10,7 @@ import { freezeBoundaries, frozenMcpConnect } from "./shadow-boundaries.js";
 import { ShadowBoundaryError } from "./shadow-boundary-error.js";
 import { ShadowCassette } from "./shadow-cassette.js";
 import { pastTurnsOf, type ShadowPastTurn } from "./shadow-history.js";
+import type { ShadowJudge } from "./shadow-judges.js";
 import type { ShadowReplay, ShadowSkipped } from "./shadow-kinds.js";
 import { withShadowNetworkBlock } from "./shadow-network.js";
 import { replayRecord, type ShadowInput, type ShadowRun } from "./shadow-run-one.js";
@@ -39,6 +40,8 @@ export interface ShadowReplayOptions {
   readonly meter: SpendMeter;
   /** The project's committed salt (`eval/surrogate.salt`), when it has one. */
   readonly saltOverride?: string | undefined;
+  /** The suites' judges by start name (`--judges`, #726): both sides of each replay of such a start are judged. */
+  readonly judges?: ReadonlyMap<string, readonly ShadowJudge[]>;
 }
 
 /** What a shadow replay did. */
@@ -121,6 +124,7 @@ async function replayAll(
         throw error;
       });
       options.meter.charge(replay.candidate);
+      if (replay.judgeSpend !== undefined) options.meter.charge(replay.judgeSpend);
       done.push({ index, replay });
     }
   };
@@ -147,6 +151,7 @@ export function shadowReplay(options: ShadowReplayOptions): Promise<ShadowReplay
         base: candidate.built,
         starts,
         idGenerator: new SequentialIdGenerator(),
+        judges: options.judges,
       };
       const inputs = selected.map(
         (record) => () => surrogatedInput(record, options.records, options.saltOverride),

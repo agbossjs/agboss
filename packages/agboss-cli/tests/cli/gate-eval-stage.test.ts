@@ -122,6 +122,8 @@ describe("#1468: the holdout seam", () => {
 
     expect(seen).toEqual(["admit"]);
     expect(stage.report).toEqual({ stage: "eval", status: "failed", exitCode: 8 });
+    // no model was called: the period ledger (#726) settles the run at $0
+    expect(stage.spent).toEqual({ usd: 0, tokens: 0 });
     expect(context.said.join("\n")).not.toContain("lookup-workflow");
   });
 

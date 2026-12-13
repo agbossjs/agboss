@@ -1,5 +1,5 @@
 import { EventReader } from "../event-stream-lines.js";
-import { failureOfStatus, ModelFailure } from "../model-failure.js";
+import { failureOfStatus, ModelFailure, statusOfErrorType } from "../model-failure.js";
 
 /**
  * What a provider's server-sent events say (#1005): OpenAI-compatible `data: {…}` lines. A stream
@@ -149,9 +149,64 @@ function carriesContent(delta: unknown): boolean {
   );
 }
 
+/**
+ * What an Anthropic stream's events say (#1517): the events the API defines — `message_start`,
+ * `content_block_*`, `message_delta`, `message_stop`, `ping`, `error` — are read here; an event of another
+ * shape (OpenAI's `choices`) is not, and `undefined` leaves it to its own reader. A stream is complete only
+ * at `message_stop`; an `error` event inside an HTTP 200 is a failed call (`overloaded_error` / `api_error`:
+ * the server's, `rate_limit_error`: a 429, the client's own errors: no provider failure).
+ */
+const ANTHROPIC_EVENTS: ReadonlySet<unknown> = new Set([
+  "message_start",
+  "content_block_start",
+  "content_block_delta",
+  "content_block_stop",
+  "message_delta",
+  "message_stop",
+  "ping",
+  "error",
+]);
+
+/** The delta fields that carry what the user is shown or the call's own state. */
+const ANTHROPIC_DELTA_FIELDS = ["text", "thinking", "partial_json", "signature"] as const;
+
+function anthropicCarriesContent(event: Record<string, unknown>): boolean {
+  if (event.type === "content_block_start") {
+    const block = event.content_block;
+    return isRecord(block) && (block.type === "tool_use" || block.type === "redacted_thinking");
+  }
+  const { delta } = event;
+  return (
+    event.type === "content_block_delta" &&
+    isRecord(delta) &&
+    ANTHROPIC_DELTA_FIELDS.some((field) => hasText(delta[field]))
+  );
+}
+
+function anthropicErrorOf(event: Record<string, unknown>): StreamSignal {
+  const detail = isRecord(event.error) ? event.error : {};
+  const message = typeof detail.message === "string" ? detail.message : "the stream failed";
+  return { kind: "error", message, failure: failureOfStatus(statusOfErrorType(detail.type)) };
+}
+
+/** The signals of an Anthropic event; `undefined` for an event that is not one. */
+export function anthropicSignalsOf(event: Record<string, unknown>): StreamSignal[] | undefined {
+  const { type } = event;
+  if (!ANTHROPIC_EVENTS.has(type)) return undefined;
+  if (type === "error") return [anthropicErrorOf(event)];
+  if (type === "message_stop") return [END];
+  return anthropicCarriesContent(event) ? [CONTENT] : [];
+}
+
 /** The signals of one parsed event, in order; none for one that says nothing (a role, a usage chunk). */
 function signalsOfEvent(event: unknown): StreamSignal[] {
   if (!isRecord(event)) return [];
+  // Anthropic's `type`d events first; Gemini's and OpenAI-compatible `choices` below
+  return anthropicSignalsOf(event) ?? chunkSignalsOf(event);
+}
+
+/** The signals of a Gemini or OpenAI-compatible event. */
+function chunkSignalsOf(event: Record<string, unknown>): StreamSignal[] {
   const { error, choices } = event;
   // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no choices is no choice (no record): it finishes nothing and says nothing
   const list: unknown[] = Array.isArray(choices) ? choices : [];

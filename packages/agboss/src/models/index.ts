@@ -111,9 +111,11 @@ export { type JevDecisionRequest } from "../llm/jev-client.js";
 export { type RoutingProblem } from "./handler.js";
 export { type ModelEntry } from "./model-list.js";
 export {
+  AnthropicDriver,
   DecisionsDriver,
   OpenAiCompatibleDriver,
   OpenRouterDriver,
+  type AnthropicDriverOptions,
   type DecisionsDriverOptions,
   type OpenAiCompatibleDriverOptions,
   type OpenRouterDriverOptions,

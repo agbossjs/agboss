@@ -133,4 +133,47 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
       "a --stats file is none of an agboss executions stats file, an executions export JSONL or an eval baseline or run artifact",
     fix: "write one with agboss executions stats --output <file>",
   },
+  // #726: the period limit, the model-switch gate and its shadow evidence
+  {
+    code: "eval.period-budget-exceeded",
+    kind: "eval-blocked",
+    means:
+      "a limit per period of gates.yaml (eval.maxSpendPerPeriod, or the gate's own maxSpendPerPeriod) has nothing left in its window, or another gate run reserved the rest at the same moment: the run stopped at $0, before any model call",
+    fix: "wait for the next window, raise the limit in gates.yaml (a signed change), or run it again once the other run settled",
+  },
+  {
+    code: "eval.spend-ledger-unavailable",
+    kind: "eval-blocked",
+    means:
+      "the period spend ledger (spendStore) cannot be reached or holds a record that is not one: a ledger that cannot be summed never reads as zero, so the run stopped before any model call",
+    fix: "check the store (the folder under .agboss/, or the bucket and the AWS_* variables), and remove what is not an agboss.eval-spend record",
+  },
+  {
+    code: "eval.model-switch-regressed",
+    kind: "quality",
+    means:
+      "the model-switch gate found the candidate profile worse than the base: a case or a cohort regressed, a Pareto budget or maxCostIncreasePct was passed, or the shadow replay of production failed anew, left its frozen world, changed route or lost judge passes past the limits of gates.yaml",
+    fix: "keep the base profile, or fix the candidate and run agboss gate run model-switch again",
+  },
+  {
+    code: "gate.shadow-report-missing",
+    kind: "gate",
+    means:
+      "gates.model-switch.shadow asks for the candidate's shadow replay and gate run was given no --shadow-report",
+    fix: "agboss eval shadow-replay --profile <candidate> --report shadow.json (with --judges for maxJudgePassRateDrop), then --shadow-report shadow.json",
+  },
+  {
+    code: "gate.shadow-report-invalid",
+    kind: "gate",
+    means:
+      "--shadow-report is no evidence for this candidate: not there, not an agboss.shadow-replay report of a version this CLI reads, of another profile, cut short by its cap, with too few replays or no judge measured on both sides, or committed to the repository",
+    fix: "replay the candidate's profile again with agboss eval shadow-replay (a cap high enough for every selected execution) and hand its fresh report to the gate",
+  },
+  {
+    code: "gate.period-budget-needs-store",
+    kind: "gate",
+    means:
+      "gates.yaml limits the evals per period (maxSpendPerPeriod) and names no spendStore to keep the period's spend in",
+    fix: "add spendStore: { kind: local-disk } on a persistent runner, or { kind: s3, bucket: <name> } where runners share nothing",
+  },
 ];

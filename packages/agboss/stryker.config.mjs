@@ -6,6 +6,7 @@ import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
 import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
+import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
 
@@ -130,6 +131,8 @@ export const SHARDS = {
   replay: replay.replayShard(),
   // #1550: the expected cost and latency of a start — the percentiles, the tree summary, the soft limits
   expectations: expectations.expectationsShard(),
+  // #1517: the native Anthropic driver: the wire, the stream, the cache planner, the usage it counts
+  anthropic: models.anthropicShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no

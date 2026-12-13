@@ -3,7 +3,7 @@ import { deferredItemWarning, deferredWarning } from "./gate-check-data.js";
 import { gateCheckAsData } from "./gate-check-data.js";
 import { isProtected, pendingStagesOf } from "./gate-pending.js";
 import { gateStop, outcomeOf, pendingWarning } from "./gate-stage.js";
-import { asksEval } from "./gate-eval-plan.js";
+import { asksGatedEval } from "./gate-eval-gated.js";
 import { asksTests } from "./gate-tests-stage.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
@@ -15,7 +15,7 @@ export function deferredStagesOf(policy: GatesPolicy, trigger: Trigger): readonl
     ...(asksTests(policy, trigger) ? ["tests"] : []),
     ...(isProtected(trigger) ? ["supply-chain"] : []),
     // the eval stage runs the pull request's code with the models' keys: never in the trusted process (Decision 117/125)
-    ...(asksEval(policy, trigger) ? ["eval"] : []),
+    ...(asksGatedEval(policy, trigger) ? ["eval"] : []),
     ...(policy.build === undefined ? [] : ["build", "attest"]),
   ];
 }

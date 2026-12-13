@@ -11,6 +11,8 @@ export interface ModelPrice {
   readonly outputPerMillion: Usd;
   readonly cacheReadPerMillion?: Usd | undefined;
   readonly cacheWritePerMillion?: Usd | undefined;
+  /** Tokens written to a cache kept for an hour (`CacheRetention.OneHour`, Anthropic's `ephemeral_1h_input_tokens`). */
+  readonly cacheWrite1hPerMillion?: Usd | undefined;
 }
 
 /** Prices by model name. */
@@ -22,7 +24,11 @@ export type ModelCost =
   | { readonly kind: "from-prices"; readonly prices: ModelPrices };
 
 const REQUIRED_FIELDS = ["inputPerMillion", "outputPerMillion"] as const;
-const CACHE_FIELDS = ["cacheReadPerMillion", "cacheWritePerMillion"] as const;
+const CACHE_FIELDS = [
+  "cacheReadPerMillion",
+  "cacheWritePerMillion",
+  "cacheWrite1hPerMillion",
+] as const;
 const AMOUNT_RULE = "not a finite number of dollars from 0 (usd(...))";
 
 const isAmount = (value: unknown): boolean => isFiniteNumber(value) && value >= 0;
@@ -75,6 +81,9 @@ const frozenPrice = (price: ModelPrice): ModelPrice =>
     ...(price.cacheWritePerMillion === undefined
       ? {}
       : { cacheWritePerMillion: price.cacheWritePerMillion }),
+    ...(price.cacheWrite1hPerMillion === undefined
+      ? {}
+      : { cacheWrite1hPerMillion: price.cacheWrite1hPerMillion }),
   });
 
 export const ModelCost = {
@@ -123,6 +132,7 @@ const PRICE_FIELDS = [
   ["outputPerMillion", true],
   ["cacheReadPerMillion", false],
   ["cacheWritePerMillion", false],
+  ["cacheWrite1hPerMillion", false],
 ] as const;
 
 /**

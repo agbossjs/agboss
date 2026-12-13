@@ -1,9 +1,13 @@
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import type { ProviderCalls } from "../models/calls/provider-calls.js";
-import { FallbackChatModel } from "../models/fallback-chat-model.js";
+import { FallbackChatModel, type FallbackTarget } from "../models/fallback-chat-model.js";
 import { fallbackHopsOf } from "../models/fallback-chain.js";
-import type { ModelProviderType } from "../models/model-provider.decorator.js";
+import {
+  isDriverOptions,
+  type KeptModelProviderOptions,
+  type ModelProviderType,
+} from "../models/model-provider.decorator.js";
 import type { RegisteredModelProvider } from "../models/resolve.js";
 import { reportFrameEvent } from "../flow/observers/execution-event.js";
 import { ModelFallbackReason } from "../flow/observers/model-fallback.js";
@@ -24,6 +28,10 @@ export interface FallbackParts {
   readonly calls: ProviderCalls | undefined;
   readonly chatOf: ChatOf;
 }
+
+/** The protocol of a driver provider (`anthropic`, …); none for a transport provider. */
+const dialectOf = (options: KeptModelProviderOptions): string | undefined =>
+  isDriverOptions(options) ? options.driver.dialect : undefined;
 
 /**
  * The primary's chat model with its provider's fallback chain (#202, #1313): each hop is the next
@@ -48,9 +56,10 @@ export function withFallback(primary: BaseChatModel, parts: FallbackParts): Base
       model: hop.model,
       cost: hop.options.cost,
       provider: hop.options.name,
+      dialect: dialectOf(hop.options),
     };
   });
-  const told = (hop: (typeof hops)[number], after: unknown): Promise<void> =>
+  const told = (hop: FallbackTarget, after: unknown): Promise<void> =>
     reportFrameEvent((observer, base) =>
       observer.onModelFallback({
         ...base,
@@ -66,6 +75,7 @@ export function withFallback(primary: BaseChatModel, parts: FallbackParts): Base
   return new FallbackChatModel({
     primary,
     onHop: told,
+    primaryDialect: dialectOf(provider.options),
     ...(calls === undefined || policy === undefined
       ? {}
       : { breaker: calls.breakerOf(provider.options.name, policy) }),

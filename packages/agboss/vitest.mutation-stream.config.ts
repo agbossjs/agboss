@@ -17,6 +17,8 @@ export default defineConfig({
       "tests/stream/**/*.test.ts",
       "tests/models/streaming/*.test.ts",
       "tests/models/openrouter-routing.test.ts",
+      // #1517: what an Anthropic stream that failed mid-way had spent
+      "tests/models/anthropic/anthropic-stream.test.ts",
       // #1462: the whole stream's ceiling of a transport's call
       "tests/models/transport/transport-stream-*.test.ts",
       "tests/models/transport/transport-usage-shape-*.test.ts",
