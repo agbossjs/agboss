@@ -439,16 +439,17 @@ describe("#1356: `app.cancel` of a thread", () => {
     const made = partsOf({ found: options.found ?? [] });
     const requests: unknown[] = [];
     const known = vi.fn(options.known ?? (() => Promise.resolve()));
+    const runs = live(options.running ?? false, options.trees);
     const parts = {
       ...(made.parts as object),
-      live: live(options.running ?? false, options.trees),
+      live: runs,
       admit: vi.fn(async (request: unknown, checks: () => Promise<unknown>) => {
         requests.push(request);
         await checks();
       }),
       known,
     } as never;
-    return { ...made, parts, requests, known };
+    return { ...made, parts, requests, known, live: runs };
   }
 
   it("is admitted as a cancel of the thread, its tenant defaulted, after the thread is checked as the caller's", async () => {
@@ -557,14 +558,13 @@ describe("#1356: `app.cancel` of a thread", () => {
     });
 
     it("a refused bound mark of a live tree cancels nothing: no abort, no drop", async () => {
-      const { parts, leases, paused } = thread({ running: true, trees: [TREE] });
+      const { parts, leases, paused, live: runs } = thread({ running: true, trees: [TREE] });
       leases.requestCancel.mockResolvedValue(false);
-      const { live } = parts as unknown as { live: { abort: ReturnType<typeof vi.fn> } };
 
       expect(await cancelThread(parts, "thread-1", { tenantId: "acme", heldBy })).toEqual({
         cancelled: false,
       });
-      expect(live.abort).not.toHaveBeenCalled();
+      expect(runs.abort).not.toHaveBeenCalled();
       expect(paused.drop).not.toHaveBeenCalled();
     });
 
