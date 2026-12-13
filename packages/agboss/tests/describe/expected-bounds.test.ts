@@ -314,6 +314,21 @@ describe("#1550 AC1: the expectations of a start", () => {
     expect(text).not.toContain("executionId");
     expect(snapshot.minSamples).toEqual({ p50: 10, p95: 20, p99: 100 });
     expect(snapshot.kind).toBe("agboss.expectation-stats");
+    expect(snapshot.schema).toBe(1);
+    expect(snapshot).toMatchObject({
+      application: "desk-application",
+      generatedAt: "2026-01-10T00:00:00.000Z",
+      source: "execution-history",
+      snapshotHash: "snap-a",
+    });
+    const bare = expectationSnapshotOf({
+      application: "a",
+      generatedAt: at("2026-01-10T00:00:00.000Z"),
+      source: "eval",
+      stats: [],
+    });
+    expect(bare).not.toHaveProperty("snapshotHash");
+    expect(bare.source).toBe("eval");
   });
 
   it("an unknown percentile reads as 'unknown (n=…, need ≥…)'", () => {

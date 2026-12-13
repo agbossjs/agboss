@@ -15,6 +15,8 @@ export default defineConfig({
       "tests/application/soft-limits.test.ts",
       "tests/app/soft-limits.test.ts",
       "tests/metrics/execution-figures.test.ts",
+      "tests/metrics/execution-figures-units.test.ts",
+      "tests/app/ended-expectations.test.ts",
     ],
   },
 });

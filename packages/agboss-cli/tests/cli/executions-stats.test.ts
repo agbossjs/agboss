@@ -186,6 +186,69 @@ const statsFileOf = (count: number, snapshotHash: string): string =>
     }),
   );
 
+describe("#1550 AC2: the options of agboss executions stats", () => {
+  const sampleCountOf = async (...options: string[]): Promise<number | undefined> => {
+    const call = await agboss([...STATS, "--build", "all", "--json", ...options], CWD, ENV);
+    expect(call.code, call.stderr).toBe(0);
+    const { result } = envelope(call) as { result: { stats: { sampleCount: number }[] } };
+    return result.stats[0]?.sampleCount;
+  };
+
+  it("every unit of a window reads, and a window that ended before the runs holds none", async () => {
+    for (const window of ["87600h", "5256000m", "315360000s", "315360000000ms", "3650d"])
+      expect(await sampleCountOf("--all-tenants", "--window", window), window).toBe(120);
+    expect(await sampleCountOf("--all-tenants", "--window", "1d")).toBeUndefined();
+  });
+
+  it("the latest n finished runs, one tenant's, and the profile the application ran under", async () => {
+    expect(await sampleCountOf("--all-tenants", "--window", "3650d", "--max-samples", "10")).toBe(
+      10,
+    );
+    expect(await sampleCountOf("--tenant", "acme-secret-tenant", "--window", "3650d")).toBe(60);
+    expect(await sampleCountOf("--all-tenants", "--window", "3650d", "--profile", "dev")).toBe(120);
+  });
+
+  it("without --output the stats are the result, and a whole number of samples is needed", async () => {
+    const call = await agboss(
+      [...STATS, "--all-tenants", "--build", "all", "--window", "3650d", "--json"],
+      CWD,
+      ENV,
+    );
+    const bad = await agboss([...STATS, "--all-tenants", "--max-samples", "1.5"], CWD, ENV);
+
+    expect(envelope(call).result).toMatchObject({
+      kind: "agboss.expectation-stats",
+      application: "sqlite-history-application",
+    });
+    expect(bad.code).toBe(2);
+    expect(bad.stderr + bad.stdout).toContain("--max-samples");
+  });
+
+  it("says where it wrote, and an application that keeps no records is records.not-kept", async () => {
+    const written = await agboss(
+      [...STATS, "--all-tenants", "--output", "sub/dir/out.json"],
+      CWD,
+      ENV,
+    );
+    const notKept = await agboss(
+      [
+        "executions",
+        "stats",
+        "--application",
+        new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url).pathname,
+        "--all-tenants",
+        "--json",
+      ],
+      CWD,
+      ENV,
+    );
+
+    expect(written.stdout).toContain("stats: 0 starts → sub/dir/out.json");
+    expect(read("sub/dir/out.json").kind).toBe("agboss.expectation-stats");
+    expect(envelope(notKept).error).toMatchObject({ code: "records.not-kept" });
+  });
+});
+
 describe("#1550 AC2: check --stats and describe --stats beside the worst case", () => {
   it("check prints the expected rows right under the worst case, with the share of it, and the JSON carries them", async () => {
     writeFileSync(join(CWD, "full.json"), statsFileOf(120, "x"));
