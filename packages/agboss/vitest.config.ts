@@ -21,6 +21,8 @@ export default defineConfig({
       "./src/testing/setup.ts",
       "./tests/setup/no-timer-overflow.ts",
       "./tests/setup/private-tmpdir.ts",
+      // #1587: names a test that holds the event loop near vitest's fixed 60 s worker RPC deadline
+      "./tests/setup/loop-stall-report.ts",
     ],
     projects: [
       {

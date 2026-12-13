@@ -5,6 +5,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { runProcess } from "../helpers/process.js";
 import { NON_SHARDED_SRC } from "./non-sharded-src.js";
@@ -71,13 +72,30 @@ const names = (entry: string, file: string): boolean =>
 const reviewedAs = (file: string): string[] =>
   Object.keys(NON_SHARDED_SRC).filter((entry) => names(entry, file));
 
+/**
+ * `items` that `keep` holds, the event loop given back after each one (#1587). Matching every file against every pattern is
+ * ~6 s of one synchronous loop here and 35-43 s on a CI runner: a loop that holds the fork's event loop 60 s makes vitest's
+ * worker→main RPC (`onTaskUpdate`, 60 s, not configurable) time out with every test green.
+ */
+async function filterYielding<T>(items: readonly T[], keep: (item: T) => boolean): Promise<T[]> {
+  const kept: T[] = [];
+  for (const item of items) {
+    if (keep(item)) kept.push(item);
+    await nextTurn();
+  }
+  return kept;
+}
+
 // matching every file against every pattern: ~6 s here, ~30 s on a CI runner under coverage
 describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
   const sources = sourcesOf("src");
 
   it("every file of src/ is mutated by a shard or reviewed as not", async () => {
     const shards = await shardPatterns;
-    const loose = sources.filter((file) => !mutated(file, shards) && reviewedAs(file).length === 0);
+    const loose = await filterYielding(
+      sources,
+      (file) => !mutated(file, shards) && reviewedAs(file).length === 0,
+    );
 
     expect(loose).toEqual([]);
   });
@@ -87,15 +105,19 @@ describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
     const stale = Object.keys(NON_SHARDED_SRC).filter(
       (entry) => !sources.some((file) => names(entry, file)),
     );
-    const sharded = sources.filter((file) => reviewedAs(file).length > 0 && mutated(file, shards));
+    const sharded = await filterYielding(
+      sources,
+      (file) => reviewedAs(file).length > 0 && mutated(file, shards),
+    );
 
     expect({ stale, sharded }).toEqual({ stale: [], sharded: [] });
   });
 
   it("every pattern of a shard matches a file", async () => {
-    const empty = (await shardPatterns)
-      .filter((pattern) => !pattern.startsWith("!"))
-      .filter((pattern) => !sources.some((file) => matchesGlob(file, globOf(pattern))));
+    const empty = await filterYielding(
+      (await shardPatterns).filter((pattern) => !pattern.startsWith("!")),
+      (pattern) => !sources.some((file) => matchesGlob(file, globOf(pattern))),
+    );
 
     expect(empty).toEqual([]);
   });
