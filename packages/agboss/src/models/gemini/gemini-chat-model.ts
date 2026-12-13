@@ -13,7 +13,7 @@ import { withPartialSpend } from "../transport/stream-partial.js";
 import type { ModelProviderToolDefinition } from "../transport/transport.js";
 import { GeminiAnswer, type GeminiEnd } from "./gemini-answer.js";
 import { requestBodyOf } from "./gemini-request.js";
-import { parsedJson } from "./gemini-json.js";
+import { parsedJson } from "../calls/event-stream.js";
 import { GeminiResponseError, responseOf } from "./gemini-response.js";
 import { eventsOf } from "./gemini-stream.js";
 import type { GeminiMethod, GeminiTransport } from "./gemini-transport.js";

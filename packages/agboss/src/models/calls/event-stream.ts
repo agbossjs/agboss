@@ -1,13 +1,12 @@
 import { EventReader } from "../event-stream-lines.js";
 import { failureOfStatus, ModelFailure } from "../model-failure.js";
-import { isRecord, parsedJson } from "../gemini/gemini-json.js";
-import { geminiFailureOf, geminiSignalsOf } from "../gemini/gemini-signals.js";
 
 /**
  * What a provider's server-sent events say (#1005): OpenAI-compatible `data: {…}` lines. A stream
  * is complete only when it said so (`[DONE]` or a `finish_reason`); an `{error}` inside an HTTP 200
- * is a failed call, never a success. Gemini's events (#1518) are read by `gemini/gemini-signals.ts`:
- * a candidate's `finishReason` ends them.
+ * is a failed call, never a success. Gemini's events (#1518) are read too:
+ * a candidate's `finishReason` ends them. The readers of JSON that the Gemini driver shares live here, in a module the
+ * root import loads anyway: the driver itself loads on its first call.
  */
 
 /** One signal of the stream, in order. */
@@ -19,6 +18,22 @@ export type StreamSignal =
       readonly message: string;
       readonly failure: ModelFailure | undefined;
     };
+
+/** A JSON object: not null, not an array. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What `parsedJson` gives for a text that is no JSON: JSON has no value of its own, so it is none a text can parse to. */
+export const NOT_JSON: unique symbol = Symbol("not json");
+
+/** The JSON of a text, or `NOT_JSON` for a text that is none (a keep-alive, a body that is no JSON). */
+export function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return NOT_JSON;
+  }
+}
 
 const CLIENT_ERROR =
   /invalid|unauthori|forbidden|not.?found|context.?length|bad.?request|permission/i;
@@ -42,6 +57,82 @@ export function failureOfErrorObject(error: Record<string, unknown>): ModelFailu
 
 const CONTENT: StreamSignal = { kind: "content" };
 const END: StreamSignal = { kind: "end" };
+
+/** What a Gemini stream's events say (#1518): content is text, thinking or a function call; a `finishReason` or a refused prompt ends the answer (Gemini has no `[DONE]`). */
+/** Whether a part is something the user is shown or the loop acts on: text, thinking, a function call. */
+function partCarriesContent(part: unknown): boolean {
+  if (!isRecord(part)) return false;
+  return (typeof part.text === "string" && part.text !== "") || isRecord(part.functionCall);
+}
+
+/** Whether a candidate carries content. */
+const candidateHasContent = (candidate: unknown): boolean => {
+  const content = isRecord(candidate) ? candidate.content : undefined;
+  const parts = isRecord(content) ? content.parts : undefined;
+  return Array.isArray(parts) && parts.some(partCarriesContent);
+};
+
+/** Whether a candidate says why it ended. */
+const candidateHasFinish = (candidate: unknown): boolean => {
+  const reason = isRecord(candidate) ? candidate.finishReason : undefined;
+  return typeof reason === "string" && reason !== "" && reason !== "FINISH_REASON_UNSPECIFIED";
+};
+
+/** Whether the prompt was refused: no candidate will follow. */
+function isBlocked(event: Record<string, unknown>): boolean {
+  const feedback = event.promptFeedback;
+  const reason = isRecord(feedback) ? feedback.blockReason : undefined;
+  return typeof reason === "string" && reason !== "";
+}
+
+/**
+ * The signals of a Gemini event; `undefined` for an event that is no Gemini one (an OpenAI chunk), which
+ * the other dialects read.
+ */
+export function geminiSignalsOf(event: Record<string, unknown>): StreamSignal[] | undefined {
+  const { candidates } = event;
+  const isGemini =
+    Array.isArray(candidates) || isRecord(event.promptFeedback) || isRecord(event.usageMetadata);
+  if (!isGemini) return undefined;
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no candidates is no candidate: neither content nor a finish
+  const list: unknown[] = Array.isArray(candidates) ? candidates : [];
+  return [
+    ...(list.some(candidateHasContent) ? [CONTENT] : []),
+    ...(list.some(candidateHasFinish) || isBlocked(event) ? [END] : []),
+  ];
+}
+
+/** Google's status words that are the provider's failure, with what each is. */
+const FAILURE_OF_STATUS: Readonly<Record<string, ModelFailure>> = {
+  RESOURCE_EXHAUSTED: ModelFailure.RateLimited,
+  DEADLINE_EXCEEDED: ModelFailure.Timeout,
+  UNAVAILABLE: ModelFailure.ServerError,
+  INTERNAL: ModelFailure.ServerError,
+  UNKNOWN: ModelFailure.ServerError,
+};
+
+/** Google's status words of a request that is wrong: no failure of the provider. */
+const REQUEST_STATUSES: ReadonlySet<string> = new Set([
+  "INVALID_ARGUMENT",
+  "FAILED_PRECONDITION",
+  "OUT_OF_RANGE",
+  "UNAUTHENTICATED",
+  "PERMISSION_DENIED",
+  "NOT_FOUND",
+  "ALREADY_EXISTS",
+  "CANCELLED",
+]);
+
+/**
+ * The failure of a Gemini `{ error: { code, status, message } }`: `RESOURCE_EXHAUSTED` is a rate limit,
+ * `UNAVAILABLE` and `INTERNAL` a server's, `DEADLINE_EXCEEDED` a timeout, any request error none. `null`
+ * for an error that names no Google status, which the other dialects read by its code.
+ */
+export function geminiFailureOf(error: Record<string, unknown>): ModelFailure | undefined | null {
+  const status = String(error.status);
+  if (Object.hasOwn(FAILURE_OF_STATUS, status)) return FAILURE_OF_STATUS[status];
+  return REQUEST_STATUSES.has(status) ? undefined : null;
+}
 
 const hasText = (value: unknown): boolean => typeof value === "string" && value !== "";
 

@@ -1,6 +1,6 @@
 import type { ToolCall } from "@langchain/core/messages";
 import { modelIdOf } from "./gemini-capabilities.js";
-import { isRecord } from "./gemini-json.js";
+import { isRecord } from "../calls/event-stream.js";
 
 /**
  * A Gemini 3 answer signs the thinking behind each function call (`thoughtSignature`) and wants it back

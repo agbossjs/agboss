@@ -1,5 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { isRecord } from "./gemini-json.js";
+import { isRecord } from "../calls/event-stream.js";
 
 /**
  * The call options a caller binds (#1518): `tool_choice` as `toolConfig`, and a JSON-schema

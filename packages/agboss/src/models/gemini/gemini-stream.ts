@@ -1,7 +1,7 @@
 import { EventReader, type ParsedEvent } from "../event-stream-lines.js";
 import { GeminiApiError } from "./gemini-api.js";
 import { responseOf, type GeminiResponse } from "./gemini-response.js";
-import { isRecord, NOT_JSON, parsedJson } from "./gemini-json.js";
+import { isRecord, NOT_JSON, parsedJson } from "../calls/event-stream.js";
 
 /** An HTTP status for an error event with no numeric `code`: Google's status words, as the API would answer them. */
 const STATUS_OF_WORD: ReadonlyMap<string, number> = new Map([

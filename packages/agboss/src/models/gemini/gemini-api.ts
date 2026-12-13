@@ -1,4 +1,4 @@
-import { isRecord, parsedJson } from "./gemini-json.js";
+import { isRecord, parsedJson } from "../calls/event-stream.js";
 
 /**
  * A failed Gemini API call (#1518): the HTTP status and the message of its `{ error: { code, status,

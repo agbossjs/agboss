@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { apiErrorOf, GeminiApiError } from "../../../src/models/gemini/gemini-api.js";
-import { isRecord } from "../../../src/models/gemini/gemini-json.js";
+import { isRecord } from "../../../src/models/calls/event-stream.js";
 import { json } from "./gemini.fixture.js";
 
 const failure = (http: number, status: string, message: string) =>

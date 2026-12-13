@@ -8,7 +8,8 @@
  * conversation, the tools, the thinking and its ceiling), the answer and its finish, the stream, the usage and cost in
  * the ledger's terms, the signature of a function call, the capabilities of a model by its name, the service-account key
  * and its RS256 assertion, the token and its single-flight renewal — and the reading of a Gemini event by the guard of
- * every streamed answer (`calls/event-stream.ts`, with the signals `gemini-signals.ts` adds to it).
+ * every streamed answer (`calls/event-stream.ts`, which also holds the signals of Gemini's events and the JSON readers
+ * the driver shares: the root import loads that module anyway, and the driver itself loads on its first call).
  */
 export function geminiShard() {
   return {

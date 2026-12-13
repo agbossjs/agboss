@@ -2,7 +2,7 @@ import { sign } from "node:crypto";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import { GeminiApiError } from "./gemini-api.js";
 import type { ServiceAccount } from "./vertex-credentials.js";
-import { isRecord } from "./gemini-json.js";
+import { isRecord } from "../calls/event-stream.js";
 
 /**
  * The OAuth2 access token of a service account (#1518), with no SDK: an RS256 JWT assertion signed with

@@ -1,6 +1,6 @@
 import { createPrivateKey, type KeyObject } from "node:crypto";
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { isRecord } from "./gemini-json.js";
+import { isRecord } from "../calls/event-stream.js";
 
 /**
  * A Google service-account key (#1518) as `VertexGeminiDriver({ credentials })` reads it: the JSON the

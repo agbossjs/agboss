@@ -4,8 +4,12 @@
  * names it — and that the OpenAI dialect is read as it was.
  */
 import { describe, expect, it } from "vitest";
-import { EventScanner, failureOfErrorObject } from "../../../src/models/calls/event-stream.js";
-import { geminiFailureOf, geminiSignalsOf } from "../../../src/models/gemini/gemini-signals.js";
+import {
+  EventScanner,
+  failureOfErrorObject,
+  geminiFailureOf,
+  geminiSignalsOf,
+} from "../../../src/models/calls/event-stream.js";
 import { ModelFailure } from "../../../src/models/model-failure.js";
 
 const encoder = new TextEncoder();
