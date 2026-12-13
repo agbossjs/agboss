@@ -10,6 +10,7 @@ import type { McpEndpointOptions } from "../../mcp/mcp-endpoint.decorator.js";
 import type { MeshOptions } from "../../mesh/mesh.decorator.js";
 import type { ModelProviderOptions } from "../../models/model-provider.decorator.js";
 import type {
+  AnthropicDriverOptions,
   DecisionsDriverOptions,
   OpenAiCompatibleDriverOptions,
   OpenRouterDriverOptions,
@@ -67,6 +68,14 @@ export const OPENROUTER_DRIVER_KEYS = optionKeys<OpenRouterDriverOptions>()(
   ["apiKey", "baseUrl", "headers", "routing", "transforms"],
   { routing: OPENROUTER_ROUTING_KEYS },
 );
+
+export const ANTHROPIC_DRIVER_KEYS = optionKeys<AnthropicDriverOptions>()([
+  "apiKey",
+  "baseUrl",
+  "anthropicVersion",
+  "betas",
+  "headers",
+]);
 
 export const DECISIONS_DRIVER_KEYS = optionKeys<DecisionsDriverOptions>()([
   "baseUrl",

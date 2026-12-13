@@ -6,6 +6,7 @@ import type { ResolvedModelSettings } from "../config/types.js";
 import type { ModelPrice } from "../models/cost.js";
 import { usd, type Usd } from "../units/index.js";
 import { fallbackMarkOf } from "./fallback-mark.js";
+import { assertHourPrice, oneHourWritesOf } from "./one-hour-writes.js";
 import type { CostCategory } from "./cost-category.js";
 import { CostSource } from "./cost-source.js";
 import { servedByOf } from "./served-by.js";
@@ -21,6 +22,8 @@ export interface UsageCarrier {
     readonly input_token_details?: {
       readonly cache_read?: number;
       readonly cache_creation?: number;
+      /** Of `cache_creation`, the tokens kept for an hour (Anthropic): priced by `cacheWrite1hPerMillion`. */
+      readonly ephemeral_1h_input_tokens?: number;
     };
   };
 }
@@ -109,15 +112,17 @@ export function extractTokenUsage(message: UsageCarrier): TokenUsage {
   };
 }
 
-export function costOf(usage: TokenUsage, unchecked: ModelPrice): number {
+export function costOf(usage: TokenUsage, unchecked: ModelPrice, oneHourWrites = 0): number {
   const price = checkedPrice(unchecked);
+  assertHourPrice(price, oneHourWrites);
   const uncached = Math.max(0, usage.inputTokens - usage.cacheReadTokens - usage.cacheWriteTokens);
   const readPrice = price.cacheReadPerMillion ?? price.inputPerMillion;
   const writePrice = price.cacheWritePerMillion ?? price.inputPerMillion;
   const micro =
     uncached * price.inputPerMillion +
     usage.cacheReadTokens * readPrice +
-    usage.cacheWriteTokens * writePrice +
+    (usage.cacheWriteTokens - oneHourWrites) * writePrice +
+    oneHourWrites * (price.cacheWrite1hPerMillion ?? 0) +
     usage.outputTokens * price.outputPerMillion;
   return micro / 1_000_000;
 }
@@ -176,7 +181,10 @@ export function recordUsage(
   const made = { caller, model: settings.model, ...usage, ...served, provider };
   if (reported !== undefined) return { ...made, costUsd: reported, costSource: CostSource.Api };
   if (settings.price !== undefined)
-    return { ...made, ...pricedOf(caller, settings.model, settings.price, usage) };
+    return {
+      ...made,
+      ...pricedOf(caller, settings.model, settings.price, usage, oneHourWritesOf(message, usage)),
+    };
   if (settings.unpriced === true)
     return { ...made, costUsd: usd(0), costSource: CostSource.Unpriced };
   throw new ConfigError.ModelCost({
@@ -216,8 +224,9 @@ function pricedOf(
   model: string,
   price: ModelPrice,
   usage: TokenUsage,
+  oneHourWrites: number,
 ): Pick<UsageRecord, "costUsd" | "costSource"> {
-  const priced = costOf(usage, price);
+  const priced = costOf(usage, price, oneHourWrites);
   if (!Number.isFinite(priced) || priced < 0)
     throw new ConfigError.ModelCost({
       model,

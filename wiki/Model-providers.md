@@ -106,6 +106,7 @@ never asked at startup.
 | `GeminiDriver({ apiKey, baseUrl?, headers? })`                            | Gemini on Google AI Studio, with no SDK: `generateContent` and `streamGenerateContent?alt=sse`, the key in `x-goog-api-key`; tools, `thoughtSignature`, thinking, files, exact usage — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
 | `VertexGeminiDriver({ project, location, credentials, tokenUrl?, headers? })` | the same wire on Vertex AI (a region or `global`), authenticated by a service-account key exchanged for an OAuth2 token, signed with `node:crypto` — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
 | `DecisionsDriver({ baseUrl, apiKey?, headers?, path?, knownModels? })`    | OpenRouter's Decisions API: the decision models (`DECISION_MODELS`: `typesafe/jev-*`, `openai/gpt-6-luna-decisions`, pplx-decider, Clef, …) for **decisions only** — routers, guardrails, judges; no chat |
+| `AnthropicDriver({ apiKey, baseUrl?, anthropicVersion?, betas?, headers? })` | Anthropic's own API, no SDK (#1517): `POST /v1/messages` (JSON and SSE) and `GET /v1/models`, native `cache_control`, `thinking` blocks, image and PDF blocks |
 | a transport class                                                         | `complete(request)`, below — an SDK, a corporate gateway                                                                                                                                                  |
 
 `baseUrl`, `apiKey` and header values are text, `env(…)` or `secret(…)` references read from the process
@@ -113,6 +114,63 @@ once, at start (a provider never reads `process.env` itself); a missing key fail
 application that calls the provider, naming its variable, never a value. Only a provider a model of the
 application resolves to is connected at start (#716): an application whose workflows call no model needs no
 key at all. Tests script or replay models and need none.
+
+### Anthropic: `AnthropicDriver` (#1517)
+
+```ts file=src/model-providers/anthropic.model-provider.ts
+import { secret } from "@agboss/core";
+import { AnthropicDriver, ModelCost, ModelProvider } from "@agboss/core/models";
+import { minutes, seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  driver: AnthropicDriver({ apiKey: secret("ANTHROPIC_API_KEY") }),
+  model: "claude-sonnet-4-5",
+  timeout: seconds(60),
+  maxStreamDuration: minutes(5),
+  cost: ModelCost.fromPrices({
+    "claude-sonnet-4-5": {
+      inputPerMillion: usd(3),
+      outputPerMillion: usd(15),
+      cacheReadPerMillion: usd(0.3),
+      cacheWritePerMillion: usd(3.75),
+      cacheWrite1hPerMillion: usd(6),
+    },
+  }),
+})
+class Anthropic {}
+```
+
+The driver speaks Anthropic's Messages API itself — no `@anthropic-ai/sdk`, no OpenAI-compatible shim — over the
+provider's connection, so every call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and
+`circuitBreakerPolicy`. `baseUrl` defaults to `https://api.anthropic.com`, `anthropicVersion` to `2023-06-01`;
+`betas` are sent as `anthropic-beta`. AWS Bedrock and Vertex authentication are not part of it.
+
+- **Prompt caching.** `PromptCaching.on()` (and the provider's automatic caching) places at most four
+  `cache_control: { type: "ephemeral" }` breakpoints, the API's ceiling: the last tool (`CachedPart.Tools`), the last
+  system block (`SystemPrompt`), and with `History` the last block of the penultimate assistant turn and of the newest
+  turn. `CacheRetention.OneHour` adds `ttl: "1h"` to each; `OneDay` is refused (the API keeps a prompt for 5 minutes
+  or an hour). Tools are sorted by name, so the prefix is the same bytes in every execution.
+- **Extended thinking.** `Reasoning.on({ budget: { tokens } })` sends `thinking: { type: "enabled", budget_tokens }`
+  and `max_tokens = maxTokens + budget.tokens` (the budget is at least 1024 tokens and is paid on top of
+  `maxTokens`, #1462); `Reasoning.on({ effort })` sends `thinking: { type: "adaptive" }` with `output_config.effort`
+  (`xhigh` is the API's `max`) and `max_tokens = maxTokens`. The API takes no `temperature` beside thinking, so none
+  is sent. The `thinking` and `redacted_thinking` blocks of an answer stay in the message — signature intact, and in
+  the sealed checkpoint under `piiSecret` — and go back with the tool results of the same turn. A `fallback` of
+  another dialect is sent the conversation without them; a tool turn another provider began is continued without
+  thinking, never with a block the API would refuse.
+- **Files.** An image part (JPEG, PNG, GIF, WebP) is an `image` block, a PDF a `document` block; any other part is
+  `model.unsupported-input`, never sent.
+- **Usage and cost.** The API's `input_tokens` counts the uncached input alone; the driver reports
+  `inputTokens = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`, so `CostLedger` and the
+  budgets price the cache reads (`cacheReadPerMillion`) and writes (`cacheWritePerMillion`; the one-hour writes
+  `cacheWrite1hPerMillion`, which a table needs when the call used `OneHour`) exactly. A malformed usage fails the
+  call the same way streamed or not.
+- **Streams.** `message_stop` ends a stream; an `error` event inside the HTTP 200 is the failure its type means
+  (`overloaded_error` / `api_error` a server's, `rate_limit_error` a 429, `invalid_request_error` and the
+  authentication errors the caller's own), retried before any content and never a success after it. A stream that
+  fails mid-way charges the input tokens `message_start` reported and the output counted from what came.
+- **Snapshot.** `message.model` is the model that served the call: the manifest's `modelSnapshot` guard (#1461)
+  compares it with the sealed one.
 
 ### Gemini on AI Studio and Vertex AI (#1518)
 

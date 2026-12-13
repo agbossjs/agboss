@@ -561,6 +561,9 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
   OPENAI_COMPATIBLE_DRIVER_KEYS: {
     keys: ["baseUrl", "apiKey", "headers", "requestFields"],
   },
+  ANTHROPIC_DRIVER_KEYS: {
+    keys: ["apiKey", "baseUrl", "anthropicVersion", "betas", "headers"],
+  },
   OPENROUTER_DRIVER_KEYS: {
     keys: ["apiKey", "baseUrl", "headers", "routing", "transforms"],
     nested: {

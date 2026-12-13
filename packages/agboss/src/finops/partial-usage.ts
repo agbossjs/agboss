@@ -57,7 +57,7 @@ function usageOf(reported: PartialSpend | undefined, call: PartialCall): TokenUs
 }
 
 /** The usage as a message carries it, with the cost the provider reported. */
-function carrierOf(usage: TokenUsage, cost: Usd | undefined): UsageCarrier {
+function carrierOf(usage: TokenUsage, cost: Usd | undefined, hour = 0): UsageCarrier {
   return {
     usage_metadata: {
       input_tokens: usage.inputTokens,
@@ -65,6 +65,7 @@ function carrierOf(usage: TokenUsage, cost: Usd | undefined): UsageCarrier {
       input_token_details: {
         cache_read: usage.cacheReadTokens,
         cache_creation: usage.cacheWriteTokens,
+        ephemeral_1h_input_tokens: hour,
       },
     },
     // no cost reported is `usage.cost` of nothing: `reportedCostOf` reads it as none
@@ -89,6 +90,10 @@ function unpricedOf(
   };
 }
 
+/** The cache writes of a failed call kept for an hour, when its provider said. */
+const hourWritesOf = (reported: PartialSpend | undefined): number =>
+  reported?.cacheWrite1hTokens ?? 0;
+
 /**
  * The record of one provider's share of a failed call: what it reported, else counted from its
  * chunks; under its own model, price and provider when it is a fallback's (`server`), else the call's.
@@ -103,7 +108,7 @@ function shareRecordOf(
   const usage = usageOf(reported, call);
   const cost = reported?.cost;
   if (nothingSpent(usage) && (cost === undefined || cost === 0)) return undefined;
-  const carrier = carrierOf(usage, cost);
+  const carrier = carrierOf(usage, cost, hourWritesOf(reported));
   try {
     if (server === undefined) return recordUsage(caller, settings, carrier);
     const message = new AIMessage({

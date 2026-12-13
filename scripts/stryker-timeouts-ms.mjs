@@ -49,6 +49,7 @@ export const TIMEOUTS_MS = {
   "files-pii": 170_000,
   trust: 120_000,
   manifest: 120_000,
+  anthropic: 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
   "flow-compensation": 120_000,
