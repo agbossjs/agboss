@@ -403,6 +403,119 @@ describe.each(kinds)("#1552 AC2: the hold policy's look ($name)", (target) => {
     }),
   );
 
+  describe("a timed cancel is bound to the hold whose ttl passed", () => {
+    const application: HoldPolicy = {
+      escalation: { enabled: false },
+      [HoldReason.RequiredInputMissing]: { ttl: hours(1) },
+      [HoldReason.RestoredValueInvalid]: { ttl: days(30), autoLift: false },
+    };
+
+    /** The tree held for `reason` an hour ago, the look's instance, and its cancel. */
+    async function heldAnHour(stores: Stores, clock: VirtualClock) {
+      await stores.leases.raiseFrameworkHold(ROOT, {
+        reason: HoldReason.RequiredInputMissing,
+        heldByBuildId: "build-2",
+      });
+      const cancel = vi.fn<HoldPolicyWorkflow["cancel"]>(() => Promise.resolve({}));
+      const one = await instanceOf(stores, clock, {
+        workflow: workflowOf({ cancel }),
+        application,
+      });
+      await clock.advance(hours(1));
+      return { one, cancel };
+    }
+
+    /** Lifted, then held again (a new epoch), as a lift and a later pass would. */
+    async function liftedAndHeldAgain(stores: Stores, reason: HoldReason): Promise<void> {
+      await stores.leases.latchHoldLift(ROOT);
+      await stores.leases.clearFrameworkHold(ROOT);
+      await stores.leases.raiseFrameworkHold(ROOT, { reason, heldByBuildId: "build-2" });
+    }
+
+    it.each([HoldReason.RequiredInputMissing, HoldReason.RestoredValueInvalid])(
+      "lifted and held again (%s, epoch 2) between the look and the cancel: nothing is cancelled",
+      (reason) =>
+        withTarget(target, async ({ clock, first }) => {
+          const { one, cancel } = await heldAnHour(first, clock);
+          const listed = first.leases.listFrameworkHolds.bind(first.leases);
+          vi.spyOn(first.leases, "listFrameworkHolds").mockImplementationOnce(async (query) => {
+            const page = await listed(query);
+            await liftedAndHeldAgain(first, reason);
+            return page;
+          });
+          await one.look.run();
+
+          expect(cancel).not.toHaveBeenCalled();
+          expect((await first.leases.pauseOf(ROOT)).hold).toMatchObject({ reason, holdEpoch: 2 });
+        })(),
+    );
+
+    it(
+      "lifted and held again in the narrowest window — after the cancel selected the tree, before it cancels: nothing is cancelled",
+      withTarget(target, async ({ clock, first }) => {
+        const { one, cancel } = await heldAnHour(first, clock);
+        const read = first.leases.pauseOf.bind(first.leases);
+        let reads = 0;
+        vi.spyOn(first.leases, "pauseOf").mockImplementation(async (tree) => {
+          const marks = await read(tree);
+          reads += 1;
+          // the cancel's selection is the first read of the tree: the hold moves on right after it
+          if (reads === 1) await liftedAndHeldAgain(first, HoldReason.RequiredInputMissing);
+          return marks;
+        });
+        await one.look.run();
+
+        expect(reads).toBeGreaterThanOrEqual(2);
+        expect(cancel).not.toHaveBeenCalled();
+        expect(one.actions).toContainEqual({
+          workflow: "desk-workflow",
+          reason: HoldReason.RequiredInputMissing,
+          action: HoldPolicyAction.TtlCancel,
+          outcome: "gone",
+        });
+      }),
+    );
+
+    it.each([
+      ["an operator's lift", "lift"],
+      ["an operator's cancel", "cancel"],
+    ] as const)(
+      "%s between the look and the cancel: exactly one outcome — the operator's",
+      (_, operator) =>
+        withTarget(target, async ({ clock, first }) => {
+          const { one, cancel } = await heldAnHour(first, clock);
+          const listed = first.leases.listFrameworkHolds.bind(first.leases);
+          vi.spyOn(first.leases, "listFrameworkHolds").mockImplementationOnce(async (query) => {
+            const page = await listed(query);
+            // a lift latches then clears; a cancel's end clears the hold with the tree
+            if (operator === "lift") await first.leases.latchHoldLift(ROOT);
+            await first.leases.clearFrameworkHold(ROOT);
+            return page;
+          });
+          await one.look.run();
+
+          expect(cancel).not.toHaveBeenCalled();
+          expect((await first.leases.pauseOf(ROOT)).hold).toBeUndefined();
+        })(),
+    );
+
+    it(
+      "a lift begun by another (lift_at latched, not finished) is not cancelled under it",
+      withTarget(target, async ({ clock, first }) => {
+        const { one, cancel } = await heldAnHour(first, clock);
+        const listed = first.leases.listFrameworkHolds.bind(first.leases);
+        vi.spyOn(first.leases, "listFrameworkHolds").mockImplementationOnce(async (query) => {
+          const page = await listed(query);
+          await first.leases.latchHoldLift(ROOT);
+          return page;
+        });
+        await one.look.run();
+
+        expect(cancel).not.toHaveBeenCalled();
+      }),
+    );
+  });
+
   it(
     "an instance that registered no build (an operator's read) changes and tells nothing",
     withTarget(target, async ({ clock, first }) => {

@@ -1,4 +1,5 @@
 import { cancelHeldIn, liftedTree } from "../app/hold-changes.js";
+import { AGBossError } from "../core/errors.js";
 import type { HoldSurface } from "../app/hold-commands.js";
 import { HeldChangeOutcome } from "../app/hold-types.js";
 import type { OwnBuild } from "../app/own-build.js";
@@ -20,6 +21,11 @@ import type { HoldPolicy, ResolvedHoldPolicy } from "./hold-policy.js";
  * cancel, fail closed on a blocked undo. Both go through the operator's own commands (`liftedTree`, `cancelHeldIn`),
  * attributed to `system:hold-policy`: the same history row, audit and pause-deadline shift.
  */
+
+/** The hold a timed cancel was decided on is gone (lifted, ended, or held again under another epoch): nothing is cancelled. */
+class HoldMovedOn extends AGBossError {
+  static override readonly code: string = "hold.moved-on";
+}
 
 /** The code a cancel reports for a held tree whose undo cannot run (`ExecutionError.HoldUndoBlocked`). */
 const HOLD_UNDO_BLOCKED = "execution.hold-undo-blocked";
@@ -117,10 +123,17 @@ const surfaceOf = (sources: HoldPolicySources): HoldSurface => {
   };
 };
 
-/** Whether the tree is still held under the hold it was listed with (its epoch, no lift begun by another). */
+/**
+ * Whether the tree is still held under the very hold it was listed with: the same epoch and reason, and no lift begun
+ * by another. A tree lifted and held again since (a new epoch, maybe another reason) is another hold: not this one's.
+ */
 export async function isStillHeld(sources: HoldPolicySources, tree: HeldTree): Promise<boolean> {
   const { hold } = await leasingOf(sources.infrastructure).repository.pauseOf(tree);
-  return hold?.holdEpoch === tree.hold.holdEpoch;
+  return (
+    hold?.holdEpoch === tree.hold.holdEpoch &&
+    hold.reason === tree.hold.reason &&
+    hold.liftAt === null
+  );
 }
 
 /** How an automatic lift went: lifted, refused by the proof, or the hold was gone (lifted by another meanwhile). */
@@ -193,12 +206,23 @@ export async function ttlCancelled(
     {
       executionId: tree.rootExecutionId,
       tenantId: tree.tenantId,
+      reason: tree.hold.reason,
       ownerId: HOLD_POLICY_ACTOR,
       operatorReason: `hold-ttl-expired (${String(ttl)}ms)`,
     },
-    workflow.cancel,
+    // bound to the hold whose ttl passed: read again right before the cancel, a tree lifted (and maybe held again
+    // under a new epoch or reason) since the look is not cancelled — the next tick decides on its new hold
+    async (threadId, options) => {
+      if (!(await isStillHeld(sources, tree)))
+        throw new HoldMovedOn(`the hold of ${tree.rootExecutionId} the ttl was decided on is gone`);
+      return workflow.cancel(threadId, options);
+    },
   );
   const [item] = output.items;
+  if (item?.code === HoldMovedOn.code) {
+    counted(sources, looked, HoldPolicyAction.TtlCancel, HeldChangeOutcome.Gone);
+    return "ended";
+  }
   if (item?.outcome === HeldChangeOutcome.Failed) return ttlFailed(sources, looked, item.code);
   counted(sources, looked, HoldPolicyAction.TtlCancel, item?.outcome ?? HeldChangeOutcome.Gone);
   return "ended";
