@@ -1,6 +1,6 @@
 import { ExecutionHistoryStatus } from "../../../infrastructure/execution-history.repository.js";
 import { pauseKeyOf } from "../../../infrastructure/pause-record.js";
-import type { FaultRun } from "../facts.js";
+import type { FaultRun, PodEventFact } from "../facts.js";
 import { FaultInvariant, violation, type FaultViolation } from "./violations.js";
 
 /**
@@ -21,9 +21,20 @@ interface Heard {
   readonly deliveryId: string;
 }
 
+/** What the notice checks read of a run: its events and the trees' records. */
+export interface NoticeFacts {
+  readonly events: readonly PodEventFact[];
+  readonly records: readonly {
+    readonly executionId: string;
+    readonly tenantId: string;
+    readonly status: ExecutionHistoryStatus;
+    readonly pauses: readonly { readonly pauseId?: string | undefined }[];
+  }[];
+}
+
 /** The pauses of an ended tree: the ids a rest listed, and the ones its record lists. */
 export function pausesOf(
-  run: FaultRun,
+  run: NoticeFacts,
 ): readonly { readonly key: string; readonly root: string }[] {
   const ended = run.records.filter((record) => record.status !== ExecutionHistoryStatus.Paused);
   return ended.flatMap((record) => {
@@ -41,13 +52,13 @@ export function pausesOf(
 }
 
 /** The deliveries the listener told of the pause, in the order the test heard them. */
-export const heardOf = (run: FaultRun, key: string): readonly Heard[] =>
+export const heardOf = (run: NoticeFacts, key: string): readonly Heard[] =>
   run.events
     .filter((event) => event.type === "pause-notice" && event.pauseKey === key)
     .map((event) => ({ notice: String(event.notice), deliveryId: String(event.deliveryId) }));
 
 /** The keys of the pauses a reassignment moved away from: a replacement was sent naming them. */
-const replacedKeysOf = (run: FaultRun): ReadonlySet<string> =>
+export const replacedKeysOf = (run: NoticeFacts): ReadonlySet<string> =>
   new Set(
     run.events.flatMap((event) =>
       event.type === "pause-sent" && typeof event.replacesKey === "string"
@@ -56,14 +67,24 @@ const replacedKeysOf = (run: FaultRun): ReadonlySet<string> =>
     ),
   );
 
+/**
+ * The notices the listener is to tell of a pause, given what it was heard to tell: a replacement
+ * (it was told `reassigned`) is told that in place of `opened`, and a pause that was replaced is not
+ * told `closed`. The run's wait for the notices (`settle-notices.ts`) asks this, so it waits for
+ * exactly what the invariant checks.
+ */
+export const noticesToTell = (heard: readonly Heard[], isReplaced: boolean): readonly string[] => [
+  heard.some((one) => one.notice === "reassigned") ? "reassigned" : "opened",
+  ...(isReplaced ? [] : ["closed"]),
+];
+
 function noticeViolationsOf(
   pause: { key: string; root: string },
   heard: readonly Heard[],
   isReplaced: boolean,
 ): string[] {
   const found: string[] = [];
-  const isReplacement = heard.some((one) => one.notice === "reassigned");
-  const told = [isReplacement ? "reassigned" : "opened", ...(isReplaced ? [] : ["closed"])];
+  const told = noticesToTell(heard, isReplaced);
   for (const notice of told) {
     const ids = new Set(heard.filter((one) => one.notice === notice).map((one) => one.deliveryId));
     if (ids.size === 0) found.push(`pause ${pause.key} of ${pause.root} was never told ${notice}`);
