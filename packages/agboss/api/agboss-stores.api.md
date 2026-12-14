@@ -637,6 +637,7 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     readonly clearSteer: ExecutionIdStore["clearSteer"];
     // (undocumented)
     protected readonly database: ExecutionIdStore;
+    databaseDataMap(): DataMap | undefined;
     // (undocumented)
     readonly erasureJobOf: ExecutionIdStore["erasureJobOf"];
     // (undocumented)
@@ -1725,6 +1726,7 @@ export class InMemoryCluster implements ClusterOutage {
     // (undocumented)
     isDown: boolean;
     pushedMarksOf(tree: ExecutionTree): TreeMarks | undefined;
+    pushesOf(tree: ExecutionTree): number;
 }
 
 // @public

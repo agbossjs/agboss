@@ -7,6 +7,7 @@ import type {
   TreeKeys,
 } from "./execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
+import { dataMapOf, type DataMap } from "./data-map.js";
 import type { ExecutionIdStore } from "./execution-id-store.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
@@ -19,6 +20,18 @@ import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
 export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
   constructor(protected readonly database: ExecutionIdStore) {
     super();
+  }
+
+  /**
+   * What this store keeps of a person in the database (#1596): the data map of the database's lease store it hands
+   * the rows above to — the fence row's pending directive and pause reason, the erasure's rows — beside its own
+   * `dataMap`, which says what the cluster holds. The erasure contract sweeps and proves both; `undefined` when the
+   * database store declares none. Read from its class (its prototype's constructor), so a proxy over the store — a test's
+   * outage switch, a tracked store — declares what the store does.
+   */
+  databaseDataMap(): DataMap | undefined {
+    const prototype: object | null = Object.getPrototypeOf(this.database) as object | null;
+    return prototype === null ? undefined : dataMapOf(prototype.constructor);
   }
 
   readonly recordSteer: ExecutionIdStore["recordSteer"] = (t, r) => this.database.recordSteer(t, r);

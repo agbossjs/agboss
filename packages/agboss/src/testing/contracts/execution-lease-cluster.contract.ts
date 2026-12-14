@@ -1,11 +1,13 @@
 import { expect } from "vitest";
-import type { ExecutionIdStore } from "../../infrastructure/execution-id-store.js";
-import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import { MirroredLeaseState } from "../../infrastructure/cluster-lease-types.js";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { seconds } from "../../units/index.js";
 import { registerContract, type ContractCase } from "./define.js";
+import { CLUSTER_BOUND_CANCEL_CASES } from "./execution-lease-cluster-cancel.cases.js";
+import type { ClusterLeaseSet } from "./execution-lease-cluster-data.js";
 import type { ContractTarget } from "./instance-context.js";
+
+export type { ClusterLeaseSet } from "./execution-lease-cluster-data.js";
 
 /**
  * The cluster lease contract (#1321e, D6): what a lease store on a cluster (Redis) must do beside the
@@ -14,19 +16,6 @@ import type { ContractTarget } from "./instance-context.js";
  * fence, written before the cluster acknowledges. A Redis failure must never let a stale token or a
  * missing mark through: every case that breaks one side checks the other stays closed.
  */
-
-/** One instance's pair: the cluster's lease store, the database store it mirrors into, and the outage switches. */
-export interface ClusterLeaseSet {
-  /** The lease store under test: its liveness is the cluster's, its marks and tokens the database's. */
-  readonly cluster: ExecutionLeaseRepository;
-  /** The application's `ExecutionIdStore` — the database lease store of the same backing database. */
-  readonly database: ExecutionIdStore;
-  /** Makes every call of the cluster (or of the database) of this instance's pair reject, or answer again. */
-  readonly outage: {
-    cluster(isDown: boolean): void;
-    database(isDown: boolean): void;
-  };
-}
 
 const LEASE = seconds(30);
 const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
@@ -203,7 +192,10 @@ const CLUSTER_CASES: readonly ContractCase<ClusterLeaseSet>[] = [
  * writes, the fail-closed paths, and the database as the only authority for marks and fences.
  */
 export function executionLeaseClusterContract(target: ContractTarget<ClusterLeaseSet>): void {
-  registerContract("cluster lease contract", target, [{ cases: CLUSTER_CASES }], (set) =>
-    set.cluster.ping(),
+  registerContract(
+    "cluster lease contract",
+    target,
+    [{ cases: CLUSTER_CASES }, { cases: CLUSTER_BOUND_CANCEL_CASES }],
+    (set) => set.cluster.ping(),
   );
 }

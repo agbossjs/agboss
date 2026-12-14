@@ -694,6 +694,40 @@ capabilities: [StoreCapability.WatchQueued] }` (`StoreCapability`, `@agboss/core
 
 - One function per contract (`fencedEffectContract`, …) is still there for a store run on its own.
 
+### A cluster lease store: two backends (#1596)
+
+A lease store on a cluster (`extends ClusterExecutionLeaseRepository`, as `RedisExecutionLeaseRepository` does) keeps rows in
+two backends: the cluster's keys, and the database lease store's fence row it hands its marks to — an operator's pending
+directive (`agboss_tree_fences.pending_steer`), the pause reason, the erasure's rows. Its own `static dataMap` says what the
+cluster holds; `databaseDataMap()` gives the data map of the database store it was built over, and the erasure contract
+declares both, so neither half needs a test-side subclass:
+
+```ts no-check: a store package's test target — its connection, key reader and durable database are its own
+erasureContract({
+  name: "Redis",
+  reset: () => space.reset(),
+  world: async (seam) => ({
+    stores: { leases: new RedisExecutionLeaseRepository(connection, seam.storeClock, seam.application, database) },
+    // the cluster's keys AND the database's rows the store wrote: the steer's free text is only there
+    rawRows: async () => [...(await keysAsRows(connection)), ...database.fenceRows()],
+  }),
+});
+```
+
+`rawRows()` must read both backends: a steer planted through the store and found in no raw row fails the plan case by name
+(`leases.pendingSteer of t-a/o-1`), and a fence row whose collection no map declares fails the undeclared case. The core runs
+the same target shape on SQLite (`tests/infrastructure/erasure-contract.cluster.test.ts`: the in-memory cluster double over the
+SQLite lease store, the cluster store declaring only a `cluster_leases` collection).
+
+`executionLeaseClusterContract` gives the pair one more hook, optional for compatibility:
+`marksPublishedDuring(tree, act)` runs `act` and answers how many times the cluster was told the tree's marks while it ran,
+read at the cluster and never through the lease store (`InMemoryCluster.pushesOf(tree)` for the double; on Redis, the messages
+on `{prefix}lease-marks` naming the tree, received before a sentinel published after `act`). With it the contract proves that a
+cancel bound to a hold's epoch (#1552) the database refuses publishes nothing — never held, its lift latched, held again past
+its epoch — and a granted one publishes once; without it that case is skipped with the reason, never passed (a hook on one
+instance's set only fails, `[store-conformance.probe-partial]`). The case that a refused bound cancel writes nothing — the
+row's marks and the mirrored lease as they were — runs either way.
+
 ### Interleavings: the explorer (#533)
 
 `storeConformance` also registers `interleavings (<name>)` for a set with a lease store. It is a
