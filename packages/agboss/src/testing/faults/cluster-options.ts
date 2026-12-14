@@ -67,7 +67,8 @@ export const throughProxy = (url: string, port: number): string => {
  * The bytes of a client's message that apply a write, by the database's protocol (#1017: where
  * `DatabaseProxy.dropAfter` cuts to lose a COMMIT's answer): PostgreSQL's `COMMIT`, MongoDB's
  * `commitTransaction`, Redis's `EVALSHA` (a script runs whole), MySQL's COM_QUERY `COMMIT` (a
- * packet whose payload is `0x03` and the statement, in any case, as `mysql2` sends it).
+ * packet whose payload is `0x03`, the empty query-attributes prefix when the server speaks
+ * CLIENT_QUERY_ATTRIBUTES, and the statement, in any case, as `mysql2` sends it).
  * `undefined` for another address.
  */
 export function commitBytesOf(url: string): ByteMatch | undefined {
@@ -92,10 +93,16 @@ export function commitBytesOf(url: string): ByteMatch | undefined {
 
 /**
  * A MySQL COM_QUERY packet of a COMMIT, on the bytes as latin1: a 3-byte length, sequence id 0 (a
- * command starts a sequence), the command byte `0x03`, the statement (blanks, any case, then a
- * word boundary: `COMMIT AND CHAIN` too, `COMMITTED` not).
+ * command starts a sequence), the command byte `0x03`, then — when the client and the server agreed
+ * on CLIENT_QUERY_ATTRIBUTES (MySQL 8.0.23+; `mysql2` 3.26 does) — the attributes' prefix of a query
+ * that carries none: parameter_count 0 and parameter_set_count 1 (`0x00 0x01`, #1597), exactly that
+ * or nothing; then the statement (blanks, any case, then a word boundary: `COMMIT AND CHAIN` too,
+ * `COMMITTED` not).
  */
-const mysqlCommit = new RegExp(`[\\s\\S]{3}${String.fromCharCode(0, 3)}\\s*commit\\b`, "iu");
+const mysqlCommit = new RegExp(
+  `[\\s\\S]{3}${String.fromCharCode(0, 3)}(?:${String.fromCharCode(0, 1)})?\\s*commit\\b`,
+  "iu",
+);
 
 /**
  * A MySQL ERR packet: a 3-byte little-endian payload length, the sequence id, `0xFF`, the errno
