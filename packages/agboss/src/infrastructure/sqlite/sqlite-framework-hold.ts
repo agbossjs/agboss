@@ -104,6 +104,7 @@ export function latchedHoldLiftOn(
 ): FrameworkHold | undefined {
   return connection.transaction(() => {
     const { database } = connection;
+    refusedIfErased(database, tree, "latchHoldLift");
     database
       .prepare(
         `UPDATE agboss_tree_fences SET lift_at = COALESCE(lift_at, ?)

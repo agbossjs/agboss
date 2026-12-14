@@ -52,9 +52,9 @@ describe("#481: an async instance and an async reset", () => {
     // a yielded lease, five of its edges (G7: its time left); #520: eight of a retired lease, five of its edges, four
     // of the take of finished work; #534: the two cases exactly at the expiry replaced by fifteen of
     // the lease's expiry and six of the framework's holder at it; its acceptance: six races at the
-    // edges and the renewal's end counted from it; #533: six of the store's time as the authority; #591: five of an execution's identity; #695: three races of two takes of a free lease; #909: five of a tree's cancel mark; #1117: one of the mark on the lease row; #1152: two of reading it; #1341b: seven of a tree's stop mark; #1341c: eight of its external pause and fence; #1341d: one of a cancel with its status transition; #1458: eight of the framework's hold; #1529: seven of an operator's pending directive; #1597: three of its erasure side; #1604: two of an erased tree's marks; #1552: three of a cancel bound to a tree's hold)
-    expect(lifecycle.resets).toBe(131);
-    expect(lifecycle.built).toBe(262);
-    expect(lifecycle.closed.size).toBe(262);
+    // edges and the renewal's end counted from it; #533: six of the store's time as the authority; #591: five of an execution's identity; #695: three races of two takes of a free lease; #909: five of a tree's cancel mark; #1117: one of the mark on the lease row; #1152: two of reading it; #1341b: seven of a tree's stop mark; #1341c: eight of its external pause and fence; #1341d: one of a cancel with its status transition; #1458: eight of the framework's hold; #1529: seven of an operator's pending directive; #1597: three of its erasure side; #1604: three of an erased tree's marks; #1552: three of a cancel bound to a tree's hold)
+    expect(lifecycle.resets).toBe(132);
+    expect(lifecycle.built).toBe(264);
+    expect(lifecycle.closed.size).toBe(264);
   });
 });

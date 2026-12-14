@@ -43,7 +43,9 @@ async function refused(write: Promise<unknown>): Promise<void> {
  * fence row that can carry a person's data lands — an operator's pause (its free-text reason), a cancel, a stop,
  * an unpause, the framework's hold raised or cleared (each with the thread's history row: an actor and a reason).
  * Each is refused with `ExecutionError.Erased`, nothing written: the row's marks stay as `markErased` left them,
- * whatever the tree carried before. `recordSteer`'s refusal is the pending directive's own (#1529).
+ * whatever the tree carried before, `latchHoldLift` and `clearSteer` too. `markErased` itself — the one write of an erased
+ * row — takes the framework's hold with the pause's reason: an erased tree is held by nobody. `recordSteer`'s refusal is
+ * the pending directive's own (#1529).
  */
 export const LEASE_ERASED_MARK_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   {
@@ -71,7 +73,7 @@ export const LEASE_ERASED_MARK_CASES: readonly ContractCase<ExecutionLeaseReposi
     },
   },
   {
-    name: "#1604: an erased tree refuses every other mark that writes the thread's history — a cancel (with or without its row), a stop, an unpause, the framework's hold raised and cleared — with ExecutionError.Erased, its marks as they were",
+    name: "#1604: an erased tree refuses every other mark that writes the thread's history — a cancel (with or without its row), a stop, an unpause, the framework's hold raised, latched and cleared, a directive cleared — with ExecutionError.Erased, its marks as they were",
     run: async ({ first, second }: Instances): Promise<void> => {
       await first.requestPause(TREE, { mode: InterruptMode.AfterStep, reason: "before" });
       await first.raiseFrameworkHold(TREE, { reason: HoldReason.RequiredInputMissing });
@@ -93,6 +95,8 @@ export const LEASE_ERASED_MARK_CASES: readonly ContractCase<ExecutionLeaseReposi
         await refused(first.raiseFrameworkHold(tree, hold, holding));
         const lifting = historyOf(ThreadStatus.Running, StatusTrigger.LiftHold);
         await refused(second.clearFrameworkHold(tree, lifting));
+        await refused(first.latchHoldLift(tree));
+        await refused(second.clearSteer(tree, "s-1"));
       }
 
       expect(await first.markedOf(TREE)).toEqual(marks);
@@ -100,10 +104,37 @@ export const LEASE_ERASED_MARK_CASES: readonly ContractCase<ExecutionLeaseReposi
       expect(marks).toMatchObject({
         isCancelRequested: false,
         pause: { mode: InterruptMode.AfterStep },
-        hold: { reason: HoldReason.RequiredInputMissing },
       });
+      expect(marks.hold).toBeUndefined();
       expect(await second.markedOf(BARE)).toEqual(bare);
       expect(bare).toEqual({ isCancelRequested: false });
+    },
+  },
+  {
+    name: "#1604: markErased clears the framework's hold in its own write — listFrameworkHolds and pauseOf no longer show the tree, the fence stays where the hold raised it; another tree's hold is kept",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      const held = await first.acquire(TREE.tenantId, TREE.rootExecutionId, seconds(30));
+      if (held === undefined) throw new Error("the first take of a free tree must take its lease");
+      await first.raiseFrameworkHold(TREE, {
+        reason: HoldReason.NoCompatibleBuild,
+        heldByBuildId: "b-1",
+      });
+      await first.latchHoldLift(TREE);
+      await first.raiseFrameworkHold(BARE, { reason: HoldReason.CheckpointUnreadable });
+      const all = { limit: 10 };
+      expect((await second.listFrameworkHolds(all)).items).toHaveLength(2);
+
+      expect(await second.markErased(TREE)).toBe(true);
+
+      expect(await first.pauseOf(TREE)).toEqual({ fencedThroughToken: held.token });
+      const left = await first.listFrameworkHolds(all);
+      expect(left.items.map((one) => one.rootExecutionId)).toEqual([BARE.rootExecutionId]);
+      expect(
+        (await second.listFrameworkHolds({ ...all, reason: HoldReason.NoCompatibleBuild })).items,
+      ).toEqual([]);
+      expect((await second.listFrameworkHolds({ ...all, heldByBuildId: "b-1" })).items).toEqual([]);
+      expect(await second.markErased(TREE)).toBe(false);
+      expect(await first.pauseOf(TREE)).toEqual({ fencedThroughToken: held.token });
     },
   },
 ];

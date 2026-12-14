@@ -76,6 +76,7 @@ export function latchedInMemoryHoldLift(
   tree: ExecutionTree,
   now: number,
 ): FrameworkHold | undefined {
+  refusedIfErasedInMemory(database, tree, "latchHoldLift");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   if (stored?.hold === undefined) return undefined;

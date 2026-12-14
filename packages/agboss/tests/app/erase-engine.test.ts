@@ -3,7 +3,7 @@
  * lease stores: the report it builds, the drain of the live trees, the progress it saves per store, the status and
  * cancel of a request, the scrub of the write-ahead log and the recovery sweep that finishes what nobody runs.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eraseDataIn, optionsOfJob, resumedErasures } from "../../src/app/erase-data.js";
 import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
 import {
@@ -312,6 +312,54 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         roots: ["a", "b"],
         threads: ["thread-a", "thread-b"],
       });
+    });
+
+    it("#1604: a tree another erasure marks erased between the page and its cancel is skipped, not cancelled, and the request completes", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1", b: "u-1" });
+      const control = new Control();
+      control.overAfter.set("a", 0);
+      control.overAfter.set("b", 0);
+      const { leases } = backend;
+      const requestCancel = leases.requestCancel.bind(leases);
+      vi.spyOn(leases, "requestCancel").mockImplementation(async (...args) => {
+        const [tree] = args;
+        // the overlapping erasure commits its mark first: the cancel's own write is refused for good
+        if (tree.rootExecutionId === "a") await leases.markErased(tree);
+        return requestCancel(...args);
+      });
+
+      const report = await eraseDataIn(
+        backend.surface({
+          control,
+          clock: steppedClock().clock,
+          stores: { first: new Counting(1) },
+        }),
+        { ownerId: "u-1" },
+      );
+
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(report.trees).toStrictEqual({ total: 2, cancelled: 1, notSelected: 0 });
+      expect(control.cancelled.map((request) => request.rootExecutionId)).toStrictEqual(["b"]);
+    });
+
+    it("#1604: any other failure of a tree's cancel mark still fails the request", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      vi.spyOn(backend.leases, "requestCancel").mockRejectedValue(
+        new Error("the database is down"),
+      );
+
+      await expect(
+        eraseDataIn(
+          backend.surface({
+            control: new Control(),
+            clock: steppedClock().clock,
+            stores: { first: new Counting(1) },
+          }),
+          { ownerId: "u-1" },
+        ),
+      ).rejects.toThrow("the database is down");
     });
 
     it("a tree with no thread is cancelled under an empty thread, and states of each kind decide who is live", async () => {

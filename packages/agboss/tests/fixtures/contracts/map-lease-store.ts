@@ -198,6 +198,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   }
 
   latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    const refused = erasedRefusal(this.table, tree, "latchHoldLift");
+    if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const known = this.table.holds.get(key);
     if (known === undefined) return Promise.resolve(undefined);
@@ -258,6 +260,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   }
 
   clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined> {
+    const refused = erasedRefusal(this.table, tree, "clearSteer");
+    if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const stored = this.table.steers.get(key);
     if (stored?.steerId !== steerId) return Promise.resolve(undefined);
@@ -299,9 +303,10 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   }
   markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
-    // the free text of the row goes: the pause's reason (#1604), the pending directive (#1529)
+    // the free text of the row goes: the pause's reason and the hold (#1604), the pending directive (#1529)
     const pause = this.table.pauses.get(key);
     if (pause !== undefined) this.table.pauses.set(key, { mode: pause.mode });
+    this.table.holds.delete(key);
     return Promise.resolve(markedErased(this.table.erasure, this.table.steers, key, tree));
   }
 

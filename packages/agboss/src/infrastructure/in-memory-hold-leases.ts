@@ -41,10 +41,8 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
     });
   }
 
-  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    return Promise.resolve(
-      latchedInMemoryHoldLift(this.database, tree, this.clock.now().getTime()),
-    );
+  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return latchedInMemoryHoldLift(this.database, tree, this.clock.now().getTime());
   }
 
   async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {

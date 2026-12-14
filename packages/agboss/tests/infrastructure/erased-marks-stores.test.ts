@@ -1,7 +1,7 @@
 /**
  * #1604: an erased tree's marks on the core's two lease stores — in memory and SQLite (two instances, two connections to
  * one file) — through the published contract's own cases (`LEASE_ERASED_MARK_CASES`), as an external store runs them:
- * a pause, a cancel, a stop, an unpause, the framework's hold raised and cleared, each refused with
+ * a pause, a cancel, a stop, an unpause, the framework's hold raised, latched and cleared, a directive cleared, each refused with
  * `ExecutionError.Erased` and nothing written — and each refusal names its writer, never a value.
  */
 import { describe, expect, it } from "vitest";
@@ -97,5 +97,7 @@ describe("#1604: each refused mark names its writer, on both stores", () => {
     await expect(leases.clearFrameworkHold(TREE)).rejects.toMatchObject(
       refusalOf("clearFrameworkHold"),
     );
+    await expect(leases.latchHoldLift(TREE)).rejects.toMatchObject(refusalOf("latchHoldLift"));
+    await expect(leases.clearSteer(TREE, "s-1")).rejects.toMatchObject(refusalOf("clearSteer"));
   });
 });

@@ -45,8 +45,8 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     });
   }
 
-  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    return Promise.resolve(latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime()));
+  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime());
   }
 
   async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {

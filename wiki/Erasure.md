@@ -38,9 +38,14 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
    a replayed business key is never charged twice (`EffectErasedError`, `idempotency.erased`). The lease store's
    marks are refused the same way (#1604): a pause (its free-text reason), a cancel, a stop, an unpause, the
-   framework's hold raised or cleared — each of which can carry a person's data, the reason or the history row's
-   actor — answer `ExecutionError.Erased` once the tree is erased, writing nothing, so an operator's command that
-   raced the erasure never puts a reason back; an operator's directive was refused already (`app.steer`, #1529).
+   framework's hold raised, latched or cleared, a directive cleared — each of which can carry a person's data, the
+   reason or the history row's actor — answer `ExecutionError.Erased` once the tree is erased, writing nothing and
+   pushing nothing to a cluster, so an operator's command that raced the erasure never puts a reason back; an
+   operator's directive was refused already (`app.steer`, #1529). `markErased` is the one write an erased row takes:
+   in that write it clears the pause's reason, the pending directive and the framework's hold (its reason, build and
+   instants; its epoch and the fence stay, they only rise), so an erased tree is held by nobody — `app.listHeld`, the
+   held gauge and the readiness report's `held-executions` no longer count it, and a cluster drops the hold it cached.
+   An erasure whose phase 1 finds a tree another erasure marked erased since its page was read skips it and goes on.
 
 A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. After a
 request completes, a repeated `eraseData` for the same selector opens a new job (a re-registered person can be

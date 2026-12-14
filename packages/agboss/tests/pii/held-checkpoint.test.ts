@@ -10,6 +10,7 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { requestText, tokensIn } from "./boundary.helpers.js";
@@ -198,5 +199,37 @@ describe("#1458: a checkpoint no key opens holds the execution", () => {
       ) as string,
     });
     expect(held?.reason).not.toContain(paused.executionId);
+  });
+
+  test("#1604: an erased held execution is held by nobody — app.listHeld and the readiness report no longer count it, the fence row keeps its epoch and fence", async ({
+    app,
+    mockModel,
+    recoverApp,
+  }) => {
+    mockModel(MailerAgent).respondWith(() => callTool(SendApprovedEmail, { to: "x", body: "hi" }));
+    const paused = await execute(app, MailStart, { text: "mail dana@acme.com" });
+    loseTheKeyOf(paused.executionId);
+    const restarted = await recoverApp();
+    await restarted.resume(answerOf(paused, approve));
+    expect((await restarted.listHeld()).items).toHaveLength(1);
+    const before = fenceRowOf(paused.executionId);
+
+    await restarted
+      .resolve(ExecutionLeaseRepository)
+      .markErased({ tenantId: "default", rootExecutionId: paused.executionId });
+
+    expect((await restarted.listHeld()).items).toEqual([]);
+    const report = await restarted.checkReadiness();
+    expect(report.components.find((one) => one.name === "held-executions")).toMatchObject({
+      status: "healthy",
+    });
+    expect(fenceRowOf(paused.executionId)).toMatchObject({
+      hold_reason: null,
+      hold_build: null,
+      held_at: null,
+      lift_at: null,
+      hold_epoch: before?.hold_epoch,
+      fenced_through_token: before?.fenced_through_token,
+    });
   });
 });

@@ -117,9 +117,9 @@ export interface ClusterLeaseCoordinator {
   publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void>;
   /**
    * Erases what the cluster keeps of the tree's person (#1601, #1471 phase 2), called only after the database's
-   * `erased_at` is committed: drops the pause's free-text reason it cached from `publishMarks` and marks the tree erased
-   * for good, so a later `publishMarks` of the tree — a push read from the row before the erasure and landing after it —
-   * keeps every other mark and never the reason again. Idempotent: a repeat erases again. A failure rejects, and the
+   * `erased_at` is committed: drops the pause's free-text reason and the framework hold (#1604) it cached from
+   * `publishMarks` and marks the tree erased for good, so a later `publishMarks` of the tree — a push read from the row
+   * before the erasure and landing after it — keeps every other mark and never the reason or a hold again. Idempotent: a repeat erases again. A failure rejects, and the
    * erasure is not done: it runs again. A coordinator that caches no reason still implements it (a no-op says so).
    */
   markErased(tree: ExecutionTree): Promise<void>;

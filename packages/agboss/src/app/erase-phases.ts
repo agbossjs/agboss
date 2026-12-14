@@ -5,6 +5,7 @@ import {
   type ScopedTree,
 } from "../infrastructure/execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import { reportOf, type Progress } from "./erase-report.js";
 import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
 import { keysOf, treesOf } from "./erase-scope.js";
@@ -21,15 +22,25 @@ import {
 
 /** The two phases of an erasure of a scope (#1471, ADR-0037): the block's drain, then `erased_at` and the data maps. */
 
-/** Phase 1 for one tree: its cancel mark and the cancel of its run, wherever it runs. */
-async function cancelled(surface: EraseSurface, tree: ScopedTree): Promise<void> {
+/**
+ * Phase 1 for one tree: its cancel mark and the cancel of its run, wherever it runs; `false` for a tree another
+ * erasure marked erased since the page was read (#1604: its mark refused with `ExecutionError.Erased`) — nothing to
+ * cancel there, and the drain goes on without a retry.
+ */
+async function cancelled(surface: EraseSurface, tree: ScopedTree): Promise<boolean> {
   const mark = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
-  await surface.leases.requestCancel(mark);
+  try {
+    await surface.leases.requestCancel(mark);
+  } catch (error) {
+    if (error instanceof ExecutionError.Erased) return false;
+    throw error;
+  }
   await surface.control?.cancelExecution({
     ...mark,
     threadId: tree.threadId ?? "",
     ownerId: tree.ownerId,
   });
+  return true;
 }
 
 /** The roots of the scope that are not over: not finished, failed, cancelled or stopped. */
@@ -58,8 +69,7 @@ async function drained(
   for await (const page of treesOf(sourcesOf(surface), scope))
     for (const tree of page) {
       if (tree.isErased) continue;
-      await cancelled(surface, tree);
-      count += 1;
+      if (await cancelled(surface, tree)) count += 1;
     }
   const deadline = surface.clock.now().getTime() + timeout;
   let left = await undrained(surface, scope);
