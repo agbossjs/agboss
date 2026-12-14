@@ -77,6 +77,7 @@ export function childExecutionQueueContract(target: ContractTarget<ChildExecutio
 export interface ClusterLeaseSet {
     readonly cluster: ExecutionLeaseRepository;
     readonly database: ExecutionIdStore;
+    readonly marksPublishedDuring?: (tree: ExecutionTree, act: () => Promise<void>) => Promise<number>;
     readonly outage: {
         cluster(isDown: boolean): void;
         database(isDown: boolean): void;
@@ -389,7 +390,7 @@ export interface StoreConformanceOptions {
 }
 
 // @public
-export type StoreConformanceRule = "invalid-capabilities" | "invalid-interleavings" | "interleavings-below-floor" | "unknown-store" | "empty" | "opt-out-not-declared" | "lease-store-required" | "missing-fencing-contract" | "capability-not-declared" | "invalid-without" | "opted-out-store" | "capability-missing" | "without-implemented";
+export type StoreConformanceRule = "invalid-capabilities" | "invalid-interleavings" | "interleavings-below-floor" | "unknown-store" | "empty" | "opt-out-not-declared" | "lease-store-required" | "missing-fencing-contract" | "capability-not-declared" | "invalid-without" | "opted-out-store" | "capability-missing" | "probe-partial" | "without-implemented";
 
 // @public
 export type StoreEntry<TStore> = ((context: StoreInstanceContext) => TStore | Promise<TStore>) | Omit<ContractTarget<TStore>, "name">;

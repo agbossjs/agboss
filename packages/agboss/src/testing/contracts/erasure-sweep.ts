@@ -1,4 +1,5 @@
-import { DataKind, dataMapOf, ErasureAction } from "../../infrastructure/data-map.js";
+import { ClusterFenceRows } from "../../infrastructure/cluster-fence-rows.js";
+import { DataKind, dataMapOf, ErasureAction, type DataMap } from "../../infrastructure/data-map.js";
 import { CANARY_MARK, type Canary, type ErasureStores, type RawRow } from "./erasure-data.js";
 
 /**
@@ -51,13 +52,25 @@ const STORE_NAMES: readonly (keyof ErasureStores)[] = [
   "outboundCalls",
 ];
 
+/**
+ * The data maps of a world's stores (#1596): each store's own and, for a cluster lease store, its database store's — the rows
+ * it hands to the database (the fence row's pending directive and pause reason) are what it keeps of a person in another
+ * backend, swept and proved as its own. A world whose stores span two backends reads the rows of both (`rawRows`).
+ */
+export function dataMapsOf(stores: ErasureStores): readonly DataMap[] {
+  return STORE_NAMES.flatMap((name) => {
+    const store = stores[name];
+    if (store === undefined) return [];
+    const elsewhere = store instanceof ClusterFenceRows ? store.databaseDataMap() : undefined;
+    return [dataMapOf(store.constructor), elsewhere].filter((map) => map !== undefined);
+  });
+}
+
 /** The columns a store's data map says hold a payload or an identity, in collections an erasure acts on. */
 export function sensitiveColumnsOf(stores: ErasureStores): readonly string[] {
   const found = new Set<string>();
-  for (const name of STORE_NAMES) {
-    const store = stores[name];
-    const map = store === undefined ? undefined : dataMapOf(store.constructor);
-    for (const [collection, declared] of Object.entries(map?.collections ?? {})) {
+  for (const map of dataMapsOf(stores)) {
+    for (const [collection, declared] of Object.entries(map.collections)) {
       if (declared.erasure === ErasureAction.Keep) continue;
       for (const [column, kind] of Object.entries(declared.columns))
         if (kind === DataKind.Payload || kind === DataKind.Identity)
@@ -88,26 +101,21 @@ export const gapsOf = (
  */
 export function actorBearingOf(stores: ErasureStores): ReadonlySet<string> {
   const found = new Set<string>();
-  for (const name of STORE_NAMES) {
-    const store = stores[name];
-    const map = store === undefined ? undefined : dataMapOf(store.constructor);
-    for (const [collection, declared] of Object.entries(map?.collections ?? {}))
+  for (const map of dataMapsOf(stores))
+    for (const [collection, declared] of Object.entries(map.collections))
       if (
         (declared.actorColumns ?? []).length > 0 ||
         Object.values(declared.columns).includes(DataKind.Identity)
       )
         found.add(collection);
-  }
   return found;
 }
 
 /** Every collection a world's stores declare, with the columns each declares: the union of their data maps. */
 export function declaredColumnsOf(stores: ErasureStores): ReadonlyMap<string, ReadonlySet<string>> {
   const found = new Map<string, Set<string>>();
-  for (const name of STORE_NAMES) {
-    const store = stores[name];
-    const map = store === undefined ? undefined : dataMapOf(store.constructor);
-    for (const [collection, declared] of Object.entries(map?.collections ?? {})) {
+  for (const map of dataMapsOf(stores)) {
+    for (const [collection, declared] of Object.entries(map.collections)) {
       const columns = found.get(collection) ?? new Set<string>();
       for (const column of Object.keys(declared.columns)) columns.add(column);
       found.set(collection, columns);

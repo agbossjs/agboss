@@ -16,6 +16,7 @@ interface ClusterRow {
   isReleased: boolean;
   isRetired: boolean;
   marks: TreeMarks | undefined;
+  pushes: number;
 }
 
 /** What `InMemoryCluster` can be made to do wrong, for the tests of the fail-closed paths. */
@@ -48,6 +49,14 @@ export class InMemoryCluster implements ClusterOutage {
     return this.#rows.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.marks;
   }
 
+  /**
+   * How many times the tree's marks were pushed to the cluster (#1596): a push is what wakes a watcher, so a refused
+   * command must not add one — `0` before any push.
+   */
+  pushesOf(tree: ExecutionTree): number {
+    return this.#rows.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.pushes ?? 0;
+  }
+
   /** The coordinator of one instance. */
   coordinatorOf(instanceId: string): ClusterLeaseCoordinator {
     return new InMemoryClusterCoordinator(this, instanceId);
@@ -64,6 +73,7 @@ export class InMemoryCluster implements ClusterOutage {
       isReleased: true,
       isRetired: false,
       marks: undefined,
+      pushes: 0,
     };
     this.#rows.set(key, row);
     return row;
@@ -181,7 +191,9 @@ class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
 
   publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void> {
     this.cluster.assertUp();
-    this.cluster.row(tree).marks = marks;
+    const row = this.cluster.row(tree);
+    row.marks = marks;
+    row.pushes += 1;
     return Promise.resolve();
   }
 }

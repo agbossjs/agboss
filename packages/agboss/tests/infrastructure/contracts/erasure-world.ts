@@ -2,6 +2,17 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { SQLOutputValue } from "node:sqlite";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
+import {
+  ClusterExecutionLeaseRepository,
+  type ClusterLeaseCoordinator,
+} from "../../../src/infrastructure/cluster-lease.js";
+import { InMemoryCluster } from "../../../src/infrastructure/in-memory-cluster-lease.js";
+import {
+  DataKey,
+  DataKind,
+  ErasureAction,
+  type DataMap,
+} from "../../../src/infrastructure/data-map.js";
 import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-file.repository.js";
 import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
@@ -102,6 +113,56 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
         },
         rawRows: () => Promise.resolve([...rowsOf(connection.database), ...filesOf(folder)]),
+      };
+    },
+  };
+};
+
+/**
+ * A cluster lease store shaped as a store package's (#1596, `RedisExecutionLeaseRepository`): its own data map says what the
+ * cluster holds — a lease per tree, no person's data — and nothing of the database's rows, which the contract takes from
+ * `databaseDataMap()`.
+ */
+export class ClusterOnlyLeases extends ClusterExecutionLeaseRepository {
+  static override readonly dataMap: DataMap = {
+    collections: {
+      cluster_leases: {
+        erasure: ErasureAction.Keep,
+        keys: { [DataKey.Tenant]: "tenant_id", [DataKey.Root]: "root_execution_id" },
+        columns: { tenant_id: DataKind.None, root_execution_id: DataKind.None },
+      },
+    },
+  };
+}
+
+/**
+ * #1596: the core's cluster lease store as a target of the erasure contract — `ClusterExecutionLeaseRepository` over the
+ * in-memory cluster double and the SQLite lease store of the same file, every other store as `sqliteErasureTarget`'s. The
+ * fence rows the cluster store hands to the database (a pending directive, a pause reason, the erasure's marks) are the
+ * file's `agboss_tree_fences`, swept with the rest of it, and declared by the SQLite store's data map only: the cluster
+ * store declares what the cluster holds (`ClusterOnlyLeases`). `leasesOf` builds the cluster store (a sabotage's own).
+ */
+export const sqliteClusterErasureTarget = (
+  leasesOf: (
+    coordinator: ClusterLeaseCoordinator,
+    database: SqliteExecutionLeaseRepository,
+  ) => ClusterExecutionLeaseRepository = (coordinator, database) =>
+    new ClusterOnlyLeases(coordinator, database),
+): ErasureContractTarget => {
+  const real = sqliteErasureTarget();
+  return {
+    ...real,
+    name: "SQLite with a cluster lease store",
+    world: async (context) => {
+      const world = await real.world(context);
+      const cluster = new InMemoryCluster(() => context.clock.now());
+      const database = world.stores.leases as SqliteExecutionLeaseRepository;
+      return {
+        ...world,
+        stores: {
+          ...world.stores,
+          leases: leasesOf(cluster.coordinatorOf(context.instanceId), database),
+        },
       };
     },
   };

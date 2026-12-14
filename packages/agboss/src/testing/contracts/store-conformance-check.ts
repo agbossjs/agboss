@@ -44,6 +44,7 @@ export type StoreConformanceRule =
   | "invalid-without"
   | "opted-out-store"
   | "capability-missing"
+  | "probe-partial"
   | "without-implemented";
 
 /** `store-conformance`, or the first problem's own: `store-conformance.empty`, … */
@@ -63,6 +64,7 @@ const STORE_CONFORMANCE_RULES = {
   "invalid-without": true,
   "opted-out-store": true,
   "capability-missing": true,
+  "probe-partial": true,
   "without-implemented": true,
 } satisfies Record<StoreConformanceRule, true>;
 

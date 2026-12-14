@@ -16,10 +16,16 @@ import type { StoreInstanceContext } from "./instance-context.js";
 /**
  * What the erasure contract (#1472) asks of a store set: the stores of ONE backing store, and a reader of its raw rows. The
  * names are the ones the engine of `app.eraseData` reaches the stores by; a set gives the ones it has (a set of
- * coordination stores gives its lease store and its queue), and the contract proves exactly those.
+ * coordination stores gives its lease store and its queue), and the contract proves exactly those. A cluster lease store
+ * (`ClusterExecutionLeaseRepository`, #1596) is the one store that spans two backends: its fence rows — an erasure's marks,
+ * an operator's pending directive — are the database's, so its world reads the rows of both, and the contract declares the
+ * database store's data map (`databaseDataMap()`) beside the cluster store's own.
  */
 
-/** The stores a world has, over one backing store. Only the lease store is required: it holds the jobs and the fences. */
+/**
+ * The stores a world has, over one backing store (a cluster lease store: its cluster and the database it hands its fence
+ * rows to, #1596). Only the lease store is required: it holds the jobs and the fences.
+ */
 export interface ErasureStores {
   readonly leases: ExecutionLeaseRepository;
   readonly records?: ExecutionRecordRepository;
@@ -48,7 +54,10 @@ export interface RawRow {
 /** The stores of one test and how to read what they hold. */
 export interface ErasureWorld {
   readonly stores: ErasureStores;
-  /** Every row of every collection the stores keep, read from the backend itself, never through the stores. */
+  /**
+   * Every row of every collection the stores keep, read from the backend itself, never through the stores — of each backend
+   * they keep rows in: a cluster lease store's cluster keys and its database's fence rows (`agboss_tree_fences`, #1596).
+   */
   rawRows(): Promise<readonly RawRow[]>;
   /** After the test: close what the world opened. */
   close?(): void | Promise<void>;
