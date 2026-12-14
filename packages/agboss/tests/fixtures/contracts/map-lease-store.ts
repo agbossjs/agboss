@@ -54,10 +54,24 @@ export class LeaseTable {
   readonly epochs = new Map<string, number>();
   /** The trees' pending directives (#1529). */
   readonly steers = new Map<string, PendingSteer>();
+  /** The trees marked erased (#1604): every mark write of one is refused. */
+  readonly erasedTrees = new Set<string>();
 }
 
 const keyOf = (tenantId: string, rootExecutionId: string): string =>
   JSON.stringify([tenantId, rootExecutionId]);
+
+/** `ExecutionError.Erased` for `writer`'s write of an erased tree (#1604), else nothing. */
+function erasedRefusal(
+  table: LeaseTable,
+  tree: ExecutionTree,
+  writer: string,
+): Promise<never> | undefined {
+  const { tenantId, rootExecutionId } = tree;
+  if (!table.erasedTrees.has(keyOf(tenantId, rootExecutionId))) return undefined;
+  const facts = { scopeKey: "write", tenantId, leaseExecutionId: rootExecutionId, rootExecutionId };
+  return Promise.reject(new ExecutionError.Erased({ ...facts, token: 0, effect: writer }));
+}
 
 const isSameLease = (stored: ExecutionLease | undefined, held: ExecutionLease): boolean =>
   stored?.token === held.token && stored.holderInstanceId === held.holderInstanceId;
@@ -91,6 +105,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     _transition?: NewStatusTransition,
     options?: CancelRequestOptions,
   ): Promise<boolean> {
+    const refused = erasedRefusal(this.table, tree, "requestCancel");
+    if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const hold = this.table.holds.get(key);
     const expected = options?.expectedHoldEpoch;
@@ -102,6 +118,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   }
 
   requestStop(tree: ExecutionTree, mode: InterruptMode): Promise<void> {
+    const refused = erasedRefusal(this.table, tree, "requestStop");
+    if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     if (this.table.stops.get(key) !== InterruptMode.Immediate) this.table.stops.set(key, mode);
     return Promise.resolve();
@@ -116,6 +134,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     tree: ExecutionTree,
     request: { readonly mode: InterruptMode; readonly reason?: string | undefined },
   ): Promise<void> {
+    const refused = erasedRefusal(this.table, tree, "requestPause");
+    if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const known = this.table.pauses.get(key)?.mode;
     this.table.pauses.set(key, {
@@ -130,11 +150,15 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   }
 
   unpause(tree: ExecutionTree): Promise<void> {
+    const refused = erasedRefusal(this.table, tree, "unpause");
+    if (refused !== undefined) return refused;
     this.table.pauses.delete(keyOf(tree.tenantId, tree.rootExecutionId));
     return Promise.resolve();
   }
 
   raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest): Promise<FrameworkHold> {
+    const refused = erasedRefusal(this.table, tree, "raiseFrameworkHold");
+    if (refused !== undefined) return refused;
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const token = this.table.rows.get(key)?.token ?? 0;
     this.table.fences.set(key, Math.max(this.table.fences.get(key) ?? 0, token));
@@ -162,6 +186,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   }
 
   clearFrameworkHold(tree: ExecutionTree): Promise<void> {
+    const refused = erasedRefusal(this.table, tree, "clearFrameworkHold");
+    if (refused !== undefined) return refused;
     this.table.holds.delete(keyOf(tree.tenantId, tree.rootExecutionId));
     return Promise.resolve();
   }
@@ -237,8 +263,15 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   treesOfScope(): Promise<{ readonly items: readonly [] }> {
     return Promise.resolve({ items: [] });
   }
-  markErased(): Promise<boolean> {
-    return Promise.resolve(false);
+  markErased(tree: ExecutionTree): Promise<boolean> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const isNew = !this.table.erasedTrees.has(key);
+    this.table.erasedTrees.add(key);
+    // the free text of the row goes: the pause's reason, the pending directive (#1471, #1529)
+    const pause = this.table.pauses.get(key);
+    if (pause !== undefined) this.table.pauses.set(key, { mode: pause.mode });
+    this.table.steers.delete(key);
+    return Promise.resolve(isNew);
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {

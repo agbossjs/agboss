@@ -34,7 +34,11 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
    instance writes anything for the tree (`ExecutionError.Erased`). Then every store executes its data map: rows
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
-   a replayed business key is never charged twice (`EffectErasedError`, `idempotency.erased`).
+   a replayed business key is never charged twice (`EffectErasedError`, `idempotency.erased`). The lease store's
+   marks are refused the same way (#1604): a pause (its free-text reason), a cancel, a stop, an unpause, the
+   framework's hold raised or cleared — each of which can carry a person's data, the reason or the history row's
+   actor — answer `ExecutionError.Erased` once the tree is erased, writing nothing, so an operator's command that
+   raced the erasure never puts a reason back; an operator's directive was refused already (`app.steer`, #1529).
 
 A crash is finished by the recovery sweep on any instance, and a retry returns the same single report. After a
 request completes, a repeated `eraseData` for the same selector opens a new job (a re-registered person can be
@@ -123,7 +127,7 @@ package gives its own `rawRows()` (every row of every table, collection or key f
 and the stores it has. The contract plants a canary in every payload and identity field of every record, for two tenants, two owners each and
 two actors per tenant, erases one scope and reads the rows: the subject's canary is nowhere, every other canary is where it was, the tombstoned
 stores keep their keys. A collection a request cannot select (`notSelected` in the report) may keep a canary of a scope — but never a collection
-that holds an actor's identity. The fault cases freeze a writer inside each payload-writing store, finish an erasure another instance
+that holds an actor's identity. The fault cases freeze a writer inside each payload-writing store (the lease store's pause, cancel, stop and hold with their history rows too, #1604), finish an erasure another instance
 began, refuse a start meanwhile, ask twice and refuse an actor who is the one assignee of an open pause. A column the data map calls
 personal that no canary reaches fails by name, so a store that gains a field has to give it a case.
 

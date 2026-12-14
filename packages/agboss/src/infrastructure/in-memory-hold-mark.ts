@@ -10,6 +10,7 @@ import {
 } from "./execution-hold.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 
 /**
  * The framework's hold on a tree in memory (#1458, ADR-0040): `hold` and `holdEpoch` on the tree's fence
@@ -48,6 +49,8 @@ export function raisedInMemoryHold(
     readonly transition?: NewStatusTransition;
   },
 ): FrameworkHold {
+  // an erased tree takes no hold and no history row (#1604)
+  refusedIfErasedInMemory(database, tree, "raiseFrameworkHold");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const rootToken = database.executionLeases.get(key)?.lease.token ?? 0;
@@ -87,6 +90,7 @@ export function clearedInMemoryHold(
   tree: ExecutionTree,
   clear: { readonly now: number; readonly transition?: NewStatusTransition },
 ): void {
+  refusedIfErasedInMemory(database, tree, "clearFrameworkHold");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   if (stored?.hold === undefined) return;

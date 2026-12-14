@@ -4,6 +4,7 @@ import { InterruptMode } from "../../app/interrupt-types.js";
 import { seconds } from "../../units/index.js";
 import { registerContract, type ContractCase } from "./define.js";
 import { CLUSTER_BOUND_CANCEL_CASES } from "./execution-lease-cluster-cancel.cases.js";
+import { CLUSTER_ERASED_MARK_CASES } from "./execution-lease-cluster-erased.cases.js";
 import type { ClusterLeaseSet } from "./execution-lease-cluster-data.js";
 import type { ContractTarget } from "./instance-context.js";
 
@@ -189,13 +190,18 @@ const CLUSTER_CASES: readonly ContractCase<ClusterLeaseSet>[] = [
 
 /**
  * A cluster lease store with the database store it mirrors into (#1321e): the order of the two
- * writes, the fail-closed paths, and the database as the only authority for marks and fences.
+ * writes, the fail-closed paths, and the database as the only authority for marks and fences — an erased
+ * tree's marks refused there and never pushed to the cluster (#1604).
  */
 export function executionLeaseClusterContract(target: ContractTarget<ClusterLeaseSet>): void {
   registerContract(
     "cluster lease contract",
     target,
-    [{ cases: CLUSTER_CASES }, { cases: CLUSTER_BOUND_CANCEL_CASES }],
+    [
+      { cases: CLUSTER_CASES },
+      { cases: CLUSTER_BOUND_CANCEL_CASES },
+      { cases: CLUSTER_ERASED_MARK_CASES },
+    ],
     (set) => set.cluster.ping(),
   );
 }

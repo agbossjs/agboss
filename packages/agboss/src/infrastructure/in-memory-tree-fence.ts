@@ -3,6 +3,7 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 import type { CancelRequestOptions } from "./execution-lease-contract.js";
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 
 /**
  * A tree's marks in memory (#909, #1117, #1336): the cancel mark, the stop and the pause on the
@@ -42,6 +43,8 @@ export function markedInMemoryCancel(
   transition?: NewStatusTransition,
   options?: CancelRequestOptions,
 ): Promise<boolean> {
+  // an erased tree takes no mark and no history row (#1604): before every other check
+  refusedIfErasedInMemory(database, tree, "requestCancel");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const expected = options?.expectedHoldEpoch;
@@ -81,6 +84,7 @@ export function markedInMemoryStop(
     readonly transition?: NewStatusTransition;
   },
 ): Promise<void> {
+  refusedIfErasedInMemory(database, tree, "requestStop");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const isNew = stored?.stopMode === undefined;

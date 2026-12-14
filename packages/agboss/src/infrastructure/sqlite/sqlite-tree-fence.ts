@@ -11,6 +11,7 @@ import { InterruptMode } from "../../app/interrupt-types.js";
 import type { EffectKey } from "../effect-key.js";
 import { cancelTreeOf } from "../issued-keys.js";
 import type { CancelRequestOptions } from "../execution-lease-contract.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 
 /**
  * The cancel mark on a SQLite file (#909, #1117, #1336): the column `cancel_requested_at` of the
@@ -35,6 +36,8 @@ export function markedCancelRequested(
     readonly options?: CancelRequestOptions | undefined;
   },
 ): boolean {
+  // an erased tree takes no mark and no history row (#1604): before every other check, in the caller's transaction
+  refusedIfErased(database, tree, "requestCancel");
   const { now, transition, options } = request;
   const expected = options?.expectedHoldEpoch;
   if (expected !== undefined && !isHeldAt(database, tree, expected)) return false;

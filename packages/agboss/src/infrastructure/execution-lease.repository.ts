@@ -167,7 +167,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     return Promise.resolve(reclaimed);
   }
 
-  requestCancel(...[tree, ...rest]: CancelRequestArgs): Promise<boolean> {
+  async requestCancel(...[tree, ...rest]: CancelRequestArgs): Promise<boolean> {
     return markedInMemoryCancel(this.database, tree, this.clock.now().getTime(), ...rest);
   }
 
@@ -175,7 +175,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     return Promise.resolve(isInMemoryCancelMarked(this.database, tree));
   }
 
-  requestStop(
+  async requestStop(
     tree: ExecutionTree,
     mode: InterruptMode,
     transition?: NewStatusTransition,
@@ -203,7 +203,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     });
   }
 
-  requestPause(
+  async requestPause(
     tree: ExecutionTree,
     request: PauseRequest,
     transition?: NewStatusTransition,
@@ -216,7 +216,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     });
   }
 
-  unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+  async unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
     const now = this.clock.now().getTime();
     return unpausedInMemory(this.database, tree, { now, ...(transition ? { transition } : {}) });
   }

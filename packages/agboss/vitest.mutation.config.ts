@@ -35,6 +35,8 @@ export default defineConfig({
       "tests/infrastructure/{framework-hold-stores,framework-hold-edges,execution-hold}.test.ts",
       // #1529: an operator's pending directive on both tree-fence rows, through the lease contract
       "tests/infrastructure/steer-fence-stores.test.ts",
+      // #1604: an erased tree's marks refused on both tree-fence rows, through the lease contract
+      "tests/infrastructure/erased-marks-stores.test.ts",
     ],
   },
 });
