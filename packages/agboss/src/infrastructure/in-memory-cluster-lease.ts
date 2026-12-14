@@ -11,12 +11,27 @@ import { treeKeyOf } from "./in-memory-database.js";
 
 /** One tree's cluster state: its lease as the cluster holds it, its token counter and its pushed marks. */
 interface ClusterRow {
+  tree: ExecutionTree;
   lease: ExecutionLease | undefined;
   counter: number;
   isReleased: boolean;
   isRetired: boolean;
   marks: TreeMarks | undefined;
   pushes: number;
+  /** Erased for good (#1601): no pause reason is kept for the tree again. */
+  isErased: boolean;
+}
+
+/** One tree's row as the cluster keeps it (#1601): what `InMemoryCluster.keptRows()` gives a test's sweep. */
+export interface ClusterKeptRow {
+  /** The tree's tenant. */
+  readonly tenantId: string;
+  /** The tree's root execution. */
+  readonly rootExecutionId: string;
+  /** The tree's token counter. */
+  readonly counter: number;
+  /** The last pushed pause, its free-text reason included while the cluster keeps it. */
+  readonly pause?: TreeMarks["pause"];
 }
 
 /** What `InMemoryCluster` can be made to do wrong, for the tests of the fail-closed paths. */
@@ -57,6 +72,20 @@ export class InMemoryCluster implements ClusterOutage {
     return this.#rows.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.pushes ?? 0;
   }
 
+  /**
+   * What the cluster keeps of every tree, as it keeps it (#1601): the tree's keys, its token counter and the pushed
+   * pause's mode and free-text reason — read by a test's sweep for a person's data, never through a coordinator. A
+   * tree pushed no pause has neither; no other free text is kept.
+   */
+  keptRows(): readonly ClusterKeptRow[] {
+    return [...this.#rows.values()].map(({ tree, counter, marks }) => ({
+      tenantId: tree.tenantId,
+      rootExecutionId: tree.rootExecutionId,
+      counter,
+      ...(marks?.pause === undefined ? {} : { pause: marks.pause }),
+    }));
+  }
+
   /** The coordinator of one instance. */
   coordinatorOf(instanceId: string): ClusterLeaseCoordinator {
     return new InMemoryClusterCoordinator(this, instanceId);
@@ -68,12 +97,14 @@ export class InMemoryCluster implements ClusterOutage {
     const found = this.#rows.get(key);
     if (found !== undefined) return found;
     const row: ClusterRow = {
+      tree: { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId },
       lease: undefined,
       counter: 0,
       isReleased: true,
       isRetired: false,
       marks: undefined,
       pushes: 0,
+      isErased: false,
     };
     this.#rows.set(key, row);
     return row;
@@ -95,6 +126,10 @@ const isLive = (row: ClusterRow, now: Date): boolean =>
 
 const isSame = (row: ClusterRow, lease: ExecutionLease): boolean =>
   row.lease?.token === lease.token && row.lease.holderInstanceId === lease.holderInstanceId;
+
+/** The marks without the pause's free-text reason (#1601). */
+const withoutReason = (marks: TreeMarks): TreeMarks =>
+  marks.pause === undefined ? marks : { ...marks, pause: { mode: marks.pause.mode } };
 
 class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
   constructor(
@@ -192,8 +227,17 @@ class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
   publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void> {
     this.cluster.assertUp();
     const row = this.cluster.row(tree);
-    row.marks = marks;
+    // an erased tree's push keeps every mark but the reason: one read before the erasure may land after it (#1601)
+    row.marks = row.isErased ? withoutReason(marks) : marks;
     row.pushes += 1;
+    return Promise.resolve();
+  }
+
+  markErased(tree: ExecutionTree): Promise<void> {
+    this.cluster.assertUp();
+    const row = this.cluster.row(tree);
+    row.isErased = true;
+    if (row.marks !== undefined) row.marks = withoutReason(row.marks);
     return Promise.resolve();
   }
 }

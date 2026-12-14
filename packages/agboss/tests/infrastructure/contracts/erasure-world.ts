@@ -118,9 +118,12 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
   };
 };
 
+const TREE_KEYS = { [DataKey.Tenant]: "tenant_id", [DataKey.Root]: "root_execution_id" } as const;
+
 /**
  * A cluster lease store shaped as a store package's (#1596, `RedisExecutionLeaseRepository`): its own data map says what the
- * cluster holds — a lease per tree, no person's data — and nothing of the database's rows, which the contract takes from
+ * cluster holds — a lease per tree, no person's data, and the cache of the tree's pushed pause, whose free-text reason an
+ * erasure clears (#1601, Redis's `lease-marks`) — and nothing of the database's rows, which the contract takes from
  * `databaseDataMap()`.
  */
 export class ClusterOnlyLeases extends ClusterExecutionLeaseRepository {
@@ -128,11 +131,45 @@ export class ClusterOnlyLeases extends ClusterExecutionLeaseRepository {
     collections: {
       cluster_leases: {
         erasure: ErasureAction.Keep,
-        keys: { [DataKey.Tenant]: "tenant_id", [DataKey.Root]: "root_execution_id" },
-        columns: { tenant_id: DataKind.None, root_execution_id: DataKind.None },
+        keys: TREE_KEYS,
+        columns: {
+          tenant_id: DataKind.None,
+          root_execution_id: DataKind.None,
+          counter: DataKind.None,
+        },
+      },
+      cluster_lease_marks: {
+        erasure: ErasureAction.ClearField,
+        keys: TREE_KEYS,
+        columns: {
+          tenant_id: DataKind.None,
+          root_execution_id: DataKind.None,
+          pause_mode: DataKind.None,
+          pause_reason: DataKind.Payload,
+        },
       },
     },
   };
+}
+
+/**
+ * What the in-memory cluster keeps, as raw rows (#1601): a lease row per tree, and the cached pause of a tree pushed one —
+ * its reason as it is, the empty text once the cluster dropped it.
+ */
+export function clusterRowsOf(cluster: InMemoryCluster): readonly RawRow[] {
+  return cluster.keptRows().flatMap(({ tenantId, rootExecutionId, counter, pause }) => {
+    const keys = { tenant_id: tenantId, root_execution_id: rootExecutionId };
+    const lease: RawRow = {
+      collection: "cluster_leases",
+      cells: { ...keys, counter: String(counter) },
+    };
+    if (pause === undefined) return [lease];
+    const marks: RawRow = {
+      collection: "cluster_lease_marks",
+      cells: { ...keys, pause_mode: pause.mode, pause_reason: pause.reason ?? "" },
+    };
+    return [lease, marks];
+  });
 }
 
 /**
@@ -163,6 +200,8 @@ export const sqliteClusterErasureTarget = (
           ...world.stores,
           leases: leasesOf(cluster.coordinatorOf(context.instanceId), database),
         },
+        // the file's rows and the cluster's (#1601): a reason the cluster keeps after an erasure is found there
+        rawRows: async () => [...(await world.rawRows()), ...clusterRowsOf(cluster)],
       };
     },
   };

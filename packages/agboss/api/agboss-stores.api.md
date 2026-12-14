@@ -592,6 +592,7 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
+    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     // (undocumented)
     pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     // (undocumented)
@@ -665,8 +666,17 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
 }
 
 // @public
+export interface ClusterKeptRow {
+    readonly counter: number;
+    readonly pause?: TreeMarks["pause"];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+}
+
+// @public
 export interface ClusterLeaseCoordinator {
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    markErased(tree: ExecutionTree): Promise<void>;
     ping(): Promise<void>;
     publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void>;
     raiseEpoch(tree: ExecutionTree, atLeast: number): Promise<void>;
@@ -1725,6 +1735,7 @@ export class InMemoryCluster implements ClusterOutage {
     forgetCounters(): void;
     // (undocumented)
     isDown: boolean;
+    keptRows(): readonly ClusterKeptRow[];
     pushedMarksOf(tree: ExecutionTree): TreeMarks | undefined;
     pushesOf(tree: ExecutionTree): number;
 }

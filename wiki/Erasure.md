@@ -32,7 +32,9 @@ pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)
    (`erase.blocked-by-undo`, exit 4: the block stays, nothing was erased); `--abandon-undo` goes on and reports
    the trees whose undo was left.
 2. **`erased_at`, then the data maps.** Each tree's fence row gets the irreversible `erased_at`: from then on no
-   instance writes anything for the tree (`ExecutionError.Erased`). Then every store executes its data map: rows
+   instance writes anything for the tree (`ExecutionError.Erased`). On a cluster lease store (#1601) the cluster is erased
+   next, whatever the database answered: it drops the pause reason it cached and keeps it out for good, and a cluster
+   that fails fails the phase, which runs again. Then every store executes its data map: rows
    deleted by their indexed key; fenced effects and outbound calls keep their key and mark and lose their payload, so
    a replayed business key is never charged twice (`EffectErasedError`, `idempotency.erased`).
 
@@ -134,7 +136,9 @@ columns proved 1 to 1 from the catalog) or `{ collections }` (MongoDB: the colle
 A world's `rawRows()` leaves out the backend's own bookkeeping (the schema version, a test's scratch collection). A cluster lease store
 (#1596) is the one store over two backends: its fence rows are the database's, so its world's `rawRows()` reads both, and the
 contract declares the database store's data map (`ClusterExecutionLeaseRepository.databaseDataMap()`) beside the cluster store's
-own ([Your own store](Your-own-store#a-cluster-lease-store-two-backends-1596)).
+own ([Your own store](Your-own-store#a-cluster-lease-store-two-backends-1596)). Its `rawRows()` reads the cluster too (#1601): the
+core's target turns `InMemoryCluster.keptRows()` into rows, so a coordinator whose `markErased` leaves the pushed reason behind fails the
+scope cases by name (`leases.pauseReason of t-a/o-1 @ cluster_lease_marks.pause_reason`).
 
 The cases that need the application's layer run over the same stores: the `OrderedCheckpointSaver` a loop writes through when the
 host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
