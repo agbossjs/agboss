@@ -17,13 +17,25 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # In shards, as ci.yml runs them: one runner held the whole `unit` project in 34 min on the ceiling and
+    # ran out of 45 on the floor (2142 of 2237 files, every one green), the floor's runner ~45 % slower on
+    # every file, the docs and lint tests that load no LangChain alike — a runner's speed, not the band's.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         band: [floor, ceiling]
-        project: [unit, faults]
-    name: ${{ matrix.project }} on the LangChain ${{ matrix.band }}
+        part:
+          - { project: unit, shard: 1, of: 6 }
+          - { project: unit, shard: 2, of: 6 }
+          - { project: unit, shard: 3, of: 6 }
+          - { project: unit, shard: 4, of: 6 }
+          - { project: unit, shard: 5, of: 6 }
+          - { project: unit, shard: 6, of: 6 }
+          - { project: faults, shard: 1, of: 3 }
+          - { project: faults, shard: 2, of: 3 }
+          - { project: faults, shard: 3, of: 3 }
+    name: ${{ matrix.part.project }} ${{ matrix.part.shard }}/${{ matrix.part.of }} on the LangChain ${{ matrix.band }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -36,6 +48,8 @@ jobs:
         run: node scripts/install-langchain-band.mjs --band ${{ matrix.band }}
       - run: npm run build
       - run: npm run types -w flow-patterns-example
-      - name: Run the project
-        run: ../../node_modules/.bin/vitest run --project ${{ matrix.project }}
+      - name: Run the shard
+        run: >-
+          ../../node_modules/.bin/vitest run --project ${{ matrix.part.project }}
+          --shard=${{ matrix.part.shard }}/${{ matrix.part.of }}
         working-directory: packages/agboss
