@@ -12,3 +12,5 @@ tree erased for good, so a later `publishMarks` never writes the reason again. T
 erasure runs again. `InMemoryCluster.keptRows()` lets a test sweep what the double keeps; the core's erasure target on a
 cluster lease store now reads it. **Migration:** a coordinator of your own implements `markErased` (a no-op if it caches no
 reason); a `ClusterExecutionLeaseRepository` subclass that erased its cluster in its own `markErased` override drops it.
+`ClusterFenceRows` no longer implements `markErased` (the database-only erasure it gave is what left the cluster's text
+behind): `ClusterExecutionLeaseRepository` does, and a class that extends `ClusterFenceRows` directly implements it.

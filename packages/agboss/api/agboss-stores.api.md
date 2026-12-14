@@ -644,8 +644,6 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     // (undocumented)
     finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
-    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
-    // (undocumented)
     openErasure(request: ErasureOpen): Promise<ErasureJob>;
     // (undocumented)
     readonly pendingSteerOf: ExecutionIdStore["pendingSteerOf"];
@@ -3895,7 +3893,6 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "finishErasure".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "treesOfScope".
-// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "state".
