@@ -131,7 +131,10 @@ A second case reads the same rows before and after an erasure and an actor's ano
 column that no store's data map declares, so a backend with no column catalog (MongoDB, Redis) is held to its map on the
 documents the stores really wrote, an empty database included. `dataMapContract` takes `{ schema }` (SQLite, PostgreSQL: tables and
 columns proved 1 to 1 from the catalog) or `{ collections }` (MongoDB: the collection names proved 1 to 1; the fields are the erasure case's).
-A world's `rawRows()` leaves out the backend's own bookkeeping (the schema version, a test's scratch collection).
+A world's `rawRows()` leaves out the backend's own bookkeeping (the schema version, a test's scratch collection). A cluster lease store
+(#1596) is the one store over two backends: its fence rows are the database's, so its world's `rawRows()` reads both, and the
+contract declares the database store's data map (`ClusterExecutionLeaseRepository.databaseDataMap()`) beside the cluster store's
+own ([Your own store](Your-own-store#a-cluster-lease-store-two-backends-1596)).
 
 The cases that need the application's layer run over the same stores: the `OrderedCheckpointSaver` a loop writes through when the
 host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
