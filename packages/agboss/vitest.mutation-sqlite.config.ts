@@ -37,6 +37,8 @@ export default defineConfig({
       "tests/infrastructure/sqlite/sqlite-private-files.test.ts",
       // #1321e: the cluster lease mirror, on the in-memory pair and on SQLite
       "tests/infrastructure/cluster-lease.test.ts",
+      // #1601: an erased tree leaves no free text in the cluster, the database first
+      "tests/infrastructure/cluster-lease-erasure.test.ts",
       // #1529: the directive's operations handed to the database as they are
       "tests/infrastructure/cluster-steer.test.ts",
       // #1529: a 0.1.2 file gains pending_steer at open, by its shape

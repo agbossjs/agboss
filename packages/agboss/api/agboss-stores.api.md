@@ -592,6 +592,7 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
+    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     // (undocumented)
     pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     // (undocumented)
@@ -643,8 +644,6 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     // (undocumented)
     finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
-    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
-    // (undocumented)
     openErasure(request: ErasureOpen): Promise<ErasureJob>;
     // (undocumented)
     readonly pendingSteerOf: ExecutionIdStore["pendingSteerOf"];
@@ -665,8 +664,17 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
 }
 
 // @public
+export interface ClusterKeptRow {
+    readonly counter: number;
+    readonly pause?: TreeMarks["pause"];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+}
+
+// @public
 export interface ClusterLeaseCoordinator {
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    markErased(tree: ExecutionTree): Promise<void>;
     ping(): Promise<void>;
     publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void>;
     raiseEpoch(tree: ExecutionTree, atLeast: number): Promise<void>;
@@ -1725,6 +1733,7 @@ export class InMemoryCluster implements ClusterOutage {
     forgetCounters(): void;
     // (undocumented)
     isDown: boolean;
+    keptRows(): readonly ClusterKeptRow[];
     pushedMarksOf(tree: ExecutionTree): TreeMarks | undefined;
     pushesOf(tree: ExecutionTree): number;
 }
@@ -3884,7 +3893,6 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "finishErasure".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "treesOfScope".
-// src/infrastructure/cluster-fence-rows.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/cluster-lease-types.ts - (ae-undocumented) Missing documentation for "state".
