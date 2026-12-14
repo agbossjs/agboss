@@ -4,19 +4,15 @@
  * `onTaskUpdate` to vitest times out, its run rejects, and vitest 3's forks pool skips the
  * `singleFork` fault suite whole (run 41261656814). `tests/helpers/process.ts` awaits instead.
  */
-import { ESLint } from "eslint";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { lintText } from "../helpers/lint.js";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 /** The `no-restricted-syntax` findings for `code` as a test file of this package (an existing one: the typed lint needs it in the project). */
 async function findings(code: string): Promise<string[]> {
-  const eslint = new ESLint({ cwd: root });
-  const [result] = await eslint.lintText(code, {
-    filePath: `${root}packages/agboss/tests/package.test.ts`,
-  });
-  return (result?.messages ?? [])
+  return (await lintText(code, `${root}packages/agboss/tests/package.test.ts`, { cwd: root }))
     .filter((message) => message.ruleId === "no-restricted-syntax")
     .map((message) => message.message);
 }
@@ -38,6 +34,21 @@ describe("#630: no synchronous child process in packages/agboss's tests", () => 
       expect(found).toHaveLength(1);
       expect(found[0]).toContain("tests/helpers/process.ts");
       expect(found[0]).toContain("#630");
+    },
+    COLD_LINT_TIMEOUT,
+  );
+
+  it.each([
+    ['import { ESLint } from "eslint";\nexport const lint = new ESLint({ cwd: "." });\n'],
+    ['import * as eslint from "eslint";\nexport const lint = new eslint.ESLint({ cwd: "." });\n'],
+  ])(
+    "#1587: %s is a lint error naming the worker-thread helper",
+    async (code) => {
+      const found = await findings(code);
+
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain("tests/helpers/lint.ts");
+      expect(found[0]).toContain("#1587");
     },
     COLD_LINT_TIMEOUT,
   );

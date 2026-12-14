@@ -2,9 +2,9 @@
  * #262 AC12: direct time in framework code fails the gate — `agboss/no-direct-time`, linted here
  * with the repo's own config, as `npm run lint` in `make check` does.
  */
-import { ESLint } from "eslint";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { lintText } from "../helpers/lint.js";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const RULE = "agboss/no-direct-time";
@@ -12,9 +12,7 @@ const FRAMEWORK_FILE = "packages/agboss/src/infrastructure/recovery.ts";
 
 /** The rule's findings for `code` linted as the file at `path` (a framework source by default). */
 async function findings(code: string, path: string = FRAMEWORK_FILE): Promise<string[]> {
-  const eslint = new ESLint({ cwd: root });
-  const [result] = await eslint.lintText(code, { filePath: `${root}${path}` });
-  return (result?.messages ?? [])
+  return (await lintText(code, `${root}${path}`, { cwd: root }))
     .filter((message) => message.ruleId === RULE)
     .map((message) => message.message);
 }

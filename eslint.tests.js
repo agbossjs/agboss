@@ -20,6 +20,17 @@ const BLOCKING_CHILD_PROCESS = [
     "No synchronous child process in a test (#630): it can drop the fault suite from the run — await one with tests/helpers/process.ts.",
 }));
 
+// #1587: the repo's typed ESLint builds its TypeScript program in one synchronous block — 72 s on a loaded CI runner —,
+// which in process holds the fork's event loop past vitest's 60 s worker RPC deadline, as a synchronous child does.
+const IN_PROCESS_ESLINT = [
+  "NewExpression[callee.name='ESLint']",
+  "NewExpression[callee.property.name='ESLint']",
+].map((selector) => ({
+  selector,
+  message:
+    "No in-process ESLint in a test (#1587): its typed lint holds the vitest fork's event loop — lint with tests/helpers/lint.ts, which runs it on a worker thread.",
+}));
+
 const allTests = {
   files: [
     "packages/agboss/tests/**/*.ts",
@@ -45,6 +56,13 @@ export const testRules = [
   allTests,
   {
     files: ["packages/agboss/tests/**/*.ts"],
-    rules: { "no-restricted-syntax": ["error", ...FAKE_INTERRUPT, ...BLOCKING_CHILD_PROCESS] },
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...FAKE_INTERRUPT,
+        ...BLOCKING_CHILD_PROCESS,
+        ...IN_PROCESS_ESLINT,
+      ],
+    },
   },
 ];

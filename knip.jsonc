@@ -36,6 +36,8 @@
         "src/testing/faults/pod-main.ts",
         // the process of an isolated worker (#1286b), which its supervisor forks by path
         "src/app/remote/isolated-fork-main.ts",
+        // the ESLint worker thread tests/helpers/lint.ts starts by path (#1587)
+        "tests/helpers/lint-worker.mjs",
         "src/testing/vitest.ts",
         // loaded by path: `--application <file>` (#268)
         "tests/fixtures/loader/**/*.{workflow,application}.ts",
