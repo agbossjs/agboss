@@ -5,6 +5,7 @@ import {
   type ModelRequest,
   type ScriptedTurn,
 } from "../../../src/testing/index.js";
+import { until as untilMet } from "../../helpers/until.js";
 import { RefundDoneDto, RefundTool, seen, type SentAsk } from "./pauses.workflow.js";
 
 /** The decisions and credentials the #267 tests answer with. */
@@ -44,11 +45,10 @@ export const answerFor = (orderId: string, decision: unknown = approve): ResumeR
   decision,
 });
 
-/** Waits (event-loop turns, no time) until `check` holds. */
-export async function until(check: () => Promise<boolean> | boolean): Promise<void> {
-  for (let tick = 0; tick < 100_000; tick += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  throw new Error("the condition never held");
-}
+/**
+ * Waits (event-loop turns; the test's clock does not move) until `check` holds — bounded in real
+ * time, not by a count of turns (#1637): the work it waits for loads core modules on first use, and
+ * under vitest that is the main process transforming them (see `until` in tests/helpers/until.ts).
+ */
+export const until = (check: () => Promise<boolean> | boolean): Promise<void> =>
+  untilMet(check, "the condition held");

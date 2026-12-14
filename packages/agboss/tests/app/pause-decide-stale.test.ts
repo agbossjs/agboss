@@ -22,7 +22,6 @@ import { PauseRespondent } from "../../src/pause/respondent.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { days, hours, seconds } from "../../src/units/index.js";
-import { until } from "../channels/fixtures/pause-scripts.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
   ExpiryDecisionDto,
@@ -36,12 +35,24 @@ const told = {
   sent: [] as string[],
   reassigned: [] as { assignees?: readonly string[]; previousAssignees?: readonly string[] }[],
   hold: undefined as Promise<void> | undefined,
+  // #1637: what the test awaits — the channel's own calls, not a count of event-loop turns (the
+  // way to `send` loads core modules on first use, which under vitest takes real time)
+  onSent: (): void => undefined,
+  onReassigned: (): void => undefined,
 };
+
+/** The channel's next call of `on`, as a promise the test awaits. */
+const nextCall = (on: "onSent" | "onReassigned"): Promise<void> =>
+  new Promise((resolve) => {
+    told[on] = resolve;
+  });
 
 beforeEach(() => {
   told.sent.length = 0;
   told.reassigned.length = 0;
   told.hold = undefined;
+  told.onSent = () => undefined;
+  told.onReassigned = () => undefined;
 });
 
 @ExternalTask({
@@ -67,12 +78,14 @@ class StaleTask {
 class StaleChannel {
   async send(ask: { pauseId: string }) {
     told.sent.push(ask.pauseId);
+    told.onSent();
     await told.hold;
     return ChannelOutcome.decided({ approved: true, comment: "clerk" });
   }
 
   onPauseReassigned(event: { assignees?: readonly string[] }): Promise<void> {
     told.reassigned.push(event);
+    told.onReassigned();
     return Promise.resolve();
   }
 }
@@ -136,8 +149,11 @@ describe("a decision at once from a send that outlived an expiry's reassignment"
     told.hold = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const sent = nextCall("onSent");
+    const reassigned = nextCall("onReassigned");
     const running = execute(app, StaleStart, { orderId: "o-1" }, { threadId: "stale-1" });
-    await until(() => told.sent.length === 1);
+    await sent;
+    expect(told.sent).toHaveLength(1);
     const pauseId = told.sent[0] ?? "";
 
     // the deadline passes while `send` is still returning: the expiry's due-at reassignment, as its
@@ -169,7 +185,8 @@ describe("a decision at once from a send that outlived an expiry's reassignment"
     });
     expect(stored.answer).toBeUndefined();
     expect(stored.trail.map((entry) => entry.action)).toEqual(["opened", "reassigned"]);
-    await until(() => told.reassigned.length === 1);
+    await reassigned;
+    expect(told.reassigned).toHaveLength(1);
     expect(told.reassigned[0]).toMatchObject({ assignees: ["manager"] });
     const done = await app.resume(
       { pauseId, decision: { approved: true } },
