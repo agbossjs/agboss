@@ -8,6 +8,7 @@ import { LEASE_PAUSE_CASES } from "./execution-lease-pause.cases.js";
 import { LEASE_HOLD_CASES } from "./execution-lease-hold.cases.js";
 import { LEASE_HOLD_CANCEL_CASES } from "./execution-lease-hold-cancel.cases.js";
 import { LEASE_STEER_CASES } from "./execution-lease-steer.cases.js";
+import { LEASE_STEER_ERASURE_CASES } from "./execution-lease-steer-erasure.cases.js";
 import { LEASE_ERASED_MARK_CASES } from "./execution-lease-erased-marks.cases.js";
 import { LEASE_STOP_CASES } from "./execution-lease-stop.cases.js";
 import { LEASE_CONFIRM_CASES } from "./execution-lease-confirm.cases.js";
@@ -127,7 +128,9 @@ const LEASE_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
  * kept once (#591, `claimExecutionId`: by the id alone, one winner of a race, never removed);
  * the store's time
  * the authority (#533: run on real time with the other instance's clock off by ± lease/2, ± lease,
- * ± 10 × lease, every take and renewal answering the time left, `remaining`); an erased tree's marks
+ * ± 10 × lease, every take and renewal answering the time left, `remaining`); an operator's pending
+ * directive (#1529) and its erasure side (#1597: refused while an erasure blocks the tree's keys and for
+ * good once it is erased, cleared by `markErased`); an erased tree's marks
  * (#1604: every mark write that can carry a person's data — a pause's reason, a history row — refused
  * with `ExecutionError.Erased` once `markErased` resolved); and the
  * framework's holder over it — it aborts its work when the lease is lost, renews while alive (also
@@ -153,7 +156,10 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
       { title: "a tree's external pause and fence", cases: LEASE_PAUSE_CASES },
       { title: "a tree's framework hold (#1458)", cases: LEASE_HOLD_CASES },
       { title: "a cancel bound to a tree's hold (#1552)", cases: LEASE_HOLD_CANCEL_CASES },
-      { title: "an operator's pending directive (#1529)", cases: LEASE_STEER_CASES },
+      {
+        title: "an operator's pending directive (#1529)",
+        cases: [...LEASE_STEER_CASES, ...LEASE_STEER_ERASURE_CASES],
+      },
       { title: "an erased tree's marks (#1604)", cases: LEASE_ERASED_MARK_CASES },
       { title: "the framework's holder of a tree's lease", cases: LEASE_HOLDER_CASES },
       { title: "the framework's holder at the lease's expiry", cases: LEASE_CONFIRM_CASES },

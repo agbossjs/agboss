@@ -21,10 +21,44 @@ const LOOPBACK = ["localhost", "127.0.0.1", "::1", "[::1]"];
 const expand = (hosts: readonly string[]): string[] =>
   hosts.flatMap((host) => (LOOPBACK.includes(host) ? LOOPBACK : [host]));
 
-const active = new Set<NetworkPolicy>();
+/**
+ * Every policy holding the guard, with how many holds it has: one runner's policy is held once per
+ * call in flight, so a call that ends never lifts the guard under another call of that runner (#1606).
+ */
+const active = new Map<NetworkPolicy, number>();
+/**
+ * The policies of the running `testWith` tests: a test's body runs in Vitest's async context, not
+ * in its own scope, so code outside every scope answers to the test running — when one is alone.
+ */
+const ambient = new Map<NetworkPolicy, number>();
 /** The policy of the test whose code makes a call: concurrent tests never see each other's hosts. */
 const scope = new AsyncLocalStorage<NetworkPolicy>();
 let restore: (() => void) | undefined;
+
+const sharedPolicies = (): NetworkPolicy[] => [...active.keys()].filter((p) => p.isShared);
+
+/**
+ * Whose call this is: its own scope's policy, else the one running test's; two tests at once leave
+ * it unknown — and an unknown call is allowed nothing but the shared hosts (fail closed, #1606).
+ */
+function ownPolicy(): NetworkPolicy | undefined {
+  const own = scope.getStore();
+  if (own !== undefined || ambient.size !== 1) return own;
+  return [...ambient.keys()][0];
+}
+
+/** Adds one hold of `policy` to `holds`; returns how to take it back — once. */
+function holdIn(holds: Map<NetworkPolicy, number>, policy: NetworkPolicy): () => void {
+  holds.set(policy, (holds.get(policy) ?? 0) + 1);
+  let isReleased = false;
+  return () => {
+    if (isReleased) return;
+    isReleased = true;
+    const left = (holds.get(policy) ?? 1) - 1;
+    if (left > 0) holds.set(policy, left);
+    else holds.delete(policy);
+  };
+}
 
 /** A host one of the allowed hosts covers. */
 export const isHostAllowed = (allowed: readonly string[], host: string): boolean =>
@@ -32,15 +66,16 @@ export const isHostAllowed = (allowed: readonly string[], host: string): boolean
 
 /** A request to a host the calling test does not allow: the failure, reported to that test. */
 function blocked(host: string, via: string): LiveCallBlockedError | undefined {
-  const own = scope.getStore();
-  // a call made inside a test's scope answers to that test's policy (and the shared ones) alone;
-  // one made outside any scope (a timer an earlier test left) to every active test's
-  const judges = own === undefined ? [...active] : [own, ...[...active].filter((p) => p.isShared)];
+  const own = ownPolicy();
+  // a call answers to its own test's policy (and the shared ones) alone; one whose test is unknown
+  // (two tests at once, a timer a finished one left) has no allowance: only a shared policy opens
+  // a host for it — never another test's hosts (#1606)
+  const judges = own === undefined ? sharedPolicies() : [own, ...sharedPolicies()];
   if (judges.some((policy) => isHostAllowed(policy.allowed, host))) return undefined;
   const error = new LiveCallBlockedError({
     message: `${via} to ${host} — the network is blocked in tests; allow it with testWith(…, { allowNetwork: ["${host}"] })`,
   });
-  (own === undefined ? [...active] : [own]).forEach((policy) => {
+  (own === undefined ? [...active.keys()] : [own]).forEach((policy) => {
     policy.onBlocked(error);
   });
   return error;
@@ -103,12 +138,15 @@ function patch(): () => void {
   };
 }
 
-/** Blocks the network for one test (every host but `policy.allowed`); returns how to unblock. */
+/**
+ * Blocks the network for one hold of `policy` (every host but `policy.allowed`); returns how to
+ * release that hold — once, whatever calls it again. The guard stays on while any hold remains.
+ */
 export function blockNetwork(policy: NetworkPolicy): () => void {
-  active.add(policy);
+  const release = holdIn(active, policy);
   restore ??= patch();
   return () => {
-    active.delete(policy);
+    release();
     if (active.size === 0) {
       restore?.();
       restore = undefined;
@@ -119,18 +157,34 @@ export function blockNetwork(policy: NetworkPolicy): () => void {
 /**
  * Runs `work` with the network blocked for it alone (every host but `policy.allowed`): calls it
  * makes, and every async step it starts, answer to `policy` — a concurrent test's hosts are not
- * its own. Nested in the same policy, it only runs.
+ * its own. The guard stays on until the last call holding it ends.
  */
 export async function withBlockedNetwork<TResult>(
   policy: NetworkPolicy,
   work: () => Promise<TResult>,
 ): Promise<TResult> {
-  if (scope.getStore() === policy) return work();
+  // every call holds the guard for its own lifetime, nested in its own policy too
   const unblock = blockNetwork(policy);
   try {
     return await scope.run(policy, work);
   } finally {
     unblock();
+  }
+}
+
+/**
+ * Runs a `testWith` test with the network blocked: `work` answers to `policy` as
+ * `withBlockedNetwork`'s does, and so does the test's body while no other test runs beside it.
+ */
+export async function withTestNetwork<TResult>(
+  policy: NetworkPolicy,
+  work: () => Promise<TResult>,
+): Promise<TResult> {
+  const release = holdIn(ambient, policy);
+  try {
+    return await withBlockedNetwork(policy, work);
+  } finally {
+    release();
   }
 }
 

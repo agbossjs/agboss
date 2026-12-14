@@ -27,7 +27,22 @@ import {
   type SteerClaim,
   type SteerRecorded,
   type SteerRecording,
+  type ErasureCancelOutcome,
+  type ErasureJob,
+  type ErasureOpen,
+  type ErasureScope,
+  type ScopedTreePage,
+  type TreeKeys,
 } from "../../../src/index.js";
+import {
+  cancelledErasure,
+  ErasureRows,
+  keptKeys,
+  markedErased,
+  openedErasure,
+  scopedTrees,
+  steerErasureChecked,
+} from "./map-lease-erasure.js";
 
 import type { Milliseconds } from "../../../src/units/index.js";
 
@@ -54,8 +69,8 @@ export class LeaseTable {
   readonly epochs = new Map<string, number>();
   /** The trees' pending directives (#1529). */
   readonly steers = new Map<string, PendingSteer>();
-  /** The trees marked erased (#1604): every mark write of one is refused. */
-  readonly erasedTrees = new Set<string>();
+  /** The erasure's jobs, the keys the trees' rows keep and the erased trees (#1471, #1597). */
+  readonly erasure = new ErasureRows();
 }
 
 const keyOf = (tenantId: string, rootExecutionId: string): string =>
@@ -68,7 +83,7 @@ function erasedRefusal(
   writer: string,
 ): Promise<never> | undefined {
   const { tenantId, rootExecutionId } = tree;
-  if (!table.erasedTrees.has(keyOf(tenantId, rootExecutionId))) return undefined;
+  if (!table.erasure.erased.has(keyOf(tenantId, rootExecutionId))) return undefined;
   const facts = { scopeKey: "write", tenantId, leaseExecutionId: rootExecutionId, rootExecutionId };
   return Promise.reject(new ExecutionError.Erased({ ...facts, token: 0, effect: writer }));
 }
@@ -94,9 +109,15 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.table.executionIds;
   }
 
-  claimExecutionId({ executionId }: ExecutionIdentity): Promise<boolean> {
+  claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
+    const { executionId, tenantId } = identity;
     if (this.executionIds.has(executionId)) return Promise.resolve(false);
     this.executionIds.add(executionId);
+    // a root's row keeps the owner and thread it was started for: where an erasure finds it
+    if (identity.rootExecutionId === undefined) {
+      const tree = { tenantId, rootExecutionId: executionId };
+      keptKeys(this.table.erasure, keyOf(tenantId, executionId), tree, identity);
+    }
     return Promise.resolve(true);
   }
 
@@ -198,6 +219,15 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
       return Promise.reject(new ExecutionError.AlreadyTerminal({ message: "ending" }));
     if (this.table.holds.has(key))
       return Promise.reject(new ExecutionError.Held({ message: "held" }));
+    try {
+      steerErasureChecked(this.table.erasure, key, tree, recording);
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    keptKeys(this.table.erasure, key, tree, {
+      ownerId: recording.ownerId,
+      threadId: recording.transition.threadId,
+    });
     const stored = this.table.steers.get(key);
     this.table.steers.set(key, { ...recording.steer });
     return Promise.resolve({
@@ -235,15 +265,15 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve(stored);
   }
 
-  openErasure(): Promise<never> {
-    return Promise.reject(new Error("no erasure here"));
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    return Promise.resolve(openedErasure(this.table.erasure, request, this.now()));
   }
   actorRewriteOf(): Promise<undefined> {
     return Promise.resolve(undefined);
   }
 
-  erasureJobOf(): Promise<undefined> {
-    return Promise.resolve(undefined);
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return Promise.resolve(this.table.erasure.jobs.get(jobId));
   }
   unfinishedErasures(): Promise<readonly []> {
     return Promise.resolve([]);
@@ -257,21 +287,22 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   finishErasure(): Promise<boolean> {
     return Promise.resolve(false);
   }
-  cancelErasure(): Promise<{ readonly kind: "unknown" }> {
-    return Promise.resolve({ kind: "unknown" });
+  cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
+    return Promise.resolve(cancelledErasure(this.table.erasure, jobId));
   }
-  treesOfScope(): Promise<{ readonly items: readonly [] }> {
-    return Promise.resolve({ items: [] });
+  treesOfScope(
+    scope: ErasureScope,
+    query: { readonly limit: number; readonly after?: string | undefined },
+  ): Promise<ScopedTreePage> {
+    const isCancelRequested = (key: string): boolean => this.table.cancelRequested.has(key);
+    return Promise.resolve(scopedTrees(this.table.erasure, scope, isCancelRequested, query));
   }
-  markErased(tree: ExecutionTree): Promise<boolean> {
+  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
-    const isNew = !this.table.erasedTrees.has(key);
-    this.table.erasedTrees.add(key);
-    // the free text of the row goes: the pause's reason, the pending directive (#1471, #1529)
+    // the free text of the row goes: the pause's reason (#1604), the pending directive (#1529)
     const pause = this.table.pauses.get(key);
     if (pause !== undefined) this.table.pauses.set(key, { mode: pause.mode });
-    this.table.steers.delete(key);
-    return Promise.resolve(isNew);
+    return Promise.resolve(markedErased(this.table.erasure, this.table.steers, key, tree));
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
