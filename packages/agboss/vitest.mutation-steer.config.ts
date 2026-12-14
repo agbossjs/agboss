@@ -13,6 +13,8 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/infrastructure/steer-*.test.ts",
+      // #1604: an erased tree's clearSteer refused, naming its writer
+      "tests/infrastructure/erased-marks-stores.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/store-conformance.sqlite.test.ts",
       "tests/graph/agent-loop/steer-delivery.test.ts",
