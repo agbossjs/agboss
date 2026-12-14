@@ -130,7 +130,8 @@ const isSame = (row: ClusterRow, lease: ExecutionLease): boolean =>
 /** The marks an erased tree keeps: no pause's free-text reason (#1601), no framework hold (#1604). */
 function erasedMarksOf(marks: TreeMarks): TreeMarks {
   if (marks.pause?.reason === undefined && marks.hold === undefined) return marks;
-  const { hold: _hold, pause, ...kept } = marks;
+  const { pause, ...kept } = marks;
+  Reflect.deleteProperty(kept, "hold");
   return pause === undefined ? kept : { ...kept, pause: { mode: pause.mode } };
 }
 
