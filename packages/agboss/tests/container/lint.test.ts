@@ -1,18 +1,18 @@
-import { ESLint } from "eslint";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LIFECYCLE_HOOKS } from "../../src/components/container/lifecycle-hooks.js";
+import { lintText } from "../helpers/lint.js";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const RULE = "agboss/no-component-state";
 
 /** The rule's findings for `code` as a framework source file, linted with the repo's own config. */
 async function findings(code: string): Promise<string[]> {
-  const eslint = new ESLint({ cwd: root });
-  const [result] = await eslint.lintText(code, {
-    filePath: `${root}packages/agboss/src/components/container/container.ts`,
-  });
-  return (result?.messages ?? [])
+  return (
+    await lintText(code, `${root}packages/agboss/src/components/container/container.ts`, {
+      cwd: root,
+    })
+  )
     .filter((message) => message.ruleId === RULE)
     .map((message) => message.message);
 }

@@ -7,9 +7,10 @@
  */
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { ESLint } from "eslint";
+import type { Linter } from "eslint";
 import * as prettier from "prettier";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { lintText } from "../helpers/lint.js";
 import { runNode } from "../helpers/process.js";
 import { checkDocs, repo, scratch, writeDocs } from "./docs-check.js";
 
@@ -65,10 +66,8 @@ const flowStyle = async (): Promise<FlowStyle> =>
 const formatFlows = async (): Promise<FormatFlows> =>
   (await import(join(repo, "scripts/format-flows.mjs"))) as FormatFlows;
 
-const lint = async (text: string): Promise<ESLint.LintResult["messages"]> => {
-  const [result] = await new ESLint({ cwd: repo }).lintText(text, { filePath: WORKFLOW });
-  return result?.messages ?? [];
-};
+const lint = (text: string): Promise<Linter.LintMessage[]> =>
+  lintText(text, WORKFLOW, { cwd: repo });
 
 const dirs: string[] = [];
 afterAll(() => {

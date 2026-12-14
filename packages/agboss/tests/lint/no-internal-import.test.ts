@@ -5,11 +5,11 @@
  * through this repository's config on an in-repo example's file.
  */
 import { TSESLint } from "@typescript-eslint/utils";
-import { ESLint } from "eslint";
 import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
 import { agbossPlugin } from "../../src/eslint/index.js";
+import { lintText } from "../helpers/lint.js";
 
 const RULE = "agboss/no-internal-import";
 const linter = new TSESLint.Linter({ configType: "flat" });
@@ -88,12 +88,12 @@ describe("#818: agboss/no-internal-import", () => {
 
   it("this repository's config refuses it in an example's test, as it did before by its allowlist", async () => {
     const root = fileURLToPath(new URL("../../../../", import.meta.url));
-    const eslint = new ESLint({ cwd: root });
-    const [result] = await eslint.lintText(
+    const messages = await lintText(
       'import { studioOf } from "@agboss/core/internal";\nexport const graphs = studioOf;\n',
-      { filePath: `${root}examples/flow-patterns/tests/budgets/application.budgets.test.ts` },
+      `${root}examples/flow-patterns/tests/budgets/application.budgets.test.ts`,
+      { cwd: root },
     );
 
-    expect((result?.messages ?? []).map((message) => message.ruleId)).toContain(RULE);
+    expect(messages.map((message) => message.ruleId)).toContain(RULE);
   }, 300_000);
 });

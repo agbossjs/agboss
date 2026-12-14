@@ -3,11 +3,11 @@
  * entry passes, a deprecated entry or a deep import fails — and the example and the generator
  * templates need no `no-restricted-imports` suppression any more.
  */
-import { ESLint } from "eslint";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { lintFile } from "../helpers/lint.js";
 
 const repo = new URL("../../../../", import.meta.url).pathname;
 const pkg = z
@@ -45,8 +45,7 @@ async function restrictedImports(modules: readonly string[]): Promise<string[]> 
     file,
     `${code}export const all = [${modules.map((_, i) => `m${String(i)}`).join(", ")}];\n`,
   );
-  const [result] = await new ESLint({ cwd: repo, ignore: false }).lintFiles([file]);
-  const messages = result?.messages ?? [];
+  const messages = await lintFile(file, { cwd: repo, ignore: false });
   expect(messages.filter((message) => message.fatal === true)).toEqual([]);
   return messages
     .filter((message) => message.ruleId === "no-restricted-imports")
