@@ -8,6 +8,7 @@ export {
   BaseCheckpointSaver,
   copyCheckpoint,
   emptyCheckpoint,
+  WRITES_IDX_MAP,
   type ChannelVersions,
   type Checkpoint,
   type CheckpointListOptions,
@@ -16,3 +17,7 @@ export {
   type PendingWrite,
 } from "../langchain-adapter/checkpoints.js";
 export type { RunnableConfig } from "../langchain-adapter/runnables.js";
+
+// the optional indexed read of a thread's newest checkpoint (#962, #1599): a store's saver implements
+// `latestByStep`; `hasLatestByStep` and the pure order functions stay as they were
+export type { LatestByStepCheckpointSaver } from "../infrastructure/latest-by-step.js";

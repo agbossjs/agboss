@@ -15,6 +15,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { emptyCheckpoint } from '@langchain/langgraph-checkpoint';
 import { PendingWrite } from '@langchain/langgraph-checkpoint';
 import { RunnableConfig } from '@langchain/core/runnables';
+import { WRITES_IDX_MAP } from '@langchain/langgraph-checkpoint';
 import type { z } from 'zod';
 
 // @public
@@ -1091,6 +1092,9 @@ export const erasedOnSqlite: (connection: {
 }, map: DataMap, target: ErasureTarget) => Promise<StoreErasure>;
 
 // @public
+export const erasedWriteOf: (tree: WrittenTree, writer: string) => ExecutionError.Erased;
+
+// @public
 export const erasingOn: (connection: () => Parameters<typeof erasedOnSqlite>[0], map: DataMap) => (target: ErasureTarget) => Promise<StoreErasure>;
 
 // @public
@@ -1812,6 +1816,11 @@ export interface JudgeVerdictRecord {
     // (undocumented)
     readonly passed: boolean;
     readonly reason?: string;
+}
+
+// @public
+export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {
+    latestByStep(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
 }
 
 // @public
@@ -3707,12 +3716,20 @@ export interface WorkflowRecord {
     readonly version: string;
 }
 
+export { WRITES_IDX_MAP }
+
 // @public
 export interface WrittenLedgerMark {
     readonly ledgerId: string;
     readonly madeAt: Date;
     // (undocumented)
     readonly state: LedgerState.Written;
+}
+
+// @public
+export interface WrittenTree {
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
 }
 
 // Warnings were encountered during analysis:

@@ -167,6 +167,8 @@ export {
   stepOf,
 } from "../infrastructure/latest-by-step.js";
 export { childThreadOf, rootExecutionIdOf } from "../infrastructure/checkpoint-threads.js";
+// the refusal of a late write into an erased tree (#1471, #1604, #1599): a store's `putWrites` / payload write throws it
+export { erasedWriteOf, type WrittenTree } from "../infrastructure/erasure-write.js";
 export {
   StoreError,
   StoreErrorKind,
