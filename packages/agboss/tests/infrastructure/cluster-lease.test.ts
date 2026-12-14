@@ -94,6 +94,24 @@ describe("#1321e: the cluster's lease is mirrored into the database row first", 
     });
   });
 
+  it("#1596: the database's data map is the database store's class's, through a proxy over it; none for a store of no class", () => {
+    const { one, cluster } = world();
+
+    expect(one.leases.databaseDataMap()).toBe(InMemoryExecutionLeaseRepository.dataMap);
+    expect(
+      new ClusterExecutionLeaseRepository(
+        cluster.coordinatorOf("c"),
+        Object.create(null) as never,
+      ).databaseDataMap(),
+    ).toBeUndefined();
+    expect(
+      new ClusterExecutionLeaseRepository(
+        cluster.coordinatorOf("c"),
+        {} as never,
+      ).databaseDataMap(),
+    ).toBeUndefined();
+  });
+
   it("with the database down the take fails closed and the cluster's lease is given back", async () => {
     const { one, two } = world();
     one.setDatabaseDown(true);
