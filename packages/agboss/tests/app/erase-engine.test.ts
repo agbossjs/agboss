@@ -343,6 +343,28 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(control.cancelled.map((request) => request.rootExecutionId)).toStrictEqual(["b"]);
     });
 
+    it("#1604: a tree already erased when its page is read is not asked for a cancel at all", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1", b: "u-1" });
+      await backend.leases.markErased({ tenantId: "default", rootExecutionId: "a" });
+      const control = new Control();
+      control.overAfter.set("b", 0);
+      const asked = vi.spyOn(backend.leases, "requestCancel");
+
+      const report = await eraseDataIn(
+        backend.surface({
+          control,
+          clock: steppedClock().clock,
+          stores: { first: new Counting(1) },
+        }),
+        { ownerId: "u-1" },
+      );
+
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(asked.mock.calls.map(([tree]) => tree.rootExecutionId)).toStrictEqual(["b"]);
+      expect(control.cancelled.map((request) => request.rootExecutionId)).toStrictEqual(["b"]);
+    });
+
     it("#1604: any other failure of a tree's cancel mark still fails the request", async () => {
       const backend = make();
       await seedTrees(backend, { a: "u-1" });
