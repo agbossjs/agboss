@@ -2,7 +2,7 @@ import { test, type Mocked, type TestAPI, type TestContext } from "vitest";
 import type { ApplicationClass } from "../application/types.js";
 import type { Class } from "../components/injection.js";
 import type { McpServerClient, ServerTools } from "../components/mcp-client.js";
-import { withBlockedNetwork } from "./network-guard.js";
+import { withTestNetwork } from "./network-guard.js";
 import { TestEnvironment, type TestWithOptions } from "./environment.js";
 import { testInstancesOf } from "./instances.js";
 import type { McpStub } from "./mcp-stubs.js";
@@ -129,7 +129,7 @@ async function withEnvironment(
 ): Promise<void> {
   const environment = await TestEnvironment.of(testSetup.application, testSetup.options);
   try {
-    await withBlockedNetwork(environment.networkPolicy, () => use(environment));
+    await withTestNetwork(environment.networkPolicy, () => use(environment));
   } finally {
     await environment.close();
   }

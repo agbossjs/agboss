@@ -230,7 +230,10 @@ the next.
   name. `real: [Server]` connects that server for real (an integration test).
 - **Network** → blocked: any `fetch` or `node:http(s)` request to a host not in `allowNetwork` fails
   before it leaves the process. `allowNetwork: ["localhost"]` covers every loopback address
-  (`127.0.0.1`, `::1`).
+  (`127.0.0.1`, `::1`). Each call answers to its own test's hosts (#1606): calls running at once
+  never borrow each other's, the guard stays on until the last of them ends, and a request whose
+  test is unknown — two `test.concurrent` bodies at once, a timer a finished test left — is blocked
+  unless a loopback server the test started opened its host.
 
 A blocked call fails with **`test.live-call-blocked`** and a message naming the class, the server
 tool or the host — even when the run swallowed it (a tool error the agent read): the call that ran
