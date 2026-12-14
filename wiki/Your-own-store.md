@@ -529,6 +529,12 @@ export abstract class MyCheckpointSaver extends BaseCheckpointSaver {
 }
 ```
 
+The same entry carries three more names a saver or a payload write needs (#1599): `WRITES_IDX_MAP`, LangGraph's own map of the
+special write channels (`__error__`, `__scheduled__`, `__interrupt__`, `__resume__`) to their negative write indexes, which a
+`putWrites` stores them at so they never collide with a regular write; the `LatestByStepCheckpointSaver` type, the saver that
+also answers `latestByStep` (below); and `erasedWriteOf(tree, writer)` with its `WrittenTree`, the `ExecutionError.Erased` a write
+throws when its tree was erased, so a late writer's value is never kept.
+
 ## The checkpoint saver's optional `latestByStep` (#962)
 
 A checkpoint saver is LangGraph's `BaseCheckpointSaver`; its `getTuple` without a `checkpoint_id`

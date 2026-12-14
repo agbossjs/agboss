@@ -39,24 +39,22 @@ describe("#1324: LangGraph stays out of the public API", () => {
       "@langchain/langgraph-checkpoint:CheckpointMetadata",
       "@langchain/langgraph-checkpoint:CheckpointTuple",
       "@langchain/langgraph-checkpoint:PendingWrite",
+      "@langchain/langgraph-checkpoint:WRITES_IDX_MAP",
       "@langchain/langgraph-checkpoint:copyCheckpoint",
       "@langchain/langgraph-checkpoint:emptyCheckpoint",
     ]);
     expect(reportOf("agboss-stores.api.md").match(/@langchain\//gu)).toHaveLength(imports.length);
   });
 
-  it("the checkpoint savers are internal; the stores keep the pure functions", () => {
+  it("the checkpoint savers are internal (#1599: the saver capability type is on /stores too); the stores keep the pure functions", () => {
     const internal = reportOf("agboss-internal.api.md");
     const stores = reportOf("agboss-stores.api.md");
 
-    for (const name of [
-      "SqliteCheckpointSaver",
-      "LatestByStepCheckpointSaver",
-      "hasLatestByStep",
-    ]) {
+    for (const name of ["SqliteCheckpointSaver", "hasLatestByStep"]) {
       expect(internal).toContain(name);
       expect(stores).not.toContain(name);
     }
+    expect(internal).toContain("LatestByStepCheckpointSaver");
     for (const name of [
       "stepOf",
       "NO_STEP",
