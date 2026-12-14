@@ -718,7 +718,27 @@ erasureContract({
 `rawRows()` must read both backends: a steer planted through the store and found in no raw row fails the plan case by name
 (`leases.pendingSteer of t-a/o-1`), and a fence row whose collection no map declares fails the undeclared case. The core runs
 the same target shape on SQLite (`tests/infrastructure/erasure-contract.cluster.test.ts`: the in-memory cluster double over the
-SQLite lease store, the cluster store declaring only a `cluster_leases` collection).
+SQLite lease store, the cluster store declaring a `cluster_leases` collection and the cached pause's `cluster_lease_marks`).
+
+#### Erasing the cluster: `ClusterLeaseCoordinator.markErased` (#1601)
+
+The cluster caches what `publishMarks` pushed it, and a pushed pause carries the operator's free-text reason. Every
+coordinator implements `markErased(tree: ExecutionTree): Promise<void>` — required, so a coordinator that would keep the
+reason after an erasure does not compile; one that caches no reason writes a no-op. It must:
+
+- drop the tree's cached pause reason, keeping every other mark;
+- mark the tree erased for good, so a later `publishMarks` of the tree keeps its marks without the reason — a push read
+  from the database row before the erasure may land after it (Redis: the flag `e` in the marks hash, which `PUBLISH_MARKS`
+  reads, never cleared);
+- be idempotent, and reject when it cannot erase.
+
+`ClusterExecutionLeaseRepository.markErased` owns the order: the database's `erased_at` is committed first, then the
+cluster is erased whatever the database answered (a retry after a crash or a cluster outage gets `false` from the database
+and still erases the cluster), and a cluster that fails rejects the call, so the erasure is not reported done and runs
+again. A subclass no longer overrides `markErased` for it. The erasure contract proves it when the world's `rawRows()` reads
+the cluster's cached marks: the core's target reads `InMemoryCluster.keptRows()`, and a coordinator whose `markErased`
+does nothing fails the scope cases with `leases.pauseReason of t-a/o-1 @ cluster_lease_marks.pause_reason`
+(`tests/testing/contracts/cluster-lease-erasure-sabotage.test.ts`).
 
 `executionLeaseClusterContract` gives the pair one more hook, optional for compatibility:
 `marksPublishedDuring(tree, act)` runs `act` and answers how many times the cluster was told the tree's marks while it ran,

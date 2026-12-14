@@ -4,18 +4,17 @@ import type {
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
-  TreeKeys,
 } from "./execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
 import { dataMapOf, type DataMap } from "./data-map.js";
 import type { ExecutionIdStore } from "./execution-id-store.js";
-import type { ExecutionTree } from "./execution-tree.repository.js";
 import { ExecutionLeaseRepository } from "./execution-lease.repository.js";
 
 /**
  * What `ClusterExecutionLeaseRepository` hands to the database's lease store as it is (#1321e, D6): the
  * erasure's jobs and fence marks (#1471) and an operator's pending directive (#1529) — rows only the
- * database keeps, never mirrored to the cluster nor pushed as a mark (`redis#32`).
+ * database keeps, never mirrored to the cluster nor pushed as a mark (`redis#32`). The erasure's mark itself
+ * (`markErased`) is the subclass's: it erases the cluster too, after the database (#1601).
  */
 export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
   constructor(protected readonly database: ExecutionIdStore) {
@@ -78,9 +77,5 @@ export abstract class ClusterFenceRows extends ExecutionLeaseRepository {
     page: { readonly after?: string | undefined; readonly limit: number },
   ): Promise<ScopedTreePage> {
     return this.database.treesOfScope(scope, page);
-  }
-
-  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
-    return this.database.markErased(tree);
   }
 }

@@ -112,7 +112,11 @@ export {
 } from "../infrastructure/cluster-lease.js";
 // what the composition hands the database's lease store as it is: the erasure's rows, an operator's directive (#1529)
 export { ClusterFenceRows } from "../infrastructure/cluster-fence-rows.js";
-export { InMemoryCluster, type ClusterOutage } from "../infrastructure/in-memory-cluster-lease.js";
+export {
+  InMemoryCluster,
+  type ClusterKeptRow,
+  type ClusterOutage,
+} from "../infrastructure/in-memory-cluster-lease.js";
 export { SqliteClusterMirror } from "../infrastructure/sqlite/sqlite-cluster-mirror.js";
 // the framework's hold of a tree on the SQLite lease store, the base of `SqliteExecutionLeaseRepository` (#1458)
 export { SqliteHoldLeases } from "../infrastructure/sqlite/sqlite-hold-leases.js";

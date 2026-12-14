@@ -274,7 +274,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/core/child-thread-separator.ts"],
   ),
   ...reviewed(
-    "the cluster's in-memory double (#1321e): a test double of a Redis-like cluster (liveness by a clock, counters per tree, pushed marks) with an outage switch, used by the core's unit tests and as a store package's first contract run — no store of the application; covered by tests/infrastructure/cluster-lease.test.ts",
+    "the cluster's in-memory double (#1321e): a test double of a Redis-like cluster (liveness by a clock, counters per tree, pushed marks) with an outage switch, used by the core's unit tests and as a store package's first contract run — no store of the application; covered by tests/infrastructure/cluster-lease.test.ts and, for its erasure (#1601: the cached reason dropped, a later push keeping none), tests/infrastructure/cluster-lease-erasure.test.ts",
     ["src/infrastructure/in-memory-cluster-lease.ts"],
   ),
   ...reviewed(

@@ -121,7 +121,7 @@ describe("#1596: the erasure contract reads a cluster lease store's database row
       dataMapsOf({ leases: new HidingLeases(coordinator, database) }).map((map) =>
         Object.keys(map.collections),
       ),
-    ).toStrictEqual([["cluster_leases"]]);
+    ).toStrictEqual([["cluster_leases", "cluster_lease_marks"]]);
   });
 });
 

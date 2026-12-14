@@ -13,6 +13,7 @@ import {
   type ClusterLeaseTake,
 } from "./cluster-lease-types.js";
 import { ClusterFenceRows } from "./cluster-fence-rows.js";
+import type { TreeKeys } from "./execution-erasure.js";
 import type {
   ExecutionIdentity,
   ExecutionLease,
@@ -196,6 +197,24 @@ export class ClusterExecutionLeaseRepository extends ClusterFenceRows {
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {
     return this.database.markedOf(tree);
+  }
+
+  /**
+   * An erased tree, the database first (#1601, #1471 decisions 25 & 46): the row's `erased_at` is committed, then the
+   * cluster drops what it cached of the tree (the pause's reason) and refuses it from then on. The cluster is erased
+   * whatever the database answers — a retry after a crash or a cluster outage between the two finds `erased_at` set
+   * (`false`) and still erases the cluster — and a cluster that fails rejects the call: the erasure is not done, it runs
+   * again.
+   */
+  override async markErased(
+    tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">,
+  ): Promise<boolean> {
+    const isMarked = await this.database.markErased(tree);
+    await this.cluster.markErased({
+      tenantId: tree.tenantId,
+      rootExecutionId: tree.rootExecutionId,
+    });
+    return isMarked;
   }
 
   /**
