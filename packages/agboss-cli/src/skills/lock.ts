@@ -60,6 +60,32 @@ export const DEFAULT_LOCK: LockOptions = { waitMs: 12_000, staleMs: 10 * 60_000 
 
 const POLL_MS = 25;
 
+/**
+ * How long one wait keeps `ps`'s answer on a holder's start (#1635). `ps -o etime=` counts whole
+ * seconds, so asking at every 25 ms poll learned nothing new and spawned a process 480 times a wait
+ * — two thousand synchronous spawns in a test of a few checks, half a minute of a held event loop on
+ * a loaded CI runner. Whether the pid is alive is still asked at every poll: a holder that dies is
+ * taken at once as before; a pid reused within the second is seen at the next ask.
+ */
+const REUSE_RECHECK_MS = 1_000;
+
+/** Whether a live pid on this host is no longer the holder's process (`isReused`). */
+type ReuseCheck = (owner: LockOwner) => boolean;
+
+/** `isReused` for one wait: `ps` is asked about one holder at most once per `REUSE_RECHECK_MS` of the monotonic clock. */
+function reuseCheckOf(clock: LockClock): ReuseCheck {
+  const asked = new Map<string, { readonly atMs: number; readonly reused: boolean }>();
+  return (owner) => {
+    const key = `${String(owner.pid)}:${String(owner.procStart)}`;
+    const now = clock.mono();
+    const last = asked.get(key);
+    if (last !== undefined && now - last.atMs < REUSE_RECHECK_MS) return last.reused;
+    const reused = isReused(owner);
+    asked.set(key, { atMs: now, reused });
+    return reused;
+  };
+}
+
 /** The errors of a rename onto a folder that is someone's (POSIX and Windows spell it differently). */
 const HELD = new Set(["ENOTEMPTY", "EEXIST", "EPERM"]);
 
@@ -85,7 +111,7 @@ function tryMake(agents: string, lock: string, owner: LockOwner): boolean {
  * would wait `staleMs` again (#1106). While any entry stands no new lock can be renamed in, and a
  * sweep never removes an `owner-` file, so a lock made meanwhile is safe.
  */
-function clearIfStale(lock: string, staleMs: number, clock: LockClock): void {
+function clearIfStale(lock: string, staleMs: number, clock: LockClock, reused: ReuseCheck): void {
   const seen = readHolder(lock, clock.wall());
   if (seen === undefined) return;
   if (seen.isLinked === true && seen.token !== undefined) {
@@ -94,7 +120,7 @@ function clearIfStale(lock: string, staleMs: number, clock: LockClock): void {
     unlinkEntry(join(lock, `${OWNER_PREFIX}${seen.token}`));
     return;
   }
-  const holder = withObserved(lock, seen, clock);
+  const holder = withObserved(lock, seen, clock, reused);
   if (holder.token === undefined) {
     clearEmpty(lock);
     if (holder.ageMs > staleMs) sweepStray(lock);
@@ -108,10 +134,10 @@ function clearIfStale(lock: string, staleMs: number, clock: LockClock): void {
  * unknown, not dead: only the watch can take it, and a holder that refreshes its owner file
  * restarts it. A lock dated in the future is watched the same way; a dead pid is taken at once.
  */
-function withObserved(lock: string, holder: Holder, clock: LockClock): Holder {
+function withObserved(lock: string, holder: Holder, clock: LockClock, reused: ReuseCheck): Holder {
   const { owner } = holder;
   if (owner?.host === hostname() && isAlive(owner.pid)) {
-    if (holder.ageMs <= REUSE_CHECK_MS || !isReused(owner)) return holder;
+    if (holder.ageMs <= REUSE_CHECK_MS || !reused(owner)) return holder;
     return { ...holder, isUnknown: true, ageMs: observedMs(lock, holder.token, clock) };
   }
   if (!holder.isFuture) return holder;
@@ -188,10 +214,11 @@ export function withSyncLock<T>(
   const owner = newOwner();
   const clock = options.clock ?? realClock;
   const until = clock.mono() + options.waitMs;
+  const reused = reuseCheckOf(clock);
   refuseLinkedLock(lock);
   while (!tryMake(agents, lock, owner)) {
     refuseLinkedLock(lock);
-    clearIfStale(lock, options.staleMs, clock);
+    clearIfStale(lock, options.staleMs, clock, reused);
     if (clock.mono() >= until) return undefined;
     clock.sleep(POLL_MS);
   }

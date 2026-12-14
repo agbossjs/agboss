@@ -7,7 +7,7 @@
 import { lstatSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_LOCK } from "../../src/skills/lock.js";
 import type { LockClock } from "../../src/skills/lock-clock.js";
 import { isLeftoverIdle, LEFTOVER_AGE_MS } from "../../src/skills/leftovers.js";
@@ -37,6 +37,13 @@ import {
 } from "../../src/skills/lock-watch.js";
 import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { lockOf, noHome, oldProject, writeLock } from "./lock-helpers.js";
+
+/**
+ * Every test here is synchronous (the lock waits by blocking, on the fake clock) and a run of synchronous tests never lets
+ * the worker's event loop turn: vitest goes from one to the next in microtasks. The whole file held it 28-43 s on CI, near
+ * vitest's fixed 60 s worker RPC deadline (#1587, #1635); a timer between two tests lets it turn.
+ */
+afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

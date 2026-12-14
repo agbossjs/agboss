@@ -65,6 +65,16 @@ const run = (args: readonly string[]): Promise<AgbossCall> =>
   agboss([...SHADOW, ...args], world.dir, productionEnv(world.dir));
 const reportOf = (call: AgbossCall): ShadowReport => envelope(call).result as ShadowReport;
 
+let plainCall: Promise<AgbossCall> | undefined;
+/**
+ * The plain replay of the export (`--records <file> --max-spend 10 --json`), run once for the tests that read it (#1635):
+ * a replay of the 100 traces takes 13-20 s on a loaded CI runner, and the --judges test, which ran it again beside its own
+ * judged replay, timed out at 30 s. A replay changes nothing the next one reads (the production history is read-only:
+ * "reads the live history read-only" asserts it), so one run is every reader's evidence.
+ */
+const plainReplay = (): Promise<AgbossCall> =>
+  (plainCall ??= run(["--records", world.file, "--max-spend", "10", "--json"]));
+
 /** The production history as it stands: every record of the tenant, in order. */
 async function productionHistory(): Promise<string> {
   const opened = await openExecutionHistory(ShadowReplayApplication, {
@@ -120,7 +130,7 @@ describe("#1477 AC1: eval shadow-replay", () => {
   });
 
   it("says where each replay left its frozen world, and which pause it opened or skipped — names only", async () => {
-    const result = reportOf(await run(["--records", world.file, "--max-spend", "10", "--json"]));
+    const result = reportOf(await plainReplay());
 
     const where = (kind: ShadowDivergenceKind) =>
       result.replays
@@ -148,7 +158,7 @@ describe("#1477 AC1: eval shadow-replay", () => {
   });
 
   it("keeps every PII surrogate consistent across the input, the knowledge base and the thread, and prints none", async () => {
-    const call = await run(["--records", world.file, "--max-spend", "10", "--json"]);
+    const call = await plainReplay();
     const text = call.stdout + call.stderr;
 
     // a lookup carries the input's address and the handbook's contact: it matched only if both surrogates agree with
@@ -165,7 +175,7 @@ describe("#1477 AC1: eval shadow-replay", () => {
 
 describe("#1477 AC2: eval shadow-replay", () => {
   it("skips compacted records, enforces SpendMeter cap (exit 8) & requires cap", async () => {
-    const all = reportOf(await run(["--records", world.file, "--max-spend", "10", "--json"]));
+    const all = reportOf(await plainReplay());
     expect(all.skipped).toEqual({ compacted: 1, running: 1, unknownStart: 0, interrupted: 1 });
 
     const uncapped = await run(["--records", world.file, "--json"]);
@@ -236,7 +246,7 @@ describe("#1477 AC2: eval shadow-replay", () => {
 
 describe("#726: eval shadow-replay --judges", () => {
   it("rates the suites' judges on production's output against the candidate's, charging their calls to the cap", async () => {
-    const plain = reportOf(await run(["--records", world.file, "--max-spend", "10", "--json"]));
+    const plain = reportOf(await plainReplay());
     const call = await run(["--records", world.file, "--max-spend", "10", "--judges", "--json"]);
     const report = reportOf(call);
 

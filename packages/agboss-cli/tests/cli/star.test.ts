@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { runWithStar, shouldShowStar, STAR_LINE, type StarContext } from "../../src/cli/star.js";
 import { usage } from "../../src/cli/usage.js";
+import { agbossProcess, type AgbossCall } from "./agboss.js";
 
 const interactive: StarContext = { isTTY: true, env: {}, argv: ["help"] };
 
@@ -16,7 +16,6 @@ const recorder = (): { readonly lines: string[]; readonly write: (text: string) 
   };
 };
 
-const main = new URL("../../src/cli/main.ts", import.meta.url).pathname;
 const workflow = new URL(
   "../../../agboss/tests/fixtures/test-workflow/test.workflow.ts",
   import.meta.url,
@@ -24,20 +23,12 @@ const workflow = new URL(
 /** The CLI package: tsx applies its tsconfig `paths`, so `agboss` is the framework source too. */
 const cliRoot = new URL("../..", import.meta.url).pathname;
 
-/** `agboss` from source in a child process (one copy of the framework): stderr is a pipe, not a terminal. */
-const agboss = (
-  args: readonly string[],
-): { status: number | null; stdout: string; stderr: string } => {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
-  delete env.CI;
-  delete env.AGBOSS_NO_STAR;
-  const result = spawnSync(process.execPath, ["--import", "tsx", main, ...args], {
-    cwd: cliRoot,
-    encoding: "utf8",
-    env,
-  });
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-};
+/**
+ * `agboss` from source in a child process (one copy of the framework): stderr is a pipe, not a terminal, and neither `CI`
+ * nor `AGBOSS_NO_STAR` is passed, so only "not a terminal" hides the line. Asynchronous: three synchronous children in a
+ * row held the worker's event loop 18-21 s on CI, near vitest's 60 s worker RPC deadline (#1587, #1635).
+ */
+const agboss = (args: readonly string[]): Promise<AgbossCall> => agbossProcess(args, cliRoot);
 
 describe("the star line (#129)", () => {
   it("AC1: shown on a terminal without flags or env", () => {
@@ -80,18 +71,18 @@ describe("the star line (#129)", () => {
     expect(stderr.lines).toEqual([]);
   });
 
-  it("AC2: agboss help (not a terminal) — no star line on stdout or stderr", () => {
-    const result = agboss(["help"]);
+  it("AC2: agboss help (not a terminal) — no star line on stdout or stderr", async () => {
+    const result = await agboss(["help"]);
 
-    expect(result.status).toBe(0);
+    expect(result.code).toBe(0);
     expect(result.stdout).toContain("Usage: agboss <command>");
     expect(`${result.stdout}${result.stderr}`).not.toContain(STAR_LINE);
   });
 
-  it("AC2: agboss describe (not a terminal) — no star line on stdout or stderr", () => {
-    const result = agboss(["describe", "--application", workflow]);
+  it("AC2: agboss describe (not a terminal) — no star line on stdout or stderr", async () => {
+    const result = await agboss(["describe", "--application", workflow]);
 
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.code, result.stderr).toBe(0);
     expect(result.stdout).toContain("researcher");
     expect(`${result.stdout}${result.stderr}`).not.toContain(STAR_LINE);
   });
@@ -127,10 +118,10 @@ describe("the star line (#129)", () => {
     expect(stderr.lines).toEqual(['Unknown command "nope".\n', `${STAR_LINE}\n`]);
   });
 
-  it("AC3: agboss with an unknown command exits with the usage code 2 (#198)", () => {
-    const result = agboss(["nope"]);
+  it("AC3: agboss with an unknown command exits with the usage code 2 (#198)", async () => {
+    const result = await agboss(["nope"]);
 
-    expect(result.status).toBe(2);
+    expect(result.code).toBe(2);
     expect(result.stderr).toContain('agboss nope: unknown command "nope" — see agboss help');
   });
 
