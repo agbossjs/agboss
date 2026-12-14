@@ -13,6 +13,7 @@ import {
 } from "../execution-hold.js";
 import { pauseMarksOf } from "./sqlite-pause.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 
 /**
  * The framework's hold (#1458) on a SQLite file (#1458, ADR-0040): the columns `hold_reason`, `hold_build`,
@@ -45,6 +46,8 @@ function raisedHold(
     readonly transition?: NewStatusTransition | undefined;
   },
 ): FrameworkHold {
+  // an erased tree takes no hold and no history row (#1604)
+  refusedIfErased(database, tree, "raiseFrameworkHold");
   const wasHeld = pauseMarksOf(database, tree).hold !== undefined;
   const lease = database
     .prepare(
@@ -101,6 +104,7 @@ export function latchedHoldLiftOn(
 ): FrameworkHold | undefined {
   return connection.transaction(() => {
     const { database } = connection;
+    refusedIfErased(database, tree, "latchHoldLift");
     database
       .prepare(
         `UPDATE agboss_tree_fences SET lift_at = COALESCE(lift_at, ?)
@@ -119,6 +123,7 @@ export function clearedHoldOn(
 ): void {
   connection.transaction(() => {
     const { database } = connection;
+    refusedIfErased(database, tree, "clearFrameworkHold");
     if (pauseMarksOf(database, tree).hold === undefined) return;
     database
       .prepare(

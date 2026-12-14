@@ -33,23 +33,24 @@ import {
 export abstract class SqliteHoldLeases extends SqliteClusterMirror {
   protected abstract readonly clock: Pick<StoreClock, "now">;
 
-  raiseFrameworkHold(
+  async raiseFrameworkHold(
     tree: ExecutionTree,
     request: FrameworkHoldRequest,
     transition?: NewStatusTransition,
   ): Promise<FrameworkHold> {
-    return Promise.resolve(
-      raisedHoldOn(this.connection, tree, { request, now: this.clock.now().getTime(), transition }),
-    );
+    return raisedHoldOn(this.connection, tree, {
+      request,
+      now: this.clock.now().getTime(),
+      transition,
+    });
   }
 
-  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    return Promise.resolve(latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime()));
+  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime());
   }
 
-  clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
     clearedHoldOn(this.connection, tree, { now: this.clock.now().getTime(), transition });
-    return Promise.resolve();
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {

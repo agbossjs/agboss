@@ -3,6 +3,7 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 import { isStartBlockedInMemory } from "./in-memory-erasure.js";
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 import {
   assertSteerable,
   claimedSteerOf,
@@ -86,6 +87,8 @@ export function clearedInMemorySteer(
   tree: ExecutionTree,
   steerId: string,
 ): PendingSteer | undefined {
+  // an erased tree's row takes no write but markErased's (#1604)
+  refusedIfErasedInMemory(database, tree, "clearSteer");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const steer = stored?.pendingSteer;

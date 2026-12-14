@@ -41,6 +41,8 @@ export default defineConfig({
       "tests/infrastructure/cluster-lease-erasure.test.ts",
       // #1529: the directive's operations handed to the database as they are
       "tests/infrastructure/cluster-steer.test.ts",
+      // #1604: an erased tree's marks refused on both tree-fence rows, through the lease contract
+      "tests/infrastructure/erased-marks-stores.test.ts",
       // #1529: a 0.1.2 file gains pending_steer at open, by its shape
       "tests/infrastructure/sqlite/sqlite-schema-migration.test.ts",
       "tests/application/cluster-fence-pairing.test.ts",

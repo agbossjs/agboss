@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import {
   ClusterExecutionLeaseRepository,
   type ClusterLeaseCoordinator,
@@ -102,6 +103,25 @@ describe("#1601: the in-memory cluster erases a tree's cached pause reason, for 
     expect(cluster.pushedMarksOf(TREE)).toBeUndefined();
     await coordinator.publishMarks(TREE, pausedTo(REASON));
     expect(cluster.pushedMarksOf(TREE)?.pause).toStrictEqual({ mode: InterruptMode.AfterStep });
+  });
+
+  it("#1604: drops the hold it cached with the reason, and a later push keeps no hold either — another tree's hold stays", async () => {
+    const cluster = new InMemoryCluster(() => new Date(0));
+    const coordinator = cluster.coordinatorOf("i-1");
+    const hold = { reason: HoldReason.NoCompatibleBuild, heldAt: 5, liftAt: null, holdEpoch: 2 };
+    await coordinator.publishMarks(TREE, { ...pausedTo(REASON), hold, fencedThroughToken: 4 });
+    await coordinator.publishMarks(OTHER, { isCancelRequested: false, hold });
+
+    await coordinator.markErased(TREE);
+
+    expect(cluster.pushedMarksOf(TREE)).toStrictEqual({
+      isCancelRequested: false,
+      pause: { mode: InterruptMode.AfterStep },
+      fencedThroughToken: 4,
+    });
+    expect(cluster.pushedMarksOf(OTHER)).toStrictEqual({ isCancelRequested: false, hold });
+    await coordinator.publishMarks(TREE, { isCancelRequested: true, hold });
+    expect(cluster.pushedMarksOf(TREE)).toStrictEqual({ isCancelRequested: true });
   });
 
   it("rejects while the cluster is down, erasing nothing", async () => {

@@ -16,6 +16,7 @@ import {
   supersededOf,
 } from "../steer-rows.js";
 import { isStartBlocked } from "./sqlite-erasure-claim.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 
 /**
  * A tree's pending directive on a SQLite file (#1529): the column `pending_steer` of its row of
@@ -131,6 +132,8 @@ export function clearedSqliteSteer(
   tree: ExecutionTree,
   steerId: string,
 ): PendingSteer | undefined {
+  // an erased tree's row takes no write but markErased's (#1604)
+  refusedIfErased(database, tree, "clearSteer");
   const stored = sqliteSteerOf(database, tree);
   if (stored?.steerId !== steerId) return undefined;
   written(database, tree, null);

@@ -85,9 +85,11 @@ export function markedInMemoryErased(
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const was = stored?.erasedAt !== undefined;
-  // the free text of the row goes: the pause's reason and the pending directive (#1529)
+  // the free text of the row goes: the pause's reason and the pending directive (#1529); the framework's hold too
+  // (#1604: an erased tree is held by nobody), its epoch and the fence kept — they only rise
   const { externalPause, ...rest } = stored ?? {};
   Reflect.deleteProperty(rest, "pendingSteer");
+  Reflect.deleteProperty(rest, "hold");
   database.treeFences.set(key, {
     ...rest,
     ...(externalPause === undefined ? {} : { externalPause: { mode: externalPause.mode } }),

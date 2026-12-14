@@ -3,6 +3,7 @@ import { z } from "zod";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import type { PauseMarks, PauseRequest } from "../execution-lease-contract.js";
 import { HoldReason, type FrameworkHold } from "../execution-hold.js";
 
@@ -123,6 +124,8 @@ export function markedPaused(
     readonly transition?: NewStatusTransition;
   },
 ): void {
+  // an erased tree never takes an operator's reason back, nor a history row (#1604)
+  refusedIfErased(database, tree, "requestPause");
   const wasPaused = rowOf(database, tree)?.is_externally_paused === 1;
   const reason = pause.request.reason === undefined ? null : JSON.stringify(pause.request.reason);
   const isImmediate = pause.request.mode === InterruptMode.Immediate;
@@ -163,6 +166,7 @@ export function liftedPause(
   tree: Tree,
   lift: { readonly now: number; readonly transition?: NewStatusTransition },
 ): void {
+  refusedIfErased(database, tree, "unpause");
   if (rowOf(database, tree)?.is_externally_paused !== 1) return;
   database
     .prepare(

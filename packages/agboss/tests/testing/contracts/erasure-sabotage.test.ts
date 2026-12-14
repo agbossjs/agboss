@@ -16,6 +16,7 @@ import type {
 import type { StoreErasure } from "../../../src/infrastructure/execution-erasure.js";
 import { ErasureKind, isErasable } from "../../../src/infrastructure/execution-erasure.js";
 import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
+import type { SqliteConnection } from "../../../src/infrastructure/sqlite/sqlite-connection.js";
 
 /** `store` with its member `name` replaced. */
 function overriding<T extends object>(store: T, name: string, replacement: unknown): T {
@@ -175,6 +176,53 @@ describe("#1472: stores broken on purpose fail the erasure contract", () => {
     const target = holding(() => []);
     const text = await failureOf(target, "no rows");
     expect(text).toContain("proves nothing");
+  });
+});
+
+describe("#1604: a lease store that writes an operator's pause onto an erased tree fails the erasure contract", () => {
+  /** SQLite's pause before #1604: the reason and the mark written whatever `erased_at` says. */
+  const writesAfterErasure = broken((stores) => {
+    const connection = Reflect.get(stores.leases, "connection") as SqliteConnection;
+    const pausedAnyway = (
+      tree: { tenantId: string; rootExecutionId: string },
+      request: { reason?: string },
+    ) => {
+      connection.database
+        .prepare(
+          `UPDATE agboss_tree_fences SET is_externally_paused = 1, external_pause_reason = ?
+           WHERE tenant_id = ? AND root_execution_id = ?`,
+        )
+        .run(JSON.stringify(request.reason ?? null), tree.tenantId, tree.rootExecutionId);
+      return Promise.resolve();
+    };
+    return { ...stores, leases: overriding(stores.leases, "requestPause", pausedAnyway) };
+  });
+
+  it("fails the pause's late-writer case, naming the reason left in agboss_tree_fences", async () => {
+    const [late] = erasureCases(writesAfterErasure).filter((one) =>
+      one.name.startsWith("an operator's pause of the lease store"),
+    );
+    if (late === undefined)
+      throw new Error("the erasure contract has no late pause of the lease store");
+
+    const error: unknown = await late.run().then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("written after the erasure");
+    expect((error as Error).message).toContain(
+      "leases.pauseReason of t-a/o-1 @ agboss_tree_fences",
+    );
+  });
+
+  it("the core's SQLite lease store passes the lease store's late-writer cases", async () => {
+    const late = erasureCases(sqliteErasureTarget()).filter((one) =>
+      one.name.includes("of the lease store"),
+    );
+    expect(late).toHaveLength(4);
+    for (const one of late) await one.run();
   });
 });
 

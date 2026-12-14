@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { InterruptMode } from "../../app/interrupt-types.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import type { TreeMarks } from "../execution-lease-contract.js";
 import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
 
@@ -40,6 +41,8 @@ export function markedStopRequested(
     readonly transition?: NewStatusTransition;
   },
 ): void {
+  // an erased tree takes no mark and no history row (#1604)
+  refusedIfErased(database, tree, "requestStop");
   const before = stopModeOf(database, tree);
   const isEscalated = before === InterruptMode.AfterStep && stop.mode === InterruptMode.Immediate;
   if (before !== undefined && !isEscalated) return;

@@ -18,7 +18,7 @@ interface ClusterRow {
   isRetired: boolean;
   marks: TreeMarks | undefined;
   pushes: number;
-  /** Erased for good (#1601): no pause reason is kept for the tree again. */
+  /** Erased for good (#1601, #1604): no pause reason and no framework hold is kept for the tree again. */
   isErased: boolean;
 }
 
@@ -127,9 +127,13 @@ const isLive = (row: ClusterRow, now: Date): boolean =>
 const isSame = (row: ClusterRow, lease: ExecutionLease): boolean =>
   row.lease?.token === lease.token && row.lease.holderInstanceId === lease.holderInstanceId;
 
-/** The marks without the pause's free-text reason (#1601). */
-const withoutReason = (marks: TreeMarks): TreeMarks =>
-  marks.pause === undefined ? marks : { ...marks, pause: { mode: marks.pause.mode } };
+/** The marks an erased tree keeps: no pause's free-text reason (#1601), no framework hold (#1604). */
+function erasedMarksOf(marks: TreeMarks): TreeMarks {
+  if (marks.pause?.reason === undefined && marks.hold === undefined) return marks;
+  const { pause, ...kept } = marks;
+  Reflect.deleteProperty(kept, "hold");
+  return pause === undefined ? kept : { ...kept, pause: { mode: pause.mode } };
+}
 
 class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
   constructor(
@@ -227,8 +231,9 @@ class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
   publishMarks(tree: ExecutionTree, marks: TreeMarks): Promise<void> {
     this.cluster.assertUp();
     const row = this.cluster.row(tree);
-    // an erased tree's push keeps every mark but the reason: one read before the erasure may land after it (#1601)
-    row.marks = row.isErased ? withoutReason(marks) : marks;
+    // an erased tree's push keeps every mark but the reason and the hold: one read before the erasure may land after
+    // it (#1601, #1604)
+    row.marks = row.isErased ? erasedMarksOf(marks) : marks;
     row.pushes += 1;
     return Promise.resolve();
   }
@@ -237,7 +242,7 @@ class InMemoryClusterCoordinator implements ClusterLeaseCoordinator {
     this.cluster.assertUp();
     const row = this.cluster.row(tree);
     row.isErased = true;
-    if (row.marks !== undefined) row.marks = withoutReason(row.marks);
+    if (row.marks !== undefined) row.marks = erasedMarksOf(row.marks);
     return Promise.resolve();
   }
 }

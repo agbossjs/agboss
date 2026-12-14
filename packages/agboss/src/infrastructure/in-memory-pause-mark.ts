@@ -3,6 +3,7 @@ import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import type { PauseMarks, PauseRequest } from "./execution-lease-contract.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
 
 /**
  * A tree's external pause on its in-memory fence row (#1341c, #1336): `externalPause` while an
@@ -20,6 +21,8 @@ export function pausedInMemory(
     readonly transition?: NewStatusTransition;
   },
 ): Promise<void> {
+  // an erased tree never takes an operator's reason back, nor a history row (#1604)
+  refusedIfErasedInMemory(database, tree, "requestPause");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const { request } = pause;
@@ -60,6 +63,7 @@ export function unpausedInMemory(
   tree: ExecutionTree,
   lift: { readonly now: number; readonly transition?: NewStatusTransition },
 ): Promise<void> {
+  refusedIfErasedInMemory(database, tree, "unpause");
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   if (stored?.externalPause === undefined) return Promise.resolve();

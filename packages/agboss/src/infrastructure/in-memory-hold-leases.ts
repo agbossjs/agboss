@@ -28,33 +28,28 @@ const steers = () => lazyLoad(import("./in-memory-steer.js"));
 export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
   protected abstract readonly clock: Pick<StoreClock, "now">;
 
-  raiseFrameworkHold(
+  async raiseFrameworkHold(
     tree: ExecutionTree,
     request: FrameworkHoldRequest,
     transition?: NewStatusTransition,
   ): Promise<FrameworkHold> {
     const now = this.clock.now().getTime();
-    return Promise.resolve(
-      raisedInMemoryHold(this.database, tree, {
-        request,
-        now,
-        ...(transition ? { transition } : {}),
-      }),
-    );
+    return raisedInMemoryHold(this.database, tree, {
+      request,
+      now,
+      ...(transition ? { transition } : {}),
+    });
   }
 
-  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    return Promise.resolve(
-      latchedInMemoryHoldLift(this.database, tree, this.clock.now().getTime()),
-    );
+  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return latchedInMemoryHoldLift(this.database, tree, this.clock.now().getTime());
   }
 
-  clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
     clearedInMemoryHold(this.database, tree, {
       now: this.clock.now().getTime(),
       ...(transition ? { transition } : {}),
     });
-    return Promise.resolve();
   }
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
