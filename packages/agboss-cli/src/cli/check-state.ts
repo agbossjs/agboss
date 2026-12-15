@@ -1,9 +1,3 @@
-import { existsSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import type { CommandContext } from "./context.js";
-import { componentsOf, isFramework } from "../analysis/components.js";
-import { reachableFiles } from "../analysis/module-graph.js";
-import { openProjectSource, reachedInProject } from "./project-source.js";
 import {
   allowsInProcessState,
   stateOf,
@@ -11,6 +5,7 @@ import {
   type StateKind,
 } from "../analysis/state.js";
 import type { CheckProblem } from "./check-problems.js";
+import type { ComponentSource } from "./component-source.js";
 
 /**
  * `agboss check` and statelessness (#1460, a rule of the language layer, #1464): another instance
@@ -38,14 +33,6 @@ const WHAT: Readonly<Record<StateKind, string>> = {
 const WHY =
   "another instance — or this one after a restart — would not have it: keep data that outlive a step in the graph state, and caches or deduplication in a service over external storage";
 
-/** The folder of the nearest `package.json` above the file; undefined when there is none. */
-function projectRootOf(file: string): string | undefined {
-  for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    if (dirname(dir) === dir) return undefined;
-  }
-}
-
 function problemOf(shown: (file: string) => string, found: StateFinding): CheckProblem {
   const writer = found.writer === undefined ? "" : `, written by \`${found.writer}\``;
   const what = WHAT[found.kind].replace("{name}", found.name);
@@ -57,33 +44,15 @@ function problemOf(shown: (file: string) => string, found: StateFinding): CheckP
   };
 }
 
-/** The state the application's components keep. */
-export function stateProblems({
-  context,
-  applicationFile,
-}: {
-  readonly context: CommandContext;
-  readonly applicationFile: string;
-}): Promise<CheckProblem[]> {
-  const root = projectRootOf(applicationFile);
-  if (root === undefined) return Promise.resolve([]);
-  const start = relative(root, applicationFile).split("\\").join("/");
-  // a component's decorator is imported from the framework: when no source the application reaches
-  // imports it there is no component, and no program is opened — the framework's own fixtures reach
-  // its every source, ~1,400 files a program would parse, bind and check on every `agboss check`
-  if (![...reachedInProject({ root, files: [start] })].some(isFramework))
-    return Promise.resolve([]);
-  const project = openProjectSource({ root, files: [start] });
-  const reached = new Set(reachableFiles(project, start));
-  const all = componentsOf(project);
-  const classes = new Set(all.map((one) => one.declaration));
-  const shown = (file: string): string => relative(context.io.cwd, resolve(root, file));
-  return Promise.resolve(
-    all
-      .filter((component) => reached.has(component.file) && !allowsInProcessState(component))
-      .flatMap((component) =>
-        stateOf(project, component, (statement) => classes.has(statement as never)),
-      )
-      .map((found) => problemOf(shown, found)),
-  );
+/** The state the application's components keep; none when it reaches no component source. */
+export function stateProblems(source: ComponentSource | undefined): CheckProblem[] {
+  if (source === undefined) return [];
+  const { project, reached, components, shown } = source;
+  const classes = new Set(components.map((one) => one.declaration));
+  return components
+    .filter((component) => reached.has(component.file) && !allowsInProcessState(component))
+    .flatMap((component) =>
+      stateOf(project, component, (statement) => classes.has(statement as never)),
+    )
+    .map((found) => problemOf(shown, found));
 }

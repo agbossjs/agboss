@@ -1,11 +1,6 @@
-import { existsSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import type { CommandContext } from "./context.js";
-import { componentsOf } from "../analysis/components.js";
 import { effectFindingsOf } from "../analysis/effects.js";
-import { reachableFiles } from "../analysis/module-graph.js";
-import { openProjectSource } from "./project-source.js";
 import type { CheckProblem } from "./check-problems.js";
+import type { ComponentSource } from "./component-source.js";
 
 /**
  * `agboss check` and effects, the half that reads source (#1459, a rule of the language layer,
@@ -18,35 +13,15 @@ import type { CheckProblem } from "./check-problems.js";
  * `[effect.read-only-reaches-write]`, …) run in the assembly.
  */
 
-/** The folder of the nearest `package.json` above the file; undefined when there is none. */
-function projectRootOf(file: string): string | undefined {
-  for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    if (dirname(dir) === dir) return undefined;
-  }
-}
-
-/** The effect findings of the application's components. */
-export function effectProblems({
-  context,
-  applicationFile,
-}: {
-  readonly context: CommandContext;
-  readonly applicationFile: string;
-}): Promise<CheckProblem[]> {
-  const root = projectRootOf(applicationFile);
-  if (root === undefined) return Promise.resolve([]);
-  const start = relative(root, applicationFile).split("\\").join("/");
-  const project = openProjectSource({ root, files: [start] });
-  const reached = new Set(reachableFiles(project, start));
-  const components = componentsOf(project).filter((one) => reached.has(one.file));
-  const shown = (file: string): string => relative(context.io.cwd, resolve(root, file));
-  return Promise.resolve(
-    effectFindingsOf(project, components).map((found) => ({
-      file: shown(found.file),
-      line: found.line,
-      code: found.code,
-      message: found.message,
-    })),
-  );
+/** The effect findings of the application's components; none when it reaches no component source. */
+export function effectProblems(source: ComponentSource | undefined): CheckProblem[] {
+  if (source === undefined) return [];
+  const { project, reached, shown } = source;
+  const components = source.components.filter((one) => reached.has(one.file));
+  return effectFindingsOf(project, components).map((found) => ({
+    file: shown(found.file),
+    line: found.line,
+    code: found.code,
+    message: found.message,
+  }));
 }
