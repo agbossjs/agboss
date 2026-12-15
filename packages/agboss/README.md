@@ -28,18 +28,18 @@
 
 ## Which packages are there?
 
-| Package                                                              | Version | Role                                                                                                                                        |
-| -------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.3   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                                     |
-| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.3   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                          |
-| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.3   | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans          |
-| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.3   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))                      |
-| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.3   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                         |
-| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.3   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))                 |
-| [`@agboss/mysql`](https://www.npmjs.com/package/@agboss/mysql)       | 0.1.3   | MySQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/mysql))                              |
-| [`@agboss/github`](https://www.npmjs.com/package/@agboss/github)     | 0.1.3   | GitHub channel transport: a `@Channel` over a signed webhook listener, no vendor SDK ([repository](https://github.com/agbossjs/github))     |
-| [`@agboss/telegram`](https://www.npmjs.com/package/@agboss/telegram) | 0.1.3   | Telegram channel transport: a `@Channel` over a signed webhook listener, no vendor SDK ([repository](https://github.com/agbossjs/telegram)) |
-| [`@agboss/slack`](https://www.npmjs.com/package/@agboss/slack)       | 0.1.3   | Slack channel transport: a `@Channel` over a signed webhook listener, no vendor SDK ([repository](https://github.com/agbossjs/slack))       |
+| Package                                                              | Version | Role                                                                                                                                                                                |
+| -------------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.3   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                                                                             |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.3   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                                                                  |
+| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.3   | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans                                                  |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.3   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))                                                              |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.3   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                                                                 |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.3   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))                                                         |
+| [`@agboss/mysql`](https://www.npmjs.com/package/@agboss/mysql)       | 0.1.3   | MySQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/mysql))                                                                      |
+| [`@agboss/github`](https://www.npmjs.com/package/@agboss/github)     | 0.1.3   | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK ([repository](https://github.com/agbossjs/github)) |
+| [`@agboss/telegram`](https://www.npmjs.com/package/@agboss/telegram) | 0.1.3   | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK ([repository](https://github.com/agbossjs/telegram))               |
+| [`@agboss/slack`](https://www.npmjs.com/package/@agboss/slack)       | 0.1.3   | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK ([repository](https://github.com/agbossjs/slack))                                |
 
 ## Which LangGraph and LangChain versions are supported?
 
