@@ -74,13 +74,13 @@ const evidenceOf = (plan: TriagePlan, candidate: Candidate): readonly IntentEvid
     summary: `${String(cluster.caseIds.length)} approved case(s) of ${plan.suite} sorted by a person as an intended change (eval triage)`,
   }));
 
-/** A new id: the cohorts and the day, never taken twice. */
-function freshId(candidate: Candidate, today: string, taken: (id: string) => boolean): string {
-  const base = `${slugOf(candidate.cohorts)}-${today}`;
-  for (let n = 1; ; n += 1) {
-    const id = n === 1 ? base : `${base}-${String(n)}`;
-    if (!taken(id)) return id;
-  }
+/**
+ * A new id: the cohorts and the day (`base`), then `base-2`, `base-3`…, never taken twice. A recursion, never a loop: a
+ * `taken` that is always true never ends a synchronous loop, while the call stack ends a recursion with a `RangeError`.
+ */
+function freshId(base: string, taken: (id: string) => boolean, n = 1): string {
+  const id = n === 1 ? base : `${base}-${String(n)}`;
+  return taken(id) ? freshId(base, taken, n + 1) : id;
 }
 
 /** What a draft is made from. */
@@ -116,7 +116,7 @@ export function draftOf(
       },
     };
   }
-  const id = freshId(candidate, input.today, (one) => {
+  const id = freshId(`${slugOf(candidate.cohorts)}-${input.today}`, (one) => {
     const item = itemOf(candidate.workflow, one);
     return input.existing.has(item) || used.has(item);
   });
