@@ -10,6 +10,386 @@ with every breaking change, its reason and the migration — is the Wiki's
 entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced here too
 ([`SECURITY.md`](SECURITY.md)).
 
+## [0.1.3] — 2026-12-15
+
+### Changed
+
+- **`agboss generate openapi` writes code that passes the 0.1.2 effect, timeout and test gates** (#1526):
+  the client is one `@AllowAmbientEffects @Injectable({ effect: "writes-external", injectAs })` class
+  served through up to three abstract ports — `<Name>ApiReadPort` (`reads`), `<Name>ApiIdempotentWritePort`
+  (`writes-idempotent`) and `<Name>ApiExternalWritePort` (`writes-external`) — and each tool injects the one
+  port its method needs, with `timeout: seconds(30)`. `GET` / `HEAD` / `OPTIONS` are `effect: "read-only"`;
+  `PUT` / `DELETE` are `effect: "idempotent"` behind `Idempotency.fenced`; a `POST` / `PATCH` whose operation
+  declares an `Idempotency-Key` / `X-Idempotency-Key` header (or the new `--idempotency-header <Name>`) is
+  `effect: "idempotent"` behind `Idempotency.sendOnce` with `OutboundRecovery.replayWithin(hours(24))` and the
+  step's `call.idempotencyKey` as the header; any other write is `effect: "at-least-once"` with a `reason` and a
+  commented upgrade to `sendOnce` + `OutboundRecovery.permanentLookup`. A bare write is never called
+  idempotent. The document's global `security` (`http` bearer / basic, `apiKey` in a header or the query)
+  becomes a `secret("<NAME>_API_KEY")` key of the application's `defineEnv` (`src/config/app.env.ts`), read by
+  the client. The generator also writes the client's service test beside each tool's test. Re-generate an
+  earlier client with `--force`. No other migration.
+- **A cancel of a held tree is bound to its hold, in the lease store** (#1552): `ExecutionLeaseRepository.requestCancel`
+  takes a third argument, `CancelRequestOptions { expectedHoldEpoch? }`, and resolves a `boolean`. With
+  `expectedHoldEpoch` the cancel mark (and its status-history row) is written only while, under the row's lock, the tree
+  is held at exactly that epoch with no lift latched (`hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch =
+  :expected`); otherwise it resolves `false` and writes nothing. `app.cancelHeld` / `agboss holds cancel` and the hold
+  policy's `ttl` pass it, so a tree an operator or the policy lifted — or a later pass held again — is never cancelled by
+  a cancel decided on the hold before. Without the option it marks as before and resolves `true`. Migration for a store
+  of your own: accept the third argument (`CancelRequestArgs`), apply the predicate in the mark's transaction and return
+  whether the mark is set; the lease contract (`executionLeaseContract`) checks it. No column changes.
+
+### Added
+
+- **The eval discipline's last gates: `model-switch`, a limit per period and notifications** (#726). `agboss gate run
+  model-switch --base-profile <A> --candidate-profile <B> [--shadow-report <file>]` compares two profiles of one build: the
+  candidate's `agboss.shadow-replay` report first, at $0, against `gates.model-switch.shadow` (`maxNewErrorRate`,
+  `maxDivergedBoundaryRate`, `maxRouteChangedRate`, `maxJudgePassRateDrop` over `shadow-replay --judges`, `minReplayed`) — a
+  missing report is `gate.shadow-report-missing`, one of another profile, cut short, too small or committed to the
+  repository `gate.shadow-report-invalid` (exit 7) — then the suites under both profiles through `eval matrix`'s machinery
+  (no replay cache): a regressed case or cohort, a Pareto budget or `maxCostIncreasePct` passed is exit 5
+  (`eval.model-switch-regressed`). `maxSpendPerPeriod` (a gate's, or `eval.maxSpendPerPeriod` for every gate; `calendar-day |
+  calendar-week | calendar-month` or a rolling `48h` / `7d`) is kept in `spendStore` (`local-disk` under `.agboss/`, or `s3`
+  with the process's `AWS_*` credentials): one immutable reservation and settlement per run attempt (`GITHUB_RUN_ID`,
+  `GITHUB_RUN_ATTEMPT`), the stage's limits clamped to what the window has left, nothing left exit 8 at $0
+  (`eval.period-budget-exceeded`), an unreadable ledger exit 8 (`eval.spend-ledger-unavailable`), a limit with no store
+  `[gate.period-budget-needs-store]` (exit 7). `notify: { channel: github | slack | telegram, dedupeBy }` tells a failed gate:
+  on GitHub one issue per gate and suite, commented on while open; an inconclusive run (exit 8) is never told. Wiki:
+  Eval-Discipline. No migration.
+- **`agboss eval matrix --profiles <base,cand…>` compares profiles across suites in one run** (#1476, part of #861,
+  prerequisite of #726): the same `@EvalSuite`s under a base profile and one or more candidates, on one `SpendMeter` shared by
+  every profile, suite, judge and variant (`--max-spend`, `--max-tokens`; the cap reached is exit 8, `eval.budget-exceeded`, and
+  a profile it cut short or never started is never compared). Prints and returns pass@k, pass^k, USD, tokens and latency p50 /
+  p95 per profile, each candidate's Pareto standing against the base and each cohort's pass rate, with `compareEvalRuns` per
+  suite; a diagnostic (exit 0, the regressions in `result.comparisons`) that reads and writes no baseline and no profile file.
+  Each profile's judges are verified on its own models (the Judge Gate's verdict cache is off for the matrix) and
+  `[judge.same-model-family]` is checked per profile. `modelFamilyOf` joins `@agboss/core/internal`. The `agboss-evolve` skill
+  documents it (Playbook 5). No migration.
+- **`agboss eval shadow-replay` replays kept production executions through a candidate build in a frozen world** (#1477, part
+  of #861): an `agboss executions export` (`--records`) or the live history, read-only (`--tenant`, `--all-tenants`), through
+  `--profile <candidate>` — every `@Tool`, `@Action`, `@Rag`, `@McpServer` call and MCP facade answers from a per-execution
+  cassette of what that execution did (a call it never made with those arguments halts the replay, `eval.cassette-miss`), A2A
+  and channel delivery never leave the process, each pause takes its kept answer, only a `@ModelProvider`'s own requests reach
+  the network (`eval.network-blocked`: `fetch`, `node:http(s)`, `net`, `tls`, UDP, DNS, a child process), the stores are in memory, the business clock is
+  pinned at each execution's start, and masked PII becomes deterministic surrogates under the project's salt (#885). Each replay
+  is a `ShadowDivergenceKind` — `matched`, `route-changed`, `diverged-boundary`, `new-pause`, `missing-pause`, `new-error`,
+  `resolved-error` — and the report (`agboss.shadow-replay`, structure only) adds the shifts by route and start and both sides'
+  USD, tokens and latency. A cap is required (`--max-spend` or `--max-tokens`, exit 2 without one); reaching it before every
+  selected execution ran is exit 8. Compacted, running and operator-stopped executions are skipped and counted. The
+  `agboss-evolve` skill documents it (Playbook 5). `shadowReplay` and the `Shadow*` types join `@agboss/core/internal`. No
+  migration.
+- **`AnthropicDriver`: Anthropic's own API, with no SDK** (#1517): `AnthropicDriver({ apiKey: secret("ANTHROPIC_API_KEY"), baseUrl?, anthropicVersion?, betas?, headers? })`
+  speaks `POST /v1/messages` (JSON and server-sent events) and `GET /v1/models` over the provider's connection, so
+  every call runs under its timeout, retry policy, rate limit and breaker. What the OpenAI-compatible shims lose it
+  keeps: up to four automatic `cache_control` breakpoints under `PromptCaching.on()` (the last tool, the system
+  prompt, the last two turns; `ttl: "1h"` for `CacheRetention.OneHour`), `thinking` blocks with their signatures
+  across a tool loop (stripped when a `fallback` of another dialect takes the conversation over), native image and
+  PDF blocks, and the served model (`message.model`) for the snapshot guard. `Reasoning.on({ budget })` sends
+  `thinking: { type: "enabled", budget_tokens }` with `max_tokens = maxTokens + budget.tokens`; `Reasoning.on({ effort })`
+  sends `thinking: { type: "adaptive" }` and `output_config.effort` (`xhigh` is the API's `max`). `TokenUsage.inputTokens`
+  counts the cached tokens (`input_tokens + cache_read + cache_creation`), a stream that fails mid-way charges what
+  `message_start` reported, and `ModelPrice.cacheWrite1hPerMillion` prices the one-hour cache writes (a call that wrote
+  to the one-hour cache with no such price fails closed). The stream guard and the provider's `perMinute.tokens`
+  read Anthropic's events and usage. Fail-closed readings: `Reasoning.on` with a budget and an effort together is refused
+  (the API takes one), a budget under 1024 tokens is refused, a call that wrote to the one-hour cache with no
+  `cacheWrite1hPerMillion` fails instead of pricing it as a five-minute write, and a tool turn another provider began
+  (a fallback took over mid-turn, so there is no signed thinking block to continue) goes on without thinking and with
+  `max_tokens = maxTokens`; no `temperature` is sent beside thinking, which the API does not take. No migration.
+- **`GeminiDriver` and `VertexGeminiDriver`: Gemini's own API, on no SDK** (#1518): `GeminiDriver({ apiKey,
+  baseUrl?, headers? })` speaks Google AI Studio and `VertexGeminiDriver({ project, location, credentials,
+  tokenUrl?, headers? })` the same wire on Vertex AI (a region or `global`), authenticated by a
+  service-account key exchanged for an OAuth2 token with an RS256 assertion signed by `node:crypto` — no
+  `@google/genai`, no `google-auth-library`, nothing read from the machine's own credentials. Tool calls
+  (with Gemini 3's `thoughtSignature` kept on the call for the model that signed it), `Reasoning.on({ budget })`
+  as `thinkingBudget` and `Reasoning.on({ effort })` as `thinkingLevel`, images, PDFs, audio and video as
+  `inlineData`, a JSON-schema `response_format` as `responseJsonSchema`, streamed and plain calls, the observed
+  `modelVersion` for the sealed `modelSnapshot`, and exact usage: the thinking tokens are billed as output
+  (`candidatesTokenCount + thoughtsTokenCount`) and the cached ones read from `cachedContentTokenCount`.
+  The token is refreshed single-flight on the runtime clock; a malformed key fails the start and
+  `agboss gate check --models` without showing any of it. The streamed-answer guard now reads Gemini's events
+  (a candidate's `finishReason` ends them, an `{ error }` is classified by Google's status word), the
+  provider's token rate limit reads `totalTokenCount`, and `PromptCaching.on(…)` set on purpose on a model
+  that has no caching to set is now `model.unsupported-setting` (the provider's automatic caching stays
+  silent). No migration.
+- **`ModelKind.Embeddings`: embeddings drivers, the injectable `Embeddings`, and `@Rag({ embeddingModel, dimensions })`**
+  (#1519): three zero-SDK drivers — `OpenAiCompatibleEmbeddingsDriver` (`/embeddings`: OpenAI, Ollama, vLLM, TEI,
+  LiteLLM), `GeminiEmbeddingsDriver` (AI Studio's `batchEmbedContents`) and `VertexGeminiEmbeddingsDriver` (Vertex AI's
+  `predict`, signed in as the Gemini driver is) — serve a `ModelKind.Embeddings` `@ModelProvider`, which takes
+  `timeout` and no `maxStreamDuration` (and no `fallback`). `deps: [Embeddings]` gives `embed(model, texts, options)`,
+  `embedQuery` and `embedDocuments`: texts split into requests of the driver's `maxBatchSize` (default 100), every
+  request under the provider's retry policy, rate limit and breaker, its vectors checked (order, finite numbers, the
+  `dimensions` asked), its input tokens priced from the provider's table and charged to the step or the tool call at
+  once — inside a `@Rag`'s `retrieve` / `index`, by the pipeline, once. Each request's worst case (one token per UTF-8
+  byte) is checked against the budgets before it is sent, so the request that would exhaust one is never sent
+  (`LimitError.Budget`); a model with no price is never sent either (`ConfigError.ModelCost`, `model.no-price` at
+  start). `@Rag({ embeddingModel, dimensions, embeddingProvider? })` is checked at assembly — the one embeddings
+  provider that serves the model, else `[model.unserved-embedding-model]`; a chat provider named for it
+  `[model.incompatible-provider]`; `[rag.invalid-dimensions]` — and is a model use `ragEmbeddings.<rag>`, in
+  `describe`, `configHash` and the build manifest (`<workflow>/embeddings:<rag>`). Tests: `mockEmbeddings(model,
+  deterministicHashVector(n))` and VCR cassettes that record and replay embeddings batches. `ragSourceContract` adds
+  three cases: deterministic `${source}#${chunkIndex}` ids, and `deleteScope` of one scope and of a whole tenant. A
+  source of a `Tenant`, `Owner` or `Custom` scope without `deleteScope`, or whose results carry no such ids, now fails
+  those cases.
+- **A channel's `poll()` can say who answered, and hand on a person's reply** (#1520): `ChannelOutcome.decided(value, { actor })`
+  and the new `ChannelOutcome.replied(text, { actor? })` (`ChannelPollOutcome`, the return type of `ChannelHandler.poll`) carry
+  the person the channel's system verified. The actor is checked before anything reads or writes it — key texts only, a
+  delegate's pause only, the target's `permitAnswer` asked, fail closed — and a refusal (or a reply the `@ChannelInterpreter`
+  cannot read) leaves the pause pending and logs `pause.poll-rejected`. A recorded actor lives only in the actor-indexed pause and
+  history rows, under the `agboss_actor_rewrites` write guard, and `app.eraseData({ actorId })` reaches it; an approval's `by` stays
+  `"an approver"`, and a polled reply's interpreter spend reaches the step. `PausedExecutionRepository.resolveOnPollByTenantIdAndPauseId`
+  (and `resolveOnPollChange` of `@agboss/core/stores`) take an optional trailing `actor`, the answer's own `actor` never read; a
+  store of your own keeps it as the answer's actor, guarded and indexed like any other. `app.listPauses({ pauseId })` (and
+  `PauseFilter.pauseId`) finds a pause by its id, across tenants with `allTenants: true`, on a new SQLite index
+  `pauses_by_pause_id`. `channelTransportContract` in `@agboss/core/testing/contracts` is the published suite of a channel
+  transport package, and `@agboss/{mysql,github,telegram,slack}` are in the CLI's provenance table and the release train.
+- **Explicit spin protection of an agent's tool loop** (#1525): `@Agent({ executionLimits: { loopPolicy } })`
+  (or `defaults.tools.loopPolicy` on `@Workflow` / `@Application`, replaced whole by an agent's own) with
+  `identicalCalls` and `consecutiveErrors` thresholds (`{ remindAt?, failAt }`), `windowSize` and
+  `ignoreTools`. A call of the same tool with the same arguments — after the `before` hooks, key order
+  ignored, among the visit's latest `windowSize` calls: `A → A`, `A → B → A` and duplicates inside one
+  move alike — is not run at `remindAt`: the model reads a trusted `<system-reminder>` instead (the
+  call's record is `ToolCallStatus.Replied`); at `failAt` the run fails with `LimitError.ToolSpin`
+  (`limit.tool-spin`: `agent`, `tool`, `reason` — `ToolSpinReason.IdenticalCall` /
+  `ConsecutiveErrors` —, `count`, the loop's spend in `usage`) before any approval is asked, so a spinning
+  agent never pages an approver. A tool refused, failing or given invalid arguments call after call gets a
+  reminder beside its own guide from `consecutiveErrors.remindAt` and fails the run at `failAt`. An agent
+  that declares no policy runs exactly as before. `agboss check` refuses a policy whose thresholds are no
+  whole numbers from 2, whose `remindAt` is not below its `failAt`, whose `failAt` is above the agent's
+  `maxToolCalls`, whose `windowSize` is below 1 or that ignores a tool the agent does not list
+  (`[limits.loop-policy-invalid]`); the policy is in `agboss describe` (`loopPolicy: …`), `configHash`
+  and the resume contract — adding or tightening it on a resting agent is `[resume.tightened-limit]`.
+  `agboss eval mine-traces`, `eval score-traces` (with `--mark-anomalies`: the anomaly
+  `agent.tool-spin`) and `eval run` flag spin patterns in kept executions and eval cases at $0, even for
+  agents without a policy, and name `loopPolicy`. The agent loop's frame texts changed, so every
+  workflow's `configHash` changes once on upgrade.
+- **Trusted mid-loop guidance and untrusted tool data in an agent's loop** (#1527): a `@Tool` declines
+  a call with `ToolRefusal.of({ reason, guide? })` (returned or thrown; `ToolCallStatus.Refused`, never
+  an error) or attaches advice to a valid output with `withToolGuide(output, guide)` — the output DTO
+  stays pure for every reader; a `@ToolInterceptor` adds `ToolCallDecision.allow({ guide })` (kept with
+  the prepared call across an approval's pause and a resume on another instance) and reads failures and
+  refusals with `@AfterToolError(Tool)` / `afterAnyToolError(error)` (`ToolErrorContext`: `kind`,
+  `message`, `isRemote`), returning `{ message, guide? }` or `ToolCallDecision.block(reason)`. The model
+  reads each guide once, inside `<system-reminder token="…">` with the run's own token (minted from the
+  application's `IdGenerator` at the first guide and announced in the system prompt from then on), and
+  every tool result after it as `<tool-data origin status>`; frame tags inside tool data are always
+  neutralized. A loop with no guide reads byte for byte as before. `@Tool({ parameterPrompts,
+  preferInstead })` lays the tool's own words over a shared input DTO's parameter descriptions and names
+  sibling tools to prefer; `agboss check` refuses a sibling the agent does not bind
+  (`[tool.missing-preferred-tool]`) and a key no input field has (`[tool.unknown-parameter-prompt]`);
+  both are in `configHash`, the manifest's `<workflow>/tool:<name>` prompt slot and `agboss describe`.
+  The agent loop's frame texts changed, so every workflow's `configHash` changes once on upgrade.
+  A tool's outcome (`app.runTool`, `ToolOutput`) gains the variant `{ kind: "refused", reason, guide? }`:
+  code that narrows on `kind` handles it beside `ok` and `error`.
+- **Audited mid-flight steering of an execution** (#1529): `app.steer(threadId, { actor, instruction, agent?,
+  unpause? })` and `agboss steer <threadId> "<instruction>" --actor <id> [--agent <name>] [--unpause]` record an
+  operator's directive on a paused (`app.pause`, `@ToolApproval`, `@ExternalTask`) or running execution, on any instance.
+  The next `@Agent` model call of the tree — or only the agent named — reads it once inside the run's trusted
+  `<system-reminder token="…">` (`Operator directive: …`); a model call that answered while a directive for its agent
+  waited is asked again (never past `maxModelCalls`). The directive is kept on the tree's fence row
+  (`agboss_tree_fences.pending_steer`: masked by the workflow's PII policies, AES-GCM sealed under `piiSecret`, no actor);
+  who steered goes to the thread's status history (`StatusTrigger.Steer`) and the execution history's `steers[]` under
+  the actor write guard, anonymised by `app.eraseData({ actorId })`. A directive no agent read is cleared at the tree's end
+  and recorded `missed-target-agent` — never delivered to another agent. Observers get `onExecutionSteered`
+  (`SteerOutcome`); refusals (no actor, another owner's thread, an ended, cancelled, held or erased tree, an erasure in
+  progress) write nothing. Store contracts: `ExecutionLeaseRepository.recordSteer` / `pendingSteerOf` / `claimSteer` /
+  `clearSteer` and `ExecutionHistoryRepository.recordSteer` (a store of your own implements them; the contract suites
+  cover them). SQLite files of 0.1.2 (schema 107) are migrated in place to 108. The agent loop's frame texts gained the
+  directive's, so every workflow's `configHash` changes once on upgrade.
+- **Expected cost and latency by percentile beside the worst case** (#1550): every ended root execution's history
+  record keeps an `ExecutionTreeSummary` (`treeSummary`: the whole tree's spend and tokens, `activeDurationMs` — wall
+  time without the union of its pauses —, `wallDurationMs`, `pauseWaitMs`, build, snapshot and profile; numbers only,
+  kept by a payload compaction, none in a store column) and each instance keeps the latest 1,000 per start in memory.
+  `app.executionExpectations(query?)` and `agboss executions stats [--window 7d] [--max-samples 1000]
+  [--build current|<id>|all] [--profile] (--tenant <id> | --all-tenants) [--output <file>]` report the p50, p95 and p99 of
+  the active time, wall time, output tokens and spend of the finished runs of each `(workflow, start, profile,
+  snapshot)` — a percentile below 10, 20 and 100 samples is `null` / `unknown (n=…, need ≥…)`, never extrapolated, and a
+  failed or cancelled run is counted apart. `agboss check --stats <path>` and `agboss describe --stats <path>` (an
+  `executions stats` file, an `executions export` JSONL or an eval baseline / run) print the rows under `Worst case of
+  one <start> call` with the share of the worst case, and `[stats.mixed-builds]` for a file of another build; without
+  `--stats` they read nothing but the source. `@Workflow({ softLimits })` / `@Application({ defaults: { softLimits } })`
+  (`exceedP99Factor`, `maxExpectedDuration`, `maxExpectedOutputTokens`, `maxExpectedUsd`, `markAnomaly`) mark a finished
+  run past `p99 × factor` (from 100 samples) or a ceiling — `execution.soft-limit-exceeded`, the observer hook
+  `onExecutionSoftLimitExceeded`, the counter `agboss.instance.executions.soft_limit_exceeded`, the anomaly
+  `soft-limit.p99-exceeded` — and never fail a run; `[soft-limits.invalid-threshold]`. New histograms
+  `agboss.instance.executions.{active_duration,output_tokens,spend}`, a non-degrading `execution-expectations`
+  readiness component, and the opt-in eval-only gate lines `maxLatencyP95IncreasePct` / `maxCostP95IncreasePct`
+  (`eval.percentile-regressed`, exit 5). Hard bounds are unchanged. Stores need no change: the summary lives in the
+  record's JSON.
+- **Provider-neutral hybrid retrieval: `@Rag({ retrieval })`, `RagCapabilities`, `fuseRetrievals` and
+  `CompositeHybridRagSource`** (#1551): a knowledge base retrieves by words (`{ mode: "lexical" }`, the default — a
+  `@Rag` that declares nothing is unchanged), by meaning (`{ mode: "dense", dense: { embeddingModel, dimensions,
+  similarity? } }`; `@Rag({ embeddingModel, dimensions })` is its shorthand) or both fused (`{ mode: "hybrid", lexical?,
+  dense, fusion?, candidatesPerArm? }`: `rrf` with `k = 60` and weights 1 / 1 by default, or `weighted` with `min-max` /
+  `rank` normalization). The core embeds the query once (`RagRetrieveOptions.queryVector`, charged once under
+  `rag:<name>`, budget-checked before it is sent, refused without a price) and hands the resolved policy to the source
+  (`retrieval`); an index build gets `embedDocuments`, so a backend embeds only its changed chunks. A source declares
+  `static readonly capabilities: RagCapabilities` (`SqliteFtsRagSource`: `{ lexical: ["bm25", "full-text"], dense:
+  false, metadataFilter: false }`); `agboss check` refuses what it does not serve — `[rag.unsupported-capability]`,
+  `[rag.invalid-fusion]`, `[rag.invalid-retrieval]` (exit 3) — so a hybrid `@Rag` is never run lexical-only, and a
+  `filter` on a source without `metadataFilter` is refused at run time. A source that fuses natively runs the fusion in
+  `retrieve`; otherwise the core fuses its `retrieveArms` with the deterministic `fuseRetrievals` (exported from
+  `@agboss/core/rag`), and `CompositeHybridRagSource({ lexical, dense })` combines two single-modality sources that way.
+  The `@RagReranker` reranks the fused list. `describe` prints the retrieval, the config entry and `configHash` carry
+  it, the dense arm is a model use (`ragEmbeddings.<rag>`), and a search's `RagCallRecord` adds `retrievalMode` and
+  `fusion`. `ragSourceContract` adds capability-gated dense and hybrid cases (hybrid recall, cross-tenant isolation at
+  cosine 1.0, both fusions' weights, the `$0` unchanged re-index, `RetrievalExpectation` parity, `deleteScope` of the
+  vectors) on the suite's own vectors, and `InMemoryVectorRagSource` (`@agboss/core/testing`) passes them at `$0`.
+  A source that injected `Embeddings` to embed the query itself should read `options.queryVector` instead.
+- **A per-reason hold policy for held trees** (#1552): `@Application({ holdPolicy })` and `@Workflow({ holdPolicy })`
+  say per `HoldReason` what the framework does on its own about a tree it holds. The defaults never cancel: a tree held for
+  `restored-value-invalid`, `no-compatible-build` or `model-snapshot-mismatch` is lifted only onto a build proven to
+  continue it (another build id, manifest and `configHash` than the one that held it, a rank not below its last, its
+  snapshot read, every resting point continuing, its checkpoint opening and its values fitting; `maxAttempts` stops a
+  re-hold loop), under the tree's own lease and attributed to `system:hold-policy`; every reason is escalated — the
+  `initial` notice, then the `escalated` one after `escalateAfter` (4 hours) — to a `@Channel({ target:
+  HoldEscalationNotice })` once across the cluster through `OutboundCallRepository` (no store schema change), else to the
+  log `hold.escalation-due`; an opt-in `ttl` cancels with the full undo and stays held on `ExecutionError.HoldUndoBlocked`.
+  `agboss check` adds `[hold-policy.ttl-on-unreadable]`, `[hold-policy.ttl-without-undo]`, `[hold-policy.invalid-channel]`
+  and `[hold-policy.invalid-duration]`. New metrics `agboss.cluster.executions.held.by_reason`,
+  `agboss.cluster.executions.oldest_held.age` and `agboss.instance.holds.policy_actions`; the `held-executions` readiness
+  component names the oldest hold's age, reason and instant. `agboss holds list|lift|cancel --reason` takes all five
+  reasons, and `agboss holds list` groups by `(reason, heldByBuildId)` with the recommended action and command (`--json`
+  adds `groups` beside `items`). No migration (Wiki → Held-executions).
+- **Supported LangGraph / LangChain versions, one adapter, tested on both ends** (#1553): `langchain-matrix.json`
+  declares the floor `@agboss/core` supports (`@langchain/core` 1.2.12, `@langchain/langgraph` 1.4.17,
+  `@langchain/langgraph-checkpoint` 1.2.0, `@langchain/openai` 1.5.13 — the package's ranges are `^<floor>`) and the
+  ceiling its lockfile resolves and pull requests run (core 1.5.4, langgraph 1.8.0, checkpoint 1.2.3, openai 1.8.8); a
+  nightly job runs the unit, checkpoint-conformance and fault suites on both, a weekly job opens a pull request that
+  moves the ceiling (never the floor), and a test keeps the README's supported-versions table equal to the matrix.
+  Every `@langchain/*` import of the core goes through `src/langchain-adapter/` (lint refuses one anywhere else).
+  `@langchain/langgraph-checkpoint` is now a direct dependency, and `@agboss/core/stores` re-exports the checkpoint
+  saver contract — `BaseCheckpointSaver`, `copyCheckpoint`, `emptyCheckpoint`, `Checkpoint`, `CheckpointTuple`,
+  `CheckpointMetadata`, `CheckpointListOptions`, `ChannelVersions`, `PendingWrite`, `RunnableConfig` — so a store
+  package writes its saver against `@agboss/core/stores` and names no `@langchain/*` package of its own (a store's
+  direct imports keep working). The root API names no LangChain type. `createApp` now loads the workflows' runtime with
+  the instance rather than with the root entry, which keeps the root's cold start within its module budget on
+  LangChain core 1.5.
+- **A SQLite child queue wakes its waiting workers across processes** (#1555): instances on one SQLite
+  file learned of a child queued — or queued again — by another process only at their next sweep
+  (30 s), so the timing of a takeover depended on the poll interval. `SqliteChildExecutionQueueRepository`
+  now implements `watchQueued`: it reads the file's `PRAGMA data_version` every 100 ms and wakes the
+  claimers when another connection committed and a child is queued, so the child is claimed within a
+  fraction of a second. The wake-up is a hint: it is fail-closed (a look that fails is made again, a
+  missed wake-up delays a child and never loses or duplicates it, the sweep still claims everything),
+  an idle file costs one counter read per period and the in-memory database polls nothing. No
+  migration; `StoreCapability.WatchQueued` is declared by the SQLite store in the contract suite.
+- **`agboss eval triage` sorts the failed approved cases of a run into regression and intent change before anything is signed** (#1558):
+  at `$0` and offline it routes judge-unreliable, simulator-invalid, suspected-provider-drift and inconclusive failures to their
+  remediation, locks every invariant case into `regression`, calls a signature with no semantic change `structural`, and clusters the
+  rest by (workflow, node, cohorts, failed checks, agreeing drafts) into three closed questions per cluster. Answers (bound to the
+  plan's hash; `eval.triage-stale-plan`, `eval.triage-invariant-forbidden`) sort every case — "not sure" is always `undecided` — and
+  with `--write-intents` draft one unsigned `.intent.yaml` per (workflow, cohorts, statement), recording the person's statement and
+  answers as `eval-triage` evidence (`IntentEvidence` is now `mine-traces` | `eval-triage`; existing files read and hash as before).
+  It never signs and never writes `eval/approvals.jsonl`. `agboss-evolve` Playbook 6 drives it through the agent's question tool.
+  `TriagePlan`, `TriageAnswers`, `TriageResult` and `TriageIntentEvidence` join `@agboss/core/internal`. No migration.
+- **Every notice a channel is told carries the pause's `externalRef`; the transport contract proves it** (#1565, follow-up of
+  #1520): `ChannelPauseClosedEvent`, `…AnswerNotTakenEvent`, `…TimeoutChangedEvent`, `…ExpiringEvent` and `…JoinFailedEvent`
+  (and `…ReassignedEvent`, as before) carry `externalRef` — the ref the channel's `send` returned — so a pod that did not send the
+  card finds it from the event alone; a pause with no ref (or an empty one) is told with no `externalRef` key, and the channel
+  makes the notice a no-op. `@agboss/core/testing/contracts` exports `FakeTransportApp` (now with `resolve(Clock | Logger |
+  RateLimitRepository)` and `recordExternalRef`), `TRANSPORT_PAUSE`, `TRANSPORT_TENANT` and `TransportDelivery`;
+  `channelTransportContract` adds the binding check (an answer off the pause's card is not resumed, by webhook and NAT-free),
+  the notice on a second pod by `externalRef`, a notice with no ref as a no-op, and, for a vendor with a shared-secret header
+  (`secretHeader`), a missing or wrong secret refused `401` before the body is read. `ChannelTransportHarness` has two required
+  members, `externalRef` and `anotherPod()`. `@agboss/core/testing` exports `testSecret(value)`, a resolved `Secret` for a test.
+  `RUNTIME_CLOCK` stays the stores' token: satellites inject `Clock`. No migration for an
+  application; a transport package's harness adds `externalRef` and `anotherPod`.
+- **The store contracts prove a cluster lease store across both of its backends** (#1596, found by agbossjs/redis#59):
+  `ClusterExecutionLeaseRepository.databaseDataMap()` (inherited from `ClusterFenceRows`) gives the data map of the database lease
+  store it hands its fence rows to, and the erasure contract declares it beside the cluster store's own `dataMap` — a cluster
+  store that declares only what its cluster holds (Redis) needs no test-side subclass; its world's `rawRows()` reads the
+  database's fence rows beside its keys. The core runs the erasure contract on a cluster lease store over SQLite. The cluster
+  lease contract gains two cases: a refused bound cancel (#1552) writes nothing, and — with the new optional
+  `ClusterLeaseSet.marksPublishedDuring(tree, act)` hook — publishes nothing to the cluster while a granted one publishes once;
+  without the hook that case is skipped with its reason, never passed. `InMemoryCluster.pushesOf(tree)`
+  counts the pushes. No migration: existing targets compile and pass as they are.
+- **`@agboss/core/stores` exports what a store author's saver and late-write refusal were restating** (#1599): `WRITES_IDX_MAP`
+  (LangGraph's own map of the special write channels to their negative write indexes, re-exported through the adapter, not a
+  second copy), the `LatestByStepCheckpointSaver` capability type (still on `@agboss/core/internal` too) and `erasedWriteOf`
+  with its `WrittenTree` argument (the `ExecutionError.Erased` a store throws for a late write into an erased tree, #1604).
+  Additive: nothing is renamed or changed, and `@agboss/postgres`, `@agboss/mongodb` and `@agboss/mysql` switch to them when
+  they repin.
+
+### Fixed
+
+- **The statelessness checks know every lifecycle hook the container calls** (#1557): the lint rule
+  `agboss/no-component-state` and the `agboss check` rule `[state.instance-field]` allowed a field to
+  be set in `onInit`, `onReady`, `onBeforeDestroy` and `onDestroy` but reported one set in `onStart`
+  or `onStop`, and an observer with `onStart` or `onStop` was refused as `[observer.unknown-hook]`.
+  All six hooks (`onInit`, `onStart`, `onReady`, `onStop`, `onBeforeDestroy`, `onDestroy`) are hooks
+  for all of them now, and the SQLite gate and the bounded store calls no longer queue `onReady` or
+  `onBeforeDestroy` as store operations. No migration.
+- **A service can depend on `RateLimitRepository` (and the child queue) and pass `agboss check`** (#1559):
+  the stores wait and fence on the runtime's clock (#884), which the application's container registers,
+  but the assembly check did not know it and refused the service with `[di.unregistered-token]
+  SqliteRateLimitRepository: "RuntimeClock"` — with the in-memory stores and the SQLite ones alike. The
+  check now knows the runtime clock; it stays internal (no public token: a component injects `Clock`,
+  the business time). No migration.
+- **A channel under `testUnit` can use `#private` members** (#1565): `testUnit(Channel)` handed the channel out behind a proxy and
+  ran every method but `poll` on it, so a method touching a `#private` member of the channel's class threw. Every method now runs
+  on the channel itself (`poll` still under the read-only effect guard). No migration.
+- **`SqliteFtsRagSource` waits for another process's lock when it opens its index** (#1576): its reader
+  connection ran the FTS5 probe and the schema check with no busy timeout, so a first retrieval (or
+  `index`, `fingerprint`, a scope's erasure) while another process — another worker of the same test run,
+  another instance — was writing the index file failed at once with "database is locked". The open now
+  waits for the lock on the event loop, as the index's writer already did (up to the lock deadline, then
+  `StoreError.LockTimeout`), one open per source however many calls wait for it. No migration.
+- **The faults kit cuts a MySQL COMMIT sent with query attributes, and the lease contract checks a directive's
+  erasure** (#1597): `mysql2` 3.26 talking to MySQL 8.0.23+ (CLIENT_QUERY_ATTRIBUTES) puts the empty attributes'
+  prefix `0x00 0x01` between COM_QUERY's `0x03` and the statement, so the kit's COMMIT matcher never matched and
+  the commit-answer scenarios (s23, s23c and its sabotage) cut nothing on MySQL. The matcher now takes that exact
+  prefix or none, nothing else. `executionLeaseContract` now runs the erasure's side of an operator's pending
+  directive (#1529), which it defined but never ran: a steer is refused while an erasure blocks the tree's keys
+  (`ErasureInProgressError`) and for good once it is erased (`ExecutionError.Erased`), and `markErased` clears the
+  pending directive. Migration for a store of your own: none if it already clears the directive in `markErased`
+  and checks the erasure's block in `recordSteer`; the three cases now fail a store that does not.
+- **The fault kit's wait for pause notices ends when the notices of a reassignment are told** (#1598): it asked `opened` and
+  `closed` of every pause, where a replacement is told `reassigned` in place of `opened` and a replaced pause is not told
+  `closed`, so scenario 28 waited out the whole wait bound (24 s at scale 10, 240 s on a real clock) after every
+  assertion held. It now asks what the invariant `notices-once-each-in-order` checks; scenario 28 runs in 8 s, not 30 s, on SQLite.
+- **An erasure clears the pause reason a cluster cached** (#1601, found by #1596): `ClusterExecutionLeaseRepository.markErased`
+  cleared only the database, so the cluster kept the last pushed pause reason — free text, possibly personal data — after the
+  tree was erased (the core's `InMemoryCluster` did; Redis cleared it by overriding `markErased`). `ClusterLeaseCoordinator` has
+  a new **required** method, `markErased(tree: ExecutionTree): Promise<void>`: it drops the tree's cached reason and marks the
+  tree erased for good, so a later `publishMarks` never writes the reason again. The wrapper commits the database's
+  `erased_at` first, then erases the cluster whatever the database answered, and rejects when the cluster fails, so the
+  erasure runs again. `InMemoryCluster.keptRows()` lets a test sweep what the double keeps; the core's erasure target on a
+  cluster lease store now reads it. **Migration:** a coordinator of your own implements `markErased` (a no-op if it caches no
+  reason); a `ClusterExecutionLeaseRepository` subclass that erased its cluster in its own `markErased` override drops it.
+  `ClusterFenceRows` no longer implements `markErased` (the database-only erasure it gave is what left the cluster's text
+  behind): `ClusterExecutionLeaseRepository` does, and a class that extends `ClusterFenceRows` directly implements it.
+- **An erased tree refuses every lease mark that can carry a person's data** (#1604, found by #1601): SQLite's
+  `requestPause` did not look at `erased_at`, so an operator's pause of a tree already erased wrote its free-text reason
+  (and the thread's history row, its actor and reason) back after the erasure. Now `requestPause`, `requestCancel`,
+  `requestStop`, `unpause`, `raiseFrameworkHold`, `latchHoldLift`, `clearFrameworkHold` and `clearSteer` on the in-memory
+  and SQLite lease stores — and so through `ClusterExecutionLeaseRepository`, which pushes nothing to the cluster for a
+  refused mark — check the tree's `erased_at` first, in the mark's own write, and refuse with `ExecutionError.Erased`,
+  writing nothing (the refusal `recordSteer` already gave, #1529): an `app.pause`, `app.cancel`, `app.stop`,
+  `app.unpause`, `app.liftHold` or `app.cancelHeld` that reaches the lease store for an erased tree rejects with it where
+  it used to write the mark. `markErased`, the one write an erased row takes, now also clears the framework's hold in the
+  same write (its reason, build and instants; `hold_epoch` and the fence stay): an erased held tree is held by nobody, so
+  `app.listHeld`, the held gauge and the readiness report's `held-executions` stop counting it, and `InMemoryCluster`'s
+  coordinator drops the hold it cached and keeps none from a later push. The erasure's phase 1 skips a tree another
+  erasure marked erased since its page was read (its cancel refused with `ExecutionError.Erased`) instead of failing the
+  request. The contracts check it: the lease contract (an erased tree's marks), the cluster lease contract and the erasure
+  contract's late writers (the lease store's pause, cancel, stop and hold with their history rows). **Migration for a
+  lease store of your own:** refuse those eight writes of an erased tree with `ExecutionError.Erased` before writing
+  anything, clear the hold's columns in `markErased`, and have a cluster coordinator's `markErased` drop a cached hold;
+  the new cases fail a store that does not.
+- **A test without `allowNetwork` can no longer reach the network while another call of its runner is
+  still running** (#1606): the network guard counted its holders as a set, so one runner's policy, held
+  by two overlapping calls, was dropped by the first call to end; once the other runner's calls had ended
+  too the guard was lifted and `fetch` / `node:http(s)` of a still-running call went out unchecked. Every
+  call now holds the guard for its own lifetime (a count per policy, a release that acts once), and a request
+  whose test is unknown — two `testWith` tests running at once, a timer a finished test left — gets no
+  test's hosts, only a loopback server's that a test started (before, the hosts of every running test).
+  A `testWith` test's body, which runs outside its own async scope, still answers to its test while that
+  test runs alone. Migration: none; a `test.concurrent` body that fetched a host only its own
+  `allowNetwork` opens is now blocked — make the request inside `app` calls, or run those tests in sequence.
+- **The CLI's skills lock no longer spawns `ps` at every 25 ms poll while it waits** (#1635): within one wait it asks `ps`
+  about a live holder's start at most once a second (its `etime` counts whole seconds), so a 12 s wait spawns about a dozen
+  processes instead of 480. Whether the holder's pid is alive is still checked at every poll, so a dead holder is taken at
+  once as before.
+
 ## [0.1.2] — 2026-12-10
 
 ### Changed — breaking
