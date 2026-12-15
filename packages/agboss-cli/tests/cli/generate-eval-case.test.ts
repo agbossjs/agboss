@@ -9,25 +9,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openExecutionHistory } from "@agboss/core/internal";
-import { SqliteHistoryApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.js";
+import { HistoryDeskApplication } from "../fixtures/cli/history-desk/src/history-desk.application.js";
 import {
   historyRecordOf,
   REFUND_THREAD,
 } from "../../../agboss/tests/eval/fixtures/history-records.js";
 import { agboss, envelope } from "./agboss.js";
 
-/** The framework's package: the fixtures' project root. */
-const ROOT = new URL("../../../agboss/", import.meta.url).pathname;
-const APPLICATION = "tests/infrastructure/sqlite/fixtures/history.application.ts";
-const SUITE_FILE = "tests/infrastructure/sqlite/fixtures/eval-suites/refunds.eval-suite.ts";
-const NOT_KEPT = "tests/flow/fixtures/evals.fixture.ts";
+/**
+ * A project of its own (#1653) that imports the framework as `@agboss/core`, as a project does: the generator reads the classes of
+ * the project's folders and of the folders it imports by relative paths, never the framework's ~1,400 sources.
+ */
+const ROOT = new URL("../fixtures/cli/history-desk/", import.meta.url).pathname;
+const APPLICATION = "src/history-desk.application.ts";
+const SUITE_FILE = "src/eval-suites/refunds.eval-suite.ts";
+const NOT_KEPT = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url)
+  .pathname;
 
 const FOLDER = mkdtempSync(join(tmpdir(), "agboss-eval-case-"));
 const ENV = { AGBOSS_SQLITE_TEST_PATH: join(FOLDER, "app.db") };
 const GENERATE = ["generate", "eval-case", "--application", APPLICATION] as const;
 
 beforeAll(async () => {
-  const opened = await openExecutionHistory(SqliteHistoryApplication, { processEnv: ENV });
+  const opened = await openExecutionHistory(HistoryDeskApplication, { processEnv: ENV });
   for (const record of REFUND_THREAD) await opened.history.save(record);
   await opened.history.save(historyRecordOf("e1", { tenantId: "globex" }));
   await opened.history.save(
@@ -104,7 +108,7 @@ describe("#396 PR 8: agboss generate eval-case --from-execution", () => {
     );
     expect(suite?.content).toContain("evalCase,\n  turn, pastTurn, toolCall\n}");
     expect(suite?.content).toContain(
-      'import { DeskWorkflowStart, DeskWorkflowFinish, GetOrderTool, RefundTool } from "../../../../flow/fixtures/eval-desk.fixture.js";',
+      'import { DeskWorkflowStart, DeskWorkflowFinish, GetOrderTool, RefundTool } from "../../../../../../../agboss/tests/flow/fixtures/eval-desk.fixture.js";',
     );
     expect(suite?.content).toContain('name: "refund-order-7"');
   });

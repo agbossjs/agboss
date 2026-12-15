@@ -16,7 +16,11 @@ import { baselineOf, caseOf, metricsOf, sectionOf } from "../eval/baseline-fixtu
 import { agboss, envelope } from "./agboss.js";
 import { writeProjectTsconfig } from "./project-tsconfig.js";
 
-const APPLICATION = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url)
+/**
+ * A project of its own (#1653): its suite imports the framework as `@agboss/core/eval`, as a project's does, so the digest of its
+ * source reads the suite, not the framework's ~1,400 sources a fixture under `packages/agboss` would reach by relative paths.
+ */
+const APPLICATION = new URL("../fixtures/cli/signers/signers.application.ts", import.meta.url)
   .pathname;
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 const SUITE = "lookup-agent-eval-suite";
