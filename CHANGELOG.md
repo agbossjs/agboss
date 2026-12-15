@@ -32,7 +32,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   takes a third argument, `CancelRequestOptions { expectedHoldEpoch? }`, and resolves a `boolean`. With
   `expectedHoldEpoch` the cancel mark (and its status-history row) is written only while, under the row's lock, the tree
   is held at exactly that epoch with no lift latched (`hold_reason IS NOT NULL AND lift_at IS NULL AND hold_epoch =
-  :expected`); otherwise it resolves `false` and writes nothing. `app.cancelHeld` / `agboss holds cancel` and the hold
+:expected`); otherwise it resolves `false` and writes nothing. `app.cancelHeld` / `agboss holds cancel` and the hold
   policy's `ttl` pass it, so a tree an operator or the policy lifted — or a later pass held again — is never cancelled by
   a cancel decided on the hold before. Without the option it marks as before and resolves `true`. Migration for a store
   of your own: accept the third argument (`CancelRequestArgs`), apply the predicate in the mark's transaction and return
@@ -41,14 +41,14 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
 ### Added
 
 - **The eval discipline's last gates: `model-switch`, a limit per period and notifications** (#726). `agboss gate run
-  model-switch --base-profile <A> --candidate-profile <B> [--shadow-report <file>]` compares two profiles of one build: the
+model-switch --base-profile <A> --candidate-profile <B> [--shadow-report <file>]` compares two profiles of one build: the
   candidate's `agboss.shadow-replay` report first, at $0, against `gates.model-switch.shadow` (`maxNewErrorRate`,
   `maxDivergedBoundaryRate`, `maxRouteChangedRate`, `maxJudgePassRateDrop` over `shadow-replay --judges`, `minReplayed`) — a
   missing report is `gate.shadow-report-missing`, one of another profile, cut short, too small or committed to the
   repository `gate.shadow-report-invalid` (exit 7) — then the suites under both profiles through `eval matrix`'s machinery
   (no replay cache): a regressed case or cohort, a Pareto budget or `maxCostIncreasePct` passed is exit 5
   (`eval.model-switch-regressed`). `maxSpendPerPeriod` (a gate's, or `eval.maxSpendPerPeriod` for every gate; `calendar-day |
-  calendar-week | calendar-month` or a rolling `48h` / `7d`) is kept in `spendStore` (`local-disk` under `.agboss/`, or `s3`
+calendar-week | calendar-month` or a rolling `48h` / `7d`) is kept in `spendStore` (`local-disk` under `.agboss/`, or `s3`
   with the process's `AWS_*` credentials): one immutable reservation and settlement per run attempt (`GITHUB_RUN_ID`,
   `GITHUB_RUN_ATTEMPT`), the stage's limits clamped to what the window has left, nothing left exit 8 at $0
   (`eval.period-budget-exceeded`), an unreadable ledger exit 8 (`eval.spend-ledger-unavailable`), a limit with no store
@@ -95,8 +95,8 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   (a fallback took over mid-turn, so there is no signed thinking block to continue) goes on without thinking and with
   `max_tokens = maxTokens`; no `temperature` is sent beside thinking, which the API does not take. No migration.
 - **`GeminiDriver` and `VertexGeminiDriver`: Gemini's own API, on no SDK** (#1518): `GeminiDriver({ apiKey,
-  baseUrl?, headers? })` speaks Google AI Studio and `VertexGeminiDriver({ project, location, credentials,
-  tokenUrl?, headers? })` the same wire on Vertex AI (a region or `global`), authenticated by a
+baseUrl?, headers? })` speaks Google AI Studio and `VertexGeminiDriver({ project, location, credentials,
+tokenUrl?, headers? })` the same wire on Vertex AI (a region or `global`), authenticated by a
   service-account key exchanged for an OAuth2 token with an RS256 assertion signed by `node:crypto` — no
   `@google/genai`, no `google-auth-library`, nothing read from the machine's own credentials. Tool calls
   (with Gemini 3's `thoughtSignature` kept on the call for the model that signed it), `Reasoning.on({ budget })`
@@ -125,7 +125,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   provider that serves the model, else `[model.unserved-embedding-model]`; a chat provider named for it
   `[model.incompatible-provider]`; `[rag.invalid-dimensions]` — and is a model use `ragEmbeddings.<rag>`, in
   `describe`, `configHash` and the build manifest (`<workflow>/embeddings:<rag>`). Tests: `mockEmbeddings(model,
-  deterministicHashVector(n))` and VCR cassettes that record and replay embeddings batches. `ragSourceContract` adds
+deterministicHashVector(n))` and VCR cassettes that record and replay embeddings batches. `ragSourceContract` adds
   three cases: deterministic `${source}#${chunkIndex}` ids, and `deleteScope` of one scope and of a whole tenant. A
   source of a `Tenant`, `Owner` or `Custom` scope without `deleteScope`, or whose results carry no such ids, now fails
   those cases.
@@ -172,7 +172,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   application's `IdGenerator` at the first guide and announced in the system prompt from then on), and
   every tool result after it as `<tool-data origin status>`; frame tags inside tool data are always
   neutralized. A loop with no guide reads byte for byte as before. `@Tool({ parameterPrompts,
-  preferInstead })` lays the tool's own words over a shared input DTO's parameter descriptions and names
+preferInstead })` lays the tool's own words over a shared input DTO's parameter descriptions and names
   sibling tools to prefer; `agboss check` refuses a sibling the agent does not bind
   (`[tool.missing-preferred-tool]`) and a key no input field has (`[tool.unknown-parameter-prompt]`);
   both are in `configHash`, the manifest's `<workflow>/tool:<name>` prompt slot and `agboss describe`.
@@ -180,7 +180,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   A tool's outcome (`app.runTool`, `ToolOutput`) gains the variant `{ kind: "refused", reason, guide? }`:
   code that narrows on `kind` handles it beside `ok` and `error`.
 - **Audited mid-flight steering of an execution** (#1529): `app.steer(threadId, { actor, instruction, agent?,
-  unpause? })` and `agboss steer <threadId> "<instruction>" --actor <id> [--agent <name>] [--unpause]` record an
+unpause? })` and `agboss steer <threadId> "<instruction>" --actor <id> [--agent <name>] [--unpause]` record an
   operator's directive on a paused (`app.pause`, `@ToolApproval`, `@ExternalTask`) or running execution, on any instance.
   The next `@Agent` model call of the tree — or only the agent named — reads it once inside the run's trusted
   `<system-reminder token="…">` (`Operator directive: …`); a model call that answered while a directive for its agent
@@ -199,12 +199,12 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   time without the union of its pauses —, `wallDurationMs`, `pauseWaitMs`, build, snapshot and profile; numbers only,
   kept by a payload compaction, none in a store column) and each instance keeps the latest 1,000 per start in memory.
   `app.executionExpectations(query?)` and `agboss executions stats [--window 7d] [--max-samples 1000]
-  [--build current|<id>|all] [--profile] (--tenant <id> | --all-tenants) [--output <file>]` report the p50, p95 and p99 of
+[--build current|<id>|all] [--profile] (--tenant <id> | --all-tenants) [--output <file>]` report the p50, p95 and p99 of
   the active time, wall time, output tokens and spend of the finished runs of each `(workflow, start, profile,
-  snapshot)` — a percentile below 10, 20 and 100 samples is `null` / `unknown (n=…, need ≥…)`, never extrapolated, and a
+snapshot)` — a percentile below 10, 20 and 100 samples is `null` / `unknown (n=…, need ≥…)`, never extrapolated, and a
   failed or cancelled run is counted apart. `agboss check --stats <path>` and `agboss describe --stats <path>` (an
   `executions stats` file, an `executions export` JSONL or an eval baseline / run) print the rows under `Worst case of
-  one <start> call` with the share of the worst case, and `[stats.mixed-builds]` for a file of another build; without
+one <start> call` with the share of the worst case, and `[stats.mixed-builds]` for a file of another build; without
   `--stats` they read nothing but the source. `@Workflow({ softLimits })` / `@Application({ defaults: { softLimits } })`
   (`exceedP99Factor`, `maxExpectedDuration`, `maxExpectedOutputTokens`, `maxExpectedUsd`, `markAnomaly`) mark a finished
   run past `p99 × factor` (from 100 samples) or a ceiling — `execution.soft-limit-exceeded`, the observer hook
@@ -217,13 +217,13 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
 - **Provider-neutral hybrid retrieval: `@Rag({ retrieval })`, `RagCapabilities`, `fuseRetrievals` and
   `CompositeHybridRagSource`** (#1551): a knowledge base retrieves by words (`{ mode: "lexical" }`, the default — a
   `@Rag` that declares nothing is unchanged), by meaning (`{ mode: "dense", dense: { embeddingModel, dimensions,
-  similarity? } }`; `@Rag({ embeddingModel, dimensions })` is its shorthand) or both fused (`{ mode: "hybrid", lexical?,
-  dense, fusion?, candidatesPerArm? }`: `rrf` with `k = 60` and weights 1 / 1 by default, or `weighted` with `min-max` /
+similarity? } }`; `@Rag({ embeddingModel, dimensions })` is its shorthand) or both fused (`{ mode: "hybrid", lexical?,
+dense, fusion?, candidatesPerArm? }`: `rrf` with `k = 60` and weights 1 / 1 by default, or `weighted` with `min-max` /
   `rank` normalization). The core embeds the query once (`RagRetrieveOptions.queryVector`, charged once under
   `rag:<name>`, budget-checked before it is sent, refused without a price) and hands the resolved policy to the source
   (`retrieval`); an index build gets `embedDocuments`, so a backend embeds only its changed chunks. A source declares
   `static readonly capabilities: RagCapabilities` (`SqliteFtsRagSource`: `{ lexical: ["bm25", "full-text"], dense:
-  false, metadataFilter: false }`); `agboss check` refuses what it does not serve — `[rag.unsupported-capability]`,
+false, metadataFilter: false }`); `agboss check` refuses what it does not serve — `[rag.unsupported-capability]`,
   `[rag.invalid-fusion]`, `[rag.invalid-retrieval]` (exit 3) — so a hybrid `@Rag` is never run lexical-only, and a
   `filter` on a source without `metadataFilter` is refused at run time. A source that fuses natively runs the fusion in
   `retrieve`; otherwise the core fuses its `retrieveArms` with the deterministic `fuseRetrievals` (exported from
@@ -241,7 +241,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   snapshot read, every resting point continuing, its checkpoint opening and its values fitting; `maxAttempts` stops a
   re-hold loop), under the tree's own lease and attributed to `system:hold-policy`; every reason is escalated — the
   `initial` notice, then the `escalated` one after `escalateAfter` (4 hours) — to a `@Channel({ target:
-  HoldEscalationNotice })` once across the cluster through `OutboundCallRepository` (no store schema change), else to the
+HoldEscalationNotice })` once across the cluster through `OutboundCallRepository` (no store schema change), else to the
   log `hold.escalation-due`; an opt-in `ttl` cancels with the full undo and stays held on `ExecutionError.HoldUndoBlocked`.
   `agboss check` adds `[hold-policy.ttl-on-unreadable]`, `[hold-policy.ttl-without-undo]`, `[hold-policy.invalid-channel]`
   and `[hold-policy.invalid-duration]`. New metrics `agboss.cluster.executions.held.by_reason`,
@@ -286,7 +286,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
   (and `…ReassignedEvent`, as before) carry `externalRef` — the ref the channel's `send` returned — so a pod that did not send the
   card finds it from the event alone; a pause with no ref (or an empty one) is told with no `externalRef` key, and the channel
   makes the notice a no-op. `@agboss/core/testing/contracts` exports `FakeTransportApp` (now with `resolve(Clock | Logger |
-  RateLimitRepository)` and `recordExternalRef`), `TRANSPORT_PAUSE`, `TRANSPORT_TENANT` and `TransportDelivery`;
+RateLimitRepository)` and `recordExternalRef`), `TRANSPORT_PAUSE`, `TRANSPORT_TENANT` and `TransportDelivery`;
   `channelTransportContract` adds the binding check (an answer off the pause's card is not resumed, by webhook and NAT-free),
   the notice on a second pod by `externalRef`, a notice with no ref as a no-op, and, for a vendor with a shared-secret header
   (`secretHeader`), a missing or wrong secret refused `401` before the body is read. `ChannelTransportHarness` has two required
@@ -321,7 +321,7 @@ entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced h
 - **A service can depend on `RateLimitRepository` (and the child queue) and pass `agboss check`** (#1559):
   the stores wait and fence on the runtime's clock (#884), which the application's container registers,
   but the assembly check did not know it and refused the service with `[di.unregistered-token]
-  SqliteRateLimitRepository: "RuntimeClock"` — with the in-memory stores and the SQLite ones alike. The
+SqliteRateLimitRepository: "RuntimeClock"` — with the in-memory stores and the SQLite ones alike. The
   check now knows the runtime clock; it stays internal (no public token: a component injects `Clock`,
   the business time). No migration.
 - **A channel under `testUnit` can use `#private` members** (#1565): `testUnit(Channel)` handed the channel out behind a proxy and
