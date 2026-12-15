@@ -130,6 +130,21 @@ describe("#1550: an executions export", () => {
     expect(JSON.stringify(found)).not.toContain("acme-secret");
   });
 
+  it("a line that is JSON but no record of an export, null or a record of another kind, is skipped, never read as one", () => {
+    const lines = [
+      ...Array.from({ length: 10 }, (_, n) => recordLine(n + 1)),
+      "null",
+      recordLine(3, { kind: "agboss.execution-note" }),
+    ];
+
+    const found = readStatsFile(context, write("foreign.jsonl", lines.join("\n")));
+
+    expect(found.map((one) => [one.start, one.sampleCount])).toEqual([
+      ["s0", 5],
+      ["s1", 5],
+    ]);
+  });
+
   it("an export with no usable record is empty stats, not an error", () => {
     expect(
       readStatsFile(context, write("none.jsonl", `${recordLine(1, { endedAt: "x" })}\n`)),

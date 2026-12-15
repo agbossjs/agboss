@@ -35,12 +35,13 @@ const inside = (parent: string, child: string): boolean => {
 /** Whether something is there, a link that leads nowhere included. */
 const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The nearest part of `path` that is there: a link that leads nowhere is the part, and is refused when resolved. */
-function existingAncestor(path: string): string {
-  let at = path;
-  while (!isThere(at)) at = dirname(at);
-  return at;
-}
+/**
+ * The nearest part of `path` that is there: a link that leads nowhere is the part, and is refused when resolved. A walk
+ * up the folders, never a loop: an existence check that is wrong never ends at the root (`dirname("/")` is `/`), and a
+ * synchronous loop cannot be stopped from outside, while the call stack ends a recursion with a `RangeError`, refused.
+ */
+const existingAncestor = (path: string): string =>
+  isThere(path) ? path : existingAncestor(dirname(path));
 
 /** Where a path really leads; a link that leads nowhere is refused. */
 function realOf(path: string, shown: string): string {
