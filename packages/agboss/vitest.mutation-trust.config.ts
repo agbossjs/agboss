@@ -15,6 +15,8 @@ export default defineConfig({
       "tests/trust/*.test.ts",
       "tests/eval/surface*.test.ts",
       "tests/eval/intent-*.test.ts",
+      // #1558: the eval-triage evidence of an intent change and its bounds
+      "tests/eval/intent/*.test.ts",
       "tests/eval/failure-attribution.test.ts",
       "tests/eval/drift-*.test.ts",
     ],

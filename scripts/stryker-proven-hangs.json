@@ -276,7 +276,7 @@
     "replacement": "{}",
     "anchor": "caller: { tenant: tenantKeyOf(tenantId), owner: callerKeyOf(tenantId, execution.ownerId) },",
     "kind": "runtime-error",
-    "reason": "a read by url with no tenant or owner key in its share crashes the test process ('Cannot convert object to primitive value' in the runner, 'Test runner crashed'), which Stryker counts as an error, not a kill; the test of the pool share fails on it in a run alone (a tenant's second read no longer waits), the crash is only how the runner ends it"
+    "reason": "a read by url with no tenant or owner key in its share crashes the test process ('Cannot convert object to primitive value' in the runner, 'Test runner crashed'), which Stryker counts as an error, not a kill; a2a-files-service-caller.test.ts kills it by the caller the pool is handed (#1644: the nightly of 2026-12-15 saw it Survived when neither the crash nor the timing of two reads showed it), the crash is only how the runner ends it when another test reaches it first"
   },
   {
     "shard": "undo",
@@ -682,5 +682,113 @@
     "anchor": "export function VertexGeminiDriver(options: VertexGeminiDriverOptions): ChatModelDriver {",
     "kind": "runtime-error",
     "reason": "the factory's body is removed: it returns `undefined`, which the test files' own providers use while they load, outside any test: counted as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "if (size === undefined) return {};",
+    "kind": "runtime-error",
+    "reason": "a driver given no maxBatchSize has its undefined size checked as a number and refused (`maxBatchSize is not a whole number from 1 to 2048`): the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "size !== undefined",
+    "anchor": "if (size === undefined) return {};",
+    "kind": "runtime-error",
+    "reason": "a driver given no maxBatchSize has its undefined size checked as a number and refused, and one given a size skips the check: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (!Number.isInteger(size) || size < 1 || size > MOST_BATCH_SIZE)",
+    "kind": "runtime-error",
+    "reason": "every maxBatchSize is refused, the fixture's ollama provider's 2 too: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "Number.isInteger(size)",
+    "anchor": "if (!Number.isInteger(size) || size < 1 || size > MOST_BATCH_SIZE)",
+    "kind": "runtime-error",
+    "reason": "every whole maxBatchSize is refused, the fixture's ollama provider's 2 too: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "size >= 1",
+    "anchor": "if (!Number.isInteger(size) || size < 1 || size > MOST_BATCH_SIZE)",
+    "kind": "runtime-error",
+    "reason": "every maxBatchSize from 1 up is refused, the fixture's ollama provider's 2 too: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "size <= MOST_BATCH_SIZE",
+    "anchor": "if (!Number.isInteger(size) || size < 1 || size > MOST_BATCH_SIZE)",
+    "kind": "runtime-error",
+    "reason": "every maxBatchSize up to 2048 is refused, the fixture's ollama provider's 2 too: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "false",
+    "anchor": "models === undefined ? {} : { knownModels: Object.freeze([...models]) };",
+    "kind": "runtime-error",
+    "reason": "a driver given no knownModels spreads undefined (`models is not iterable`): the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "models !== undefined",
+    "anchor": "models === undefined ? {} : { knownModels: Object.freeze([...models]) };",
+    "kind": "runtime-error",
+    "reason": "a driver given no knownModels spreads undefined (`models is not iterable`): the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): T { recordOptionKeys(driver, factory, options, allow);",
+    "kind": "runtime-error",
+    "reason": "the helper that records a driver's option keys returns nothing, so every embeddings driver is `undefined` and its provider refused (`driver is no OpenAiCompatibleDriver(…)`): the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): EmbeddingsModelDriver { const { baseUrl, apiKey, headers, requestFields = {}, maxBatchSize, knownModels } = options;",
+    "kind": "runtime-error",
+    "reason": "OpenAiCompatibleEmbeddingsDriver's body is removed: it returns `undefined` and the fixture's openai-embeddings-provider is refused: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): EmbeddingsModelDriver { const { apiKey, baseUrl = GEMINI_API_URL, headers, maxBatchSize, knownModels } = options;",
+    "kind": "runtime-error",
+    "reason": "GeminiEmbeddingsDriver's body is removed: it returns `undefined` and the fixture's gemini-embeddings-provider is refused: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "embeddings",
+    "file": "src/models/embeddings/embeddings-drivers.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): EmbeddingsModelDriver { const { project, location, credentials, tokenUrl, headers, maxBatchSize, knownModels } = options;",
+    "kind": "runtime-error",
+    "reason": "VertexGeminiEmbeddingsDriver's body is removed: it returns `undefined` and the fixture's vertex-embeddings-provider is refused: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
   }
 ]

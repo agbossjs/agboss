@@ -94,7 +94,12 @@ const EvidenceSchema = z
     );
     if (read.success) return;
     for (const issue of read.error.issues)
-      ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
+      ctx.addIssue({
+        // Stryker disable next-line StringLiteral: equivalent: zod's type requires a code that nothing reads — a reason is the issue's path and message, and the schema is not exported
+        code: "custom",
+        message: issue.message,
+        path: issue.path,
+      });
   })
   .transform((value) => value as IntentEvidence);
 
