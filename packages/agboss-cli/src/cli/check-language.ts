@@ -5,6 +5,7 @@ import { assembleApplication, loadCliApplication, type CliApplication } from "./
 import { componentProblems } from "./check-environment.js";
 import { effectProblems } from "./check-effects.js";
 import { stateProblems } from "./check-state.js";
+import { componentSourceOf } from "./component-source.js";
 import { evalSuiteProblems } from "./check-eval-suites.js";
 import { assemble, warningText, type Assembly, type CheckProblem } from "./check-problems.js";
 import { checkReportOf, type CheckReport } from "./check-report.js";
@@ -46,23 +47,25 @@ export const sourceOnly = (context: CommandContext): CommandContext => ({
 });
 
 /** Every language check after a successful assembly (assembly itself always runs first). */
-async function assembledFindings(
+function assembledFindings(
   context: CommandContext,
   loaded: CliApplication,
   assembled: AssembledApplication,
-): Promise<{
+): {
   readonly problems: readonly CheckProblem[];
   readonly warnings: readonly CheckProblem[];
-}> {
+} {
   const file = loaded.path.shown;
+  // both source checks read one program of the components the application reaches, opened once (#1651)
+  const source = componentSourceOf(context, loaded.path.file);
   return {
     problems: [
       // every component of every start gets its dependencies: a missing provider is the source's problem
       ...componentProblems({ file, assembled, needsSecrets: false }),
       // a component keeps no state (#1460): the source of every component the application reaches
-      ...(await stateProblems({ context, applicationFile: loaded.path.file })),
+      ...stateProblems(source),
       // what a service says it does and what the components above it do (#1459)
-      ...(await effectProblems({ context, applicationFile: loaded.path.file })),
+      ...effectProblems(source),
     ],
     // the assembly's own warnings (#261): its budgets on an in-memory cost ledger, its pauses in memory
     warnings: applicationWarningsOf(assembled).map((warning) => ({ file, ...warning })),
@@ -85,7 +88,7 @@ export async function languageCheck(context: CommandContext): Promise<LanguageCh
   const after =
     assembly.kind === "failed"
       ? { problems: assembly.problems, warnings: [] }
-      : await assembledFindings(context, loaded, assembly.assembled);
+      : assembledFindings(context, loaded, assembly.assembled);
   // --stats (#1550) reads a file for the report only: with none, the report is the one of the source alone
   const statsPath = textOption(context.values, "stats");
   const stats = statsPath === undefined ? undefined : readStatsFile(context, statsPath);
