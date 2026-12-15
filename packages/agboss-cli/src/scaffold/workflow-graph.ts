@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path/posix";
+import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path/posix";
 import ts from "typescript";
 import { closestName } from "../cli/did-you-mean.js";
 import { ScaffoldError, ScaffoldUsageError } from "./errors.js";
@@ -170,8 +170,31 @@ export function agentOf(graph: WorkflowGraph, name: string): Component {
   return agent;
 }
 
+/** The segments of a normalized relative path (`.` has none). */
+const segmentsOf = (path: string): string[] =>
+  normalize(path)
+    .split("/")
+    .filter((segment) => segment !== ".");
+
+/**
+ * The relative path from the folder `from` to `to`, both relative to the project's root, read from their names alone (#1653):
+ * `relative()` would resolve them against the process's folder, which names a different file when `to` climbs above the root
+ * and the command runs in-process for another root. A `from` that itself climbs above the root has no such answer: the
+ * process's folder is taken for the root then, as an absolute path is taken as it is.
+ */
+function relativeOf(from: string, to: string): string {
+  if (isAbsolute(from) || isAbsolute(to)) return relative(from, to);
+  const source = segmentsOf(from);
+  const target = segmentsOf(to);
+  let shared = 0;
+  while (shared < source.length && source[shared] === target[shared]) shared += 1;
+  const climbed = source.slice(shared);
+  if (climbed.includes("..")) return relative(from, to);
+  return [...climbed.map(() => ".."), ...target.slice(shared)].join("/");
+}
+
 /** `from` → `to` as an import specifier (`../tools/x.tool.js`). */
 export function importPath(from: string, to: string): string {
-  const path = relative(dirname(from), to).replace(/\.ts$/, ".js");
+  const path = relativeOf(dirname(from), to).replace(/\.ts$/, ".js");
   return path.startsWith(".") ? path : `./${path}`;
 }
