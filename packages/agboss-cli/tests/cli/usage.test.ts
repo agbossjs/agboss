@@ -7,7 +7,7 @@ describe("agboss help (#104)", () => {
 
     for (const [name, command] of Object.entries(COMMANDS))
       expect(text).toContain(`${name.padEnd(11)} ${command.summary}`);
-    expect(text).toContain("(short: agb)");
+    expect(text).not.toContain("agb ");
   });
 
   it("AC2: one command's usage and all its options; unknown → undefined", () => {

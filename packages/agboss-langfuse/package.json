@@ -1,7 +1,7 @@
 {
   "name": "@agboss/langfuse",
   "version": "0.1.3",
-  "description": "Langfuse tracing for AGBoss agents in TypeScript: LangfuseTracer, a TracingAdapter for createApp({ tracerProvider }) that exports the OpenTelemetry spans, already masked by your PII policies, to (self-hosted) Langfuse.",
+  "description": "Langfuse tracing for AGBoss AI agents in TypeScript: LangfuseTracer plugs into createApp({ tracerProvider }) and exports OpenTelemetry spans, already masked by your PII policies, to Langfuse Cloud or a self-hosted Langfuse.",
   "type": "module",
   "license": "Apache-2.0",
   "publishConfig": {

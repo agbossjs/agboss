@@ -1,7 +1,7 @@
 {
   "name": "@agboss/core",
   "version": "0.1.3",
-  "description": "HarnessDSL: a typed TypeScript language for AI agent harnesses and workflows, compiled to LangGraph. The compiler rejects harnesses that would break in production; the runtime keeps its guarantees under failure.",
+  "description": "The AGBoss runtime for TypeScript developers building production AI agents: HarnessDSL decorator classes compiled to LangGraph, checked before any model call, with budgets, PII masking, compensation and fenced leases that hold under failure.",
   "type": "module",
   "license": "Apache-2.0",
   "publishConfig": {
