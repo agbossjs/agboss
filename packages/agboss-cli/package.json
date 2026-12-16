@@ -1,7 +1,7 @@
 {
   "name": "@agboss/cli",
   "version": "0.1.3",
-  "description": "CLI for AGBoss HarnessDSL: agboss check rejects an agent harness that would break in production before any model is called; also create, generate, describe, chat and eval.",
+  "description": "Command line for AGBoss, the typed TypeScript framework for AI agent harnesses on LangGraph: agboss check rejects a harness that would break in production before any model is called; also create, generate, describe, chat and eval.",
   "type": "module",
   "license": "Apache-2.0",
   "publishConfig": {

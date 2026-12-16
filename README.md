@@ -9,48 +9,65 @@
 
 **AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
-> **Current release (`v0.1.3`):** [`@agboss/core@0.1.3`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.3`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
+**Version 0.1.3 · Released 2026-12-16 · Maintained by [Pavel Ravvich](https://github.com/PavelRavvich)** · [What changed in 0.1.3](https://github.com/agbossjs/agboss/blob/v0.1.3/CHANGELOG.md)
+
+> **Current release (`v0.1.3`):** [`@agboss/core@0.1.3`](https://www.npmjs.com/package/@agboss/core) (production runtime), [`@agboss/cli@0.1.3`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) and [`@agboss/langfuse@0.1.3`](https://www.npmjs.com/package/@agboss/langfuse) (Langfuse tracing) are published on `registry.npmjs.org` under the `agboss` npm organization.
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
 
-## What does AGBoss give you?
+## What is AGBoss and what does it give you?
+
+AGBoss 0.1.3 is a TypeScript framework for AI agent harnesses that are checked before they run and keep
+their guarantees when a step or a process fails. `@agboss/core` is the runtime and `@agboss/cli` the
+compiler and tooling. The table maps each need of a production agent to what AGBoss provides for it and
+to the npm package where that feature lives.
 
 | You need                                         | AGBoss gives you                                                                                                                                        | Where it lives                                         |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call               | `@agboss/cli`                                          |
 | Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback    | `@agboss/core`                                         |
 | A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                        | `@agboss/core`                                         |
-| A person in the loop                             | Two-phase pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                        | `@agboss/core`                                         |
+| A person in the loop                             | Pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                                  | `@agboss/core`                                         |
 | Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                        | `@agboss/core`                                         |
-| Many instances on one database                   | SQLite WAL by default; PostgreSQL, MongoDB and Redis stores for production                                                                              | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
+| Many instances on one database                   | In-memory and SQLite (WAL) stores built in; PostgreSQL, MongoDB and Redis stores for production                                                         | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
 | Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                      | `@agboss/core`                                         |
 | Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose | `@agboss/core`, the store packages                     |
 
-## Which packages are there?
+## Which AGBoss packages are there, and which are released with the core?
 
-| Package                                                              | Version | Role                                                                                                                                                                                |
-| -------------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.3   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                                                                             |
-| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.3   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                                                                  |
-| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.3   | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans                                                  |
-| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.3   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))                                                              |
-| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.3   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                                                                 |
-| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.3   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))                                                         |
-| [`@agboss/mysql`](https://www.npmjs.com/package/@agboss/mysql)       | 0.1.3   | MySQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/mysql))                                                                      |
-| [`@agboss/github`](https://www.npmjs.com/package/@agboss/github)     | 0.1.3   | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK ([repository](https://github.com/agbossjs/github)) |
-| [`@agboss/telegram`](https://www.npmjs.com/package/@agboss/telegram) | 0.1.3   | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK ([repository](https://github.com/agbossjs/telegram))               |
-| [`@agboss/slack`](https://www.npmjs.com/package/@agboss/slack)       | 0.1.3   | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK ([repository](https://github.com/agbossjs/slack))                                |
+AGBoss is split into packages that share one version line. `@agboss/core`, `@agboss/cli` and
+`@agboss/langfuse` are built from this repository and released together as 0.1.3 on 2026-12-16. The
+PostgreSQL, MongoDB and Redis stores live in repositories of their own and publish their 0.1.3 right
+after the core. The MySQL store and the GitHub, Telegram and Slack channels are released separately
+from the core, so their npm status is stated in their own repositories.
 
-## Which LangGraph and LangChain versions are supported?
+| Package                                                              | Release relative to the core 0.1.3    | Role                                                                                                                               |
+| -------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.3, this repository                | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.3, this repository                | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
+| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.3, this repository                | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.3, published right after the core | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.3, published right after the core | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.3, published right after the core | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
+| [`@agboss/mysql`](https://github.com/agbossjs/mysql)                 | Released separately from the core     | MySQL stores: leases, checkpoints, records, queue, A2A tasks                                                                       |
+| [`@agboss/github`](https://github.com/agbossjs/github)               | Released separately from the core     | GitHub channel: Issue and PR approvals by a comment (`/approve`, `/reject`), signed webhooks and NAT-free polling, no vendor SDK   |
+| [`@agboss/telegram`](https://github.com/agbossjs/telegram)           | Released separately from the core     | Telegram channel: inline approval buttons, threaded replies, signed webhooks and NAT-free polling, no vendor SDK                   |
+| [`@agboss/slack`](https://github.com/agbossjs/slack)                 | Released separately from the core     | Slack channel: Block Kit approval cards, signed webhooks and Socket Mode behind NAT, no vendor SDK                                 |
 
-`@agboss/core` depends on `^<floor>` of each LangChain package and is tested on both ends of that range: the
-**floor**, the oldest release it supports, and the **ceiling**, the newest release its lockfile resolves. Pull
-requests run the ceiling; every night both bands run the unit, checkpoint-conformance and fault suites
-([`langchain-matrix.yml`](.github/workflows/langchain-matrix.yml)), and a weekly job opens a pull request that moves the ceiling to the newest
-stable release. The floor moves only by a maintainer's decision, noted in the changelog. The versions live in
-[`langchain-matrix.json`](langchain-matrix.json); a test keeps this table equal to it. Every LangChain import of the framework goes
-through one adapter (`src/langchain-adapter/`), so a difference between versions is handled in one place, and no
-LangChain type is part of the root API.
+## Which LangGraph and LangChain versions does @agboss/core 0.1.3 support?
+
+`@agboss/core` 0.1.3 depends on `^<floor>` of each LangChain package in the table and is tested at both
+ends of that range: the **floor**, the oldest release it supports, and the **ceiling**, the newest
+release its lockfile resolves. The versions live in [`langchain-matrix.json`](langchain-matrix.json),
+and a test keeps this table equal to that file.
+
+- Pull requests run the ceiling; every night both bands run the unit, checkpoint-conformance and fault
+  suites ([`langchain-matrix.yml`](.github/workflows/langchain-matrix.yml)).
+- A weekly job ([`langchain-bump.yml`](.github/workflows/langchain-bump.yml)) opens a pull request
+  that moves the ceiling to the newest stable release. The floor moves only by a maintainer's decision,
+  noted in the changelog.
+- Every LangChain import of the framework goes through one adapter (`src/langchain-adapter/`), so a
+  difference between versions is handled in one place, and no LangChain type is part of the root API.
 
 <!-- langchain-matrix:start -->
 
@@ -63,31 +80,57 @@ LangChain type is part of the root API.
 
 <!-- langchain-matrix:end -->
 
-## Frequently asked questions
+## Which questions about AGBoss come up most often?
+
+The short answers below say what AGBoss 0.1.3 is, how it relates to LangGraph, what it needs to run,
+how to start a project and which licence applies. Each answer stands on its own; the sections further
+down and the documentation at [agboss.dev](https://agboss.dev) give the details.
 
 ### What is HarnessDSL?
 
-A typed language, embedded in TypeScript, for the harness around an agent: its flow, tools, limits, budgets, pauses and recovery. A harness is ordinary TypeScript classes with decorators; the compiler checks them and compiles the flow to a LangGraph graph.
+HarnessDSL is the typed language AGBoss provides for the harness around an agent: its flow, tools,
+limits, budgets, pauses and recovery. It is embedded in TypeScript, so a harness is ordinary classes
+with decorators from `@agboss/core`; the compiler, `agboss check` from `@agboss/cli`, checks them and
+compiles the flow to a LangGraph graph.
 
 ### How is AGBoss different from LangGraph?
 
-AGBoss compiles to LangGraph and uses it as the execution engine. It adds what LangGraph leaves to you: compile-time verification of the whole harness, declared compensation, cost budgets, PII masking at the model boundary, fenced leases for several instances, and tests that inject failures.
+AGBoss compiles to LangGraph and uses it as the execution engine. It adds what LangGraph leaves to you:
+compile-time verification of the whole harness, declared compensation, cost budgets, PII masking at the
+model boundary, fenced leases for several instances, and tests that inject failures.
 
-### What do I need to run it?
+### What do I need to run AGBoss?
 
-Node.js 22.16 or newer and TypeScript. Models come through a model provider you list in the `@Application`: OpenRouter, any OpenAI-compatible API, the Decisions API for decision models, or your own transport.
+`@agboss/core` 0.1.3 needs Node.js 22.16 or newer (the `engines` field of its
+[`package.json`](packages/agboss/package.json)) and TypeScript. Models come through a model
+provider you list in the `@Application`: a driver for OpenRouter, any OpenAI-compatible API, Anthropic's
+API, Gemini on Google AI Studio or Vertex AI, the Decisions API for decision models, or your own transport.
 
-### How do I start?
+### How do I start an AGBoss project?
 
-Run `npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app`, then `cd my-app && npm install`. The project comes with a working agent, a test that runs offline, and reference guides for AI coding agents.
+Run `npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app`, then `cd my-app && npm install`.
+The generated AGBoss project comes with a working agent, a test that runs offline, and reference guides
+for AI coding agents; the [Quick Start](https://agboss.dev/getting-started/quick-start/) walks through
+the next steps.
 
-### What is the licence?
+### Which licence does AGBoss use?
 
-Apache-2.0.
+AGBoss is open source under the Apache License 2.0. `@agboss/core`, `@agboss/cli` and `@agboss/langfuse`
+each ship the [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) files in their npm package, so
+the terms travel with every installed copy.
 
-## Use it
+## How do I install and start using AGBoss?
 
-### Option 1 — Create a new project
+AGBoss 0.1.3 installs from npm in one of two ways: scaffold a new project with `agboss create`, or add
+`@agboss/core` and `@agboss/cli` to a project you already have. Either way `@agboss/core` goes into
+`dependencies` and `@agboss/cli` into `devDependencies`. The subsections below show both paths, then the
+classes a harness is made of: an agent, a workflow, model providers and the application.
+
+### How do I create a new AGBoss project?
+
+`agboss create` from `@agboss/cli` 0.1.3 scaffolds a complete AGBoss project whose `package.json` lists
+`@agboss/core` in `dependencies` and `@agboss/cli` in `devDependencies`, next to `AGENTS.md` and
+`CLAUDE.md` (`@AGENTS.md`). Three commands create and install it:
 
 ```bash
 npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app
@@ -95,7 +138,13 @@ cd my-app
 npm install
 ```
 
-`npm exec --yes --package=@agboss/cli@0.1.3 -- agboss create my-app` (also available via `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app`) scaffolds a complete project where `package.json` already lists [`@agboss/core`](https://www.npmjs.com/package/@agboss/core) in `dependencies` and [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli) in `devDependencies`, alongside `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md`). Running `npm install` triggers `"postinstall": "npm run types"`, which runs `agboss check`, generates `.agboss/types.d.ts` for TypeScript, and unpacks 13 version-matched reference guides into `.agents/skills/agboss/` (`SKILL.md` + `references/01..13`, linked as `.claude/skills/agboss`) for your AI coding agent.
+- `npx --yes --package=@agboss/cli@0.1.3 agboss create my-app` is the same command through `npx`.
+- `npm install` runs the project's `"postinstall": "agboss check --sync-only"`, which writes
+  `.agboss/types.d.ts` for TypeScript and unpacks the version-matched skills into `.agents/skills/` for
+  your AI coding agent: the `agboss` skill is `SKILL.md` plus 13 reference guides
+  ([`references/01..13`](packages/agboss/skills/agboss/references)), linked as `.claude/skills/agboss`.
+
+Then, in the new project:
 
 ```bash
 cp .env.example .env && npx agboss chat
@@ -109,7 +158,12 @@ npx agboss g workflow onboarding-workflow   # a second workflow, listed in the @
 # (tools, rag, MCP, judges, routes, …); --force --reset starts them over without it
 ```
 
-### Option 2 — Add to an existing project
+### How do I add AGBoss to an existing project?
+
+An existing TypeScript project adds AGBoss 0.1.3 with two installs: the runtime `@agboss/core` as a
+dependency and the compiler `@agboss/cli` as a dev dependency. `npx agboss check` then verifies the
+application whose path the project's `package.json` names (`"agboss": { "application": "src/<name>.application.ts" }`),
+before any model is called.
 
 ```bash
 npm install @agboss/core
@@ -117,10 +171,21 @@ npm install -D @agboss/cli
 npx agboss check
 ```
 
-Why two packages?
+### Why are @agboss/core and @agboss/cli two packages?
+
+AGBoss splits the runtime from the tooling so that production images carry only what runs:
+`@agboss/core` ships into your Docker or Kubernetes image, while `@agboss/cli` stays on developer
+machines and in CI.
 
 - **`@agboss/core` (`dependencies`)** — the lightweight production runtime (decorators, execution graph, DI container, storage repository contracts, subpath entries `@agboss/core/dto`, `@agboss/core/testing`, `@agboss/core/eval`, `@agboss/core/eslint`, schemas, and bundled AI coding skills) that ships into your Docker / Kubernetes image.
 - **`@agboss/cli` (`devDependencies`)** — the static graph compiler (`agboss check`), code generator (`agboss generate`), dev watcher (`agboss dev`), LangGraph Studio bridge (`agboss studio`), and local visual UI servers (`agboss eval ui`, `agboss hub ui`) that stay out of production container images.
+
+### How do I declare an agent and a workflow in AGBoss?
+
+An AGBoss harness is decorator classes, one per file. The agent below names its prompt file, its model
+and its tools; the workflow lists its paths (`flow`) from a start through a router to agents and
+finishes, with defaults and the services it provides. Both come from the job scout,
+[`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) of the examples repository.
 
 <!-- snippet-context
 import { Tool } from "@agboss/core";
@@ -208,40 +273,50 @@ import { WorkflowStartTextDto } from "@agboss/core/dto";
 export class JobScout {}
 ```
 
-The application is the one entry (#261): it lists the workflows, its **storage** (`storage:` — a
-`@DatabaseStorage` class, #1321, optionally with a `@ClusterStorage` and an `@ObjectStorage`; none
-listed → the built-in in-memory storage, nothing written to the home folder), the infrastructure
-classes (`providers`: `Clock`, `IdGenerator`, your own services), its **model provider**
-(`modelProvider`), every budget and its health checks (`healthChecks`). `createApp` and `testWith`
-take it, never a workflow.
+### How does the AGBoss application tie workflows, storage and model providers together?
 
-Model providers are infrastructure too (#266, #1313): a `@ModelProvider({ driver, timeout, … })`
-class is an empty class whose **driver** (`OpenRouterDriver`, `OpenAiCompatibleDriver`,
-`DecisionsDriver`) speaks one protocol and holds the connection — base URL and key are settings of
-the driver (`secret("OPENROUTER_API_KEY")`, `env(…)`), not keys of the application's `defineEnv`. There is no
-built-in provider and no provider is picked by a model's name: `@Application({ modelProvider })` names
-the default one, and a workflow or a component overrides it with its own `modelProvider`
-(component → workflow → application). A component that names none and an application that names none
-fail assembly with `[model.missing-provider]`. A provider's own `model` / `models` (role names such as
-`default` and `fast` to the vendor's names) say which model a component with no `model` of its own
-gets. What a provider serves is its driver's kind: a chat driver answers agents and chat routers,
-`DecisionsDriver` the decision models (Jev and the others) — a component of that kind names it
-(`modelProvider: DecisionsModelProvider`), and `[model.incompatible-provider]` says when a kind does
-not fit. `agboss describe` prints `model: … → <provider>` for each, `agboss gate check --models` checks
-every model of every workflow of the application against its provider:
+In AGBoss the `@Application` class is the one entry (#261): it lists the workflows, its **storage**
+(`storage:` — a `@DatabaseStorage` class, #1321, optionally with a `@ClusterStorage` and an
+`@ObjectStorage`; none listed → the built-in in-memory storage, nothing written to the home folder),
+the infrastructure classes (`providers`: `Clock`, `IdGenerator`, your own services), its **model
+provider** (`modelProvider`), every budget and its health checks (`healthChecks`). `createApp` and
+`testWith` take it, never a workflow.
 
-A provider's **policies** are app-wide too: `retryPolicy` retries one call (attempts, exponential
-backoff with jitter, `Retry-After` honoured — the only place backoff is set); `rateLimitPolicy`
-(`RateLimitPolicy.of({ maxConcurrentCalls, perMinute: { calls, tokens }, balancing })`) is one limit
-for the whole application — every execution, tenant, parallel branch and instance shares it through
-`RateLimitRepository` — a call without room waits (its signal ends the wait, its timeout starts only
-with the room), waiting tenants share free slots by `QueueBalancingStrategy` (`TenantRoundRobin` by
-default, `TenantLeastInFlight`, `TenantWeighted` by `tenant.weight`, `Fifo`), and a 429 pauses the
-provider's whole queue for `Retry-After` on every instance, then halves this instance's
-concurrency and grows it back by one a minute; `circuitBreakerPolicy` stops calling a provider that
-is down — its state in `RateLimitRepository` as well. Without `rateLimitPolicy` there is no limit:
-set it per your provider plan. A provider's `name` is optional (kebab-case; the class name by default); its key is a
-`secret(…)` of its driver (`apiKey: secret("OPENROUTER_API_KEY")`):
+Model providers are infrastructure too (#266, #1313):
+
+- A `@ModelProvider({ driver, timeout, … })` class is an empty class whose **driver** speaks one protocol
+  and holds the connection (`OpenRouterDriver`, `OpenAiCompatibleDriver`, `AnthropicDriver`,
+  `GeminiDriver`, `VertexGeminiDriver`, `DecisionsDriver`). Base URL and key are settings of the driver
+  (`secret("OPENROUTER_API_KEY")`, `env(…)`), not keys of the application's `defineEnv`.
+- There is no built-in provider and no provider is picked by a model's name: `@Application({ modelProvider })`
+  names the default one, and a workflow or a component overrides it with its own `modelProvider`
+  (component → workflow → application). A component that names none in an application that names none
+  fails assembly with `[model.missing-provider]`.
+- A provider's own `model` / `models` (role names such as `default` and `fast` to the vendor's names) say
+  which model a component with no `model` of its own gets.
+- What a provider serves is its driver's kind: a chat driver answers agents and chat routers,
+  `DecisionsDriver` the decision models (Jev and the others). A component of that kind names it
+  (`modelProvider: DecisionsModelProvider`), and `[model.incompatible-provider]` says when a kind does
+  not fit.
+- `agboss describe` prints `model: … → <provider>` for each component, and `agboss gate check --models`
+  checks every model of every workflow of the application against its provider.
+
+### How do I set retries, rate limits and a circuit breaker for an AGBoss model provider?
+
+An AGBoss model provider carries three optional policies, and each applies to the whole application —
+every execution, tenant, parallel branch and instance at once. Without `rateLimitPolicy` there is no
+limit, so set it to your provider plan. A provider's `name` is optional (kebab-case; the class name by
+default), and its key is a `secret(…)` of its driver (`apiKey: secret("OPENROUTER_API_KEY")`).
+
+- `retryPolicy` retries one call: attempts, exponential backoff with jitter, `Retry-After` honoured — the
+  only place backoff is set.
+- `rateLimitPolicy` (`RateLimitPolicy.of({ maxConcurrentCalls, perMinute: { calls, tokens }, balancing })`)
+  is one limit shared through `RateLimitRepository`. A call without room waits (its signal ends the wait,
+  its timeout starts only with the room), and waiting tenants share free slots by `QueueBalancingStrategy`
+  (`TenantRoundRobin` by default, `TenantLeastInFlight`, `TenantWeighted` by `tenant.weight`, `Fifo`).
+- A 429 pauses the provider's whole queue for `Retry-After` on every instance, then halves this
+  instance's concurrency and grows it back by one a minute.
+- `circuitBreakerPolicy` stops calling a provider that is down; its state is in `RateLimitRepository` as well.
 
 ```ts file=src/model-providers/openrouter.model-provider.ts
 // src/model-providers/openrouter.model-provider.ts — job-scout's chat models, with its own routing
@@ -305,6 +380,13 @@ export class OpenRouterModelProvider {}
 export class DecisionsModelProvider {}
 ```
 
+### How do I declare the AGBoss application and its budgets?
+
+The `@Application` class of an AGBoss project lists its workflows, its default model provider and its
+budgets; `createApp(JobScoutApplication, { profile })` and `testWith` run it. The example below caps the
+whole application per day, each tenant per day and each execution, in US dollars, and every budget is
+checked before each step.
+
 ```ts file=src/job-scout.application.ts
 // src/job-scout.application.ts — what createApp(JobScoutApplication, { profile }) and testWith run
 import { Application, Budget, type BudgetHandler, BudgetPeriod, BudgetScope } from "@agboss/core";
@@ -344,6 +426,13 @@ export class ExecutionBudget implements BudgetHandler {
 export class JobScoutApplication {}
 ```
 
+### Where does an AGBoss application keep its durable state?
+
+An AGBoss application keeps its records, cost ledger, pauses, leases and checkpoints in one
+storage component, a `@DatabaseStorage` class that names a driver. Without one it uses the built-in
+in-memory storage. With `SqliteDriver` from `@agboss/core` a file holds them, so a pause survives a
+restart and another instance on the same file recovers a run whose process died.
+
 Where the durable rows go is one **storage component** (#1321): `@DatabaseStorage({ driver, auditLogTtl,
 ledgerEntriesTtl, … })` names a driver and every store of the database — records, ledger, pauses, leases,
 trees, rate limits, checkpoints, the child queue, the fenced effect, the outbound calls, the audit log,
@@ -382,6 +471,13 @@ export class JobScoutDatabaseStorage {}
 // @Application({ …, storage: JobScoutDatabaseStorage })
 ```
 
+### How do I run AGBoss on several machines with PostgreSQL?
+
+Pods on different machines share no SQLite file, so several AGBoss instances share one
+PostgreSQL database through `@agboss/postgres`, a package of its own released with the core. It
+ships `PostgresDriver` for the same `@DatabaseStorage` component, and its versioned migrations run
+with `agboss migrate` before a new version starts.
+
 **Several machines: PostgreSQL** (#482, #483). Pods on different machines share no file; they
 share one PostgreSQL database through [`@agboss/postgres`](https://github.com/agbossjs/postgres), a
 package of its own released with the core (its version is the core's, its peer dependency
@@ -415,6 +511,12 @@ expiry is decided by the database's own `clock_timestamp()`, so the pods' clocks
 Wiki → Running-on-PostgreSQL has the whole setup, its limits and how the stores are proved
 (`storeConformance` and `faultSuite` against a real PostgreSQL).
 
+### How does AGBoss read time (the Clock)?
+
+Every time AGBoss reads and every wait it makes goes through the application's `Clock`, an
+infrastructure class like the stores. A test swaps it for a `VirtualClock`, so leases, deadlines,
+retries and timeouts move only when the test advances time.
+
 **Time is the application's `Clock`** (#262, infrastructure like the stores): every time the
 framework reads (the ledger's day, records, leases) and every wait it makes (lease renewals,
 recovery, the shutdown timeout, a tool's `timeout`, model call timeouts, retry backoff,
@@ -439,6 +541,12 @@ export class ReminderService {
   }
 }
 ```
+
+### How does AGBoss create thread and execution ids?
+
+AGBoss mints every thread id and execution id through the application's `IdGenerator`,
+infrastructure like the `Clock`. The built-in one uses random UUIDs; a test gets deterministic ids
+(`thread-1`, `execution-1`, …), and a project may list its own generator.
 
 **Ids are the application's `IdGenerator`** (#313, infrastructure like the `Clock`): every thread id
 the framework mints (`app.execute` without a `threadId`) and every execution id — roots, children,
@@ -467,11 +575,22 @@ export class PrefixedIdGenerator extends IdGenerator {
 }
 ```
 
+### How do I route by code instead of a model?
+
+An AGBoss router can decide by code: `DecidedBy.Code` makes its class's `route(input)` method
+pick one of its targets, with no model call and no cost, on the same flow a model router would use.
+
 A rule needs no model: `@Router({ decidedBy: DecidedBy.Code, routes: [A, B] })`
 on a class that `implements RouterHandler<Self>` decides in `route(input)`, returning one of its
 targets (`Route<Self>`) — no model call, cost 0, the same flow. A router in a launch is a branch,
 `toRouter(R).chooseMany([…])` (#1279), and `.onError(E, skip())` on a branch lets a failed one drop out
 ([Wiki → Routers](https://github.com/agbossjs/agboss/wiki/Routers)).
+
+### How do I run AGBoss steps in parallel?
+
+An AGBoss workflow runs several steps at once with a parallel launch, `.inParallel([…])` or
+`.forEachItem(…)`, always followed by `.join()`. The join gives one value per class the branches
+give, `maxConcurrency` bounds how many run at a time, and a failed branch cancels its siblings.
 
 Several steps at once are a **parallel launch** (#273): `.inParallel([toAgent(ResearcherAgent), toAgent(CriticAgent), toAgent(CriticAgent)], { maxConcurrency: 3 })` or `.inParallel([toAction(…)])`, always followed by
 `.join()`, whose values — one per class the branches give — are derived from them; one agent right
@@ -480,6 +599,12 @@ per item (`{ maxItems }` required; a longer list is truncated, never an error �
 says `{ items, taken }`). At most `maxConcurrency` branches run at once, a new one starting as
 another ends; a failed branch cancels the others and the join takes `.onError(E, …)`
 ([Wiki → Workflow](https://github.com/agbossjs/agboss/wiki/Workflow)).
+
+### How do I wait for a quorum of answers in AGBoss?
+
+An AGBoss join can count answers instead of waiting for all of them: `.joinQuorum({ min, max,
+deadline })` goes on with the counted answers, `.joinQuorumGroups(…)` with the first complete group,
+and `@Arbiter` classes decide which answers count.
 
 Not every answer is always needed: a **quorum** (#279) counts them — `.joinQuorum({ min: 2, max: 3,
 deadline: seconds(30) })` goes on with the counted answers, `.joinQuorumGroups({ deadline }).onGroup([LegalAgent,
@@ -495,6 +620,12 @@ show each answer as counted, rejected (and by which arbiter), surplus or cancell
 group; `agboss generate arbiter` writes a code arbiter for a launch
 ([Wiki → Parallel](https://github.com/agbossjs/agboss/wiki/Parallel)).
 
+### How do I run one AGBoss workflow as a step of another?
+
+In AGBoss a whole workflow can be a step: `.toWorkflow(W)` runs an ordinary `@Workflow` of the
+application as a child execution with its own id, steps and `maxSteps`, inside its parent's
+checkpoint and budgets, and `.forEachItem(toWorkflow(W), …)` runs one child per item.
+
 A whole **workflow is a step** too (#263): `.toWorkflow(CompanyCheckWorkflow)` runs an ordinary
 `@Workflow` of the application as a child — a component "start input → one of its finishes'
 outputs", runnable and testable on its own. Its start is chosen by the class of what comes in (one
@@ -507,6 +638,12 @@ At run time each child is an execution of its own — its id, steps and `maxStep
 inside its parent's checkpoint and budgets; an uncaught failure of its own fails the parent's step
 with `StepError.Child`, and `result.children` holds the nested records
 ([Wiki → Workflow-as-a-step](https://github.com/agbossjs/agboss/wiki/Workflow-as-a-step)).
+
+### How does an AGBoss workflow launch itself (recursion)?
+
+An AGBoss workflow may launch itself through a thunk of its own class, `() => Self`, and must
+then set `executionLimits.maxDepth`. On the last level the framework, not the prompt, removes the
+choices that would recurse again, so every recursive branch keeps a way out.
 
 A workflow may **launch itself** (#264, #1287): a thunk of its own class stands for it in
 `.toWorkflow(() => Self)`, `route(() => Self)` or `.forEachItem(toWorkflow(() => Self), { takeFirst: maxItems })` — a topic too broad for one report researched subtopic by subtopic by the same workflow. A
@@ -524,6 +661,12 @@ last level: researcher-agent → TopicReportDto only`. A launch of itself is typ
 `typeof Self` carries the generated brand, so one project holds recursive workflows with different
 finishes.
 
+### How many executions of one AGBoss tree run at once?
+
+All executions of one AGBoss tree, the root and its descendants, share one concurrency cap,
+`@Workflow({ executionLimits: { maxConcurrency } })` of the root (default 10). A step
+without a free slot waits in a queue; the cap is a throttle, never an error.
+
 The whole tree shares one **concurrency cap** (#264): `@Workflow({ executionLimits: { maxConcurrency: 6 } })` of
 the root (default 10) — how many executions of the tree, the root and all its descendants, work on a
 step at once. A step without a free slot waits in a queue — a throttle, never an error; an execution
@@ -537,10 +680,16 @@ under the tree's lease: after a pause or a crash the next pass rebuilds the queu
 tasks, and a failing branch (which aborts its siblings) empties it. A slot is an execution, not model load — provider
 throughput is `rateLimitPolicy` ([Wiki → FinOps → Concurrency of a tree](https://github.com/agbossjs/agboss/wiki/FinOps#concurrency-of-a-tree-264)).
 
+### How do I run and inspect an AGBoss application from the CLI?
+
+The `agboss` CLI from `@agboss/cli` works on the one application whose path the project's
+`package.json` names. It writes the generated types (`agboss check`), runs a workflow (`chat`, `run`),
+prints the application (`describe`), watches for changes (`dev`) and opens LangGraph Studio (`studio`).
+
 The CLI works on the application whose path the project's `package.json` sets once —
 `"agboss": { "application": "src/job-scout.application.ts" }` (or `--application <path>`). `npx agboss
 check` writes `.agboss/types.d.ts` — what types the paths, each node's input and `app.execute`; a
-generated project runs it on install (`npm run types`).
+generated project writes it on install too (`agboss check --sync-only`, its `postinstall`).
 
 The snippets above are the job scout's, which lives in agbossjs/agboss-examples as
 [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout). The whole shape — DTOs, a service, a tool, an agent, a router, the workflow,
@@ -575,12 +724,13 @@ Needs `OPENROUTER_API_KEY` in `.env` (dev's `openRouterApiKey: secret("OPENROUTE
 [Configuration](https://github.com/agbossjs/agboss/wiki/Configuration) · [Knowledge bases](https://github.com/agbossjs/agboss/wiki/Knowledge-bases) ·
 [Profiles and comparisons](https://github.com/agbossjs/agboss/wiki/Profiles-and-comparisons).
 
-## AI coding agents
+## How do AI coding agents learn AGBoss in my project?
 
-`@agboss/core` ships its own guide for coding agents (#305), written for the installed version:
-`skills/agboss/` in the package — `SKILL.md` and 13 references, from composition and the flow DSL to
-tests, the error catalog and migrating a LangGraph graph (#424), every snippet compiled by the gate. `agboss create` writes four things
-for agents:
+`@agboss/core` 0.1.3 ships its own guide for coding agents (#305), written for the installed version:
+`skills/agboss/` in the package holds `SKILL.md` and 13 references
+([folder](packages/agboss/skills/agboss/references)), from composition and the flow DSL to tests,
+the error catalog and migrating a LangGraph graph (#424), every snippet compiled by the gate.
+`agboss create` writes four things for agents:
 
 - `AGENTS.md` (Cursor, Codex, …) — the project's instructions and a table routing each task to one
   reference; put the project's own rules under its `## Project rules`;
@@ -592,31 +742,54 @@ for agents:
 - `.gitattributes` — `.agents/skills/agboss*/** text eol=lf`, so the committed copy is the same bytes on every
   machine (a Windows checkout with `core.autocrlf` stays `current`).
 
-`AGENTS.md` and `CLAUDE.md` are written once and never rewritten. The skills folder is the
-framework's: `npx agboss skills sync` (and the project's `postinstall`, `npx agboss check`, `npx agboss dev` and
-`npx agboss generate …`) makes it match the `@agboss/core` the project resolves — `skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files)` after an upgrade, `linked .claude/skills/agboss` on a fresh clone (the committed copy is current, only the link is made; `installed` when the folder is missing), `repaired` with
-`[skills.local-edit]` when a file was edited by hand. A newer compatible revision of the same version on disk (`0.1.2+r3`, hash-verified) is kept, not rewritten (`[skills.corrupt-revision]` when a file no longer matches, `[skills.newer-than-core]` for a newer core); `npx agboss skills status` reads it all without writing and `npx agboss --version` prints `{ cliVersion, coreVersion, skills }`. A manifest with no `revision` or `files` is `needs-sync` and rewritten; the link `.claude/skills/agboss` is checked on every run
-(`[skills.link-blocked]`, `[skills.link-failed]` say what to do), and a personal `~/.claude/skills/agboss`
-of another version, which Claude Code prefers, is `[skills.shadowed]`. A problem is a warning
-(`[skills.sync-failed]`, `[skills.no-framework]`) and never changes the exit code; `--json` carries
-`result.skills`. `"agboss": { "skills": false }` in `package.json` turns the sync off. More:
-[Wiki → CLI](https://github.com/agbossjs/agboss/wiki/CLI).
+### How does agboss skills sync keep the skills current?
 
-**A code graph, optional (#480).** The project also comes ready for
-[graphify](https://github.com/safishamsi/graphify), a queryable graph of the code built locally
-with tree-sitter: `.graphifyignore` leaves out what is generated, installed, recorded or secret
-(`.agboss/`, `node_modules/`, the skills folder, cassettes, `.env`), `.graphifyrc` holds graphify's
-settings (none needed: its defaults), `graphify-out/` is git-ignored, and `AGENTS.md` and `SKILL.md`
-tell the agent to ask the graph (`graphify affected "BillingAgent"`, `graphify query "…"`) before
-reading many files — when there is one. Nothing depends on it: `agboss create` only says in one line
-how to enable it (`graphify install --project && graphify update .`, offline, no key), and never
-runs graphify.
+`AGENTS.md` and `CLAUDE.md` are written once and never rewritten, but the skills folder belongs to
+AGBoss: `npx agboss skills sync` makes it match the `@agboss/core` the project resolves. The project's
+`postinstall`, `npx agboss check`, `npx agboss dev` and `npx agboss generate …` run the same sync.
 
-## The examples
+- After an upgrade it prints, for example, `skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files)`;
+  on a fresh clone `linked .claude/skills/agboss` (the committed copy is current, only the link is made),
+  and `installed` when the folder is missing.
+- A file edited by hand is `repaired` with `[skills.local-edit]`. A newer compatible revision of the same
+  version on disk (`0.1.2+r3`, hash-verified) is kept, not rewritten (`[skills.corrupt-revision]` when a
+  file no longer matches, `[skills.newer-than-core]` for a newer core).
+- `npx agboss skills status` reads it all without writing, and `npx agboss --version` prints
+  `{ cliVersion, coreVersion, skills }`.
+- A manifest with no `revision` or `files` is `needs-sync` and rewritten. The link `.claude/skills/agboss`
+  is checked on every run (`[skills.link-blocked]`, `[skills.link-failed]` say what to do), and a personal
+  `~/.claude/skills/agboss` of another version, which Claude Code prefers, is `[skills.shadowed]`.
+- A problem is a warning (`[skills.sync-failed]`, `[skills.no-framework]`) and never changes the exit
+  code; `--json` carries `result.skills`. `"agboss": { "skills": false }` in `package.json` turns the
+  sync off. More: [Wiki → CLI](https://github.com/agbossjs/agboss/wiki/CLI).
 
-### Standalone Verified Showcase ([`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples))
+### How do I give a coding agent a code graph of an AGBoss project?
 
-14 self-contained, CI-verified applications proving AGBoss's compile-time and runtime guarantees (`npx agboss check` + `npm test` on every project, with canonical `1 class = 1 file` component folders and symmetric Spring-style `tests/` mirroring `src/`):
+An AGBoss project generated by `agboss create` comes ready for [graphify](https://github.com/safishamsi/graphify)
+(#480), a queryable graph of the code built locally with tree-sitter. Nothing depends on it: `agboss create`
+only says in one line how to enable it (`graphify install --project && graphify update .`, offline, no
+key), and never runs graphify.
+
+- `.graphifyignore` leaves out what is generated, installed, recorded or secret (`.agboss/`,
+  `node_modules/`, the skills folder, cassettes, `.env`); `.graphifyrc` holds graphify's settings (none
+  needed: its defaults); `graphify-out/` is git-ignored.
+- `AGENTS.md` and `SKILL.md` tell the agent to ask the graph (`graphify affected "BillingAgent"`,
+  `graphify query "…"`) before reading many files — when there is one.
+
+## Where can I find working AGBoss examples?
+
+AGBoss has two sets of examples: the standalone, CI-verified showcase in
+[agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples), each folder a project on the
+published `@agboss/core`, and the in-repository `examples/flow-patterns`, whose scripted tests need no
+model key. The wiki page [The examples](https://github.com/agbossjs/agboss/wiki/Core-Examples) lists
+every example with what it proves.
+
+### Which standalone examples does agbossjs/agboss-examples hold?
+
+[agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples) holds self-contained,
+CI-verified AGBoss applications that prove the compile-time and runtime guarantees: `npx agboss check`
+and `npm test` run on every project, with `1 class = 1 file` component folders and `tests/` mirroring
+`src/`. Each entry below links its folder, whose README states what it proves.
 
 1. **[`01-hello-agboss`](https://github.com/agbossjs/agboss-examples/tree/main/01-hello-agboss)** — First-run starter, real async HTTP service DI (`PricingCatalogService` with `ExecutionContext.signal` + `step.idempotencyKey`), production HTTP server (`src/http/server.ts` with multi-tenant headers, `202 Accepted` on pauses, and `/health/live` + `/health/ready` probes), and `testWith` + `mockService`.
 2. **[`02-path-scope-proof`](https://github.com/agbossjs/agboss-examples/tree/main/02-path-scope-proof)** — Side-by-side proof of 4 production graph bugs (`[input.missing-on-path]`, `[input.outdated-on-path]`, `[launch.branch-outdates-sibling]`, `[flow.uncompensated-action]`) that pass `tsc --noEmit` in raw LangGraph `Annotation.Root` (`langgraph-broken/`) and are caught before runtime by `agboss check` (`agboss-broken/` vs `agboss-fixed/`).
@@ -632,8 +805,15 @@ runs graphify.
 12. **[`12-payment-gateways`](https://github.com/agbossjs/agboss-examples/tree/main/12-payment-gateways)** — the Payments contract on ten gateways, a verdict per gateway from its own docs, and the wiring of each supported one on its official SDK against a stub of its documented behaviour.
 13. **[`13-rag-reranking`](https://github.com/agbossjs/agboss-examples/tree/main/13-rag-reranking)** — a knowledge base reranked before the agent reads it: Cohere Rerank on its official SDK behind a code `@Reranker`, its cost in the budgets, a fallback to the retriever's order on a 503.
 14. **[`14-kubernetes-postgres-scaling`](https://github.com/agbossjs/agboss-examples/tree/main/14-kubernetes-postgres-scaling)** — workers an autoscaler scales on queued work: the core's OpenTelemetry metrics through the Prometheus exporter, KEDA and HPA configs, `terminationGracePeriodSeconds` matched to `app.close({ timeout })`.
+15. **[`15-mongo-redis`](https://github.com/agbossjs/agboss-examples/tree/main/15-mongo-redis)** — durable records on a MongoDB replica set (`MongoDriver` of `@agboss/mongodb`) and coordination on Redis (`RedisDriver` of `@agboss/redis`): leases, the child queue and the rate limits.
+16. **[`16-browser-playwright`](https://github.com/agbossjs/agboss-examples/tree/main/16-browser-playwright)** — a browser an agent can use and cannot misuse, plugged in two ways.
+17. **[`17-browser-bot-bypass`](https://github.com/agbossjs/agboss-examples/tree/main/17-browser-bot-bypass)** — a real Chrome behind an allowlist, tested without Chrome.
 
-### In-Repository Example
+### What does the in-repository AGBoss example show?
+
+The AGBoss repository keeps one example of its own, `examples/flow-patterns`: the flow's patterns
+with scripted tests only, so it runs with no model key. Its folders show a review loop, a code router
+beside a model router, parallel launches in waves and a workflow that researches its subtopics itself.
 
 [`examples/flow-patterns`](examples/flow-patterns) — the flow's patterns with scripted tests only
 (no model key): `src/offer/` a review loop (`onAgent(ReviewerAgent).toOneOf([…])`,
@@ -649,13 +829,16 @@ cd examples/flow-patterns && npx agboss describe   # every workflow of its appli
 
 More: [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) · [Wiki → Example](https://github.com/agbossjs/agboss/wiki/Example).
 
-## Public entries
+## Which entry points does @agboss/core 0.1.3 export?
 
-Runtime package `@agboss/core` + dev/CI companion `@agboss/cli`; the root `@agboss/core` is the authoring API, and subpath entries keep integrations focused:
+`@agboss/core` 0.1.3 has one root entry, the authoring API, and subpath entries that keep integrations
+focused; `@agboss/cli` is its dev and CI companion. The list follows the `exports` map of the package's
+[`package.json`](packages/agboss/package.json), and every entry's public surface is recorded in
+[`packages/agboss/api/`](packages/agboss/api) (`npm run api:update` after an intended API change).
 
 - `@agboss/core` — `@Workflow`, `@Agent`, `@Router`, `@Arbiter`, `@Tool`, `@ToolInterceptor`, `@Injectable`, `@Action`,
   `@WorkflowStart` / `@WorkflowFinish`, `@Judge`, `@InputGuardrail` / `@OutputGuardrail`,
-  `@PiiPolicy`, `@ToolApproval`, `@ExternalTask`, `@Memory`,
+  `@PiiPolicy`, `@ToolApproval`, `@ExternalTask`, `@Memory`, `@HttpAuthenticator`,
   `InjectionToken`, `provide`, `env`, `secret`, `Secret`, the context levels (`ApplicationContext`,
   `TenantContext`, `ExecutionContext`, `ContextValues`), the path builder (`onStart`,
   `onAgent`, `onRouter`, `onAction`, `toAgent`, `toAction`, `toWorkflow`, `forEachItem`, `inParallel`, `toFinish`, `ChildPlacement`, …),
@@ -664,36 +847,58 @@ Runtime package `@agboss/core` + dev/CI companion `@agboss/cli`; the root `@agbo
   `Decision`, observers, errors and types
 - `@agboss/core/dto` — field decorators (`@Text`, `@List`, …), the DTO wrappers (`listOf`, `oneOf`,
   `optional`, `variant`) and the standard DTOs
-- `@agboss/core/units` — `usd()`, `seconds()`, `minutes()`, `hours()`, `kilobytes()`
-- `@agboss/core/models` — model providers (`@ModelProvider`, `OpenRouterDriver`, `OpenAiCompatibleDriver`, `DecisionsDriver`, named by `@Application({ modelProvider })`)
-- `@agboss/core/testing` — `testWith`, the 10 unit runners (`testUnit`), the scripts (`replyWith`, `routeTo`, `when`, `waitFor`, …), `ToolFailure`,
+- `@agboss/core/units` — `usd()`, `seconds()`, `minutes()`, `hours()`, `days()`, `kilobytes()`, …
+- `@agboss/core/models` — model providers (`@ModelProvider`, `OpenRouterDriver`, `OpenAiCompatibleDriver`,
+  `AnthropicDriver`, `GeminiDriver`, `VertexGeminiDriver`, `DecisionsDriver`, the embeddings drivers),
+  named by `@Application({ modelProvider })`
+- `@agboss/core/testing` — `testWith`, `testUnit` (one runner for a single component of any supported
+  kind), `testAgent`, `testService`, `testDto`, the scripts (`replyWith`, `routeTo`, `when`, `waitFor`, …), `ToolFailure`,
   `mockMcp`, `VirtualClock`, `SequentialIdGenerator`, VCR (`+ @agboss/core/testing/setup`: the matchers;
   `+ @agboss/core/testing/vitest`: `agbossVitest()`, the vitest preset)
+- `@agboss/core/testing/contracts` and `@agboss/core/testing/faults` — the published contract suites a
+  store, a knowledge-base source or a channel transport proves itself with (`storeConformance`,
+  `ragSourceContract`, `channelTransportContract`, …) and the fault suite (`faultSuite`)
+- `@agboss/core/stores` — the entry for store implementers: the store contracts, the types they name and
+  the core's store helpers
+- `@agboss/core/describe` — the types of the `agboss describe --json` snapshot
 - `@agboss/core/eval` — `@EvalSuite`, `EvalCascade`, `evalCase`, `turn`, `pastTurn`, `toolCall`, `toolInvariant`, `answerPause`, `replyToPause`
-- `@agboss/core/mcp`, `/rag`, `/a2a`, `/memory` — integrations (`@McpServer`,
-  `@McpEndpoint`, `@Rag`, `@A2AAgent`, `@A2AEndpoint`, `a2aHttpListener`, `HttpAuthenticator`, memory)
-- `@agboss/core/eslint` — ESLint plugin (`agboss/no-component-state`, `agboss/no-direct-time`)
+- `@agboss/core/mcp`, `/rag`, `/a2a` — integrations (`@McpServer`, `@McpEndpoint`, `@Rag`, `@A2AAgent`,
+  `@A2AEndpoint`, `a2aHttpListener`)
+- `@agboss/core/eslint` — ESLint plugin (`agboss/no-component-state`, `agboss/no-direct-time`,
+  `agboss/no-internal-import`, `agboss/no-process-env`)
+- `@agboss/core/internal` — the CLI's own entry, with no semver promise (`agboss/no-internal-import`
+  refuses it in a project)
 
-Importing `@agboss/core` has no side effects: tracing, the MCP SDK and SQLite load only when an app
-uses them. The old entries `@agboss/core/core`, `/graph`, `/router`, `/tool` and `/channels` are
-deprecated re-exports for one minor release (`/concurrency` went with the old flow DSL, #272); `agboss migrate imports` rewrites them
-(and the renamed `Router` engine type → `RouterEngine`, root `McpServer` → `McpEndpoint` from
-`@agboss/core/mcp`, testing `Duration` → `ClockDuration`, `TestClock` → `VirtualClock`). Every entry's surface is in
-`packages/agboss/api/*.api.md`; `npm run api:update` after an intended API change.
+Importing `@agboss/core` has no side effects: tracing, the MCP SDK and SQLite load only when an app uses
+them. The entries 0.1.0 kept as deprecated re-exports (`@agboss/core/core`, `/graph`, `/router`, `/tool`,
+`/channels`) were removed in 0.1.1 (#1324d); `agboss migrate imports` rewrites imports of them and of
+renamed names, such as `TestClock` → `VirtualClock` and `Duration` → `ClockDuration` of
+`@agboss/core/testing` ([the moves](packages/agboss-cli/src/migrate/moves.ts)).
 
-## Repository
+## How is the AGBoss repository organised?
+
+The AGBoss monorepo, [agbossjs/agboss](https://github.com/agbossjs/agboss), holds the runtime, the CLI,
+the Langfuse adapter and one in-repository example. The framework never imports the examples, and the
+examples use only `@agboss/core` — both enforced by ESLint.
 
 ```
-packages/agboss/      the framework runtime (published as `@agboss/core`)
-packages/agboss-cli/  the CLI, static compiler & UI tools (published as `@agboss/cli`)
-examples/flow-patterns/ the flow's patterns: a review loop, a code router, parallel launches (scripted tests only)
+packages/agboss/          the framework runtime (published as `@agboss/core`)
+packages/agboss-cli/      the CLI, static compiler & UI tools (published as `@agboss/cli`)
+packages/agboss-langfuse/ Langfuse tracing (published as `@agboss/langfuse`)
+examples/flow-patterns/   the flow's patterns: a review loop, a code router, parallel launches (scripted tests only)
 ```
 
-`make check` — build, API reports, compiled docs, format, lint, types, tests with coverage for both packages. `npm run dev` —
-rebuild the framework on change. The framework never imports the examples, and the examples use
-only `@agboss/core` — both enforced by ESLint.
+- `make check` — the gate: build, API reports, compiled docs, format, lint, types, tests with coverage.
+- `npm run dev` — rebuild the framework on change.
 
-## Environments
+## How does an AGBoss application read its settings (environments)?
+
+An AGBoss application reads its own settings in one place, a `defineEnv` declaration next to
+the application. It names each process variable once, as an `env(…)` or `secret(…)` reference read
+when the application starts; components inject the resolved values, and a profile sets the values per
+deployment.
+
+### How do I declare the variables with defineEnv?
 
 The application's own settings are read in one place: `defineEnv` (#1324), in a file next to the
 application. It names the process variables the application reads, once — each an `env(…)` or a
@@ -825,7 +1030,12 @@ export default defineConfig({
   unset — `undefined` then; a set value is still checked, and `agboss check` marks it `optional`
   (#266 S90).
 
-## Quality gates (judges)
+## How do AGBoss quality gates (judges) check an agent's reply?
+
+AGBoss quality gates are `@Judge` classes listed in an agent's `judges`: each judge checks the
+agent's validated answer, by code at no cost or through its own model, and a failed verdict sends the
+agent back to retry, up to its `maxRetries`, then fails the step with `StepError.QualityGate`. A judge's model spend is in the run's cost report under
+`judge:<name>`.
 
 `@Agent({ judges: [AnswerGroundedJudge], executionLimits: { maxRetries: 1 } })` runs every judge on the agent's reply. A
 judge is a `@Judge({ output, deps })` class with a `judge(input)` method (sync or async); the
@@ -984,9 +1194,18 @@ export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
 Routers and guardrails work on any decision model too (`@Router({ model: "openai/gpt-6-luna-decisions" })`):
 one choice question over the routes, options sorted so declaration order never changes the request.
 
-## Testing
+## How do I test an AGBoss application?
 
-A project's `vitest.config.ts` wraps its `test` options in `agbossVitest()` (`@agboss/core/testing/vitest`, #497):
+An AGBoss application is tested with Vitest through `@agboss/core/testing`: `testWith(Application)`
+runs the whole application in each test with models by script, and `testUnit` runs one component on its
+own. Nothing calls a real model or the network. The subsections show the Vitest setup, scripted
+application tests, the call and error matchers, and parallel branches and single components.
+
+### How do I configure Vitest for AGBoss?
+
+An AGBoss project's `vitest.config.ts` wraps its `test` options in `agbossVitest()` from
+`@agboss/core/testing/vitest` (#497), so that tests load AGBoss in Vitest's own module graph and get
+the workflow matchers. `agboss create` writes this config; an existing project adds it by hand.
 
 ```ts file=vitest.config.ts
 import { defineConfig } from "vitest/config";
@@ -995,33 +1214,39 @@ import { agbossVitest } from "@agboss/core/testing/vitest";
 export default defineConfig({ test: agbossVitest({ include: ["tests/**/*.test.ts"] }) });
 ```
 
-It loads AGBoss through vite, in the test's own module graph (`server.deps.inline` gains
-`/@agboss\/core/`): installed from npm, the core is external to vitest, and the files it loads by path —
-the application `testWith(W)` finds next to `W`, its profiles, eval suites — would bypass vite,
-without their decorators and as a second set of classes. It also registers the matchers (`setupFiles`
-gains `@agboss/core/testing/setup`, once). Your own `setupFiles` and `server.deps.inline` are merged,
-never replaced; every other option passes through. Without it, `testWith(W)` fails with
-`TestSetupError`: `the application of <workflow> was loaded outside vitest's module graph; use agbossVitest() from @agboss/core/testing/vitest in vitest.config.ts`
-(the original error as its `cause`). `agboss create` writes this config.
+- It loads AGBoss through vite, in the test's own module graph (`server.deps.inline` gains
+  `/@agboss\/core/`). Installed from npm, the core is external to vitest, and the files it loads by path —
+  the application `testWith(W)` finds next to `W`, its profiles, eval suites — would bypass vite, without
+  their decorators and as a second set of classes.
+- It registers the matchers (`setupFiles` gains `@agboss/core/testing/setup`, once). Your own
+  `setupFiles` and `server.deps.inline` are merged, never replaced; every other option passes through.
+- Without it, `testWith(W)` fails with `TestSetupError`:
+  `the application of <workflow> was loaded outside vitest's module graph; use agbossVitest() from @agboss/core/testing/vitest in vitest.config.ts`
+  (the original error as its `cause`).
 
-`testWith(Application)` (`@agboss/core/testing`) runs the whole application in each test — its real
-container and infrastructure, models by script, MCP servers stubbed, the network blocked, a
-`VirtualClock` and deterministic ids (`thread-1`, `execution-1`, … per test, #313; an application
-that lists its own `IdGenerator` keeps it). Scripts are typed by the generated `.agboss/types.d.ts` (`agboss check`, #262):
-`replyWith(XDto, fields)` must be a class of the agent's output (a class outside its `oneOf` does
-not compile), `routeTo(…)` a target of the router's routes — exactly one after `.onRoute(…)`, the
-`OnDemand` targets it launches before `.inParallel([…])` (`routeTo()` only with an `Always`
-route). `when(…)` binds turns to the node's input values, at any depth: a deep partial of each
-field's `value` (the producer is not compared), `undefined` for an absent field, a `listOf` field by
-length and position, the class of a polymorphic element as `expect.any(XDto)`; a call no script matches fails the
-test, naming its input. A script is an expectation: a `thenReturn` turn no call took, or a `when(…)`
-nothing matched, fails a test whose body passed (`thenReturnAlways` never does).
-`waitFor(seconds(31))` before a turn makes the call take that long on the test's clock. A model
-reply interpreter (#267) is scripted the same way, its input the pause's `{ ask, reply }` —
-`mockModel(RefundReplyInterpreter).when({ reply: "ok, but only half" }).thenReturn(replyWith(ToolCallApprovalDecisionDto, { approved: true, … }))`,
-one on a decision model with `decideWith({ approved: 0.9 })` (#267 S124);
-a code one is created by the container and replaced with `mockService(Interpreter).interpret`
-(`mockReturnValue(ChannelInterpretation.understood({ approved: true }))`).
+### How do I script models in an AGBoss application test?
+
+`testWith(Application)` from `@agboss/core/testing` runs the whole AGBoss application in each test: its
+real container and infrastructure, models by script, MCP servers stubbed, the network blocked, a
+`VirtualClock` and deterministic ids (`thread-1`, `execution-1`, … per test, #313; an application that
+lists its own `IdGenerator` keeps it). Scripts are typed by the generated `.agboss/types.d.ts`
+(`agboss check`, #262).
+
+- `replyWith(XDto, fields)` must be a class of the agent's output (a class outside its `oneOf` does not
+  compile); `routeTo(…)` a target of the router's routes — exactly one after `.onRoute(…)`, the
+  `OnDemand` targets it launches before `.inParallel([…])` (`routeTo()` only with an `Always` route).
+- `when(…)` binds turns to the node's input values, at any depth: a deep partial of each field's
+  `value` (the producer is not compared), `undefined` for an absent field, a `listOf` field by length
+  and position, the class of a polymorphic element as `expect.any(XDto)`. A call no script matches
+  fails the test, naming its input.
+- A script is an expectation: a `thenReturn` turn no call took, or a `when(…)` nothing matched, fails a
+  test whose body passed (`thenReturnAlways` never does). `waitFor(seconds(31))` before a turn makes the
+  call take that long on the test's clock.
+- A model reply interpreter (#267) is scripted the same way, its input the pause's `{ ask, reply }` —
+  `mockModel(RefundReplyInterpreter).when({ reply: "ok, but only half" }).thenReturn(replyWith(ToolCallApprovalDecisionDto, { approved: true, … }))`,
+  one on a decision model with `decideWith({ approved: 0.9 })` (#267 S124). A code one is created by the
+  container and replaced with `mockService(Interpreter).interpret`
+  (`mockReturnValue(ChannelInterpretation.understood({ approved: true }))`).
 
 <!-- snippet-context
 import { Text } from "@agboss/core/dto";
@@ -1076,22 +1301,29 @@ test("a cancel from inside a mock cancels the execution", async ({ app, mockServ
 });
 ```
 
-Calls are checked with Vitest's names on `mockModel(X)` and `mockAction(A)` (the action still runs):
-`.inputs`, `toHaveBeenCalledWith(…)` (the matcher of `when`), `toHaveBeenCalledTimes(n)` (model
-calls; an action's executions), `toHaveReturned(XDto, fields?)`; on anything else — a `vi.fn()`, a
-`mockService(…)` method — they are Vitest's own. `toHaveBeenAskedWith` checks the prompt itself. Errors
-are caused the real way — `failWith(ModelFailure.…)`, a rejecting `mockService(…)`,
-`mockTool(Tool).thenFail(ToolFailure.Timeout)`, scripts that reach a limit, `app.cancel` — and
-matched with `rejects.toFailWith(ErrorClass, { …fields, cause: CauseClass })` through the cause
-chain; the testing API has no way to create a framework error.
+### How do I check calls and errors in an AGBoss test?
 
-Parallel branches run one at a time in a test, in listed / item order (`TestConcurrency.Sequential`,
-the default); `TestConcurrency.Real` runs them as production does, and
-`TestConcurrency.inOrder([step(A), step(B)])` makes them complete in that order — a race, a
-a failing branch or a quorum gives the same result on every run. One component is tested on its own with
-a unit runner: `testUnit` — its own container (`services` replace classes by classes, `env` overrides
-the `defineEnv` variables), the frame of its step (`executionContext.signal` with a `timeout`, `SpendRecorder`),
-its model by script; each call gives `{ output, spend }`.
+Calls in an AGBoss test are checked with Vitest's names on `mockModel(X)` and `mockAction(A)` (the action
+still runs): `.inputs`, `toHaveBeenCalledWith(…)` (the matcher of `when`), `toHaveBeenCalledTimes(n)`
+(model calls; an action's executions) and `toHaveReturned(XDto, fields?)`. On anything else — a
+`vi.fn()`, a `mockService(…)` method — they are Vitest's own, and `toHaveBeenAskedWith` checks the
+prompt itself.
+
+Errors are caused the real way — `failWith(ModelFailure.…)`, a rejecting `mockService(…)`,
+`mockTool(Tool).thenFail(ToolFailure.Timeout)`, scripts that reach a limit, `app.cancel` — and matched
+with `rejects.toFailWith(ErrorClass, { …fields, cause: CauseClass })` through the cause chain; the
+testing API has no way to create a framework error.
+
+### How do I test parallel branches and single components in AGBoss?
+
+Parallel branches of an AGBoss workflow run one at a time in a test, in listed / item order
+(`TestConcurrency.Sequential`, the default); `TestConcurrency.Real` runs them as production does, and
+`TestConcurrency.inOrder([step(A), step(B)])` makes them complete in that order, so a race, a failing
+branch or a quorum gives the same result on every run.
+
+One component is tested on its own with `testUnit`: its own container (`services` replace classes by
+classes, `env` overrides the `defineEnv` variables), the frame of its step (`executionContext.signal`
+with a `timeout`, `SpendRecorder`) and its model by script; each call gives `{ output, spend }`.
 
 <!-- snippet-context
 import { Injectable, type JudgeHandler, type JudgeInput, type JudgeVerdict } from "@agboss/core";
@@ -1154,7 +1386,16 @@ it("a grounded reply passes", async () => {
 });
 ```
 
-## Execution Context & Observers
+## How do AGBoss components read the execution, pause and report what happens?
+
+Every AGBoss component reads the execution it runs in through `ExecutionContext`, injected by
+its constructor. This section covers that context, thread ownership, pauses for a person's answer
+and their deadlines, streaming, fenced writes, recovery, health checks, observers and the
+framework's log.
+
+### What does ExecutionContext give a component?
+
+An AGBoss component reads the execution it runs in through an injected `ExecutionContext`: read-only data for the current execution and step, safe in a shared component and in parallel branches. One execution keeps one id across its events, record, trace and result, also after a resume.
 
 Every component reads the execution it runs in through its constructor (#280):
 `deps: [ExecutionContext]`, a parameter named `executionContext` — tools, actions, judges and
@@ -1225,6 +1466,10 @@ await app.execute(
 const { cancelled } = await app.cancel(threadId, { tenantId: "acme", ownerId: userId });
 ```
 
+### Who owns an AGBoss thread?
+
+An AGBoss thread belongs to its tenant and, when created with an `ownerId`, to that owner: a call from another owner or tenant is refused before anything runs or is read. A caller may bring its own thread id, such as an order number, and `execute` creates that thread.
+
 A thread created with an `ownerId` belongs to it: `execute` on that thread, `resume` and `cancel`
 with another owner (or none) throw `ExecutionError.ThreadOwnerMismatch` (`execution.thread-owner-mismatch`) before anything runs or
 is read. A thread belongs to its tenant too (#261): its key is `tenantId` + `threadId`, so another
@@ -1243,6 +1488,10 @@ per start (`tenant: ContextValues<ShopTenantContext>`, `execution: …`), checke
 step (invalid → `validation.dto-invalid`, an `onExecutionRejected`, the field named, never the value) and frozen. Tool arguments a channel shows (and `ExecutionOutput.pending[i].input`) have the input DTO's
 `sensitive` fields through their action (`mask(part)` as written, a token or a kind as `<field>`,
 #120); the tool itself still gets them whole.
+
+### How does an AGBoss execution pause for answers?
+
+An AGBoss execution pauses when a channel waits for a person's answer, and it may wait for several answers at once, one per pause, in parallel branches too. Each pause is answered by its id with `app.resume({ pauseId, decision })`, and the execution goes on once nothing else is waiting.
 
 **Pauses (#267).** An execution may wait for several answers at once — one per tool call whose
 channel replied `ChannelOutcome.awaitReply()`, in parallel branches too: a paused branch does not
@@ -1275,6 +1524,10 @@ const result = await app.resume(
   { tenantId: "acme", actor: { id: "manager-17" } },
 );
 ```
+
+### How does a free-text reply answer a pause?
+
+An AGBoss pause can be answered with a person's own words: `app.resume({ pauseId, reply })` passes the text, and the target's `@ChannelInterpreter`, by model or by code, reads it into the answer the target expects. A reply it cannot read leaves the pause pending with `PauseError.UninterpretableReply`.
 
 **Free-text replies (#267 PR 3).** A webhook that only has the person's words passes them as
 they are — `app.resume({ pauseId, reply }, options)`, exactly one of `decision` or a non-empty
@@ -1381,6 +1634,10 @@ A code interpreter returns its outcome: `ChannelInterpretation.understood({ appr
 button value it knows, `ChannelInterpretation.notUnderstood({ reason: "not a button value" })` for
 anything else (Wiki → Pauses has the whole class).
 
+### How do I see who answered each pause?
+
+An AGBoss execution run with `{ record: true }` returns `result.record.pauses`: every resolved pause of the tree in the order asked, with who answered, how it was resolved, when, and the decision masked by the PII policies. Each child execution's record lists its own pauses.
+
 **Who answered each pause (#267 S107).** `app.resume(…, { record: true })` (or `execute`) returns
 `result.record.pauses`: every resolved pause of the tree in the order asked —
 `PauseAnswerRecord { pauseId (undefined for a PauseRespondent.Delegate pause), executionId (the
@@ -1407,6 +1664,10 @@ a step marks its answer `Taken` the moment it consumes it, before it acts — so
 another instance's sweep; before a closed pause's record is removed, its log entry is written if a
 crash lost it.
 
+### How are the channel and listeners told that a pause closed?
+
+When an AGBoss pause closes, answered, expired, cancelled or withdrawn, its channel hears it through `onPauseClosed`, and `@ChannelListener` classes hear every pause of the application open and close. The notices are written with the pause's change and delivered at least once, in order per pause.
+
 **Telling the channel and the listeners** (#940). A pause that its channel sent and that closes —
 answered (by whom, with the masked answer), expired, cancelled, withdrawn, its tree ended — is told
 to that channel through `onPauseClosed(event: ChannelPauseClosedEvent<Role>)` (and an answer never
@@ -1423,6 +1684,10 @@ the receiver deduplicates by it. A listener gets `pauseKey` (a correlation key),
 `pauseId` of a channel pause unless it is declared `includePauseIds: true` — a trusted component that
 may answer every channel pause of the application. A receiver's failure never fails a run, a resume
 or a cancel; there is no redelivery API.
+
+### How do I set a deadline for an answer?
+
+An AGBoss pause target sets a required deadline, `@ToolApproval({ timeout })` or `@ExternalTask({ timeout })`, fixed when the pause is made. The deadline is hard: a late answer is refused with `PauseError.Closed`, and the target's optional `onExpired` decides what the expiry means for the execution.
 
 **A deadline for the answer** (#941). `@ToolApproval({ timeout: hours(24) })` (and `@ExternalTask({ timeout })`) gives every pause of
 the target a deadline, fixed when the pause is made (a deploy that changes it never moves an open
@@ -1445,6 +1710,10 @@ warned, never its message). A pause the run's deadline bound fails the run with
 and `agboss describe` show the deadlines. Over A2A the task goes `WORKING`, then `FAILED`
 (`step.pause-expired`) or `COMPLETED`.
 
+### How do I change a pause's deadline or remind before it?
+
+An open AGBoss pause's deadline can be moved, later or earlier, or removed with `app.setPauseTimeout`, once the target's `permitTimeoutChange` allows it. A target's `remindBefore` makes the channel and the listeners hear `onPauseExpiring` once before each deadline.
+
 **Change a pause's deadline, remind before it** (#942, #1307). `await app.setPauseTimeout({ pauseId,
 timeout: hours(24), reason }, { actor })` (the `ownerId` for a thread owner's pause: who may answer
 may change it) moves an open pause's deadline to `now + timeout` — later or earlier —, and
@@ -1465,6 +1734,10 @@ once per deadline, whatever the number of instances, and again before a new dead
 is not after now, or when the deadline is taken away) (`[pause.remind-before-invalid]` when `remindBefore` is not
 shorter than the `timeout`).
 
+### How do I reassign a pause?
+
+An open AGBoss pause can move to another addressee of the same channel with `app.reassignPause`, without running the agent or the step again. The channel sends a new message under a new pause id, the old id answers nothing, and the deadline stays as it was.
+
 **Reassign a pause** (#946). `await app.reassignPause({ pauseId, assignees: ["deputy-3"] }, { actor })`
 (the `ownerId` for a thread owner's pause: who may answer may reassign; `PauseCallerOptions`) moves an
 open pause to another addressee of the same channel without running the agent or the step again. The
@@ -1482,6 +1755,10 @@ reassignments, or a reassignment and an answer, at the same moment: exactly one 
 pause is at-least-once: an instance that dies, or a channel that fails, between the write and the send is
 made up by the pause timers of another instance within a minute.
 
+### How do I count a deadline in working time?
+
+An AGBoss deadline can be counted in working time: `workingHours(n)` and `workingMinutes(n)` from `@agboss/core/units` with a `@WorkingCalendar` named by the target, which holds the time zone, working days and hours, breaks and holidays. A working duration without a calendar fails assembly.
+
 **Deadlines in working time** (#944). "Approve within 2 hours" means 2 working hours: `timeout`,
 `remindBefore` and `setPauseTimeout`'s `timeout` take `workingHours(n)` / `workingMinutes(n)`
 (`@agboss/core/units`) beside `hours(n)`. A calendar turns "now + N working time" into a date:
@@ -1497,6 +1774,8 @@ fails the step (`StepError.ExternalTask` / `StepError.Agent`, cause `PauseError.
 asked; the run's deadline stays wall-clock. A working `remindBefore` needs a working `timeout`
 (`[pause.remind-before-working-without-working-timeout]`); a working duration needs a calendar
 (`[calendar.required-for-working-duration]`); `[working-calendar.invalid]`.
+
+### What does an execution check at its start, and what can it stream?
 
 Before its first step an execution reads each of its budgets (README → FinOps): one exhausted —
 the tenant's day spent, say — refuses it with `LimitError.Budget` (`limit.budget`, an
@@ -1608,6 +1887,10 @@ model writes it in pieces — a `<` is held back only while what follows can sti
 streamed and trailing whitespace is held until text follows it, so the deltas of the steps that
 were not discarded, joined, are exactly `output`.
 
+### How do I fence an external write?
+
+An AGBoss step runs at least once, so a holder frozen past its lease may wake and write after the new holder did. Domain code fences its writes through the `Idempotency` service: `runOnce` for rows of the application's own database, `sendOnce` for a call that leaves the system.
+
 **Fencing an external write** (#471, #1317c). A step runs at least once: a holder frozen past its lease
 may wake and write after the new holder did. Domain code gets no raw fence and no raw transaction:
 the lease's `scopeKey` and fencing `token`, the step's `idempotencyKey` and the checks are made by
@@ -1622,6 +1905,10 @@ low-level `ExecutionFence` (`scopeKey`, `token`, `assertHeld()`, `renewNow()`, `
 type of `@agboss/core/stores`, for a store author. A test freezes a writer with
 `testWith(App, { instances: 2 })` and `leases.freeze(apps[0])` on the `VirtualClock`; a unit runner's
 step has a held lease (`fence: { token, isLost, renewNowFails }`).
+
+### How do I make an idempotent write in the store's database?
+
+AGBoss `Idempotency.runOnce({ name, ttl, execute })` makes one idempotent write in the store's own database: in one transaction it checks the step's lease and fencing token, returns a stored result when the step's key was written before, and otherwise runs `execute` and stores its result with its rows.
 
 **The idempotent write** (#500) does all of that in one call, for rows in the store's own database —
 no fencing or idempotency table of the application's: the application's `Idempotency` (#890, #1317, a
@@ -1694,6 +1981,10 @@ The call's `maxResultSize` bounds a stored result (default
 its mark (the recovery sweep removes them on the `Clock`; above the lease's 30 s, or `Ttl.Forever`). A store outside the core runs `fencedEffectContract` of
 `@agboss/core/testing/contracts`; flow-patterns' credit desk charges this way (its README).
 
+### How does AGBoss recover an execution whose process died?
+
+Every AGBoss instance looks for running executions at its start and every 30 s, takes over the lease of each whose holder died or stopped, and continues it from its last checkpoint, so only the interrupted step runs again. Observers hear the recovery, and the takeover is kept in the audit log.
+
 An execution's record is `ExecutionRecordStatus.Running` while its tree moves. **Recovery** (#265):
 every instance looks for `running` roots at its start and every 30 s, takes the lease of each whose
 holder died (its lease expired) or stopped (released it), and continues it from its last
@@ -1726,6 +2017,10 @@ declare const app: App;
 // one instance of a rolling deploy stops: what still runs after 10 s moves to another instance
 await app.close({ timeout: seconds(10) });
 ```
+
+### How do I add health checks?
+
+An AGBoss instance exposes two probes for an orchestrator such as Kubernetes: `app.checkLiveness()`, which does no I/O, and `app.checkReadiness()`, which pings each storage component, reads each model provider's circuit breaker and runs the project's `@HealthCheck` classes. The project's own server serves them.
 
 **Health checks** (#300): `app.checkLiveness()` and `app.checkReadiness()` are the instance's probes
 for an orchestrator (Kubernetes, Cloud Run) — the project's own server exposes them, the framework
@@ -1775,6 +2070,10 @@ In unit tests, `testExecutionContext({ … })` from
 `@agboss/core/testing` is a frozen `ExecutionContext`: `new PayOrder(testExecutionContext())`; its
 `tenant` and `tenant.application` are set with `{ tenantContext, tenant, application: {
 profiles } }`.
+
+### How do I observe executions with observers?
+
+AGBoss observers are `@Observer` classes listed in `@Application({ observers })`, one instance each, called for every execution of the application within the workflows and agents they name. Each hook gets one plain event object with the execution's ids, its workflow record and, for a node event, its step.
 
 Observers are `@Observer` classes registered only in `@Application({ observers: [...] })` (#261) —
 one instance each, created by the container at start with their `deps`, called for every execution
@@ -1841,7 +2140,7 @@ export class MetricsObserver {
 export class MetricsApplication {}
 ```
 
-### The framework's log
+### What does the AGBoss framework log?
 
 The framework logs through the application's `Logger` (#261) — infrastructure like the `Clock`:
 the built-in `ConsoleLogger` writes one line per entry to standard error; your own `extends Logger`
@@ -1877,46 +2176,30 @@ built-in in-memory paused executions or checkpoints (`[application.in-memory-pau
 under `language: { warnings: error }` in `gates.yaml`, silent in tests (`testWith` logs no start and no warning; an unlisted
 logger is silent there).
 
-## FinOps
+## How does AGBoss count and cap model spend (FinOps)?
 
-Every model call is a usage record (caller, model, tokens, USD) in the run's `spend`
-(`ExecutionOutput.spend`: total, per caller, per category) and in the counters of every budget of
-the execution (the application's `CostLedgerRepository`, in memory unless one is listed).
+Every model call in an AGBoss execution is a usage record (caller, model, tokens, USD) in the run's
+`spend` (`ExecutionOutput.spend`: total, per caller, per category) and in the counters of every budget
+of the execution (the application's `CostLedgerRepository`, in memory unless one is listed). The
+subsections cover how budgets are declared, how far one can be overrun, how to test one, and how to
+record a paid service that is not a model.
 
-**Money limits are `@Budget` components** (#261), all of them in `@Application({ budgets })`
-(written in `src/budgets/`), one template — `@Budget({ name, scope, period?, workflow?,
-deps? })` on a class that `implements BudgetHandler`, one method `maxSpend(): Usd | Promise<Usd>`:
+### How do I declare budgets in AGBoss?
+
+AGBoss spend limits are `@Budget` components (#261), all of them in `@Application({ budgets })`
+(written in `src/budgets/`). Each is one template — `@Budget({ name, scope, period?, workflow?, deps? })`
+on a class with `maxSpend(): Usd | Promise<Usd>` or `limit()` returning `{ maxSpend?, maxTokens? }`, or
+the caps given as `maxSpend` / `maxTokens` on the decorator (#1318):
 
 - `BudgetScope.Execution` — one full pass of `app.execute`: a workflow's own (`workflow: X`, at
   most one) or the one default (no `workflow`) for every workflow without its own;
 - `BudgetScope.Tenant` — one organization (`tenantId`) per `BudgetPeriod.Day | Week | Month` (UTC);
 - `BudgetScope.Application` — the whole application per period.
 
-Every workflow is covered (`[budget.execution-budget-required]`), there is at least one tenant and
-one application budget (`[budget.tenant-budget-required]`, `[budget.application-budget-required]`),
-and no workflow has two (`[budget.duplicate-execution-budget]`,
-`[budget.duplicate-default-execution-budget]`) — checked at assembly. `maxSpend()` is read once per
-execution, at its start, in its `ExecutionContext` (a budget injects it, or the project's tenant
-context, or a service such as billing — a trusted source, never the request body) and kept for the
-whole execution, a resume included; the ledger keeps the last one read. Before the first step every
-budget is checked — one exhausted rejects the execution (`onExecutionRejected`); every model call's real
-cost is then counted in all of them, and before the next step or model call the first exhausted
-stops the execution with `LimitError.Budget` — `budget` (`{ name }`), `scope`, `key` (the
-application's name, the `tenantId` or the execution's id), `maxSpend`, `spent`, and a sentence:
-`tenant acme spent $40.05 today; tenant-daily-budget allows $40`. `.onError(LimitError.Budget, …)`
-takes it. Nothing is reserved: a budget protects from draining money, so parallel executions of one
-tenant may overrun it a little, and a budget is exceeded by at most (#664) the calls in flight when it
-was exhausted (a cost is known after its call), plus the spend of the steps it never holds back — the
-undos, automatic or a side path's, and the actions of the side path that took a limit, step by step
-—, plus, across instances, what the steps spend — other trees' and the tree's own on another instance
-— that read the counters before that spend was in the ledger (one write after it was made, #727): within one tree every call counts the moment it is made,
-and the call that exhausts a budget aborts the in-flight calls of the parallel branches beside it
-(#338). A decision a
-tool's service makes through `DecisionModel` is the tool's spend (`tool:<name>`). A paid service
-that is **not** a model is recorded with `SpendRecorder` (`deps: [SpendRecorder]`, in a `@Tool` or
-an `@Action`): the record joins the spend of the current tool call or step and counts in the same
-budgets. Called outside a step or a tool call, `record` throws `SpendOutsideStepError`
-(`[spend.outside-step]`).
+Every workflow is covered (`[budget.execution-budget-required]`), there is at least one tenant and one
+application budget (`[budget.tenant-budget-required]`, `[budget.application-budget-required]`), and no
+workflow has two (`[budget.duplicate-execution-budget]`, `[budget.duplicate-default-execution-budget]`)
+— checked at assembly.
 
 <!-- snippet-context
 import { ExecutionContext, TenantContext } from "@agboss/core";
@@ -1956,15 +2239,55 @@ export class ExecutionBudget implements BudgetHandler {
 }
 ```
 
-A budget is unit-tested without the container —
+### When does an AGBoss budget stop an execution?
+
+An AGBoss budget's `maxSpend()` is read once per execution, at its start, in its `ExecutionContext` (a
+budget injects it, or the project's tenant context, or a service such as billing — a trusted source,
+never the request body) and kept for the whole execution, a resume included; the ledger keeps the last
+one read.
+
+- Before the first step every budget is checked: one exhausted rejects the execution (`onExecutionRejected`).
+- Every model call's real cost is then counted in all of them, and before the next step or model call
+  the first exhausted stops the execution with `LimitError.Budget` — `budget` (`{ name }`), `scope`,
+  `key` (the application's name, the `tenantId` or the execution's id), `maxSpend`, `spent`, and a
+  sentence such as `tenant acme spent $40.05 today; tenant-daily-budget allows $40`.
+- `.onError(LimitError.Budget, …)` takes it.
+
+### How far can an AGBoss budget be overrun?
+
+Nothing is reserved: an AGBoss budget protects from draining money, so parallel executions of one tenant
+may overrun it a little. A budget is exceeded by at most (#664) the following, and within one tree every
+call counts the moment it is made:
+
+- the calls in flight when it was exhausted (a cost is known after its call);
+- the spend of the steps it never holds back — the undos, automatic or a side path's, and the actions of
+  the side path that took a limit, step by step;
+- across instances, what the steps spend — other trees' and the tree's own on another instance — that
+  read the counters before that spend was in the ledger (one write after it was made, #727).
+
+The call that exhausts a budget aborts the in-flight calls of the parallel branches beside it (#338). A
+decision a tool's service makes through `DecisionModel` is the tool's spend (`tool:<name>`).
+
+### How do I test an AGBoss budget and limit steps?
+
+An AGBoss budget is unit-tested without the container —
 `new TenantDailyBudget(testExecutionContext({ tenantContext: ShopTenantContext, tenant: { dailyBudgetUsd: 40 } }).tenant).maxSpend()`
 is `usd(40)` — and an application test reaches an exhausted one the real way:
 `mockService(TenantDailyBudget).maxSpend.mockReturnValue(usd(0.01))` plus a scripted cost
-(`replyWith(…, { cost: usd(0.02) })`). Steps are not money: `@Workflow({ executionLimits: { maxSteps } })` (default
-(agents + routers) × 3; `LimitError.Steps`), checked at assembly too —
-`[limits.max-steps-too-low]` when no finish fits in a hand-set `maxSteps`, or when the default
-cannot hold the worst case of a per-item launch (`maxItems` runs: set `maxSteps`),
+(`replyWith(…, { cost: usd(0.02) })`).
+
+Steps are not money: `@Workflow({ executionLimits: { maxSteps } })` limits them (`LimitError.Steps`). Its
+default is (agents + routers + actions + external tasks) × 3 ([`steps.ts`](packages/agboss/src/flow/analyse/steps.ts)),
+checked at assembly too — `[limits.max-steps-too-low]` when no finish fits in a hand-set `maxSteps`, or
+when the default cannot hold the worst case of a per-item launch (`maxItems` runs: set `maxSteps`),
 `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unused]`.
+
+### How do I record the cost of a paid service that is not a model?
+
+A paid service that is **not** a model is recorded in AGBoss with `SpendRecorder` (`deps: [SpendRecorder]`,
+in a `@Tool` or an `@Action`): the record joins the spend of the current tool call or step and counts in
+the same budgets. Called outside a step or a tool call, `record` throws `SpendOutsideStepError`
+(`[spend.outside-step]`).
 
 <!-- snippet-context
 import { Text } from "@agboss/core/dto";
@@ -2000,7 +2323,11 @@ export class WebSearchTool {
 }
 ```
 
-## PII policies
+## How do AGBoss PII policies keep personal data from models?
+
+An AGBoss `@PiiPolicy` names the personal data models never see as is. Masking happens only at
+the model boundary: what a model reads is masked, what it gives back is revealed before validation, so
+tools, actions and finishes see real values, while logs, traces and observer events stay masked.
 
 A `@PiiPolicy` says which personal data the models never see as is (#120). Policies are listed in
 `piiPolicies` of `@Application`, `@Workflow`, `@Agent` and `@Router`: the lists add up, and an agent
@@ -2097,7 +2424,12 @@ component injects is masked as the framework's own log is. Under `testWith` an u
 fixed test key, and `mockModel(CustomerPiiPolicy)` scripts its model detection (`pii:<policy>` in
 the spend). Wiki → Guards (PII).
 
-## Guardrails
+## How do AGBoss guardrails block unsafe input or output?
+
+AGBoss guardrails block for safety, while judges correct for quality. An `@InputGuardrail`
+checks what an agent's or a model router's model reads, an `@OutputGuardrail` what an agent answers;
+each asks its model one yes / no question, and at its threshold or above the execution fails with
+`GuardrailError.Blocked` and its refusal text.
 
 Guardrails block (safety); judges correct (quality). An `@InputGuardrail` checks what an agent's or
 a model router's model reads — its input message, masked by that element's PII policies, before the
@@ -2169,7 +2501,12 @@ unscripted guardrail passes), and `testUnit(LegalAdviceGuardrail, { model: decid
 0.9 }), executionContext: ClinicExecutionContext, execution: { locale: "he" } })("Can I sue?")`
 gives `{ isBlocked, probability, refusal }`.
 
-## Memory and compaction
+## How does AGBoss memory remember and compact a thread?
+
+AGBoss memory is a `@Memory` class named on a workflow, agent or router: it says how long an
+idle thread is kept, how many recent turns a reader sees in full, and how older turns are summarised
+(compaction). A workflow without memory is stateless, and compaction runs before a new execution
+reads its thread, never after a turn.
 
 A thread's turns are its finished executions (`start <name>: <input>` / `finish <name>: <output>`).
 What a workflow, an agent or a model router remembers of its thread is a `@Memory` class, named by
@@ -2241,17 +2578,26 @@ it is stored, and each reader's own policies mask it on the way into its model. 
 `mockModel(ConversationMemory).thenReturn(replyWith("…"))` scripts it (`replyWith("…", { truncated:
 true })` is a summary cut at the limit); unscripted, it writes a fixed summary.
 
-## Tracing (local, optional)
+## How do I trace AGBoss runs locally with Langfuse?
+
+AGBoss emits vendor-neutral OpenTelemetry spans, and `@agboss/langfuse` sends them to Langfuse. For a
+local, self-hosted Langfuse, the repository's [`scripts/langfuse.sh`](scripts/langfuse.sh) starts
+it in Docker and writes its keys to `.env`; tracing is optional and off until an application is given a
+tracer provider.
 
 ```bash
 scripts/langfuse.sh up   # self-hosted Langfuse in Docker, keys written to .env
 ```
 
-Then give the application `createApp(App, { tracerProvider: LangfuseTracer.fromEnv() })` (`@agboss/langfuse`): every run is traced at http://localhost:3000. Details: [Observability & Tracing Guide](https://agboss.dev/guides/observability-and-tracing/) · [Wiki → Tracing](https://github.com/agbossjs/agboss/wiki/Tracing).
+Then give the application `createApp(App, { tracerProvider: LangfuseTracer.fromEnv() })` (`@agboss/langfuse`):
+every run is traced at http://localhost:3000, the address `scripts/langfuse.sh` serves. Details:
+[Observability & Tracing Guide](https://agboss.dev/guides/observability-and-tracing/) · [Wiki → Tracing](https://github.com/agbossjs/agboss/wiki/Tracing).
 
-## The conveyor
+## How are changes to AGBoss delivered (the conveyor)?
 
-Tickets move across the GitHub Project board of the repo:
+Changes to AGBoss move as tickets across the GitHub Project board of the repository, in four stages,
+each run by a project skill or a person. The table names the stage, the skill that runs it and what it
+produces.
 
 | Stage              | Skill          | Result                                                                                                |
 | ------------------ | -------------- | ----------------------------------------------------------------------------------------------------- |
@@ -2260,18 +2606,22 @@ Tickets move across the GitHub Project board of the repo:
 | In progress → Test | `implement`    | independent issues in parallel; branch + PR per issue, merged to `main`; manual-test handoff          |
 | Done               | a human        | after manual acceptance                                                                               |
 
-Rules and the delivery pipeline: [`WORKFLOW.md`](https://github.com/agbossjs/agboss/blob/main/WORKFLOW.md) · [`QUALITY.md`](https://github.com/agbossjs/agboss/blob/main/QUALITY.md) · [`CLAUDE.md`](https://github.com/agbossjs/agboss/blob/main/CLAUDE.md). Full documentation lives at [https://agboss.dev](https://agboss.dev) and in the [GitHub Wiki](https://github.com/agbossjs/agboss/wiki).
+Rules and the delivery pipeline: [`WORKFLOW.md`](WORKFLOW.md) · [`QUALITY.md`](QUALITY.md) · [`CLAUDE.md`](CLAUDE.md). Full documentation lives at [https://agboss.dev](https://agboss.dev) and in the [GitHub Wiki](https://github.com/agbossjs/agboss/wiki).
 
-## Contributing, security and changes
+## How do I contribute to AGBoss, report a vulnerability or see what changed?
 
-- [`CONTRIBUTING.md`](https://github.com/agbossjs/agboss/blob/main/CONTRIBUTING.md) — how a change
-  goes from an issue to a merged pull request.
-- [`SECURITY.md`](https://github.com/agbossjs/agboss/blob/main/SECURITY.md) — report a
-  vulnerability privately to security@agboss.dev; supported versions and what to expect.
-- [`CHANGELOG.md`](https://github.com/agbossjs/agboss/blob/main/CHANGELOG.md) — what each release
-  changes; the per-pull-request log with every breaking change is the
-  [Wiki's Changelog](https://github.com/agbossjs/agboss/wiki/Changelog).
+AGBoss takes contributions through issues and pull requests on GitHub, takes vulnerability reports
+privately by email, and records every release's changes in its changelog. The three files below say how
+each works.
 
-## License
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how a change goes from an issue to a merged pull request.
+- [`SECURITY.md`](SECURITY.md) — report a vulnerability privately to security@agboss.dev;
+  supported versions and what to expect.
+- [`CHANGELOG.md`](CHANGELOG.md) — what each release changes; the per-pull-request log with every
+  breaking change is the [Wiki's Changelog](https://github.com/agbossjs/agboss/wiki/Changelog).
 
-Apache License 2.0 — see [`LICENSE`](https://github.com/agbossjs/agboss/blob/main/LICENSE) and [`NOTICE`](https://github.com/agbossjs/agboss/blob/main/NOTICE).
+## Which licence covers AGBoss?
+
+AGBoss — `@agboss/core`, `@agboss/cli` and `@agboss/langfuse` — is licensed under the Apache License 2.0.
+The full terms are in [`LICENSE`](LICENSE) and the attribution notices in [`NOTICE`](NOTICE),
+both shipped in each npm package.
