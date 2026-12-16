@@ -49,11 +49,14 @@ const isObject = (value: unknown): value is object => typeof value === "object" 
 /** A DTO's fields — its parents' first, then its own — in declaration order. */
 export function fieldsOf(dto: DtoClass): readonly FieldSpec[] {
   const chain: FieldTable[] = [];
-  let metadata: unknown = Reflect.get(dto, METADATA_KEY);
-  while (isObject(metadata)) {
+  // the step up is in the loop's header: an emptied body still ends at the chain's top (#1658)
+  for (
+    let metadata: unknown = Reflect.get(dto, METADATA_KEY);
+    isObject(metadata);
+    metadata = Object.getPrototypeOf(metadata)
+  ) {
     const own = tables.get(metadata);
     if (own !== undefined) chain.unshift(own);
-    metadata = Object.getPrototypeOf(metadata);
   }
   // a subclass that redeclares an inherited field replaces it, keeping its place: one entry per name
   const byName = new Map<string, FieldSpec>();
@@ -64,11 +67,14 @@ export function fieldsOf(dto: DtoClass): readonly FieldSpec[] {
 /** A DTO's `@Validate` checks — its parents' first, then its own — in declaration order. */
 export function checksOf(dto: DtoClass): readonly DtoCheck<never>[] {
   const chain: DtoCheck<never>[][] = [];
-  let metadata: unknown = Reflect.get(dto, METADATA_KEY);
-  while (isObject(metadata)) {
+  // the step up is in the loop's header: an emptied body still ends at the chain's top (#1658)
+  for (
+    let metadata: unknown = Reflect.get(dto, METADATA_KEY);
+    isObject(metadata);
+    metadata = Object.getPrototypeOf(metadata)
+  ) {
     const own = checkTables.get(metadata);
     if (own !== undefined) chain.unshift(own);
-    metadata = Object.getPrototypeOf(metadata);
   }
   return chain.flat();
 }
@@ -83,9 +89,12 @@ export const isOpen = (dto: DtoClass): boolean => openDtos.has(dto);
 /** Methods and accessors anywhere up the prototype chain (a DTO has none). */
 function behaviourOf(dto: DtoClass): string[] {
   const names: string[] = [];
-  for (let proto: unknown = dto.prototype; isObject(proto) && proto !== Object.prototype;) {
+  for (
+    let proto: unknown = dto.prototype;
+    isObject(proto) && proto !== Object.prototype;
+    proto = Object.getPrototypeOf(proto)
+  ) {
     names.push(...Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor"));
-    proto = Object.getPrototypeOf(proto);
   }
   return names;
 }
