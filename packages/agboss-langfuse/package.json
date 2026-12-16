@@ -1,6 +1,6 @@
 {
   "name": "@agboss/langfuse",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Langfuse tracing for AGBoss agents in TypeScript: LangfuseTracer, a TracingAdapter for createApp({ tracerProvider }) that exports the OpenTelemetry spans, already masked by your PII policies, to (self-hosted) Langfuse.",
   "type": "module",
   "license": "Apache-2.0",
@@ -62,7 +62,7 @@
     "@opentelemetry/sdk-trace-base": "^2.11.0"
   },
   "peerDependencies": {
-    "@agboss/core": "^0.1.2",
+    "@agboss/core": "^0.1.3",
     "@opentelemetry/api": "^1.9.0"
   }
 }
