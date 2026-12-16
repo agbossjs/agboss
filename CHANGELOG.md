@@ -10,7 +10,7 @@ with every breaking change, its reason and the migration — is the Wiki's
 entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced here too
 ([`SECURITY.md`](SECURITY.md)).
 
-## [0.1.3] — 2026-12-15
+## [0.1.3] — 2026-12-16
 
 ### Changed
 
