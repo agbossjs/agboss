@@ -25,7 +25,7 @@ export function usage(): string {
   });
   return `AGBoss — typed agent workflows on LangGraph
 
-Usage: agboss <command> [options]      (short: agb)
+Usage: agboss <command> [options]
 
 ${groups.join("\n\n")}
 
