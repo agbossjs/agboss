@@ -355,3 +355,81 @@ describe("AC2: what the pipeline stamps", () => {
     expect(pipeline.isBound).toBe(true);
   });
 });
+
+const hide = (text: string): string => text.replaceAll(/\b[\w.]+@\w+\.com\b/g, "<email>");
+const hideDeep = (value: unknown): unknown => JSON.parse(hide(JSON.stringify(value)));
+
+describe("AC2: PII in the keys of attributes", () => {
+  const sync: ObservabilityMask = {
+    isSyncOnly: true,
+    valueNow: hideDeep,
+    value: (value) => Promise.resolve(hideDeep(value)),
+    text: hide,
+    traceData: (value) => Promise.resolve(value),
+  };
+  const later: ObservabilityMask = {
+    isSyncOnly: false,
+    value: (value) => Promise.resolve(typeof value === "string" ? hide(value) : hideDeep(value)),
+    text: hide,
+    traceData: (value) => Promise.resolve(value),
+  };
+
+  it.each([
+    ["the synchronous path", sync],
+    ["the asynchronous path", later],
+  ])(
+    "AC2: keys that are an email are masked, and two colliding masked keys both survive (%s)",
+    async (_name, mask) => {
+      const { pipeline, written } = pipelineOf(mask);
+
+      pipeline.log({
+        level: LogLevel.Info,
+        code: "a",
+        message: "m",
+        attributes: {
+          "bob@acme.com": 1,
+          "eve@acme.com": { "zed@acme.com": 2 },
+          plain: 3,
+        },
+      });
+      await pipeline.settled();
+
+      expect(written[0]?.attributes).toEqual({
+        "<email>": 1,
+        "<email>#2": { "<email>": 2 },
+        plain: 3,
+      });
+      expect(JSON.stringify(written)).not.toContain("@acme.com");
+    },
+  );
+});
+
+describe("AC2: settled() waits for what was logged before it, never for what comes after", () => {
+  it("AC2: resolves while new entries keep arriving", async () => {
+    const mask: ObservabilityMask = {
+      isSyncOnly: false,
+      value: (value) => Promise.resolve(value),
+      text: (text) => text,
+      traceData: (value) => Promise.resolve(value),
+    };
+    const { pipeline, written } = pipelineOf(mask);
+    let keepLogging = true;
+    const producer = (async () => {
+      while (keepLogging) {
+        pipeline.log({ level: LogLevel.Info, code: "n", message: "m" });
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+      }
+    })();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    await pipeline.settled();
+    keepLogging = false;
+    await producer;
+
+    expect(written.length).toBeGreaterThan(0);
+  });
+});

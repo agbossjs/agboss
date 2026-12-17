@@ -66,9 +66,12 @@ export class LogPipeline {
     return this.#parts !== undefined;
   }
 
-  /** Resolves when every entry logged so far has been written. */
+  /**
+   * Resolves when every entry logged before this call has been written: the queue as it is now, so entries
+   * that keep arriving never keep it waiting.
+   */
   async settled(): Promise<void> {
-    while (this.#pending > 0) await this.#tail;
+    await this.#tail;
   }
 
   /** `app.flushLogs()`: the entries written, then the provider's own queue sent. */

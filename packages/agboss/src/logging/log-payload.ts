@@ -118,11 +118,70 @@ function checkedPayload(masked: unknown, asked: LogPayload): LogPayload {
   return { message, attributes: attributes as LogAttributes };
 }
 
+/** A key that no other of the object has: the masked one, else with a `#2`, `#3`… suffix, so no entry is dropped. */
+function freeKey(key: string, taken: ReadonlySet<string>): string {
+  let free = key;
+  for (let n = 2; taken.has(free); n += 1) free = `${key}#${String(n)}`;
+  return free;
+}
+
+/** The attributes with every key (at any depth) through `mask`; masked keys that collide are kept apart. */
+function keysMasked(value: unknown, mask: (key: string) => string): unknown {
+  if (Array.isArray(value)) return value.map((item: unknown) => keysMasked(item, mask));
+  if (typeof value !== "object" || value === null) return value;
+  const taken = new Set<string>();
+  const entries: [string, unknown][] = [];
+  for (const [key, item] of Object.entries(value)) {
+    const own = freeKey(mask(key), taken);
+    taken.add(own);
+    entries.push([own, keysMasked(item, mask)]);
+  }
+  return Object.fromEntries(entries);
+}
+
+/** `keysMasked` for a mask that may wait (a project's detector). */
+async function keysMaskedLater(
+  value: unknown,
+  mask: (key: string) => Promise<string>,
+): Promise<unknown> {
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value as unknown[]) items.push(await keysMaskedLater(item, mask));
+    return items;
+  }
+  if (typeof value !== "object" || value === null) return value;
+  const taken = new Set<string>();
+  const entries: [string, unknown][] = [];
+  for (const [key, item] of Object.entries(value)) {
+    const own = freeKey(await mask(key), taken);
+    taken.add(own);
+    entries.push([own, await keysMaskedLater(item, mask)]);
+  }
+  return Object.fromEntries(entries);
+}
+
 /** The payload with the execution's `sensitive` values hidden and a file shown as its meta, before the mask reads it. */
-const preparedOf = (payload: LogPayload, sensitive: PiiPolicySet | undefined): unknown => {
-  const shown = redactedFilesIn(payload);
-  return sensitive === undefined ? shown : mappedStrings(shown, (text) => sensitive.maskNow(text));
+const preparedOf = (payload: LogPayload, sensitive: PiiPolicySet | undefined): LogPayload => {
+  const shown = redactedFilesIn(payload) as LogPayload;
+  return sensitive === undefined
+    ? shown
+    : (mappedStrings(shown, (text) => sensitive.maskNow(text)) as LogPayload);
 };
+
+/** `payload` with its attributes' keys masked as its values are: the sensitive values, then the mask's formats. */
+const withKeysMasked = (
+  payload: LogPayload,
+  sensitive: PiiPolicySet | undefined,
+  mask: ObservabilityMask,
+): LogPayload =>
+  payload.attributes === undefined
+    ? payload
+    : {
+        ...payload,
+        attributes: keysMasked(payload.attributes, (key) =>
+          mask.text(sensitive === undefined ? key : sensitive.maskNow(key)),
+        ) as LogAttributes,
+      };
 
 /** Whether a mask answers at once: no project detector among its policies. */
 export const isMaskable = (mask: ObservabilityMask): boolean =>
@@ -135,7 +194,10 @@ export function maskedNow(
   payload: LogPayload,
 ): LogPayload {
   try {
-    return checkedPayload(mask.valueNow?.(preparedOf(payload, sensitive)), payload);
+    return checkedPayload(
+      mask.valueNow?.(withKeysMasked(preparedOf(payload, sensitive), sensitive, mask)),
+      payload,
+    );
   } catch {
     return failedPayload(payload);
   }
@@ -148,7 +210,17 @@ export async function maskedLater(
   payload: LogPayload,
 ): Promise<LogPayload> {
   try {
-    return checkedPayload(await mask.value(preparedOf(payload, sensitive)), payload);
+    const prepared = preparedOf(payload, sensitive);
+    const keyed: LogPayload =
+      prepared.attributes === undefined
+        ? prepared
+        : {
+            ...prepared,
+            attributes: (await keysMaskedLater(prepared.attributes, async (key) =>
+              String(await mask.value(sensitive === undefined ? key : sensitive.maskNow(key))),
+            )) as LogAttributes,
+          };
+    return checkedPayload(await mask.value(keyed), payload);
   } catch {
     return failedPayload(payload);
   }
