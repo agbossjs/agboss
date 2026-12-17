@@ -2529,8 +2529,8 @@ export class PlanService {
 ```
 
 - **The execution lease (#265, Q58):** `execute` / `resume` move a tree only while holding its lease
-  (keyed by `tenantId` and `rootExecutionId`, `seconds(30)`, renewed every 10 s and before
-  every checkpoint write, released when the pass ends; live while `expiresAt > now` and only then,
+  (keyed by `tenantId` and `rootExecutionId`, `seconds(30)`, renewed every 7.5 s — `RENEW_EVERY`, a
+  quarter of the lease — and before every checkpoint write, released when the pass ends; live while `expiresAt > now` and only then,
   for its holder too — at `now >= expiresAt` its `renew`, `yield`, `reclaim`, `renewNow()` and
   fenced writes are refused, taken or not, and the holder takes the tree again only by `acquire`, a
   takeover from itself, #534). A `resume` records its decision first — the root's record of a

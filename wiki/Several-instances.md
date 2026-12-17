@@ -1968,7 +1968,7 @@ for that lease and then returns the tree's current output.
   recovery works with persistent stores (records, checkpoints, paused executions, leases).
 - A stop releases its leases at once, but the other instances notice at their next sweep (within
   30 s); a crashed instance's trees wait for their lease to expire first (up to 30 s more).
-- A cancel from another instance reaches a running execution within one lease renewal (10 s, or
+- A cancel from another instance reaches a running execution within one lease renewal (7.5 s, or
   its next checkpoint write), not at once; one made before the execution's `running` record exists
   is not seen ([Cancelling from any instance](#cancelling-from-any-instance)).
 - Fairness between tenants waiting for a model provider's slots is per instance (#266): the
