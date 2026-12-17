@@ -250,6 +250,7 @@ export const SHARDS = {
     mutate: [
       "src/cli/duration-option.ts",
       "src/cli/operator-options.ts",
+      "src/db.ts",
       "src/operator/refusals.ts",
       "src/pauses.ts",
       "src/threads.ts",

@@ -123,7 +123,7 @@ export const THREADS_COMMAND: CommandSpec = {
       positionals: "<threadId>",
       options: [...CALLER, MODE, ...OPERATOR_BASE],
       description:
-        "Freezes the thread's execution; nothing is lost and agboss threads unpause continues it. Reversible, so it needs no --yes. The result is { state }: paused, pausing (it parks at its step boundary) or not-running.",
+        "Freezes the thread's execution; nothing is lost and agboss threads unpause continues it. Reversible, so it needs no confirmation. The result is { state }: paused, pausing (it parks at its step boundary) or not-running.",
       examples: [
         { command: "agboss threads pause thread-42 --reason investigating --json" },
         {
@@ -148,7 +148,7 @@ export const THREADS_COMMAND: CommandSpec = {
       positionals: "<threadId>",
       options: [...CALLER, ...OPERATOR_BASE],
       description:
-        "Lifts the freeze and continues the execution, which may call a model and spend, and may pause again at a business pause (the result then says it is paused). Reversible, so it needs no --yes. A thread that is not frozen from outside is pause.not-paused.",
+        "Lifts the freeze and continues the execution, which may call a model and spend, and may pause again at a business pause (the result then says it is paused). Reversible, so it needs no confirmation. A thread that is not frozen from outside is pause.not-paused.",
       examples: [{ command: "agboss threads unpause thread-42 --owner alice --json" }],
       layer: "runtime",
       cost: "llm",
