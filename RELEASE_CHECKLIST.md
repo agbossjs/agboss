@@ -315,9 +315,9 @@ cd "$WORKSPACE_ROOT/agboss" && git switch main && git pull --ff-only origin main
      A scenario that is red once in three is red: it is a failure, never a flake to rerun until it
      passes.
   2. Read the last nightly runs on `main` of **every** store repo (postgres, mongodb, redis, and each
-     further car), not only the repository being released: `gh run list -R agbossjs/<repo> --branch main
-     --event schedule --limit 7` (the mutation and any fault nightly), and open each red run. An open
-     issue "Nightly … is red" counts as a red run.
+     further car), not only the repository being released, with
+     `gh run list -R agbossjs/<repo> --branch main --event schedule --limit 7` (the mutation and any
+     fault nightly), and open each red run. An open issue "Nightly … is red" counts as a red run.
   3. **Any fault-suite red in any repository blocks every release** until its root cause is known:
      the cause is written on the issue, and the fix (never a raised timeout, a retry or a skipped
      scenario) is on `main` of that repository and its suite is run 3 times cold again. **Stop** until then.
