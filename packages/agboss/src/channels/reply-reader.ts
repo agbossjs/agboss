@@ -12,12 +12,13 @@ import { maskForModel, revealFromModel } from "../pii/model-boundary.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
 import type { PiiTokenMap } from "../pii/tokens.js";
 import {
+  ANY_TOOL_REPLY_INTERPRETER_SYSTEM,
   QUESTION_REPLY_INTERPRETER_SYSTEM,
   REPLY_INTERPRETER_SYSTEM,
   replyInputMessage,
 } from "../prompts/reply-interpreter.js";
 import type { AssembledReplyInterpreter } from "./discovery.js";
-import { replyToolsOf, withCorrectedCall } from "./reply-tools.js";
+import { isApprovalAnswer, replyToolsOf, withCorrectedCall } from "./reply-tools.js";
 import type { ToolBinding } from "../flow/runtime/answer-tools.js";
 import { chargedCall, reportToFrame } from "../finops/charged-call.js";
 
@@ -62,14 +63,26 @@ export interface ReplyModelSite {
   readonly pii: ReplyPii;
 }
 
+/**
+ * The system message's head by the role: a question role's (#659), an approval of one tool input's
+ * (a capped approval can be a correction, #688), an approval of any tool's (#1656: approve, refuse,
+ * or not understood). An approval names no `input` when it gates any tool, so `input` alone does not
+ * tell it from a question role: its answer does.
+ */
+export function systemHeadOf(interpreter: AssembledReplyInterpreter): string {
+  if (!isApprovalAnswer(interpreter.answer)) return QUESTION_REPLY_INTERPRETER_SYSTEM;
+  return interpreter.input === undefined
+    ? ANY_TOOL_REPLY_INTERPRETER_SYSTEM
+    : REPLY_INTERPRETER_SYSTEM;
+}
+
 /** The model's request through the policies: a blocked value in it is refused. */
 async function maskedRequestOf(
   interpreter: AssembledReplyInterpreter,
   input: ReplyInterpreterInput,
   pii: ReplyPii,
 ): Promise<Awaited<ReturnType<typeof maskForModel>>> {
-  const head =
-    interpreter.input === undefined ? QUESTION_REPLY_INTERPRETER_SYSTEM : REPLY_INTERPRETER_SYSTEM;
+  const head = systemHeadOf(interpreter);
   const system = `${head}\n\n${interpreter.instructions}`.trim();
   const messages = [
     new SystemMessage(system),
@@ -115,8 +128,9 @@ export async function readByModel(
     return { kind: "declined", reason, usage };
   }
   // a question role's answer (#659) is the role's own DTO: nothing laid over a call
-  const ask = interpreter.input === undefined ? undefined : input.ask;
-  return readingOf(revealed.move.tool_calls ?? [], tools, ask, usage);
+  const ask = isApprovalAnswer(interpreter.answer) ? input.ask : undefined;
+  const canChange = interpreter.input !== undefined;
+  return readingOf(revealed.move.tool_calls ?? [], tools, { ask, canChange }, usage);
 }
 
 /** One tool call of the interpreter's move, as LangChain gives it. */
@@ -133,9 +147,10 @@ interface MoveCall {
 function readingOf(
   calls: readonly MoveCall[],
   tools: ReturnType<typeof replyToolsOf>,
-  ask: unknown,
+  call: { readonly ask: unknown; readonly canChange: boolean },
   usage: readonly UsageRecord[],
 ): ModelReading {
+  const { ask, canChange } = call;
   const notUnderstood = calls.find((call) => call.name === tools.notUnderstood);
   if (notUnderstood !== undefined) {
     const { reason } = notUnderstood.args;
@@ -146,7 +161,7 @@ function readingOf(
   if (answer === undefined) return { kind: "declined", reason: "the model gave no answer", usage };
   // a question role's answer (#659) is its own DTO, validated as it is: no decision, no call
   if (ask === undefined) return { kind: "answered", answer: answer.args, usage };
-  const read = withCorrectedCall(answer.args, ask);
+  const read = withCorrectedCall(answer.args, ask, canChange);
   if (read.kind === "invalid")
     return { kind: "declined", reason: `the model gave no answer it may: ${read.reason}`, usage };
   return { kind: "answered", answer: read.answer, usage };
