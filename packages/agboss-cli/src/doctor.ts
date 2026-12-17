@@ -7,6 +7,7 @@ import { assembleApplication, loadCliApplication } from "./cli/cli-application.j
 import { CLI_SQLITE_FILENAME, CLI_STATE_FOLDER, cliStateRootOf } from "./cli/cli-sqlite.js";
 import type { CommandContext, CommandHandler } from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
+import { reasonOf } from "./operator/redact.js";
 import { openLocalOperatorSurface } from "./operator/local-surface.js";
 
 /**
@@ -104,7 +105,7 @@ async function schema(context: CommandContext): Promise<readonly Finding[]> {
       throw new CliError(
         "conflict",
         "store.unreachable",
-        `the database cannot be reached: ${error instanceof Error ? error.message : "failed"}`,
+        `the database cannot be reached (${reasonOf(error)}): check its settings and that it is up`,
       );
     },
   );
@@ -159,7 +160,10 @@ async function attempted(
       found(
         check,
         "fail",
-        error instanceof Error ? (error.message.split("\n")[0] ?? "failed") : "failed",
+        // only the CLI's own words: a driver's message can carry a connection URL with its password
+        error instanceof CliError
+          ? (error.message.split("\n")[0] ?? "failed")
+          : `the check failed (${reasonOf(error)})`,
         code === undefined ? {} : { code },
       ),
     ];

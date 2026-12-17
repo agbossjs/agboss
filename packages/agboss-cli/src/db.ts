@@ -18,6 +18,7 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { reasonOf } from "./operator/redact.js";
 
 /**
  * `agboss db status | check | migrate` (#1624, #1617): the application's database schema read, judged and migrated
@@ -51,8 +52,11 @@ export function dbErrorOf(error: unknown): unknown {
       hint: "stop the instances, or pass --allow-live-leases",
     });
   if (error instanceof AGBossError || error instanceof CliError) return error;
-  const reason = error instanceof Error ? error.message : "the connection failed";
-  return new CliError("conflict", "store.unreachable", `the database cannot be reached: ${reason}`);
+  return new CliError(
+    "conflict",
+    "store.unreachable",
+    `the database cannot be reached (${reasonOf(error)}): check its settings and that it is up`,
+  );
 }
 
 /** The assembled storage of the application the options name. */

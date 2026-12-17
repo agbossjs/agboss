@@ -21,12 +21,18 @@ import { hours } from "../../../../../agboss/src/units/index.js";
  */
 export interface DbFixture {
   report: StorageSchemaReport | undefined;
+  /** An error the driver throws from `inspectSchema` (a connection that failed). */
+  failWith: Error | undefined;
   readonly applied: string[];
 }
 
 const FIXTURE = Symbol.for("agboss.cli.db-fixture");
 const holder = globalThis as unknown as Record<symbol, DbFixture | undefined>;
-export const dbFixture: DbFixture = (holder[FIXTURE] ??= { report: undefined, applied: [] });
+export const dbFixture: DbFixture = (holder[FIXTURE] ??= {
+  report: undefined,
+  failWith: undefined,
+  applied: [],
+});
 
 const sqlite = SqliteDriver({ path: ":memory:" });
 
@@ -38,7 +44,10 @@ const driver = defineStorageDriver({
   providers: sqlite.providers,
   coordinationStores: sqlite.coordinationStores,
   leaseStore: sqlite.leaseStore,
-  inspectSchema: () => Promise.resolve(dbFixture.report ?? emptyReport()),
+  inspectSchema: () =>
+    dbFixture.failWith === undefined
+      ? Promise.resolve(dbFixture.report ?? emptyReport())
+      : Promise.reject(dbFixture.failWith),
   migrate: () => {
     const steps = (dbFixture.report?.pending ?? []).map((step) => step.name);
     dbFixture.applied.push(...steps);

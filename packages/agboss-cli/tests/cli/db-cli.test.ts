@@ -45,6 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   dbFixture.report = undefined;
+  dbFixture.failWith = undefined;
 });
 
 const run = async (argv: readonly string[]) => {
@@ -294,5 +295,37 @@ describe("AC5: agboss migrate db is db migrate, deprecated", () => {
     const call = await agboss(["migrate", "nothing", "--json"], process.cwd());
 
     expect(call.code).toBe(2);
+  });
+});
+
+describe("AC5: a driver's error never reaches the terminal with its secret", () => {
+  const URL_WITH_PASSWORD = "postgres://u:s3cret@h/db";
+
+  it("AC5: store.unreachable names the error's code, never its message", async () => {
+    dbFixture.failWith = Object.assign(new Error(`connect failed: ${URL_WITH_PASSWORD}`), {
+      code: "ECONNREFUSED",
+    });
+
+    const status = await run(["db", "status"]);
+    const migrate = await run(["db", "migrate"]);
+
+    for (const outcome of [status, migrate]) {
+      expect(outcome.code).toBe(4);
+      expect(outcome.body.error).toMatchObject({ code: "store.unreachable" });
+      expect(String(outcome.body.error?.message)).toContain("ECONNREFUSED");
+      expect(outcome.call.stdout + outcome.call.stderr).not.toContain("s3cret");
+    }
+  });
+
+  it("AC5: the same for a plain error without a code, and in doctor", async () => {
+    dbFixture.failWith = new Error(`getaddrinfo ${URL_WITH_PASSWORD}`);
+
+    const check = await run(["db", "check"]);
+    const doctor = await run(["doctor"]);
+
+    expect(check.body.error).toMatchObject({ code: "store.unreachable" });
+    expect(
+      check.call.stdout + check.call.stderr + doctor.call.stdout + doctor.call.stderr,
+    ).not.toContain("s3cret");
   });
 });
