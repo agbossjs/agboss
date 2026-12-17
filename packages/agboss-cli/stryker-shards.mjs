@@ -242,6 +242,19 @@ export const SHARDS = {
       "src/eval/shadow-report.ts",
     ],
   },
+  // #1624: the operator commands — what each says it will not do without a confirmation, the actor and the override of
+  // an owner, the id of a pause that is not shown unless asked, the duration flag, what a refusal of the application is
+  // as the CLI tells it (a usage error or a conflict, never an internal one)
+  operator: {
+    configFile: "vitest.mutation-operator.config.ts",
+    mutate: [
+      "src/cli/duration-option.ts",
+      "src/cli/operator-options.ts",
+      "src/operator/refusals.ts",
+      "src/pauses.ts",
+      "src/threads.ts",
+    ],
+  },
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
   "eval-gates": evalShards.evalGatesShard(),
   "eval-triage": evalShards.evalTriageShard(),

@@ -14,6 +14,7 @@ import {
   type CommandOutcome,
 } from "./cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
+import { actorOf } from "./cli/operator-options.js";
 import { groupHeld, groupLines } from "./holds-groups.js";
 
 /**
@@ -201,9 +202,11 @@ async function run(
 ): Promise<CommandOutcome> {
   const { selection, limit } = call;
   if (call.subcommand === "list") return listPage(context, app, selection, limit);
+  const actor = actorOf(context, COMMAND);
   const command = {
     ...selection,
     limit,
+    ...(actor === undefined ? {} : { actor }),
     dryRun: flagOption(context.values, "dry-run"),
     ...(textOption(context.values, "note") === undefined
       ? {}

@@ -37,6 +37,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/eval/holdout-child.ts"],
   ),
   ...reviewed(
+    "the operator surface (#1624): `operator-surface.ts` is the seam's declaration (types, no code) and `local-surface.ts` composes what `agboss run` composes — the application loaded, `.agboss/cli.sqlite` checked, `builtApplicationOf` — and hands each call to the `App` method of its name, a dry run to a read of the open pause or of the thread's status history; the claims of what the commands do with it are mutated by the shard `operator` (`pauses.ts`, `threads.ts`) and killed through it by tests/cli/pauses-cli.test.ts and tests/cli/threads-cli.test.ts",
+    ["src/operator/operator-surface.ts", "src/operator/local-surface.ts"],
+  ),
+  ...reviewed(
     "the two ports the supply-chain stage's network calls go through (#1485): a declaration of the registry and the attestation fetch as injected functions, with the real fetch beside it; the stage and the verification are mutated by the shard `supply-chain`, and a test of the stage fakes both ports",
     ["src/supply-chain/network-ports.ts"],
   ),
@@ -102,6 +106,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/generate-eval-case.ts",
       "src/cli/generate.ts",
       "src/cli/holds-commands.ts",
+      "src/cli/pauses-commands.ts",
+      "src/cli/threads-commands.ts",
       "src/cli/steer.ts",
       "src/cli/hub-commands.ts",
       "src/cli/human-touch.ts",
@@ -181,6 +187,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/eval-extract-command.ts",
       "src/cli/cli-codes-gate-eval.ts",
       "src/cli/cli-codes-holdout.ts",
+      "src/cli/cli-codes-operator.ts",
       "src/cli/cli-codes-other.ts",
       "src/cli/cli-codes-run.ts",
       "src/cli/cli-codes.ts",

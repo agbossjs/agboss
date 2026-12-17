@@ -1,0 +1,68 @@
+import { AGBossError } from "@agboss/core";
+import { CliError, usageError } from "../cli/errors.js";
+
+/**
+ * What an operator command says of a refusal of the application (#1624): a call the caller got wrong is a usage
+ * error (exit 2), a state the thread or pause is in is a conflict (exit 4), nothing changed either way. Keyed by
+ * the code of the application's error; one the table does not know passes as it is (an internal error, exit 1).
+ */
+
+type Refusal = (message: string) => CliError;
+
+const usage = (code: string, advice?: { readonly hint: string }): Refusal => {
+  return (message) => usageError("operator", code, message, advice);
+};
+const conflict =
+  (code: string): Refusal =>
+  (message) =>
+    new CliError("conflict", code, message);
+
+const REFUSALS: ReadonlyMap<string, Refusal> = new Map<string, Refusal>([
+  ["validation.dto-invalid", usage("usage.option-value")],
+  ["validation.tenant-required", usage("run.tenant-required", { hint: "pass --tenant <id>" })],
+  ["execution.invalid-thread-id", usage("usage.option-value")],
+  [
+    "execution.unknown-thread",
+    usage("thread.unknown", { hint: "check the thread id and --tenant" }),
+  ],
+  [
+    "execution.thread-owner-mismatch",
+    usage("thread.permission-denied", {
+      hint: "pass --owner <ownerId>, or --any-owner with --actor <id> as an audited operator",
+    }),
+  ],
+  ["pause.unknown-pause", usage("run.pause-unknown", { hint: "check the pause id and --tenant" })],
+  ["pause.permission-denied", usage("run.pause-permission-denied")],
+  ["pause.wrong-respondent", usage("run.pause-permission-denied")],
+  ["pause.incompatible-target", usage("pause.target-incompatible")],
+  ["pause.invalid-timeout", usage("usage.option-value")],
+  ["pause.closed", conflict("pause.closed")],
+  ["pause.escalation-limit-exceeded", conflict("pause.escalation-limit-exceeded")],
+  ["pause.update-contended", conflict("pause.update-contended")],
+  ["pause.not-paused", conflict("pause.not-paused")],
+  ["execution.already-terminal", conflict("thread.already-terminal")],
+  ["execution.held", conflict("execution.held")],
+  ["execution.externally-paused", conflict("pause.externally-paused")],
+  ["execution.erasure-in-progress", conflict("erasure.in-progress")],
+  ["execution.erased", conflict("thread.refused")],
+  ["execution.compensation-failed", conflict("thread.cancel-failed")],
+]);
+
+/** What `agboss threads stop` calls every conflict of the thread's state. */
+const AS_REFUSED: ReadonlySet<string> = new Set([
+  "thread.already-terminal",
+  "execution.held",
+  "erasure.in-progress",
+]);
+
+/** The CLI's own error for a refusal of the application; the error itself when it is none the table knows. */
+export function operatorErrorOf(error: unknown, command?: "stop"): unknown {
+  if (error instanceof CliError || !(error instanceof AGBossError)) return error;
+  const code: unknown = Reflect.get(error.constructor, "code");
+  const refusal = typeof code === "string" ? REFUSALS.get(code) : undefined;
+  if (refusal === undefined) return error;
+  const mapped = refusal(error.message);
+  return command === "stop" && AS_REFUSED.has(mapped.code)
+    ? new CliError("conflict", "thread.refused", error.message)
+    : mapped;
+}
