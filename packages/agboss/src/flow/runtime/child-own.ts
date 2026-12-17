@@ -70,7 +70,10 @@ type Own = Partial<ReturnType<typeof ownRecordsOf>>;
  * `graph`'s DTOs through the stored field mask of `pii`. Without a PII runtime every such field is its placeholder.
  */
 export function maskedOwnRecords<T extends Own>(
-  deps: { readonly graph: { readonly dtos: ReadonlyMap<string, DtoClass> }; readonly pii?: PiiRuntime | undefined },
+  deps: {
+    readonly graph: { readonly dtos: ReadonlyMap<string, DtoClass> };
+    readonly pii?: PiiRuntime | undefined;
+  },
   own: T,
 ): T {
   const mask = storedFieldMask(deps.pii);

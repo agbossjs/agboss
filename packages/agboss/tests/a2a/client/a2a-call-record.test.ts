@@ -50,7 +50,7 @@ recordA2ACalls(StandIn);
 
 const records: Record<string, unknown>[] = [];
 
-function inStep(recorder: boolean = true): void {
+function inStep(recorder = true): void {
   // a call asks the time twice: when it starts and when it ends
   let asked = 0;
   vi.mocked(a2aClientServicesOf).mockReturnValue({
@@ -119,7 +119,7 @@ describe("#1586: how a call ends", () => {
   it("a failure is a failed record with the error's code and no output, and is thrown on", async () => {
     inStep();
     const client = new StandIn();
-    client.next = () => Promise.reject(new A2AError.TaskFailed({ message: "no depot" }));
+    client.next = () => Promise.reject(new A2AError.TaskFailed({ message: "no depot" } as never));
 
     await expect(client.execute({ q: 1 })).rejects.toBeInstanceOf(A2AError.TaskFailed);
 

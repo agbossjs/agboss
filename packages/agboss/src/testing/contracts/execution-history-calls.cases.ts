@@ -14,14 +14,19 @@ import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 
 type Instances = ContractInstances<ExecutionHistoryRepository>;
 
-/** A child as 0.1.3 kept it: none of the fields #1586 added, at any depth. */
-const legacyChildOf = (child: ChildExecutionRecord): ChildExecutionRecord => {
-  const { scope, outdatedValues, actionCalls, a2aCalls, fileTranscripts, ...kept } = child;
-  return { ...kept, children: child.children.map(legacyChildOf) };
-};
+/** Past the end of the heavy record. */
+const AFTER = new Date("2026-01-05T12:00:00.000Z");
 
 /** The fields #1586 added to a child's record. */
 const NEW_CHILD_FIELDS = ["scope", "outdatedValues", "actionCalls", "a2aCalls", "fileTranscripts"];
+
+/** A child as 0.1.3 kept it: none of the fields #1586 added, at any depth. */
+const legacyChildOf = (child: ChildExecutionRecord): ChildExecutionRecord => {
+  const kept: Record<string, unknown> = { ...child };
+  for (const field of NEW_CHILD_FIELDS) Reflect.deleteProperty(kept, field);
+  return { ...(kept as unknown as ChildExecutionRecord), children: child.children.map(legacyChildOf) };
+};
+
 
 /**
  * What #1586 added to a kept execution: the action calls, the A2A calls and the file transcriptions of the root, and the

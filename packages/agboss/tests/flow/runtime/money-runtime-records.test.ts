@@ -163,7 +163,7 @@ describe("#1586: what a child's own data outlives it as", () => {
   const SECRET = "zoe-7-secret";
   const message = { text: "hi", author: SECRET };
   const withDtos = {
-    ...child,
+    ...(child as object),
     records: { graph: { nodes: new Map(), dtos: new Map([["MessageDto", MessageDto]]) } },
   } as never;
 
@@ -208,7 +208,7 @@ describe("#1586: what a child's own data outlives it as", () => {
   });
 
   it("a child with no state keeps its failure's calls, none of its own", () => {
-    const failed = { ...carried, actionCalls: [{ input: { message } }] };
+    const failed = { ...(carried as object), actionCalls: [{ input: { message } }] };
 
     const record = childRecordOf(withDtos, undefined, ended(failed) as never);
 

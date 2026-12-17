@@ -5,7 +5,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { Text } from "../../src/dto/index.js";
 import { PiiAction } from "../../src/index.js";
-import { keepExecutionRecord, EMPTY_STATE, historyRestOf } from "../../src/app/execution-history.js";
+import {
+  keepExecutionRecord,
+  EMPTY_STATE,
+  historyRestOf,
+} from "../../src/app/execution-history.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { childRecordOf } from "../../src/flow/runtime/child-exit.js";
 import { ChildExecutionStatus } from "../../src/flow/runtime/child-records.js";
@@ -101,11 +105,14 @@ describe("#1586: what a root's history record keeps of its own calls", () => {
 
     expect(JSON.stringify(root)).not.toContain(SECRET);
     expect(root.actionCalls).toMatchObject([
-      { input: { message: { text: "hi", author: "<author>" } }, output: { text: "hi", author: "<author>" } },
+      {
+        input: { message: { text: "hi", author: "<author>" } },
+        output: { text: "hi", author: "<author>" },
+      },
       { input: { message: { text: "hi", author: "<author>" } } },
     ]);
     // a call that gave no output has none after the mask either
-    expect("output" in (root.actionCalls as object[])[1]!).toBe(false);
+    expect((root.actionCalls as object[])[1]).not.toHaveProperty("output");
     expect(root.a2aCalls).toMatchObject([
       { input: { text: "hi", author: "<author>" }, output: { text: "answer", author: "<author>" } },
       { input: { taskId: "t" }, status: "failed" },
