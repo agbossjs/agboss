@@ -9,16 +9,23 @@
  *
  * Something that must be shared by the workers (a lock file) cannot live in a folder of one file's: it
  * uses `AGBOSS_SHARED_TMPDIR`, the real one, set here for it.
+ *
+ * The same file closes the other way a test reaches outside its folder (#1655): the variables with
+ * which git is told its repository (`GIT_DIR`, `GIT_INDEX_FILE`, …, set when a hook, a rebase or a
+ * bisect started the run) are removed, so the `git` a test spawns in its scratch folder works on that
+ * folder's repository, never on the one being committed.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
+import { scrubAmbientGit } from "./ambient-git.js";
 import { sweepDeadWorkerFolders } from "./dead-worker-folders.js";
 
 const VARIABLES = ["TMPDIR", "TEMP", "TMP"] as const;
 const before = new Map(VARIABLES.map((name) => [name, process.env[name]]));
 const hadShared = process.env.AGBOSS_SHARED_TMPDIR !== undefined;
+const ambientGit = scrubAmbientGit(process.env);
 process.env.AGBOSS_SHARED_TMPDIR ??= tmpdir();
 sweepDeadWorkerFolders(tmpdir());
 const root = mkdtempSync(join(tmpdir(), `vt-${String(process.pid)}-`));
@@ -39,6 +46,7 @@ const restore = (name: string, value: string | undefined): void => {
 
 afterAll(() => {
   for (const [name, value] of before) restore(name, value);
+  for (const [name, value] of ambientGit) restore(name, value);
   if (!hadShared) restore("AGBOSS_SHARED_TMPDIR", undefined);
   remove();
 });
