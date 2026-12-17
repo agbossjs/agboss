@@ -724,6 +724,11 @@ or a `Logger` that throws never fails the step — the text becomes `<masked: th
 a `Logger` that throws is told to the process once (`AGBOSS_LOGGER_FAILED`). The `Logger` a component
 injects directly (`deps: [Logger]`) goes through the same pipeline.
 
+A project's own detector (`@PiiPolicy({ action, timeout })`, `seconds(5)` by default, `[pii.timeout-invalid]`
+for anything but a positive duration up to a day) bounds one entry's masking: past it the entry is written
+as `<masked: the PII mask failed>`, never raw, and the queue goes on. `app.close({ timeout })` is never
+held by it: when the stop's end passes, the entries still waiting are written the same way.
+
 `await app.flushLogs()` waits until every entry logged so far is written and the provider flushed;
 `execute`, `resume`, `cancel`, `stop`, `unpause` and `close` do it before they return.
 

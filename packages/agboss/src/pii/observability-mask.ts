@@ -6,6 +6,7 @@ import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import type { Milliseconds } from "../units/index.js";
 import { detectorTimeoutOf } from "./detector-timeout.js";
+import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { DetectionMode } from "./runtime-policy.js";
 import { mappedStrings, mappedStringsAsync } from "./strings.js";
 import { BaseMessage } from "../langchain-adapter/messages.js";
@@ -144,7 +145,7 @@ export function observabilityMaskOf(
   return {
     value,
     text,
-    isSyncOnly: !set.hasAsyncDetector,
+    isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     detectorTimeout: detectorTimeoutOf(set),
     valueNow: (data) => {
       const shown = redactedFilesIn(data);
