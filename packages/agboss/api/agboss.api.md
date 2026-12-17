@@ -2428,6 +2428,7 @@ export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly To
     readonly name?: string;
     // (undocumented)
     readonly rules?: never;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -8486,7 +8487,7 @@ export interface PiiRule {
 }
 
 // @public
-type PiiRuleCode = "pii.not-a-policy" | "pii.exclude-not-inherited" | "pii.conflicting-rules" | "pii.duplicate-target" | "pii.missing-refusal" | "pii.unused-refusal" | "pii.kind-needs-model" | "pii.secret-required";
+type PiiRuleCode = "pii.not-a-policy" | "pii.exclude-not-inherited" | "pii.conflicting-rules" | "pii.duplicate-target" | "pii.timeout-invalid" | "pii.missing-refusal" | "pii.unused-refusal" | "pii.kind-needs-model" | "pii.secret-required";
 
 // @public
 export type PiiTarget = PiiKind | PiiGroup;
