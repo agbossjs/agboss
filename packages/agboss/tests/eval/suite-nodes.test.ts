@@ -15,7 +15,14 @@ import {
   start: DeskWorkflowStart,
   tenant: { tenantId: "eval-acme", plan: "pro" },
   execution: { userId: "eval-user-1" },
-  cases: [evalCase({ name: "c", turns: [turn({ text: "Where is order 7?" })] })],
+  cases: [
+    evalCase({
+      name: "c",
+      tenant: { tenantId: "eval-acme", plan: "pro" },
+      execution: { userId: "eval-user-1" },
+      turns: [turn({ text: "Where is order 7?" })],
+    }),
+  ],
 })
 class DeskFlowNodesEvalSuite {}
 

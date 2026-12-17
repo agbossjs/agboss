@@ -1900,7 +1900,7 @@ export interface FailureFacts {
     readonly judgeUnreliable?: boolean;
     readonly manifestChanged: boolean;
     // (undocumented)
-    readonly nodes?: readonly string[];
+    readonly nodes?: readonly string[] | undefined;
     // (undocumented)
     readonly simulatorInvalid?: boolean;
 }
@@ -2442,7 +2442,7 @@ export interface IntentChange {
 
 // @public
 export interface IntentCheckInput {
-    readonly fallbackNodes?: ReadonlyMap<string, readonly string[]>;
+    readonly fallbackNodes?: ReadonlyMap<string, readonly string[]> | undefined;
     readonly intents: ReadonlyMap<string, CurrentIntent>;
     // (undocumented)
     readonly ledger: VerifiedLedger;
