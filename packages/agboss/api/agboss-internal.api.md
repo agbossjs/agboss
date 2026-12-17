@@ -3046,7 +3046,7 @@ export enum MigrationRefusal {
 
 // @public
 export class MigrationRefusedError extends AGBossError {
-    constructor(reason: MigrationRefusal, message: string, options?: AGBossErrorOptions);
+    constructor(options: MigrationRefusedOptions);
     // (undocumented)
     static readonly code: "store.migration-refused";
     // (undocumented)
