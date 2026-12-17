@@ -122,7 +122,7 @@ describe("AC1: the record of an entry", () => {
     new (logger as new () => JsonLogger)().write({
       ...entry,
       message: "a\nb",
-      attributes: { big: 10n as unknown as number },
+      attributes: { big: 10n as never },
     });
 
     expect(stream.lines).toHaveLength(1);

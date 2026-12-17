@@ -103,7 +103,7 @@ function sensitiveSetOf(parts: CallSiteParts, frame: Frame | undefined): PiiPoli
   const values = sensitiveValuesOf([
     {
       type: parts.contexts.tenantContext,
-      values: frame.execution.tenant as unknown as Record<string, unknown>,
+      values: { ...frame.execution.tenant },
     },
     {
       type: parts.contexts.executionContext,
