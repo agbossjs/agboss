@@ -9,7 +9,6 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
 import { waitOf, type Clock } from "../infrastructure/clock.js";
-import type { LogPipeline } from "../logging/log-pipeline.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { StepHolds } from "../app/step-slots.js";
 import type { StepsAtStop } from "./instance-steps.js";
@@ -58,7 +57,7 @@ export interface GracefulStopParts {
   /** The instance's running step bodies at its stop (#367): the stop's end, the wait for them. */
   readonly steps: StepsAtStop;
   /** The instance's log pipeline (#1610): its entries written and its provider flushed before `onDestroy`. */
-  readonly logs?: LogPipeline | undefined;
+  readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
 }
 
 export interface GracefulStop {
@@ -177,7 +176,7 @@ export interface InstanceParts extends Pick<
   /** The instance's running step bodies at its stop (#367). */
   readonly stepsAtStop: StepsAtStop;
   /** The instance's log pipeline (#1610). */
-  readonly logs?: LogPipeline | undefined;
+  readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
   readonly auditLog?: AuditLogWriter;
   /** The instance's pause notices (#940): the pause timers' look, and the fast path's looks. */

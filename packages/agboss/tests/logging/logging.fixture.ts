@@ -22,7 +22,7 @@ import {
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { Application } from "../../src/application/application.js";
 import type { Class } from "../../src/components/injection.js";
-import { seconds } from "../../src/units/index.js";
+import { hours, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toWorkflow } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -73,6 +73,8 @@ export class RejectingPolicy implements PiiPolicyHandler {
   name: "stuck-pii-policy",
   description: "Never answers",
   action: PiiAction.mask(),
+  // a day: only the stop's end can end the wait
+  timeout: hours(24),
 })
 export class StuckPolicy implements PiiPolicyHandler {
   findMatches(): Promise<readonly PiiMatch[]> {

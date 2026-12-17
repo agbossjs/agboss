@@ -184,6 +184,8 @@ export function composeApp(
 
 /** What an instance's app is made of once its workflows are built. */
 export interface InstanceAppParts extends InstanceParts {
+  /** The instance's log pipeline (#1610): `app.flushLogs()` and what a call settles. */
+  readonly logs?: LogPipeline | undefined;
   readonly contexts: RuntimeContexts;
   readonly quiet: boolean | undefined;
   /** The process environment the instance reads its references from (the mesh's keys). */
