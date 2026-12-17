@@ -94,7 +94,7 @@ jobs:
           npm run coverage:shard -w @agboss/core --
           --project ${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.of }}
           --outputFile.blob=.vitest-reports/blob-${{ matrix.project }}-${{ matrix.shard }}-${{ matrix.of }}.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: blob-${{ matrix.project }}-${{ matrix.shard }}-${{ matrix.of }}
@@ -117,7 +117,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: blob-*
           path: packages/agboss/.vitest-reports
@@ -129,7 +129,7 @@ jobs:
         run: node scripts/coverage-badge.cjs packages/agboss/coverage/coverage-summary.json > coverage.json
       - name: Upload coverage badge artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-badge
           path: coverage.json
@@ -223,12 +223,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: npm ci
       - run: node scripts/a2a-tck.mjs --dir "$RUNNER_TEMP/a2a-tck"
       - name: Upload the TCK's reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: a2a-tck-reports
           path: |
@@ -283,7 +283,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: coverage-badge
           path: /tmp/badge
