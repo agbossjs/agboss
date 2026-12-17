@@ -1,0 +1,108 @@
+import { Timeout } from "@agboss/core";
+import type { Milliseconds, WorkingDuration } from "@agboss/core/units";
+import { flagOption, listOption, textOption, type CommandContext } from "./cli/context.js";
+import { durationOf } from "./cli/duration-option.js";
+import { usageError } from "./cli/errors.js";
+import { assertConfirmed, idArgument, pauseCallerOf } from "./cli/operator-options.js";
+import type { Plan } from "./operator/plan.js";
+
+/**
+ * `agboss pauses reassign` and `agboss pauses timeout` (#1624): the operator surface's changes of who an open pause
+ * is for and how long it waits — each a dry run (the open pause and the change, nothing written) or confirmed.
+ */
+
+const COMMAND = "pauses";
+
+/** The reassignment the options say: what moves, and where. */
+function reassignmentOf(context: CommandContext, pauseId: string) {
+  const command = `${COMMAND} reassign`;
+  const assignees = listOption(context.values, "assignee");
+  const release = flagOption(context.values, "release");
+  if (release && assignees.length > 0)
+    throw usageError(command, "usage.option-value", "pass --assignee <id> or --release, not both");
+  const timeout = textOption(context.values, "timeout");
+  const text = (name: string): Readonly<Record<string, string>> => {
+    const value = textOption(context.values, name);
+    return value === undefined ? {} : { [name]: value };
+  };
+  const request = {
+    pauseId,
+    ...text("target"),
+    ...text("channel"),
+    ...text("reason"),
+    ...(release ? { assignees: [] } : assignees.length === 0 ? {} : { assignees }),
+    ...(timeout === undefined ? {} : { timeout: durationOf(command, "timeout", timeout) }),
+  };
+  if (Object.keys(request).length === 1)
+    throw usageError(
+      command,
+      "usage.missing-option",
+      "agboss pauses reassign needs something to change: --assignee, --release, --target, --channel or --timeout",
+    );
+  return request;
+}
+
+function wording(change: unknown): string {
+  return JSON.stringify(change, (_key, value: unknown) =>
+    value instanceof Date ? value.toISOString() : value,
+  );
+}
+
+export function reassigned(context: CommandContext): Plan {
+  const command = `${COMMAND} reassign`;
+  const pauseId = idArgument(context, command, "pauseId");
+  const request = reassignmentOf(context, pauseId);
+  const caller = pauseCallerOf(context, command);
+  assertConfirmed(context, command, "moves a pause");
+  const dryRun = flagOption(context.values, "dry-run");
+  return {
+    registersBuild: true,
+    run: async (surface) => {
+      const result = await surface.reassignPause(
+        { ...request, ...(dryRun ? { dryRun } : {}) },
+        caller,
+      );
+      context.say(`${dryRun ? "would reassign" : "reassigned"}: ${wording(result)}`);
+      return { result };
+    },
+  };
+}
+
+/** The new deadline the options say: a duration, or none. */
+function timeoutOf(context: CommandContext): Milliseconds | WorkingDuration | Timeout {
+  const command = `${COMMAND} timeout`;
+  const given = textOption(context.values, "timeout");
+  const clear = flagOption(context.values, "clear");
+  if (clear === (given !== undefined))
+    throw usageError(
+      command,
+      clear ? "usage.option-value" : "usage.missing-option",
+      "pass --timeout <duration> or --clear, one of them",
+    );
+  return given === undefined ? Timeout.None : durationOf(command, "timeout", given);
+}
+
+export function timedOut(context: CommandContext): Plan {
+  const command = `${COMMAND} timeout`;
+  const pauseId = idArgument(context, command, "pauseId");
+  const reason = textOption(context.values, "reason");
+  const request = {
+    pauseId,
+    timeout: timeoutOf(context),
+    ...(reason === undefined ? {} : { reason }),
+  };
+  const caller = pauseCallerOf(context, command);
+  assertConfirmed(context, command, "changes a pause's deadline");
+  const dryRun = flagOption(context.values, "dry-run");
+  return {
+    registersBuild: true,
+    run: async (surface) => {
+      const result = await surface.setPauseTimeout(
+        { ...request, ...(dryRun ? { dryRun } : {}) },
+        caller,
+      );
+      context.say(`${dryRun ? "would change" : "changed"}: ${wording(result)}`);
+      return { result };
+    },
+  };
+}

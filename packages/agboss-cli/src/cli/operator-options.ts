@@ -1,7 +1,7 @@
-import type { PauseActor } from "@agboss/core";
+import type { PauseActor, PauseCallerOptions } from "@agboss/core";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { tenantOptionOf, usageError } from "./errors.js";
-import { checkedKeyOption } from "./run-context.js";
+import { actorFromOption, checkedKeyOption } from "./run-context.js";
 import { APPLICATION, EPHEMERAL, flag, PROFILE, text, type OptionSpec } from "./options.js";
 
 /** The options and checks the operator commands share (#1624): the tenant, the audited actor and the confirmation. */
@@ -84,4 +84,30 @@ export function idArgument(context: CommandContext, command: string, what: strin
   if (id === undefined || rest.length > 0)
     throw usageError(command, "usage.missing-argument", `expected agboss ${command} <${what}>`);
   return checkedKeyOption(command, what, id);
+}
+
+/** Who calls: `--answered-by <actor> [--org]` for a channel's pause, `--owner <ownerId>` for an owner's, or neither. */
+export function pauseCallerOf(context: CommandContext, command: string): PauseCallerOptions {
+  const tenantId = tenantOf(context, command);
+  const owner = textOption(context.values, "owner");
+  const given = textOption(context.values, "answered-by");
+  const org = textOption(context.values, "org");
+  if (given !== undefined && owner !== undefined)
+    throw usageError(
+      command,
+      "usage.option-value",
+      "pass --answered-by <actor> (a channel's pause) or --owner <ownerId> (an owner's pause), not both",
+    );
+  if (org !== undefined && given === undefined)
+    throw usageError(command, "usage.option-value", "option --org needs --answered-by <actor>");
+  const actor: PauseActor | undefined = actorFromOption(command, given);
+  const withOrg =
+    actor === undefined || org === undefined
+      ? actor
+      : { ...actor, orgId: checkedKeyOption(command, "org", org) };
+  const base = tenantId === undefined ? {} : { tenantId };
+  if (withOrg !== undefined) return { ...base, actor: withOrg };
+  return owner === undefined
+    ? base
+    : { ...base, ownerId: checkedKeyOption(command, "owner", owner) };
 }

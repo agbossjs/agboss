@@ -1,9 +1,4 @@
-import {
-  HeldChangeOutcome,
-  HoldReason,
-  type HeldChangeOutput,
-  type HeldExecution,
-} from "@agboss/core";
+import { HeldChangeOutcome, HoldReason } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
 import { loadCliApplication } from "./cli/cli-application.js";
 import {
@@ -15,7 +10,7 @@ import {
 } from "./cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 import { actorOf } from "./cli/operator-options.js";
-import { groupHeld, groupLines } from "./holds-groups.js";
+import { changeLines, groupHeld, groupLines, heldLine } from "./holds-groups.js";
 
 /**
  * `agboss holds list | lift | cancel` (#1458): the application started as `agboss run` starts it, its
@@ -90,9 +85,6 @@ function selectionOf(context: CommandContext) {
   };
 }
 
-const heldLine = (held: HeldExecution): string =>
-  `${held.executionId}  ${held.threadId ?? "(no record)"}  ${held.reason}  build ${held.heldByBuildId ?? "-"}  held ${held.heldAt.toISOString()}${held.liftAt === undefined ? "" : `  lifting since ${held.liftAt.toISOString()}`}`;
-
 /** A change is a dry run, or confirmed (`--yes`); never an unconfirmed one where nobody can answer. */
 function assertConfirmed(context: CommandContext, subcommand: string): void {
   if (flagOption(context.values, "dry-run") || flagOption(context.values, "yes")) return;
@@ -124,16 +116,6 @@ function tenantSelectionOf(context: CommandContext): string {
   const tenant = textOption(context.values, "tenant");
   return tenant === undefined ? "" : ` --tenant ${tenant}`;
 }
-
-const changeLines = (context: CommandContext, verb: string, output: HeldChangeOutput): void => {
-  context.say(
-    `${output.dryRun ? "would " : ""}${verb}: ${String(output.changed)} of ${String(output.matched)} held${output.hasMore ? " (more match: call again)" : ""}`,
-  );
-  for (const item of output.items)
-    context.say(
-      `  ${item.executionId}  ${item.threadId ?? "-"}  ${item.outcome}${item.code === undefined ? "" : `  ${item.code}`}`,
-    );
-};
 
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;

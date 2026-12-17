@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import { agboss, envelope, fixture } from "./agboss.js";
+import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
 
 /** The headless fixture: an owner's and a delegate's `@ExternalTask`, answered with no model (#998). */
 export const HEADLESS_APP = fixture("cli/headless-pause/headless-pause.workflow.ts");
@@ -26,8 +26,15 @@ export function removeFoldersAfterEach(): void {
   });
 }
 
+/** What `operator` returns: the exit code, the call and the `--json` envelope. */
+export interface OperatorCall {
+  readonly code: number;
+  readonly call: AgbossCall;
+  readonly body: Json & { result?: Json; error?: Json };
+}
+
 /** `agboss <argv…> --json` in `cwd` on the headless fixture: its code and the envelope. */
-export async function operator(cwd: string, argv: readonly string[]) {
+export async function operator(cwd: string, argv: readonly string[]): Promise<OperatorCall> {
   const call = await agboss([...argv, "--application", HEADLESS_APP, "--json"], cwd);
   return { code: call.code, call, body: envelope(call) as Json & { result?: Json; error?: Json } };
 }

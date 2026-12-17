@@ -119,20 +119,20 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
   return {
     mode: "local",
     listPauses: (query: PausesQuery & TenantScope) =>
-      app.listPauses({ ...query, ...scopeOf(query) } as PausesQuery),
+      app.listPauses({ ...query, ...scopeOf(query) }),
     answerPause: (request, caller) =>
       app.resume(request, caller).catch((error: unknown) => {
         throw mapRunError(error, true);
       }),
     reassignPause: async (request, caller: PauseCallerOptions) => {
       const { dryRun, ...asked } = request;
-      if (dryRun !== true) return app.reassignPause(asked as ReassignPauseRequest, caller);
+      if (dryRun !== true) return app.reassignPause(asked, caller);
       const pause = await openPauseOf(app, request.pauseId, caller.tenantId ?? "default");
       return dryRunOf(pause, changeOf(asked));
     },
     setPauseTimeout: async (request, caller: PauseCallerOptions) => {
       const { dryRun, ...asked } = request;
-      if (dryRun !== true) return app.setPauseTimeout(asked as SetPauseTimeoutRequest, caller);
+      if (dryRun !== true) return app.setPauseTimeout(asked, caller);
       const pause = await openPauseOf(app, request.pauseId, caller.tenantId ?? "default");
       return dryRunOf(pause, changeOf(asked));
     },

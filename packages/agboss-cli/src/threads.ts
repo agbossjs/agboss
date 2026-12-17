@@ -27,7 +27,9 @@ import { operatorErrorOf } from "./operator/refusals.js";
  */
 
 const COMMAND = "threads";
-const MODES: readonly string[] = Object.values(InterruptMode);
+const MODE_BY_TEXT = new Map<string, InterruptMode>(
+  Object.values(InterruptMode).map((one) => [one, one]),
+);
 
 /** What every call carries: the thread's tenant, and who asks — an owner, or an audited operator. */
 function callerOf(context: CommandContext, command: string) {
@@ -62,12 +64,12 @@ function callerOf(context: CommandContext, command: string) {
 function modeOf(context: CommandContext, command: string): { readonly mode?: InterruptMode } {
   const given = textOption(context.values, "mode");
   if (given === undefined) return {};
-  const mode = Object.values(InterruptMode).find((one) => one === given);
+  const mode = MODE_BY_TEXT.get(given);
   if (mode === undefined)
     throw usageError(
       command,
       "usage.option-value",
-      `option --mode is one of ${MODES.join(", ")}, got "${given}"`,
+      `option --mode is one of ${[...MODE_BY_TEXT.keys()].join(", ")}, got "${given}"`,
     );
   return { mode };
 }
