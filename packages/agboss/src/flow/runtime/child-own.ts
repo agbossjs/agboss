@@ -3,6 +3,8 @@ import type { ExecutionStateType } from "./state.js";
 import { carriedRecordsOf, type CarriedRecords } from "./carried-records.js";
 import { maskedSensitiveValue, storedFieldMask } from "../../pii/final-output-mask.js";
 import type { EndedChild } from "./child-exit.js";
+import type { DtoClass } from "../../dto/types.js";
+import type { PiiRuntime } from "../../pii/runtime.js";
 
 /**
  * The records a child that ended keeps of its own run (#263, #395, #1586): from its state and from what its
@@ -59,21 +61,27 @@ export const ownRecordsOf = (
   };
 };
 
-/** What a child's own data outlives it as (#1586): its DTOs' `sensitive` fields masked, as its `input` and `output` are. */
-export function maskedOwnOf(
-  child: Pick<EndedChild, "stored" | "records">,
-  own: ReturnType<typeof ownRecordsOf>,
-): ReturnType<typeof ownRecordsOf> {
-  const mask = storedFieldMask(child.stored?.pii);
-  const hide = (value: unknown): unknown =>
-    maskedSensitiveValue(child.records.graph.dtos, value, mask);
-  const valueOf = <T extends { readonly value: unknown }>(record: T): T => ({
+/** What an execution's own data outlives it as (#1586): its DTOs' `sensitive` fields masked, as its `input` and `output` are. */
+type Own = Partial<ReturnType<typeof ownRecordsOf>>;
+
+/**
+ * The one mask of a record's own data, for a root's history record and for a child's ended record alike: the scope's
+ * and outdated values' values and each action's and A2A call's `input` and `output` with the `sensitive` fields of
+ * `graph`'s DTOs through the stored field mask of `pii`. Without a PII runtime every such field is its placeholder.
+ */
+export function maskedOwnRecords<T extends Own>(
+  deps: { readonly graph: { readonly dtos: ReadonlyMap<string, DtoClass> }; readonly pii?: PiiRuntime | undefined },
+  own: T,
+): T {
+  const mask = storedFieldMask(deps.pii);
+  const hide = (value: unknown): unknown => maskedSensitiveValue(deps.graph.dtos, value, mask);
+  const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
   });
-  const fieldsOf = <T extends { readonly input: unknown; readonly output?: unknown }>(
-    call: T,
-  ): T => ({
+  const fieldsOf = <V extends { readonly input: unknown; readonly output?: unknown }>(
+    call: V,
+  ): V => ({
     ...call,
     input: hide(call.input),
     ...("output" in call ? { output: hide(call.output) } : {}),
@@ -88,3 +96,10 @@ export function maskedOwnOf(
     ...(own.a2aCalls === undefined ? {} : { a2aCalls: own.a2aCalls.map(fieldsOf) }),
   };
 }
+
+/** What a child's own data outlives it as (#1586). */
+export const maskedOwnOf = (
+  child: Pick<EndedChild, "stored" | "records">,
+  own: ReturnType<typeof ownRecordsOf>,
+): ReturnType<typeof ownRecordsOf> =>
+  maskedOwnRecords({ graph: child.records.graph, pii: child.stored?.pii }, own);
