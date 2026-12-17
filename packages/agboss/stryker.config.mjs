@@ -139,7 +139,12 @@ export const SHARDS = {
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {
     configFile: "vitest.mutation-shadow.config.ts",
-    mutate: ["src/eval/shadow/*.ts"],
+    mutate: [
+      "src/eval/shadow/*.ts",
+      // the record of the calls a replay serves: an action visit's and an A2A client's call's (#1586)
+      "src/flow/runtime/runners/action-record.ts",
+      "src/a2a/client/a2a-call-record.ts",
+    ],
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),

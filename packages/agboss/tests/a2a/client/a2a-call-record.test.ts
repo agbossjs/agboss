@@ -1,0 +1,173 @@
+/**
+ * #1586 — the calls of an `A2AClient` recorded with the step that made them: which method leaves which record (its
+ * input as the replay's cassette keys it, its task id and key), the answer settled or the failure, nothing for a hand-over,
+ * a limit or a cancel, nothing outside a step. That the real client's methods are the wrapped ones is proved by the
+ * kept execution of tests/eval/shadow/shadow-a2a-actions.test.ts, whose router calls a real client.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordA2ACalls } from "../../../src/a2a/client/a2a-call-record.js";
+import { a2aClientServicesOf } from "../../../src/a2a/client/a2a-client-services.js";
+import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
+import { A2AError } from "../../../src/core/error-families/remote-errors.js";
+import { LimitError } from "../../../src/core/error-families/limit-errors.js";
+import { ExecutionCancelledError } from "../../../src/core/errors.js";
+import { currentFrame } from "../../../src/flow/context/frame.js";
+import { A2ACallOperation, A2ACallStatus } from "../../../src/flow/runtime/a2a-calls.js";
+
+vi.mock("../../../src/a2a/client/a2a-client-services.js", () => ({
+  a2aClientServicesOf: vi.fn(),
+  storedFileReaderOf: vi.fn(),
+}));
+vi.mock("../../../src/flow/context/frame.js", () => ({ currentFrame: vi.fn() }));
+
+const NOW = new Date("2026-12-17T10:00:00.000Z");
+const LATER = new Date("2026-12-17T10:00:02.000Z");
+const STEP = { nodeId: "router", component: { name: "router", kind: "router" } };
+
+/** A stand-in client: every recorded method answers or fails as the test says. */
+class StandIn {
+  next: () => Promise<unknown> = () => Promise.resolve({ ok: true });
+  execute(_input: unknown, _call?: unknown): Promise<unknown> {
+    return this.next();
+  }
+  send(_message: unknown, _call?: unknown): Promise<unknown> {
+    return this.next();
+  }
+  reply(_taskId: string, _answer: unknown, _call?: unknown): Promise<unknown> {
+    return this.next();
+  }
+  getTask(_taskId: string): Promise<unknown> {
+    return this.next();
+  }
+  cancel(_taskId: string): Promise<unknown> {
+    return this.next();
+  }
+  agentCard(): Promise<unknown> {
+    return this.next();
+  }
+}
+recordA2ACalls(StandIn);
+
+const records: Record<string, unknown>[] = [];
+
+function inStep(recorder: boolean = true): void {
+  // a call asks the time twice: when it starts and when it ends
+  let asked = 0;
+  vi.mocked(a2aClientServicesOf).mockReturnValue({
+    clock: { now: () => (asked++ % 2 === 0 ? NOW : LATER) },
+  } as never);
+  vi.mocked(currentFrame).mockReturnValue({
+    execution: { tenant: { application: "app" } },
+    step: STEP,
+    services: recorder
+      ? { recordA2ACall: (record: Record<string, unknown>) => records.push(record) }
+      : {},
+  } as never);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  records.length = 0;
+});
+
+describe("#1586: which call leaves which record", () => {
+  it("each of the six methods, with the input the replay's cassette keys it by", async () => {
+    inStep();
+    const client = new StandIn();
+
+    await client.execute({ q: 1 }, { key: "run" });
+    await client.send({ text: "hi" }, { key: "ask" });
+    await client.reply("t-1", { text: "yes" }, { key: "again" });
+    await client.getTask("t-2");
+    await client.cancel("t-3");
+    await client.agentCard();
+
+    const fact = (record: Record<string, unknown>) =>
+      [record.operation, record.input, record.taskId, record.key] as const;
+    expect(records.map(fact)).toEqual([
+      [A2ACallOperation.Execute, { q: 1 }, undefined, "run"],
+      [A2ACallOperation.Send, { text: "hi" }, undefined, "ask"],
+      [A2ACallOperation.Reply, { taskId: "t-1", answer: { text: "yes" } }, "t-1", "again"],
+      [A2ACallOperation.GetTask, { taskId: "t-2" }, "t-2", undefined],
+      [A2ACallOperation.Cancel, { taskId: "t-3" }, "t-3", undefined],
+      [A2ACallOperation.AgentCard, {}, undefined, undefined],
+    ]);
+    for (const record of records)
+      expect(record).toMatchObject({
+        agent: "StandIn",
+        status: A2ACallStatus.Succeeded,
+        output: { ok: true },
+        step: { nodeId: "router" },
+        startedAt: NOW.toISOString(),
+        endedAt: LATER.toISOString(),
+      });
+  });
+
+  it("a record has no taskId or key it was not given, and no error when it succeeded", async () => {
+    inStep();
+
+    await new StandIn().execute({ q: 1 });
+
+    const [record] = records;
+    expect(record && "taskId" in record).toBe(false);
+    expect(record && "key" in record).toBe(false);
+    expect(record && "error" in record).toBe(false);
+  });
+});
+
+describe("#1586: how a call ends", () => {
+  it("a failure is a failed record with the error's code and no output, and is thrown on", async () => {
+    inStep();
+    const client = new StandIn();
+    client.next = () => Promise.reject(new A2AError.TaskFailed({ message: "no depot" }));
+
+    await expect(client.execute({ q: 1 })).rejects.toBeInstanceOf(A2AError.TaskFailed);
+
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      status: A2ACallStatus.Failed,
+      error: { code: expect.stringContaining("a2a") },
+    });
+    expect(records[0] && "output" in records[0]).toBe(false);
+  });
+
+  it.each([
+    ["a lost lease", () => new ExecutionLeaseLostError({ message: "lost" } as never)],
+    ["a cancel", () => new ExecutionCancelledError({ message: "cancelled" } as never)],
+    [
+      "a limit",
+      () =>
+        new LimitError.Agent({
+          key: "k",
+          limit: 1,
+          actual: 2,
+          path: [],
+          spentUsd: 0 as never,
+          usage: [],
+        }),
+    ],
+  ])(
+    "%s is no failure of the agent: nothing is recorded, the error is thrown on",
+    async (_name, make) => {
+      inStep();
+      const client = new StandIn();
+      const error = make();
+      client.next = () => Promise.reject(error);
+
+      await expect(client.send({ text: "hi" })).rejects.toBe(error);
+
+      expect(records).toEqual([]);
+    },
+  );
+
+  it("outside a step, or where the step keeps no calls, the call just runs", async () => {
+    const client = new StandIn();
+
+    vi.mocked(currentFrame).mockReturnValue(undefined);
+    await expect(client.getTask("t")).resolves.toEqual({ ok: true });
+    inStep(false);
+    await expect(client.getTask("t")).resolves.toEqual({ ok: true });
+
+    expect(records).toEqual([]);
+  });
+});

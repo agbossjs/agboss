@@ -201,7 +201,7 @@ describe("#598: what a store holds, as each reader rebuilds it", () => {
       launchedBy: { nodeId: "pay-workflow", visitNumber: 1 },
       start: "pay-workflow-start",
       input: {},
-      records: { components: new Map(), graph: { nodes: new Map() } },
+      records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
     };
     const through = (error: unknown) =>
       childFailureOf(error, ended, [], new AbortController().signal).thrown;

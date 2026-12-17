@@ -783,8 +783,11 @@ the live history, read-only) and replays each kept execution on an instance of t
   production history or ledger — and every component that leaves the process is frozen on the instance the container
   creates: a `@Tool`'s `execute`, an `@Action`'s `execute`, a `@Rag`'s `retrieve` (its index writes refused), an
   `@McpServer`'s `call` and every MCP facade answer from a per-execution cassette of what that execution's tree did, matched
-  in order by `(boundary, name, canonical input)` (an action, whose input is not kept, by its name); an `@A2AAgent` and a
-  channel's delivery never leave it (a channel awaits a reply; each pause takes the kept decision of its target). The business
+  in order by `(boundary, name, canonical input)` — an `@Action`'s by the fields it read, the root's and every child's at any
+  depth, a void action's and a failed one's too (#1586; a record 0.1.3 kept has no such calls: its root's actions are read
+  from its `scope` by name alone, a child's are a miss) — and so is each call of an `@A2AAgent` (`execute`, `send`, `reply`,
+  `getTask`, `cancel`, `agentCard`, named `<agent>.<operation>`; a file download never leaves the process); a
+  channel's delivery never leaves it (a channel awaits a reply; each pause takes the kept decision of its target). The business
   clock is pinned at the execution's `startedAt`, the thread's earlier finished turns of the export are written into its
   memory, and masked PII is replaced everywhere — input, contexts, thread, tool calls, retrievals, pauses — by the same
   deterministic surrogates (#885, the project's `eval/surrogate.salt` or its default; never the production key).

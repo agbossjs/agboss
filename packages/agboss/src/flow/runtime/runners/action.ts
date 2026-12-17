@@ -8,6 +8,8 @@ import type { NodeRunner } from "../node-runner.js";
 import { stepNodeIdOf } from "../step-frame.js";
 import { passesThrough } from "../errors.js";
 import { readInput, type NodeValue } from "../scope.js";
+import { extractRunContext } from "../../../core/run-context.js";
+import { recordingOf } from "./action-record.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { currentFrame, runInFrame, type FrameSpec } from "../../context/frame.js";
 import { inComponent } from "../../../app/effect-guard.js";
@@ -186,7 +188,7 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
   // #1462: its own timeout, else the cascade's `defaults.actions.timeout` (the rule refuses neither missing)
   const timeout = (declaration.options.timeout ?? deps.config.defaults.actions?.timeout) as
     Milliseconds | undefined;
-  return async (state) => {
+  return async (state, config) => {
     const instance: unknown = deps.container.get(node.component);
     if (!isAction(instance))
       throw new ExecutionError.OutputInvalid({ message: `${node.id} has no execute(input)` });
@@ -199,6 +201,7 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
     // `detectWithModel`): the holder's fence right before the action, nothing awaited in between —
     // a holder past its lease runs nothing (a hand-over: the new holder runs it)
     currentFrame()?.execution.lease?.assertHeld();
+    const recorded = recordingOf(input.fields, extractRunContext(config, state.runId).clock);
     const result = await executed(
       () => inComponent(name, declaration.options.effect, () => instance.execute(input.fields)),
       node.id,
@@ -214,12 +217,16 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
         error instanceof ExecutionError.Fenced
       ))
         currentFrame()?.execution.lease?.assertHeld();
-      throw failure(node.id, error);
+      const failed = failure(node.id, error);
+      recorded.failed(failed);
+      throw failed;
     });
     // #1318e: the fence once more before the result is committed — the action may have run long
     currentFrame()?.execution.lease?.assertHeld();
     await reportNodeEvent((base) => deps.observer?.onActionEnd({ ...base, name, output: result }));
-    if (output === undefined) return { read: input.read };
-    return { value: checkedActionValue(node.id, output, result), read: input.read };
+    const value = recorded.valued(() =>
+      output === undefined ? undefined : checkedActionValue(node.id, output, result),
+    );
+    return value === undefined ? { read: input.read } : { value, read: input.read };
   };
 }

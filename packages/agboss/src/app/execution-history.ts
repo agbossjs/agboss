@@ -112,6 +112,11 @@ const recordPartOf = (values: RecordedState, end: HistoryEnd) => ({
   compensations: compensationRecordsOf(values.compensations),
   toolCalls: values.toolCalls,
   retrievals: values.retrievals,
+  actionCalls: values.actionCalls,
+  a2aCalls: values.a2aCalls,
+  ...(Object.keys(values.fileTranscripts).length === 0
+    ? {}
+    : { fileTranscripts: values.fileTranscripts }),
   steps: values.stepRecords,
   ...originOf(values.contexts.mesh?.trusted),
 });

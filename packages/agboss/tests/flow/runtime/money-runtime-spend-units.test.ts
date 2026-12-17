@@ -80,6 +80,8 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       piiTokens: { t: "1" },
       toolCalls: [{ c: 1 }],
       retrievals: [{ r: 1 }],
+      actionCalls: [{ a: 1 }],
+      a2aCalls: [{ p: 1 }],
     };
     const out = recordsOf({ read: [], ...given } as never);
 
@@ -91,6 +93,8 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       piiTokens: {},
       toolCalls: [],
       retrievals: [],
+      actionCalls: [],
+      a2aCalls: [],
     });
   });
 
@@ -121,7 +125,14 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
   it("a visit starts with nothing reported; children, tokens and undo entries are collected as they come", () => {
     const { reported, services } = reportingOf(limits(5), node, []);
 
-    expect(reported).toEqual({ usage: [], children: [], piiTokens: {}, compensations: [] });
+    expect(reported).toEqual({
+      usage: [],
+      children: [],
+      actionCalls: [],
+      a2aCalls: [],
+      piiTokens: {},
+      compensations: [],
+    });
     services.recordChild?.({ child: 1 } as never);
     services.keepPiiTokens?.({ a: "1" });
     services.keepPiiTokens?.({ b: "2" });
@@ -392,7 +403,7 @@ describe("#1366: the cost a child's record and a turn report", () => {
     launchedBy: { nodeId: "n", visitNumber: 1 },
     start: "start",
     input: { i: 1 },
-    records: { components: new Map(), graph: { nodes: new Map() } },
+    records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
   };
 
   it("a child that failed: its spend is the usage it ended with, its error recorded, no finish", () => {
@@ -425,6 +436,11 @@ describe("#1366: the cost a child's record and a turn report", () => {
       path: ["p"],
       toolCalls: [],
       retrievals: [],
+      scope: {},
+      outdatedValues: [],
+      actionCalls: [],
+      a2aCalls: [],
+      fileTranscripts: {},
       stepRecords: [],
       children: [],
     };
@@ -465,6 +481,11 @@ describe("#1366: the cost a child's record and a turn report", () => {
       path: [],
       toolCalls: [],
       retrievals: [],
+      scope: {},
+      outdatedValues: [],
+      actionCalls: [],
+      a2aCalls: [],
+      fileTranscripts: {},
       stepRecords: [],
       children: [],
     };

@@ -321,17 +321,29 @@ describe("the frozen boundaries", () => {
       miss: { boundary: ShadowBoundary.Tool, name: "shadow-lookup-tool" },
     });
     await expect(billing.send?.({})).rejects.toMatchObject({
-      miss: { boundary: ShadowBoundary.A2A, name: "peer-billing" },
+      miss: { boundary: ShadowBoundary.A2A, name: "peer-billing.send" },
     });
     const scope = scopeOf([]);
     await inShadowScope(scope, async () => {
-      for (const method of ["execute", "send", "reply", "getTask", "cancel", "agentCard"])
+      for (const method of [
+        "execute",
+        "send",
+        "reply",
+        "getTask",
+        "cancel",
+        "agentCard",
+        "downloadFile",
+      ])
         await expect(billing[method]?.()).rejects.toThrow(ShadowBoundaryError);
       await expect(handbook.index?.()).rejects.toMatchObject({
         miss: { boundary: ShadowBoundary.Rag, name: "shadow-handbook-rag" },
       });
     });
-    expect(scope.tripwire.first).toEqual({ boundary: ShadowBoundary.A2A, name: "peer-billing" });
+    // an A2A call is answered from the cassette by `<agent>.<operation>` (#1586): the first one it has no answer for is the miss
+    expect(scope.tripwire.first).toEqual({
+      boundary: ShadowBoundary.A2A,
+      name: "peer-billing.execute",
+    });
     expect(handbook.deleteScope).toBeUndefined();
   });
 
