@@ -36,7 +36,7 @@ jobs:
         id: bump
         run: node scripts/bump-langchain-ceiling.mjs | tee bump.log && grep '^changed=' bump.log >> "$GITHUB_OUTPUT"
       - if: steps.bump.outputs.changed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ceiling-bump
           path: |
@@ -60,7 +60,7 @@ jobs:
     name: unit ${{ matrix.shard }}/4 on the bumped ${{ matrix.band }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ceiling-bump
       - uses: actions/setup-node@v5
@@ -83,7 +83,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ceiling-bump
       - name: Open or update the pull request
