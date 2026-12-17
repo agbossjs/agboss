@@ -356,7 +356,8 @@ describe("AC2: what the pipeline stamps", () => {
   });
 });
 
-const hide = (text: string): string => text.replaceAll(/\b[\w.]+@\w+\.com\b/g, "<email>");
+const hide = (text: string): string =>
+  text.replaceAll(/\b[\w.]+@\w+\.com\b/g, "<email>").replaceAll(/\b\d{16}\b/g, "<card-number>");
 const hideDeep = (value: unknown): unknown => JSON.parse(hide(JSON.stringify(value)));
 
 describe("AC2: PII in the keys of attributes", () => {
@@ -402,6 +403,34 @@ describe("AC2: PII in the keys of attributes", () => {
       expect(JSON.stringify(written)).not.toContain("@acme.com");
     },
   );
+});
+
+describe("AC2: a card number as a key", () => {
+  it("AC2: is masked in both paths, and two card keys both survive", async () => {
+    for (const isSyncOnly of [true, false]) {
+      const { pipeline, written } = pipelineOf({
+        isSyncOnly,
+        valueNow: hideDeep,
+        value: (value) =>
+          Promise.resolve(typeof value === "string" ? hide(value) : hideDeep(value)),
+        text: hide,
+        traceData: (value) => Promise.resolve(value),
+      });
+
+      pipeline.log({
+        level: LogLevel.Info,
+        code: "a",
+        message: "m",
+        attributes: { "4111111111111111": "a", "5500000000000004": "b" },
+      });
+      await pipeline.settled();
+
+      expect(written[0]?.attributes, String(isSyncOnly)).toEqual({
+        "<card-number>": "a",
+        "<card-number>#2": "b",
+      });
+    }
+  });
 });
 
 describe("AC2: settled() waits for what was logged before it, never for what comes after", () => {
