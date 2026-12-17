@@ -203,3 +203,9 @@ export type {
   GuardrailDecisionRecord,
   JudgeVerdictRecord,
 } from "../flow/runtime/step-records.js";
+export { ExecutionRole } from "../app/execution-role.js";
+export type {
+  EnqueueOptions,
+  EnqueuedExecution,
+  EnqueuedResume,
+} from "../app/enqueue-types.js";

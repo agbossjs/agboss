@@ -15,6 +15,7 @@ import type { PauseTimers } from "./pause-timers.js";
 import { modelProvidersOf } from "../models/resolution.js";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { StartedBuild } from "../manifest/build-status.js";
+import type { ExecutionRole } from "../app/execution-role.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 
 /**
@@ -51,6 +52,8 @@ export interface InstanceHealthParts {
   readonly build?: StartedBuild | undefined;
   /** The instance's window of ended executions (#1550): readiness summarizes it. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** Which duties the instance runs (#1614): liveness reads the loops only of a role that runs them. */
+  readonly role?: ExecutionRole | undefined;
 }
 
 /** The project's checks, each with its instance (created at start: its dependencies fail there). */
@@ -86,5 +89,6 @@ export function instanceHealthOf(
     stepSlots: parts.stepSlots,
     build: parts.build,
     expectations: parts.expectations,
+    role: parts.role,
   });
 }

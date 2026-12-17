@@ -182,10 +182,11 @@ async function builtOn(
   const own = await buildPartsOf(assembled, observed, {
     ...{ build, infrastructure, log, contexts, clock },
     registers: seams.registersBuild,
+    role: options.role,
   });
   const common = withBuild(
     {
-      ...{ infrastructure, created, auditLog, processEnv, build },
+      ...{ infrastructure, created, auditLog, processEnv, build, role: options.role },
       ...own,
     },
     instance,

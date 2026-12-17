@@ -1,6 +1,7 @@
 import type { MeterProvider } from "@opentelemetry/api";
 import { ClockSkew } from "./clock-skew.js";
 import type { TestWithOptions } from "./environment.js";
+import type { ExecutionRole } from "../app/execution-role.js";
 import { TestSetupError } from "./errors.js";
 
 /** One instance of a test (#831): its own settings, `apps[i]`'s in `instances[i]`. */
@@ -15,10 +16,12 @@ export interface TestInstanceOptions {
    * with an in-memory reader, `await reader.collect()`.
    */
   readonly meterProvider?: MeterProvider;
+  /** The instance's execution role (#1614; default `ExecutionRole.All`). */
+  readonly role?: ExecutionRole;
 }
 
 /** The keys a `TestInstanceOptions` may have: another is a typo the test would silently ignore. */
-const INSTANCE_OPTION_KEYS: ReadonlySet<string> = new Set(["clockSkew", "meterProvider"]);
+const INSTANCE_OPTION_KEYS: ReadonlySet<string> = new Set(["clockSkew", "meterProvider", "role"]);
 
 /**
  * The test's instances, one entry each (#831): `instances` as a count of plain ones (a whole number

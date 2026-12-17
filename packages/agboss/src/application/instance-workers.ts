@@ -17,7 +17,8 @@ import { StorageRole } from "../storage/storage-driver.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
 import type { StepsAtStop } from "./instance-steps.js";
-import type { PauseTimers } from "./pause-timers.js";
+import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
+import { ExecutionRole, runsBackground } from "../app/execution-role.js";
 
 /**
  * The workers of one application instance besides its executions: the claims of queued children
@@ -67,6 +68,8 @@ export interface WorkerParts {
   readonly auditLog?: AuditLogWriter;
   /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
   readonly ownBuild?: OwnBuild | undefined;
+  /** Which duties the instance runs (#1614); default `All`. */
+  readonly role?: ExecutionRole | undefined;
 }
 
 /** A worker that stops. */
@@ -200,6 +203,26 @@ export function idleLooks(clock: Clock): {
   };
 }
 
+/**
+ * The timers of an instance that runs no background duty (#1614): an `Api` instance still beats its liveness row — a loop of
+ * that one look, so its build is alive for `buildLook` yet never a worker; any other (an `Ingress`, a fork) keeps `idle`.
+ */
+export function beatOnlyTimersOf(
+  parts: Pick<WorkerParts, "infrastructure" | "log" | "ownBuild">,
+  role: ExecutionRole,
+  signal: AbortSignal,
+  idle: PauseTimers,
+): PauseTimers {
+  const { ownBuild } = parts;
+  if (role !== ExecutionRole.Api || ownBuild === undefined || ownBuild.isReadOnly) return idle;
+  return startPauseTimers({
+    clock: parts.infrastructure.clock,
+    log: parts.log,
+    signal,
+    looks: [{ name: "beat", run: () => ownBuild.beat() }],
+  });
+}
+
 /** What an instance that continues nothing runs in place of its workers. */
 const NO_WORKER = { stop: (): Promise<void> => Promise.resolve() };
 
@@ -218,6 +241,9 @@ export function workersOf(
   signal: AbortSignal,
 ): { readonly workers: Stoppable; readonly supervisor: Stoppable } {
   if (parts.ownBuild?.isReadOnly === true) return { workers: NO_WORKER, supervisor: NO_WORKER };
+  // #1614: an `Ingress` or an `Api` instance claims nothing in the background
+  if (parts.role !== undefined && !runsBackground(parts.role))
+    return { workers: NO_WORKER, supervisor: NO_WORKER };
   return {
     workers: childWorkersOf(workflows, parts, signal),
     supervisor: isolatedSupervisorOf(assembled, parts),

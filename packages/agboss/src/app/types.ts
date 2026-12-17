@@ -52,6 +52,8 @@ import type {
  * `result.finish`), paused (`result.pending`), stopped (kept as it stood, nothing undone) or
  * cancelled (what it had left undoable was undone). A failure is never a status — the call rejects.
  */
+import type { ExecutionRole } from "./execution-role.js";
+
 export enum ExecutionStatus {
   Finished = "finished",
   Paused = "paused",
@@ -235,6 +237,8 @@ export interface App<TApp = unknown>
   readonly models: readonly string[];
   /** The workflow start a plain text goes to (input `WorkflowStartTextDto`), if the graph has one. */
   readonly textStart: Class | undefined;
+  /** Which execution duties this instance runs (#1614, `CreateAppOptions.role`). */
+  readonly role: ExecutionRole;
   /**
    * Runs the workflow from a `@WorkflowStart` class; `input` is typed by the generated
    * `.agboss/types.d.ts` (`agboss check`) and checked against the start's `input` at run time.

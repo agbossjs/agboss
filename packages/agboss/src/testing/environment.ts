@@ -242,8 +242,12 @@ export class TestEnvironment {
 
   /** The build options of the instance built `index`-th: its meter provider (#485), if any. */
   #optionsOf(index: number): BuildOptions {
-    const meterProvider = this.#instances[index]?.meterProvider;
-    return meterProvider === undefined ? this.#options : { ...this.#options, meterProvider };
+    const { meterProvider, role } = this.#instances[index] ?? {};
+    return {
+      ...this.#options,
+      ...(meterProvider === undefined ? {} : { meterProvider }),
+      ...(role === undefined ? {} : { role }),
+    };
   }
 
   /** The clock of the instance built `index`-th: the test's, skewed as its `clockSkew` says (#533). */

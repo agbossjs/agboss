@@ -20,7 +20,15 @@ import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf, type InstanceTimerParts } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
-import { continuesNothing, workersOf, idleLooks, type IsolatedParts } from "./instance-workers.js";
+import {
+  continuesNothing,
+  workersOf,
+  idleLooks,
+  beatOnlyTimersOf,
+  type IsolatedParts,
+} from "./instance-workers.js";
+import { stoppedTimersOf } from "./stopped-timers.js";
+import { runsBackground, ExecutionRole } from "../app/execution-role.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
  * its own recovery sweep stopped, `onStop` once, the running executions awaited up to the shutdown
@@ -177,6 +185,8 @@ export interface InstanceParts extends Pick<
   readonly stepsAtStop: StepsAtStop;
   /** The instance's log pipeline (#1610). */
   readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
+  /** Which duties the instance runs (#1614); default `All`. */
+  readonly role?: ExecutionRole | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
   readonly auditLog?: AuditLogWriter;
   /** The instance's pause notices (#940): the pause timers' look, and the fast path's looks. */
@@ -184,18 +194,6 @@ export interface InstanceParts extends Pick<
   /** The application's observers: told of the retention sweep's looks (`onTtlSweep`). */
   readonly observer?: ExecutionObserverManager | undefined;
 }
-
-/** The timers' stop: the notices settled, then no beat — the build is dead the moment its last instance is (#1465). */
-const stoppedTimersOf =
-  (
-    timers: PauseTimers,
-    parts: Pick<InstanceParts, "ownBuild"> & { readonly notices: PauseNoticeHub },
-  ) =>
-  async (): Promise<void> => {
-    await timers.stop();
-    await parts.notices.settled();
-    await parts.ownBuild?.retire();
-  };
 
 /** The instance's recovery sweep and graceful stop. */
 export interface InstanceStop {
@@ -221,7 +219,9 @@ export function stopOf(
   const interruption = new AbortController();
   /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
   const erasures: { resume: ErasureResume } = { resume: () => Promise.resolve(0) };
-  const idle = continuesNothing(parts) ? idleLooks(clock) : undefined;
+  const role = parts.role ?? ExecutionRole.All;
+  // #1614: only `All` and `Worker` sweep, claim and tick
+  const idle = continuesNothing(parts) || !runsBackground(role) ? idleLooks(clock) : undefined;
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
@@ -238,7 +238,10 @@ export function stopOf(
     });
   const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
-  const timers = idle?.timers ?? instanceTimersOf(parts, workflows, interruption.signal);
+  const timers =
+    idle?.timers === undefined
+      ? instanceTimersOf(parts, workflows, interruption.signal)
+      : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
   const stopping: RecoverySweep = {
     stop: () =>

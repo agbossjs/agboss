@@ -1,3 +1,5 @@
+import { ExecutionRole, runsForeground } from "../app/execution-role.js";
+import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -48,6 +50,26 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
   return starts;
 }
 
+/** An `Ingress` instance runs no execution in its process (#1614): `execute` and `resume` are refused before anything is read. */
+function refusedOnIngress(role: ExecutionRole, operation: "execute" | "resume"): void {
+  if (!runsForeground(role)) throw new ExecutionError.RoleForbidden({ role, operation });
+}
+
+/** `execute` and `resume` of an instance with `role`: refused on an `Ingress` one. */
+const foregroundOf = (
+  role: ExecutionRole,
+  calls: Pick<AnyTenantApp, "execute" | "resume">,
+): Pick<AnyTenantApp, "execute" | "resume"> => ({
+  execute: (...call) => {
+    refusedOnIngress(role, "execute");
+    return calls.execute(...call);
+  },
+  resume: (...call) => {
+    refusedOnIngress(role, "resume");
+    return calls.resume(...call);
+  },
+});
+
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
@@ -56,7 +78,7 @@ export interface InstanceSurface
       "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
     >,
     EraseStores,
-    Pick<InstanceParts, "ownBuild"> {
+    Pick<InstanceParts, "ownBuild" | "role"> {
   readonly stop: GracefulStop;
   /** The application's knowledge bases, for an erasure (#1471). */
   readonly rags: () => readonly RagTarget[];
@@ -143,6 +165,7 @@ export function composeApp(
   if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
   const starts = startsOf(workflows);
   const { ofThread, ofPause } = routesOf(workflows, first);
+  const role = surface.role ?? ExecutionRole.All;
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
     version: assembled.version,
@@ -151,12 +174,15 @@ export function composeApp(
     // the start a plain text goes to: the first listed workflow's that has one
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
-    execute: async (start, input, ...options) =>
-      settled(async () => (starts.get(start) ?? first).app.execute(start, input, ...options)),
-    resume: async (request, options) =>
-      settled(async () =>
-        (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
-      ),
+    role,
+    ...foregroundOf(role, {
+      execute: async (start, input, ...options) =>
+        settled(async () => (starts.get(start) ?? first).app.execute(start, input, ...options)),
+      resume: async (request, options) =>
+        settled(async () =>
+          (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
+        ),
+    }),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
@@ -212,6 +238,7 @@ export function instanceAppOf(
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
     logs: parts.logs,
+    role: parts.role,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
