@@ -2805,6 +2805,7 @@ export enum LedgerCode {
     ChainBroken = "eval.approval-chain-broken",
     // (undocumented)
     Forked = "eval.approval-forked",
+    IntentAfterRecord = "eval.intent-after-record",
     IntentChain = "eval.intent-chain",
     IntentCoversInvariant = "eval.intent-covers-invariant",
     IntentEdited = "eval.intent-edited",
