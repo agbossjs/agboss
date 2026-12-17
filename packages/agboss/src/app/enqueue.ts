@@ -2,12 +2,11 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record-status
 import { FileRepository } from "../infrastructure/file.repository.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
-import { storedStartLine } from "../pii/final-output-mask.js";
-import { executionVersions } from "../run/versions.js";
-import { usd } from "../units/index.js";
+import { checkThreadOwner } from "../run/thread.js";
 import { erasedFencedOf } from "./cancel-fenced.js";
 import { checkedRequest, requestOf } from "./enqueue-checks.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
+import { queuedTurnOf } from "./queued-record.js";
 import { openedRoot, type OpenedRoot } from "./enqueue-row.js";
 import type { EnqueuedExecution, EnqueueOptions } from "./enqueue-types.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -54,8 +53,17 @@ async function droppedBlobs(parts: EnqueueParts, root: OpenedRoot): Promise<void
 function refusedAnswer(
   outcome: Exclude<EnqueueRootOutcome, { readonly kind: "enqueued" }>,
   root: OpenedRoot,
+  call: EnqueueOptions,
 ): EnqueuedExecution {
-  if (outcome.kind === "replayed") return answerOf(outcome.row, true);
+  if (outcome.kind === "replayed") {
+    // a key replays only for the owner it was made for, and on the thread a caller names: any other asker learns no id
+    const { row } = outcome;
+    const isSameAsker =
+      row.ownerId === root.ownerId &&
+      (call.threadId === undefined || row.threadId === call.threadId);
+    if (!isSameAsker) throw businessKeyConflict({ effect: "app.enqueue" });
+    return answerOf(row, true);
+  }
   if (outcome.kind === "conflict") throw businessKeyConflict({ effect: "app.enqueue" });
   throw erasedFencedOf({
     scopeKey: "enqueue",
@@ -72,22 +80,16 @@ async function recordedRoot(parts: EnqueueParts, root: OpenedRoot): Promise<void
   const { deps } = parts;
   const { tenantId, executionId, threadId, ownerId } = root;
   await deps.turns.createThread({ workflow: deps.config.name, tenantId, threadId, ownerId });
+  // two owners racing one thread id: the first created it, the other's root is withdrawn and refused — as `execute` does
+  try {
+    await checkThreadOwner(deps.turns, deps.config.name, { tenantId, threadId, ownerId });
+  } catch (error) {
+    await parts.rootQueue.withdrawQueuedByExecutionId(tenantId, executionId);
+    await droppedBlobs(parts, root);
+    throw error;
+  }
   // by `(tenantId, runId)`: a worker that claimed the row meanwhile wrote it already — never a second one
-  await deps.turns.appendIfRunAbsent({
-    runId: executionId,
-    threadId,
-    tenantId,
-    workflow: deps.config.name,
-    task: await storedStartLine(deps, root.start, root.input),
-    replayOf: null,
-    ...executionVersions(deps),
-    replyWith: "",
-    status: "queued",
-    stopReason: "",
-    route: [],
-    steps: [],
-    costUsd: usd(0),
-  });
+  await deps.turns.appendIfRunAbsent(await queuedTurnOf(deps, { ...root }));
   await deps.buildStamp?.stamp(tenantId, executionId);
   await parts.rootQueue.notifyWorkAvailable?.();
 }
@@ -106,7 +108,7 @@ export const enqueueOf =
     });
     if (outcome.kind !== "enqueued") {
       await droppedBlobs(parts, root);
-      return refusedAnswer(outcome, root);
+      return refusedAnswer(outcome, root, call);
     }
     await recordedRoot(parts, root);
     return answerOf(outcome.row, false);

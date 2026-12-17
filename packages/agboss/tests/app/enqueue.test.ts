@@ -3,6 +3,7 @@
  * `idempotencySecret` named, and on SQLite with both.
  */
 import { afterAll, beforeAll, describe, vi } from "vitest";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { testWith } from "../../src/testing/index.js";
 import { enqueueCases } from "./enqueue.cases.js";
 import {
@@ -25,15 +26,23 @@ afterAll(() => {
 
 const plain = enqueueApplication();
 describe("#1614 app.enqueue: the built-in in-memory stores", () => {
-  enqueueCases(testWith(plain.Application), { Start: plain.Start });
+  enqueueCases(testWith(plain.Application, { instances: [{ role: ExecutionRole.Api }] }), {
+    Start: plain.Start,
+  });
 });
 
 const memory = enqueueApplication(SealedMemoryStorage);
 describe("#1614 app.enqueue: in-memory stores with piiSecret", () => {
-  enqueueCases(testWith(memory.Application), { Start: memory.Start, sealKey: SEAL_KEY });
+  enqueueCases(testWith(memory.Application, { instances: [{ role: ExecutionRole.Api }] }), {
+    Start: memory.Start,
+    sealKey: SEAL_KEY,
+  });
 });
 
 const sqlite = enqueueApplication(SealedSqliteStorage);
 describe("#1614 app.enqueue: SQLite stores with piiSecret", () => {
-  enqueueCases(testWith(sqlite.Application), { Start: sqlite.Start, sealKey: SEAL_KEY });
+  enqueueCases(testWith(sqlite.Application, { instances: [{ role: ExecutionRole.Api }] }), {
+    Start: sqlite.Start,
+    sealKey: SEAL_KEY,
+  });
 });

@@ -132,6 +132,92 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     expect((await queue.countByStatus()).queued).toBe(1);
   });
 
+  test("AC2: two owners racing one named thread id: exactly one root is queued, the other is refused with nothing left", async ({
+    app,
+  }) => {
+    EnqueueFiles.reset();
+    const { queue, records } = await stores(app);
+
+    const settled = await Promise.allSettled([
+      enqueue(app, variant, bundleOf("a"), { threadId: "thread-race", ownerId: "owner-1" }),
+      enqueue(app, variant, bundleOf("b"), { threadId: "thread-race", ownerId: "owner-2" }),
+    ]);
+
+    const won = settled.filter((one) => one.status === "fulfilled");
+    const lost = settled.filter((one) => one.status === "rejected");
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(lost[0]?.reason).toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
+    expect((await queue.countByStatus()).queued).toBe(1);
+    const winner = won[0] as PromiseFulfilledResult<{ readonly executionId: string }>;
+    expect(await records.lastTurns("default", "thread-race", 10)).toHaveLength(1);
+    expect(
+      (await queue.findByTenantIdAndExecutionId("default", winner.value.executionId))?.status,
+    ).toBe("queued");
+  });
+
+  test("AC2: a thread taken by another owner between the check and the thread's creation is refused and its row withdrawn", async ({
+    app,
+  }) => {
+    const { queue, records } = await stores(app);
+    const created = records.createThread.bind(records);
+    // the other owner creates the thread in the window between this enqueue's check and its own create
+    vi.spyOn(records, "createThread").mockImplementationOnce(async (thread) => {
+      await created({ ...thread, ownerId: "owner-other" });
+      return created(thread);
+    });
+
+    const refused = await enqueue(app, variant, bundleOf("late"), {
+      threadId: "thread-window",
+      ownerId: "owner-1",
+    }).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
+    expect((await queue.countByStatus()).queued).toBe(0);
+    expect(await records.lastTurns("default", "thread-window", 10)).toHaveLength(0);
+  });
+
+  test("AC2: another owner replaying a business key gets KeyConflict and learns no id", async ({
+    app,
+  }) => {
+    const { queue } = await stores(app);
+    await enqueue(app, variant, bundleOf("same"), {
+      idempotencyKey: "order:9",
+      ownerId: "owner-1",
+    });
+
+    const replay = await enqueue(app, variant, bundleOf("same"), {
+      idempotencyKey: "order:9",
+      ownerId: "owner-2",
+    }).catch((error: unknown) => error);
+
+    expect(replay).toBeInstanceOf(IdempotencyError.KeyConflict);
+    expect((await queue.countByStatus()).queued).toBe(1);
+  });
+
+  test("AC2: the same owner replaying a business key on a different named thread gets KeyConflict", async ({
+    app,
+  }) => {
+    const first = await enqueue(app, variant, bundleOf("same"), {
+      idempotencyKey: "order:10",
+      ownerId: "owner-1",
+    });
+
+    const replay = await enqueue(app, variant, bundleOf("same"), {
+      idempotencyKey: "order:10",
+      ownerId: "owner-1",
+      threadId: "thread-other",
+    }).catch((error: unknown) => error);
+    const same = await enqueue(app, variant, bundleOf("same"), {
+      idempotencyKey: "order:10",
+      ownerId: "owner-1",
+      threadId: first.threadId,
+    });
+
+    expect(replay).toBeInstanceOf(IdempotencyError.KeyConflict);
+    expect(same).toMatchObject({ deduplicated: true, executionId: first.executionId });
+  });
+
   test("AC2: a payload's inline file over the cap is offloaded under the execution id", async ({
     app,
   }) => {
