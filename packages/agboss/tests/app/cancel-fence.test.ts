@@ -2,7 +2,7 @@
  * #909 — cancel is a hard fence for effects. A tree's cancel request is durable the moment `app.cancel`
  * resolves (the mark in the lease store's database, `requestCancel`), and a fenced write or an
  * outbound call of the tree is refused from then on, atomically with the lease check — not at the
- * holder's next renewal, up to 10 s later. The step stops, the tree unwinds as cancelled, its undo
+ * holder's next renewal, up to 7.5 s later. The step stops, the tree unwinds as cancelled, its undo
  * runs under the lease the holder still has; nothing was written or sent after the cancel.
  */
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
