@@ -110,6 +110,7 @@ export {
   type Waiting,
 } from "./trust/batch.js";
 export { fingerprintOf, publicKeyOfLine, type SshPublicKey } from "./trust/ssh-key.js";
+export { suiteNodesOf } from "./eval/suite/suite-nodes.js";
 export { signSshsig, verifySshsig } from "./trust/sshsig.js";
 export {
   attributeFailure,

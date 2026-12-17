@@ -1,10 +1,6 @@
 import { DriftClassification } from "../drift/drift-types.js";
-import {
-  intentCovers,
-  type IntentChange,
-  type IntentEvidence,
-  type IntentTarget,
-} from "./intent-change.js";
+import type { IntentChange, IntentEvidence } from "./intent-change.js";
+import { intentCovers, type IntentTarget } from "./intent-scope.js";
 
 /**
  * Why an approved case failed, layered over the run's outcomes (#1449): the report says whether the harness
@@ -58,7 +54,7 @@ export interface FailureFacts {
   readonly cohorts: readonly string[];
   /** The case's item id (`case:<suite>/<case>`) and the nodes it runs: a draft whose scope names other nodes or cases does not speak for it (#1589). */
   readonly itemId?: string;
-  readonly nodes?: readonly string[];
+  readonly nodes?: readonly string[] | undefined;
   /** The intent changes of the workflow nobody has signed (drafts), proposed by a person or by mine-traces. */
   readonly drafts: readonly DraftIntent[];
 }

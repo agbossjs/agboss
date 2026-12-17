@@ -87,6 +87,23 @@ export async function surfacesOfFound(
   );
 }
 
+/** The nodes each case and each suite policy of the suites runs, by item id (#1589). */
+function nodesOfSuites(
+  loaded: CliApplication,
+  suites: readonly FoundEvalSuite[],
+): ReadonlyMap<string, readonly string[]> {
+  return new Map(
+    suites.flatMap((one) => {
+      const meta = checkEvalSuite(loaded.application, one.suite);
+      const own = suiteNodesOf(loaded.application, meta);
+      return [
+        [`suite-policy:${one.name}`, own] as const,
+        ...meta.cases.map((c) => [`case:${one.name}/${c.name}`, own] as const),
+      ];
+    }),
+  );
+}
+
 /** The surfaces of the suites the selection names (every suite when it names none). */
 export async function suiteSurfaces(
   context: CommandContext,
@@ -121,14 +138,6 @@ export async function suiteSurfaces(
     const meta = checkEvalSuite(loaded.application, one.suite);
     return meta.cases.map((c) => [`case:${one.name}/${c.name}`, cohortsOf(meta, c)] as const);
   });
-  const nodes = chosen.flatMap((one) => {
-    const meta = checkEvalSuite(loaded.application, one.suite);
-    const own = suiteNodesOf(loaded.application, meta);
-    return [
-      [`suite-policy:${one.name}`, own] as const,
-      ...meta.cases.map((c) => [`case:${one.name}/${c.name}`, own] as const),
-    ];
-  });
   // the second hash of a case, a suite's policy and a judge: its TypeScript source, read and never run; from the
   // application's own project, whatever folder the trust files are looked for in
   const digests = staticDigestsOf({
@@ -139,7 +148,7 @@ export async function suiteSurfaces(
     surfaces: withSourceDigests(surfaces, digests),
     files: new Map(chosen.map((one) => [one.name, one.file])),
     cohorts: new Map(cohorts),
-    nodes: new Map(nodes),
+    nodes: nodesOfSuites(loaded, chosen),
     sourceProblems: digests.problems,
   };
 }

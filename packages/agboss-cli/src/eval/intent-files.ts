@@ -4,10 +4,15 @@ import {
   INTENT_CHANGES_DIR,
   INTENT_FILE_SUFFIX,
   intentItemIdOf,
+  intentFindings,
   intentSurfaceOf,
+  ledgerFinding,
+  LedgerCode,
   parseIntentChange,
   type CurrentIntent,
+  type LedgerFinding,
   type Surface,
+  type VerifiedLedger,
 } from "@agboss/core/internal";
 
 /**
@@ -69,4 +74,18 @@ export function readIntentFiles(root: string): IntentFiles {
       files.set(itemId, shown);
     }
   return { intents, surfaces, files, problems };
+}
+
+/** What the intent changes say (#1449): the files that do not read, and the intent rules over the verified ledger. */
+export function intentFindingsOf(
+  files: IntentFiles,
+  ledger: VerifiedLedger | undefined,
+  fallbackNodes?: ReadonlyMap<string, readonly string[]>,
+): readonly LedgerFinding[] {
+  const unread = files.problems.map((one) =>
+    ledgerFinding(LedgerCode.IntentInvalid, `${one.file} ${one.reason}`),
+  );
+  return ledger === undefined
+    ? unread
+    : [...unread, ...intentFindings({ ledger, intents: files.intents, fallbackNodes })];
 }

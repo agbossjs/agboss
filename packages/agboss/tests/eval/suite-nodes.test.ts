@@ -55,7 +55,7 @@ describe("the nodes a suite runs (#1589)", () => {
   it("a start no workflow of the application opens runs none", () => {
     const meta = {
       ...checkEvalSuite(EvalDeskApplication, DeskFlowNodesEvalSuite),
-      start: class Unknown {},
+      start: DeskAgent,
     };
     expect(suiteNodesOf(EvalDeskApplication, meta)).toEqual([]);
   });

@@ -95,6 +95,12 @@ export function itemsToSign(
   });
 }
 
+/** The nodes the live records of an item recorded, kept on its retirement (#1589); none when they recorded none. */
+const recordedNodesOf = (live: readonly VerifiedRecord[]): Pick<ItemToSign, "nodes"> =>
+  live.some((one) => one.entry.nodes !== undefined)
+    ? { nodes: [...new Set(live.flatMap((one) => one.entry.nodes ?? []))].sort() }
+    : {};
+
 /** The retirement record of one item: its heads, the surface it last had, and — for a case or a suite's policy — the intent change it is retired under (#1449). */
 export function retirement(
   id: string,
@@ -120,9 +126,7 @@ export function retirement(
     reason,
     ...(intentChangeId === undefined ? {} : { intentChangeId }),
     ...(live.some((one) => one.entry.cohorts !== undefined) ? { cohorts } : {}),
-    ...(live.some((one) => one.entry.nodes !== undefined)
-      ? { nodes: [...new Set(live.flatMap((one) => one.entry.nodes ?? []))].sort() }
-      : {}),
+    ...recordedNodesOf(live),
     ...(isInvariantItem(live, undefined) ? { isInvariant: true } : {}),
   };
 }

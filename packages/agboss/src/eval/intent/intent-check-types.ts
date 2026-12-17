@@ -16,7 +16,7 @@ export interface IntentCheckInput {
    * The nodes of a suite by `suite-policy:<suite>` (or of an item by its id), read statically from the base, for the
    * records signed before `0.1.4` that carry no `nodes` (#1589).
    */
-  readonly fallbackNodes?: ReadonlyMap<string, readonly string[]>;
+  readonly fallbackNodes?: ReadonlyMap<string, readonly string[]> | undefined;
 }
 
 /** What the checks of the records share: the input, the order the records were signed in, and every record in that order. */

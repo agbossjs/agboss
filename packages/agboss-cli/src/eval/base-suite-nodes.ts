@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { fromTop } from "../cli/base-project.js";
+import type { CommandContext } from "../cli/context.js";
 import { runTrustedGit } from "./policy-git.js";
 import { decoratorOptionsOf, stringOf, unwrapped, valueOf } from "./source-digest/suite-options.js";
 
@@ -33,27 +35,38 @@ const calleeOf = (decorator: ts.Decorator): string | undefined => {
     : undefined;
 };
 
+/** The class an `@EvalSuite` names as its `target`, when it is written as a plain name. */
+function targetNameOf(options: ts.ObjectLiteralExpression): string | undefined {
+  const target = valueOf(options, "target");
+  const inner = target === undefined ? undefined : unwrapped(target);
+  return inner !== undefined && ts.isIdentifier(inner) ? inner.text : undefined;
+}
+
+/** What one decorator says: a suite's target by the suite's name, or a node class's name. */
+function readDecorator(decorator: ts.Decorator, className: string, found: Found): void {
+  const callee = calleeOf(decorator);
+  const options = decoratorOptionsOf(decorator);
+  const name = options === undefined ? undefined : stringOf(valueOf(options, "name"));
+  if (callee === undefined || options === undefined || name === undefined) return;
+  if (callee === "EvalSuite") {
+    const target = targetNameOf(options);
+    if (target !== undefined) found.targets.set(name, target);
+  } else if (NODE_DECORATORS.has(callee)) {
+    found.names.set(className, found.names.has(className) ? null : name);
+  }
+}
+
+function readClass(statement: ts.ClassDeclaration, found: Found): void {
+  if (statement.name === undefined) return;
+  for (const decorator of decoratorsOf(statement))
+    readDecorator(decorator, statement.name.text, found);
+}
+
 /** Reads one file: node classes by class name (`null` when two are alike), suites by name. */
 function readFile(text: string, found: Found): void {
   const source = ts.createSourceFile("file.ts", text, ts.ScriptTarget.Latest, false);
-  for (const statement of source.statements) {
-    if (!ts.isClassDeclaration(statement) || statement.name === undefined) continue;
-    for (const decorator of decoratorsOf(statement)) {
-      const callee = calleeOf(decorator);
-      const options = decoratorOptionsOf(decorator);
-      if (callee === undefined || options === undefined) continue;
-      const name = stringOf(valueOf(options, "name"));
-      if (callee === "EvalSuite") {
-        const target = valueOf(options, "target");
-        const inner = target === undefined ? undefined : unwrapped(target);
-        if (name !== undefined && inner !== undefined && ts.isIdentifier(inner))
-          found.targets.set(name, inner.text);
-      } else if (NODE_DECORATORS.has(callee) && name !== undefined) {
-        const className = statement.name.text;
-        found.names.set(className, found.names.has(className) ? null : name);
-      }
-    }
-  }
+  for (const statement of source.statements)
+    if (ts.isClassDeclaration(statement)) readClass(statement, found);
 }
 
 /** The `.ts` files under a folder of the working tree. */
@@ -109,3 +122,16 @@ export function baseSuiteNodesOf(input: {
     }),
   );
 }
+
+/** The nodes of the base's suites for the gate: from the tree at `ref`, else from the working tree under `root`. */
+export const baseNodesForGate = (
+  context: Pick<CommandContext, "io">,
+  ref: string | undefined,
+  root: string,
+): ReadonlyMap<string, readonly string[]> =>
+  baseSuiteNodesOf({
+    cwd: context.io.cwd,
+    root,
+    ref,
+    rootFromTop: ref === undefined ? "" : fromTop(context.io.cwd, root),
+  });

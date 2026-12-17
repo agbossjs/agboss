@@ -1,6 +1,6 @@
 /** #1589: what `eval approve` and `eval deprecate` refuse for the nodes and the cases an intent change names. */
 import { describe, expect, it } from "vitest";
-import type { IntentChange, VerifiedRecord } from "@agboss/core/internal";
+import { ChangeKind, type IntentChange, type VerifiedRecord } from "@agboss/core/internal";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { CliError } from "../../src/cli/errors.js";
 import {
@@ -38,7 +38,7 @@ const refusal = (scope: Partial<IntentChange["scope"]>, items: SemanticItem[]) =
   return undefined;
 };
 const head = (nodes?: string[]) =>
-  asFixture<VerifiedRecord>({ entry: { changeKind: "semantic", nodes } });
+  asFixture<VerifiedRecord>({ entry: { changeKind: ChangeKind.Semantic, nodes } });
 
 describe("requireCovered holds an item to the nodes and the cases of the scope", () => {
   it("AC1: an item of another node is refused, naming the intent's nodes and the item's", () => {
@@ -84,18 +84,18 @@ describe("what an item was when it was approved", () => {
   });
 
   it("the active cases of a suite are its signed cases that no retirement closed, sorted", () => {
-    const status = (itemId: string, changeKind: string) => ({
+    const status = (itemId: string, changeKind: ChangeKind) => ({
       itemId,
       heads: [asFixture<VerifiedRecord>({ entry: { changeKind } })],
     });
     expect(
       activeCaseIdsOf(
         asFixture([
-          status("case:s/b", "structural"),
-          status("case:s/a", "semantic"),
-          status("case:s/gone", "retire"),
-          status("case:other/x", "structural"),
-          status("suite-policy:s", "structural"),
+          status("case:s/b", ChangeKind.Structural),
+          status("case:s/a", ChangeKind.Semantic),
+          status("case:s/gone", ChangeKind.Retire),
+          status("case:other/x", ChangeKind.Structural),
+          status("suite-policy:s", ChangeKind.Structural),
           { itemId: "case:s/new", heads: [] },
         ]),
         "s",

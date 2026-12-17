@@ -107,10 +107,14 @@ describe("the blast radius of an intent change", () => {
       asFixture<ItemStatus>({ itemId: "case:s/a" }),
     ];
     expect(intentsOfSigning(found, chosen, undefined).map((one) => one.itemId)).toEqual([ITEM]);
-    expect(intentsOfSigning(found, [chosen[1] as ItemStatus], undefined)).toEqual([]);
+    expect(
+      intentsOfSigning(found, [asFixture<ItemStatus>({ itemId: "case:s/a" })], undefined),
+    ).toEqual([]);
     const under = { itemId: ITEM, current: { intent: intentOf() } };
     expect(
-      intentsOfSigning(found, [chosen[1] as ItemStatus], under).map((one) => one.itemId),
+      intentsOfSigning(found, [asFixture<ItemStatus>({ itemId: "case:s/a" })], under).map(
+        (one) => one.itemId,
+      ),
     ).toEqual([ITEM]);
     expect(intentsOfSigning(found, chosen, under)).toHaveLength(1);
     // an intent change whose file did not read has none to show

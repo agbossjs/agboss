@@ -43,6 +43,15 @@ export interface ItemToSign {
   readonly expiresAt?: string;
 }
 
+/** What a signature records of an item's scope: its cohorts, its nodes, the item it was renamed to. */
+const labelsOf = (
+  one: Pick<ItemToSign, "cohorts" | "nodes" | "renamedTo">,
+): Pick<ApprovalLedgerEntry, "cohorts" | "nodes" | "renamedTo"> => ({
+  ...(one.cohorts === undefined ? {} : { cohorts: one.cohorts }),
+  ...(one.nodes === undefined ? {} : { nodes: one.nodes }),
+  ...(one.renamedTo === undefined ? {} : { renamedTo: one.renamedTo }),
+});
+
 /** The unsigned batch for `items`: the payload a signature covers. */
 export function batchPayloadOf(
   registryGenesisHash: string,
@@ -67,9 +76,7 @@ export function batchPayloadOf(
       ...(one.reason === undefined ? {} : { reason: one.reason }),
       ...(one.intentChangeId === undefined ? {} : { intentChangeId: one.intentChangeId }),
       ...(one.isInvariant === undefined ? {} : { isInvariant: one.isInvariant }),
-      ...(one.cohorts === undefined ? {} : { cohorts: one.cohorts }),
-      ...(one.nodes === undefined ? {} : { nodes: one.nodes }),
-      ...(one.renamedTo === undefined ? {} : { renamedTo: one.renamedTo }),
+      ...labelsOf(one),
       ...(one.preLooseningMetric === undefined
         ? {}
         : { preLooseningMetric: one.preLooseningMetric }),

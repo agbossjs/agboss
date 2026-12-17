@@ -1,22 +1,25 @@
 export {
   INTENT_CHANGES_DIR,
   INTENT_FILE_SUFFIX,
-  intentCovers,
   intentItemIdOf,
   intentSurfaceOf,
   isInvariantCohort,
-  normalizeCaseItemId,
   parseIntentChange,
-  scopeProblemsOf,
-  intentMissOf,
-  whyIntentDoesNotCover,
   type IntentChange,
-  type IntentTarget,
   type IntentEvidence,
   type MineTracesEvidence,
   type TriageIntentEvidence,
   type ParsedIntent,
 } from "./intent-change.js";
+export {
+  intentCovers,
+  intentMissOf,
+  normalizeCaseItemId,
+  scopeProblemsOf,
+  whyIntentDoesNotCover,
+  type IntentMiss,
+  type IntentTarget,
+} from "./intent-scope.js";
 export { isIntentGuarded, semanticMovesOf } from "./intent-semantic.js";
 export { renameMovedWhy } from "./intent-rename-check.js";
 export { intentFindings, type CurrentIntent, type IntentCheckInput } from "./intent-check.js";

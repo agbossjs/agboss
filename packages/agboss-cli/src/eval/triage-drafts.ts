@@ -101,6 +101,17 @@ export const casesOf = (candidate: Candidate): readonly string[] =>
 export const nodesOf = (input: TriageDraftInput): readonly string[] =>
   [...new Set(input.scopeNodes)].sort();
 
+/** The scope a draft has: its cohorts, and the nodes and cases it is narrowed to, when any (#1589). */
+const scopeOf = (
+  cohorts: readonly string[],
+  nodes: readonly string[],
+  cases: readonly string[],
+): IntentChange["scope"] => ({
+  cohorts,
+  ...(nodes.length === 0 ? {} : { nodes }),
+  ...(cases.length === 0 ? {} : { cases }),
+});
+
 /** The intent change a candidate drafts: a draft completed, or a new file. */
 export function draftOf(
   input: TriageDraftInput,
@@ -123,15 +134,7 @@ export function draftOf(
       intent: {
         ...base,
         statement: candidate.statement,
-        scope: {
-          cohorts: candidate.cohorts,
-          ...(base.scope.nodes === undefined
-            ? nodes.length === 0
-              ? {}
-              : { nodes }
-            : { nodes: base.scope.nodes }),
-          ...(cases.length === 0 ? {} : { cases }),
-        },
+        scope: scopeOf(candidate.cohorts, base.scope.nodes ?? nodes, cases),
         evidence: [...kept, ...evidence],
       },
     };
@@ -146,11 +149,7 @@ export function draftOf(
       id,
       workflow: candidate.workflow,
       statement: candidate.statement,
-      scope: {
-        cohorts: candidate.cohorts,
-        ...(nodes.length === 0 ? {} : { nodes }),
-        ...(cases.length === 0 ? {} : { cases }),
-      },
+      scope: scopeOf(candidate.cohorts, nodes, cases),
       evidence,
     },
   };

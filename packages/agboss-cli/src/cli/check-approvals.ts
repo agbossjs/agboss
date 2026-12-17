@@ -3,23 +3,19 @@ import { relative } from "node:path";
 import {
   deriveStates,
   findingsOfStatuses,
-  intentFindings,
   forkFindingsOf,
   ItemState,
-  ledgerFinding,
-  LedgerCode,
   notAppendedFindings,
   registryNotExtendedFindings,
   type LedgerFinding,
-  type VerifiedLedger,
 } from "@agboss/core/internal";
 import { analyse, emptyLedgerOf, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { contextOf } from "../eval/source-context.js";
 import { policySurfaceOf } from "../eval/project-policy.js";
-import { readIntentFiles, type IntentFiles } from "../eval/intent-files.js";
-import { baseSuiteNodesOf } from "../eval/base-suite-nodes.js";
+import { intentFindingsOf, readIntentFiles } from "../eval/intent-files.js";
+import { baseNodesForGate } from "../eval/base-suite-nodes.js";
 import { readTrust, trustPathsOf, type TrustState } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
 import {
@@ -52,6 +48,8 @@ const isSet = (value: string | undefined): value is string => value !== undefine
 
 // Stryker disable next-line ArrayDeclaration: equivalent: a string has no severity, so it is no error and no problem is reported
 const NO_FINDINGS: readonly never[] = [];
+
+export { intentFindingsOf };
 
 /** A finding's message without the `[code]` it is printed after. */
 export const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "");
@@ -164,41 +162,6 @@ export function trustProblems(
   ];
 }
 
-/** What the intent changes say (#1449): the files that do not read, and the intent rules over the verified ledger. */
-export function intentFindingsOf(
-  files: IntentFiles,
-  ledger: VerifiedLedger | undefined,
-  fallbackNodes?: ReadonlyMap<string, readonly string[]>,
-): readonly LedgerFinding[] {
-  const unread = files.problems.map((one) =>
-    ledgerFinding(LedgerCode.IntentInvalid, `${one.file} ${one.reason}`),
-  );
-  return ledger === undefined
-    ? unread
-    : [
-        ...unread,
-        ...intentFindings({
-          ledger,
-          intents: files.intents,
-          ...(fallbackNodes === undefined ? {} : { fallbackNodes }),
-        }),
-      ];
-}
-
-/** The nodes the base's suites targeted, read as text: what an intent change's `scope.nodes` is checked against for a record signed before `0.1.4` (#1589). */
-function fallbackNodesOf(
-  context: GateDataTarget["context"],
-  ref: string | undefined,
-  root: string,
-): ReadonlyMap<string, readonly string[]> {
-  return baseSuiteNodesOf({
-    cwd: context.io.cwd,
-    root,
-    ref,
-    rootFromTop: ref === undefined ? "" : fromTop(context.io.cwd, root),
-  });
-}
-
 /** The problems of the registry, the ledger and the surfaces against their approvals; the base branch's ledger when `--base` names one. */
 export async function approvalProblems(target: GateCheckTarget): Promise<readonly CheckProblem[]> {
   const { context } = target;
@@ -214,7 +177,7 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
       ...intentFindingsOf(
         found.intentFiles,
         found.trust.ledger,
-        fallbackNodesOf(context, ref, root),
+        baseNodesForGate(context, ref, root),
       ),
     ]),
     // the same items `gate check --pr` holds to their source digest: red there is red here, never the other way round
@@ -259,7 +222,7 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
       ...findingsOfStatuses([...statuses, ...withoutWaivedOf(digests, sourced)], { hasBaseline }),
       // a fork of any item, a baseline's waivers included: two branches both signed
       ...forkFindingsOf(ledger.records),
-      ...intentFindingsOf(intents, trust.ledger, fallbackNodesOf(context, ref, root)),
+      ...intentFindingsOf(intents, trust.ledger, baseNodesForGate(context, ref, root)),
     ]),
     ...incompleteProblemsOf(digests.problems),
   ]);
