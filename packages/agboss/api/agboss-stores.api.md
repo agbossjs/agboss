@@ -3373,7 +3373,7 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
-export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.LiveInstances | StoreError.StopRequired | StoreError.SchemaIncompatible | StoreError.MigrationIncomplete;
+export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout;
 
 // @public
 export namespace StoreError {
@@ -3400,11 +3400,9 @@ export namespace StoreError {
         readonly reason: string;
     };
     export type LedgerMarkMissing = ErrorVariant<StoreErrorKind.LedgerMarkMissing, "store.ledger-mark-missing">;
-    export type LiveInstances = ErrorVariant<StoreErrorKind.LiveInstances, "store.live-instances">;
     export type LiveLeases = ErrorVariant<StoreErrorKind.LiveLeases, "store.live-leases">;
     export type LockTimeout = ErrorVariant<StoreErrorKind.LockTimeout, "store.lock-timeout">;
     export type MigrationChanged = ErrorVariant<StoreErrorKind.MigrationChanged, "store.migration-changed">;
-    export type MigrationIncomplete = ErrorVariant<StoreErrorKind.MigrationIncomplete, "store.migration-incomplete">;
     export type Mismatch = ErrorVariant<StoreErrorKind.Mismatch, "store.mismatch">;
     export type ObjectStorage = ErrorVariant<StoreErrorKind.ObjectStorage, "store.object-storage">;
     export type OutcomeUnknown = ErrorVariant<StoreErrorKind.OutcomeUnknown, "store.outcome-unknown"> & {
@@ -3412,7 +3410,6 @@ export namespace StoreError {
         readonly operation: string;
         readonly source: StoreOutcomeSource;
     };
-    export type SchemaIncompatible = ErrorVariant<StoreErrorKind.SchemaIncompatible, "store.schema-incompatible">;
     export type SchemaMissing = ErrorVariant<StoreErrorKind.SchemaMissing, "store.schema-missing">;
     export type SchemaTooNew = ErrorVariant<StoreErrorKind.SchemaTooNew, "store.schema-too-new"> & {
         readonly applied?: number | undefined;
@@ -3420,7 +3417,6 @@ export namespace StoreError {
         readonly store?: string | undefined;
     };
     export type SettingsInvalid = ErrorVariant<StoreErrorKind.SettingsInvalid, "store.settings-invalid">;
-    export type StopRequired = ErrorVariant<StoreErrorKind.StopRequired, "store.stop-required">;
     export type UnreadableRecord = ErrorVariant<StoreErrorKind.UnreadableRecord, "store.unreadable-record"> & {
         readonly record?: string | undefined;
         readonly ids?: string | undefined;
@@ -3452,10 +3448,6 @@ export const StoreError: FamilyConstructor<StoreError, {
     LedgerEntryInvalid: StoreError.LedgerEntryInvalid;
     ClusterLeaseBehind: StoreError.ClusterLeaseBehind;
     LockTimeout: StoreError.LockTimeout;
-    LiveInstances: StoreError.LiveInstances;
-    StopRequired: StoreError.StopRequired;
-    SchemaIncompatible: StoreError.SchemaIncompatible;
-    MigrationIncomplete: StoreError.MigrationIncomplete;
 }> & StoreErrorStatics;
 
 // @public
@@ -3481,15 +3473,11 @@ export enum StoreErrorKind {
     // (undocumented)
     LedgerMarkMissing = "ledger-mark-missing",
     // (undocumented)
-    LiveInstances = "live-instances",
-    // (undocumented)
     LiveLeases = "live-leases",
     // (undocumented)
     LockTimeout = "lock-timeout",
     // (undocumented)
     MigrationChanged = "migration-changed",
-    // (undocumented)
-    MigrationIncomplete = "migration-incomplete",
     // (undocumented)
     Mismatch = "mismatch",
     // (undocumented)
@@ -3497,15 +3485,11 @@ export enum StoreErrorKind {
     // (undocumented)
     OutcomeUnknown = "outcome-unknown",
     // (undocumented)
-    SchemaIncompatible = "schema-incompatible",
-    // (undocumented)
     SchemaMissing = "schema-missing",
     // (undocumented)
     SchemaTooNew = "schema-too-new",
     // (undocumented)
     SettingsInvalid = "settings-invalid",
-    // (undocumented)
-    StopRequired = "stop-required",
     // (undocumented)
     UnreadableRecord = "unreadable-record"
 }
@@ -3853,10 +3837,6 @@ export interface WrittenTree {
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LedgerEntryInvalid".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "ClusterLeaseBehind".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LockTimeout".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LiveInstances".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "StopRequired".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "SchemaIncompatible".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "MigrationIncomplete".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-record.ts - (ae-undocumented) Missing documentation for "name".
