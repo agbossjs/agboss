@@ -28,7 +28,7 @@ import {
   otelSeam,
   type OtelLoggerProvider,
 } from "../../src/logging/otel-logs.js";
-import { STEP_LOGGER_OUTSIDE_APPLICATION } from "../../src/logging/step-logger.js";
+import { StepLogger, STEP_LOGGER_OUTSIDE_APPLICATION } from "../../src/logging/step-logger.js";
 import { BuildStatus } from "../../src/manifest/build-status.js";
 import type { ObservabilityMask } from "../../src/pii/observability-mask.js";
 import { detectorTimeoutOf } from "../../src/pii/detector-timeout.js";
@@ -240,6 +240,7 @@ describe("AC2: the step's place", () => {
     expect(byCode("same")).toMatchObject({ executionId: "e-root", workflow: "wf" });
     expect(byCode("none")).toMatchObject({ workflow: "wf" });
     expect(byCode("given")).toMatchObject({ executionId: "e-else", workflow: "theirs" });
+    expect("nodeId" in byCode("given")).toBe(false);
     expect(byCode("given-same")).toMatchObject({ executionId: "e-root", nodeId: "n-1" });
   });
 });
@@ -578,6 +579,23 @@ describe("AC3: the OpenTelemetry bridge", () => {
 });
 
 describe("AC1: the step logger's pieces", () => {
+  it("AC1: every level writes its own entry with the code and the attributes", () => {
+    const { pipeline, written } = pipelineOf(plainMask());
+    const log = new StepLogger(pipeline);
+    log.debug("d", "m", { a: 1 });
+    log.info("i", "m");
+    log.warn("w", "m");
+    log.error("e", "m");
+
+    expect(written.map((one) => [one.level, one.code])).toEqual([
+      [LogLevel.Debug, "d"],
+      [LogLevel.Info, "i"],
+      [LogLevel.Warn, "w"],
+      [LogLevel.Error, "e"],
+    ]);
+    expect(entryAt(written, 0).attributes).toEqual({ a: 1 });
+  });
+
   it("AC1: outside an application every call is a silent no-op", () => {
     expect(Object.keys(STEP_LOGGER_OUTSIDE_APPLICATION).sort()).toEqual([
       "debug",

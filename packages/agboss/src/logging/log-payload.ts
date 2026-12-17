@@ -109,7 +109,7 @@ export function failedPayload(payload: LogPayload): LogPayload {
 
 /** The result of a mask, when it has the shape of what was asked. */
 function checkedPayload(masked: unknown, asked: LogPayload): LogPayload {
-  if (typeof masked !== "object" || masked === null) throw new TypeError();
+  // a mask's answer that is no object (`null` too) fails the destructuring: the caller's `catch` makes it `MASK_FAILED`
   const { message, attributes } = masked as { message?: unknown; attributes?: unknown };
   if (typeof message !== "string") throw new TypeError();
   if (asked.attributes === undefined) return { message };
