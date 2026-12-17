@@ -135,7 +135,7 @@ function ranks(db: DatabaseSync): Pick<BuildStore, "buildSequenceOf" | "listBuil
 const LIVE = `SELECT b.build_id, b.snapshot_hash, b.build_sequence, COUNT(*) AS instances
   FROM agboss_build_instances i JOIN agboss_builds b
     ON b.application_name = i.application_name AND b.build_id = i.build_id
-  WHERE i.application_name = ? AND i.beat_at >= ?
+  WHERE i.application_name = ? AND i.beat_at >= ? AND i.is_worker = 1
   GROUP BY b.build_id, b.snapshot_hash, b.build_sequence ORDER BY b.build_sequence`;
 
 /** The liveness rows: an instance's beat, and the builds alive since an instant. */
@@ -154,12 +154,15 @@ function liveness(
         inTransaction(db, () => {
           const own = buildOf(db, beat.application, beat.buildId);
           if (own === undefined) throw new Error("a build beats only after it registered");
-          db.prepare("INSERT OR REPLACE INTO agboss_build_instances VALUES (?, ?, ?, ?, ?)").run(
+          db.prepare(
+            "INSERT OR REPLACE INTO agboss_build_instances (application_name, instance_id, build_id, snapshot_hash, beat_at, is_worker) VALUES (?, ?, ?, ?, ?, ?)",
+          ).run(
             beat.application,
             beat.instanceId,
             beat.buildId,
             beat.snapshotHash,
             beat.at,
+            beat.isWorker === false ? 0 : 1,
           );
           return own.buildSequence;
         }),

@@ -28,6 +28,7 @@ import {
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
+  ROOT_QUEUE_SCHEMA,
 } from "./sqlite-tables.js";
 
 /**
@@ -55,6 +56,7 @@ const BASELINE_DDL: readonly string[] = [
   NOTICES_SCHEMA,
   COST_LEDGER_SCHEMA,
   CHILD_QUEUE_SCHEMA,
+  ROOT_QUEUE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   MESH_REQUESTS_SCHEMA,
@@ -137,5 +139,6 @@ export const BASELINE_TABLES: readonly string[] = [
   "rate_limit_pauses",
   "rate_limit_slots",
   "rate_limit_window_entries",
+  "root_execution_queue",
   "thread_status_transitions",
 ];

@@ -101,6 +101,15 @@ export {
   type QueuedChildExecution,
 } from "../infrastructure/child-execution-queue.repository.js";
 export type { ChildClaimEligibility, ChildClaimEntry } from "../infrastructure/child-claim.js";
+export {
+  RootExecutionQueueRepository,
+  type EnqueueRootOutcome,
+  type QueuedRootExecution,
+  type RootClaimEligibility,
+  type RootClaimEntry,
+  type RootExecutionQueueCounts,
+  type RunningRootPage,
+} from "../infrastructure/root-execution-queue.repository.js";
 export { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 export type { LedgerKey } from "../finops/ledger-mark.js";
 // the store helpers of the ledger (#817, #869) are in `@agboss/core/stores` (#890)
@@ -114,6 +123,7 @@ export { SqliteRateLimitRepository } from "../infrastructure/sqlite/sqlite-rate-
 export { SqliteFencedEffectRepository } from "../infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 export { SqliteOutboundCallRepository } from "../infrastructure/sqlite/sqlite-outbound-call.repository.js";
 export { SqliteChildExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
+export { SqliteRootExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 // what a store class declares (#526, #825): its backend and how it checks the lease
 export type { StoreDescriptor } from "../infrastructure/execution-lease.repository.js";
 // what a store class declares about personal data (#1470): the data map of its rows

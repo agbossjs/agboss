@@ -21,6 +21,7 @@ import type { FileOwnerCompletion, NewFile } from "./file.repository.js";
 import type { A2ADirectMessageRecord } from "./a2a-direct-message.repository.js";
 import type { ExecutionHistoryRecord } from "./execution-history.repository.js";
 import type { QueuedChildExecution } from "./child-execution-queue.repository.js";
+import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
@@ -80,6 +81,10 @@ export class InMemoryDatabase {
   readonly executionHistory = new Map<string, ExecutionHistoryRecord>();
   /** The queued children by `tenantId` + `executionId` (#333 PR 2), in the order queued. */
   readonly childQueue = new Map<string, QueuedChildExecution>();
+  /** The queued roots by `tenantId` + `executionId` (#1614), in the order queued. */
+  readonly rootQueue = new Map<string, QueuedRootExecution>();
+  /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */
+  readonly rootQueueWatchers = new Set<() => void>();
   /** The high-water mark of each lease scope (#500), by `scopeKey`. */
   readonly fencedEffectMarks = new Map<string, FencedEffectMarkRow>();
   /** The stored results of fenced effects (#500), by scope, idempotency key and name. */

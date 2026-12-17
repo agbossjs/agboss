@@ -35,6 +35,30 @@ export const CHILD_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS child_execution_qu
 CREATE INDEX IF NOT EXISTS child_execution_queue_claims
   ON child_execution_queue (status, depth DESC, queued_at);`;
 
+/**
+ * The durable queue of root executions (#1614, `RootExecutionQueueRepository`): one row per accepted root, its payload
+ * (input, contexts) sealed when a `piiSecret` is set. A business key is unique per tenant while its digest is kept, and a
+ * schedule slot (#1615) once.
+ */
+export const ROOT_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS root_execution_queue (
+  tenant_id TEXT NOT NULL, execution_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner_id TEXT,
+  workflow TEXT NOT NULL, start_name TEXT NOT NULL, status TEXT NOT NULL, payload TEXT,
+  tenant_weight INTEGER NOT NULL, queued_at INTEGER NOT NULL,
+  instance_id TEXT, claimed_at INTEGER, ended_at INTEGER,
+  build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER,
+  idempotency_key_digest TEXT, fingerprint TEXT, idempotency_expires_at INTEGER,
+  schedule_slot_key TEXT, target_build_id TEXT, target_profile TEXT, experiment_id TEXT,
+  variant_id TEXT, is_shadow_dry_run INTEGER, erased INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, execution_id));
+CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_key
+  ON root_execution_queue (tenant_id, idempotency_key_digest) WHERE idempotency_key_digest IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_slot
+  ON root_execution_queue (schedule_slot_key) WHERE schedule_slot_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS root_execution_queue_claims
+  ON root_execution_queue (status, tenant_id, queued_at);
+CREATE INDEX IF NOT EXISTS root_execution_queue_thread
+  ON root_execution_queue (tenant_id, thread_id, status);`;
+
 export const MESH_REQUESTS_SCHEMA = `CREATE TABLE IF NOT EXISTS mesh_requests (
   tenant_id TEXT NOT NULL, peer TEXT NOT NULL, idempotency_key TEXT NOT NULL,
   tool TEXT NOT NULL, request_hash TEXT NOT NULL, attempt_id TEXT NOT NULL,

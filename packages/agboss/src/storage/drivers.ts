@@ -12,6 +12,7 @@ import { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlit
 import { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteCheckpointSaver } from "../infrastructure/sqlite/sqlite-checkpoint-saver.js";
 import { SqliteChildExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteCostLedgerRepository } from "../infrastructure/sqlite/sqlite-cost-ledger.repository.js";
 import {
   SqliteExecutionAuditLogRepository,
@@ -58,6 +59,7 @@ export const SQLITE_STORES = [
   SqliteA2ADirectMessageRepository,
   SqliteExecutionHistoryRepository,
   SqliteChildExecutionQueueRepository,
+  SqliteRootExecutionQueueRepository,
   SqliteFencedEffectRepository,
   SqliteExecutionAuditLogRepository,
   SqliteOutboundCallRepository,

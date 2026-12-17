@@ -20,6 +20,7 @@ export {
   PauseClosedReason,
   ExpiryProblem,
   RateLimitRepository,
+  RootExecutionQueueRepository,
 } from "../index.js";
 
 // the records ExecutionRecordRepository's members name (also in the root entry)
@@ -82,6 +83,12 @@ export type {
   ChildExecutionQueueWatch,
   ChildExecutionRecord,
   ChildLaunchRecord,
+  EnqueueRootOutcome,
+  QueuedRootExecution,
+  RootClaimEligibility,
+  RootClaimEntry,
+  RootExecutionQueueCounts,
+  RunningRootPage,
   CompensationEntry,
   CompensationRecord,
   ComponentRecord,

@@ -9,9 +9,11 @@ import {
   incompatibleResumeMessageOf,
   invalidMintedIdMessageOf,
   invalidThreadIdMessageOf,
+  roleForbiddenMessageOf,
   threadIdsExhaustedMessageOf,
 } from "./run-error-messages.js";
 import type { CompensationRecord } from "../../flow/compensation.js";
+import type { ExecutionRole } from "../../app/execution-role.js";
 import type { ResumeVersions } from "../../run/resume-guard.js";
 
 /** The kinds of `ExecutionError`: `switch (error.kind)` is exhaustive. */
@@ -36,6 +38,7 @@ export enum ExecutionErrorKind {
   OutputInvalid = "output-invalid",
   NothingToRecover = "nothing-to-recover",
   RemoteChildLost = "remote-child-lost",
+  RoleForbidden = "role-forbidden",
 }
 
 /** An execution or a thread could not be started, continued or settled. `Fenced` is a hand-over (as are `ExecutionLeaseLostError` and `ApplicationStoppingError`, standalone classes); `CancelFenced` is a cancel: both reach no `.onError`. */
@@ -59,7 +62,8 @@ export type ExecutionError =
   | ExecutionError.CompensationFailed
   | ExecutionError.OutputInvalid
   | ExecutionError.NothingToRecover
-  | ExecutionError.RemoteChildLost;
+  | ExecutionError.RemoteChildLost
+  | ExecutionError.RoleForbidden;
 
 /** The variants of `ExecutionError`, each with the facts it carries. */
 export declare namespace ExecutionError {
@@ -179,6 +183,14 @@ export declare namespace ExecutionError {
     ExecutionErrorKind.RemoteChildLost,
     "execution.remote-child-lost"
   >;
+  /** The instance's role (#1614) does not run this call: an ingress front runs no execution in its process. */
+  export type RoleForbidden = ErrorVariant<
+    ExecutionErrorKind.RoleForbidden,
+    "execution.role-forbidden"
+  > & {
+    readonly role: ExecutionRole;
+    readonly operation: "execute" | "resume";
+  };
 }
 
 /** `ExecutionError`: the family's constructor and its variants'. */
@@ -205,6 +217,7 @@ export const ExecutionError: FamilyConstructor<
     OutputInvalid: ExecutionError.OutputInvalid;
     NothingToRecover: ExecutionError.NothingToRecover;
     RemoteChildLost: ExecutionError.RemoteChildLost;
+    RoleForbidden: ExecutionError.RoleForbidden;
   }
 > = defineFamily({
   name: "ExecutionError",
@@ -231,5 +244,6 @@ export const ExecutionError: FamilyConstructor<
     OutputInvalid: ["the execution's output is not what its finish declares"],
     NothingToRecover: ["the run stored nothing to continue"],
     RemoteChildLost: ["a remote child run was lost"],
+    RoleForbidden: [roleForbiddenMessageOf],
   },
 });

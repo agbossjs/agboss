@@ -35,6 +35,10 @@ import {
   ChildExecutionQueueRepository,
   InMemoryChildExecutionQueueRepository,
 } from "./child-execution-queue.repository.js";
+import {
+  InMemoryRootExecutionQueueRepository,
+  RootExecutionQueueRepository,
+} from "./root-execution-queue.repository.js";
 import { FencedEffectRepository } from "./fenced-effect.repository.js";
 import { InMemoryFencedEffectRepository } from "./in-memory-fenced-effect.repository.js";
 import {
@@ -78,6 +82,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [A2ADirectMessageRepository, InMemoryA2ADirectMessageRepository],
   [ExecutionHistoryRepository, InMemoryExecutionHistoryRepository],
   [ChildExecutionQueueRepository, InMemoryChildExecutionQueueRepository],
+  [RootExecutionQueueRepository, InMemoryRootExecutionQueueRepository],
   [FencedEffectRepository, InMemoryFencedEffectRepository],
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
@@ -200,6 +205,8 @@ export interface Infrastructure {
   readonly executionHistory: ExecutionHistoryRepository;
   /** The children queued for any instance (#333 PR 2, `ChildPlacement.AnyWorker`). */
   readonly childQueue: ChildExecutionQueueRepository;
+  /** The roots `app.enqueue` accepted, waiting for a worker (#1614, ADR-0045): durable, in `@DatabaseStorage`. */
+  readonly rootQueue: RootExecutionQueueRepository;
   /** The protected writes of steps (#500): their results and the scopes' marks. */
   readonly fencedEffects: FencedEffectRepository;
   /** The audit log (#501): takeovers and hand-overs, always written. */
@@ -250,6 +257,7 @@ export const infrastructureOf = (
   a2aDirectMessages: resolve(A2ADirectMessageRepository) as A2ADirectMessageRepository,
   executionHistory: resolve(ExecutionHistoryRepository) as ExecutionHistoryRepository,
   childQueue: resolve(ChildExecutionQueueRepository) as ChildExecutionQueueRepository,
+  rootQueue: resolve(RootExecutionQueueRepository) as RootExecutionQueueRepository,
   fencedEffects: resolve(FencedEffectRepository) as FencedEffectRepository,
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,

@@ -124,6 +124,30 @@ export function erasedChildQueue(database: InMemoryDatabase, scope: ErasureScope
   };
 }
 
+/**
+ * The queued roots (#1614): a row with a business key is tombstoned — its payload goes, `erased` is raised, the key stays so a
+ * replay is refused — and any other row is deleted.
+ */
+export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
+  const isIn = inScopeOf(database, scope);
+  let tombstoned = 0;
+  const erased = deletedWhere(database.rootQueue, (key, row) => {
+    const keys = { ...row, rootExecutionId: row.executionId };
+    if (!isIn(keys)) return false;
+    if (row.idempotencyKeyDigest === undefined) return true;
+    if (row.erased !== true) {
+      database.rootQueue.set(key, { ...row, payload: null, erased: true });
+      tombstoned += 1;
+    }
+    return false;
+  });
+  return {
+    ...none(),
+    erased: { root_execution_queue: erased },
+    tombstoned: { root_execution_queue: tombstoned },
+  };
+}
+
 /** The mesh requests: tenant-keyed, so a tenant erasure reaches them and an owner's or a thread's does not. */
 export function erasedMeshRequests(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
   if (scope.kind !== ErasureKind.Tenant) return { ...none(), notSelected: ["mesh_requests"] };

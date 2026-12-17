@@ -1,0 +1,80 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { EnqueueRootOutcome } from "../root-queue-results.js";
+import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
+import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
+
+/** Saving a root into `root_execution_queue` (#1614): the erasure, replay and business-key checks and the insert, run in one transaction. */
+
+/** Whether the root's tree was erased: its fence row says so; nothing of it is written then. */
+const isErased = (database: DatabaseSync, root: QueuedRootExecution): boolean =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM agboss_tree_fences
+       WHERE tenant_id = ? AND root_execution_id = ? AND erased_at IS NOT NULL`,
+    )
+    .get(root.tenantId, root.executionId) !== undefined;
+
+/** The root queued under this very id, if any: an enqueue again of it replays it. */
+const sameRoot = (database: DatabaseSync, root: QueuedRootExecution): unknown =>
+  database
+    .prepare("SELECT * FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
+    .get(root.tenantId, root.executionId);
+
+/** The rows of the root's business key: under the current secret's digest and, during a rotation, the previous one's. */
+const keyed = (database: DatabaseSync, root: QueuedRootExecution): readonly unknown[] =>
+  database
+    .prepare(
+      "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND idempotency_key_digest IN (?, ?)",
+    )
+    .all(root.tenantId, root.idempotencyKeyDigest ?? null, root.previousKeyDigest ?? null);
+
+/** The business key of a row that ran out, cleared: it replays nothing, and the key is free again. */
+function cleared(database: DatabaseSync, stored: QueuedRootExecution): void {
+  database
+    .prepare(
+      `UPDATE root_execution_queue SET idempotency_key_digest = NULL, fingerprint = NULL,
+         idempotency_expires_at = NULL WHERE tenant_id = ? AND execution_id = ?`,
+    )
+    .run(stored.tenantId, stored.executionId);
+}
+
+/** What a live business key of a stored row says of the new root, `undefined` when none is live. */
+function keyedOutcome(
+  database: DatabaseSync,
+  root: QueuedRootExecution,
+  now: number,
+): EnqueueRootOutcome | undefined {
+  for (const row of keyed(database, root)) {
+    const stored = rootOf(row);
+    const until = stored.idempotencyExpiresAt;
+    if (until !== null && until !== undefined && until.getTime() <= now) {
+      cleared(database, stored);
+      continue;
+    }
+    const isSame =
+      stored.fingerprint !== undefined &&
+      (stored.fingerprint === root.fingerprint || stored.fingerprint === root.previousFingerprint);
+    return isSame ? { kind: "replayed", row: stored } : { kind: "conflict" };
+  }
+  return undefined;
+}
+
+/** Saves `root` as `Queued` unless its tree was erased or it is a replay; run inside a transaction. */
+export function savedRoot(
+  database: DatabaseSync,
+  root: QueuedRootExecution,
+  now: number,
+): EnqueueRootOutcome {
+  if (isErased(database, root)) return { kind: "erased" };
+  const same = sameRoot(database, root);
+  if (same !== undefined) return { kind: "replayed", row: rootOf(same) };
+  if (root.idempotencyKeyDigest !== undefined) {
+    const outcome = keyedOutcome(database, root, now);
+    if (outcome !== undefined) return outcome;
+  }
+  database.prepare(INSERT_SQL).run(...valuesOf(root));
+  return {
+    kind: "enqueued",
+    row: rootOf(sameRoot(database, root)),
+  };
+}

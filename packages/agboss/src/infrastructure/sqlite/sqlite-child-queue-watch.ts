@@ -64,6 +64,7 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
     private readonly onQueued: () => void,
     private readonly every: Milliseconds = QUEUE_WATCH_EVERY,
     private readonly sleep: WatchSleep = hostSleep,
+    private readonly table: "child_execution_queue" | "root_execution_queue" = "child_execution_queue",
   ) {
     this.#seen = this.#versionNow();
     // opened inside a gated method, it is not that method's continuation: its wake-ups run outside it
@@ -105,7 +106,7 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
     if (version === this.#seen) return false;
     const isQueued =
       this.connection.database
-        .prepare("SELECT 1 FROM child_execution_queue WHERE status = ? LIMIT 1")
+        .prepare(`SELECT 1 FROM ${this.table} WHERE status = ? LIMIT 1`)
         .get(ExecutionRecordStatus.Queued) !== undefined;
     // remembered only once the queue was read: a failed read is made again at the next look
     this.#seen = version;
@@ -120,5 +121,8 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
 export const openedWatch = (
   connection: SqliteConnection,
   onQueued: () => void,
+  table?: ConstructorParameters<typeof SqliteQueueWatch>[4],
 ): ChildExecutionQueueWatch =>
-  connection.path === ":memory:" ? NO_WATCH : new SqliteQueueWatch(connection, onQueued);
+  connection.path === ":memory:"
+    ? NO_WATCH
+    : new SqliteQueueWatch(connection, onQueued, QUEUE_WATCH_EVERY, hostSleep, table);

@@ -35,10 +35,27 @@ export type { ScopeKeys } from "./sqlite-erase-select.js";
 const TOMBSTONES: Readonly<Record<string, string>> = {
   fenced_effect_results: "result = NULL, erased = 1",
   fenced_effect_business_results: "result = NULL, facts = NULL, erased = 1",
+  root_execution_queue: "payload = NULL, erased = 1",
   outbound_calls: `erased = 1, record = CASE WHEN json_type(record, '$.failure') IS NULL
     THEN json_set(json_remove(record, '$.result'), '$.request', '')
     ELSE json_set(json_remove(record, '$.result'), '$.request', '', '$.failure.message', '') END`,
 };
+
+/**
+ * The rows of a tombstoned collection that are deleted all the same (#1614): a queued root with no business key has nothing a
+ * replay would be refused by, so it goes outright; one with a key is tombstoned.
+ */
+const DELETED_ANYWAY: Readonly<Record<string, string>> = {
+  root_execution_queue: "idempotency_key_digest IS NULL",
+};
+
+/** The rows `where` selects that the collection deletes though it tombstones the rest; how many. */
+function deletedAnyway(database: DatabaseSync, name: string, where: Where): number {
+  const condition = DELETED_ANYWAY[name];
+  if (condition === undefined) return 0;
+  const sql = `DELETE FROM ${name} WHERE (${where.sql}) AND ${condition}`;
+  return Number(database.prepare(sql).run(...where.values).changes);
+}
 
 /**
  * Collections of a tenant that an owner's or a thread's erasure leaves alone without saying it cannot select them: the actor
@@ -115,6 +132,8 @@ export function erasedByMap(
       notSelected.push(name);
       continue;
     }
+    const gone = wheres.reduce((sum, where) => sum + deletedAnyway(database, name, where), 0);
+    if (gone > 0) erased[name] = gone;
     const count = wheres.reduce(
       (sum, where) => sum + applied(database, name, collection, where),
       0,
