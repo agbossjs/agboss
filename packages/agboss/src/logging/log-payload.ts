@@ -109,12 +109,12 @@ export function failedPayload(payload: LogPayload): LogPayload {
 
 /** The result of a mask, when it has the shape of what was asked. */
 function checkedPayload(masked: unknown, asked: LogPayload): LogPayload {
-  if (typeof masked !== "object" || masked === null) throw new TypeError("not a record");
+  if (typeof masked !== "object" || masked === null) throw new TypeError();
   const { message, attributes } = masked as { message?: unknown; attributes?: unknown };
-  if (typeof message !== "string") throw new TypeError("no message");
+  if (typeof message !== "string") throw new TypeError();
   if (asked.attributes === undefined) return { message };
   if (typeof attributes !== "object" || attributes === null || Array.isArray(attributes))
-    throw new TypeError("no attributes");
+    throw new TypeError();
   return { message, attributes: attributes as LogAttributes };
 }
 
@@ -183,19 +183,22 @@ const withKeysMasked = (
         ) as LogAttributes,
       };
 
+/** A mask that answers at once. */
+type MaskableNow = ObservabilityMask & Required<Pick<ObservabilityMask, "valueNow">>;
+
 /** Whether a mask answers at once: no project detector among its policies. */
-export const isMaskable = (mask: ObservabilityMask): boolean =>
+export const isMaskable = (mask: ObservabilityMask): mask is MaskableNow =>
   mask.isSyncOnly === true && mask.valueNow !== undefined;
 
 /** The payload masked at once (`isMaskable`); a mask that throws leaves `MASK_FAILED`. */
 export function maskedNow(
-  mask: ObservabilityMask,
+  mask: MaskableNow,
   sensitive: PiiPolicySet | undefined,
   payload: LogPayload,
 ): LogPayload {
   try {
     return checkedPayload(
-      mask.valueNow?.(withKeysMasked(preparedOf(payload, sensitive), sensitive, mask)),
+      mask.valueNow(withKeysMasked(preparedOf(payload, sensitive), sensitive, mask)),
       payload,
     );
   } catch {

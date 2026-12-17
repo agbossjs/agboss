@@ -69,8 +69,8 @@ function validTraceOf(trace: FrameTrace | undefined): FrameTrace | undefined {
 }
 
 /** The trace a call belongs to: the step's own, else the span active at the call. */
-export function traceOf(frame: Frame | undefined): LogPlace {
-  const trace = validTraceOf(frame?.trace) ?? validTraceOf(otelSeam.activeTrace?.());
+export function traceOf(frame: Frame): LogPlace {
+  const trace = validTraceOf(frame.trace) ?? validTraceOf(otelSeam.activeTrace?.());
   return trace === undefined
     ? {}
     : { traceId: trace.traceId, spanId: trace.spanId, traceFlags: trace.traceFlags };
@@ -110,7 +110,7 @@ function sensitiveSetOf(parts: CallSiteParts, frame: Frame | undefined): PiiPoli
       values: frame.execution.values,
     },
   ]);
-  return values.length === 0 ? undefined : new PiiPolicySet([], parts.fieldKey).withValues(values);
+  return new PiiPolicySet([], parts.fieldKey).withValues(values);
 }
 
 /** Where and when a log call is made now. */

@@ -100,7 +100,7 @@ export class LogPipeline {
       this.#closing.abort();
     };
     if (deadline?.aborted === true) closeAtDeadline();
-    else deadline?.addEventListener("abort", closeAtDeadline, { once: true });
+    else deadline?.addEventListener("abort", closeAtDeadline);
     try {
       await this.settled();
     } finally {
@@ -166,7 +166,7 @@ export class LogPipeline {
           () => {
             resolve(failed);
           },
-          { once: true, signal: own.signal },
+          { signal: own.signal },
         );
     });
     const late = parts.clock
