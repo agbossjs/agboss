@@ -193,6 +193,7 @@ export interface ApprovalLedgerEntry {
     // (undocumented)
     readonly itemId: string;
     readonly itemKind: string;
+    readonly nodes?: readonly string[];
     readonly parts?: Readonly<Record<string, string>>;
     readonly preLooseningMetric?: unknown;
     readonly previousRecordIds: readonly string[];
@@ -1894,9 +1895,12 @@ export interface FailureFacts {
     readonly drift?: DriftClassification | undefined;
     // (undocumented)
     readonly expectation: ExpectationChange;
+    readonly itemId?: string;
     // (undocumented)
     readonly judgeUnreliable?: boolean;
     readonly manifestChanged: boolean;
+    // (undocumented)
+    readonly nodes?: readonly string[];
     // (undocumented)
     readonly simulatorInvalid?: boolean;
 }
@@ -2428,6 +2432,7 @@ export interface IntentChange {
     readonly scope: {
         readonly cohorts: readonly string[];
         readonly nodes?: readonly string[];
+        readonly cases?: readonly string[];
     };
     readonly statement: string;
     readonly supersedes?: string;
@@ -2437,13 +2442,14 @@ export interface IntentChange {
 
 // @public
 export interface IntentCheckInput {
+    readonly fallbackNodes?: ReadonlyMap<string, readonly string[]>;
     readonly intents: ReadonlyMap<string, CurrentIntent>;
     // (undocumented)
     readonly ledger: VerifiedLedger;
 }
 
 // @public
-export function intentCovers(intent: IntentChange, cohorts: readonly string[]): boolean;
+export function intentCovers(intent: IntentChange, target: readonly string[] | IntentTarget): boolean;
 
 // @public
 export function intentDraftOf(proposal: IntentChangeProposal, mineRunId: string): IntentChange;
@@ -2466,10 +2472,21 @@ export function intentFindings(input: IntentCheckInput): readonly LedgerFinding[
 export const intentItemIdOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
 
 // @public
+export function intentMissOf(intent: IntentChange, target: IntentTarget): IntentMiss | undefined;
+
+// @public
 export const intentPathOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
 
 // @public
 export function intentSurfaceOf(intent: IntentChange): Surface;
+
+// @public
+export interface IntentTarget {
+    readonly cohorts: readonly string[];
+    readonly itemId?: string;
+    readonly nodes?: readonly string[] | undefined;
+    readonly suiteCaseIds?: readonly string[] | undefined;
+}
 
 // @public
 export const intentTextOf: (intent: IntentChange) => string;
@@ -2610,6 +2627,7 @@ export interface ItemToSign {
     readonly itemId: string;
     // (undocumented)
     readonly itemKind: string;
+    readonly nodes?: readonly string[];
     // (undocumented)
     readonly parts?: Readonly<Record<string, string>>;
     readonly preLooseningMetric?: Readonly<Record<string, number>>;
@@ -3196,6 +3214,9 @@ export interface NodeRunOptions extends EvalRunOptions {
 }
 
 // @public
+export const normalizeCaseItemId: (ref: string) => string;
+
+// @public
 export function notAppendedFindings(baseText: string, currentText: string): readonly LedgerFinding[];
 
 // @public
@@ -3675,7 +3696,7 @@ export interface RegressionFacts {
 }
 
 // @public
-export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts">): string | undefined;
+export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts" | "nodes">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts" | "nodes">): string | undefined;
 
 // @public
 export function renderDiagnostic(diagnostic: Diagnostic, options?: RenderOptions): string;
@@ -4576,6 +4597,9 @@ export interface SuiteGateOptions {
     readonly surfaceHashOf: (judge: string) => string;
 }
 
+// @public (undocumented)
+export function suiteNodesOf(application: Class, meta: EvalSuiteMeta): readonly string[];
+
 // @public
 export interface SuitePlan {
     // (undocumented)
@@ -4997,6 +5021,7 @@ export interface TriageDiff {
 export interface TriageIntentDraft {
     // (undocumented)
     readonly caseIds: readonly string[];
+    readonly cases?: readonly string[];
     // (undocumented)
     readonly clusterIds: readonly string[];
     // (undocumented)
@@ -5005,6 +5030,7 @@ export interface TriageIntentDraft {
     // (undocumented)
     readonly id: string;
     readonly itemId: string;
+    readonly nodes?: readonly string[];
     // (undocumented)
     readonly path: string;
     // (undocumented)
@@ -5339,6 +5365,9 @@ export interface Waiting {
 
 // @public
 export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<string, SurfaceParts>) => readonly Waiting[];
+
+// @public
+export const whyIntentDoesNotCover: (intent: IntentChange, target: IntentTarget) => string | undefined;
 
 // @public
 export function wilsonInterval(counts: PassCounts): PassRateInterval;
@@ -5828,6 +5857,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "judgeUnreliable".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "simulatorInvalid".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "expectation".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "nodes".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
@@ -6115,6 +6145,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "shadowReplay".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/suite/suite-nodes.ts - (ae-undocumented) Missing documentation for "suiteNodesOf".
 // src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".
 // src/eval/surface/suite-surfaces.ts - (ae-undocumented) Missing documentation for "read".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".
