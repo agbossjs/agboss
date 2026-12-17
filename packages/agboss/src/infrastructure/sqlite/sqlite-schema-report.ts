@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   MigrationSafety,
   type MigrationStepInfo,
+  type SchemaRolloutState,
   type StorageSchemaReport,
 } from "../../storage/storage-driver.js";
 import { MIGRATED_FROM, SQLITE_SCHEMA_VERSION, stampOf } from "./sqlite-schema-version.js";
@@ -23,8 +24,8 @@ const PENDING_STEER: MigrationStepInfo = {
   minReaderVersion: SQLITE_SCHEMA_VERSION,
 };
 
-/** The leases of the file that have not run out: what a migration that stops the readers waits for. */
-function liveLeasesOf(database: DatabaseSync, now: Date): number {
+/** The leases of the file that have not run out (the database's own clock): what a migration that stops the readers waits for. */
+function liveLeasesOf(database: DatabaseSync): number {
   const table = database
     .prepare(
       "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'execution_leases'",
@@ -32,8 +33,10 @@ function liveLeasesOf(database: DatabaseSync, now: Date): number {
     .get();
   if (table === undefined) return 0;
   const row = database
-    .prepare("SELECT COUNT(*) AS live FROM execution_leases WHERE expires_at > ? AND released = 0")
-    .get(now.getTime());
+    .prepare(
+      "SELECT COUNT(*) AS live FROM execution_leases WHERE released = 0 AND expires_at > CAST(strftime('%s', 'now') AS INTEGER) * 1000",
+    )
+    .get();
   const live = (row as { readonly live?: unknown } | undefined)?.live;
   return typeof live === "number" ? live : 0;
 }
@@ -46,53 +49,46 @@ const holdsBaselineTables = (database: DatabaseSync): boolean =>
     )
     .get(...BASELINE_TABLES) !== undefined;
 
+/** Where a stamp stands against this build's: the rollout, and the steps that stand between. */
+function standingOf(
+  database: DatabaseSync,
+  applied: number,
+): { readonly rollout: SchemaRolloutState; readonly pending: readonly MigrationStepInfo[] } {
+  if (applied === SQLITE_SCHEMA_VERSION) return { rollout: "current", pending: [] };
+  if (applied > SQLITE_SCHEMA_VERSION) return { rollout: "too-new", pending: [] };
+  if (applied === MIGRATED_FROM) return { rollout: "stop-required", pending: [PENDING_STEER] };
+  const isNew = applied === 0 && !holdsBaselineTables(database);
+  return { rollout: isNew ? "uninitialized" : "incompatible", pending: [] };
+}
+
 const reportOf = (
-  target: string,
-  seen: {
-    readonly applied: number;
-    readonly pending: readonly MigrationStepInfo[];
-    readonly rollout: StorageSchemaReport["rollout"];
-    readonly liveLeases: number;
-  },
+  path: unknown,
+  seen: Pick<StorageSchemaReport, "appliedVersion" | "pending" | "rollout" | "liveLeases">,
 ): StorageSchemaReport => ({
   backend: "sqlite",
-  target,
-  appliedVersion: seen.applied,
+  target: `sqlite (${typeof path === "string" ? path : "in-memory"})`,
   expectedVersion: SQLITE_SCHEMA_VERSION,
   applied: [],
-  pending: seen.pending,
-  liveLeases: seen.liveLeases,
   liveInstances: 0,
-  rollout: seen.rollout,
+  ...seen,
 });
 
-/** The report of the file at `path`. */
-export function inspectedSqliteSchema(path: unknown, now = new Date()): StorageSchemaReport {
-  const target = `sqlite (${typeof path === "string" ? path : "in-memory"})`;
-  const none = { applied: 0, pending: [], liveLeases: 0 };
+/** The report of the file at `path`: a file that is not there, or an in-memory one, is `uninitialized`. */
+export function inspectedSqliteSchema(path: unknown): StorageSchemaReport {
   if (typeof path !== "string" || path === ":memory:" || !existsSync(path))
-    return reportOf(target, { ...none, rollout: "uninitialized" });
+    return reportOf(path, {
+      appliedVersion: 0,
+      pending: [],
+      rollout: "uninitialized",
+      liveLeases: 0,
+    });
   const database = new DatabaseSync(path, { readOnly: true });
   try {
-    const applied = stampOf(database);
-    const liveLeases = liveLeasesOf(database, now);
-    if (applied === SQLITE_SCHEMA_VERSION)
-      return reportOf(target, { applied, pending: [], liveLeases, rollout: "current" });
-    if (applied > SQLITE_SCHEMA_VERSION)
-      return reportOf(target, { applied, pending: [], liveLeases, rollout: "too-new" });
-    if (applied === MIGRATED_FROM)
-      return reportOf(target, {
-        applied,
-        pending: [PENDING_STEER],
-        liveLeases,
-        rollout: "stop-required",
-      });
-    const isEmpty = applied === 0 && !holdsBaselineTables(database);
-    return reportOf(target, {
-      applied,
-      pending: [],
-      liveLeases,
-      rollout: isEmpty ? "uninitialized" : "incompatible",
+    const appliedVersion = stampOf(database);
+    return reportOf(path, {
+      appliedVersion,
+      liveLeases: liveLeasesOf(database),
+      ...standingOf(database, appliedVersion),
     });
   } finally {
     database.close();

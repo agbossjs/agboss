@@ -1,7 +1,12 @@
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
+import type { AGBossError } from "../core/errors.js";
+import { MigrationRefusal, MigrationRefusedError } from "./migration-refused.js";
 import { driverOf, resolvedStorageOf, type AssembledStorage } from "./storage-assembly.js";
 import {
+  MigrationSafety,
   StorageRole,
+  type StorageDriver,
+  type StorageMigrate,
   type StorageMigration,
   type StorageMigrationOptions,
   type StorageSchemaReport,
@@ -45,6 +50,57 @@ export async function inspectedDatabaseOf(
   return found.driver.inspectSchema(found.settings);
 }
 
+/** The refusal of a schema this build cannot go on with, whatever is live: newer, unknown or half migrated. */
+function unmigratable(report: StorageSchemaReport, where: string): AGBossError | undefined {
+  const { rollout } = report;
+  if (rollout === "too-new")
+    return StoreError.of(StoreErrorKind.SchemaTooNew, {
+      message: `the ${where} is at schema version ${String(report.appliedVersion)}, newer than this build's ${String(report.expectedVersion)}: deploy the newer build, a migration is not rolled back`,
+      applied: report.appliedVersion,
+      expected: report.expectedVersion,
+      store: report.backend,
+    });
+  if (rollout === "incompatible")
+    return new MigrationRefusedError(
+      MigrationRefusal.SchemaIncompatible,
+      `the ${where} is at schema version ${String(report.appliedVersion)}: this build cannot migrate it (it predates the baseline of ${String(report.expectedVersion)}); recreate or restore it`,
+    );
+  if (rollout === "incomplete")
+    return new MigrationRefusedError(
+      MigrationRefusal.MigrationIncomplete,
+      `a migration of the ${where} stopped half way: run agboss db migrate to finish it where the driver can, else repair it by hand`,
+    );
+  return undefined;
+}
+
+/** The refusal of a step that stops the readers: `onlineOnly`, or what is live while it is applied. */
+function stopping(
+  report: StorageSchemaReport,
+  options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">,
+  where: string,
+): AGBossError | undefined {
+  if (options.onlineOnly === true) {
+    const names = report.pending
+      .filter((step) => step.safety !== MigrationSafety.OnlineSafe)
+      .map((step) => step.name);
+    return new MigrationRefusedError(
+      MigrationRefusal.StopRequired,
+      `the ${where} has a pending step that needs the instances stopped (${names.join(", ")}): roll it out without --online-only, after the instances stop`,
+    );
+  }
+  if (options.allowLiveLeases) return undefined;
+  if (report.liveLeases > 0)
+    return StoreError.of(StoreErrorKind.LiveLeases, {
+      message: `the ${where} holds ${String(report.liveLeases)} live execution leases: stop the instances, or pass --allow-live-leases`,
+    });
+  if (report.liveInstances > 0)
+    return new MigrationRefusedError(
+      MigrationRefusal.LiveInstances,
+      `the ${where} has ${String(report.liveInstances)} live instances: stop them, or pass --allow-live-leases`,
+    );
+  return undefined;
+}
+
 /**
  * The refusal a report makes of a migration (#1617, #1624), or `undefined` when it may go on: a schema newer than
  * this build's, one it cannot migrate, a stop-required step under `onlineOnly` on an initialised database, live
@@ -54,42 +110,11 @@ export async function inspectedDatabaseOf(
 export function refusalOfMigration(
   report: StorageSchemaReport,
   options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">,
-): StoreError | undefined {
-  const { rollout } = report;
+): AGBossError | undefined {
   const where = `${report.backend} database ${report.target}`;
-  if (rollout === "too-new")
-    return StoreError.of(StoreErrorKind.SchemaTooNew, {
-      message: `the ${where} is at schema version ${String(report.appliedVersion)}, newer than this build's ${String(report.expectedVersion)}: deploy the newer build, a migration is not rolled back`,
-      applied: report.appliedVersion,
-      expected: report.expectedVersion,
-      store: report.backend,
-    });
-  if (rollout === "incompatible")
-    return StoreError.of(StoreErrorKind.SchemaIncompatible, {
-      message: `the ${where} is at schema version ${String(report.appliedVersion)}: this build cannot migrate it (it predates the baseline of ${String(report.expectedVersion)}); recreate or restore it`,
-    });
-  if (rollout === "incomplete")
-    return StoreError.of(StoreErrorKind.MigrationIncomplete, {
-      message: `a migration of the ${where} stopped half way: run agboss db migrate to finish it where the driver can, else repair it by hand`,
-    });
-  if (rollout !== "stop-required") return undefined;
-  if (options.onlineOnly === true)
-    return StoreError.of(StoreErrorKind.StopRequired, {
-      message: `the ${where} has a pending step that needs the instances stopped (${report.pending
-        .filter((step) => step.safety !== "online-safe")
-        .map((step) => step.name)
-        .join(", ")}): roll it out without --online-only, after the instances stop`,
-    });
-  if (options.allowLiveLeases) return undefined;
-  if (report.liveLeases > 0)
-    return StoreError.of(StoreErrorKind.LiveLeases, {
-      message: `the ${where} holds ${String(report.liveLeases)} live execution leases: stop the instances, or pass --allow-live-leases`,
-    });
-  if (report.liveInstances > 0)
-    return StoreError.of(StoreErrorKind.LiveInstances, {
-      message: `the ${where} has ${String(report.liveInstances)} live instances: stop them, or pass --allow-live-leases`,
-    });
-  return undefined;
+  const refused = unmigratable(report, where);
+  if (refused !== undefined || report.rollout !== "stop-required") return refused;
+  return stopping(report, options, where);
 }
 
 /**
@@ -106,21 +131,27 @@ export async function migratedDatabaseOf(
   options: StorageMigrationOptions,
 ): Promise<DatabaseMigrationRun | undefined> {
   const found = databaseOf(storage, processEnv);
-  const driver = found?.driver;
-  if (driver?.migrate === undefined) return undefined;
-  const { settings } = found ?? {};
-  if (settings === undefined) throw noSettings();
+  if (found?.driver.migrate === undefined) return undefined;
+  if (found.settings === undefined) throw noSettings();
+  return migratedOn({ ...found, migrate: found.driver.migrate, settings: found.settings }, options);
+}
+
+/** The gated migration of one database: its schema read and judged first, then applied (or only listed, on a dry run). */
+async function migratedOn(
+  database: {
+    readonly driver: StorageDriver;
+    readonly migrate: StorageMigrate;
+    readonly settings: ResolvedSettings;
+  },
+  options: StorageMigrationOptions,
+): Promise<DatabaseMigrationRun> {
+  const { driver, migrate, settings } = database;
   const report = await driver.inspectSchema?.(settings);
   const refusal = report === undefined ? undefined : refusalOfMigration(report, options);
   if (refusal !== undefined) throw refusal;
   const dryRun = options.dryRun === true;
-  if (dryRun)
-    return {
-      backend: driver.backend,
-      applied: (report?.pending ?? []).map((step) => step.name),
-      ...(report === undefined ? {} : { report }),
-      dryRun,
-    };
-  const { applied } = await driver.migrate(settings, options);
+  const applied = dryRun
+    ? (report?.pending ?? []).map((step) => step.name)
+    : (await migrate(settings, options)).applied;
   return { backend: driver.backend, applied, ...(report === undefined ? {} : { report }), dryRun };
 }

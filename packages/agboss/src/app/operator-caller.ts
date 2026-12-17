@@ -35,7 +35,7 @@ export function operatorCallerOf(
 ): OperatorCaller {
   const { ownerId, actor, anyOwner } = options;
   checkedCallers(dto, { tenantId, ownerId, actor });
-  if (actor !== undefined && actor.id.trim() === "")
+  if (actor?.id.trim() === "")
     throw invalidDto({
       dto,
       issues: [{ path: "actor.id", reason: "an operator is named by a non-blank id" }],

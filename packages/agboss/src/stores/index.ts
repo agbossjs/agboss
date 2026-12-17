@@ -186,24 +186,7 @@ export type {
 } from "../infrastructure/sqlite/sqlite-transaction.js";
 // storage drivers (#1321): what `PostgresDriver`, `MongoDriver` and `RedisDriver` are made with, and the
 // settings a connection reads once its application started
-export {
-  defineStorageDriver,
-  MigrationSafety,
-  StorageRole,
-  type ClusterDriver,
-  type DatabaseDriver,
-  type DriverSettings,
-  type MigrationStepInfo,
-  type ObjectDriver,
-  type SchemaRolloutState,
-  type StorageInspectSchema,
-  type StorageSchemaReport,
-  type StorageDriver,
-  type StorageDriverSpec,
-  type StorageMigrate,
-  type StorageMigration,
-  type StorageMigrationOptions,
-} from "../storage/storage-driver.js";
+export * from "./storage-driver-exports.js";
 export {
   CLUSTER_SETTINGS,
   DATABASE_SETTINGS,

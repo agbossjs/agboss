@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DatabaseStorage } from "../../src/index.js";
 import { env } from "../../src/environments/index.js";
-import { StoreError } from "../../src/core/error-families/store-errors.js";
 import { assembledStorageOf } from "../../src/storage/storage-assembly.js";
 import {
   inspectedDatabaseOf,
@@ -103,7 +102,10 @@ describe("AC5: the report gates the migration", () => {
       (e: unknown) => e,
     );
 
-    expect(refused).toMatchObject({ code: "store.stop-required" });
+    expect(refused).toMatchObject({
+      code: "store.migration-refused",
+      details: { reason: "stop-required" },
+    });
     expect((refused as Error).message).toContain("0002_drop_old");
     expect(migrate).not.toHaveBeenCalled();
   });
@@ -116,7 +118,8 @@ describe("AC5: the report gates the migration", () => {
     });
     current = reportOf({ rollout: "stop-required", liveInstances: 2 });
     expect(await run({ allowLiveLeases: false }).catch((e: unknown) => e)).toMatchObject({
-      code: "store.live-instances",
+      code: "store.migration-refused",
+      details: { reason: "live-instances" },
     });
     expect(migrate).not.toHaveBeenCalled();
 
@@ -144,18 +147,23 @@ describe("AC5: the report gates the migration", () => {
   });
 
   it.each([
-    ["too-new", "store.schema-too-new"],
-    ["incompatible", "store.schema-incompatible"],
-    ["incomplete", "store.migration-incomplete"],
-  ] as const)("AC5: a %s schema is %s, before any step", async (rollout, code) => {
+    ["too-new", { code: "store.schema-too-new" }],
+    [
+      "incompatible",
+      { code: "store.migration-refused", details: { reason: "schema-incompatible" } },
+    ],
+    [
+      "incomplete",
+      { code: "store.migration-refused", details: { reason: "migration-incomplete" } },
+    ],
+  ] as const)("AC5: a %s schema is refused as %j, before any step", async (rollout, expected) => {
     migrate.mockClear();
     current = reportOf({ rollout });
 
     const refused = await run({ allowLiveLeases: true }).catch((e: unknown) => e);
 
-    expect(refused).toMatchObject({ code });
+    expect(refused).toMatchObject(expected);
     expect(refused).toBeInstanceOf(Error);
-    expect(StoreError.of).toBeDefined();
     expect(migrate).not.toHaveBeenCalled();
   });
 
@@ -176,7 +184,10 @@ describe("AC5: the report gates the migration", () => {
       (e: unknown) => e,
     );
 
-    expect(refused).toMatchObject({ code: "store.stop-required" });
+    expect(refused).toMatchObject({
+      code: "store.migration-refused",
+      details: { reason: "stop-required" },
+    });
   });
 
   it("AC5: inspectedDatabaseOf reads the report with the resolved settings and changes nothing", async () => {

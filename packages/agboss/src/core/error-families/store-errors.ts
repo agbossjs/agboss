@@ -35,10 +35,6 @@ export enum StoreErrorKind {
   LedgerEntryInvalid = "ledger-entry-invalid",
   ClusterLeaseBehind = "cluster-lease-behind",
   LockTimeout = "lock-timeout",
-  LiveInstances = "live-instances",
-  StopRequired = "stop-required",
-  SchemaIncompatible = "schema-incompatible",
-  MigrationIncomplete = "migration-incomplete",
 }
 
 /** A store (a database, a cluster, an object storage) failed or refused. The store packages build these with `StoreError.of(kind, options)`. */
@@ -62,11 +58,7 @@ export type StoreError =
   | StoreError.LedgerEntryExpired
   | StoreError.LedgerEntryInvalid
   | StoreError.ClusterLeaseBehind
-  | StoreError.LockTimeout
-  | StoreError.LiveInstances
-  | StoreError.StopRequired
-  | StoreError.SchemaIncompatible
-  | StoreError.MigrationIncomplete;
+  | StoreError.LockTimeout;
 
 /** The variants of `StoreError`, each with the facts it carries. */
 export declare namespace StoreError {
@@ -192,20 +184,6 @@ export declare namespace StoreError {
   >;
   /** The store's lock stayed held by another process past the wait: nothing was applied, a retry is safe. */
   export type LockTimeout = ErrorVariant<StoreErrorKind.LockTimeout, "store.lock-timeout">;
-  /** The store has live instances (#1624): a migration that stops the readers waits for them. */
-  export type LiveInstances = ErrorVariant<StoreErrorKind.LiveInstances, "store.live-instances">;
-  /** A pending migration step needs the instances stopped (#1624, #1617): refused under `onlineOnly`. */
-  export type StopRequired = ErrorVariant<StoreErrorKind.StopRequired, "store.stop-required">;
-  /** The store's schema is one this build cannot migrate (#1624): it predates the baseline, or is no agboss schema. */
-  export type SchemaIncompatible = ErrorVariant<
-    StoreErrorKind.SchemaIncompatible,
-    "store.schema-incompatible"
-  >;
-  /** A migration stopped half way (#1624): its driver finishes it where it can, else it is a manual repair. */
-  export type MigrationIncomplete = ErrorVariant<
-    StoreErrorKind.MigrationIncomplete,
-    "store.migration-incomplete"
-  >;
 }
 
 /** `StoreError`: the family's constructor and its variants'. */
@@ -232,10 +210,6 @@ export const StoreError: FamilyConstructor<
     LedgerEntryInvalid: StoreError.LedgerEntryInvalid;
     ClusterLeaseBehind: StoreError.ClusterLeaseBehind;
     LockTimeout: StoreError.LockTimeout;
-    LiveInstances: StoreError.LiveInstances;
-    StopRequired: StoreError.StopRequired;
-    SchemaIncompatible: StoreError.SchemaIncompatible;
-    MigrationIncomplete: StoreError.MigrationIncomplete;
   }
 > &
   StoreErrorStatics = withOf(
@@ -264,10 +238,6 @@ export const StoreError: FamilyConstructor<
       LedgerEntryInvalid: [ledgerEntryInvalidMessageOf],
       ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
       LockTimeout: ["the store's lock stayed held by another process past the wait"],
-      LiveInstances: ["the store has live instances"],
-      StopRequired: ["a pending migration step needs the instances stopped"],
-      SchemaIncompatible: ["the store's schema is not one this build can migrate"],
-      MigrationIncomplete: ["a migration stopped half way"],
     },
   }),
 );

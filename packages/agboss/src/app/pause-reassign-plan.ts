@@ -71,47 +71,10 @@ export interface ReassignPlan extends ReassignDestination {
   readonly limits: ChainLimits;
 }
 
-const incompatible = (pause: PauseRecord, what: string): PauseError.IncompatibleTarget =>
+export const incompatible = (pause: PauseRecord, what: string): PauseError.IncompatibleTarget =>
   new PauseError.IncompatibleTarget({
     message: `pause ${pauseKeyOf(pause.tenantId, pause.pauseId)}: ${what}`,
   });
-
-/**
- * The classes a request's names stand for (#1624: `agboss pauses reassign --target <name> --channel <name>`):
- * a target of the pause's workflow, a channel of any of its targets; a class is itself. A name the workflow has
- * none of is `PauseError.IncompatibleTarget` (naming it: a component name is no secret), as a class it lacks is.
- */
-export function namedClassesOf(
-  deps: AppDeps,
-  pause: PauseRecord,
-  asked: {
-    readonly target?: Class | string | undefined;
-    readonly channel?: Class | string | undefined;
-  },
-): { readonly target?: Class | undefined; readonly channel?: Class | undefined } {
-  const targets = ownDepsOf(deps, pause.workflow).targets ?? [];
-  const target =
-    typeof asked.target === "string"
-      ? targets.find((one) => one.name === asked.target)?.cls
-      : asked.target;
-  if (typeof asked.target === "string" && target === undefined)
-    throw incompatible(pause, `the target "${asked.target}" is not one of this workflow's targets`);
-  const channel =
-    typeof asked.channel === "string"
-      ? targets
-          .flatMap((one) => [...one.channels.values()])
-          .find((one) => one.name === asked.channel)?.cls
-      : asked.channel;
-  if (typeof asked.channel === "string" && channel === undefined)
-    throw incompatible(
-      pause,
-      `the channel "${asked.channel}" is not one of this workflow's channels`,
-    );
-  return {
-    ...(target === undefined ? {} : { target }),
-    ...(channel === undefined ? {} : { channel }),
-  };
-}
 
 /** The pause target of this workflow the request names (`undefined`: the pause's own), checked to take the pause. */
 function destinationTarget(

@@ -28,7 +28,8 @@ import type { AnswerParts } from "./resume.js";
 import { actorOf, pauseOf } from "./resume.js";
 import { assertReassignPermitted } from "./answer-permit.js";
 import type { PauseTarget } from "../flow/runtime/pause-channel.js";
-import { namedClassesOf, planOf, type ReassignPlan } from "./pause-reassign-plan.js";
+import { namedClassesOf } from "./pause-reassign-names.js";
+import { planOf, type ReassignPlan } from "./pause-reassign-plan.js";
 import { sendReplacement } from "./pause-resend.js";
 import type { AnyTenantApp, PauseCallerOptions } from "./types.js";
 
