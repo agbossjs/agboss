@@ -487,10 +487,10 @@ describe("AC2: a stuck detector never holds the pipeline", () => {
     pipeline.log({ level: LogLevel.Info, code: "two", message: "raw again" });
     const settled = pipeline.settled();
 
-    await clock.advance(4999);
+    await clock.advance(ms(4999));
     expect(written).toEqual([]);
-    await clock.advance(1);
-    await clock.advance(5000);
+    await clock.advance(ms(1));
+    await clock.advance(ms(5000));
     await settled;
 
     expect(written.map((entry) => [entry.code, entry.message])).toEqual([
@@ -506,9 +506,9 @@ describe("AC2: a stuck detector never holds the pipeline", () => {
     const { pipeline, written } = pipelineOf(stuckMask(ms(200)), undefined, clock);
     pipeline.log({ level: LogLevel.Info, code: "one", message: "raw" });
 
-    await clock.advance(199);
+    await clock.advance(ms(199));
     expect(written).toEqual([]);
-    await clock.advance(1);
+    await clock.advance(ms(1));
     await pipeline.settled();
 
     expect(written.map((entry) => entry.message)).toEqual([MASK_FAILED]);
