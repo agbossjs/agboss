@@ -304,6 +304,23 @@ cd "$WORKSPACE_ROOT/agboss" && git switch main && git pull --ff-only origin main
   `@langchain/langgraph-api`'s `@hono/node-ws` has no fixed 1.x release), a non-zero count of `src/` files, and main's `CI` run for
   `$RELEASE_SHA` is `completed success` (or in progress — the release job waits for it).
 - **The nightly mutation run (`mutation-nightly.yml`) is green on `$RELEASE_SHA`** (#1356): `gh run list -R agbossjs/agboss --workflow mutation-nightly.yml --commit "$RELEASE_SHA"` shows `completed success` (else dispatch it on `main` and wait). **Stop** on a red or missing run; an open issue "Nightly mutation run is red" means it is not. Before the release, the repository variable `MUTATION_BLOCKING` is set to `true` (`gh variable set MUTATION_BLOCKING --body true -R agbossjs/agboss`), so that a pull request's `check` fails on a red mutation shard; until then the PR's shards are informational.
+- **The fault-suite gate (every car, #1666): no tag while any fault suite is red or unexplained.**
+  0.1.3 shipped a bug that the mongodb fault suite's scenario 17b had caught, but only intermittently
+  (agbossjs/agboss#1666: an ended history record with no input was unreadable on JSON stores), and a
+  single green run is not evidence against an intermittent red. Before tagging **any** car:
+  1. Run its fault suite **at least 3 times, locally and cold**: one run after another, each from a
+     clean checkout state (`git clean -fdX`, `npm ci`), with no container, cache or build left over
+     from the run before. For the core, in `packages/agboss`: `npx vitest run --project faults`; for a
+     store repo: `npm run test:faults` (on the registry's core, as in Step 6). All three runs are green.
+     A scenario that is red once in three is red: it is a failure, never a flake to rerun until it
+     passes.
+  2. Read the last nightly runs on `main` of **every** store repo (postgres, mongodb, redis, and each
+     further car), not only the repository being released: `gh run list -R agbossjs/<repo> --branch main
+     --event schedule --limit 7` (the mutation and any fault nightly), and open each red run. An open
+     issue "Nightly … is red" counts as a red run.
+  3. **Any fault-suite red in any repository blocks every release** until its root cause is known:
+     the cause is written on the issue, and the fix (never a raised timeout, a retry or a skipped
+     scenario) is on `main` of that repository and its suite is run 3 times cold again. **Stop** until then.
 - The audit is of that project, never of this repository's lockfile (#790):
   `npm audit --omit=dev -w @agboss/core` also counts the core's optional peers (`vitest`,
   `@typescript-eslint/utils` — npm installs them for no user, who picks their versions), the
@@ -385,7 +402,11 @@ cd "$WORKSPACE_ROOT/postgres" && release_branch && git rebase origin/main && \
 
 - **Expected:** `pack:framework` prints `downloaded @agboss/core@X.Y.Z … (sha512-…)`; the PR's CI
   (`check` and the three fault-suite shards, all on the registry's core) and its `Release / dry run`
-  pass. Squash-merge it, then tag the merged commit:
+  pass. **The fault-suite gate of [Step 3](#step-3--the-candidate-main-the-packed-packages-the-examples)
+  holds for this car before its tag** (#1666): `npm run test:faults` run 3 times cold in
+  `$WORKSPACE_ROOT/postgres` on the pinned registry core, all green, and the last nightly runs on
+  `main` of every store repo read; any fault-suite red in any repository **stops** the release.
+  Squash-merge the PR, then tag the merged commit:
 
 ```bash
 set -euo pipefail
@@ -423,6 +444,11 @@ whose issues are done: Step 6 in its repository — the same blocks with `postgr
 `mongodb` or `redis` in the `cd "$WORKSPACE_ROOT/postgres"` and `agbossjs/postgres` words, its tag
 prefix (`mongodb-v`, `redis-v`) and its own store for the verification. Skip a car that is not ready;
 say so in the release notes.
+
+Each of those cars passes the fault-suite gate of Step 3 before its tag, in its own repository
+(`npm run test:faults` 3 times cold, all green; #1666 shipped in 0.1.3 because mongodb's scenario 17b
+was red intermittently and the release went on). A fault-suite red in any repository, a car's own or
+another's, blocks the tag of every car until its root cause is known.
 
 The release PRs of agbossjs/mongodb and agbossjs/redis also drop the `Not published to npm yet` note
 from their `README.md` (mongodb: the sentence at the end of the first quote; redis: the line
