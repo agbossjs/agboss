@@ -61,15 +61,15 @@ function unmigratable(report: StorageSchemaReport, where: string): AGBossError |
       store: report.backend,
     });
   if (rollout === "incompatible")
-    return new MigrationRefusedError(
-      MigrationRefusal.SchemaIncompatible,
-      `the ${where} is at schema version ${String(report.appliedVersion)}: this build cannot migrate it (it predates the baseline of ${String(report.expectedVersion)}); recreate or restore it`,
-    );
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.SchemaIncompatible,
+      message: `the ${where} is at schema version ${String(report.appliedVersion)}: this build cannot migrate it (it predates the baseline of ${String(report.expectedVersion)}); recreate or restore it`,
+    });
   if (rollout === "incomplete")
-    return new MigrationRefusedError(
-      MigrationRefusal.MigrationIncomplete,
-      `a migration of the ${where} stopped half way: run agboss db migrate to finish it where the driver can, else repair it by hand`,
-    );
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.MigrationIncomplete,
+      message: `a migration of the ${where} stopped half way: run agboss db migrate to finish it where the driver can, else repair it by hand`,
+    });
   return undefined;
 }
 
@@ -83,10 +83,10 @@ function stopping(
     const names = report.pending
       .filter((step) => step.safety !== MigrationSafety.OnlineSafe)
       .map((step) => step.name);
-    return new MigrationRefusedError(
-      MigrationRefusal.StopRequired,
-      `the ${where} has a pending step that needs the instances stopped (${names.join(", ")}): roll it out without --online-only, after the instances stop`,
-    );
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.StopRequired,
+      message: `the ${where} has a pending step that needs the instances stopped (${names.join(", ")}): roll it out without --online-only, after the instances stop`,
+    });
   }
   if (options.allowLiveLeases) return undefined;
   if (report.liveLeases > 0)
@@ -94,10 +94,10 @@ function stopping(
       message: `the ${where} holds ${String(report.liveLeases)} live execution leases: stop the instances, or pass --allow-live-leases`,
     });
   if (report.liveInstances > 0)
-    return new MigrationRefusedError(
-      MigrationRefusal.LiveInstances,
-      `the ${where} has ${String(report.liveInstances)} live instances: stop them, or pass --allow-live-leases`,
-    );
+    return new MigrationRefusedError({
+      reason: MigrationRefusal.LiveInstances,
+      message: `the ${where} has ${String(report.liveInstances)} live instances: stop them, or pass --allow-live-leases`,
+    });
   return undefined;
 }
 
