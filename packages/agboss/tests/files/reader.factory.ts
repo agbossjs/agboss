@@ -111,6 +111,8 @@ export interface ReaderOptions {
   readonly executionContext?: ExecutionContextClass;
   /** The agent answers in this DTO (and the workflow finishes with it). */
   readonly output?: DtoClass;
+  /** The application's `@DatabaseStorage` class (its secrets, its driver). */
+  readonly storage?: Class;
 }
 
 /** A reader application with its start and its agent. */
@@ -200,6 +202,7 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
       ? {}
       : { executionContext: options.executionContext }),
     budgets: TEST_BUDGETS,
+    ...(options.storage === undefined ? {} : { storage: options.storage }),
   })
   class ReaderApplication {}
 

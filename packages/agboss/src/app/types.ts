@@ -25,10 +25,6 @@ import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.j
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
-import type { BuildCommands } from "./build-types.js";
-import type { HoldCommands } from "./hold-types.js";
-import type { SteerCommands } from "./steer-types.js";
-import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -53,6 +49,7 @@ import type {
  * cancelled (what it had left undoable was undone). A failure is never a status — the call rejects.
  */
 import type { ExecutionRole } from "./execution-role.js";
+import type { AppCommands } from "./app-commands.js";
 
 export enum ExecutionStatus {
   Finished = "finished",
@@ -227,8 +224,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+export interface App<TApp = unknown> extends AppCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */

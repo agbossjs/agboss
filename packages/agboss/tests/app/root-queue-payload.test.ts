@@ -1,0 +1,71 @@
+/**
+ * #1614: a queued root's payload — the `{ input, contexts }` envelope — sealed under `PiiKeyPurpose.RootQueueSeal` with the
+ * AAD `${tenantId}:${executionId}`: it round-trips, opens under the previous key of a rotation, is refused moved to another
+ * row, and its parser keeps a field a later build adds (`traceparent`, #1611).
+ */
+import { describe, expect, it } from "vitest";
+import { openedQueuedPayload, queuedPayloadOf } from "../../src/app/root-queue-payload.js";
+
+const SITE = { tenantId: "t-1", executionId: "e-1" };
+const PAYLOAD = {
+  input: { note: "alice@example.com" },
+  contexts: { tenant: { tenantId: "t-1", weight: 1 }, execution: {} },
+};
+
+describe("#1614: the sealed root-queue payload", () => {
+  it("round-trips under a key, and the stored text holds no plain value", () => {
+    const stored = queuedPayloadOf({ key: "k1" }, SITE, PAYLOAD);
+
+    expect(stored).not.toContain("alice");
+    expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toEqual(PAYLOAD);
+  });
+
+  it("is plain JSON without a key, and a plain row opens under a key too (queued before the application sealed)", () => {
+    const stored = queuedPayloadOf(undefined, SITE, PAYLOAD);
+
+    expect(JSON.parse(stored)).toEqual(PAYLOAD);
+    expect(openedQueuedPayload(undefined, SITE, stored)).toEqual(PAYLOAD);
+    expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toEqual(PAYLOAD);
+  });
+
+  it("is refused for another execution or tenant (the AAD), another key, a sealed text with no key, or damage", () => {
+    const stored = queuedPayloadOf({ key: "k1" }, SITE, PAYLOAD);
+
+    expect(
+      openedQueuedPayload({ key: "k1" }, { ...SITE, executionId: "e-2" }, stored),
+    ).toBeUndefined();
+    expect(
+      openedQueuedPayload({ key: "k1" }, { ...SITE, tenantId: "t-2" }, stored),
+    ).toBeUndefined();
+    expect(openedQueuedPayload({ key: "k2" }, SITE, stored)).toBeUndefined();
+    expect(openedQueuedPayload(undefined, SITE, stored)).toBeUndefined();
+    expect(openedQueuedPayload({ key: "k1" }, SITE, `${stored.slice(0, -4)}AAAA`)).toBeUndefined();
+    expect(openedQueuedPayload({ key: "k1" }, SITE, "AAAA")).toBeUndefined();
+    expect(openedQueuedPayload({ key: "k1" }, SITE, "")).toBeUndefined();
+  });
+
+  it("opens under the previous key of a rotation", () => {
+    const stored = queuedPayloadOf({ key: "old" }, SITE, PAYLOAD);
+
+    expect(openedQueuedPayload({ key: "new", previousKey: "old" }, SITE, stored)).toEqual(PAYLOAD);
+    expect(openedQueuedPayload({ key: "new" }, SITE, stored)).toBeUndefined();
+  });
+
+  it("the envelope is not strict: a field a later build adds is kept, and a text that is no envelope is refused", () => {
+    const later = JSON.stringify({ ...PAYLOAD, traceparent: "00-abc-def-01" });
+
+    expect(openedQueuedPayload(undefined, SITE, later)).toMatchObject({
+      ...PAYLOAD,
+      traceparent: "00-abc-def-01",
+    });
+    expect(openedQueuedPayload(undefined, SITE, JSON.stringify({ input: 1 }))).toBeUndefined();
+    expect(openedQueuedPayload(undefined, SITE, "{not json")).toBeUndefined();
+    expect(openedQueuedPayload(undefined, SITE, JSON.stringify([1, 2]))).toBeUndefined();
+  });
+
+  it("each seal is its own: the same payload sealed twice differs", () => {
+    expect(queuedPayloadOf({ key: "k" }, SITE, PAYLOAD)).not.toBe(
+      queuedPayloadOf({ key: "k" }, SITE, PAYLOAD),
+    );
+  });
+});

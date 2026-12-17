@@ -1,12 +1,15 @@
 import type { Milliseconds, Ttl } from "../units/index.js";
 import type {
+  ExecutionInputOf,
   ExecutionOptionOf,
   StartExecutionOf,
   StartTenantOf,
   TenantOptionOf,
 } from "../flow/generated-types.js";
 import type { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
-import type { ExecutionOptions } from "./types.js";
+import type { Class } from "../components/injection.js";
+import type { PauseCallerOptions, ExecutionOptions, ResumeRequest } from "./types.js";
+import type { TenantPointArgs } from "./tenant-args.js";
 
 /**
  * What `app.enqueue` and `app.enqueueResume` take and answer (#1614, ADR-0045): a root execution accepted into the
@@ -61,4 +64,29 @@ export interface EnqueuedResume {
   readonly threadId: string;
   readonly tenantId: string;
   readonly status: "recorded";
+}
+
+/** The calls of `App` that take work in and run none of it in this process (#1614): any role may make them. */
+export interface EnqueueCommands<TApp> {
+  /**
+   * Accepts a root execution into the durable root queue and answers at once (#1614, ADR-0045): the input and the contexts are
+   * checked and sealed, the inline files offloaded, the root queued — with an `idempotencyKey` once per `(tenant, key)`: the
+   * same input answers the first one's ids with `deduplicated: true`, another is `IdempotencyError.KeyConflict` — its
+   * thread and its `queued` record written, and a worker (`ExecutionRole.Worker` or `All`) claims and runs it. Takes no
+   * lease and runs no step in this process: any role may call it.
+   */
+  enqueue<TStart extends Class>(
+    start: TStart,
+    input: ExecutionInputOf<InstanceType<TStart>>,
+    ...options: EnqueueOptionsArgs<InstanceType<TStart>>
+  ): Promise<EnqueuedExecution>;
+  /**
+   * Records an answer of a pause without moving its tree (#1614): the first phase of `app.resume` — who answers, the
+   * decision validated, `Pending → Resolved` — and wakes the workers; a worker continues the tree. Takes no lease: any
+   * role may call it, an `Ingress` one included.
+   */
+  enqueueResume(
+    request: ResumeRequest,
+    ...options: TenantPointArgs<TApp, PauseCallerOptions>
+  ): Promise<EnqueuedResume>;
 }

@@ -59,8 +59,8 @@ describe("#834 AC1: one retention group", () => {
   });
 });
 
-describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, handleSignals and processEnv only", () => {
-  it("its options are those six", () => {
+describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, handleSignals, processEnv and the role only", () => {
+  it("its options are those seven", () => {
     expectTypeOf<keyof CreateAppOptions>().toEqualTypeOf<
       | "profile"
       | "meterProvider"
@@ -68,6 +68,7 @@ describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, ha
       | "loggerProvider"
       | "handleSignals"
       | "processEnv"
+      | "role"
     >();
     expectTypeOf<CreateAppOptions["handleSignals"]>().toEqualTypeOf<boolean | undefined>();
     expectTypeOf<CreateAppOptions["processEnv"]>().toEqualTypeOf<NodeJS.ProcessEnv | undefined>();

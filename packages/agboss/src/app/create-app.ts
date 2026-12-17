@@ -42,7 +42,7 @@ import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
 import { expireRootOf, type ExpireRoot } from "./expire-root.js";
 import { recoverRootOf, type RecoverRoot } from "./recover-root.js";
 import { treeToolsOf, treeQuestionAnswersOf } from "./child-deps.js";
-import { resumeOf } from "./resume.js";
+import { intakeCallsOf } from "./intake-calls.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
 import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
@@ -196,8 +196,8 @@ export async function buildApp(
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
+    ...intakeCallsOf({ deps, bundle, contexts, parts, inline, admit, accepting, byId, resuming }),
     ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
-    resume: resumeOf(resuming),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),
     close: async () => {

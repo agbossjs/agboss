@@ -11,6 +11,8 @@ import { ValidationError } from "../core/error-families/effect-errors.js";
 export enum TenantOperation {
   Execute = "execute",
   Resume = "resume",
+  Enqueue = "enqueue",
+  EnqueueResume = "enqueueResume",
   Cancel = "cancel",
   Stop = "stop",
   Pause = "pause",

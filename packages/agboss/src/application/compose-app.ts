@@ -70,6 +70,18 @@ const foregroundOf = (
   },
 });
 
+/** `enqueue` and `enqueueResume` take no lease and run no step here: every role may call them (#1614). */
+const intakeOf = (
+  starts: ReadonlyMap<Class, BuiltApp>,
+  first: BuiltApp,
+  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
+): Pick<AnyTenantApp, "enqueue" | "enqueueResume"> => ({
+  enqueue: (start, input, ...options) =>
+    (starts.get(start) ?? first).app.enqueue(start, input, ...options),
+  enqueueResume: async (request, options) =>
+    (await ofPause(request.pauseId, options?.tenantId)).app.enqueueResume(request, options),
+});
+
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
@@ -183,6 +195,7 @@ export function composeApp(
           (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
         ),
     }),
+    ...intakeOf(starts, first, ofPause),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),

@@ -73,6 +73,19 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
   },
 });
 
+/** The calls that take work in without running it (#1614), gated: a root names its tenant in its `tenant` values, an answer by `tenantId`. */
+const intakeOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
+  enqueue: async (start, input, ...options) => {
+    const given = options[0] as { readonly tenant?: unknown } | undefined;
+    need(TenantOperation.Enqueue, tenantIdOfValues(given?.tenant));
+    return app.enqueue(start, input, ...options);
+  },
+  enqueueResume: async (request, options) => {
+    need(TenantOperation.EnqueueResume, tenantIdOf(options));
+    return app.enqueueResume(request, options);
+  },
+});
+
 /** An operator's directive (#1529), gated: it names the tenant of the thread it steers. */
 function steerOf(app: AnyTenantApp, need: Need): Partial<AnyTenantApp> {
   return {
@@ -134,5 +147,11 @@ export function tenantGated(tenanted: boolean, app: AnyTenantApp): AnyTenantApp 
   const need: Need = (operation, named) => {
     checkedTenant(true, operation, named);
   };
-  return { ...app, ...pointCallsOf(app, need), ...steerOf(app, need), ...readsOf(app, need) };
+  return {
+    ...app,
+    ...pointCallsOf(app, need),
+    ...steerOf(app, need),
+    ...readsOf(app, need),
+    ...intakeOf(app, need),
+  };
 }
