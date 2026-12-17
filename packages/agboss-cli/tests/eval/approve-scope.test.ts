@@ -1,6 +1,11 @@
 /** #1589: what `eval approve` and `eval deprecate` refuse for the nodes and the cases an intent change names. */
 import { describe, expect, it } from "vitest";
-import { ChangeKind, type IntentChange, type VerifiedRecord } from "@agboss/core/internal";
+import {
+  ChangeKind,
+  type IntentChange,
+  type ItemStatus,
+  type VerifiedRecord,
+} from "@agboss/core/internal";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { CliError } from "../../src/cli/errors.js";
 import {
@@ -84,10 +89,11 @@ describe("what an item was when it was approved", () => {
   });
 
   it("the active cases of a suite are its signed cases that no retirement closed, sorted", () => {
-    const status = (itemId: string, changeKind: ChangeKind) => ({
-      itemId,
-      heads: [asFixture<VerifiedRecord>({ entry: { changeKind } })],
-    });
+    const status = (itemId: string, changeKind: ChangeKind) =>
+      asFixture<ItemStatus>({
+        itemId,
+        heads: [asFixture<VerifiedRecord>({ entry: { changeKind } })],
+      });
     expect(
       activeCaseIdsOf(
         asFixture([
@@ -96,7 +102,7 @@ describe("what an item was when it was approved", () => {
           status("case:s/gone", ChangeKind.Retire),
           status("case:other/x", ChangeKind.Structural),
           status("suite-policy:s", ChangeKind.Structural),
-          { itemId: "case:s/new", heads: [] },
+          asFixture<ItemStatus>({ itemId: "case:s/new", heads: [] }),
         ]),
         "s",
       ),

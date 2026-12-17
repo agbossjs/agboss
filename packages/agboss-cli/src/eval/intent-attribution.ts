@@ -20,6 +20,7 @@ import { CliError } from "../cli/errors.js";
 import { applicationPathOf } from "../cli/application-path.js";
 import { affectedReasonsOf } from "./affected.js";
 import { analyse, type Analysis } from "./approve-analysis.js";
+import { scopeFactsOf } from "./intent-scope-facts.js";
 import { baseRefOf, textAtRef } from "./baseline-presence.js";
 import { driftOfFailed } from "./drift-cli.js";
 import type { CompactBaselineSection } from "./baseline-compact.js";
@@ -167,8 +168,7 @@ export function attributionsFor(
         manifestChanged,
         drift: driftOfFailed(report, one.name, manifestChanged, correlated),
         expectation,
-        cohorts: one.cohorts ?? found.cohorts.get(itemId) ?? ["*"],
-        ...scopeFactsOf(found, itemId),
+        ...scopeFactsOf(found, itemId, one.cohorts),
         drafts,
       }),
     );
