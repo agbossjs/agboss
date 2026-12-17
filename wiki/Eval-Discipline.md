@@ -140,3 +140,7 @@ input, an output or a model's text. `result.notified` says what was opened and c
 `agboss create` writes `gates.yaml` with the four triggers and, commented out, the model-switch gate, a period limit
 and a notified schedule; the pull-request workflow is `.github/workflows/agboss-gate.yml` ([CI](CI)). A model-switch
 workflow runs on a pull request that changes `src/config/**`, with the shadow replay as the step before the gate.
+
+## Comparison with Promptfoo, DeepEval and Langfuse
+
+Where these gates differ from the CI gates of Promptfoo, DeepEval and Langfuse, with a source for every cell and the date it was verified, is written down in [docs/comparison.md](https://github.com/agbossjs/agboss/blob/main/docs/comparison.md).
