@@ -463,6 +463,35 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     });
   });
 
+  it("#1624 AC2: an operator's actor names the Paused row instead of ownerId, and a cancel of a held thread is the operator's (actor + anyOwner, no ownerId)", async () => {
+    clock.at = T0;
+    const { surface, leases, calls } = spied(plain);
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+    const operator = { id: "sre-oncall", orgId: "ops" };
+
+    await liftHeldIn(surface, { executionId: "run-a", ownerId: "ops", actor: operator });
+    expect(calls.clear[0]?.[1]).toMatchObject({ actor: "sre-oncall" });
+
+    await leases.raiseFrameworkHold(tree("run-b"), { reason: HoldReason.CheckpointUnreadable });
+    const seen: unknown[] = [];
+    await cancelHeldIn(
+      surface,
+      { executionId: "run-b", actor: operator, ownerId: "ops" },
+      (_t, options) => {
+        seen.push(options);
+        return Promise.resolve({ cancelled: true });
+      },
+    );
+    expect(seen).toStrictEqual([
+      {
+        tenantId: "default",
+        actor: operator,
+        anyOwner: true,
+        heldBy: { rootExecutionId: "run-b", holdEpoch: 1 },
+      },
+    ]);
+  });
+
   it("a cancel gives app.cancel exactly the options it has", async () => {
     clock.at = T0;
     const { surface, leases } = spied(plain);

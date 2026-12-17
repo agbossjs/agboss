@@ -950,6 +950,8 @@ export const cutoffDigestOf: (batchIds: readonly string[]) => string;
 // @public
 export interface DatabaseMigrationRun extends StorageMigration {
     readonly backend: string;
+    readonly dryRun: boolean;
+    readonly report?: StorageSchemaReport | undefined;
 }
 
 // @public
@@ -2413,6 +2415,9 @@ export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[]
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
+export function inspectedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv): Promise<StorageSchemaReport | undefined>;
+
+// @public
 export const INTENT_CHANGES_DIR = "eval-suites/intent-changes";
 
 // @public
@@ -3543,6 +3548,9 @@ export function referencedVariablesOf(assembled: AssembledApplication): readonly
 
 // @public
 export function referencesOf(assembled: AssembledApplication): readonly OwnedReference[];
+
+// @public
+export function refusalOfMigration(report: StorageSchemaReport, options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">): StoreError | undefined;
 
 // @public
 export interface RegisteredSigner {

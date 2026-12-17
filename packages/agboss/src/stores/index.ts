@@ -188,11 +188,16 @@ export type {
 // settings a connection reads once its application started
 export {
   defineStorageDriver,
+  MigrationSafety,
   StorageRole,
   type ClusterDriver,
   type DatabaseDriver,
   type DriverSettings,
+  type MigrationStepInfo,
   type ObjectDriver,
+  type SchemaRolloutState,
+  type StorageInspectSchema,
+  type StorageSchemaReport,
   type StorageDriver,
   type StorageDriverSpec,
   type StorageMigrate,

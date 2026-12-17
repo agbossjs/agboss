@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { env } from "../environments/env-readers.js";
 import type { EnvRef, SecretRef } from "../environments/env-ref.js";
 import { secret } from "../environments/secret.js";
+import { inspectedSqliteSchema } from "../infrastructure/sqlite/sqlite-schema-report.js";
 import { InMemoryFileRepository } from "../infrastructure/in-memory-file.repository.js";
 import { LocalDiskFileRepository } from "../infrastructure/local-disk-file.repository.js";
 import { S3FileRepository } from "../infrastructure/s3/s3-file.repository.js";
@@ -78,6 +79,7 @@ const sqlite = (
     backend: "sqlite",
     describes,
     settings: settings as { readonly kind: string },
+    inspectSchema: (resolved) => Promise.resolve(inspectedSqliteSchema(resolved.path)),
     providers: SQLITE_STORES,
     leaseStore: SqliteExecutionLeaseRepository,
     coordinationStores: [

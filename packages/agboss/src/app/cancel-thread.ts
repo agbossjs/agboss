@@ -2,9 +2,10 @@ import type { ThreadKey } from "./live-runs.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
-import { checkedCallerId, checkedTenantId } from "../flow/context/context-values.js";
+import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { type ThreadAccess } from "../run/thread.js";
+import { NO_CALLER, operatorCallerOf } from "./operator-caller.js";
 import type { CancelParts } from "./cancel-requests.js";
 import { remoteCancel } from "./cancel-remote.js";
 import { cancelTransitionOf } from "./cancel-marks.js";
@@ -36,20 +37,25 @@ export async function cancelThread(
   const { live, paused } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
   const request = { operation: ExecutionOperation.Cancel, ...thread };
+  let caller = NO_CALLER;
   await parts.admit(request, () => {
     // #552: the tenant id and the thread id are a key's text, as at execute — refused, never echoed
     checkedTenantId(thread.tenantId);
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    checkedCallerId("CancelOptions", "ownerId", options.ownerId); // #589
-    return parts.known({ ...thread, ownerId: options.ownerId });
+    caller = operatorCallerOf("CancelOptions", thread.tenantId, options); // #589, #1624
+    return parts.known({
+      ...thread,
+      ownerId: caller.ownerId,
+      ...(caller.anyOwner ? { anyOwner: true as const } : {}),
+    });
   });
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy
   const reason = await maskedOperatorReason(parts.deps, options.reason);
   // #909: the cancel is durable — fencing every instance — before the run here is aborted; a
   // failed write rejects the cancel, nothing aborted (a retry is idempotent)
   const transition = cancelTransitionOf(thread, {
-    ownerId: options.ownerId ?? null,
+    ownerId: caller.audit ?? null,
     reason,
   });
   const { heldBy } = options;
@@ -61,10 +67,16 @@ export async function cancelThread(
     return { cancelled: true };
   }
   // paused (its run in the shared store): withdrawn, undone (#340), cancelled — after the undo
-  if (await cancelledPaused(parts, thread, heldBy?.rootExecutionId, { ...options, reason }))
+  if (
+    await cancelledPaused(parts, thread, heldBy?.rootExecutionId, {
+      ...options,
+      ownerId: caller.audit,
+      reason,
+    })
+  )
     return { cancelled: true };
   const bound = heldBy === undefined ? [] : ([heldBy] as const);
-  return { cancelled: await remoteCancel(parts, thread, options.ownerId, reason, ...bound) };
+  return { cancelled: await remoteCancel(parts, thread, caller.audit, reason, ...bound) };
 }
 
 /**
