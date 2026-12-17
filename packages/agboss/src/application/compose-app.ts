@@ -27,6 +27,7 @@ import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
 import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
+import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
  * The app of an application instance (#261): `execute` runs the workflow its start belongs to (a
@@ -69,35 +70,47 @@ export interface InstanceSurface
   readonly outboundCalls: OutboundCallRepository;
   /** `app.executionExpectations` (#1550): the instance's window of ended executions. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** The instance's log pipeline (#1610): `app.flushLogs()`, and what a call settles before it returns. */
+  readonly logs?: LogPipeline | undefined;
 }
+
+/**
+ * A call that returns only once the entries its steps logged are written (#1610): a caller reads the
+ * log or the provider's records right after `await app.execute(…)`.
+ */
+const logsSettled =
+  (logs: LogPipeline | undefined) =>
+  async <TResult>(call: () => Promise<TResult>): Promise<TResult> => {
+    try {
+      return await call();
+    } finally {
+      await logs?.settled();
+    }
+  };
 
 /** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
 const threadCallsOf = (
   ofThread: (thread: string, tenantId?: string) => Promise<BuiltApp>,
+  settled: ReturnType<typeof logsSettled>,
 ): Pick<AnyTenantApp, "cancel" | "stop" | "pause" | "unpause" | "steer"> => ({
   cancel: async (threadId, options) =>
-    (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
+    settled(async () =>
+      (await ofThread(threadId, options?.tenantId)).app.cancel(threadId, options),
+    ),
   stop: async (threadId, options) =>
-    (await ofThread(threadId, options?.tenantId)).app.stop(threadId, options),
+    settled(async () => (await ofThread(threadId, options?.tenantId)).app.stop(threadId, options)),
   pause: async (threadId, options) =>
     (await ofThread(threadId, options?.tenantId)).app.pause(threadId, options),
   unpause: async (threadId, options) =>
-    (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
+    settled(async () =>
+      (await ofThread(threadId, options?.tenantId)).app.unpause(threadId, options),
+    ),
   steer: async (threadId, options) =>
     (await ofThread(threadId, options.tenantId)).app.steer(threadId, options),
 });
 
-export function composeApp(
-  assembled: AssembledApplication,
-  workflows: readonly BuiltApp[],
-  surface: InstanceSurface,
-  processEnv: NodeJS.ProcessEnv = process.env,
-): AnyTenantApp {
-  const { stop, warnings } = surface;
-  const [first] = workflows;
-  // the assembly rejects an application without workflows
-  if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
-  const starts = startsOf(workflows);
+/** Which workflow a tenant's thread and a tenant's pause belong to: the first for what no workflow knows. */
+function routesOf(workflows: readonly BuiltApp[], first: BuiltApp) {
   /** The workflow a tenant's thread belongs to; an unknown thread goes to the first, which rejects it. */
   const ofThread = async (thread: string, tenantId = DEFAULT_TENANT_ID): Promise<BuiltApp> => {
     for (const workflow of workflows) {
@@ -114,6 +127,22 @@ export function composeApp(
       return ofThread(pause.threadId, tenantId);
     return workflows.find((workflow) => workflow.deps.config.name === pause?.workflow) ?? first;
   };
+  return { ofThread, ofPause };
+}
+
+export function composeApp(
+  assembled: AssembledApplication,
+  workflows: readonly BuiltApp[],
+  surface: InstanceSurface,
+  processEnv: NodeJS.ProcessEnv = process.env,
+): AnyTenantApp {
+  const { stop, warnings } = surface;
+  const settled = logsSettled(surface.logs);
+  const [first] = workflows;
+  // the assembly rejects an application without workflows
+  if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
+  const starts = startsOf(workflows);
+  const { ofThread, ofPause } = routesOf(workflows, first);
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
     version: assembled.version,
@@ -123,12 +152,15 @@ export function composeApp(
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
     execute: async (start, input, ...options) =>
-      (starts.get(start) ?? first).app.execute(start, input, ...options),
+      settled(async () => (starts.get(start) ?? first).app.execute(start, input, ...options)),
     resume: async (request, options) =>
-      (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
+      settled(async () =>
+        (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
+      ),
     ...pauseCallsOf(ofPause),
-    ...threadCallsOf(ofThread),
+    ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
+    flushLogs: async () => surface.logs?.flush(),
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...feedbackCallOf({ history: surface.executionHistory, workflows }),
@@ -177,6 +209,7 @@ export function instanceAppOf(
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    logs: parts.logs,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);

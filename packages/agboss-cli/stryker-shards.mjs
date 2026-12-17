@@ -57,6 +57,11 @@ export const SHARDS = {
       "src/eval/source-digest/{grammar,grammar-*,bare-names,framework-names,opaque,unvouched,sourced,types}.ts",
     ],
   },
+  // #1610: the warning `[log.raw-console]` — which component writes to the global console, through which helper
+  "raw-console": {
+    configFile: "vitest.mutation-raw-console.config.ts",
+    mutate: ["src/analysis/console-check.ts", "src/cli/check-raw-console.ts"],
+  },
   // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
   // way to change what a case reaches and keep its digest
   "source-digest-closure": {

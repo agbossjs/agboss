@@ -133,6 +133,10 @@ export function applicationPiiMaskOf(
   return {
     value: (data) => mask.value(data),
     text: (line) => mask.text(line),
+    get isSyncOnly() {
+      return mask.isSyncOnly;
+    },
+    valueNow: (data) => (mask.valueNow === undefined ? data : mask.valueNow(data)),
     traceData: (data) => mask.traceData(data),
     withWorkflow: (workflow) => {
       if (workflow === undefined) return;

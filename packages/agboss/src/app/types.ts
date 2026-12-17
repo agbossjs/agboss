@@ -346,6 +346,13 @@ export interface App<TApp = unknown>
    */
   close(options?: CloseOptions): Promise<void>;
   /**
+   * Resolves when every entry logged so far is written (#1610): the `StepLogger` and `Logger` entries
+   * of the steps — masked in the order of the calls, a project's asynchronous `@PiiPolicy` detector
+   * included — handed to the `Logger` and the `loggerProvider`, which is flushed too. A call that
+   * runs steps (`execute`, `resume`, `cancel`, `stop`, `unpause`) and `close()` do it before they return.
+   */
+  flushLogs(): Promise<void>;
+  /**
    * The liveness probe (#300): no network, no database — the instance (`Unhealthy`, `stopping`,
    * from `close()` on) and its recovery loop (`Unhealthy` when its last sweep is older than three
    * sweep intervals). Never rejects.

@@ -6,6 +6,7 @@ import { GATE_EVAL_CODES } from "./cli-codes-gate-eval.js";
 import { TRIAGE_CODES } from "./cli-codes-triage.js";
 import { SOURCE_CODES } from "./cli-codes-source.js";
 import { SUPPLY_CHAIN_CODES } from "./cli-codes-supply-chain.js";
+import { LOG_CODES } from "./cli-codes-log.js";
 import type { CliErrorKind } from "./errors.js";
 
 /**
@@ -207,5 +208,6 @@ export const CLI_CODES: readonly CliCode[] = [
   ...RUN_CODES,
   ...GATE_EVAL_CODES,
   ...SUPPLY_CHAIN_CODES,
+  ...LOG_CODES,
   ...SOURCE_CODES,
 ];

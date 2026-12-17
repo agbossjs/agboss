@@ -27,6 +27,7 @@ export const PURE_FRAMEWORK: ReadonlySet<string> = new Set([
   "TenantContext",
   "ApplicationContext",
   "Metrics",
+  "StepLogger",
 ]);
 
 /** The ambient names that are I/O. */

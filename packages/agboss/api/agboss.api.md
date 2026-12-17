@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
@@ -560,6 +561,7 @@ export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, 
     close(options?: CloseOptions): Promise<void>;
     execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
     executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
+    flushLogs(): Promise<void>;
     getExecution(executionId: string, ...options: TenantPointArgs<TApp>): Promise<ExecutionHistoryRecord | undefined>;
     getStatusHistory(threadId: string, ...options: TenantPointArgs<TApp>): Promise<readonly ThreadStatusTransition[]>;
     hasTool(name: string): boolean;
@@ -2408,6 +2410,7 @@ export function createApp<TApplication extends Class>(application: ApplicationCl
 // @public
 export interface CreateAppOptions {
     readonly handleSignals?: boolean;
+    readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
@@ -5800,6 +5803,24 @@ export interface JoinStep {
 }
 
 // @public
+export type JsonLogDialect = "standard" | "gcp";
+
+// @public
+export class JsonLogger extends Logger {
+    constructor(options?: JsonLoggerOptions);
+    static configure(options: JsonLoggerOptions): Class<Logger>;
+    // (undocumented)
+    write(entry: LogEntry): void;
+}
+
+// @public
+export interface JsonLoggerOptions {
+    readonly dialect?: JsonLogDialect;
+    readonly gcpProjectId?: string;
+    readonly stream?: Pick<NodeJS.WritableStream, "write">;
+}
+
+// @public
 export type JsonPrimitive = string | number | boolean | null;
 
 // @public
@@ -6297,19 +6318,60 @@ export interface LocalDiskDriverOptions {
 }
 
 // @public
+export type LogAttributePrimitive = string | number | boolean | null;
+
+// @public
+export type LogAttributes = Readonly<Record<string, LogAttributeValue>>;
+
+// @public
+export type LogAttributeValue = LogAttributePrimitive | readonly LogAttributeValue[] | {
+    readonly [key: string]: LogAttributeValue;
+};
+
+// @public
 export interface LogEntry {
+    readonly attributes?: LogAttributes;
+    readonly buildId?: string;
+    readonly callId?: string;
     readonly code: string;
+    // (undocumented)
+    readonly copyNumber?: number;
     readonly executionId?: string;
+    readonly instanceId?: string;
+    // (undocumented)
+    readonly itemIndex?: number;
+    readonly leaseToken?: number;
     // (undocumented)
     readonly level: LogLevel;
     readonly message: string;
+    readonly nodeId?: string;
+    readonly parentExecutionId?: string;
+    readonly rootExecutionId?: string;
+    readonly spanId?: string;
     readonly tenantId?: string;
+    // (undocumented)
+    readonly threadId?: string;
     readonly time: Date;
+    readonly traceFlags?: number;
+    readonly traceId?: string;
+    // (undocumented)
+    readonly visitNumber?: number;
+    readonly workflow?: string;
 }
 
 // @public
 export abstract class Logger {
     abstract write(entry: LogEntry): void;
+}
+
+// @public
+export interface LoggingAdapter {
+    // (undocumented)
+    forceFlush?(): Promise<void>;
+    // (undocumented)
+    readonly loggerProvider: OtelLoggerProvider;
+    // (undocumented)
+    shutdown?(): Promise<void>;
 }
 
 // @public
@@ -7174,6 +7236,40 @@ export interface OptionalWrapper<TInner extends OptionalInnerShape = OptionalInn
     readonly inner: TInner;
     // (undocumented)
     readonly kind: Wrapper.Optional;
+}
+
+// @public
+export type OtelAnyValue = string | number | boolean | null | undefined | Uint8Array | OtelAnyValue[] | {
+    [key: string]: OtelAnyValue;
+};
+
+// @public
+export interface OtelLogger {
+    // (undocumented)
+    emit(record: OtelLogRecord): void;
+}
+
+// @public
+export interface OtelLoggerProvider {
+    // (undocumented)
+    getLogger(name: string, version?: string): OtelLogger;
+}
+
+// @public
+export interface OtelLogRecord {
+    // (undocumented)
+    readonly attributes?: Record<string, OtelAnyValue>;
+    // (undocumented)
+    readonly body?: string;
+    readonly context?: Context;
+    // (undocumented)
+    readonly observedTimestamp?: Date | number;
+    // (undocumented)
+    readonly severityNumber?: number;
+    // (undocumented)
+    readonly severityText?: string;
+    // (undocumented)
+    readonly timestamp?: Date | number;
 }
 
 // @public
@@ -10310,6 +10406,17 @@ export enum StepKind {
 }
 
 // @public
+export type StepLogAttributes = Readonly<Record<string, unknown>>;
+
+// @public
+export class StepLogger {
+    debug(code: string, message: string, attributes?: StepLogAttributes): void;
+    error(code: string, message: string, attributes?: StepLogAttributes): void;
+    info(code: string, message: string, attributes?: StepLogAttributes): void;
+    warn(code: string, message: string, attributes?: StepLogAttributes): void;
+}
+
+// @public
 export interface StepRecord {
     readonly callId: string | undefined;
     readonly compensates?: StepRecord;
@@ -12824,6 +12931,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "level".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "itemIndex".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "copyNumber".
 // src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "write".
 // src/infrastructure/mesh-request.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/mesh-request.repository.ts - (ae-undocumented) Missing documentation for "peer".
@@ -13027,6 +13138,18 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "DecisionAnswer".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "state".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "questions".
+// src/logging/json-logger.ts - (ae-undocumented) Missing documentation for "write".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "timestamp".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "observedTimestamp".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "severityNumber".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "severityText".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "body".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "attributes".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "emit".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "getLogger".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "loggerProvider".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "forceFlush".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "shutdown".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "strategy".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "strategy".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "summaryQueueLength".

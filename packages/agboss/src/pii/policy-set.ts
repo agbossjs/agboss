@@ -2,7 +2,7 @@ import { PiiError } from "../core/error-families/limit-errors.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
-import { PiiFileAction } from "./pii-policy.decorator.js";
+import { isCustomPolicy, PiiFileAction } from "./pii-policy.decorator.js";
 import { maskedText, withoutOverlaps, type MaskedText, type PiiFinding } from "./masking.js";
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
@@ -88,6 +88,15 @@ export class PiiPolicySet {
   /** Whether nothing is masked here. */
   get isEmpty(): boolean {
     return this.policies.length === 0 && this.values.length === 0;
+  }
+
+  /**
+   * Whether a project's own detector is among the policies (#1610): its `findMatches` may answer later
+   * than the call (a promise), which only `mask` waits for — `maskNow` drops it. A log entry is masked
+   * at once only where none is: declarative format rules and the sensitive values.
+   */
+  get hasAsyncDetector(): boolean {
+    return this.policies.some((policy) => isCustomPolicy(policy.meta));
   }
 
   /**

@@ -5,7 +5,7 @@ import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import { DetectionMode } from "./runtime-policy.js";
-import { mappedStringsAsync } from "./strings.js";
+import { mappedStrings, mappedStringsAsync } from "./strings.js";
 import { BaseMessage } from "../langchain-adapter/messages.js";
 import { maskedMessageOf } from "./message-mask.js";
 
@@ -23,6 +23,13 @@ export interface ObservabilityMask {
   text(text: string): string;
   /** A trace attribute: JSON text masked as its value, any other text as text. */
   traceData(data: unknown): Promise<unknown>;
+  /**
+   * Whether `valueNow` masks everything `value` does (#1610): no project detector among the policies,
+   * whose answer may come later than the call. Absent = not known: the log takes the async path.
+   */
+  readonly isSyncOnly?: boolean;
+  /** A JSON-like value masked at once, as `value` is when `isSyncOnly` (the log's fast path). */
+  valueNow?(value: unknown): unknown;
 }
 
 /** The context classes whose `sensitive` fields a trace of the state masks. */
@@ -133,6 +140,11 @@ export function observabilityMaskOf(
   return {
     value,
     text,
+    isSyncOnly: !set.hasAsyncDetector,
+    valueNow: (data) => {
+      const shown = redactedFilesIn(data);
+      return set.isEmpty ? shown : mappedStrings(shown, text);
+    },
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);
@@ -157,6 +169,8 @@ function filesShownInText(text: string): string {
 export const NO_OBSERVABILITY_MASK: ObservabilityMask = {
   value: (data) => Promise.resolve(redactedFilesIn(data)),
   text: (line) => line,
+  isSyncOnly: true,
+  valueNow: (data) => redactedFilesIn(data),
   traceData: (data) =>
     Promise.resolve(typeof data === "string" ? filesShownInText(data) : redactedFilesIn(data)),
 };

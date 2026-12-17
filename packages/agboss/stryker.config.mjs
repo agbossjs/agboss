@@ -94,6 +94,14 @@ export const SHARDS = {
   "fence-tree": ranges.fenceTreeShard(),
   "fence-workers": ranges.fenceWorkersShard(),
   "fence-config": ranges.fenceConfigShard(),
+  // #1610: the structured log — the pipeline that stamps, masks and orders an entry, the step logger, the JSON line, the OTel bridge
+  logging: {
+    configFile: "vitest.mutation-logging.config.ts",
+    mutate: [
+      "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
+      "src/pii/masked-logger.ts",
+    ],
+  },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),

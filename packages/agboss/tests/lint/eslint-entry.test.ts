@@ -90,6 +90,7 @@ describe("#388 S2: the agboss/eslint entry", () => {
       "no-direct-time",
       "no-internal-import",
       "no-process-env",
+      "no-raw-console",
     ]);
   });
 });
