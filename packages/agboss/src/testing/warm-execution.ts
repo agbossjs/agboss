@@ -1,0 +1,53 @@
+import { lazyLoad } from "../infrastructure/clock.js";
+
+/**
+ * The modules the core loads on first use (`lazyLoad(import(…))`) that every test which starts an
+ * application and runs an execution loads (#1650). Under vitest a first load goes through vite's
+ * module runner, and a project's tests run the core inlined (`agbossVitest()`): the first
+ * `app.execute` of a test file loaded about a hundred and fifty modules, inside the test's own 5 s
+ * (0.4 s on a developer machine, over 5 s on a loaded CI runner: "Test timed out in 5000ms" on the
+ * first test of a cold file). Loading them in the setup file moves the same work out of the test's
+ * time budget; it does not make it smaller, and a file that never executes pays for it too, which is
+ * why the preset asks for it (`AGBOSS_WARM_EXECUTION`) and the core's own tests do not.
+ *
+ * One entry per module that a `lazyLoad` loads; each pulls its own static imports with it. A module
+ * missing from the list is only loaded later, never wrongly.
+ */
+
+/** The environment variable with which a project's preset asks the setup file for the warm-up. */
+export const WARM_EXECUTION_VARIABLE = "AGBOSS_WARM_EXECUTION";
+
+/**
+ * Loads the modules an execution loads lazily, one after the other. Started all at once they never
+ * finished under vitest (measured, #1650): they import each other, and the imports wait for each other.
+ */
+export async function warmExecution(): Promise<void> {
+  for (const load of [
+    () => lazyLoad(import("../app/audit-log.js")),
+    () => lazyLoad(import("../app/budgets-of.js")),
+    () => lazyLoad(import("../app/cancel-requests.js")),
+    () => lazyLoad(import("../app/cancel-watch.js")),
+    () => lazyLoad(import("../app/ended-expectations.js")),
+    () => lazyLoad(import("../app/erase-data.js")),
+    () => lazyLoad(import("../app/pause-notice-delivery.js")),
+    () => lazyLoad(import("../app/steer-end.js")),
+    () => lazyLoad(import("../application/hold-policy-wiring.js")),
+    () => lazyLoad(import("../application/instance-expectations.js")),
+    () => lazyLoad(import("../application/instance-steps.js")),
+    () => lazyLoad(import("../application/start-workflows.js")),
+    () => lazyLoad(import("../files/guarded-files.js")),
+    () => lazyLoad(import("../flow/runtime/compensation/unwinding-marks.js")),
+    () => lazyLoad(import("../flow/runtime/runners/answer-guard.js")),
+    () => lazyLoad(import("../graph/agent-loop/call-reminders.js")),
+    () => lazyLoad(import("../graph/agent-loop/reminder-envelope.js")),
+    () => lazyLoad(import("../graph/agent-loop/steer-delivery.js")),
+    () => lazyLoad(import("../graph/agent-loop/tool-error-hooks.js")),
+    () => lazyLoad(import("../health/application-health.js")),
+    () => lazyLoad(import("../infrastructure/outbound-call-changes.js")),
+    () => lazyLoad(import("../infrastructure/sqlite/sqlite-erasure-claim.js")),
+    () => lazyLoad(import("../infrastructure/sqlite/sqlite-steer.js")),
+    () => lazyLoad(import("../manifest/start-check.js")),
+    () => lazyLoad(import("../tools/mcp/connect.js")),
+  ])
+    await load();
+}

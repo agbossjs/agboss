@@ -13,6 +13,7 @@ const CORE = /@agboss\//;
 describe("AC5: agbossVitest() inlines AGBoss and registers its setup file", () => {
   it("AC5: with no options it gives the inlined core and the setup file only", () => {
     expect(agbossVitest()).toEqual({
+      env: { AGBOSS_WARM_EXECUTION: "1" },
       setupFiles: [SETUP],
       server: { deps: { inline: [CORE] } },
     });
@@ -125,5 +126,20 @@ describe("#891: a store package shares the test's core", () => {
       "/app/node_modules/@agboss/postgres/dist/index.js",
     ])
       expect(patterns.some((pattern) => pattern.test(file))).toBe(true);
+  });
+});
+
+describe("#1650: the preset asks the setup file to load what the first execution loads", () => {
+  it("AC1: the environment of the tests names the warm-up, beside the user's own variables", () => {
+    expect(agbossVitest({ env: { MODE: "ci" } }).env).toEqual({
+      AGBOSS_WARM_EXECUTION: "1",
+      MODE: "ci",
+    });
+  });
+
+  it('AC1: the user\'s own value of the variable wins: "0" turns the warm-up off', () => {
+    expect(agbossVitest({ env: { AGBOSS_WARM_EXECUTION: "0" } }).env).toEqual({
+      AGBOSS_WARM_EXECUTION: "0",
+    });
   });
 });
