@@ -97,6 +97,12 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
     return this.store.append(turn, context);
   }
+  appendIfRunAbsent(
+    turn: NewTurn,
+    context?: StatusContext,
+  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }> {
+    return this.store.appendIfRunAbsent(turn, context);
+  }
   complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
     return this.store.complete(turnId, outcome, context);
   }

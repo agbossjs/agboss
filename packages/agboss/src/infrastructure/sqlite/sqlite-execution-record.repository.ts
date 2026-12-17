@@ -98,6 +98,12 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   append(turn: NewTurn, context?: StatusContext): Promise<Turn> {
     return this.#records.append(turn, context);
   }
+  appendIfRunAbsent(
+    turn: NewTurn,
+    context?: StatusContext,
+  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }> {
+    return this.#records.appendIfRunAbsent(turn, context);
+  }
 
   complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
     return this.#records.complete(turnId, outcome, context);

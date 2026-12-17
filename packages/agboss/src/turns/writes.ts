@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import type { StatusLog } from "./status-log.js";
 import { recordTransitionOf, type StatusContext } from "./status-transition.js";
-import { storedTextOf } from "./schema.js";
+import { storedTextOf, toTurn } from "./schema.js";
 import type { Turn, TurnOutcome, TurnStore, TurnTree } from "./types.js";
 import type { TurnStatus } from "./types.js";
 
@@ -77,6 +77,15 @@ function insertTurn(db: DatabaseSync, t: Turn): void {
     t.runId,
     t.tenantId,
   );
+}
+
+/** The latest record a run of the tenant wrote (#808), read inside the caller's transaction; none for a record with no run. */
+function runRecordOf(db: DatabaseSync, tenantId: string, runId: string | null): Turn | undefined {
+  if (runId === null) return undefined;
+  const row = db
+    .prepare("SELECT * FROM terns WHERE tenant_id = ? AND run_id = ? ORDER BY rowid DESC LIMIT 1")
+    .get(tenantId, runId);
+  return row === undefined ? undefined : toTurn(row);
 }
 
 /** The thread of a Turn, read inside the caller's transaction (the history is the thread's). */
@@ -185,6 +194,30 @@ export function turnWrites(
           appendedStatus(log, now, t, t.status, context);
         });
         resolve(t);
+      }),
+  };
+}
+
+/** `appendIfRunAbsent` (#1614): a run's record written once, whoever of the ingress and the worker comes first. */
+export function appendOnceWrites(
+  db: DatabaseSync,
+  now: Now,
+  log: StatusLog,
+): Pick<TurnStore, "appendIfRunAbsent"> {
+  return {
+    // the check and the insert are one write transaction: of two instances exactly one inserts
+    appendIfRunAbsent: (turn, context) =>
+      new Promise((resolve) => {
+        resolve(
+          inWriteTransaction(db, () => {
+            const found = runRecordOf(db, turn.tenantId, turn.runId);
+            if (found !== undefined) return { turn: found, isNew: false };
+            const t: Turn = { ...turn, id: randomUUID(), createdAt: now().toISOString() };
+            insertTurn(db, t);
+            appendedStatus(log, now, t, t.status, context);
+            return { turn: t, isNew: true };
+          }),
+        );
       }),
   };
 }
