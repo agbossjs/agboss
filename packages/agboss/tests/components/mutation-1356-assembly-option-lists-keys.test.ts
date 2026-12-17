@@ -299,6 +299,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "previousSecret",
       "deps",
       "action",
+      "timeout",
     ],
   },
   RAG_KEYS: {

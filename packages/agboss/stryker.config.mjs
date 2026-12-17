@@ -100,6 +100,7 @@ export const SHARDS = {
     mutate: [
       "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
       "src/pii/masked-logger.ts",
+      "src/pii/detector-timeout.ts",
     ],
   },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel

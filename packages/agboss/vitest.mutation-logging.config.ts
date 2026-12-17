@@ -19,6 +19,7 @@ export default defineConfig({
       "tests/logging/step-logger-pii.test.ts",
       "tests/logging/otel-logger-bridge.test.ts",
       "tests/logging/masked-logger.test.ts",
+      "tests/logging/stuck-detector.test.ts",
     ],
   },
 });
