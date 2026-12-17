@@ -164,7 +164,11 @@ false`); a "not understood" call wins over an answer beside it. The framework's 
   sets it), a correction keeps the call's shape — no new key at any depth, no other kind of value,
   no list of another length; nested objects are laid over the call's —, and every decision's
   `overrideInput` pass the tool's own input strictly (an unknown key at any depth is refused,
-  never dropped). The kept record keeps the call as asked (`asked`) beside the decision. Tests:
+  never dropped). The kept record keeps the call as asked (`asked`) beside the decision. A
+  `@ToolApproval` with **no `input`** (it gates any tool, so the call's shape is unknown — #1656) is
+  read as an approval too, with the decisions `approve` and `refuse` only and no `overrideInput`: a yes
+  with a limit or a change ("ok but only up to $500") is not understood, never an approval of the call
+  as asked; name an `input` on the approval to get capped approvals. Tests:
   `mockModel(I).thenReturn(replyWith(ReplyInterpreterNotUnderstoodDto, { reason }))`. **For a tool approval the model may be a decision
   model** (Jev, #267 S124 a): it reads approve / refuse only — one `Decision.boolean("approved")` about
   the question and the reply (the same input message, as the decision's state), the interpreter's
