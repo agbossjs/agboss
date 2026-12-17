@@ -1445,8 +1445,17 @@ node of a suite of one node); `--cohort-wide` leaves `scope.cases` out. An
 **invariant** (a case tagged `invariant`/`security`, `isInvariant: true`) is never rewritten or retired, and
 no intent change names one (`[eval.intent-covers-invariant]`); stripping the flag in a change that rewrites the
 case fails the same way. `agboss gate check` holds all of it, whatever the signature says it was:
-`[eval.intent-required]`, `[eval.intent-not-approved]`, `[eval.intent-scope]`, `[eval.intent-edited]`,
-`[eval.intent-chain]`, `[eval.intent-invalid]`.
+`[eval.intent-required]`, `[eval.intent-not-approved]`, `[eval.intent-scope]`, `[eval.intent-after-record]`,
+`[eval.intent-edited]`, `[eval.intent-chain]`, `[eval.intent-invalid]`.
+
+An intent change is signed **before** the record that rewrites or retires an expectation under it (#1590, "first the
+migration file, then the data change"): the earliest valid, not revoked signature of the cited intent change at its
+current content must sit in a strictly earlier ledger batch than the record, and its signed `batch.timestamp` must not
+be later than the record's. Signing both in one batch, the intent after the record, two new lines swapped on a branch,
+or a timestamp that does not read all end in `[eval.intent-after-record]` (exit 7), naming both times and batch
+numbers; an intent signed, retired and then cited keeps `[eval.intent-not-approved]`. Git commit dates are never read
+(they move with a rebase), and neither is a run report. `agboss eval approve --intent` and `eval deprecate --intent`
+refuse, before the key is touched, on a machine whose clock is behind the time the intent change was signed.
 
 A **renamed suite or judge** keeps its approvals by one signature (#1031, decision 134): `agboss eval approve --rename <old=new> --reason <why>` signs, in one batch and one touch, a `rename` record for each old item beside the new item's own `structural` record (which replaces nothing); nothing in the ledger is edited, and the old item ends `retired`, not orphaned. `agboss gate check` holds each rename to the same item (`[eval.rename-invalid]`): it names the id it became and says why, its batch holds that item's record, the invariant flag and every cohort are kept, and no part that says what is right moved with the name (a change to be signed apart, under an intent change). A graph node renamed in the source is no ledger item: `eval migrate-cases --rename` moves its name in the suites' baselines and model cassettes and nothing is signed.
 

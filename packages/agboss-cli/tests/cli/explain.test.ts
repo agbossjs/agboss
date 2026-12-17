@@ -135,4 +135,14 @@ describe("agboss explain", () => {
     expect(call.code).toBe(2);
     expect(call.stderr).toContain("expected agboss explain <code>");
   });
+
+  it("#1590 AC5: explains eval.intent-after-record, why a retroactive intent is blocked and the way out", async () => {
+    const call = await agboss(["explain", "eval.intent-after-record"]);
+
+    expect(call.code).toBe(0);
+    expect(call.stdout).toContain("eval.intent-after-record");
+    expect(call.stdout).toContain("signed after the record");
+    expect(call.stdout).toContain("never from git");
+    expect(call.stdout).toContain("sign the intent change first");
+  });
 });

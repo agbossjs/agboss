@@ -115,6 +115,11 @@ export const USAGE_CODES: readonly CliCode[] = [
     "name the cohorts the change is for in scope.cohorts, the nodes in scope.nodes and the exact cases in scope.cases (<suite>/<case>; retiring a suite's policy needs every active case of the suite named); an invariant (Path Scope, compensation, budgets, tenancy, PII, a security case) is in no scope",
   ),
   usage(
+    "eval.intent-after-record",
+    "the intent change a record cites was signed after the record (or in the same batch, or at a later signed time): an intent change is signed before an expectation is rewritten or retired under it, and the order is read from the ledger's batches and their signed times, never from git. At signing time: this machine's clock is behind the time the intent change was signed",
+    "sign the intent change first (agboss eval approve --item intent-change:<workflow>/<id>) and the change under it in a later batch; sync the system clock; a ledger whose batches were reordered is restored to the order they were signed in",
+  ),
+  usage(
     "eval.intent-covers-invariant",
     "an invariant case is never rewritten or retired under an intent change",
     "change the invariant with a person's review outside an intent change: a new case beside it, never a rewrite",

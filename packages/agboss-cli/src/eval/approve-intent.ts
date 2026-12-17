@@ -15,6 +15,7 @@ import {
 import { textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import type { Analysis } from "./approve-analysis.js";
+import { requireClockAfterIntent } from "./intent-clock.js";
 
 /**
  * What `eval approve` and `eval deprecate` ask of a change of what is right (#1449): it is signed under an approved
@@ -119,6 +120,7 @@ export function approvedIntentOf(
   context: CommandContext,
   found: Analysis,
   command: string,
+  now: Date = new Date(),
 ): { readonly itemId: string; readonly current: CurrentIntent } | undefined {
   const given = textOption(context.values, "intent");
   if (given === undefined) return undefined;
@@ -144,6 +146,7 @@ export function approvedIntentOf(
       "eval.intent-scope",
       `agboss ${command}: ${itemId}: ${problems.join("; ")}`,
     );
+  requireClockAfterIntent(found, { itemId, hash: current.hash }, command, now);
   return { itemId, current };
 }
 
