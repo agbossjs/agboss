@@ -9,6 +9,7 @@ import {
   judgeWorldsOf,
   loadEvalSuites,
   surfacesOfSuite,
+  suiteNodesOf,
   type Surface,
   type SurfaceContext,
 } from "@agboss/core/internal";
@@ -96,6 +97,8 @@ export async function suiteSurfaces(
   readonly surfaces: readonly Surface[];
   readonly files: ReadonlyMap<string, string>;
   readonly cohorts: ReadonlyMap<string, readonly string[]>;
+  /** The nodes each case and each suite policy runs, by item id (#1589): what `scope.nodes` of an intent change is checked against. */
+  readonly nodes: ReadonlyMap<string, readonly string[]>;
   /** What the static source analysis could not vouch for (#1467). */
   readonly sourceProblems: readonly SourceProblem[];
 }> {
@@ -118,6 +121,14 @@ export async function suiteSurfaces(
     const meta = checkEvalSuite(loaded.application, one.suite);
     return meta.cases.map((c) => [`case:${one.name}/${c.name}`, cohortsOf(meta, c)] as const);
   });
+  const nodes = chosen.flatMap((one) => {
+    const meta = checkEvalSuite(loaded.application, one.suite);
+    const own = suiteNodesOf(loaded.application, meta);
+    return [
+      [`suite-policy:${one.name}`, own] as const,
+      ...meta.cases.map((c) => [`case:${one.name}/${c.name}`, own] as const),
+    ];
+  });
   // the second hash of a case, a suite's policy and a judge: its TypeScript source, read and never run; from the
   // application's own project, whatever folder the trust files are looked for in
   const digests = staticDigestsOf({
@@ -128,6 +139,7 @@ export async function suiteSurfaces(
     surfaces: withSourceDigests(surfaces, digests),
     files: new Map(chosen.map((one) => [one.name, one.file])),
     cohorts: new Map(cohorts),
+    nodes: new Map(nodes),
     sourceProblems: digests.problems,
   };
 }

@@ -1,5 +1,6 @@
 import {
   ChangeKind,
+  isRetirement,
   ledgerFinding,
   LedgerCode,
   type ApprovalLedgerEntry,
@@ -7,7 +8,7 @@ import {
   type VerifiedRecord,
 } from "../../trust/ledger.js";
 import type { CurrentIntent, IntentCheckContext } from "./intent-check-types.js";
-import { intentCovers } from "./intent-change.js";
+import { whyIntentDoesNotCover, type IntentTarget } from "./intent-change.js";
 import { ALL_COHORT } from "../suite/cohorts.js";
 
 /**
@@ -143,7 +144,52 @@ function citedIdOf(record: VerifiedRecord, what: string): string | LedgerFinding
   );
 }
 
-/** The finding of a record whose cited intent change is no approved item, or whose scope does not cover the base cohorts. */
+/** The suite a `case:<suite>/<case>` or a `suite-policy:<suite>` belongs to. */
+const suiteOf = (itemId: string): string | undefined => {
+  if (itemId.startsWith("suite-policy:")) return itemId.slice("suite-policy:".length);
+  if (!itemId.startsWith("case:")) return undefined;
+  const name = itemId.slice("case:".length);
+  return name.includes("/") ? name.slice(0, name.indexOf("/")) : undefined;
+};
+
+/** The nodes of the records an item had when the base signed it: what they recorded, else what the base's source says; none when one cannot be known. */
+function baseNodesOf(
+  context: IntentCheckContext,
+  itemId: string,
+  before: readonly VerifiedRecord[],
+): readonly string[] | undefined {
+  const suite = suiteOf(itemId);
+  const fallback = context.input.fallbackNodes;
+  const nodes = before.map(
+    (one) =>
+      one.entry.nodes ??
+      fallback?.get(one.entry.itemId) ??
+      (suite === undefined ? undefined : fallback?.get(`suite-policy:${suite}`)),
+  );
+  if (nodes.length === 0 || nodes.some((one) => one === undefined)) return undefined;
+  return [...new Set(nodes.flatMap((one) => one ?? []))].sort();
+}
+
+/** Every case of the suite that was signed and not retired before the record: what retiring the suite's policy leaves without a guard. */
+function activeCasesOf(
+  context: IntentCheckContext,
+  record: VerifiedRecord,
+  suite: string,
+): readonly string[] {
+  const latest = new Map<string, VerifiedRecord>();
+  for (const one of context.all) {
+    if (context.at(one) >= context.at(record)) continue;
+    if (!one.entry.itemId.startsWith(`case:${suite}/`)) continue;
+    if (one.signer.status === "revoked") continue;
+    latest.set(one.entry.itemId, one);
+  }
+  return [...latest]
+    .filter(([, one]) => !isRetirement(one.entry.changeKind))
+    .map(([id]) => id)
+    .sort();
+}
+
+/** The finding of a record whose cited intent change is no approved item, or whose scope does not cover what the item was when the base signed it. */
 function citedFinding(
   context: IntentCheckContext,
   record: VerifiedRecord,
@@ -160,10 +206,20 @@ function citedFinding(
       whereOf(record),
     );
   const base = before.flatMap((one) => one.entry.cohorts ?? [ALL_COHORT]);
-  if (intentCovers(cited.intent, base)) return undefined;
+  const suite = suiteOf(entry.itemId);
+  const target: IntentTarget = {
+    itemId: entry.itemId,
+    cohorts: base,
+    nodes: baseNodesOf(context, entry.itemId, before),
+    ...(suite !== undefined && entry.itemId.startsWith("suite-policy:")
+      ? { suiteCaseIds: activeCasesOf(context, record, suite) }
+      : {}),
+  };
+  const why = whyIntentDoesNotCover(cited.intent, target);
+  if (why === undefined) return undefined;
   return ledgerFinding(
     LedgerCode.IntentScope,
-    `record ${entry.recordId} ${what} of ${entry.itemId} under ${itemId}, whose scope (${cited.intent.scope.cohorts.join(", ")}) does not cover the cohorts it had when it was approved (${[...new Set(base)].join(", ")})`,
+    `record ${entry.recordId} ${what} of ${entry.itemId} under ${itemId}, whose scope ${why}`,
     whereOf(record),
   );
 }

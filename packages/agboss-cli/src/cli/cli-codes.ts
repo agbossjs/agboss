@@ -111,8 +111,8 @@ export const USAGE_CODES: readonly CliCode[] = [
   ),
   usage(
     "eval.intent-scope",
-    "the intent change's scope does not cover the cohorts the case had when it was approved, names no cohort, or names an invariant",
-    "name the cohorts the change is for in scope.cohorts; an invariant (Path Scope, compensation, budgets, tenancy, PII, a security case) is in no scope",
+    "the intent change's scope does not cover the cohorts or the nodes the case had when it was approved, does not name the case in scope.cases, names no cohort, has an empty or repeated scope.nodes or scope.cases, or names an invariant",
+    "name the cohorts the change is for in scope.cohorts, the nodes in scope.nodes and the exact cases in scope.cases (<suite>/<case>; retiring a suite's policy needs every active case of the suite named); an invariant (Path Scope, compensation, budgets, tenancy, PII, a security case) is in no scope",
   ),
   usage(
     "eval.intent-covers-invariant",

@@ -142,6 +142,16 @@ export function baseBatchesOf(
     : new Set(parseLedger(text).batches.map((one) => one.batchId));
 }
 
+/** The nodes a failed case runs, when the application says: the draft's `scope.nodes` is held to them (#1589). */
+function nodesFor(
+  found: Analysis,
+  report: EvalRunReport,
+  name: string,
+): { readonly nodes?: readonly string[] } {
+  const nodes = found.nodes.get(`case:${report.suite}/${name}`);
+  return nodes === undefined ? {} : { nodes };
+}
+
 /** The attribution of each failed approved case of the run, by case name. */
 export function attributionsFor(
   found: Analysis,
@@ -169,6 +179,8 @@ export function attributionsFor(
         drift: driftOfFailed(report, one.name, manifestChanged, correlated),
         expectation,
         cohorts: one.cohorts ?? found.cohorts.get(`case:${report.suite}/${one.name}`) ?? ["*"],
+        itemId: `case:${report.suite}/${one.name}`,
+        ...nodesFor(found, report, one.name),
         drafts,
       }),
     );
