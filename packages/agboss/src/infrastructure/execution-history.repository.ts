@@ -183,7 +183,10 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     refusedIfErasedInMemory(this.database, record, "saveExecutionHistory");
     const key = historyKeyOf(record.tenantId, record.executionId);
     const stored = this.database.executionHistory.get(key);
-    this.database.executionHistory.set(key, structuredClone(savedOverStored(record, stored)));
+    this.database.executionHistory.set(
+      key,
+      structuredClone(savedOverStored({ ...record, input: record.input ?? null }, stored)),
+    );
   }
 
   appendFeedback(

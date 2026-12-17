@@ -151,7 +151,8 @@ function historyRecordOf(
     status: end.status,
     ...timesOf(values, end.status, keeper.clock.now().toISOString()),
     start: nodeRecordIn(deps, values.start),
-    input: storedInputOf(deps, values.start, values.startInput),
+    // a JSON store drops an `undefined` (a root that ended before its first checkpoint): `null`, as the header's (#1666)
+    input: storedInputOf(deps, values.start, values.startInput) ?? null,
     ...finishPartOf(deps, values),
     contexts: { tenant: values.contexts.tenant, execution: values.contexts.execution },
     ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),
