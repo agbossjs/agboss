@@ -10,6 +10,7 @@ import { LogLevel, type LogEntry, Logger } from "../../src/infrastructure/logger
 import { attributeValueOf, LogPipeline, MASK_FAILED } from "../../src/logging/log-pipeline.js";
 import { BuildStatus } from "../../src/manifest/build-status.js";
 import type { ObservabilityMask } from "../../src/pii/observability-mask.js";
+import { ms, type Milliseconds } from "../../src/units/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 
 describe("AC2: a value as JSON-safe data", () => {
@@ -75,6 +76,7 @@ describe("AC2: a value as JSON-safe data", () => {
 function pipelineOf(
   mask: ObservabilityMask,
   build?: { status: BuildStatus; buildId?: string },
+  clock: VirtualClock = new VirtualClock(),
 ): {
   readonly pipeline: LogPipeline;
   readonly written: LogEntry[];
@@ -88,7 +90,7 @@ function pipelineOf(
   const pipeline = new LogPipeline();
   pipeline.bind({
     logger: new Keeping(),
-    clock: new VirtualClock(),
+    clock,
     application: { instanceId: "i-1" } as ApplicationContext,
     build,
     mask,
@@ -442,9 +444,9 @@ describe("AC2: settled() waits for what was logged before it, never for what com
       traceData: (value) => Promise.resolve(value),
     };
     const { pipeline, written } = pipelineOf(mask);
-    let keepLogging = true;
+    const run = { isLogging: true };
     const producer = (async () => {
-      while (keepLogging) {
+      while (run.isLogging) {
         pipeline.log({ level: LogLevel.Info, code: "n", message: "m" });
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
@@ -456,9 +458,87 @@ describe("AC2: settled() waits for what was logged before it, never for what com
     });
 
     await pipeline.settled();
-    keepLogging = false;
+    run.isLogging = false;
     await producer;
 
     expect(written.length).toBeGreaterThan(0);
+  });
+});
+
+/** A mask whose detector never answers. */
+const stuckMask = (detectorTimeout?: Milliseconds): ObservabilityMask => ({
+  isSyncOnly: false,
+  value: () => new Promise<unknown>(() => undefined),
+  text: (text) => text,
+  traceData: (value) => Promise.resolve(value),
+  ...(detectorTimeout === undefined ? {} : { detectorTimeout }),
+});
+
+describe("AC2: a stuck detector never holds the pipeline", () => {
+  it("AC2: past the detector's bound (five seconds by default) the entry is MASK_FAILED, never raw, and the queue goes on", async () => {
+    const clock = new VirtualClock();
+    const { pipeline, written } = pipelineOf(stuckMask(), undefined, clock);
+    pipeline.log({
+      level: LogLevel.Info,
+      code: "one",
+      message: "raw 4111 1111 1111 1111",
+      attributes: { a: 1 },
+    });
+    pipeline.log({ level: LogLevel.Info, code: "two", message: "raw again" });
+    const settled = pipeline.settled();
+
+    await clock.advance(4999);
+    expect(written).toEqual([]);
+    await clock.advance(1);
+    await clock.advance(5000);
+    await settled;
+
+    expect(written.map((entry) => [entry.code, entry.message])).toEqual([
+      ["one", MASK_FAILED],
+      ["two", MASK_FAILED],
+    ]);
+    expect(written[0]?.attributes).toEqual({ maskedError: MASK_FAILED });
+    expect(written[1]?.attributes).toBeUndefined();
+  });
+
+  it("AC2: the bound is the policies' own timeout", async () => {
+    const clock = new VirtualClock();
+    const { pipeline, written } = pipelineOf(stuckMask(ms(200)), undefined, clock);
+    pipeline.log({ level: LogLevel.Info, code: "one", message: "raw" });
+
+    await clock.advance(199);
+    expect(written).toEqual([]);
+    await clock.advance(1);
+    await pipeline.settled();
+
+    expect(written.map((entry) => entry.message)).toEqual([MASK_FAILED]);
+  });
+
+  it("AC2: the stop's end writes every entry still waiting as MASK_FAILED at once, before the bound", async () => {
+    const clock = new VirtualClock();
+    const { pipeline, written } = pipelineOf(stuckMask(), undefined, clock);
+    pipeline.log({ level: LogLevel.Info, code: "one", message: "raw" });
+    pipeline.log({ level: LogLevel.Info, code: "two", message: "raw" });
+    const deadline = new AbortController();
+    const closing = pipeline.close(deadline.signal);
+    await Promise.resolve();
+    expect(written).toEqual([]);
+
+    deadline.abort();
+    await closing;
+
+    expect(written.map((entry) => [entry.code, entry.message])).toEqual([
+      ["one", MASK_FAILED],
+      ["two", MASK_FAILED],
+    ]);
+  });
+
+  it("AC2: a stop whose end passed already writes at once", async () => {
+    const { pipeline, written } = pipelineOf(stuckMask());
+    pipeline.log({ level: LogLevel.Info, code: "one", message: "raw" });
+
+    await pipeline.close(AbortSignal.abort());
+
+    expect(written.map((entry) => entry.message)).toEqual([MASK_FAILED]);
   });
 });

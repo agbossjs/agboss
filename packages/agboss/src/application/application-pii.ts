@@ -136,6 +136,9 @@ export function applicationPiiMaskOf(
     get isSyncOnly() {
       return mask.isSyncOnly;
     },
+    get detectorTimeout() {
+      return mask.detectorTimeout;
+    },
     valueNow: (data) => (mask.valueNow === undefined ? data : mask.valueNow(data)),
     traceData: (data) => mask.traceData(data),
     withWorkflow: (workflow) => {

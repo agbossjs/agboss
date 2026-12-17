@@ -13,7 +13,15 @@ import {
   type CallSiteParts,
 } from "./call-site.js";
 import type { CallSite } from "./call-site.js";
-import { isMaskable, maskedLater, maskedNow, payloadOf, type LogPayload } from "./log-payload.js";
+import {
+  failedPayload,
+  isMaskable,
+  maskedLater,
+  maskedNow,
+  payloadOf,
+  type LogPayload,
+} from "./log-payload.js";
+import { DEFAULT_PII_DETECTOR_TIMEOUT } from "../pii/pii-policy.decorator.js";
 import type { OtelLogSink } from "./otel-logs.js";
 
 export { MASK_FAILED, attributeValueOf } from "./log-payload.js";
@@ -55,6 +63,8 @@ export class LogPipeline {
   /** The end of the queue of entries waiting for an asynchronous detector; never rejects. */
   #tail: Promise<void> = Promise.resolve();
   #pending = 0;
+  /** Aborted when the stop's end passes: what still waits for a detector is written as `MASK_FAILED`. */
+  readonly #closing = new AbortController();
 
   /** The instance's parts: before them nothing is written (a container outside an application). */
   bind(parts: LogPipelineParts): void {
@@ -80,9 +90,22 @@ export class LogPipeline {
     await this.#parts?.otel?.flush();
   }
 
-  /** `app.close()`: written, then a caller's provider flushed (an adapter of the application's flushed and shut down). */
-  async close(): Promise<void> {
-    await this.settled();
+  /**
+   * `app.close()`: written, then a caller's provider flushed (an adapter of the application's flushed and shut
+   * down). When `deadline` aborts (the stop's end) the entries still waiting for a detector are written at once
+   * as `MASK_FAILED`: the queue never holds the stop.
+   */
+  async close(deadline?: AbortSignal): Promise<void> {
+    const closeAtDeadline = (): void => {
+      this.#closing.abort();
+    };
+    if (deadline?.aborted === true) closeAtDeadline();
+    else deadline?.addEventListener("abort", closeAtDeadline, { once: true });
+    try {
+      await this.settled();
+    } finally {
+      deadline?.removeEventListener("abort", closeAtDeadline);
+    }
     await this.#parts?.otel?.close();
   }
 
@@ -116,11 +139,44 @@ export class LogPipeline {
     this.#pending += 1;
     this.#tail = this.#tail
       .then(async () => {
-        this.#write(parts, site, call, await maskedLater(site.mask, site.sensitive, payload));
+        this.#write(parts, site, call, await this.#maskedWithin(parts, site, payload));
       })
       .finally(() => {
         this.#pending -= 1;
       });
+  }
+
+  /**
+   * The payload masked by a detector that may wait, within the detector's bound (the policies' `timeout`, five
+   * seconds by default) and the stop's end: past either the entry is `MASK_FAILED`, never raw, and the queue goes on.
+   */
+  async #maskedWithin(
+    parts: LogPipelineParts,
+    site: CallSite,
+    payload: LogPayload,
+  ): Promise<LogPayload> {
+    const failed = failedPayload(payload);
+    const own = new AbortController();
+    const closing = this.#closing.signal;
+    const closed = new Promise<LogPayload>((resolve) => {
+      if (closing.aborted) resolve(failed);
+      else
+        closing.addEventListener(
+          "abort",
+          () => {
+            resolve(failed);
+          },
+          { once: true, signal: own.signal },
+        );
+    });
+    const late = parts.clock
+      .sleep(site.mask.detectorTimeout ?? DEFAULT_PII_DETECTOR_TIMEOUT, own.signal)
+      .then(() => failed);
+    try {
+      return await Promise.race([maskedLater(site.mask, site.sensitive, payload), late, closed]);
+    } finally {
+      own.abort();
+    }
   }
 
   #write(parts: LogPipelineParts, site: CallSite, call: LogCall, masked: LogPayload): void {

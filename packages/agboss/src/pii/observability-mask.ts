@@ -4,6 +4,8 @@ import { displayMask, maskedDtoValue } from "../dto/redact.js";
 import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
+import type { Milliseconds } from "../units/index.js";
+import { detectorTimeoutOf } from "./detector-timeout.js";
 import { DetectionMode } from "./runtime-policy.js";
 import { mappedStrings, mappedStringsAsync } from "./strings.js";
 import { BaseMessage } from "../langchain-adapter/messages.js";
@@ -30,6 +32,8 @@ export interface ObservabilityMask {
   readonly isSyncOnly?: boolean;
   /** A JSON-like value masked at once, as `value` is when `isSyncOnly` (the log's fast path). */
   valueNow?(value: unknown): unknown;
+  /** The longest a project's detector may take for one log entry (#1610); absent = the default. */
+  readonly detectorTimeout?: Milliseconds;
 }
 
 /** The context classes whose `sensitive` fields a trace of the state masks. */
@@ -141,6 +145,7 @@ export function observabilityMaskOf(
     value,
     text,
     isSyncOnly: !set.hasAsyncDetector,
+    detectorTimeout: detectorTimeoutOf(set),
     valueNow: (data) => {
       const shown = redactedFilesIn(data);
       return set.isEmpty ? shown : mappedStrings(shown, text);

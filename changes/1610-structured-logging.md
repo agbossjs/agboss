@@ -19,3 +19,7 @@ component that writes to the global `console` (an error under `language: { warni
 `@agboss/core/eslint` has `agboss/no-raw-console`. A custom `@PiiPolicy` whose `findMatches` returns a
 rejected promise no longer raises an unhandled rejection when a framework log line is masked. No migration:
 a `Logger` that reads only the fields it had keeps working.
+A project's own `@PiiPolicy` detector gets a bound: `@PiiPolicy({ action, timeout })` (five seconds when left
+out; `[pii.timeout-invalid]` for a bad value) — an entry whose detector has not answered by then, or by the end
+of `app.close({ timeout })`, is written as `MASK_FAILED`, never raw, so a stuck detector holds neither the
+queue nor the stop.

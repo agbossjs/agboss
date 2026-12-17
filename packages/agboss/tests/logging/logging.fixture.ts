@@ -68,6 +68,18 @@ export class RejectingPolicy implements PiiPolicyHandler {
   }
 }
 
+/** A policy whose detector never answers: an entry that needs it waits for the bound. */
+@PiiPolicy({
+  name: "stuck-pii-policy",
+  description: "Never answers",
+  action: PiiAction.mask(),
+})
+export class StuckPolicy implements PiiPolicyHandler {
+  findMatches(): Promise<readonly PiiMatch[]> {
+    return new Promise<readonly PiiMatch[]>(() => undefined);
+  }
+}
+
 /** The execution's own fields, one of them sensitive: masked wherever it appears in a log. */
 export class LogExecutionContext extends ExecutionContext {
   @Text({ optional: true, sensitive: PiiAction.mask() })

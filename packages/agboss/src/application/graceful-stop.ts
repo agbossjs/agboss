@@ -86,8 +86,7 @@ async function executionsEnded(
   await Promise.all([swept, ...parts.workflows.map((workflow) => workflow.settled())]);
   ended.abort();
   await parts.steps.settled();
-  // #1610: what the steps logged is written and the `loggerProvider` flushed (shut down, when ours) before `onDestroy`
-  await parts.logs?.close();
+  if (parts.logs) await parts.steps.within(parts.logs.close(parts.steps.signal), "the log writes");
 }
 
 /**
