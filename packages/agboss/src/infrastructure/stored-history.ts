@@ -202,7 +202,8 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   startedAt: text,
   endedAt: text.optional(),
   start: StoredComponent,
-  input: z.unknown(),
+  /** A record 0.1.3 wrote with `input: undefined` has no key: `null`, as the writer now keeps it (#1666). */
+  input: z.unknown().default(null),
   finish: StoredComponent.optional(),
   output: z.unknown().optional(),
   contexts: z.object({

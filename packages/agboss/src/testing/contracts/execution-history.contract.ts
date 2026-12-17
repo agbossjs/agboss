@@ -54,6 +54,18 @@ const HISTORY_CASES: readonly ContractCase<ExecutionHistoryRepository>[] = [
     },
   },
   {
+    name: "an ended record kept with input null (a root ended before its first checkpoint, #1666) reads back equal",
+    run: async ({ first, second }) => {
+      const record = recordOf("e1", { status: ExecutionHistoryStatus.Cancelled, input: null });
+
+      await first.save(record);
+
+      expect(await second.findByTenantIdAndExecutionId("acme", "e1")).toEqual(record);
+      expect(await second.findAllByExecutionId("e1")).toEqual([record]);
+      expect(await second.findAllByTenantIdAndThreadId("acme", "thread-1")).toEqual([record]);
+    },
+  },
+  {
     name: "the sweep removes what ended before its cutoff, never a record still paused or running",
     run: async ({ first, second }) => {
       await first.save(recordOf("e1"));
