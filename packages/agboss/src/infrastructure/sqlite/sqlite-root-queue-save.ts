@@ -6,7 +6,10 @@ import { INSERT_SQL, rootOf, valuesOf } from "./sqlite-root-queue-rows.js";
 /** Saving a root into `root_execution_queue` (#1614): the erasure, replay and business-key checks and the insert, run in one transaction. */
 
 /** Whether the root's tree was erased: its fence row says so; nothing of it is written then. */
-const isErased = (database: DatabaseSync, root: QueuedRootExecution): boolean =>
+const isErased = (
+  database: DatabaseSync,
+  root: Pick<QueuedRootExecution, "tenantId" | "executionId">,
+): boolean =>
   database
     .prepare(
       `SELECT 1 AS found FROM agboss_tree_fences
@@ -51,6 +54,8 @@ function keyedOutcome(
       cleared(database, stored);
       continue;
     }
+    // an erased root's row — tombstoned, or its tree's fence already erased — is refused, never replayed
+    if (stored.erased === true || isErased(database, stored)) return { kind: "erased" };
     const isSame =
       stored.fingerprint !== undefined &&
       (stored.fingerprint === root.fingerprint || stored.fingerprint === root.previousFingerprint);
@@ -67,7 +72,10 @@ export function savedRoot(
 ): EnqueueRootOutcome {
   if (isErased(database, root)) return { kind: "erased" };
   const same = sameRoot(database, root);
-  if (same !== undefined) return { kind: "replayed", row: rootOf(same) };
+  if (same !== undefined) {
+    const stored = rootOf(same);
+    return stored.erased === true ? { kind: "erased" } : { kind: "replayed", row: stored };
+  }
   if (root.idempotencyKeyDigest !== undefined) {
     const outcome = keyedOutcome(database, root, now);
     if (outcome !== undefined) return outcome;

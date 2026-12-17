@@ -93,7 +93,7 @@ export abstract class RootExecutionQueueRepository {
   /** Whether the store answers (#300): one fast round trip, never a scan. */
   abstract ping(): Promise<void>;
   /**
-   * Saves a `Queued` root, in one atomic step: `erased` when its tree was erased (never written), `replayed` with the
+   * Saves a `Queued` root, in one atomic step: `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
    * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
    * fingerprint is the same, `conflict` when the fingerprint differs, else `enqueued`. A key that ran out is no key.
    */
@@ -192,7 +192,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
       return { kind: "erased" };
     const key = treeKeyOf(root.tenantId, root.executionId);
     const same = rootQueue.get(key);
-    if (same !== undefined) return { kind: "replayed", row: same };
+    if (same !== undefined) return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
     if (root.idempotencyKeyDigest !== undefined) {
       const found = this.#keyed(root);
       if (found !== undefined) return found;
@@ -218,11 +218,18 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
         this.database.rootQueue.set(key, withoutKey(stored));
         continue;
       }
+      // an erased root's row — tombstoned, or its tree's fence already erased — is refused, never replayed
+      if (stored.erased === true || this.#isTreeErased(stored)) return { kind: "erased" };
       return sameFingerprint(stored, root)
         ? { kind: "replayed", row: stored }
         : { kind: "conflict" };
     }
     return undefined;
+  }
+
+  #isTreeErased(root: QueuedRootExecution): boolean {
+    const fence = this.database.treeFences.get(treeKeyOf(root.tenantId, root.executionId));
+    return fence?.erasedAt !== undefined;
   }
 
   findByTenantIdAndExecutionId(
