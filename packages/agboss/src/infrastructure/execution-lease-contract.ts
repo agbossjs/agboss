@@ -226,11 +226,12 @@ export abstract class ExecutionLeaseRepository {
    * A store that does not implement it keeps its rows (the default removes none).
    */
   deleteEndedTreeMetadataBefore(
-    ...look: readonly [cutoff: Date, limit: number, isEnded: EndedTree]
-  ): Promise<readonly ExecutionTree[]> {
+    cutoff: Date,
+    limit: number,
+    isEnded: EndedTree,
+  ): Promise<readonly ExecutionTree[]>;
+  deleteEndedTreeMetadataBefore(): Promise<readonly ExecutionTree[]> {
     // the default keeps every row: a store that sweeps overrides it
-    if (look.length < 3)
-      throw new TypeError("a cutoff, a limit and isEnded are asked of the sweep");
     return Promise.resolve([]);
   }
 

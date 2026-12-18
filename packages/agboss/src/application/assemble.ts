@@ -15,15 +15,14 @@ import type { AssembledWorkflow } from "../workflow.js";
 import { requireApplication, type ApplicationOptions } from "./application.js";
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
-import { carrierRuleViolations } from "./carrier-rules.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
-import { runTtlViolations } from "./run-ttl.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
-import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
+import { assembledRuleViolations } from "./assembled-rules.js";
+import { keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
 import { crossWorkflowViolations } from "./workflow-rules.js";
 import { throwIfAny } from "./application-errors.js";
@@ -228,19 +227,8 @@ export async function applicationOf(
     application,
   });
   if (errors.length === 0) P.checkAppliedProfiles(applied, assembled);
-  const keys = idempotencyKeyViolations(
-    options,
-    assembled,
-    assembly.withoutIdempotencyKeys === true,
-  );
-  // its A2A contracts and the files where every instance reads them (#859, #1320), as the profiles leave them
-  const files = carrierRuleViolations(options, applied.componentOptions, assembly);
-  // a workflow's `runTtl` falls back on the application's retention (#1661)
-  const runTtls = runTtlViolations(assembled, retentionOf(options.retention));
-  throwIfAny(
-    [...own, ...crossWorkflowViolations(assembled), ...runTtls, ...keys, ...files],
-    errors,
-  );
+  const rules = assembledRuleViolations(options, applied.componentOptions, assembled, assembly);
+  throwIfAny([...own, ...crossWorkflowViolations(assembled), ...rules], errors);
   const result: AssembledApplication = {
     application,
     name: options.name,
