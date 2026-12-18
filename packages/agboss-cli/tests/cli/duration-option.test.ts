@@ -60,3 +60,15 @@ describe("AC1: durationOf", () => {
     expect(durationOf("pauses reassign", "timeout", "0.001h")).toBe(3_600);
   });
 });
+
+describe("AC1: durationOf, the words", () => {
+  it("a form that does not parse says the forms and the text given; one below a second says so", () => {
+    expect(refusalOf("3x").message).toBe(
+      'option --timeout needs a duration like 30s, 15m, 4h, 2d (wall time, at least 1s) or 30wm, 8wh, 2wd (working time), got "3x" — see agboss help pauses timeout',
+    );
+    expect(refusalOf("0.5s").message).toBe(
+      'option --timeout needs at least 1s, got "0.5s" — see agboss help pauses timeout',
+    );
+    expect(refusalOf("0.5s").code).toBe("usage.option-value");
+  });
+});

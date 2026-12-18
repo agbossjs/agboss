@@ -78,3 +78,50 @@ describe("operatorErrorOf", () => {
     expect(operatorErrorOf("text")).toBe("text");
   });
 });
+
+describe("operatorErrorOf: the words", () => {
+  const withMessage = (variant: unknown, text: string): Error =>
+    new (variant as new (options: object) => Error)({
+      message: text,
+      dto: "X",
+      issues: [],
+      rule: "length",
+    });
+
+  it("a usage refusal says the application's words and where to look; advice only where it has some", () => {
+    const unknown = operatorErrorOf(
+      withMessage(ExecutionError.UnknownThread, "no thread"),
+    ) as CliError;
+    const owner = operatorErrorOf(
+      withMessage(ExecutionError.ThreadOwnerMismatch, "owned"),
+    ) as CliError;
+    const tenant = operatorErrorOf(
+      withMessage(ValidationError.TenantRequired, "needs one"),
+    ) as CliError;
+    const pauseUnknown = operatorErrorOf(
+      withMessage(PauseError.UnknownPause, "no pause"),
+    ) as CliError;
+    const plain = operatorErrorOf(withMessage(PauseError.IncompatibleTarget, "wrong")) as CliError;
+
+    expect(unknown.message).toBe("no thread — see agboss help operator");
+    expect(unknown.advice).toEqual({ hint: "check the thread id and --tenant" });
+    expect(owner.advice).toEqual({
+      hint: "pass --owner <ownerId>, or --any-owner with --actor <id> as an audited operator",
+    });
+    expect(tenant.advice).toEqual({ hint: "pass --tenant <id>" });
+    expect(pauseUnknown.advice).toEqual({ hint: "check the pause id and --tenant" });
+    expect(plain.message).toBe("wrong — see agboss help operator");
+    expect(plain.advice).toEqual({});
+  });
+
+  it("a conflict says the application's words as they are, with no advice", () => {
+    const closed = operatorErrorOf(withMessage(PauseError.Closed, "closed")) as CliError;
+
+    expect(closed.message).toBe("closed");
+    expect(closed.kind).toBe("conflict");
+    expect(closed.advice).toEqual({});
+    expect(
+      (operatorErrorOf(withMessage(ExecutionError.Held, "held"), "stop") as CliError).message,
+    ).toBe("held");
+  });
+});

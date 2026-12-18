@@ -49,14 +49,9 @@ function queryOf(context: CommandContext): PausesQuery & ReturnType<typeof scope
     const value = textOption(context.values, name);
     return value === undefined ? {} : { [field]: value };
   };
+  // the parser holds `--status` to the statuses (its `choices`): a text here is one of them
   const given = textOption(context.values, "status");
   const status = given === undefined ? undefined : STATUS_BY_TEXT.get(given);
-  if (given !== undefined && status === undefined)
-    throw usageError(
-      command,
-      "usage.option-value",
-      `option --status is one of ${[...STATUS_BY_TEXT.keys()].join(", ")}, got "${given}"`,
-    );
   const cursor = textOption(context.values, "cursor");
   return {
     ...scopeOf(context, command),

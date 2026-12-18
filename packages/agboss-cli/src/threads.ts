@@ -60,18 +60,11 @@ function callerOf(context: CommandContext, command: string) {
   };
 }
 
-/** `--mode`: how the step in flight is treated. */
-function modeOf(context: CommandContext, command: string): { readonly mode?: InterruptMode } {
+/** `--mode`: how the step in flight is treated (the parser holds it to the modes: its `choices`). */
+function modeOf(context: CommandContext): { readonly mode?: InterruptMode } {
   const given = textOption(context.values, "mode");
-  if (given === undefined) return {};
-  const mode = MODE_BY_TEXT.get(given);
-  if (mode === undefined)
-    throw usageError(
-      command,
-      "usage.option-value",
-      `option --mode is one of ${[...MODE_BY_TEXT.keys()].join(", ")}, got "${given}"`,
-    );
-  return { mode };
+  const mode = given === undefined ? undefined : MODE_BY_TEXT.get(given);
+  return mode === undefined ? {} : { mode };
 }
 
 /** What a verb comes to once its flags are checked. */
@@ -79,10 +72,6 @@ interface Plan {
   readonly registersBuild: boolean;
   readonly run: (surface: OperatorSurface, threadId: string) => Promise<CommandOutcome>;
 }
-
-const said = (context: CommandContext, line: string): void => {
-  context.say(line);
-};
 
 const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
   cancel: (context) => {
@@ -97,14 +86,14 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
           ...options,
           ...(dryRun ? { dryRun } : {}),
         });
-        said(context, `${dryRun ? "would cancel" : "cancel"}: ${JSON.stringify(result)}`);
+        context.say(`${dryRun ? "would cancel" : "cancel"}: ${JSON.stringify(result)}`);
         return { result };
       },
     };
   },
   stop: (context) => {
     const command = `${COMMAND} stop`;
-    const options: StopOptions = { ...callerOf(context, command), ...modeOf(context, command) };
+    const options: StopOptions = { ...callerOf(context, command), ...modeOf(context) };
     assertConfirmed(context, command, "stops a thread for good");
     const dryRun = flagOption(context.values, "dry-run");
     return {
@@ -114,7 +103,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
           ...options,
           ...(dryRun ? { dryRun } : {}),
         });
-        said(context, `${dryRun ? "would stop" : "stop"}: ${JSON.stringify(result)}`);
+        context.say(`${dryRun ? "would stop" : "stop"}: ${JSON.stringify(result)}`);
         return { result };
       },
     };
@@ -123,13 +112,13 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
     const command = `${COMMAND} pause`;
     const options: PauseExecutionOptions = {
       ...callerOf(context, command),
-      ...modeOf(context, command),
+      ...modeOf(context),
     };
     return {
       registersBuild: true,
       run: async (surface, threadId) => {
         const result = await surface.pauseThread(threadId, options);
-        said(context, `pause: ${result.state}`);
+        context.say(`pause: ${result.state}`);
         return { result };
       },
     };
@@ -140,7 +129,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
       registersBuild: true,
       run: async (surface, threadId) => {
         const result = await surface.unpauseThread(threadId, options);
-        said(context, `unpaused: ${result.status} (execution ${result.executionId})`);
+        context.say(`unpaused: ${result.status} (execution ${result.executionId})`);
         return {
           result: {
             thread: result.threadId,
@@ -162,8 +151,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
           tenantId === undefined ? {} : { tenantId },
         );
         for (const row of rows)
-          said(
-            context,
+          context.say(
             `${String(row.seq)}  ${row.fromStatus ?? "-"} -> ${row.toStatus}  ${row.trigger}${row.actor === undefined ? "" : `  actor ${row.actor}`}${row.reason === undefined ? "" : `  ${row.reason}`}  ${row.at.toISOString()}`,
           );
         return { result: rows };
