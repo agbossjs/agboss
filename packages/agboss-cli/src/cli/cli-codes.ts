@@ -8,6 +8,7 @@ import { TRIAGE_CODES } from "./cli-codes-triage.js";
 import { SOURCE_CODES } from "./cli-codes-source.js";
 import { SUPPLY_CHAIN_CODES } from "./cli-codes-supply-chain.js";
 import { LOG_CODES } from "./cli-codes-log.js";
+import { INSPECT_USAGE_CODES } from "./cli-codes-inspect.js";
 import type { CliErrorKind } from "./errors.js";
 
 /**
@@ -186,22 +187,12 @@ export const USAGE_CODES: readonly CliCode[] = [
     "declare it under gates:",
   ),
   usage("gate.unknown-trigger", "the trigger is none of the five gates.yaml knows"),
-  usage("hub.report-too-large", "the mesh is too large for one HTML page"),
-  usage("rag.not-found", "the application has no knowledge base of that name"),
-  usage("rag.scope-required", "an Owner or Custom knowledge base needs --scope"),
-  usage("rag.tenant-required", "a knowledge base that is not Shared needs --tenant"),
-  usage(
-    "records.ambiguous-execution",
-    "two tenants have an execution with that id",
-    "add --tenant <id>",
-  ),
-  usage("records.tenant-required", "the command needs --tenant <id> (or --all-tenants)"),
-  usage("scaffold.usage", "the scaffold was asked for something it cannot write"),
 ];
 
 /** Every code a command can end with. */
 export const CLI_CODES: readonly CliCode[] = [
   ...USAGE_CODES,
+  ...INSPECT_USAGE_CODES,
   ...EVOLVE_CODES,
   ...TRIAGE_CODES,
   ...HOLDOUT_CODES,

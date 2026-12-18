@@ -36,7 +36,7 @@ export interface OperatorCall {
 /** `agboss <argv…> --json` in `cwd` on the headless fixture: its code and the envelope. */
 export async function operator(cwd: string, argv: readonly string[]): Promise<OperatorCall> {
   const call = await agboss([...argv, "--application", HEADLESS_APP, "--json"], cwd);
-  return { code: call.code, call, body: envelope(call) as Json & { result?: Json; error?: Json } };
+  return { code: call.code, call, body: envelope(call) };
 }
 
 /** Starts the owner's (`owner`) or the delegate's (`delegate`) limit workflow and leaves it paused: its first pending pause. */

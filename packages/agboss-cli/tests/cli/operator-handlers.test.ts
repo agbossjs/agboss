@@ -62,7 +62,7 @@ beforeEach(() => {
   opened.length = 0;
   said.length = 0;
   closed = 0;
-  for (const key of Object.keys(answers)) delete answers[key];
+  for (const key of Object.keys(answers)) Reflect.deleteProperty(answers, key);
 });
 
 describe("agboss threads: what the surface is given", () => {

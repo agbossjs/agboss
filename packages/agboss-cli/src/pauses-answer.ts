@@ -3,7 +3,7 @@ import { textOption, type CommandContext } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { idArgument, pauseCallerOf } from "./cli/operator-options.js";
 import { cliPendingPausesOf } from "./cli/run-pause.js";
-import { finishedOutputOf, pausedOutputOf, type PausedOutput } from "./cli/run-report.js";
+import { finishedOutputOf, pausedOutputOf } from "./cli/run-report.js";
 import type { Plan } from "./operator/plan.js";
 
 /**

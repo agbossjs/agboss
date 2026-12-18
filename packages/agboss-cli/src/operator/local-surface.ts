@@ -6,8 +6,6 @@ import {
   type ListedPause,
   type PauseCallerOptions,
   type PausesQuery,
-  type ReassignPauseRequest,
-  type SetPauseTimeoutRequest,
   type StopOptions,
 } from "@agboss/core";
 import { builtApplicationOf } from "@agboss/core/internal";
