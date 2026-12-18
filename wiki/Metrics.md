@@ -94,7 +94,7 @@ value — and the log warns `metrics.child-queue-unreadable` once per failure st
 | `agboss.instance.models.calls` (`…_total`) | counter | `{call}` | `provider`, `model`, `operation`, `workflow`, `outcome` | model calls that ended (chat, streamed chat, decisions, embeddings), by the serving provider; a fallback hop is its own call (#1612) |
 | `agboss.instance.models.call.duration` (`…_seconds_bucket`) | histogram | `s` | `provider`, `model`, `operation` | a call's whole latency, queue wait and retries included |
 | `agboss.instance.models.ttft` (`…_seconds_bucket`) | histogram | `s` | `provider`, `model` | time to the first content token of a **streamed** call; never recorded for a call that is not streamed |
-| `agboss.instance.models.tokens` (`…_total`) | counter | `{token}` | `provider`, `model`, `workflow`, `kind` | billed tokens by `kind`: `input` (uncached), `output`, `cache_read`, `cache_write`, `reasoning` |
+| `agboss.instance.models.tokens` (`…_total`) | counter | `{token}` | `provider`, `model`, `workflow`, `kind` | billed tokens by `kind`: `input` (uncached), `output`, `cache_read`, `cache_write` |
 | `agboss.instance.models.spend` (`…_USD_total`) | counter | `USD` | `provider`, `model`, `workflow` | USD billed, under the serving provider and model |
 | `agboss.instance.models.queue.waiting` | gauge | `{call}` | `provider` | calls waiting in the provider's `rateLimitPolicy` queue of this instance |
 | `agboss.instance.models.queue.wait` (`…_seconds_bucket`) | histogram | `s` | `provider` | how long a call waited before it was let in |

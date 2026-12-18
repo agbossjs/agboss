@@ -42,7 +42,7 @@ export const MODEL_OUTCOMES = [
 export type ModelOutcome = (typeof MODEL_OUTCOMES)[number];
 
 /** The billed token kinds of `agboss.instance.models.tokens`. */
-export const TOKEN_KINDS = ["input", "output", "cache_read", "cache_write", "reasoning"] as const;
+export const TOKEN_KINDS = ["input", "output", "cache_read", "cache_write"] as const;
 export type TokenKind = (typeof TOKEN_KINDS)[number];
 
 /** The states of a provider's breaker, as `agboss.cluster.models.circuit.state` labels them. */
@@ -72,7 +72,7 @@ export const MODEL_METRICS = {
   modelTokens: counter(
     "agboss.instance.models.tokens",
     "{token}",
-    "Tokens billed by model calls made on the instance (#1612), by serving provider, model, workflow and kind: input (uncached), output, cache_read, cache_write, reasoning",
+    "Tokens billed by model calls made on the instance (#1612), by serving provider, model, workflow and kind: input (uncached), output, cache_read, cache_write",
     ["provider", "model", "workflow", "kind"],
   ),
   modelSpend: counter(
