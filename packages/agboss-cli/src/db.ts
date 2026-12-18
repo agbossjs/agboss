@@ -29,7 +29,7 @@ import { reasonOf } from "./operator/redact.js";
 const COMMAND = "db";
 
 /** A refusal of a migration, as the CLI's kind and code: a contract no build can meet (exit 6), or what is live (exit 4). */
-const REFUSED: Readonly<Record<string, readonly [CliError["kind"], string]>> = {
+const REFUSED: Readonly<Record<MigrationRefusal, readonly [CliError["kind"], string]>> = {
   [MigrationRefusal.StopRequired]: ["compatibility", "db.stop-required"],
   [MigrationRefusal.SchemaIncompatible]: ["compatibility", "db.schema-incompatible"],
   [MigrationRefusal.MigrationIncomplete]: ["compatibility", "db.migration-incomplete"],
@@ -38,7 +38,7 @@ const REFUSED: Readonly<Record<string, readonly [CliError["kind"], string]>> = {
 
 /** A refusal of a migration as the CLI says it. */
 function refusedAs(error: MigrationRefusedError): CliError {
-  const [kind, code] = REFUSED[error.reason] ?? ["compatibility", "db.stop-required"];
+  const [kind, code] = REFUSED[error.reason];
   return new CliError(kind, code, error.message);
 }
 
@@ -152,7 +152,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Promise<Comman
 };
 
 export const handle: CommandHandler = async (context) => {
-  const verb = VERBS[context.positionals[0] ?? ""];
+  const verb = VERBS[String(context.positionals[0])];
   if (verb === undefined || context.positionals.length > 1)
     throw usageError(
       COMMAND,
