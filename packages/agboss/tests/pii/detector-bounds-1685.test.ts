@@ -3,7 +3,7 @@
  * value under one deadline (AC1), and the model boundary fails closed with a PII error (AC2).
  */
 import { describe, expect, it } from "vitest";
-import { PiiAction } from "../../src/index.js";
+import { PiiAction, PiiKind } from "../../src/index.js";
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { HumanMessage } from "../../src/langchain-adapter/messages.js";
 import { maskedModelText, maskForModel } from "../../src/pii/model-boundary.js";
@@ -19,12 +19,12 @@ type Finder = (text: string) => readonly PiiMatch[] | Promise<readonly PiiMatch[
 
 /** A project's detector with the given answer and (optionally) `timeout`. */
 function policyOf(name: string, findMatches: Finder, timeout?: Milliseconds, refusal?: Finder) {
-  const meta = {
+  const meta: PiiPolicyMeta = {
     name,
     action: PiiAction.mask(),
     deps: [],
     ...(timeout === undefined ? {} : { timeout }),
-  } as unknown as PiiPolicyMeta;
+  };
   return { meta, instance: { findMatches, ...(refusal === undefined ? {} : { refusal }) } };
 }
 
@@ -337,16 +337,16 @@ describe("#1685 AC2: the model boundary fails closed", () => {
 
   it("AC2: a refusal text that hangs refuses the call too", async () => {
     const clock = new VirtualClock();
-    const meta = {
+    const meta: PiiPolicyMeta = {
       name: "block-pii-policy",
-      rules: [],
+      rules: [PiiKind.Email.block()],
       deps: [],
-    } as unknown as PiiPolicyMeta;
+    };
     const refusal = new Promise<string>(() => undefined);
     const policy = runtimePolicyOf({ meta, instance: { refusal: () => refusal }, key: "k", clock });
 
     const asked = policy
-      .refusalOf({ id: "email" } as never, { kind: "block" } as never)
+      .refusalOf(PiiKind.Email, PiiAction.block())
       .catch((error: unknown) => error);
     await clock.advance(seconds(5));
 
