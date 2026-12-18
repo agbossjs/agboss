@@ -21,7 +21,7 @@ import {
 } from "./a2a-kit.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
 import { eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
-import { pauseStateOn } from "./pause-kit.js";
+import { openedNoticeDelivered, pauseStateOn } from "./pause-kit.js";
 
 /**
  * What scenario 18 (#811 AC4) is written with: a task resting at its order's approval, the race of
@@ -50,7 +50,8 @@ export const movedBy = (
  * a pass announces its rest (`INPUT_REQUIRED`) before it lets go of the tree's lease (#901), so a
  * follow-up sent on that read could be taken by the first pass's drain, not by its own resume
  * (#980: how long the window lasts is the machine's load). The release is held when it comes and
- * let go once the rest is read: the follow-up finds the tree free, on any machine.
+ * let go once the rest is read: the follow-up finds the tree free, on any machine. The pause's
+ * `opened` notice is delivered too (#1688): no read of the pause but the follow-up's is left.
  */
 export async function pausedTask(
   cluster: FaultCluster,
@@ -78,6 +79,8 @@ export async function pausedTask(
     (answer) => answer.state === A2ATaskState.InputRequired,
   );
   await release(a, await heldAt(cluster, a, StoreHoldPoint.LeaseRelease, taskId));
+  // #1688: the delivery of its `opened` notice reads the pause by id, the read 18b holds
+  await openedNoticeDelivered(cluster, a, taskId);
   return taskId;
 }
 
