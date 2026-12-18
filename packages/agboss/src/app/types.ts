@@ -38,12 +38,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
-export type * from "./simulate-types.js";
-import type {
-  DryRunOptions,
-  SimulatedExecutionOutput,
-  SimulateOptionsArgs,
-} from "./simulate-types.js";
+import type { DryRunOptions, SimulateCommands } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -239,7 +234,7 @@ export interface CancelOutput {
  * `close` runs `onStop` hooks and closes MCP connections.
  */
 export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
@@ -257,16 +252,6 @@ export interface App<TApp = unknown>
     input: ExecutionInputOf<InstanceType<TStart>>,
     ...options: ExecutionOptionsArgs<InstanceType<TStart>>
   ): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
-  /**
-   * Runs the workflow of `start` as a dry run (#1620, ADR-0046): what `execute(…, { dryRun })` does,
-   * with the dry run's options (`mocks`, `onUnstubbedWrite`, `pausePolicy`) beside the call's. No
-   * external or durable write happens; `result.simulation` lists every write that was intercepted.
-   */
-  simulate<TStart extends Class>(
-    start: TStart,
-    input: ExecutionInputOf<InstanceType<TStart>>,
-    ...options: SimulateOptionsArgs<InstanceType<TStart>>
-  ): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
   /**
    * Answers one pause (#267): found by `(options.tenantId, request.pauseId)` anywhere in its
    * execution tree (unknown, or another tenant's → `PauseError.UnknownPause`), checked against who may

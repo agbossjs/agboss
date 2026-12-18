@@ -12,8 +12,7 @@ import type { BuiltApplication } from "./create-app.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { appWorkflowOf, rememberAppWorkflow } from "../app/app-workflow.js";
 import type { BuiltApp } from "../app/create-app.js";
-import type { AnyTenantApp, ExecutionOptions } from "../app/types.js";
-import type { SimulateOptions } from "../app/simulate-types.js";
+import type { AnyTenantApp } from "../app/types.js";
 import type { Class } from "../components/injection.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -29,7 +28,7 @@ import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
 import type { DryRunHost } from "./dry-run-host.js";
-import { executedDry } from "./dry-run-execute.js";
+import { dryRunCallsOf } from "./dry-run-execute.js";
 import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
@@ -156,28 +155,7 @@ export function composeApp(
     // the start a plain text goes to: the first listed workflow's that has one
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
-    execute: async (start, input, ...options) =>
-      settled(async () => {
-        const run = (call: ExecutionOptions | undefined) =>
-          (starts.get(start) ?? first).app.execute(
-            start,
-            input,
-            ...((call === undefined ? [] : [call]) as typeof options),
-          );
-        const [given] = options as [ExecutionOptions | undefined];
-        if (given?.dryRun === undefined || given.dryRun === false) return run(given);
-        return executedDry(surface.dryRun, surface.clock, given, run);
-      }),
-    simulate: async (start, input, ...options) => {
-      const [given] = options as [(SimulateOptions & ExecutionOptions) | undefined];
-      const { onUnstubbedWrite, pausePolicy, mocks, ...call } = given ?? {};
-      const dryRun = {
-        ...(onUnstubbedWrite === undefined ? {} : { onUnstubbedWrite }),
-        ...(pausePolicy === undefined ? {} : { pausePolicy }),
-        ...(mocks === undefined ? {} : { mocks }),
-      };
-      return (await app.execute(start, input, { ...call, dryRun } as never)) as never;
-    },
+    ...dryRunCallsOf(surface, (start) => (starts.get(start) ?? first).app, settled),
     resume: async (request, options) =>
       settled(async () =>
         (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),

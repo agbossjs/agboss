@@ -621,7 +621,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -646,7 +646,6 @@ export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, 
     resolve<T>(token: Class<T>): T;
     resume(request: ResumeRequest, ...options: TenantPointArgs<TApp, ResumeOptions>): Promise<ExecutionOutput>;
     setPauseTimeout(request: SetPauseTimeoutRequest, ...options: TenantPointArgs<TApp, PauseCallerOptions>): Promise<PauseTimeoutChangeResult>;
-    simulate<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: SimulateOptionsArgs<InstanceType<TStart>>): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
     stop(threadId: string, ...options: TenantPointArgs<TApp, StopOptions>): Promise<StopOutput>;
     readonly textStart: Class | undefined;
     unpause(threadId: string, ...options: TenantPointArgs<TApp, UnpauseExecutionOptions>): Promise<ExecutionOutput>;
@@ -9626,6 +9625,11 @@ export interface SideHead<TClaims = unknown, TStart = unknown> {
 
 // @public
 export type SidePath = BuiltPath<SideHead>;
+
+// @public
+export interface SimulateCommands {
+    simulate<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: SimulateOptionsArgs<InstanceType<TStart>>): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
+}
 
 // @public
 export interface SimulatedEffectEntry {

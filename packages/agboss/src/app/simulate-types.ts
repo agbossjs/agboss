@@ -2,6 +2,8 @@ import type { ServiceEffectClass } from "../components/service-effect.js";
 import type { StepEffectClass } from "../components/step-effect.js";
 import type { StepRecord } from "../flow/context/execution-context.js";
 import type { ExecutionOptionsOf } from "../flow/generated-types.js";
+import type { Class } from "../components/injection.js";
+import type { ExecutionInputOf, ExecutionOutputOf } from "../flow/generated-types.js";
 import type { ExecutionOutput } from "./execution-output.js";
 
 /**
@@ -106,3 +108,17 @@ export type SimulateOptionsArgs<TInstance> = [
 export type SimulatedExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & {
   readonly simulation: SimulationReport;
 };
+
+/** `app.simulate` (#1620): what `App` has of a dry run beside `execute(…, { dryRun })`. */
+export interface SimulateCommands {
+  /**
+   * Runs the workflow of `start` as a dry run (#1620, ADR-0046): what `execute(…, { dryRun })` does,
+   * with the dry run's options (`mocks`, `onUnstubbedWrite`, `pausePolicy`) beside the call's. No
+   * external or durable write happens; `result.simulation` lists every write that was intercepted.
+   */
+  simulate<TStart extends Class>(
+    start: TStart,
+    input: ExecutionInputOf<InstanceType<TStart>>,
+    ...options: SimulateOptionsArgs<InstanceType<TStart>>
+  ): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
+}

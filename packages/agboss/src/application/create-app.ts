@@ -173,9 +173,8 @@ async function builtOn(
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
   const contexts = contextsOf(assembled, options, seams, clock);
   const processEnv = options.processEnv ?? process.env;
-  const { shared, dryRun } = sharedOf(assembled, options, seams, {
-    ...{ clock, contexts, processEnv, onCreate },
-  });
+  const sharedParts = { clock, contexts, processEnv, onCreate };
+  const { shared, dryRun } = sharedOf(assembled, options, seams, sharedParts);
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
   const gated = gatedInfrastructure(resolved, seams.leaseGate);
