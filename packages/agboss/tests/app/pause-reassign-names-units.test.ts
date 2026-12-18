@@ -7,8 +7,12 @@ import { describe, expect, it } from "vitest";
 import { PauseError } from "../../src/core/error-families/pause-errors.js";
 import { namedClassesOf } from "../../src/app/pause-reassign-names.js";
 
-class TierTwo {}
-class TierTwoChannel {}
+const TierTwo = class TierTwo {
+  readonly kind = "target";
+};
+const TierTwoChannel = class TierTwoChannel {
+  readonly kind = "channel";
+};
 
 const channel = { name: "tier-two-sap-channel", cls: TierTwoChannel };
 const target = {

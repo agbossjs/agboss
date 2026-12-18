@@ -501,9 +501,9 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     ).catch((e: unknown) => e);
     const owner = await liftHeldIn(surface, { ownerId: "bad\nowner" }).catch((e: unknown) => e);
 
-    expect(String((actor as Error).message)).toContain("invalid HeldCommand: actor.id");
-    expect(String((blank as Error).message)).toContain("invalid HeldCommand: actor.id");
-    expect(String((owner as Error).message)).toContain("invalid HeldCommand: ownerId");
+    expect((actor as Error).message).toContain("invalid HeldCommand: actor.id");
+    expect((blank as Error).message).toContain("invalid HeldCommand: actor.id");
+    expect((owner as Error).message).toContain("invalid HeldCommand: ownerId");
     expect(calls.list).toEqual([]);
   });
 
