@@ -65,14 +65,13 @@ const chat = (over: Partial<ChatSummary> = {}): ChatSummary => ({
 });
 
 /** A recorded chat interaction of the refund agent whose request is `summary`. */
-const recorded = (summary: RecordedRequestSummary, request = "hash-a"): Interaction =>
-  ({
-    kind: "chat",
-    key: KEY,
-    request,
-    requestSummary: summary,
-    reply: { content: "ok" },
-  }) as unknown as Interaction;
+const recorded = (summary: RecordedRequestSummary, request = "hash-a"): Interaction => ({
+  kind: "chat",
+  key: KEY,
+  request,
+  requestSummary: summary,
+  reply: { content: "ok" },
+});
 
 const diffOf = (actual: RecordedRequestSummary | undefined, interactions: readonly Interaction[]) =>
   cassetteDiffOf({ file: FILE, key: KEY, kind: "chat", actual, interactions });

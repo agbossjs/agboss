@@ -31,10 +31,10 @@ interface SimulatedMarker {
   readonly options: ChannelSimulatorForOptions;
 }
 
-const markerOf = (cls: unknown): SimulatedMarker | undefined =>
-  typeof cls === "function"
-    ? (cls as unknown as Record<symbol, SimulatedMarker | undefined>)[SIMULATED]
-    : undefined;
+const markerOf = (cls: unknown): SimulatedMarker | undefined => {
+  const found: unknown = typeof cls === "function" ? Reflect.get(cls, SIMULATED) : undefined;
+  return found === undefined ? undefined : (found as SimulatedMarker);
+};
 
 export const isSimulatedChannel = (cls: unknown): boolean => markerOf(cls) !== undefined;
 

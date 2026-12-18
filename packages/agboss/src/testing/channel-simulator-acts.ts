@@ -3,7 +3,7 @@ import type { PauseActor } from "../channels/pause-contexts.js";
 import type { Class } from "../components/injection.js";
 import type { EvalPauseOptions } from "../eval/suite/pauses.js";
 import type { CardBook } from "./channel-simulator-book.js";
-import { callerOf, type PauseCall } from "./channel-simulator-caller.js";
+import { callerOf } from "./channel-simulator-caller.js";
 import type { CardRef, CardState, SimulatedCard } from "./channel-simulator-cards.js";
 import type { SimulatorWaits } from "./channel-simulator-waits.js";
 import { TestFailure } from "./errors.js";
@@ -75,8 +75,10 @@ export class CardActs {
   ): Promise<unknown> {
     const app = this.appOf();
     const caller = await callerOf(app, card.pauseId, this.targets.get(card.target), actor);
-    const act = app[method] as unknown as PauseCall;
-    return await act.call(app, { pauseId: card.pauseId, ...request }, caller);
+    return await (Reflect.apply(app[method], app, [
+      { pauseId: card.pauseId, ...request },
+      caller,
+    ]) as Promise<unknown>);
   }
 
   async resume(

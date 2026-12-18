@@ -16,15 +16,12 @@ export interface Caller {
   readonly actor?: PauseActor | undefined;
 }
 
-/** A pause-calling method of the app, as the simulator calls it: the request and the caller, both untyped. */
-export type PauseCall = (request: unknown, caller: unknown) => Promise<unknown>;
-
 /** The tenant of the pause: one lookup by its id, over every tenant. */
 async function tenantOf(app: TestApp, pauseId: string): Promise<string> {
-  const list = app.listPauses as unknown as (query: unknown) => Promise<{
+  const query = { allTenants: true, pauseId, includePauseIds: true };
+  const page = await (Reflect.apply(app.listPauses, app, [query]) as Promise<{
     readonly items: readonly { readonly tenantId: string }[];
-  }>;
-  const page = await list.call(app, { allTenants: true, pauseId, includePauseIds: true });
+  }>);
   return page.items[0]?.tenantId ?? "default";
 }
 

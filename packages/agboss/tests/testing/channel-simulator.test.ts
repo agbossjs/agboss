@@ -315,12 +315,12 @@ describe("AC5: simulates cards, replies, calendar reminders, reassignments", () 
     async ({ app, channelSimulator }) => {
       await open(app);
       const card = await channelSimulator.advanceToReminder(DeskExternalTask);
-      const handler = app.resolve(DeskVendorChannel) as unknown as {
-        onPauseExpiring(event: unknown): Promise<void>;
-      };
+      const handler = app.resolve(DeskVendorChannel);
+      const tell = (): Promise<unknown> =>
+        Reflect.apply(Reflect.get(handler, "onPauseExpiring"), handler, [card.notices[0]?.event]);
 
-      await handler.onPauseExpiring(card.notices[0]?.event);
-      await handler.onPauseExpiring(card.notices[0]?.event);
+      await tell();
+      await tell();
 
       expect(channelSimulator.cards[0]?.notices).toHaveLength(1);
     },
