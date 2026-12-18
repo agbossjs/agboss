@@ -3,7 +3,7 @@ import { URL } from "node:url";
 import * as expectations from "../../scripts/stryker-ranges-cli-expectations.mjs";
 import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
 import * as checkShards from "../../scripts/stryker-ranges-cli-checks.mjs";
-import { operatorShard } from "../../scripts/stryker-ranges-cli-operator.mjs";
+import * as operatorShards from "../../scripts/stryker-ranges-cli-operator.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -244,7 +244,7 @@ export const SHARDS = {
     ],
   },
   // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
-  operator: operatorShard(),
+  operator: operatorShards.operatorShard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
   "eval-gates": evalShards.evalGatesShard(),
   "eval-triage": evalShards.evalTriageShard(),
