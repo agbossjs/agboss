@@ -160,6 +160,39 @@ describe("#1586: how a call ends", () => {
     },
   );
 
+  it("an application with no A2A client services is timed by the system clock", async () => {
+    inStep();
+    vi.mocked(a2aClientServicesOf).mockReturnValue(undefined as never);
+    const before = Date.now();
+
+    await new StandIn().execute({ q: 1 });
+
+    const [record] = records;
+    const started = Date.parse(String(record?.startedAt));
+    const ended = Date.parse(String(record?.endedAt));
+    expect(started).toBeGreaterThanOrEqual(before);
+    expect(ended).toBeGreaterThanOrEqual(started);
+    expect(ended).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("a client that lacks a method gets none: only the methods it has are recorded", async () => {
+    inStep();
+    class Partial {
+      execute(): Promise<unknown> {
+        return Promise.resolve("ran");
+      }
+    }
+    recordA2ACalls(Partial);
+
+    await expect(new Partial().execute()).resolves.toBe("ran");
+
+    expect(records).toHaveLength(1);
+    expect(Object.keys(Object.getOwnPropertyDescriptors(Partial.prototype)).sort()).toEqual([
+      "constructor",
+      "execute",
+    ]);
+  });
+
   it("outside a step, or where the step keeps no calls, the call just runs", async () => {
     const client = new StandIn();
 

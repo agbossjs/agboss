@@ -61,8 +61,8 @@ async function recorded(
   run: () => Promise<unknown>,
 ): Promise<unknown> {
   const frame = currentFrame();
-  const record = frame?.services.recordA2ACall;
-  if (frame === undefined || record === undefined) return run();
+  if (frame?.services.recordA2ACall === undefined) return run();
+  const record = frame.services.recordA2ACall;
   const clock = a2aClientServicesOf(frame.execution.tenant.application)?.clock ?? new SystemClock();
   const startedAt = clock.now();
   const facts = FACTS[operation](args);
