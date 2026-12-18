@@ -21,6 +21,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import { observersOf } from "./observers.js";
 import { attachedBudgetsOf, budgetsOfApplication } from "../budgets/budget-rules.js";
 import type { BudgetListing } from "../app/app-deps.js";
+import { attachChannelInbound } from "../metrics/channel-metrics.js";
 import { withExecutionControl as byId } from "../app/tree-control.js";
 import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
@@ -200,6 +201,9 @@ async function builtOn(
   const surface = surfaceOf(common, { observer, log, contexts, logs }, seams);
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
+  // `reportChannelInbound(app, …)` counts on this instance's meters (#1612)
+  if (observed.onChannelInbound !== undefined)
+    attachChannelInbound(app.app, observed.onChannelInbound);
   return { ...app, assembled, workflows, rebuild };
 }
 

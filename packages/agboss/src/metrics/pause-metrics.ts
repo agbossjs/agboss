@@ -8,6 +8,7 @@ import {
 import { closedReasonOf } from "../infrastructure/pause-closing.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import { counterOf } from "./metrics-observer.js";
+import { histogramOf } from "./model-metrics.js";
 import { METRICS } from "./metric-catalog.js";
 
 /**
@@ -67,8 +68,17 @@ export function pauseTallyOn(meter: Meter, log: FrameworkLog): PauseTally {
   const notTaken = counterOf(meter, METRICS.pausesAnswersNotTaken);
   const pollFailed = counterOf(meter, METRICS.pausesPollFailed);
   const timeToAnswer = timeToAnswerOf(meter);
+  const deliveries = counterOf(meter, METRICS.channelDeliveries);
+  const deliveryDuration = histogramOf(meter, METRICS.channelDeliveryDuration);
   const { guarded, add } = countingOf(log);
   return {
+    delivered: (report) => {
+      guarded(() => {
+        const { channel, kind, outcome } = report;
+        deliveries.add(1, { channel, kind, outcome });
+        deliveryDuration.record(report.seconds, { channel, kind });
+      });
+    },
     opened: (pause) => {
       add(opened, pause);
     },

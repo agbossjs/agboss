@@ -53,6 +53,7 @@ All three come from **one** call of `ChildExecutionQueueRepository.countByStatus
 collection — an aggregate, never a read per tree (the SQLite store: one statement over its claims
 index). A read that fails reports none of the three for that collection — never a stale or zero
 value — and the log warns `metrics.child-queue-unreadable` once per failure streak.
+| `agboss.cluster.models.circuit.state` | gauge | `{state}` | `provider`, `state` | a provider's breaker as the shared `RateLimitRepository` holds it, as a state set: `1` for the state it is in (`closed`, `open`, `half-open`), `0` for the other two; aggregate with `max`. A store that cannot be read reports no point (`metrics.circuit-breaker-unreadable`, once per streak of failures), never a stale one (#1612) |
 
 ### Per instance — this pod's own numbers
 
@@ -90,6 +91,25 @@ value — and the log warns `metrics.child-queue-unreadable` once per failure st
 | `agboss.instance.store_calls.timed_out` (`…_total`)          | counter   | `{call}`      | `contract`, `operation`, `source`, `kind` | store calls the instance gave up on at their bound (#928): `source` `framework` (the bound) or `command` (the store's own timeout); `kind` `leased` (a hand-over), `unleased` or `long`; logged as `store.call-timeout` |
 | `agboss.instance.costs.unknown` (`…_total`)                  | counter   | `{pass}`      | `workflow`                                | [lost passes of unknown cost](FinOps#a-lost-pass-unknown-cost-853) its passes recorded, whether the execution then finished, failed or was cancelled (#853, #875)                                                       |
 | `agboss.instance.costs.unknown_unrecorded` (`…_total`)       | counter   | `{read}`      | `workflow`                                | its takeovers whose read of the lost passes failed: no Unknown entry recorded for them, logged `cost.unknown-unrecorded` (#875)                                                                                         |
+| `agboss.instance.models.calls` (`…_total`) | counter | `{call}` | `provider`, `model`, `operation`, `workflow`, `outcome` | model calls that ended (chat, streamed chat, decisions, embeddings), by the serving provider; a fallback hop is its own call (#1612) |
+| `agboss.instance.models.call.duration` (`…_seconds_bucket`) | histogram | `s` | `provider`, `model`, `operation` | a call's whole latency, queue wait and retries included |
+| `agboss.instance.models.ttft` (`…_seconds_bucket`) | histogram | `s` | `provider`, `model` | time to the first content token of a **streamed** call; never recorded for a call that is not streamed |
+| `agboss.instance.models.tokens` (`…_total`) | counter | `{token}` | `provider`, `model`, `workflow`, `kind` | billed tokens by `kind`: `input` (uncached), `output`, `cache_read`, `cache_write`, `reasoning` |
+| `agboss.instance.models.spend` (`…_USD_total`) | counter | `USD` | `provider`, `model`, `workflow` | USD billed, under the serving provider and model |
+| `agboss.instance.models.queue.waiting` | gauge | `{call}` | `provider` | calls waiting in the provider's `rateLimitPolicy` queue of this instance |
+| `agboss.instance.models.queue.wait` (`…_seconds_bucket`) | histogram | `s` | `provider` | how long a call waited before it was let in |
+| `agboss.instance.models.rate_limit.throttles` (`…_total`) | counter | `{throttle}` | `provider` | 429 answers that slowed the provider's queue down |
+| `agboss.instance.models.circuit.transitions` (`…_total`) | counter | `{transition}` | `provider`, `from`, `to` | state changes of a provider's breaker made by this instance's calls |
+| `agboss.instance.models.fallbacks` (`…_total`) | counter | `{fallback}` | `from_provider`, `to_provider`, `from_model`, `to_model`, `reason` | calls that moved down a fallback chain |
+| `agboss.instance.rag.retrievals` (`…_total`) | counter | `{retrieval}` | `rag`, `workflow`, `mode`, `outcome` | `@Rag` retrievals; `mode` is `lexical`, `dense` or `hybrid`, `outcome` `succeeded`, `empty` (no passage) or `failed` |
+| `agboss.instance.rag.retrieval.duration` (`…_seconds_bucket`) | histogram | `s` | `rag`, `mode` | how long a retrieval took |
+| `agboss.instance.rag.retrieval.results` (`…_bucket`) | histogram | `{document}` | `rag`, `mode` | passages returned; a rise of the 0 bucket is an empty index or a broken query |
+| `agboss.instance.rag.reranks` (`…_total`) | counter | `{rerank}` | `rag`, `reranker`, `workflow`, `outcome` | `@RagReranker` runs: `reranked`, `fell-back`, `failed` |
+| `agboss.instance.rag.rerank.duration` (`…_seconds_bucket`) | histogram | `s` | `rag`, `reranker` | how long a rerank took |
+| `agboss.instance.channels.deliveries` (`…_total`) | counter | `{delivery}` | `channel`, `kind`, `outcome` | outbound calls to a `@Channel`: `kind` is `ask`, `notice` or `poll` |
+| `agboss.instance.channels.delivery.duration` (`…_seconds_bucket`) | histogram | `s` | `channel`, `kind` | how long an outbound call took |
+| `agboss.instance.channels.inbound` (`…_total`) | counter | `{event}` | `channel`, `transport`, `outcome` | inbound events a channel's webhook, socket or bot poll reported with `reportChannelInbound` |
+| `agboss.instance.channels.inbound.duration` (`…_seconds_bucket`) | histogram | `s` | `channel`, `transport` | how long an inbound event took to handle |
 
 The four slot gauges exist only when the application sets `maxConcurrentSteps`. Counters count
 since the instance started.
@@ -101,6 +121,33 @@ is the scrape target's own label (`pod`, `instance`) or the OTel resource's `ser
 The counters come from a built-in observer the instance calls before the project's
 [observers](Observability), on the event as it is (it reads enums and names only, so no PII mask
 runs for it).
+
+### The model, knowledge-base and channel metrics (#1612)
+
+These are counted only on an instance that has a `meterProvider`; labels are code-owned names and enums.
+`model` is bounded by the application's own models — its primary models, the models its providers' fallback chains map
+them to and those of the active profile — and any other string a custom transport answers with is `other`: a provider
+cannot grow the series without bound. `workflow` is the workflow of the running step, empty for a call made outside one.
+Durations are measured on the application's `Clock`. No tenant, execution, thread or error text is a label.
+
+A PromQL for the cache hit ratio, the spend rate and the breaker:
+
+```promql
+sum(rate(agboss_instance_models_tokens_total{kind="cache_read"}[5m])) / sum(rate(agboss_instance_models_tokens_total{kind=~"input|cache_read"}[5m]))
+sum by (provider, model) (rate(agboss_instance_models_spend_USD_total[5m]))
+max by (provider) (agboss_cluster_models_circuit_state{state="open"}) == 1
+```
+
+**Reporting what a channel receives.** `@agboss/{slack,telegram,github}` and the cloud HTTP adapter tell what their
+webhook, socket or bot poll received with `reportChannelInbound(app, { channel, transport, outcome, durationSeconds })`
+(root entry). `channel` is checked against the application's `@Channel` names (`unknown` when it is not one),
+`transport` is `webhook`, `socket` or `bot-poll`, `outcome` one of `accepted`, `duplicate`, `ignored`,
+`unauthorized`, `failed`. It is a no-op on an app without a `meterProvider`, and never throws.
+
+**Generated artifacts.** `agboss observability generate --out-dir ops/observability` writes the Collector config, the
+Prometheus rules and the Grafana dashboard for the application (see [CLI](CLI#observability-1612)); `agboss
+observability check --dir ops/observability` fails a rule or a panel that sums an `agboss_cluster_*` gauge — every
+replica reports the same value, so `sum` multiplies it by the replica count; use `max`.
 
 ## Counting a cluster value once
 

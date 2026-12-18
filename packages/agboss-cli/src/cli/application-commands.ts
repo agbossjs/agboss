@@ -9,6 +9,7 @@ import { STEER_COMMAND } from "./steer.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
+import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
 import {
   APPLICATION,
@@ -176,6 +177,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   signers: SIGNERS_COMMAND,
   holdout: HOLDOUT_COMMAND,
   holds: HOLDS_COMMAND,
+  observability: OBSERVABILITY_COMMAND,
   steer: STEER_COMMAND,
   snapshots: SNAPSHOTS_COMMAND,
   erase: ERASE_COMMAND,

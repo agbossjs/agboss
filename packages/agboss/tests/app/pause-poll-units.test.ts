@@ -106,12 +106,12 @@ function setup(
     config: { name: "order-workflow" },
     channelOf: () => channel,
     log: { warn },
-    pause: { notices: { tally: { pollFailed } } },
+    pause: { notices: { tally: { pollFailed, delivered: vi.fn() } } },
     build: over.hasBuild === false ? undefined : { buildId: "build-7" },
   };
   const parts = asFixture<PollParts>({
     pauses,
-    clock: { now: () => NOW },
+    clock: { now: () => NOW, monotonicNow: () => 0 },
     deps,
     leasing,
     canContinue,

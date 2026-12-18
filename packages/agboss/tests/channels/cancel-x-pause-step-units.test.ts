@@ -83,7 +83,7 @@ function setup(
     notices: {
       recipientsOf: () => NO_RECIPIENTS,
       delivered,
-      tally: { opened, closed: vi.fn(), answerNotTaken: vi.fn() },
+      tally: { opened, closed: vi.fn(), answerNotTaken: vi.fn(), delivered: vi.fn() },
     },
   } as never;
   return { pauses, send, channel, site, delivered, opened, onSend };
