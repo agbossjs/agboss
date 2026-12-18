@@ -1,8 +1,9 @@
 import type { Class } from "../../../src/components/injection.js";
 import { Application } from "../../../src/application/application.js";
-import { SqliteDriver } from "../../../src/index.js";
+import { SqliteDriver, secret } from "../../../src/index.js";
 import { DatabaseStorage } from "../../../src/storage/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { defineStorageDriver, StorageRole } from "../../../src/stores/index.js";
 import { hours } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { JobSearch, RunIds } from "./run-input.workflow.js";
@@ -30,4 +31,39 @@ export function jobSearchSqliteApplication(): Class {
   })
   class JobSearchSqliteApplication {}
   return JobSearchSqliteApplication;
+}
+
+/** The variable the sealed job search application reads its `piiSecret` from: set by the test. */
+export const SEALED_ROOT_PII_VARIABLE = "ROOT_WORKER_PII_SECRET";
+
+/** The job search application with `piiSecret` named (its queued payloads are sealed), on SQLite or on the in-memory stores. */
+export function sealedJobSearchApplication(on: "sqlite" | "memory"): Class {
+  @DatabaseStorage({
+    driver:
+      on === "sqlite"
+        ? SqliteDriver.inMemory()
+        : defineStorageDriver({
+            role: StorageRole.Database,
+            backend: "in-memory",
+            describes: "in memory",
+            settings: { kind: "in-memory" },
+            providers: [],
+          }),
+    auditLogTtl: hours(1),
+    ledgerEntriesTtl: hours(1),
+    piiSecret: secret(SEALED_ROOT_PII_VARIABLE),
+  })
+  class SealedRootStorage {}
+
+  @Application({
+    name: "job-search-sealed-application",
+    modelProvider: TestModelProvider,
+    version: "1.0.0",
+    workflows: [JobSearch],
+    observers: [RunIds],
+    budgets: TEST_BUDGETS,
+    storage: SealedRootStorage,
+  })
+  class SealedJobSearchApplication {}
+  return SealedJobSearchApplication;
 }

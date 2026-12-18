@@ -8,7 +8,7 @@ import type { SealKeys } from "./sealed-checkpointer.js";
  * What a queued root keeps in `root_execution_queue.payload` (#1614, ADR-0045): the JSON envelope `{ input, contexts }` —
  * the validated start input with its inline files already offloaded, and the execution's checked context values, its
  * deadline and inbound mesh among them. With the application's `piiSecret` the envelope is sealed (AES-256-GCM under
- * `PiiKeyPurpose.RootQueueSeal`, AAD `${tenantId}:${executionId}`), so a copy moved to another row does not open; without
+ * `PiiKeyPurpose.RootQueueSeal`, AAD the row's tenant, execution, owner, thread, workflow and start), so a copy moved to another row does not open; without
  * one it is plain JSON. The envelope's own parser is not strict: a later field (`traceparent`, #1611) is read by the
  * build that knows it and ignored by one that does not, with no change to a row already queued.
  */
@@ -20,6 +20,10 @@ const TAG_BYTES = 16;
 export interface RootQueueSite {
   readonly tenantId: string;
   readonly executionId: string;
+  readonly ownerId?: string | undefined;
+  readonly threadId: string;
+  readonly workflow: string;
+  readonly start: string;
 }
 
 /** The envelope: the start's input (plain JSON) and the execution's context values. */
@@ -31,7 +35,18 @@ export interface RootQueuePayload {
 /** The envelope as a reader takes it: an object with `input` and `contexts`, and whatever else a newer build adds. */
 const Envelope = z.looseObject({ input: z.unknown(), contexts: z.looseObject({}) });
 
-const aadOf = (site: RootQueueSite): Buffer => Buffer.from(`${site.tenantId}:${site.executionId}`);
+/** The row's whole identity, so a seal copied onto a row of another owner, thread, workflow or start does not open. */
+const aadOf = (site: RootQueueSite): Buffer =>
+  Buffer.from(
+    JSON.stringify([
+      site.tenantId,
+      site.executionId,
+      site.ownerId ?? null,
+      site.threadId,
+      site.workflow,
+      site.start,
+    ]),
+  );
 
 /** The text the queue row keeps for `payload`: sealed under the current key, or plain JSON when the application seals nothing. */
 export function queuedPayloadOf(
@@ -64,7 +79,7 @@ function parsedEnvelope(json: string): RootQueuePayload | undefined {
 
 /**
  * The payload a queue row's text holds for `site`: opened with the current key, then the previous one; a plain JSON text
- * as it is (a row queued before the application sealed). `undefined` when no key opens it — lost, rotated out, or moved to
+ * only when the application seals nothing. `undefined` when no key opens it — lost, rotated out, or moved to
  * another row (the AAD differs) — or the text is no envelope: the caller refuses the row, never guesses.
  */
 export function openedQueuedPayload(
@@ -72,8 +87,9 @@ export function openedQueuedPayload(
   site: RootQueueSite,
   stored: string,
 ): RootQueuePayload | undefined {
-  // JSON starts with `{`, a base64 seal never does
-  if (stored.startsWith("{")) return parsedEnvelope(stored);
+  // JSON starts with `{`, a base64 seal never does; with keys configured a plain text is a downgrade (anyone with store
+  // write access could inject an input and contexts): refused, like a seal no key opens
+  if (stored.startsWith("{")) return keys === undefined ? parsedEnvelope(stored) : undefined;
   if (keys === undefined) return undefined;
   const raw = Buffer.from(stored, "base64");
   const roots = keys.previousKey === undefined ? [keys.key] : [keys.key, keys.previousKey];

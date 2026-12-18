@@ -6,7 +6,14 @@
 import { describe, expect, it } from "vitest";
 import { openedQueuedPayload, queuedPayloadOf } from "../../src/app/root-queue-payload.js";
 
-const SITE = { tenantId: "t-1", executionId: "e-1" };
+const SITE = {
+  tenantId: "t-1",
+  executionId: "e-1",
+  ownerId: "o-1",
+  threadId: "th-1",
+  workflow: "wf",
+  start: "Start",
+};
 const PAYLOAD = {
   input: { note: "alice@example.com" },
   contexts: { tenant: { tenantId: "t-1", weight: 1 }, execution: {} },
@@ -20,11 +27,25 @@ describe("#1614: the sealed root-queue payload", () => {
     expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toEqual(PAYLOAD);
   });
 
-  it("is plain JSON without a key, and a plain row opens under a key too (queued before the application sealed)", () => {
+  it("is plain JSON without a key, and a plain row is refused once keys are configured (no downgrade)", () => {
     const stored = queuedPayloadOf(undefined, SITE, PAYLOAD);
 
     expect(JSON.parse(stored)).toEqual(PAYLOAD);
     expect(openedQueuedPayload(undefined, SITE, stored)).toEqual(PAYLOAD);
+    expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toBeUndefined();
+  });
+
+  it("security: a sealed payload copied onto a row of another owner, thread, workflow or start is refused", () => {
+    const stored = queuedPayloadOf({ key: "k1" }, SITE, PAYLOAD);
+
+    for (const other of [
+      { ownerId: "o-2" },
+      { ownerId: undefined },
+      { threadId: "th-2" },
+      { workflow: "other" },
+      { start: "Other" },
+    ])
+      expect(openedQueuedPayload({ key: "k1" }, { ...SITE, ...other }, stored)).toBeUndefined();
     expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toEqual(PAYLOAD);
   });
 

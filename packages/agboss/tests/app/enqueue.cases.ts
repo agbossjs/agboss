@@ -43,6 +43,20 @@ const fileOf = (bytes: Buffer): FileDto => ({
 /** A bundle input: a small file that stays inline, and the note. */
 const bundleOf = (note: string, kilobytes = 1) => ({ document: fileOf(bytesOf(kilobytes)), note });
 
+/** What a payload's seal is bound to, from the row that holds it. */
+const siteOf = (
+  executionId: string,
+  row:
+    { ownerId?: string | undefined; threadId: string; workflow: string; start: string } | undefined,
+) => ({
+  tenantId: "default",
+  executionId,
+  ownerId: row?.ownerId,
+  threadId: row?.threadId ?? "",
+  workflow: row?.workflow ?? "",
+  start: row?.start ?? "",
+});
+
 type Enqueuer = Pick<Fixtures["app"], "enqueue">;
 
 const enqueue = (
@@ -488,7 +502,7 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     });
     const row = await queue.findByTenantIdAndExecutionId("default", queued.executionId);
     const stored = row?.payload ?? "";
-    const site = { tenantId: "default", executionId: queued.executionId };
+    const site = siteOf(queued.executionId, row);
 
     const keys = variant.sealKey === undefined ? undefined : { key: variant.sealKey };
     const opened = openedQueuedPayload(keys, site, stored);
@@ -510,6 +524,8 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
       ).toBeUndefined();
       expect(openedQueuedPayload(keys, { ...site, tenantId: "other" }, stored)).toBeUndefined();
       expect(openedQueuedPayload({ key: "wrong" }, site, stored)).toBeUndefined();
+      expect(openedQueuedPayload(keys, { ...site, threadId: "another" }, stored)).toBeUndefined();
+      expect(openedQueuedPayload(keys, { ...site, ownerId: "another" }, stored)).toBeUndefined();
     }
   });
 }

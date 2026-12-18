@@ -110,7 +110,8 @@ class Workers implements RootWorkers {
   }
 
   async #claimAll(): Promise<void> {
-    while (!this.#stopped.signal.aborted && this.#room() > 0) {
+    // within the backoff of a refused row the loop claims no more: it would take back the row just put in the queue
+    while (!this.#stopped.signal.aborted && this.#room() > 0 && !this.#pacing.isHeldOff) {
       if (await this.#childrenWait()) {
         this.#recheckSoon();
         return;

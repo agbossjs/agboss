@@ -107,7 +107,10 @@ function queuedRowOf(
     status: ExecutionRecordStatus.Queued,
     payload: queuedPayloadOf(
       deps.steering.seal,
-      { tenantId, executionId },
+      {
+        ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
+        ...{ workflow: deps.config.name, start: checked.name },
+      },
       { input: plainOf(checked.input), contexts: checked.contexts },
     ),
     tenantWeight: 1,
