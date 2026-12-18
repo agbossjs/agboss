@@ -5,7 +5,7 @@ const WIDTH = 12;
 const HEIGHT = 8;
 
 /** One section: its row at `y` and its panels two to a line below it; ids from `id`. */
-function sectionOf(
+export function sectionOf(
   title: string,
   specs: readonly PanelSpec[],
   at: { readonly id: number; readonly y: number },

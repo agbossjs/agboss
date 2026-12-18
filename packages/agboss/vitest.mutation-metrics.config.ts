@@ -14,6 +14,8 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/metrics/model-provider-metrics.test.ts",
+      "tests/metrics/model-call-wiring.test.ts",
+      "tests/metrics/rag-channel-wiring.test.ts",
       "tests/metrics/rag-and-channel-metrics.test.ts",
       "tests/metrics/metric-catalog.test.ts",
     ],

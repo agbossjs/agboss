@@ -52,6 +52,6 @@ const BY_STEP: Readonly<Partial<Record<ComponentKind, ModelOperation>>> = {
 export function currentOperation(): ModelOperation {
   const scoped = operations.getStore();
   if (scoped !== undefined) return scoped;
-  const kind = currentFrame()?.step.component.kind;
-  return (kind === undefined ? undefined : BY_STEP[kind]) ?? "agent";
+  const frame = currentFrame();
+  return (frame === undefined ? undefined : BY_STEP[frame.step.component.kind]) ?? "agent";
 }

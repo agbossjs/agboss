@@ -172,7 +172,7 @@ export function meteredChat<TChat extends BaseChatModel>(
       throw error;
     } finally {
       // a consumer that stopped reading ended the call: counted once, as cancelled
-      call.failed(new DOMException("the stream was closed", "AbortError"));
+      call.failed(new DOMException(undefined, "AbortError"));
     }
   };
   Reflect.set(chat, "_streamResponseChunks", streaming);

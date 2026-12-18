@@ -34,10 +34,10 @@ const alert = (
  */
 function recordingRules(input: ObservabilityArtifactInputs): readonly Rule[] {
   const rules: Rule[] = [];
-  if (
+  const hasDemand =
     hasMetric(input, "agboss.cluster.children.queued") &&
-    hasMetric(input, "agboss.cluster.children.running")
-  )
+    hasMetric(input, "agboss.cluster.children.running");
+  if (hasDemand)
     rules.push({
       record: "agboss:demand:slots",
       expr: "max(agboss_cluster_children_queued) + max(agboss_cluster_children_running)",
@@ -50,7 +50,7 @@ function recordingRules(input: ObservabilityArtifactInputs): readonly Rule[] {
       record: "agboss:cluster:idle",
       expr: "(max(agboss_cluster_roots_unleased) + max(agboss_cluster_wake_demand)) == bool 0",
     });
-  else if (rules.some((rule) => rule.record === "agboss:demand:slots"))
+  else if (hasDemand)
     rules.push({ record: "agboss:cluster:idle", expr: "agboss:demand:slots == bool 0" });
   rules.push(
     {

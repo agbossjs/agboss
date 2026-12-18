@@ -18,7 +18,15 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["tests/cli/observability-generate.test.ts", "tests/cli/observability-check.test.ts"],
+    include: [
+      "tests/cli/observability-generate.test.ts",
+      "tests/cli/observability-check.test.ts",
+      "tests/cli/observability-golden.test.ts",
+      "tests/cli/observability-verify.test.ts",
+      "tests/cli/observability-inputs.test.ts",
+      "tests/cli/observability-assembly.test.ts",
+      "tests/cli/observability-command.test.ts",
+    ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 60_000,
     hookTimeout: 60_000,

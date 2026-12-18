@@ -14,58 +14,52 @@ export interface ObservabilityProblem {
   readonly message: string;
 }
 
-/** The aggregations that make a cluster gauge's one value many: it is the same on every replica. */
-const MULTIPLYING = /\bsum(?:\s+(?:by|without)\s*\([^()]*\))?\s*\(/g;
-/** What takes a cluster gauge's replicas back to one value inside a `sum`. */
-const COLLAPSING = /\b(?:max|min|avg|group)(?:\s+(?:by|without)\s*\([^()]*\))?\s*\(/g;
+/** What a parenthesis opened: `true` a `sum` (the replicas' values added), `false` a `max` / `min` / `avg` / `group` (back to one value), none anything else. */
+type Frame = boolean | undefined;
 
-/** The text of the parentheses opened right before `from`, to their match; none when unbalanced. */
-function balancedFrom(expr: string, from: number): string | undefined {
-  let depth = 1;
-  for (let at = from; at < expr.length; at += 1) {
-    if (expr[at] === "(") depth += 1;
-    else if (expr[at] === ")") {
-      depth -= 1;
-      if (depth === 0) return expr.slice(from, at);
-    }
-  }
-  return undefined;
+/** The aggregation a `(` belongs to, read from the text before it: its name, then an optional `by (…)` / `without (…)`. */
+const AGGREGATION = /\b(sum|max|min|avg|group)(?:\s+(?:by|without)\s*\([^()]*\))?\s*$/;
+
+function frameBefore(text: string): Frame {
+  const name = AGGREGATION.exec(text)?.[1];
+  return name === undefined ? undefined : name === "sum";
 }
 
-/** `text` with the arguments of every collapsing aggregation taken out. */
-function withoutCollapsed(text: string): string {
-  let rest = text;
-  for (;;) {
-    const found = new RegExp(COLLAPSING.source).exec(rest);
-    if (found === null) return rest;
-    const start = found.index + found[0].length;
-    const inner = balancedFrom(rest, start);
-    rest = `${rest.slice(0, found.index)}${inner === undefined ? "" : rest.slice(start + inner.length + 1)}`;
-  }
-}
-
-/** Whether `expr` wraps an `agboss_cluster_*` series in a `sum` that no `max` / `min` / `avg` collapsed first. */
+/**
+ * Whether `expr` reads an `agboss_cluster_*` series right inside a `sum`: the nearest aggregation around it is a `sum`
+ * (a `max` / `min` / `avg` / `group` between them takes the replicas back to one value). A parenthesis left open is
+ * read to the end of the text: a broken expression is refused, never let through.
+ */
 export function sumsClusterGauge(expr: string): boolean {
-  for (const match of expr.matchAll(MULTIPLYING)) {
-    const inner = balancedFrom(expr, match.index + match[0].length);
-    if (inner !== undefined && withoutCollapsed(inner).includes("agboss_cluster_")) return true;
+  const open = Array.of<Frame>();
+  for (const [at, char] of expr.split("").entries()) {
+    if (char === "(") open.push(frameBefore(expr.slice(0, at)));
+    else if (char === ")") open.pop();
+    else if (
+      expr.startsWith("agboss_cluster_", at) &&
+      [...open].reverse().find((frame) => frame !== undefined) === true
+    )
+      return true;
   }
   return false;
 }
 
+/** A file's data: JSON for the dashboard, YAML for the rest. */
+function parsedOf(file: ArtifactFile, text: string): unknown {
+  return file === "grafana-dashboard.json" ? (JSON.parse(text) as unknown) : parse(text);
+}
+
 /** Every PromQL expression of a rules file or a dashboard: the `expr` of a rule, of a panel's target. */
 function expressionsOf(file: ArtifactFile, text: string): readonly string[] {
-  const parsed: unknown = file === "grafana-dashboard.json" ? JSON.parse(text) : parse(text);
-  const found: string[] = [];
+  const found = Array.of<string>();
   const walk = (value: unknown): void => {
-    if (Array.isArray(value)) value.forEach(walk);
-    else if (typeof value === "object" && value !== null)
+    if (typeof value === "object" && value !== null)
       for (const [key, inner] of Object.entries(value)) {
         if (key === "expr" && typeof inner === "string") found.push(inner);
         else walk(inner);
       }
   };
-  walk(parsed);
+  walk(parsedOf(file, text));
   return found;
 }
 
@@ -74,14 +68,12 @@ const NAMING_KEYS: ReadonlySet<string> = new Set(["alert", "record", "title"]);
 
 /** The names a document lists, for telling what drifted (a rule, a metric, a panel). */
 function namesOf(file: ArtifactFile, text: string): readonly string[] {
-  const parsed: unknown = file === "grafana-dashboard.json" ? JSON.parse(text) : parse(text);
-  const names: string[] = [];
+  const names = Array.of<string>();
   const walk = (value: unknown): void => {
-    if (Array.isArray(value)) value.forEach(walk);
-    else if (typeof value === "object" && value !== null)
+    if (typeof value === "object" && value !== null)
       for (const [key, inner] of Object.entries(value)) nameOf(key, inner, names, walk);
   };
-  walk(parsed);
+  walk(parsedOf(file, text));
   return names;
 }
 
@@ -99,9 +91,7 @@ function nameOf(
 
 /** The canonical form of a file's data: what two texts are compared by, never their bytes or key order. */
 function canonicalOf(file: ArtifactFile, text: string): string {
-  const parsed: unknown = file === "grafana-dashboard.json" ? JSON.parse(text) : parse(text);
   const sorted = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(sorted);
     if (typeof value !== "object" || value === null) return value;
     return Object.fromEntries(
       Object.entries(value)
@@ -109,7 +99,7 @@ function canonicalOf(file: ArtifactFile, text: string): string {
         .map(([key, inner]) => [key, sorted(inner)]),
     );
   };
-  return JSON.stringify(sorted(parsed));
+  return JSON.stringify(sorted(parsedOf(file, text)));
 }
 
 /** What differs in the names of two versions of a file, as one sentence. */

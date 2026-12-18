@@ -520,3 +520,82 @@ describe("#1310c: a @ChannelListener's hooks are each optional, and a deadline t
     expect(told.map(({ hook }) => hook)).toEqual(["onPauseTimeoutChanged"]);
   });
 });
+
+describe("#1612: a notice to a channel is counted, once, by its channel's name", () => {
+  const tallied = () => {
+    const delivered = vi.fn();
+    return { delivered, deps: { pause: { notices: { tally: { delivered } } } } as never };
+  };
+  const tellOn = (
+    deps: never,
+    parts: ReceiveParts,
+    recipient: string,
+    kind = PauseNoticeKind.Closed,
+  ) => receive(parts, deps, { recipient, pause: PAUSE, notice: noticeOf(kind) });
+
+  it("a delivered notice: the channel, the kind `notice`, `delivered`; a name with a colon is kept whole", async () => {
+    seen.own = {
+      channelOf: () => ({ sender: senderWith(["onPauseClosed"]) }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { delivered, deps } = tallied();
+    const { parts } = partsOf();
+
+    await tellOn(deps, parts, "channel:refund");
+    await tellOn(deps, parts, "channel:team:refund");
+
+    expect(delivered.mock.calls).toEqual([
+      [{ channel: "refund", kind: "notice", outcome: "delivered", seconds: 0 }],
+      [{ channel: "team:refund", kind: "notice", outcome: "delivered", seconds: 0 }],
+    ]);
+  });
+
+  it("a hook that fails is `failed`, and its error is still the notice's", async () => {
+    seen.own = {
+      channelOf: () => ({
+        sender: { onPauseClosed: () => Promise.reject(new Error("down")) },
+      }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { delivered, deps } = tallied();
+    const { parts } = partsOf();
+
+    await expect(tellOn(deps, parts, "channel:refund")).rejects.toThrow("down");
+
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(delivered.mock.calls[0]?.[0]).toMatchObject({ channel: "refund", outcome: "failed" });
+  });
+
+  it("a hook cut off by the instance's own stop is no delivery outcome", async () => {
+    seen.own = {
+      channelOf: () => ({
+        sender: { onPauseClosed: () => Promise.reject(new Error("stopped")) },
+      }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { delivered, deps } = tallied();
+    const stopped = new AbortController();
+    stopped.abort();
+    const parts: ReceiveParts = {
+      clock: new VirtualClock(),
+      interruption: () => stopped.signal,
+      listenerOf: () => undefined,
+    };
+
+    await expect(tellOn(deps, parts, "channel:refund")).rejects.toThrow("stopped");
+
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  it("a listener is no channel: its notice is not counted", async () => {
+    const { delivered, deps } = tallied();
+    const { parts } = partsOf({
+      refund: { handler: { onPauseClosed: () => undefined }, includePauseIds: false },
+    });
+    seen.own = {};
+
+    await tellOn(deps, parts, "listener:refund");
+
+    expect(delivered).not.toHaveBeenCalled();
+  });
+});
