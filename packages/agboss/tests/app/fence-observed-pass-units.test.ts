@@ -150,6 +150,7 @@ describe("#1366: one pass of a tree, observed and settled", () => {
       lease: s.held.lease,
       undo: s.held.undo,
       interrupted: expect.any(Function),
+      isFenced: expect.any(Function),
     });
     expect(s.tracked.state).toBe(STATE);
     expect(s.pass).toHaveBeenCalledOnce();
@@ -346,6 +347,22 @@ describe("#1366: a pass that ends on a cancel, a pause, and the marks it reads",
 
     expect(mocks.cancelledOutputOf).not.toHaveBeenCalled();
     expect(mocks.parkedOutputOf).not.toHaveBeenCalled();
+  });
+
+  it("#1694 whether the undo's holder is fenced is its own token against the tree's fence row", async () => {
+    const s = setup();
+    const pauseOf = vi.fn(() => Promise.resolve({ fencedThroughToken: 4 }));
+    Object.assign(s.parts.leases, { pauseOf });
+    Object.assign(s.held.lease, { token: 4 });
+    await run(s);
+    const { isFenced } = mocks.unwindingDeps.mock.calls[0]?.[2] as {
+      isFenced: () => Promise<boolean>;
+    };
+
+    expect(await isFenced()).toBe(true);
+    expect(pauseOf).toHaveBeenCalledWith({ tenantId: "acme", rootExecutionId: "root-1" });
+    Object.assign(s.held.lease, { token: 5 });
+    expect(await isFenced()).toBe(false);
   });
 
   it("the interrupt the undo asks for is the key's request, the lease row's mark when the key has none, as the error of the thread", async () => {

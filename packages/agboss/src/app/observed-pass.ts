@@ -14,6 +14,7 @@ import { parkedOutputOf } from "./parked-output.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
+import { isFencedHolder } from "./fenced-holder.js";
 
 /**
  * One pass of a tree (`tree-moves.ts`), observed and settled while its lease is held; a cancel
@@ -34,7 +35,9 @@ export function observedPass(
   const { undo } = held;
   const signal = AbortSignal.any([held.lease.signal, live.interruption]);
   const interrupted = interruptedOf(parts, state);
-  const at = { signal, lease: held.lease, undo, interrupted };
+  // #1694: read only when the pass would undo — whether its token is under the tree's fence
+  const isFenced = () => isFencedHolder(parts.leases, treeOf(state), held.lease.token);
+  const at = { signal, lease: held.lease, undo, interrupted, isFenced };
   const moving = unwindingDeps(leasedDeps(deps, held.lease), state, at);
   const leg = async (): Promise<ExecutionOutput> => {
     try {

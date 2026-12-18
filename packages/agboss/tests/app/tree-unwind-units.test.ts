@@ -1,6 +1,10 @@
 /** #1341b, #1356 (WP6, unwind shard): a stop's end undoes nothing; any other failure's end is what the root's unwind says. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
+import {
+  ExecutionPausedError,
+  ExecutionStoppedError,
+  isPause,
+} from "../../src/app/lease-stopped.js";
 import { undoneTreeEnd, unwindingDeps } from "../../src/app/tree-unwind.js";
 
 const mocks = vi.hoisted(() => ({ unwoundTree: vi.fn() }));
@@ -84,5 +88,42 @@ describe("unwindingDeps", () => {
     expect(compensation.interrupted).toBe(interrupted);
     expect(await compensation.rootUnwind(failure)).toBe(failure);
     expect(mocks.unwoundTree).toHaveBeenCalledWith(own, state, { cause: failure, signal, lease });
+  });
+});
+
+describe("#1694: the root unwind of a holder a pause or a hold fenced", () => {
+  const own = { compensation: { timeout: 5 } } as never;
+  const rootUnwindOf = (isFenced?: () => Promise<boolean>) => {
+    const fenced = isFenced === undefined ? {} : { isFenced };
+    const at = { signal, lease, undo: {}, ...fenced };
+    const unwind = unwindingDeps(own, { threadId: "thread-1" } as never, at).compensation
+      ?.rootUnwind;
+    if (unwind === undefined) throw new Error("no root unwind");
+    return unwind;
+  };
+
+  it("#1694 undoes nothing under the fenced token: it ends with the pause, caused by what ended its run", async () => {
+    const cancel = new Error("cancelled");
+
+    const end = await rootUnwindOf(() => Promise.resolve(true))(cancel);
+
+    expect(end).toBeInstanceOf(ExecutionPausedError);
+    expect(isPause(end)).toBe(true);
+    expect(end).toMatchObject({ message: 'thread "thread-1" was paused', cause: cancel });
+    expect(mocks.unwoundTree).not.toHaveBeenCalled();
+  });
+
+  it("#1694 a holder above the fence, or one never asked, undoes as before; a stop is not asked at all", async () => {
+    const failure = new Error("the pass failed");
+    mocks.unwoundTree.mockResolvedValue({ compensations: [], error: failure });
+
+    expect(await rootUnwindOf(() => Promise.resolve(false))(failure)).toBe(failure);
+    expect(await rootUnwindOf()(failure)).toBe(failure);
+    expect(mocks.unwoundTree).toHaveBeenCalledTimes(2);
+
+    const isFenced = vi.fn(() => Promise.resolve(true));
+    const stop = new ExecutionStoppedError({ mode: "immediate" } as never);
+    expect(await rootUnwindOf(isFenced)(stop)).toBe(stop);
+    expect(isFenced).not.toHaveBeenCalled();
   });
 });

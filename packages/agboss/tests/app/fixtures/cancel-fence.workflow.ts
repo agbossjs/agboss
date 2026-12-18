@@ -3,6 +3,7 @@ import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Action,
   ChildPlacement,
+  ExecutionContext,
   Idempotency,
   InMemoryFencedEffectRepository,
   Injectable,
@@ -36,6 +37,8 @@ export const seen = {
   released: [] as string[],
   refusals: [] as unknown[],
   fenced: [] as { readonly name: string; readonly outcome: string }[],
+  /** #1694: how many steps wait for their abort, and why each was aborted. */
+  waiting: [] as unknown[],
   calls: [] as {
     readonly name: string;
     readonly outcome: string;
@@ -61,9 +64,51 @@ export class ReceiptDto {
   receipt!: string;
 }
 
+/**
+ * #1694 — a hold at the parking point: the holder of a tree an operator's pause froze has its pass's
+ * paused result, and has not yet looked at the tree's cancel. Its paused event is awaited, so a
+ * test that arms the hold has the holder wait there — deterministically, not by module load timing.
+ */
+export const parkingHold = {
+  /** What the next parking holder waits for; disarmed once taken. */
+  gate: undefined as Promise<void> | undefined,
+  /** Told when a holder reached the hold. */
+  reached: undefined as (() => void) | undefined,
+};
+
+/** Arms the parking hold: resolves once a holder waits there, `release` lets it go. */
+export function armParkingHold(): { readonly isReached: Promise<void>; release(): void } {
+  let release = (): void => undefined;
+  parkingHold.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const isReached = new Promise<void>((resolve) => {
+    parkingHold.reached = resolve;
+  });
+  return {
+    isReached,
+    release: () => {
+      release();
+    },
+  };
+}
+
+export function resetParkingHold(): void {
+  parkingHold.gate = undefined;
+  parkingHold.reached = undefined;
+}
+
 /** Keeps the audit events of the fenced writes and the calls. */
 @Observer()
 export class CancelFenceObserver {
+  async onExecutionPause(event: { readonly isExternallyPaused: boolean }): Promise<void> {
+    const { gate } = parkingHold;
+    if (gate === undefined || !event.isExternallyPaused) return;
+    parkingHold.gate = undefined;
+    parkingHold.reached?.();
+    await gate;
+  }
+
   onIdempotencyRun(event: { readonly name: string; readonly outcome: string }): void {
     seen.fenced.push({ name: event.name, outcome: event.outcome });
   }
@@ -225,6 +270,67 @@ export class ChargeTextAction {
   }
 }
 
+/**
+ * #1694 — a step that writes nothing and ends only when its run is aborted, with the abort's reason:
+ * a run a cancel reaches before its holder was told of a pause asked elsewhere.
+ */
+@Action({
+  timeout: hours(1),
+  name: "wait-for-abort-action",
+  description: "Waits until its run is aborted",
+  effect: "read-only",
+  input: { reservation: ReservationDto },
+  output: ReceiptDto,
+  deps: [ExecutionContext],
+})
+export class WaitForAbortAction {
+  constructor(private readonly executionContext: ExecutionContext) {}
+
+  async execute(): Promise<ReceiptDto> {
+    const { signal } = this.executionContext;
+    seen.waiting.push("waiting");
+    await new Promise<void>((resolve) => {
+      if (signal.aborted) resolve();
+      else
+        signal.addEventListener(
+          "abort",
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+    });
+    seen.waiting.push(signal.reason);
+    throw signal.reason;
+  }
+}
+
+@WorkflowStart({
+  name: "fence-wait-start-workflow-start",
+  description: "An order",
+  input: WorkflowStartTextDto,
+})
+export class FenceWaitStart {}
+@WorkflowFinish({
+  name: "fence-wait-finish-workflow-finish",
+  description: "Done",
+  output: ReceiptDto,
+})
+export class FenceWaitFinish {}
+
+@Workflow({
+  name: "fence-wait-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(FenceWaitStart)
+      .toAction(ReserveOrderAction)
+      .toAction(WaitForAbortAction)
+      .toFinish(FenceWaitFinish),
+  ],
+})
+export class FenceWaitWorkflow {}
+
 @WorkflowStart({
   name: "fence-charge-start-workflow-start",
   description: "An order",
@@ -324,7 +430,7 @@ export class FenceFarWorkflow {}
 @Application({
   name: "cancel-fence-application",
   version: "1.0.0",
-  workflows: [FenceChargeWorkflow, FencePayWorkflow, FenceFarWorkflow],
+  workflows: [FenceChargeWorkflow, FencePayWorkflow, FenceFarWorkflow, FenceWaitWorkflow],
   observers: [CancelFenceObserver],
   budgets: TEST_BUDGETS,
   providers: [InMemoryFencedEffectRepository],

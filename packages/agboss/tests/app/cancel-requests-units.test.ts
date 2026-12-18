@@ -10,6 +10,7 @@ import {
   endCancelled,
   endedAtTake,
   endIfCancelled,
+  endedAnew,
   endIfCancelledAtRest,
   isCancelRequested,
   isEndedAtTakeover,
@@ -21,6 +22,8 @@ import { WITHOUT_RECOVERY_KEY } from "../../src/app/tree-ends.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
+import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { isFencedHolder } from "../../src/app/fenced-holder.js";
 
 const ended = vi.hoisted(() => ({ end: vi.fn() }));
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => ({
@@ -60,7 +63,8 @@ const treesHolding = (keys: readonly string[], failing: readonly string[] = []) 
   deleteAllInTree: vi.fn(() => Promise.resolve()),
 });
 
-const leaseOf = () => ({
+const leaseOf = (token = 3) => ({
+  token,
   signal: new AbortController().signal,
   release: vi.fn(() => Promise.resolve()),
   afterEachRenewal: vi.fn(),
@@ -74,6 +78,8 @@ function partsOf(
     marked?: boolean;
     record?: { status: string; threadId: string } | undefined;
     holds?: boolean;
+    /** The tree's fence row (#1341c, #1694): no `fencedThroughToken` by default. */
+    fence?: { fencedThroughToken?: number };
   } = {},
 ) {
   const trees = treesHolding(options.keys ?? []);
@@ -83,6 +89,7 @@ function partsOf(
     isCancelRequested: vi.fn(() => Promise.resolve(options.marked ?? false)),
     // both marks of the lease row in one read (#1341b): the cancel mark, no stop
     markedOf: vi.fn(() => Promise.resolve({ isCancelRequested: options.marked ?? false })),
+    pauseOf: vi.fn(() => Promise.resolve(options.fence ?? {})),
     hold: vi.fn((_tree: unknown, _held: unknown, _take: TakeSeen) => Promise.resolve(lease)),
     tryHold: vi.fn((_tree: unknown, _take: TakeSeen) =>
       Promise.resolve(options.holds === false ? undefined : lease),
@@ -584,5 +591,89 @@ describe("#1552: a cancel request bound to a hold", () => {
     expect(await remoteCancel(parts, thread, "ops", undefined, heldBy)).toBe(false);
     expect(leases.requestCancel).not.toHaveBeenCalled();
     expect(turns.byIds).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1694: a holder whose token a pause or a hold fenced", () => {
+  it("#1694 is fenced at or under the fence, not above it nor without one; a read that fails, or no token, counts as fenced", async () => {
+    const fencedAt = (fencedThroughToken?: number) =>
+      ({ pauseOf: () => Promise.resolve({ fencedThroughToken }) }) as never;
+
+    expect(await isFencedHolder(fencedAt(3), TREE, 3)).toBe(true);
+    expect(await isFencedHolder(fencedAt(4), TREE, 3)).toBe(true);
+    expect(await isFencedHolder(fencedAt(2), TREE, 3)).toBe(false);
+    expect(await isFencedHolder(fencedAt(undefined), TREE, 3)).toBe(false);
+    expect(await isFencedHolder(fencedAt(0), TREE, 0)).toBe(true);
+    const failing = { pauseOf: () => Promise.reject(new Error("store down")) } as never;
+    expect(await isFencedHolder(failing, TREE, 3)).toBe(true);
+    const unread = { pauseOf: vi.fn(() => Promise.resolve({})) };
+    expect(await isFencedHolder(unread as never, TREE, undefined)).toBe(true);
+    expect(unread.pauseOf).not.toHaveBeenCalled();
+  });
+
+  it("#1694 at rest with a request: its own lease released, the tree ended on a lease taken anew, its undo kept", async () => {
+    const { parts, leases, lease } = partsOf({ fence: { fencedThroughToken: 3 } });
+    const parking = leaseOf(3);
+    const order: string[] = [];
+    parking.release.mockImplementation(() => {
+      order.push("released");
+      return Promise.resolve();
+    });
+    leases.hold.mockImplementation(() => {
+      order.push("taken");
+      return Promise.resolve(lease);
+    });
+    const output = { status: ExecutionStatus.Cancelled };
+    ended.end.mockResolvedValueOnce({ error: new Error("cancelled"), isEnded: true, output });
+    const undo = { compensations: [] };
+
+    const done = await endIfCancelledAtRest(parts, STATE, {
+      result: { status: ExecutionStatus.Paused } as never,
+      watch: { isRequested: () => Promise.resolve(true) } as never,
+      lease: parking as never,
+      undo,
+    });
+
+    expect(done).toBe(output);
+    expect(order).toEqual(["released", "taken"]);
+    expect(leases.pauseOf).toHaveBeenCalledWith(TREE);
+    const [, , take] = firstOf(leases.hold.mock.calls);
+    expect(take).toStrictEqual({ reason: LeaseTakeoverReason.Cancelled, isTakeover: false });
+    const [, , end] = ended.end.mock.calls.at(-1) as [unknown, unknown, Record<string, unknown>];
+    expect(end.lease).toBe(lease);
+    expect(end.undo).toBe(undo);
+    expect(lease.release).toHaveBeenCalledOnce();
+  });
+
+  it("#1694 a holder above the fence ends the tree under its own lease, as before", async () => {
+    const { parts, leases } = partsOf({ fence: { fencedThroughToken: 2 } });
+    const holder = leaseOf(3);
+    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
+
+    await expect(
+      endIfCancelledAtRest(parts, STATE, {
+        result: { status: ExecutionStatus.Paused } as never,
+        watch: { isRequested: () => Promise.resolve(true) } as never,
+        lease: holder as never,
+        undo: { compensations: [] },
+      }),
+    ).rejects.toThrow("ended");
+    expect(holder.release).not.toHaveBeenCalled();
+    expect(leases.hold).not.toHaveBeenCalled();
+    const [, , end] = ended.end.mock.calls.at(-1) as [unknown, unknown, Record<string, unknown>];
+    expect(end.lease).toBe(holder);
+  });
+
+  it("#1694 a waiting take that gives the parking holder no lease ends nothing: a hand-over", async () => {
+    const { parts, leases } = partsOf();
+    const parking = leaseOf(3);
+    leases.hold.mockResolvedValue(undefined as never);
+    const before = ended.end.mock.calls.length;
+
+    await expect(endedAnew(parts, STATE, parking as never)).rejects.toBeInstanceOf(
+      ExecutionLeaseLostError,
+    );
+    expect(parking.release).toHaveBeenCalledOnce();
+    expect(ended.end.mock.calls).toHaveLength(before);
   });
 });

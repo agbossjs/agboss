@@ -49,10 +49,9 @@ async function endedAtRest(
   ) {
     // the unwind runs on a lease taken anew — at a token above the pause's fence, which the
     // parked holder's own token is under: the stale step stays fenced, the undo is not (#1341c)
-    await run.held.lease.release();
-    const ended = await requests.endHeld(parts, state);
+    const ended = await requests.endedAnew(parts, state, run.held.lease);
     if (ended instanceof Error) throw ended;
-    if (ended !== undefined) return ended;
+    return ended;
   }
   // frozen from outside (#1341c): a parked tree, or a business rest the operator froze — nothing
   // takes an answer or an expiry before `app.unpause`
