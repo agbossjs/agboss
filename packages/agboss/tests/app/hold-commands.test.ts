@@ -492,6 +492,21 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     ]);
   });
 
+  it("#1624 AC2: an operator or an owner that is no key's text is refused before any store is read, naming the command and the field", async () => {
+    const { surface, calls } = spied(plain);
+
+    const actor = await liftHeldIn(surface, { actor: { id: "bad\nid" } }).catch((e: unknown) => e);
+    const blank = await cancelHeldIn(surface, { actor: { id: " " } }, () =>
+      Promise.resolve({ cancelled: true }),
+    ).catch((e: unknown) => e);
+    const owner = await liftHeldIn(surface, { ownerId: "bad\nowner" }).catch((e: unknown) => e);
+
+    expect(String((actor as Error).message)).toContain("invalid HeldCommand: actor.id");
+    expect(String((blank as Error).message)).toContain("invalid HeldCommand: actor.id");
+    expect(String((owner as Error).message)).toContain("invalid HeldCommand: ownerId");
+    expect(calls.list).toEqual([]);
+  });
+
   it("a cancel gives app.cancel exactly the options it has", async () => {
     clock.at = T0;
     const { surface, leases } = spied(plain);
