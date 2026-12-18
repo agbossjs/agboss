@@ -39,22 +39,22 @@ describe("@Workflow({ historyTtl, executionLimits })", () => {
   });
 
   it("removed: the flat maxSteps, maxDepth and maxConcurrentExecutions of 0.1.0", () => {
-    // @ts-expect-error maxSteps is executionLimits.maxSteps now
     Workflow({
       name: "a-workflow",
       version: "1",
       runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow,
+      // @ts-expect-error maxSteps is executionLimits.maxSteps now
       maxSteps: 12,
     });
-    // @ts-expect-error maxDepth is executionLimits.maxDepth now
     Workflow({
       name: "a-workflow",
       version: "1",
       runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow,
+      // @ts-expect-error maxDepth is executionLimits.maxDepth now
       maxDepth: 3,
     });
     Workflow({

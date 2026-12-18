@@ -494,7 +494,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
 
     expect(throughJson).toEqual(raw);
     expect(typeof (raw as { d: unknown }).d).toBe("string");
-    const viaJson = new MemorySaver();
+    const viaJson: BaseCheckpointSaver = new MemorySaver();
     await viaJson.put(config(), checkpoint("c-1", { bars: throughJson }), META, {
       bars: 1,
     });
@@ -504,7 +504,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
 
   it("AC1: omitting compression writes plain values: the store holds what it held before", async () => {
     const inner = new MemorySaver();
-    const reference = new MemorySaver();
+    const reference: BaseCheckpointSaver = new MemorySaver();
     const saver = compressing(inner, new PayloadCodec());
     const values = { bars: candles() };
 
@@ -517,7 +517,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
   });
 
   it("AC1: a row written before compression existed reads unchanged, and a value that is null stays null", async () => {
-    const inner = new MemorySaver();
+    const inner: BaseCheckpointSaver = new MemorySaver();
     await inner.put(config(), checkpoint("c-1", { bars: candles(), none: null }), META, {
       bars: 1,
       none: 1,

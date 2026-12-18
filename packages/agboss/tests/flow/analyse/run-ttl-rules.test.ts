@@ -262,7 +262,7 @@ describe("#1661 AC2: @Memory({ maxKeptTurns })", () => {
   });
 
   it("AC2: a whole number holding the window, and Ttl.Forever, pass", async () => {
-    for (const maxKeptTurns of [2, 3, 100, Ttl.Forever])
+    for (const maxKeptTurns of [2, 3, 100, Ttl.Forever] satisfies (number | Ttl.Forever)[])
       expect(
         await refusalOf(
           applicationWith([workflowOf({ memory: memoryOf({ ttl: hours(1), maxKeptTurns }) })]),

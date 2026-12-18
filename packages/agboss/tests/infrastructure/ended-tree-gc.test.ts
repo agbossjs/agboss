@@ -31,6 +31,7 @@ import { removeExpired, type RetentionSources } from "../../src/infrastructure/r
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { days, minutes, ms, seconds, type Milliseconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { storeClockOf } from "../helpers/store-clock.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
@@ -467,7 +468,7 @@ describe.each([
     };
 
     const swept = await removeExpired(
-      { ...source, pauseRecordRetention: days(1), pauses: noPauses } as RetentionSources,
+      asFixture<RetentionSources>({ ...source, pauseRecordRetention: days(1), pauses: noPauses }),
       (text) => {
         throw new Error(text);
       },
@@ -613,7 +614,13 @@ describe("#1661 AC4: drained, the adaptive drain of one kind of rows", () => {
     let asks = 0;
 
     const done = await drained(
-      { remove: () => Promise.resolve().then(() => void (asks += 1)), batch: 10 },
+      {
+        remove: async () => {
+          asks += 1;
+          await Promise.resolve();
+        },
+        batch: 10,
+      },
       new Date(0),
       budget(new VirtualClock(), seconds(5)),
     );
@@ -651,7 +658,10 @@ describe("#1661 AC4: drained, the adaptive drain of one kind of rows", () => {
 
     const done = await drained(
       {
-        remove: () => clock.advance(ms(100)).then(() => 10),
+        remove: async () => {
+          await clock.advance(ms(100));
+          return 10;
+        },
         batch: 10,
       },
       new Date(0),
