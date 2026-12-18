@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { enqueuedTask } from "../../src/a2a/server/a2a-enqueued-task.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 
-const skill = { start: class Start {} };
+const skill = { start: {} };
 
 describe("#1614 AC2: an A2A task queued as a root", () => {
   it("AC2: queues the skill's start with the message's input and the call's options", async () => {
