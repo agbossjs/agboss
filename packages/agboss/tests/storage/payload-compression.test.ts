@@ -244,7 +244,7 @@ describe("#1661 AC1: the sealing checkpointer compresses, then encrypts", () => 
     const compressedInner = new MemorySaver();
     const values = { bars: candles(), volume: 123_456 };
     const put = (saver: BaseCheckpointSaver) =>
-      saver.put(config(), checkpoint("c-1", values), META as never, { bars: 1, volume: 1 });
+      saver.put(config(), checkpoint("c-1", values), META, { bars: 1, volume: 1 });
     await put(sealed(plainInner));
     const saver = sealed(compressedInner, new PayloadCodec(Compression.zstd()));
     await put(saver);
@@ -260,7 +260,7 @@ describe("#1661 AC1: the sealing checkpointer compresses, then encrypts", () => 
 
   it("AC1: a row sealed before compression was configured still opens", async () => {
     const inner = new MemorySaver();
-    await sealed(inner).put(config(), checkpoint("c-1", { bars: candles() }), META as never, {
+    await sealed(inner).put(config(), checkpoint("c-1", { bars: candles() }), META, {
       bars: 1,
     });
 
@@ -274,7 +274,7 @@ describe("#1661 AC1: the sealing checkpointer compresses, then encrypts", () => 
     await sealed(inner, new PayloadCodec(Compression.brotli())).put(
       config(),
       checkpoint("c-1", { bars: candles() }),
-      META as never,
+      META,
       { bars: 1 },
     );
 
@@ -309,7 +309,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
     const inner = new MemorySaver();
     const saver = compressing(inner, new PayloadCodec(Compression.zstd()));
     const values = { bars: candles(), small: "x" };
-    await saver.put(config(), checkpoint("c-1", values), META as never, { bars: 1, small: 1 });
+    await saver.put(config(), checkpoint("c-1", values), META, { bars: 1, small: 1 });
 
     const tuple = await saver.getTuple(config());
     const raw = (await inner.getTuple(config()))?.checkpoint.channel_values;
@@ -323,7 +323,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
   it("AC1: what it stores is plain JSON: it survives a store that keeps JSON text and reads back as text", async () => {
     const inner = new MemorySaver();
     const saver = compressing(inner, new PayloadCodec(Compression.gzip()));
-    await saver.put(config(), checkpoint("c-1", { bars: candles() }), META as never, { bars: 1 });
+    await saver.put(config(), checkpoint("c-1", { bars: candles() }), META, { bars: 1 });
     const raw = (await inner.getTuple(config()))?.checkpoint.channel_values.bars;
 
     const throughJson: unknown = JSON.parse(JSON.stringify(raw));
@@ -331,7 +331,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
     expect(throughJson).toEqual(raw);
     expect(typeof (raw as { d: unknown }).d).toBe("string");
     const viaJson = new MemorySaver();
-    await viaJson.put(config(), checkpoint("c-1", { bars: throughJson }), META as never, {
+    await viaJson.put(config(), checkpoint("c-1", { bars: throughJson }), META, {
       bars: 1,
     });
     const tuple = await compressing(viaJson, new PayloadCodec()).getTuple(config());
@@ -344,8 +344,8 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
     const saver = compressing(inner, new PayloadCodec());
     const values = { bars: candles() };
 
-    await saver.put(config(), checkpoint("c-1", values), META as never, { bars: 1 });
-    await reference.put(config(), checkpoint("c-1", values), META as never, { bars: 1 });
+    await saver.put(config(), checkpoint("c-1", values), META, { bars: 1 });
+    await reference.put(config(), checkpoint("c-1", values), META, { bars: 1 });
 
     expect((await inner.getTuple(config()))?.checkpoint.channel_values).toEqual(
       (await reference.getTuple(config()))?.checkpoint.channel_values,
@@ -354,7 +354,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
 
   it("AC1: a row written before compression existed reads unchanged, and a value that is null stays null", async () => {
     const inner = new MemorySaver();
-    await inner.put(config(), checkpoint("c-1", { bars: candles(), none: null }), META as never, {
+    await inner.put(config(), checkpoint("c-1", { bars: candles(), none: null }), META, {
       bars: 1,
       none: 1,
     });

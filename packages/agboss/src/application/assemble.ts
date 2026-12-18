@@ -223,8 +223,10 @@ export async function applicationOf(
   const all = withChildWorkflows(options.workflows);
   const modules = [applicationModule(options, budgetOverlays), ...workflowModules(all)];
   const workflows = all.filter(isWorkflowClass);
-  const built = await assembleWorkflows(workflows, modules, assembly, { ...applied, application });
-  const { assembled, errors } = built;
+  const { assembled, errors } = await assembleWorkflows(workflows, modules, assembly, {
+    ...applied,
+    application,
+  });
   if (errors.length === 0) P.checkAppliedProfiles(applied, assembled);
   const keys = idempotencyKeyViolations(
     options,

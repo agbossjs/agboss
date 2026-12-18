@@ -404,7 +404,7 @@ describe("#1661 AC4: the budget of a look", () => {
           },
         },
         isEnded: everyEnded,
-        horizon: MIN_TREE_METADATA_HORIZON as Milliseconds,
+        horizon: MIN_TREE_METADATA_HORIZON,
       },
     }) as unknown as RetentionSources;
 

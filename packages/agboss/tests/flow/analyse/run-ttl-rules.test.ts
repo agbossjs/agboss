@@ -92,7 +92,7 @@ const applicationWith = (workflows: readonly Class[], retention?: object): Class
     version: "1.0.0",
     workflows,
     budgets: TEST_BUDGETS,
-    ...(retention === undefined ? {} : { retention: retention as never }),
+    ...(retention === undefined ? {} : { retention: retention }),
   })
   class RunTtlApplication {}
   return RunTtlApplication;
