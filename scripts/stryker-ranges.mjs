@@ -212,8 +212,8 @@ export function cancelShard() {
       "src/core/execution-cancelled.ts",
       // #1341c: an operator's pause and its lift — the command, the park, the unpause, the pause mark's reads
       "src/app/{pause-thread,unpause-thread,unpause-move,parked-output,paused-tree}.ts",
-      // #1694: whether a holder's own token is under its tree's pause or hold fence
-      "src/app/fenced-holder.ts",
+      // #1694: whether a holder's own token is under its tree's pause or hold fence, and the end it defers to its rest
+      "src/app/{fenced-holder,deferred-end,deferred-rest}.ts",
       // #1624: who an interrupt is for and who asked — the owner, or an audited operator that may reach any owner's thread
       "src/app/operator-caller.ts",
     ],

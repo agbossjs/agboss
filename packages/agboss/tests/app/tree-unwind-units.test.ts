@@ -6,9 +6,13 @@ import {
   isPause,
 } from "../../src/app/lease-stopped.js";
 import { undoneTreeEnd, unwindingDeps } from "../../src/app/tree-unwind.js";
+import { deferredCauseOf } from "../../src/app/deferred-end.js";
 
-const mocks = vi.hoisted(() => ({ unwoundTree: vi.fn() }));
-vi.mock("../../src/app/compensation/root-unwind.js", () => ({ unwoundTree: mocks.unwoundTree }));
+const mocks = vi.hoisted(() => ({ unwoundTree: vi.fn(), markDeferredEnd: vi.fn() }));
+vi.mock("../../src/app/compensation/root-unwind.js", () => ({
+  unwoundTree: mocks.unwoundTree,
+  markDeferredEnd: mocks.markDeferredEnd,
+}));
 
 const deps = { tag: "deps" } as never;
 const state = { tag: "state" } as never;
@@ -17,6 +21,8 @@ const lease = { tag: "lease" } as never;
 
 beforeEach(() => {
   mocks.unwoundTree.mockReset();
+  mocks.markDeferredEnd.mockReset();
+  mocks.markDeferredEnd.mockResolvedValue(undefined);
 });
 
 describe("undoneTreeEnd", () => {
@@ -102,14 +108,39 @@ describe("#1694: the root unwind of a holder a pause or a hold fenced", () => {
     return unwind;
   };
 
-  it("#1694 undoes nothing under the fenced token: it ends with the pause, caused by what ended its run", async () => {
-    const cancel = new Error("cancelled");
+  it("#1694 undoes nothing under the fenced token: it marks the undo under way, then ends with the pause its rest defers to", async () => {
+    const failure = new Error("declined");
+    const order: string[] = [];
+    mocks.markDeferredEnd.mockImplementation(() => {
+      order.push("marked");
+      return Promise.resolve();
+    });
 
-    const end = await rootUnwindOf(() => Promise.resolve(true))(cancel);
+    const end = await rootUnwindOf(() => {
+      order.push("asked");
+      return Promise.resolve(true);
+    })(failure);
 
     expect(end).toBeInstanceOf(ExecutionPausedError);
     expect(isPause(end)).toBe(true);
-    expect(end).toMatchObject({ message: 'thread "thread-1" was paused', cause: cancel });
+    expect(end).toMatchObject({ message: 'thread "thread-1" was paused', cause: failure });
+    expect(deferredCauseOf(end)).toBe(failure);
+    expect(order).toEqual(["asked", "marked"]);
+    expect(mocks.markDeferredEnd).toHaveBeenCalledExactlyOnceWith(
+      own,
+      { threadId: "thread-1" },
+      failure,
+    );
+    expect(mocks.unwoundTree).not.toHaveBeenCalled();
+  });
+
+  it("#1694 a mark that cannot be written fails the unwind: nothing is deferred without its durable trace", async () => {
+    const down = new Error("store down");
+    mocks.markDeferredEnd.mockRejectedValue(down);
+
+    await expect(rootUnwindOf(() => Promise.resolve(true))(new Error("declined"))).rejects.toBe(
+      down,
+    );
     expect(mocks.unwoundTree).not.toHaveBeenCalled();
   });
 
@@ -125,5 +156,6 @@ describe("#1694: the root unwind of a holder a pause or a hold fenced", () => {
     const stop = new ExecutionStoppedError({ mode: "immediate" } as never);
     expect(await rootUnwindOf(isFenced)(stop)).toBe(stop);
     expect(isFenced).not.toHaveBeenCalled();
+    expect(mocks.markDeferredEnd).not.toHaveBeenCalled();
   });
 });

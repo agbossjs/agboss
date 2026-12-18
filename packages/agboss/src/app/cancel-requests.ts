@@ -169,7 +169,7 @@ export async function endIfCancelledAtRest(
   if (result.status !== ExecutionStatus.Paused || !(await watch.isRequested())) return undefined;
   // #1694: a holder whose token a pause or a hold fenced (it is parking) undoes nothing under it —
   // every write of its undo would be refused as the pause: the tree ends on a lease taken anew
-  const ended = (await isFencedHolder(parts.leases, treeOf(state), lease.token))
+  const ended = (await isFencedHolder(parts.leases, treeOf(state), lease.token, true))
     ? await endedAnew(parts, state, lease, undo)
     : await endCancelled(parts, state, lease, undo);
   if (ended instanceof Error) throw ended;

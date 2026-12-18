@@ -7,6 +7,9 @@
  */
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRecordRepository } from "../../src/index.js";
+import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
+import { isPause } from "../../src/app/lease-stopped.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { testWith } from "../../src/testing/index.js";
@@ -58,6 +61,7 @@ beforeEach(() => {
   resetSeen();
   resetParkingHold();
   behaviour.isSwallowing = false;
+  behaviour.failWith = undefined;
 });
 afterEach(() => {
   letAllGo();
@@ -171,7 +175,79 @@ describe("#1694: across instances", () => {
 
       expect(seen.waiting).toHaveLength(2);
       expect(outcome.status).toBe(ExecutionStatus.Cancelled);
+      // the holder deferred its end to its rest: it never told anyone it paused
+      expect(seen.pauses).toEqual([]);
       await expectUndoneOnce(first);
     },
   );
+});
+
+/** Whether `error`, or an error in its cause chain, is `wanted`. */
+function causedBy(error: unknown, wanted: unknown): boolean {
+  for (let current: unknown = error; current instanceof Error; current = current.cause)
+    if (current === wanted) return true;
+  return false;
+}
+
+/** The root record's status on the thread. */
+async function lastStatus(app: TestApp): Promise<string | undefined> {
+  const [record] = await app.resolve(ExecutionRecordRepository).lastTurns("default", THREAD, 1);
+  return record?.status;
+}
+
+describe("#1694: a fence the pass's undo cannot read is none (fail open)", () => {
+  test("#1694 a business failure while the fence cannot be read: the caller gets its own error, undone once, the record failed", async ({
+    app,
+  }) => {
+    vi.spyOn(InMemoryExecutionLeaseRepository.prototype, "pauseOf").mockRejectedValue(
+      new Error("store down"),
+    );
+    const declined = new Error("declined");
+    behaviour.failWith = declined;
+
+    const failure = await execute(app, FenceWaitStart, { text: "order-1" }, { threadId: THREAD })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
+    await settle();
+
+    expect(causedBy(failure, declined)).toBe(true);
+    expect(failure).not.toBeInstanceOf(ExecutionLeaseLostError);
+    expect(isPause(failure)).toBe(false);
+    expect(seen.reserved).toEqual(["order-1"]);
+    expect(seen.released).toEqual(["reservation-order-1"]);
+    expect(seen.charged).toEqual([]);
+    expect(await lastStatus(app)).toBe("failed");
+  });
+
+  test("#1694 a caller's abort while the fence cannot be read: the call ends cancelled, undone once, nothing charged after it", async ({
+    app,
+  }) => {
+    vi.spyOn(InMemoryExecutionLeaseRepository.prototype, "pauseOf").mockRejectedValue(
+      new Error("store down"),
+    );
+    const controller = new AbortController();
+    const call = execute(
+      app,
+      FenceWaitStart,
+      { text: "order-1" },
+      { threadId: THREAD, signal: controller.signal },
+    );
+    const settled = call.then(
+      (output) => ({ output }),
+      (error: unknown) => ({ error }),
+    );
+    await until(() => seen.waiting.length === 1, "the step waits for its abort");
+
+    controller.abort();
+    const ended = await settled;
+    await settle();
+
+    const error = "error" in ended ? ended.error : undefined;
+    expect(error).not.toBeInstanceOf(ExecutionLeaseLostError);
+    expect(isPause(error)).toBe(false);
+    if ("output" in ended) expect(ended.output.status).toBe(ExecutionStatus.Cancelled);
+    expect(seen.released).toEqual(["reservation-order-1"]);
+    expect(seen.charged).toEqual([]);
+    expect(await lastStatus(app)).toBe("cancelled");
+  });
 });

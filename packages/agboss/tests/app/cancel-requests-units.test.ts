@@ -596,20 +596,41 @@ describe("#1552: a cancel request bound to a hold", () => {
 });
 
 describe("#1694: a holder whose token a pause or a hold fenced", () => {
-  it("#1694 is fenced at or under the fence, not above it nor without one; a read that fails, or no token, counts as fenced", async () => {
+  it("#1694 is fenced at or under the fence, not above it nor without one; a fence that cannot be read is the caller's answer", async () => {
     const fencedAt = (fencedThroughToken?: number) =>
       ({ pauseOf: () => Promise.resolve({ fencedThroughToken }) }) as never;
 
-    expect(await isFencedHolder(fencedAt(3), TREE, 3)).toBe(true);
-    expect(await isFencedHolder(fencedAt(4), TREE, 3)).toBe(true);
-    expect(await isFencedHolder(fencedAt(2), TREE, 3)).toBe(false);
-    expect(await isFencedHolder(fencedAt(undefined), TREE, 3)).toBe(false);
-    expect(await isFencedHolder(fencedAt(0), TREE, 0)).toBe(true);
-    const failing = { pauseOf: () => Promise.reject(new Error("store down")) } as never;
-    expect(await isFencedHolder(failing, TREE, 3)).toBe(true);
-    const unread = { pauseOf: vi.fn(() => Promise.resolve({})) };
-    expect(await isFencedHolder(unread as never, TREE, undefined)).toBe(true);
-    expect(unread.pauseOf).not.toHaveBeenCalled();
+    for (const unknown of [true, false]) {
+      expect(await isFencedHolder(fencedAt(3), TREE, 3, unknown)).toBe(true);
+      expect(await isFencedHolder(fencedAt(4), TREE, 3, unknown)).toBe(true);
+      expect(await isFencedHolder(fencedAt(2), TREE, 3, unknown)).toBe(false);
+      expect(await isFencedHolder(fencedAt(undefined), TREE, 3, unknown)).toBe(false);
+      expect(await isFencedHolder(fencedAt(0), TREE, 0, unknown)).toBe(true);
+      const failing = { pauseOf: () => Promise.reject(new Error("store down")) } as never;
+      expect(await isFencedHolder(failing, TREE, 3, unknown)).toBe(unknown);
+      const unread = { pauseOf: vi.fn(() => Promise.resolve({ fencedThroughToken: 9 })) };
+      expect(await isFencedHolder(unread as never, TREE, undefined, unknown)).toBe(unknown);
+      expect(unread.pauseOf).not.toHaveBeenCalled();
+    }
+  });
+
+  it("#1694 at rest a fence that cannot be read counts as fenced: the tree is ended on a lease taken anew", async () => {
+    const { parts, leases, lease } = partsOf();
+    leases.pauseOf.mockRejectedValue(new Error("store down"));
+    const parking = leaseOf(1);
+    ended.end.mockResolvedValueOnce({ error: new Error("ended"), isEnded: true });
+
+    await expect(
+      endIfCancelledAtRest(parts, STATE, {
+        result: { status: ExecutionStatus.Paused } as never,
+        watch: { isRequested: () => Promise.resolve(true) } as never,
+        lease: parking as never,
+        undo: { compensations: [] },
+      }),
+    ).rejects.toThrow("ended");
+    expect(parking.release).toHaveBeenCalledOnce();
+    const [, , end] = ended.end.mock.calls.at(-1) as [unknown, unknown, Record<string, unknown>];
+    expect(end.lease).toBe(lease);
   });
 
   it("#1694 at rest with a request: its own lease released, the tree ended on a lease taken anew, its undo kept", async () => {

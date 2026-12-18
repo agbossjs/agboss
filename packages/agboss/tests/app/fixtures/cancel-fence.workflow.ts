@@ -39,6 +39,10 @@ export const seen = {
   fenced: [] as { readonly name: string; readonly outcome: string }[],
   /** #1694: how many steps wait for their abort, and why each was aborted. */
   waiting: [] as unknown[],
+  /** #1694: every run of `wait-for-abort-action` that failed with `behaviour.failWith`. */
+  failing: [] as unknown[],
+  /** #1694: every `onExecutionPause` the application heard. */
+  pauses: [] as { readonly isExternallyPaused: boolean }[],
   calls: [] as {
     readonly name: string;
     readonly outcome: string;
@@ -52,7 +56,11 @@ export function resetSeen(): void {
 }
 
 /** What a step does when its write is refused by the cancel: it lets the error go, or swallows it. */
-export const behaviour = { isSwallowing: false };
+export const behaviour = {
+  isSwallowing: false,
+  /** #1694: what `wait-for-abort-action` fails with at once, a business failure; none: it waits. */
+  failWith: undefined as Error | undefined,
+};
 
 export class ReservationDto {
   @Text({ prompt: "the reservation's id" })
@@ -102,6 +110,7 @@ export function resetParkingHold(): void {
 @Observer()
 export class CancelFenceObserver {
   async onExecutionPause(event: { readonly isExternallyPaused: boolean }): Promise<void> {
+    seen.pauses.push({ isExternallyPaused: event.isExternallyPaused });
     const { gate } = parkingHold;
     if (gate === undefined || !event.isExternallyPaused) return;
     parkingHold.gate = undefined;
@@ -288,6 +297,12 @@ export class WaitForAbortAction {
 
   async execute(): Promise<ReceiptDto> {
     const { signal } = this.executionContext;
+    if (behaviour.failWith !== undefined) {
+      // at the gate first when a test holds it: the failure comes after what the test did meanwhile
+      await gate("before");
+      seen.failing.push(behaviour.failWith);
+      throw behaviour.failWith;
+    }
     seen.waiting.push("waiting");
     await new Promise<void>((resolve) => {
       if (signal.aborted) resolve();
