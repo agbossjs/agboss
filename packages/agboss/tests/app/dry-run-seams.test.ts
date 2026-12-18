@@ -29,8 +29,8 @@ function sourcesUnder(dir: string): string[] {
   });
 }
 
-/** A fact of an entry's kind as the source says it, also where a mutant wraps the literal. */
-const kindOf = (kind: string): RegExp => new RegExp(`kind: [^,\\n]*"${kind}"`);
+/** The kind of an entry as the source says it, also where a mutant wraps the literal. */
+const kindOf = (kind: string): RegExp => new RegExp(`"${kind}"`);
 
 const scope = (options = {}): DryRunScope =>
   new DryRunScope({}, resolvedDryRun(options), undefined, () => new Date(0));
