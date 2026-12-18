@@ -20,7 +20,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
-import { runTtlViolations, type RunTtlDefaults } from "./run-ttl.js";
+import { runTtlViolations } from "./run-ttl.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
@@ -179,11 +179,6 @@ async function assembleWorkflows(
   return { assembled, errors };
 }
 
-/** The retentions a workflow's `runTtl` falls back on, as the application declares them (#1661). */
-function runTtlDefaultsOf(retention: ApplicationOptions["retention"]): RunTtlDefaults {
-  return { runTtl: retentionOf(retention).runTtl };
-}
-
 /** The declared contexts and observers, each checked (the first rule broken throws). */
 function checkedOptions(options: ApplicationOptions): void {
   checkContextFields(options);
@@ -238,7 +233,8 @@ export async function applicationOf(
   );
   // its A2A contracts and the files where every instance reads them (#859, #1320), as the profiles leave them
   const files = carrierRuleViolations(options, applied.componentOptions, assembly);
-  const runTtls = runTtlViolations(assembled, runTtlDefaultsOf(options.retention));
+  // a workflow's `runTtl` falls back on the application's retention (#1661)
+  const runTtls = runTtlViolations(assembled, retentionOf(options.retention));
   throwIfAny(
     [...own, ...crossWorkflowViolations(assembled), ...runTtls, ...keys, ...files],
     errors,

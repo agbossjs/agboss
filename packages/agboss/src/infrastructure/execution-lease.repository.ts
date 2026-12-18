@@ -1,5 +1,3 @@
-import type { EndedTree } from "./execution-audit-log.repository.js";
-import { deleteInMemoryEndedTrees } from "./in-memory-ended-tree-gc.js";
 import { Injectable } from "../components/decorators.js";
 import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
@@ -80,14 +78,6 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
 
   async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
     return claimedInMemoryWithKeys(this.database, identity);
-  }
-
-  override deleteEndedTreeMetadataBefore(
-    cutoff: Date,
-    limit: number,
-    isEnded: EndedTree,
-  ): Promise<readonly ExecutionTree[]> {
-    return deleteInMemoryEndedTrees(this.database, { cutoff, limit, isEnded });
   }
 
   acquire(

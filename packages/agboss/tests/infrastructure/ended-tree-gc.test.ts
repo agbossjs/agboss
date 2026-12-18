@@ -21,11 +21,8 @@ import {
   MIN_TREE_METADATA_HORIZON,
   treeMetadataHorizonOf,
 } from "../../src/infrastructure/ended-tree-gc.js";
-import {
-  removeExpired,
-  SATURATED_LOOKS_BEFORE_WARNING,
-  type RetentionSources,
-} from "../../src/infrastructure/retention-sweep.js";
+import { SATURATED_LOOKS_BEFORE_WARNING } from "../../src/infrastructure/retention-drain.js";
+import { removeExpired, type RetentionSources } from "../../src/infrastructure/retention-sweep.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { days, minutes, ms, seconds, type Milliseconds } from "../../src/units/index.js";

@@ -21,8 +21,6 @@ import { pauseMarksOf, pausedOn, reclaimedUnderFence, unpausedOn } from "./sqlit
 import { marksOf, stopModeOf, stopRequestedOn } from "./sqlite-stop.js";
 import type { NewStatusTransition } from "../../turns/index.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
-import type { EndedTree } from "../execution-audit-log.repository.js";
-import type { EndedTreeCursor } from "./sqlite-ended-tree-gc.js";
 import {
   markedCancelRequested,
   SqliteConnection,
@@ -102,17 +100,6 @@ export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
     return this.connection.serve(() =>
       this.connection.transaction(() => claimedWithKeys(this.connection.database, identity)),
     );
-  }
-
-  readonly #endedCursor: EndedTreeCursor = { position: undefined };
-
-  override async deleteEndedTreeMetadataBefore(
-    cutoff: Date,
-    limit: number,
-    isEnded: EndedTree,
-  ): Promise<readonly ExecutionTree[]> {
-    const { deleteEndedTrees } = await lazyLoad(import("./sqlite-ended-tree-gc.js"));
-    return deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor });
   }
 
   acquire(

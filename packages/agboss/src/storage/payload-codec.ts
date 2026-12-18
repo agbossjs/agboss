@@ -78,38 +78,63 @@ export class PayloadCodec {
 
   /** `stored` as it was before `encode`: a payload that was not compressed comes back as it is. */
   async decode(stored: Uint8Array): Promise<Uint8Array> {
-    const isBinary = startsWith(stored, BINARY_PREFIX);
-    if (!isBinary && !startsWith(stored, PREFIX)) return stored;
-    const body = Buffer.from(stored.subarray((isBinary ? BINARY_PREFIX : PREFIX).length));
-    // `<codec>:<size>:` is ASCII; what follows is the data, as text or as bytes
-    const first = body.indexOf(58);
-    const second = first < 0 ? -1 : body.indexOf(58, first + 1);
-    const codecId = body.subarray(0, Math.max(first, 0)).toString();
-    const declared = second < 0 ? "" : body.subarray(first + 1, second).toString();
-    const data = second < 0 ? Buffer.alloc(0) : body.subarray(second + 1);
-    const codec = this.#decoders.get(codecId);
+    const envelope = envelopeOf(stored);
+    if (envelope === undefined) return stored;
+    const codec = this.#decoders.get(envelope.codecId);
     if (codec === undefined)
-      throw new StoreError.UnknownCompressionCodec({ codec: codecId.slice(0, 32) });
-    const max = codec.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
-    const size = Number(declared);
-    const tooLarge = () =>
-      new StoreError.PayloadTooLarge({ codec: codec.codecId, maxDecompressedBytes: max });
-    // the header says how much it expands to: refused before any of it is
-    if (!Number.isSafeInteger(size) || size < 0) throw malformed(codec.codecId);
-    if (size > max) throw tooLarge();
-    let plain: Uint8Array;
-    try {
-      plain = await codec.decompress(isBinary ? data : Buffer.from(data.toString(), "base64url"));
-    } catch (error) {
-      // zlib stops at `maxOutputLength`: a header that lied about its size
-      if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") throw tooLarge();
-      throw malformed(codec.codecId, error);
-    }
-    // a codec of the application's own cannot be stopped half way: what it gave is checked
-    if (plain.byteLength > max) throw tooLarge();
-    if (plain.byteLength !== size) throw malformed(codec.codecId);
-    return plain;
+      throw new StoreError.UnknownCompressionCodec({ codec: envelope.codecId.slice(0, 32) });
+    return expanded(codec, envelope);
   }
+}
+
+/** A compressed payload's parts: its codec, the size it claims, its data as text (base64url) or as bytes. */
+interface Envelope {
+  readonly codecId: string;
+  readonly declared: string;
+  readonly data: Buffer;
+  readonly isBinary: boolean;
+}
+
+/** The parts of `stored` when it is an envelope; `undefined` when it is a payload that was never compressed. */
+function envelopeOf(stored: Uint8Array): Envelope | undefined {
+  const isBinary = startsWith(stored, BINARY_PREFIX);
+  if (!isBinary && !startsWith(stored, PREFIX)) return undefined;
+  const body = Buffer.from(stored.subarray((isBinary ? BINARY_PREFIX : PREFIX).length));
+  // `<codec>:<size>:` is ASCII; what follows is the data, as text or as bytes
+  const first = body.indexOf(58);
+  const second = first < 0 ? -1 : body.indexOf(58, first + 1);
+  return {
+    isBinary,
+    codecId: body.subarray(0, Math.max(first, 0)).toString(),
+    declared: second < 0 ? "" : body.subarray(first + 1, second).toString(),
+    data: second < 0 ? Buffer.alloc(0) : body.subarray(second + 1),
+  };
+}
+
+/** The payload an envelope holds, never more than the codec's `maxDecompressedBytes`, and exactly the size it claims. */
+async function expanded(codec: PayloadCompressor, envelope: Envelope): Promise<Uint8Array> {
+  const max = codec.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
+  const size = Number(envelope.declared);
+  const tooLarge = () =>
+    new StoreError.PayloadTooLarge({ codec: codec.codecId, maxDecompressedBytes: max });
+  // the header says how much it expands to: refused before any of it is
+  if (!Number.isSafeInteger(size) || size < 0) throw malformed(codec.codecId);
+  if (size > max) throw tooLarge();
+  let plain: Uint8Array;
+  try {
+    const { data } = envelope;
+    plain = await codec.decompress(
+      envelope.isBinary ? data : Buffer.from(data.toString(), "base64url"),
+    );
+  } catch (error) {
+    // zlib stops at `maxOutputLength`: a header that lied about its size
+    if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") throw tooLarge();
+    throw malformed(codec.codecId, error);
+  }
+  // a codec of the application's own cannot be stopped half way: what it gave is checked
+  if (plain.byteLength > max) throw tooLarge();
+  if (plain.byteLength !== size) throw malformed(codec.codecId);
+  return plain;
 }
 
 const malformed = (codec: string, cause?: unknown): StoreError.UnreadableRecord =>

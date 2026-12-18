@@ -7,37 +7,16 @@ import {
   ledgerEntryExpiredMessageOf,
   ledgerEntryInvalidMessageOf,
   outcomeUnknownMessageOf,
+  payloadTooLargeMessageOf,
+  unknownCompressionCodecMessageOf,
   unreadableRecordMessageOf,
 } from "./store-error-messages.js";
 import { withOf } from "./store-error-of.js";
 export type { StoreErrorOfKind, StoreErrorStatics } from "./store-error-of.js";
 import type { StoreErrorStatics } from "./store-error-of.js";
 
-/** The kinds of `StoreError`: `switch (error.kind)` is exhaustive. */
-export enum StoreErrorKind {
-  OutcomeUnknown = "outcome-unknown",
-  CallTimeout = "call-timeout",
-  UnreadableRecord = "unreadable-record",
-  Mismatch = "mismatch",
-  LiveLeases = "live-leases",
-  SchemaMissing = "schema-missing",
-  SchemaTooNew = "schema-too-new",
-  MigrationChanged = "migration-changed",
-  SettingsInvalid = "settings-invalid",
-  DeploymentUnsupported = "deployment-unsupported",
-  DurabilityInsufficient = "durability-insufficient",
-  CollationInvalid = "collation-invalid",
-  LedgerMarkMissing = "ledger-mark-missing",
-  LeaseKeyConflict = "lease-key-conflict",
-  ObjectStorage = "object-storage",
-  LedgerCutoffInvalid = "ledger-cutoff-invalid",
-  LedgerEntryExpired = "ledger-entry-expired",
-  LedgerEntryInvalid = "ledger-entry-invalid",
-  ClusterLeaseBehind = "cluster-lease-behind",
-  LockTimeout = "lock-timeout",
-  PayloadTooLarge = "payload-too-large",
-  UnknownCompressionCodec = "unknown-compression-codec",
-}
+import { StoreErrorKind } from "./store-error-kind.js";
+export { StoreErrorKind };
 
 /** A store (a database, a cluster, an object storage) failed or refused. The store packages build these with `StoreError.of(kind, options)`. */
 export type StoreError =
@@ -262,14 +241,8 @@ export const StoreError: FamilyConstructor<
       LedgerEntryInvalid: [ledgerEntryInvalidMessageOf],
       ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
       LockTimeout: ["the store's lock stayed held by another process past the wait"],
-      PayloadTooLarge: [
-        (facts) =>
-          `a compressed payload would expand past ${String(facts.maxDecompressedBytes)} bytes (codec ${facts.codec}): refused`,
-      ],
-      UnknownCompressionCodec: [
-        (facts) =>
-          `a stored payload names the compression codec "${facts.codec}", which this application has no decoder for — list it in @DatabaseStorage({ additionalDecoders })`,
-      ],
+      PayloadTooLarge: [payloadTooLargeMessageOf],
+      UnknownCompressionCodec: [unknownCompressionCodecMessageOf],
     },
   }),
 );

@@ -12,7 +12,7 @@ export const statelessStartLine = (start: string): string => `start ${start} [st
 /** Whether no reader of the workflow keeps the thread's earlier turns: its memories are known, and there are none. */
 export const isStatelessWorkflow = <TName extends string>(
   deps: AgentExecutionDeps<TName>,
-): boolean => deps.memories !== undefined && deps.memories.memories.length === 0;
+): boolean => deps.memories?.memories.length === 0;
 
 /** The `Turn.task` of a run: the descriptor of a stateless workflow, else the masked start line. */
 export async function turnTaskOf<TName extends string>(

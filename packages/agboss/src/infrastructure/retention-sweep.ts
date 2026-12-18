@@ -19,6 +19,7 @@ import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
 import { endedTreesExpiry, type EndedTreeSources } from "./ended-tree-gc.js";
+import { budgetOf, drained, noteLook } from "./retention-drain.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, on the `Clock`: the
@@ -253,40 +254,6 @@ export interface SweptRows {
   readonly failure?: ObservedFailure;
 }
 
-/** The default of `sweepBudgetPerTick` where a source names none (#1661). */
-const DEFAULT_BUDGET_MS = 2_000;
-
-/** How many looks in a row spent the whole budget without catching up (per sources). */
-const saturatedLooks = new WeakMap<RetentionSources, number>();
-
-/** The looks in a row that spend the budget before `retention.sweep-budget-saturated` is logged. */
-export const SATURATED_LOOKS_BEFORE_WARNING = 5;
-
-const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-
-/**
- * One kind of rows removed (#1661): asked again while it gives back a full batch and the budget of the look is left,
- * the event loop yielded between asks. Whether the budget ran out with rows still due, and what was removed in all.
- */
-async function drained(
-  expiry: Expiry,
-  cutoff: Date,
-  budget: { readonly endsAt: number; readonly now: () => number },
-): Promise<{ readonly removed: number | undefined; readonly isCutShort: boolean }> {
-  const remove = expiry.remove;
-  if (remove === undefined) return { removed: undefined, isCutShort: false };
-  let total: number | undefined;
-  for (;;) {
-    const removed = await remove(cutoff);
-    if (typeof removed === "number") total = (total ?? 0) + removed;
-    const batch = expiry.batch;
-    if (batch === undefined || typeof removed !== "number" || removed < batch)
-      return { removed: total, isCutShort: false };
-    if (budget.now() >= budget.endsAt) return { removed: total, isCutShort: true };
-    await yieldToLoop();
-  }
-}
-
 /**
  * Removes every kind of rows past its retention and tells what each look removed (and which stores
  * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed. A kind that
@@ -299,9 +266,7 @@ export async function removeExpired(
 ): Promise<readonly SweptRows[]> {
   const swept: SweptRows[] = [];
   const { clock } = sources;
-  const budgetMs = sources.sweepBudgetPerTick ?? DEFAULT_BUDGET_MS;
-  const started = clock.now().getTime();
-  const budget = { endsAt: started + budgetMs, now: () => clock.now().getTime() };
+  const budget = budgetOf(sources);
   let isCutShort = false;
   for (const expiry of expiriesOf(sources)) {
     const { what, remove, retention } = expiry;
@@ -315,13 +280,6 @@ export async function removeExpired(
       swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
     }
   }
-  const looks = isCutShort ? (saturatedLooks.get(sources) ?? 0) + 1 : 0;
-  saturatedLooks.set(sources, looks);
-  if (looks >= SATURATED_LOOKS_BEFORE_WARNING)
-    sources.log?.warn(
-      "retention.sweep-budget-saturated",
-      `the retention sweep spent its whole budget (${String(budgetMs)} ms) in ${String(looks)} looks in a row and is still behind: raise retention.sweepBudgetPerTick or shorten the runs' retention`,
-      {},
-    );
+  noteLook(sources, isCutShort);
   return swept;
 }

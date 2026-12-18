@@ -148,12 +148,23 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...(typeof given.fullPayloadGraceWindow === "number"
       ? { fullPayloadGraceWindow: given.fullPayloadGraceWindow }
       : {}),
-    // `idleThreadTtl` is the duration form's older name: it answers where `runTtl` is not set
-    ...(given.runTtl === undefined && given.idleThreadTtl === undefined
-      ? {}
-      : { runTtl: given.runTtl ?? given.idleThreadTtl }),
+    ...runTtlOf(given),
     sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_RETENTION.sweepBudgetPerTick,
   };
+}
+
+/** `runTtl`; `idleThreadTtl`, the duration form's older name, answers where it is not set. */
+const runTtlOf = (given: RetentionOptions): Pick<ApplicationRetention, "runTtl"> => {
+  const runTtl = given.runTtl ?? given.idleThreadTtl;
+  return runTtl === undefined ? {} : { runTtl };
+};
+
+/** What is wrong with a `sweepBudgetPerTick` that is a number, or `undefined`. */
+function sweepBudgetProblem(value: number): string | undefined {
+  const { min, max } = SWEEP_BUDGET_BOUNDS;
+  return !(value >= min && value <= max)
+    ? `is ${String(value)} ms, outside ${String(min)} ms to ${String(max)} ms`
+    : undefined;
 }
 
 /**
@@ -162,16 +173,8 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
  */
 const MAX_RETENTION = hours(24 * 365 * 100);
 
-/** What is wrong with one retention, or `undefined`. */
-function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
-  if (value === undefined || (FOREVER_ALLOWED.has(field) && value === Ttl.Forever))
-    return undefined;
-  if (field === "runTtl" && value === Ttl.None) return undefined;
-  if (field === "sweepBudgetPerTick" && typeof value === "number") {
-    const { min, max } = SWEEP_BUDGET_BOUNDS;
-    if (value < min || value > max)
-      return `is ${String(value)} ms, outside ${String(min)} ms to ${String(max)} ms`;
-  }
+/** What is wrong with a duration retention that is not `Ttl.Forever` or `Ttl.None`, or `undefined`. */
+function durationProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_RETENTION)
@@ -179,6 +182,15 @@ function retentionProblem(field: keyof RetentionOptions, value: unknown): string
   if (ABOVE_THE_LEASE.has(field) && value <= EXECUTION_LEASE)
     return `is ${String(value)} ms, not above the lease's ${String(EXECUTION_LEASE)} ms`;
   return undefined;
+}
+
+/** What is wrong with one retention, or `undefined`. */
+function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
+  if (value === undefined || (FOREVER_ALLOWED.has(field) && value === Ttl.Forever))
+    return undefined;
+  if (field === "runTtl" && value === Ttl.None) return undefined;
+  if (field === "sweepBudgetPerTick" && typeof value === "number") return sweepBudgetProblem(value);
+  return durationProblem(field, value);
 }
 
 /** The fix: the fields named set (#904: a field's problem names that field, nothing unrelated). */

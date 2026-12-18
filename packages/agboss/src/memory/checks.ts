@@ -29,7 +29,7 @@ const isMaxKeptTurns = (meta: MemoryMeta): boolean => {
   const { maxKeptTurns: kept, uncompactedTurns: window } = meta;
   if (kept === Ttl.Forever) return true;
   if (!isCount(kept)) return false;
-  return typeof window !== "number" || (kept as number) >= window;
+  return typeof window !== "number" || kept! >= window;
 };
 
 /** A broken setting of `meta`: `field value — what it must be`. */
