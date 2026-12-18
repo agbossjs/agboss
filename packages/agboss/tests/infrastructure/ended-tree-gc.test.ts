@@ -383,9 +383,20 @@ describe.each([
 
   it("AC4: the oldest release goes first when the limit is short of the due trees", async () => {
     const world = worldOf();
-    for (const root of ["c", "b", "a"]) {
-      await endedTree(world, root);
-      await world.clock.advance(minutes(1));
+    // taken in one order, released in the opposite one: the store's own order is not the release's
+    const taken: ExecutionLease[] = [];
+    for (const [root, duration] of [
+      ["a", seconds(50)],
+      ["b", seconds(40)],
+      ["c", seconds(30)],
+    ] as const) {
+      const lease = await world.leases.acquire("default", root, duration);
+      if (lease === undefined) throw new Error("the lease is taken");
+      taken.push(lease);
+    }
+    for (const lease of taken.toReversed()) {
+      await world.leases.release(lease);
+      await world.clock.advance(seconds(1));
     }
     await world.clock.advance(minutes(10));
 
