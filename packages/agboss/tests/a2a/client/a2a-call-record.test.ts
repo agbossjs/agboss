@@ -162,7 +162,7 @@ describe("#1586: how a call ends", () => {
 
   it("an application with no A2A client services is timed by the system clock", async () => {
     inStep();
-    vi.mocked(a2aClientServicesOf).mockReturnValue(undefined as never);
+    vi.mocked(a2aClientServicesOf).mockReturnValue(undefined);
     const before = Date.now();
 
     await new StandIn().execute({ q: 1 });
