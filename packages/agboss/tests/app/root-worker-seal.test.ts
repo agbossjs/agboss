@@ -40,8 +40,8 @@ const INPUT = { text: "find", limit: 3 };
 for (const on of ["memory", "sqlite"] as const) {
   const test = testWith(sealedJobSearchApplication(on), { instances: INSTANCES });
 
-  describe(`#1614 seal binding: ${on} stores`, () => {
-    test("SEC: an intact sealed row runs; a plain payload and a seal moved to another owner, thread or workflow are refused", async ({
+  describe(`#1614 AC2: seal binding: ${on} stores`, () => {
+    test("AC2 (security): an intact sealed row runs; a plain payload and a seal moved to another owner, thread or workflow are refused", async ({
       apps,
       clock,
       mockModel,

@@ -20,14 +20,14 @@ const PAYLOAD = {
 };
 
 describe("#1614: the sealed root-queue payload", () => {
-  it("round-trips under a key, and the stored text holds no plain value", () => {
+  it("AC2: round-trips under a key, and the stored text holds no plain value", () => {
     const stored = queuedPayloadOf({ key: "k1" }, SITE, PAYLOAD);
 
     expect(stored).not.toContain("alice");
     expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toEqual(PAYLOAD);
   });
 
-  it("is plain JSON without a key, and a plain row is refused once keys are configured (no downgrade)", () => {
+  it("AC2: is plain JSON without a key, and a plain row is refused once keys are configured (no downgrade)", () => {
     const stored = queuedPayloadOf(undefined, SITE, PAYLOAD);
 
     expect(JSON.parse(stored)).toEqual(PAYLOAD);
@@ -35,7 +35,7 @@ describe("#1614: the sealed root-queue payload", () => {
     expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toBeUndefined();
   });
 
-  it("security: a sealed payload copied onto a row of another owner, thread, workflow or start is refused", () => {
+  it("AC2: security: a sealed payload copied onto a row of another owner, thread, workflow or start is refused", () => {
     const stored = queuedPayloadOf({ key: "k1" }, SITE, PAYLOAD);
 
     for (const other of [
@@ -49,7 +49,7 @@ describe("#1614: the sealed root-queue payload", () => {
     expect(openedQueuedPayload({ key: "k1" }, SITE, stored)).toEqual(PAYLOAD);
   });
 
-  it("is refused for another execution or tenant (the AAD), another key, a sealed text with no key, or damage", () => {
+  it("AC2: is refused for another execution or tenant (the AAD), another key, a sealed text with no key, or damage", () => {
     const stored = queuedPayloadOf({ key: "k1" }, SITE, PAYLOAD);
 
     expect(
@@ -65,14 +65,14 @@ describe("#1614: the sealed root-queue payload", () => {
     expect(openedQueuedPayload({ key: "k1" }, SITE, "")).toBeUndefined();
   });
 
-  it("opens under the previous key of a rotation", () => {
+  it("AC2: opens under the previous key of a rotation", () => {
     const stored = queuedPayloadOf({ key: "old" }, SITE, PAYLOAD);
 
     expect(openedQueuedPayload({ key: "new", previousKey: "old" }, SITE, stored)).toEqual(PAYLOAD);
     expect(openedQueuedPayload({ key: "new" }, SITE, stored)).toBeUndefined();
   });
 
-  it("the envelope is not strict: a field a later build adds is kept, and a text that is no envelope is refused", () => {
+  it("AC2: the envelope is not strict: a field a later build adds is kept, and a text that is no envelope is refused", () => {
     const later = JSON.stringify({ ...PAYLOAD, traceparent: "00-abc-def-01" });
 
     expect(openedQueuedPayload(undefined, SITE, later)).toMatchObject({
@@ -84,7 +84,7 @@ describe("#1614: the sealed root-queue payload", () => {
     expect(openedQueuedPayload(undefined, SITE, JSON.stringify([1, 2]))).toBeUndefined();
   });
 
-  it("each seal is its own: the same payload sealed twice differs", () => {
+  it("AC2: each seal is its own: the same payload sealed twice differs", () => {
     expect(queuedPayloadOf({ key: "k" }, SITE, PAYLOAD)).not.toBe(
       queuedPayloadOf({ key: "k" }, SITE, PAYLOAD),
     );
