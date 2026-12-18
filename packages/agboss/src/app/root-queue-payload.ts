@@ -33,7 +33,12 @@ export interface RootQueuePayload {
 }
 
 /** The envelope as a reader takes it: an object with `input` and `contexts`, and whatever else a newer build adds. */
-const Envelope = z.looseObject({ input: z.unknown(), contexts: z.looseObject({}) });
+const Envelope = z.looseObject({
+  input: z.unknown(),
+  contexts: z.custom<ExecutionContextValues>(
+    (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+  ),
+});
 
 /** The row's whole identity, so a seal copied onto a row of another owner, thread, workflow or start does not open. */
 const aadOf = (site: RootQueueSite): Buffer =>
@@ -71,9 +76,7 @@ export function queuedPayloadOf(
 function parsedEnvelope(json: string): RootQueuePayload | undefined {
   try {
     const parsed = Envelope.safeParse(JSON.parse(json));
-    return parsed.success
-      ? { ...parsed.data, contexts: parsed.data.contexts as ExecutionContextValues }
-      : undefined;
+    return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
   }

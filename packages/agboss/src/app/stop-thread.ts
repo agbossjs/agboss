@@ -67,7 +67,7 @@ export async function stopThread(
   }
   // the trees and the queued roots (#1614) are two stores' business: asked together, so a stop answers when it did before the queue
   const [stopped, queued] = await Promise.all([
-    stoppedTrees(parts, thread, { options, command, reason, mode }),
+    stoppedTrees(parts, thread, { command, reason, mode }),
     queuedStopped(parts, thread, command),
   ]);
   return {
@@ -90,14 +90,13 @@ async function stoppedTrees(
   parts: CancelThreadParts,
   thread: ThreadKey,
   call: {
-    readonly options: StopOptions;
     readonly command: CancelCommand;
     readonly reason: string | undefined;
     readonly mode: InterruptMode;
   },
 ): Promise<StopRequestState> {
   const { live } = parts;
-  const { options, command, reason, mode } = call;
+  const { command, reason, mode } = call;
   const requestedAt = parts.clock.now().toISOString();
   // a tree moved here: its mark and key first (#909, #1341b), then its holder is told at once
   const trees = live.treesOf(thread);
