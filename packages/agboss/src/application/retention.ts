@@ -1,6 +1,6 @@
 import { EXECUTION_LEASE } from "../app/lease-fence.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
-import { hours, Ttl, type Milliseconds } from "../units/index.js";
+import { hours, ms, Ttl, type Milliseconds } from "../units/index.js";
 import { shownValueOf } from "../core/shown-value.js";
 
 /**
@@ -60,6 +60,22 @@ export interface RetentionOptions {
    * Counted on the business clock.
    */
   readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
+  /**
+   * The `runTtl` of every workflow with no `@Memory` that sets none of its own (#1661): how long a finished run
+   * and the rows of its tree that nothing else keeps (its lease, fence, execution ids, build identity) stay
+   * after it ended — a positive duration, `Ttl.None` (the run's record goes with its tree's end) or `Ttl.Forever`.
+   * Without it and without the workflow's own `runTtl` a workflow with no `@Memory` is `[limits.run-ttl-required]`:
+   * no default, since a default nobody chose is disk that grows by itself. `idleThreadTtl` is the older name of
+   * the duration form and is read when this is not set.
+   */
+  readonly runTtl?: Milliseconds | Ttl;
+  /**
+   * How long one look of the retention sweep (every 30 s) may keep draining rows past their retention, in batches
+   * of 250 and yielding the event loop between them, until a batch comes back short (all caught up) or the budget is
+   * spent (#1661). From 100 ms to 10 s; default 2 s. Five looks in a row that spend all of it without catching up
+   * log `retention.sweep-budget-saturated`.
+   */
+  readonly sweepBudgetPerTick?: Milliseconds;
 }
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
@@ -73,7 +89,16 @@ export interface ApplicationRetention {
   readonly idleThreadTtl?: Milliseconds;
   /** Unset: execution payloads are kept uncompacted (`Ttl.Forever`). */
   readonly fullPayloadGraceWindow?: Milliseconds;
+  /** `runTtl` (#1661): the duration, `Ttl.None` or `Ttl.Forever`; unset = not set (a stateless workflow must set its own). */
+  readonly runTtl?: Milliseconds | Ttl;
+  /** The retention sweep's budget per look (#1661); default `DEFAULT_SWEEP_BUDGET`. */
+  readonly sweepBudgetPerTick: Milliseconds;
 }
+
+/** One look of the retention sweep drains for this long at most (#1661). */
+export const DEFAULT_SWEEP_BUDGET: Milliseconds = ms(2_000);
+/** The bounds of `sweepBudgetPerTick`: below the floor a batch hardly fits, above the ceiling the sweep holds the loop. */
+export const SWEEP_BUDGET_BOUNDS = { min: ms(100), max: ms(10_000) } as const;
 
 /** The defaults of every retention but `executionRecords` (unset = nothing kept). */
 export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRecords">> =
@@ -93,11 +118,14 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "costLedgerEntries",
   "idleThreadTtl",
   "fullPayloadGraceWindow",
+  "runTtl",
+  "sweepBudgetPerTick",
 ];
 
 const FOREVER_ALLOWED: ReadonlySet<keyof RetentionOptions> = new Set([
   "idleThreadTtl",
   "fullPayloadGraceWindow",
+  "runTtl",
 ]);
 
 /**
@@ -119,6 +147,11 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...(typeof given.fullPayloadGraceWindow === "number"
       ? { fullPayloadGraceWindow: given.fullPayloadGraceWindow }
       : {}),
+    // `idleThreadTtl` is the duration form's older name: it answers where `runTtl` is not set
+    ...(given.runTtl === undefined && given.idleThreadTtl === undefined
+      ? {}
+      : { runTtl: given.runTtl ?? given.idleThreadTtl }),
+    sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_SWEEP_BUDGET,
   };
 }
 
@@ -132,6 +165,12 @@ const MAX_RETENTION = hours(24 * 365 * 100);
 function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
   if (value === undefined || (FOREVER_ALLOWED.has(field) && value === Ttl.Forever))
     return undefined;
+  if (field === "runTtl" && value === Ttl.None) return undefined;
+  if (field === "sweepBudgetPerTick" && typeof value === "number") {
+    const { min, max } = SWEEP_BUDGET_BOUNDS;
+    if (value < min || value > max)
+      return `is ${String(value)} ms, outside ${String(min)} ms to ${String(max)} ms`;
+  }
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_RETENTION)
@@ -230,6 +269,8 @@ export interface AssembledRetentions {
   readonly ledgerEntryRetention: Milliseconds;
   readonly idleThreadTtl?: Milliseconds;
   readonly fullPayloadGraceWindow?: Milliseconds;
+  readonly runTtl?: Milliseconds | Ttl;
+  readonly sweepBudgetPerTick: Milliseconds;
 }
 
 export const assembledRetentionsOf = (retention: ApplicationRetention): AssembledRetentions => ({
@@ -243,4 +284,6 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
   ...(retention.fullPayloadGraceWindow === undefined
     ? {}
     : { fullPayloadGraceWindow: retention.fullPayloadGraceWindow }),
+  ...(retention.runTtl === undefined ? {} : { runTtl: retention.runTtl }),
+  sweepBudgetPerTick: retention.sweepBudgetPerTick,
 });

@@ -8,7 +8,7 @@ import { declarationOf } from "../flow/decorators/declaration.js";
 import { containerProvidersOf } from "../models/resolution.js";
 import * as P from "./effective-options.js";
 import { rememberProfileEnv } from "./env-overrides.js";
-import type { Milliseconds } from "../units/index.js";
+import type { Milliseconds, Ttl } from "../units/index.js";
 import { limitFieldsOf } from "./limit-fields.js";
 import { childFieldsOf, type ChildFields } from "./child-fields.js";
 import type { AssembledWorkflow } from "../workflow.js";
@@ -20,6 +20,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
+import { runTtlViolations, type RunTtlDefaults } from "./run-ttl.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
@@ -82,6 +83,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly idleThreadTtl?: Milliseconds | undefined;
   /** How long an ended execution record keeps its uncompacted payloads (`retention.fullPayloadGraceWindow`, #865); unset = kept. */
   readonly fullPayloadGraceWindow?: Milliseconds | undefined;
+  /** `retention.runTtl` (#1661): the run TTL of a workflow with no `@Memory` that sets none; unset = none given. */
+  readonly runTtl?: Milliseconds | Ttl | undefined;
+  /** `retention.sweepBudgetPerTick` (#1661): how long one look of the retention sweep may keep draining. */
+  readonly sweepBudgetPerTick: Milliseconds;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
@@ -174,6 +179,11 @@ async function assembleWorkflows(
   return { assembled, errors };
 }
 
+/** The retentions a workflow's `runTtl` falls back on, as the application declares them (#1661). */
+function runTtlDefaultsOf(retention: ApplicationOptions["retention"]): RunTtlDefaults {
+  return { runTtl: retentionOf(retention).runTtl };
+}
+
 /** The declared contexts and observers, each checked (the first rule broken throws). */
 function checkedOptions(options: ApplicationOptions): void {
   checkContextFields(options);
@@ -228,7 +238,11 @@ export async function applicationOf(
   );
   // its A2A contracts and the files where every instance reads them (#859, #1320), as the profiles leave them
   const files = carrierRuleViolations(options, applied.componentOptions, assembly);
-  throwIfAny([...own, ...crossWorkflowViolations(assembled), ...keys, ...files], errors);
+  const runTtls = runTtlViolations(assembled, runTtlDefaultsOf(options.retention));
+  throwIfAny(
+    [...own, ...crossWorkflowViolations(assembled), ...runTtls, ...keys, ...files],
+    errors,
+  );
   const result: AssembledApplication = {
     application,
     name: options.name,
