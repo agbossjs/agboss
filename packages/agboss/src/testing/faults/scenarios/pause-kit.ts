@@ -1,9 +1,12 @@
 import { ExecutionStatus } from "../../../app/types.js";
+import { PauseStatus } from "../../../infrastructure/pause-record.js";
 import type { FaultCluster } from "../cluster.js";
+import { OperationPhase } from "../operation-history.js";
 import type { PodEventFact } from "../facts.js";
 import type { FaultPod } from "../pod.js";
 import { FaultWorkflow, type FaultOrder } from "../pod-protocol.js";
 import { FaultPauseStateSchema, type FaultPauseState } from "../pod-pause-state.js";
+import { StoreHoldPoint } from "../store-points.js";
 import { expectThat } from "./kit.js";
 
 /**
@@ -91,4 +94,38 @@ export async function sampledTree(
     note,
   });
   return state;
+}
+
+/** A pending pause's status, as the pause state names it (text). */
+const PENDING: string = PauseStatus.Pending;
+
+/**
+ * Until the `opened` notice of the one pause the tree rests at was delivered and acknowledged, its
+ * listener's mailbox empty (#1688). The delivery reads the pause by its id (`pause.find`) on the pod
+ * that claimed it, at once or at a later tick of its look: a hold of a pod's read of the pause
+ * (18b's) armed before that would catch it, not the follow-up's. Nothing else reads a resting pause
+ * by its id: from here on only an answer does, until a transition writes a new notice.
+ */
+export async function openedNoticeDelivered(
+  cluster: FaultCluster,
+  pod: FaultPod,
+  rootExecutionId: string,
+): Promise<void> {
+  const { pauses } = await pauseStateOn(pod, rootExecutionId);
+  const waiting = pauses.filter((pause) => pause.status === PENDING);
+  expectThat(
+    cluster,
+    waiting.length === 1,
+    `${rootExecutionId} was to rest at one pending pause: ${JSON.stringify(pauses)}`,
+  );
+  const mailbox = noticeMailboxOf(waiting[0]?.pauseId ?? "");
+  await cluster.until(`the opened notice of ${mailbox} acknowledged`, () =>
+    cluster.history.events.some(
+      (event) =>
+        event.phase === OperationPhase.Complete &&
+        event.operation === StoreHoldPoint.PauseNoticeAck &&
+        event.key === mailbox &&
+        (event.output as { isMore?: unknown } | undefined)?.isMore === false,
+    ),
+  );
 }
