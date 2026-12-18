@@ -1410,7 +1410,8 @@ workflow: desk
 statement: refunds over 100 no longer need a manager's approval   # plain words a judge and a reviewer can read
 scope:
   cohorts: [region:eu]          # the cohorts it covers; "*" is the whole suite; an invariant is never named
-  nodes: [desk-agent]           # optional
+  nodes: [desk-agent]           # optional: only cases that run one of these nodes (#1589); omitted = every node
+  cases: [desk-eval-suite/old-order]  # optional: only these cases, `<suite>/<case>` or `case:<suite>/<case>` (#1589)
 evidence:                       # pseudonymized: ids and counts, never raw text
   - { mineRunId: mine-2026-12-01, clusterId: desk/route-a, executionIds: [e1, e2], summary: 7 negative feedback }
 supersedes: refunds-need-manager   # optional: the chain of a workflow is the history of what the task means
@@ -1426,7 +1427,21 @@ change:
 | a schema-preserving migration of inputs, contexts, `given`, cassettes; a node rename; a judge's recalibration; `core` → `full`; a cassette refresh; a new case; a time-boxed baseline waiver | a rewrite of `expected`, `expectedStatus`, `expectedError`, `tools`, `pauses`, `retrieval`, `judges`, `variants`, `tags`/cohort membership, a suite's `runs`, Pareto budgets, slices, thresholds, `toolEvalMode`; **retiring a case or a suite** (`eval deprecate --intent`) |
 
 The scope is checked against the cohorts the case had **when the base branch signed it** — recorded in that
-signature (`cohorts`, `isInvariant`) — so moving a case out of a cohort in the same change gains nothing. An
+signature (`cohorts`, `isInvariant`) — so moving a case out of a cohort in the same change gains nothing.
+The same holds for `scope.nodes` (#1589): a signature records the `nodes` a case or a suite's policy ran (the
+`target` of a suite of one node; the executable nodes reachable from the `start` of a suite of a workflow), and
+the intent covers a case only when one of them is named — re-pointing a suite's `target` in the same change gains
+nothing either. Retiring a suite's policy needs every node of the suite named. A record signed before `0.1.4`
+carries no `nodes`: `gate check --pr` then reads the base's source as text (the `target` of each `@EvalSuite`,
+no code of the pull request run), and a scope that names nodes **fails closed** when they cannot be known.
+`scope.cases` (#1589) narrows an intent to the cases it names (`<suite>/<case>`; a bare case name is refused so no
+suite is ambiguous): the neighbours in the same cohort are not covered, and a `suite-policy:<suite>` is retired
+under it only when every active case of the suite is named. An empty `nodes: []` or `cases: []`, or an entry
+named twice, is refused (`[eval.intent-scope]`); naming an invariant case stays `[eval.intent-covers-invariant]`.
+`agboss eval approve` prints the **blast radius** of an intent change before the key is touched — its cohorts,
+nodes, `cases` and how many cases of the project it covers now (`intentBlastRadius` in `--json`).
+`agboss eval triage --write-intents` locks `scope.cases` to the answered clusters' cases (and `scope.nodes` to the
+node of a suite of one node); `--cohort-wide` leaves `scope.cases` out. An
 **invariant** (a case tagged `invariant`/`security`, `isInvariant: true`) is never rewritten or retired, and
 no intent change names one (`[eval.intent-covers-invariant]`); stripping the flag in a change that rewrites the
 case fails the same way. `agboss gate check` holds all of it, whatever the signature says it was:
