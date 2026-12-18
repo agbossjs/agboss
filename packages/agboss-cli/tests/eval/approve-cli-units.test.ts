@@ -91,6 +91,8 @@ describe("eval approve", () => {
       trust: { ...trust, mode },
       surfaces: new Map([["s", 1]]),
       cohorts: new Map(),
+      nodes: new Map(),
+      intentFiles: { intents: new Map() },
     });
 
   beforeEach(() => {
@@ -149,7 +151,12 @@ describe("eval approve", () => {
     });
     expect(said.at(-1)).toBe(`signed 1 items in batch batch-1 → ${LEDGER}`);
     expect(outcome).toEqual({
-      result: { signed: 1, batchId: "batch-1", groups: [{ label: "g1" }, { label: "g2" }] },
+      result: {
+        signed: 1,
+        batchId: "batch-1",
+        groups: [{ label: "g1" }, { label: "g2" }],
+        intentBlastRadius: [],
+      },
       modified: [LEDGER],
     });
     const [context, found, usedRegistry, items, command] = mocks.signAndAppend.mock
@@ -309,12 +316,14 @@ describe("eval approve", () => {
     const found = mocks.analyse.mock.results[0]?.value as Promise<{
       surfaces: unknown;
       cohorts: unknown;
+      nodes: unknown;
     }>;
     const analysed = await found;
     expect(mocks.semanticItemsOf).toHaveBeenCalledWith(
       expect.anything(),
       analysed.surfaces,
       analysed.cohorts,
+      analysed.nodes,
     );
     expect(mocks.approvedIntentOf).toHaveBeenCalledWith(contextGiven, analysed, "eval approve");
     expect(mocks.requireIntentFits).toHaveBeenCalledWith(

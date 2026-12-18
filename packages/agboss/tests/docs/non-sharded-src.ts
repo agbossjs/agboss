@@ -782,6 +782,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the run's steps, records and child handling: no spend, lease or cancel rule of its own",
     [
+      "src/flow/runtime/a2a-calls.ts",
+      "src/flow/runtime/action-calls.ts",
       "src/flow/runtime/error-handler-rank.ts",
       "src/flow/runtime/execution-record.ts",
       "src/flow/runtime/graph-model.ts",
@@ -1055,7 +1057,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "zod schemas that read the stored execution records back, cost report fields included",
-    ["src/infrastructure/stored-record-parts.ts"],
+    [
+      "src/infrastructure/stored-calls.ts",
+      "src/infrastructure/stored-ended.ts",
+      "src/infrastructure/stored-record-parts.ts",
+    ],
   ),
   ...reviewed("the input of a run: types", ["src/input.ts"]),
   ...reviewed("an internal entry: exports", [

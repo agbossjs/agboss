@@ -1,12 +1,13 @@
 import {
-  intentCovers,
   isInvariantCohort,
   isRetirement,
   ItemState,
   scopeProblemsOf,
   semanticMovesOf,
   isIntentGuarded,
+  intentMissOf,
   type CurrentIntent,
+  type IntentTarget,
   type ItemStatus,
   type Surface,
   type VerifiedRecord,
@@ -29,8 +30,39 @@ export interface SemanticItem {
   readonly moves: readonly string[] | undefined;
   /** The cohorts the case had when the base signed it; `*` alone when none were recorded. */
   readonly baseCohorts: readonly string[];
+  /** The nodes the item ran when the base signed it (#1589); none when they are not recorded and cannot be read. */
+  readonly baseNodes?: readonly string[] | undefined;
+  /** For a suite's policy: every case of the suite that is signed and not retired (#1589). */
+  readonly suiteCaseIds?: readonly string[] | undefined;
   readonly invariant: boolean;
 }
+
+/** The nodes of an item when it was last approved: what its records say, else what the application runs now; none when one cannot be known. */
+export function baseNodesOf(
+  heads: readonly VerifiedRecord[],
+  now: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (heads.length === 0) return now;
+  const nodes = heads.map((one) => one.entry.nodes ?? now);
+  if (nodes.some((one) => one === undefined)) return undefined;
+  return [...new Set(nodes.flatMap((one) => one ?? []))].sort();
+}
+
+/** The cases of a suite signed and not retired: what retiring the suite's policy leaves unguarded. */
+export function activeCaseIdsOf(statuses: readonly ItemStatus[], suite: string): readonly string[] {
+  return statuses
+    .filter((one) => one.itemId.startsWith(`case:${suite}/`) && liveHeadsOf(one).length > 0)
+    .map((one) => one.itemId)
+    .sort();
+}
+
+/** What an item is to the scope of an intent change. */
+export const targetOfItem = (item: SemanticItem): IntentTarget => ({
+  itemId: item.itemId,
+  cohorts: item.baseCohorts,
+  nodes: item.baseNodes,
+  suiteCaseIds: item.suiteCaseIds,
+});
 
 const liveHeadsOf = (status: ItemStatus): readonly VerifiedRecord[] =>
   status.heads.filter((one) => !isRetirement(one.entry.changeKind));
@@ -52,6 +84,7 @@ export function semanticItemsOf(
   chosen: readonly ItemStatus[],
   surfaces: ReadonlyMap<string, Surface>,
   cohorts: ReadonlyMap<string, readonly string[]>,
+  nodes: ReadonlyMap<string, readonly string[]> = new Map(),
 ): readonly SemanticItem[] {
   return chosen.flatMap((status) => {
     const surface = surfaces.get(status.itemId);
@@ -70,6 +103,7 @@ export function semanticItemsOf(
         itemId: status.itemId,
         moves,
         baseCohorts: baseCohortsOf(heads),
+        baseNodes: baseNodesOf(heads, nodes.get(status.itemId)),
         invariant: isInvariantItem(heads, cohorts.get(status.itemId)),
       },
     ];
@@ -126,12 +160,23 @@ export function requireCovered(
       "eval.intent-covers-invariant",
       `agboss ${command}: ${invariant.map((one) => one.itemId).join(", ")} guard${invariant.length === 1 ? "s" : ""} an invariant: no intent change covers an invariant`,
     );
-  const outside = items.filter((one) => !intentCovers(intent.current.intent, one.baseCohorts));
-  if (outside.length > 0)
+  const misses = items.flatMap((one) => {
+    const miss = intentMissOf(intent.current.intent, targetOfItem(one));
+    return miss === undefined ? [] : [{ item: one, miss }];
+  });
+  const cohorts = misses.filter((one) => one.miss.dimension === "cohorts").map((one) => one.item);
+  const others = misses.filter((one) => one.miss.dimension !== "cohorts");
+  if (cohorts.length > 0)
     throw new CliError(
       "usage",
       "eval.intent-scope",
-      `agboss ${command}: the scope of ${intent.itemId} (${intent.current.intent.scope.cohorts.join(", ")}) does not cover the cohorts ${outside.map((one) => `${one.itemId} had when it was approved (${one.baseCohorts.join(", ")})`).join("; ")}`,
+      `agboss ${command}: the scope of ${intent.itemId} (${intent.current.intent.scope.cohorts.join(", ")}) does not cover the cohorts ${cohorts.map((one) => `${one.itemId} had when it was approved (${one.baseCohorts.join(", ")})`).join("; ")}`,
+    );
+  if (others.length > 0)
+    throw new CliError(
+      "usage",
+      "eval.intent-scope",
+      `agboss ${command}: the scope of ${intent.itemId} does not cover ${others.map((one) => `${one.item.itemId}: its scope ${one.miss.why}`).join("; ")}`,
     );
 }
 

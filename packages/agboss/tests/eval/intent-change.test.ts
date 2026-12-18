@@ -8,8 +8,10 @@ import {
   intentSurfaceOf,
   intentTextOf,
   isInvariantCohort,
+  normalizeCaseItemId,
   parseIntentChange,
   scopeProblemsOf,
+  whyIntentDoesNotCover,
   type IntentChange,
 } from "../../src/eval/intent/index.js";
 import type { IntentChangeProposal } from "../../src/eval/mine/mine-types.js";
@@ -161,7 +163,9 @@ describe("the surface of an intent change", () => {
 
 describe("what an intent change covers", () => {
   it("names a cohort or the whole suite; an invariant case is covered by none", () => {
-    const eu = read(TEXT);
+    const named = read(TEXT);
+    // cohorts only: its nodes are checked by their own tests (#1589)
+    const eu = { ...named, scope: { cohorts: named.scope.cohorts } };
     expect(intentCovers(eu, ["*", "region:eu"])).toBe(true);
     expect(intentCovers(eu, ["*", "region:us"])).toBe(false);
     // every case is in `*`: only an intent change for the whole suite names it
@@ -199,6 +203,129 @@ describe("what an intent change covers", () => {
     expect(
       scopeProblemsOf({ ...eu, scope: { cohorts: ["invariant:true", "region:eu"] } }),
     ).toHaveLength(1);
+  });
+});
+
+describe("what an intent change covers by node and by case (#1589)", () => {
+  const base = read(TEXT);
+  const scoped = (more: Record<string, readonly string[]>) => ({
+    ...base,
+    scope: { cohorts: ["*"], ...more },
+  });
+  const caseOf = (id: string, nodes?: readonly string[]) => ({
+    itemId: `case:refunds/${id}`,
+    cohorts: ["*"],
+    nodes,
+  });
+
+  it("AC3: preserves cohort-only intent and rejects empty lists", () => {
+    // neither nodes nor cases: today's cohort-only behaviour, for a bare list and for a target with unknown nodes
+    expect(intentCovers(scoped({}), ["*"])).toBe(true);
+    expect(intentCovers(scoped({}), caseOf("c1", undefined))).toBe(true);
+    expect(scopeProblemsOf(scoped({ nodes: [] }))).toEqual([
+      "its scope.nodes is empty: omit nodes to cover every node of the workflow, or name at least one",
+    ]);
+    expect(scopeProblemsOf(scoped({ cases: [] }))).toEqual([
+      "its scope.cases is empty: omit cases to cover every matching case, or name at least one",
+    ]);
+    expect(scopeProblemsOf(scoped({ nodes: ["a", "a"] }))).toEqual([
+      "its scope.nodes names a more than once",
+    ]);
+    expect(scopeProblemsOf(scoped({ cases: ["s/c", "case:s/c"] }))).toEqual([
+      "its scope.cases names case:s/c more than once",
+    ]);
+    expect(scopeProblemsOf(scoped({ nodes: ["a"], cases: ["s/c"] }))).toEqual([]);
+  });
+
+  it("AC3: a bare case name without its suite, or an empty one, is refused at parse time; a suite/case and a case: reference read", () => {
+    const parsed = (cases: string) =>
+      parseIntentChange(
+        `id: refunds\nworkflow: desk\nstatement: x\nscope:\n  cohorts: ['*']\n  cases: ${cases}\n`,
+        WHERE,
+      );
+    expect(parsed("[old-order]").ok).toBe(false);
+    expect(parsed("['a/']").ok).toBe(false);
+    expect(parsed("['A/b']").ok).toBe(false);
+    expect(parsed("['s/c', 'case:s/d']").ok).toBe(true);
+    expect(
+      parsed(`[${Array.from({ length: 501 }, (_, i) => `'s/c${String(i)}'`).join(",")}]`).ok,
+    ).toBe(false);
+  });
+
+  it("AC1: scope.nodes covers a case that runs a named node and rejects one that runs none; unknown nodes fail closed", () => {
+    const intent = scoped({ nodes: ["node-a"] });
+    expect(intentCovers(intent, caseOf("c1", ["node-a"]))).toBe(true);
+    expect(intentCovers(intent, caseOf("c1", ["node-b", "node-a"]))).toBe(true);
+    expect(intentCovers(intent, caseOf("c1", ["node-b"]))).toBe(false);
+    expect(intentCovers(intent, caseOf("c1", undefined))).toBe(false);
+    expect(intentCovers(intent, caseOf("c1", []))).toBe(false);
+    expect(intentCovers(intent, ["*"])).toBe(false);
+    expect(whyIntentDoesNotCover(intent, caseOf("c1", ["node-b"]))).toContain("node-b");
+    expect(whyIntentDoesNotCover(intent, caseOf("c1", undefined))).toContain("not recorded");
+  });
+
+  it("AC1: retiring a suite policy needs every node the suite runs inside scope.nodes", () => {
+    const intent = scoped({ nodes: ["node-a"] });
+    const policy = (nodes: readonly string[]) => ({
+      itemId: "suite-policy:refunds",
+      cohorts: ["*"],
+      nodes,
+    });
+    expect(intentCovers(intent, policy(["node-a"]))).toBe(true);
+    expect(intentCovers(intent, policy(["node-a", "node-b"]))).toBe(false);
+  });
+
+  it("AC2: scope.cases covers exactly the cases it names, written with case: or without", () => {
+    const intent = scoped({ cases: ["refunds/old-order", "case:refunds/other"] });
+    expect(intentCovers(intent, caseOf("old-order"))).toBe(true);
+    expect(intentCovers(intent, caseOf("other"))).toBe(true);
+    expect(intentCovers(intent, caseOf("neighbour-case"))).toBe(false);
+    expect(intentCovers(intent, ["*"])).toBe(false);
+    expect(normalizeCaseItemId("a/b")).toBe("case:a/b");
+    expect(normalizeCaseItemId("case:a/b")).toBe("case:a/b");
+  });
+
+  it("AC2: a suite policy is covered by scope.cases only when it names every active case of the suite", () => {
+    const intent = scoped({ cases: ["refunds/a", "refunds/b"] });
+    const policy = (suiteCaseIds?: readonly string[]) => ({
+      itemId: "suite-policy:refunds",
+      cohorts: ["*"],
+      suiteCaseIds,
+    });
+    expect(intentCovers(intent, policy(["case:refunds/a", "case:refunds/b"]))).toBe(true);
+    expect(intentCovers(intent, policy(["case:refunds/a"]))).toBe(true);
+    expect(intentCovers(intent, policy(["case:refunds/a", "case:refunds/c"]))).toBe(false);
+    expect(intentCovers(intent, policy([]))).toBe(false);
+    expect(intentCovers(intent, policy(undefined))).toBe(false);
+    expect(intentCovers(intent, { itemId: "judge:j", cohorts: ["*"] })).toBe(false);
+  });
+
+  it("cohorts still decide first: an invariant or an uncovered cohort is refused whatever the nodes and cases say", () => {
+    const intent = {
+      ...scoped({ nodes: ["a"], cases: ["refunds/c1"] }),
+      scope: { cohorts: ["region:eu"], nodes: ["a"], cases: ["refunds/c1"] },
+    };
+    expect(
+      intentCovers(intent, {
+        itemId: "case:refunds/c1",
+        cohorts: ["*", "region:eu"],
+        nodes: ["a"],
+      }),
+    ).toBe(true);
+    expect(
+      intentCovers(intent, {
+        itemId: "case:refunds/c1",
+        cohorts: ["*", "region:us"],
+        nodes: ["a"],
+      }),
+    ).toBe(false);
+    expect(
+      intentCovers(intent, {
+        itemId: "case:refunds/c1",
+        cohorts: ["*", "invariant:true"],
+        nodes: ["a"],
+      }),
+    ).toBe(false);
   });
 });
 

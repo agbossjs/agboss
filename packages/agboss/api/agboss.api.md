@@ -20,6 +20,52 @@ export interface A2AAgentOverlay {
 }
 
 // @public
+export enum A2ACallOperation {
+    // (undocumented)
+    AgentCard = "agentCard",
+    // (undocumented)
+    Cancel = "cancel",
+    // (undocumented)
+    Execute = "execute",
+    // (undocumented)
+    GetTask = "getTask",
+    // (undocumented)
+    Reply = "reply",
+    // (undocumented)
+    Send = "send"
+}
+
+// @public
+export interface A2ACallRecord {
+    readonly agent: string;
+    // (undocumented)
+    readonly endedAt: string;
+    // (undocumented)
+    readonly error?: ErrorRecord;
+    readonly input: unknown;
+    // (undocumented)
+    readonly key?: string;
+    // (undocumented)
+    readonly operation: A2ACallOperation;
+    readonly output?: unknown;
+    // (undocumented)
+    readonly startedAt: string;
+    // (undocumented)
+    readonly status: A2ACallStatus;
+    readonly step: StepRecord;
+    // (undocumented)
+    readonly taskId?: string;
+}
+
+// @public
+export enum A2ACallStatus {
+    // (undocumented)
+    Failed = "failed",
+    // (undocumented)
+    Succeeded = "succeeded"
+}
+
+// @public
 export interface A2AEndpointOverlay {
     readonly ttl?: {
         readonly tasks?: Milliseconds | Ttl.Forever;
@@ -45,6 +91,27 @@ export interface ActionBaseOptions<TDeps extends readonly Token[] = readonly Tok
     readonly name: string;
     readonly output?: OutputShape;
     readonly timeout?: Milliseconds;
+}
+
+// @public
+export interface ActionCallRecord {
+    // (undocumented)
+    readonly endedAt: string;
+    readonly error?: ErrorRecord;
+    readonly input: Readonly<Record<string, unknown>>;
+    readonly output?: unknown;
+    readonly startedAt: string;
+    // (undocumented)
+    readonly status: ActionCallStatus;
+    readonly step: StepRecord;
+    readonly variant?: string;
+}
+
+// @public
+export enum ActionCallStatus {
+    Failed = "failed",
+    Succeeded = "succeeded",
+    TimedOut = "timed-out"
 }
 
 // @public
@@ -2728,19 +2795,26 @@ export interface EmbedOptions {
 
 // @public
 export interface EndedChildRecord {
+    // (undocumented)
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children: readonly EndedChildRecord[];
     readonly depth: number;
     readonly error?: ErrorRecord;
     readonly executionId: string;
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     readonly finish?: ComponentRecord;
     readonly input: unknown;
     readonly itemIndex?: number;
     readonly launchedBy: ChildLaunchRecord;
+    // (undocumented)
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
     readonly output?: unknown;
     readonly parentExecutionId: string;
     readonly path: readonly string[];
     readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
+    readonly scope?: readonly ScopeValueRecord[];
     readonly spend: CostReport;
     readonly start: ComponentRecord;
     readonly status: ChildExecutionStatus;
@@ -3260,8 +3334,13 @@ export class ExecutionContextUnavailableError extends AGBossError {
 
 // @public
 export interface ExecutionData {
+    // (undocumented)
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children?: readonly EndedChildRecord[];
     readonly compensations?: readonly CompensationEntry[];
+    // (undocumented)
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     readonly handledErrors?: readonly HandledErrorRecord[];
     // (undocumented)
     readonly lastError: ErrorRecord | null;
@@ -3804,8 +3883,11 @@ export interface ExecutionPauseEvent extends ExecutionEvent {
 
 // @public
 export interface ExecutionRecord<TPause = PauseAnswerRecord> {
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children: readonly ChildExecutionRecord<TPause>[];
     readonly compensations: readonly CompensationRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly lastError?: ErrorRecord;
     readonly origin?: ExecutionOrigin;
@@ -12706,6 +12788,25 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/quorum-types.ts - (ae-undocumented) Missing documentation for "joinQuorum".
 // src/flow/quorum-types.ts - (ae-undocumented) Missing documentation for "joinQuorumGroups".
 // src/flow/route-types.ts - (ae-undocumented) Missing documentation for "onRoute".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Execute".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Send".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Reply".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "GetTask".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Cancel".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "AgentCard".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Succeeded".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "operation".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "taskId".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "key".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "status".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "error".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "startedAt".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "status".
+// src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
+// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "path".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "scope".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "outdatedValues".
@@ -13273,6 +13374,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/run/types.ts - (ae-undocumented) Missing documentation for "scope".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "outdatedValues".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "lastError".
+// src/run/types.ts - (ae-undocumented) Missing documentation for "a2aCalls".
+// src/run/types.ts - (ae-undocumented) Missing documentation for "fileTranscripts".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "startInput".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "output".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "budgetUsd".

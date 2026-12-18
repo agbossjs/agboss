@@ -7,7 +7,8 @@ import {
   type VerifiedRecord,
 } from "../../trust/ledger.js";
 import type { CurrentIntent, IntentCheckContext } from "./intent-check-types.js";
-import { intentCovers } from "./intent-change.js";
+import { activeCasesOf, baseNodesOf, suiteOf } from "./intent-base-scope.js";
+import { whyIntentDoesNotCover, type IntentTarget } from "./intent-scope.js";
 import { ALL_COHORT } from "../suite/cohorts.js";
 
 /**
@@ -143,7 +144,7 @@ function citedIdOf(record: VerifiedRecord, what: string): string | LedgerFinding
   );
 }
 
-/** The finding of a record whose cited intent change is no approved item, or whose scope does not cover the base cohorts. */
+/** The finding of a record whose cited intent change is no approved item, or whose scope does not cover what the item was when the base signed it. */
 function citedFinding(
   context: IntentCheckContext,
   record: VerifiedRecord,
@@ -160,10 +161,20 @@ function citedFinding(
       whereOf(record),
     );
   const base = before.flatMap((one) => one.entry.cohorts ?? [ALL_COHORT]);
-  if (intentCovers(cited.intent, base)) return undefined;
+  const suite = suiteOf(entry.itemId);
+  const target: IntentTarget = {
+    itemId: entry.itemId,
+    cohorts: base,
+    nodes: baseNodesOf(context, entry.itemId, before),
+    ...(suite !== undefined && entry.itemId.startsWith("suite-policy:")
+      ? { suiteCaseIds: activeCasesOf(context, record, suite) }
+      : {}),
+  };
+  const why = whyIntentDoesNotCover(cited.intent, target);
+  if (why === undefined) return undefined;
   return ledgerFinding(
     LedgerCode.IntentScope,
-    `record ${entry.recordId} ${what} of ${entry.itemId} under ${itemId}, whose scope (${cited.intent.scope.cohorts.join(", ")}) does not cover the cohorts it had when it was approved (${[...new Set(base)].join(", ")})`,
+    `record ${entry.recordId} ${what} of ${entry.itemId} under ${itemId}, whose scope ${why}`,
     whereOf(record),
   );
 }

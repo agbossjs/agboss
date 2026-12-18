@@ -30,9 +30,9 @@ import {
   StoredScopeValue,
   StoredRagCall,
   StoredToolCall,
-  storedEndedShape,
   StoredWorkflow,
 } from "./stored-record-parts.js";
+import { storedCallsShape, storedEndedShape } from "./stored-ended.js";
 import { PauseAnswerRecordSchema, readStored, StoredComponent } from "./stored-step.js";
 
 /**
@@ -56,6 +56,7 @@ const executed = {
   compensations: z.array(StoredCompensation),
   toolCalls: z.array(StoredToolCall),
   retrievals: z.array(StoredRagCall).default([]),
+  ...storedCallsShape,
   steps: z.array(StoredExecutionStep),
   origin: StoredOrigin.optional(),
 };

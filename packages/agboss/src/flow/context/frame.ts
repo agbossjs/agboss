@@ -9,6 +9,7 @@ import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
 import { spanFramesOf } from "./frame-span-trace.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { RagSearchReport } from "../runtime/rag-calls.js";
+import type { CallRecorders } from "../runtime/a2a-calls.js";
 import { idempotencyKeyOf } from "./idempotency.js";
 import type { StepDescriptor, WorkflowDescriptor } from "./execution-context.js";
 import type { ContextFields } from "./context-values.js";
@@ -122,7 +123,7 @@ export function depthOf(execution: ExecutionFacts): number {
  * What the framework's own code needs inside a frame (internal, never on the context): where a
  * tool call's model spend goes (a model call a framework service makes for a tool).
  */
-export interface FrameServices {
+export interface FrameServices extends CallRecorders {
   readonly reportUsage?: (usage: UsageRecord) => void;
   /**
    * Where a search of a `@Rag` made inside a tool call is recorded (#887): the agent's loop keeps it

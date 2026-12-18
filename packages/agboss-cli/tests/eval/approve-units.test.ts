@@ -12,7 +12,7 @@ import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 const { mocks, lazy } = vi.hoisted(() => {
   const mocks = {
     semanticMovesOf: vi.fn(),
-    intentCovers: vi.fn(),
+    intentMissOf: vi.fn(),
     scopeProblemsOf: vi.fn(),
     isIntentGuarded: vi.fn(),
   };
@@ -25,7 +25,7 @@ const { mocks, lazy } = vi.hoisted(() => {
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agboss/core/internal")>()),
   semanticMovesOf: lazy("semanticMovesOf"),
-  intentCovers: lazy("intentCovers"),
+  intentMissOf: lazy("intentMissOf"),
   scopeProblemsOf: lazy("scopeProblemsOf"),
   isIntentGuarded: lazy("isIntentGuarded"),
 }));
@@ -499,13 +499,16 @@ describe("what no intent change can cover", () => {
   };
 
   beforeEach(() => {
-    mocks.intentCovers.mockReturnValue(true);
+    mocks.intentMissOf.mockReturnValue(undefined);
   });
 
   it("is nothing for items inside the scope that guard no invariant", () => {
     expect(refusal([item("case:s/a"), item("case:s/b")])).toBeUndefined();
     expect(refusal([])).toBeUndefined();
-    expect(mocks.intentCovers).toHaveBeenCalledWith(intent.current.intent, ["region:eu"]);
+    expect(mocks.intentMissOf).toHaveBeenCalledWith(
+      intent.current.intent,
+      expect.objectContaining({ itemId: "case:s/a", cohorts: ["region:eu"] }),
+    );
   });
 
   it("is an invariant, whatever the scope: no intent change covers one", () => {
@@ -525,8 +528,8 @@ describe("what no intent change can cover", () => {
   });
 
   it("is a case whose cohorts the scope does not reach, naming the scope and the cohorts it had", () => {
-    mocks.intentCovers.mockImplementation(
-      (_intent: unknown, cohorts: string[]) => !cohorts.includes("region:us"),
+    mocks.intentMissOf.mockImplementation((_intent: unknown, target: { cohorts: string[] }) =>
+      target.cohorts.includes("region:us") ? { dimension: "cohorts", why: "x" } : undefined,
     );
 
     const error = refusal([

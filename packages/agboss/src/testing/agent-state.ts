@@ -103,6 +103,8 @@ export function stateOf(
     approvals: [],
     toolCalls: [],
     retrievals: [],
+    actionCalls: [],
+    a2aCalls: [],
     stepRecords: [],
     launch: null,
     branchRecords: [],

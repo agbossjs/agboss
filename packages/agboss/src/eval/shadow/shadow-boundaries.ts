@@ -15,8 +15,8 @@ import { currentShadowScope } from "./shadow-scope.js";
 /**
  * The frozen boundaries of a shadow replay (#1477), put on every instance the container creates (its `onCreate`): a
  * `@Tool`'s `execute`, an `@Action`'s `execute`, a `@Rag`'s `retrieve`, an `@McpServer`'s `call` and every MCP facade's
- * caller answer from the replay's cassette; an `@A2AAgent`, a knowledge base's index writes and anything a channel would
- * deliver never leave the process — a channel's `send` and `poll` await a reply (the replay answers each pause with its
+ * caller answer from the replay's cassette, and so does each call of an `@A2AAgent` (#1586); a knowledge base's index
+ * writes, an A2A agent's file download and anything a channel would deliver never leave the process — a channel's `send` and `poll` await a reply (the replay answers each pause with its
  * kept decision), its notices do nothing. The class is still created — its `deps`, its pipeline run on the answer — but
  * the call that leaves the process is never made. Each call is answered for the replay whose scope it runs in.
  */
@@ -71,8 +71,6 @@ function patchChannel(instance: object): void {
 /** A knowledge base's writes, replaced only where the class has them (their presence is read by the framework). */
 const RAG_WRITES = ["index", "deleteScope"] as const;
 
-const A2A_METHODS = ["execute", "send", "reply", "getTask", "cancel", "agentCard"] as const;
-
 type Patch = (instance: object, name: string) => void;
 
 const patchRag: Patch = (instance, name) => {
@@ -80,6 +78,22 @@ const patchRag: Patch = (instance, name) => {
   for (const write of RAG_WRITES)
     if (typeof Reflect.get(instance, write) === "function")
       replace(instance, write, () => refused(ShadowBoundary.Rag, name));
+};
+
+/** What each call of an `@A2AAgent` is answered by: the kept answer of `<agent>.<operation>` for its arguments (#1586). */
+const patchA2A: Patch = (instance, name) => {
+  const answer = (operation: string, input: unknown): Promise<unknown> =>
+    answered(ShadowBoundary.A2A, `${name}.${operation}`, input);
+  replace(instance, "execute", (input: unknown) => answer("execute", input));
+  replace(instance, "send", (message: unknown) => answer("send", message));
+  replace(instance, "reply", (taskId: unknown, reply: unknown) =>
+    answer("reply", { taskId, answer: reply }),
+  );
+  replace(instance, "getTask", (taskId: unknown) => answer("getTask", { taskId }));
+  replace(instance, "cancel", (taskId: unknown) => answer("cancel", { taskId }));
+  replace(instance, "agentCard", () => answer("agentCard", {}));
+  // a file's bytes come from the replay's world, never from the agent's server
+  replace(instance, "downloadFile", () => refused(ShadowBoundary.A2A, `${name}.downloadFile`));
 };
 
 /** How each kind of component that leaves the process is frozen, by its decorator's kind. */
@@ -93,10 +107,7 @@ const PATCHES: Readonly<Record<string, Patch>> = {
       answered(ShadowBoundary.Mcp, `${name}${MCP_SEPARATOR}${tool}`, args),
     );
   },
-  "a2a-agent": (instance, name) => {
-    for (const method of A2A_METHODS)
-      replace(instance, method, () => refused(ShadowBoundary.A2A, name));
-  },
+  "a2a-agent": patchA2A,
   channel: (instance) => {
     patchChannel(instance);
   },

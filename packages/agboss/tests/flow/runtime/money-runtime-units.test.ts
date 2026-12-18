@@ -715,7 +715,7 @@ describe("#1356: how a child's failure reaches its parent", () => {
     launchedBy: { nodeId: "pay", visitNumber: 1 },
     start: "pay-start",
     input: {},
-    records: { components: new Map(), graph: { nodes: new Map() } },
+    records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
   };
   const spent = [record(1)];
   const budgetError = (usage: UsageRecord[] = [record(2)]) =>
