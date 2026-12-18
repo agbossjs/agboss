@@ -21,7 +21,12 @@ import {
   MIN_TREE_METADATA_HORIZON,
   treeMetadataHorizonOf,
 } from "../../src/infrastructure/ended-tree-gc.js";
-import { SATURATED_LOOKS_BEFORE_WARNING } from "../../src/infrastructure/retention-drain.js";
+import {
+  SATURATED_LOOKS_BEFORE_WARNING,
+  budgetOf,
+  drained,
+  noteLook,
+} from "../../src/infrastructure/retention-drain.js";
 import { removeExpired, type RetentionSources } from "../../src/infrastructure/retention-sweep.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -36,6 +41,8 @@ interface World {
   readonly idsOf: (rootExecutionId: string) => number;
   readonly hasFence: (rootExecutionId: string) => boolean;
   readonly hasLease: (rootExecutionId: string) => boolean;
+  /** When the stored lease row of the tree expires (ms). */
+  readonly expiryOf: (rootExecutionId: string) => number;
 }
 
 const application = (clock: VirtualClock) =>
@@ -59,6 +66,8 @@ function inMemoryWorld(): World {
     idsOf: (root) => (database.executionIds.has(root) ? 1 : 0),
     hasFence: (root) => database.treeFences.has(key(root)),
     hasLease: (root) => database.executionLeases.has(key(root)),
+    expiryOf: (root) =>
+      database.executionLeases.get(key(root))?.lease.expiresAt.getTime() ?? Number.NaN,
   };
 }
 
@@ -81,6 +90,8 @@ function sqliteWorld(): World {
       count("SELECT COUNT(*) AS n FROM agboss_tree_fences WHERE root_execution_id = ?", root) > 0,
     hasLease: (root) =>
       count("SELECT COUNT(*) AS n FROM execution_leases WHERE root_execution_id = ?", root) > 0,
+    expiryOf: (root) =>
+      count("SELECT expires_at AS n FROM execution_leases WHERE root_execution_id = ?", root),
   };
 }
 
@@ -301,6 +312,133 @@ describe.each([
     ]);
   });
 
+  it("AC4: a tree whose lease row has no fence row at all is removed like any other", async () => {
+    const world = worldOf();
+    const lease = await world.leases.acquire("default", "bare", seconds(30));
+    if (lease === undefined) throw new Error("the lease is taken");
+    await world.leases.release(lease);
+    await world.clock.advance(minutes(10));
+
+    const gone = await world.leases.deleteEndedTreeMetadataBefore(
+      world.clock.now(),
+      10,
+      everyEnded,
+    );
+
+    expect(gone).toEqual([tree("bare")]);
+    expect(world.hasLease("bare")).toBe(false);
+  });
+
+  it("AC4: only a tree that can go is asked about: never a lease that expired unreleased, a retired one, an erased or a held tree", async () => {
+    const world = worldOf();
+    await world.leases.acquire("default", "crashed", seconds(30));
+    const retired = await world.leases.acquire("default", "retired", seconds(30));
+    if (retired === undefined) throw new Error("the lease is taken");
+    await world.leases.retire(retired);
+    await endedTree(world, "erased");
+    await world.leases.markErased({ ...tree("erased"), ownerId: undefined, threadId: undefined });
+    await endedTree(world, "held");
+    await world.leases.raiseFrameworkHold(tree("held"), {
+      reason: HoldReason.CheckpointUnreadable,
+    });
+    await endedTree(world, "plain");
+    await world.clock.advance(days(1));
+    const asked: string[] = [];
+
+    const gone = await world.leases.deleteEndedTreeMetadataBefore(
+      world.clock.now(),
+      10,
+      (candidate) => {
+        asked.push(candidate.rootExecutionId);
+        return Promise.resolve(true);
+      },
+    );
+
+    expect(asked).toEqual(["plain"]);
+    expect(gone).toEqual([tree("plain")]);
+    for (const root of ["crashed", "retired", "erased", "held"])
+      expect(world.hasLease(root)).toBe(true);
+  });
+
+  it("AC4: a lease that expires exactly at the cutoff stays; one millisecond later it goes", async () => {
+    const world = worldOf();
+    await endedTree(world, "edge");
+    await world.clock.advance(days(1));
+    const expiry = world.expiryOf("edge");
+
+    const atCutoff = await world.leases.deleteEndedTreeMetadataBefore(
+      new Date(expiry),
+      10,
+      everyEnded,
+    );
+    const past = await world.leases.deleteEndedTreeMetadataBefore(
+      new Date(expiry + 1),
+      10,
+      everyEnded,
+    );
+
+    expect(atCutoff).toEqual([]);
+    expect(past).toEqual([tree("edge")]);
+  });
+
+  it("AC4: the oldest release goes first when the limit is short of the due trees", async () => {
+    const world = worldOf();
+    for (const root of ["c", "b", "a"]) {
+      await endedTree(world, root);
+      await world.clock.advance(minutes(1));
+    }
+    await world.clock.advance(minutes(10));
+
+    const gone = await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 1, everyEnded);
+
+    expect(gone).toEqual([tree("c")]);
+  });
+
+  it("AC4: a limit of none removes none, and asks about none", async () => {
+    const world = worldOf();
+    await endedTree(world, "root-1");
+    await world.clock.advance(minutes(10));
+    const asked: string[] = [];
+
+    const gone = await world.leases.deleteEndedTreeMetadataBefore(
+      world.clock.now(),
+      0,
+      (candidate) => {
+        asked.push(candidate.rootExecutionId);
+        return Promise.resolve(true);
+      },
+    );
+
+    expect(gone).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(world.hasLease("root-1")).toBe(true);
+  });
+
+  it("AC4: a tree erased or held while the sweep looked keeps its rows", async () => {
+    const world = worldOf();
+    await endedTree(world, "erased-meanwhile");
+    await endedTree(world, "held-meanwhile");
+    await world.clock.advance(minutes(10));
+
+    const gone = await world.leases.deleteEndedTreeMetadataBefore(
+      world.clock.now(),
+      10,
+      async (candidate) => {
+        if (candidate.rootExecutionId === "erased-meanwhile")
+          await world.leases.markErased({ ...candidate, ownerId: undefined, threadId: undefined });
+        else
+          await world.leases.raiseFrameworkHold(candidate, {
+            reason: HoldReason.CheckpointUnreadable,
+          });
+        return true;
+      },
+    );
+
+    expect(gone).toEqual([]);
+    expect(world.hasLease("erased-meanwhile")).toBe(true);
+    expect(world.hasLease("held-meanwhile")).toBe(true);
+  });
+
   it("AC4: the adaptive sweep drains 5,000 ended trees' lease rows in one look, keeping the erased tombstone and every locator", async () => {
     const world = worldOf();
     for (let index = 0; index < 5_000; index += 1) await endedTree(world, `tick-${String(index)}`);
@@ -382,6 +520,26 @@ describe("#1661 AC4: the horizon", () => {
 });
 
 describe("#1661 AC4: the budget of a look", () => {
+  it("AC4: a look that removed no tree asks the build store about none", async () => {
+    let asked = 0;
+    const expiry = endedTreesExpiry({
+      endedTrees: {
+        leases: { deleteEndedTreeMetadataBefore: () => Promise.resolve([]) },
+        builds: {
+          forgetExecutionBuilds: () => {
+            asked += 1;
+            return Promise.resolve(0);
+          },
+        },
+        isEnded: everyEnded,
+        horizon: MIN_TREE_METADATA_HORIZON,
+      },
+    });
+
+    expect(await expiry.remove?.(new Date(0))).toBe(0);
+    expect(asked).toBe(0);
+  });
+
   const stubs = (
     clock: VirtualClock,
     asks: { count: number },
@@ -434,4 +592,153 @@ describe("#1661 AC4: the budget of a look", () => {
 
     expect(log).toEqual(["retention.sweep-budget-saturated"]);
   });
+});
+
+describe("#1661 AC4: drained, the adaptive drain of one kind of rows", () => {
+  const budget = (clock: VirtualClock, spend: Milliseconds) =>
+    budgetOf({ clock, sweepBudgetPerTick: spend });
+
+  it("AC4: a source that tells nothing back is asked once, however much budget is left", async () => {
+    let asks = 0;
+
+    const done = await drained(
+      { remove: () => Promise.resolve().then(() => void (asks += 1)), batch: 10 },
+      new Date(0),
+      budget(new VirtualClock(), seconds(5)),
+    );
+
+    expect(asks).toBe(1);
+    expect(done).toEqual({ removed: undefined, isCutShort: false });
+  });
+
+  it("AC4: a short batch ends the drain, and it is not cut short even when the budget is spent", async () => {
+    const clock = new VirtualClock();
+    const spent = budget(clock, ms(10));
+    await clock.advance(ms(50));
+
+    const done = await drained({ remove: () => Promise.resolve(3), batch: 10 }, new Date(0), spent);
+
+    expect(done).toEqual({ removed: 3, isCutShort: false });
+  });
+
+  it("AC4: a source with no batch size is asked once", async () => {
+    let asks = 0;
+
+    const done = await drained(
+      { remove: () => Promise.resolve((asks += 1)) },
+      new Date(0),
+      budget(new VirtualClock(), seconds(5)),
+    );
+
+    expect(asks).toBe(1);
+    expect(done).toEqual({ removed: 1, isCutShort: false });
+  });
+
+  it("AC4: a full batch at the very end of the budget cuts the look short, with what was removed", async () => {
+    const clock = new VirtualClock();
+    const spent = budget(clock, ms(100));
+
+    const done = await drained(
+      {
+        remove: () => clock.advance(ms(100)).then(() => 10),
+        batch: 10,
+      },
+      new Date(0),
+      spent,
+    );
+
+    expect(done).toEqual({ removed: 10, isCutShort: true });
+  });
+
+  it("AC4: the event loop is yielded between two asks", async () => {
+    const clock = new VirtualClock();
+    let turned = false;
+    setImmediate(() => {
+      turned = true;
+    });
+    const seen: boolean[] = [];
+    let asks = 0;
+
+    await drained(
+      {
+        remove: () => {
+          seen.push(turned);
+          asks += 1;
+          return Promise.resolve(asks === 1 ? 10 : 0);
+        },
+        batch: 10,
+      },
+      new Date(0),
+      budget(clock, seconds(5)),
+    );
+
+    expect(seen).toEqual([false, true]);
+  });
+});
+
+describe("#1661 AC4: noteLook", () => {
+  const saturated = (sources: Parameters<typeof noteLook>[0], looks: number) => {
+    for (let look = 0; look < looks; look += 1) noteLook(sources, true);
+  };
+
+  it("AC4: five looks in a row warn once with the budget and the count, and a sweep with no log says nothing", () => {
+    const warnings: unknown[][] = [];
+    const log = { warn: (...args: unknown[]) => warnings.push(args) } as never;
+    const named = { clock: new VirtualClock(), sweepBudgetPerTick: ms(250), log };
+    const unnamed = { clock: new VirtualClock(), log };
+
+    saturated(named, SATURATED_LOOKS_BEFORE_WARNING);
+    saturated(unnamed, SATURATED_LOOKS_BEFORE_WARNING);
+    expect(() => {
+      saturated({ clock: new VirtualClock() }, SATURATED_LOOKS_BEFORE_WARNING);
+    }).not.toThrow();
+
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]?.[0]).toBe("retention.sweep-budget-saturated");
+    expect(warnings[0]?.[1]).toBe(
+      "the retention sweep spent its whole budget (250 ms) in 5 looks in a row and is still behind: raise retention.sweepBudgetPerTick or shorten the runs' retention",
+    );
+    expect(warnings[1]?.[1]).toContain("(2000 ms) in 5 looks");
+  });
+
+  it("AC4: a look that caught up starts the count again", () => {
+    const warnings: unknown[][] = [];
+    const sources = {
+      clock: new VirtualClock(),
+      log: { warn: (...args: unknown[]) => warnings.push(args) } as never,
+    };
+
+    saturated(sources, SATURATED_LOOKS_BEFORE_WARNING - 1);
+    noteLook(sources, false);
+    saturated(sources, SATURATED_LOOKS_BEFORE_WARNING - 1);
+
+    expect(warnings).toEqual([]);
+  });
+
+  it("AC4: looks that never spend the budget never warn", async () => {
+    const clock = new VirtualClock();
+    const warnings: string[] = [];
+    const sources = {
+      ...stubsOf(clock),
+      log: { warn: (code: string) => warnings.push(code) } as never,
+    };
+
+    for (let look = 0; look < SATURATED_LOOKS_BEFORE_WARNING + 2; look += 1)
+      await removeExpired(sources, () => undefined);
+
+    expect(warnings).toEqual([]);
+  });
+});
+
+/** Sources whose only kind of rows removes nothing (a short batch): a look that never reaches its budget. */
+const stubsOf = (clock: VirtualClock): RetentionSources => ({
+  clock,
+  pauseRecordRetention: days(1),
+  pauses: noPauses as never,
+  sweepBudgetPerTick: ms(100),
+  endedTrees: {
+    leases: { deleteEndedTreeMetadataBefore: () => Promise.resolve([]) },
+    isEnded: everyEnded,
+    horizon: MIN_TREE_METADATA_HORIZON,
+  },
 });

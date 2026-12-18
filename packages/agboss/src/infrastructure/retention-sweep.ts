@@ -219,7 +219,8 @@ export async function removeExpired(
     const { what, remove, retention } = expiry;
     if (remove === undefined || retention === undefined) continue;
     try {
-      const done = await drained(expiry, new Date(clock.now().getTime() - retention), budget);
+      const cutoff = new Date(clock.now().getTime() - retention);
+      const done = await drained({ remove, batch: expiry.batch }, cutoff, budget);
       isCutShort ||= done.isCutShort;
       swept.push({ what, removed: done.removed });
     } catch (error) {

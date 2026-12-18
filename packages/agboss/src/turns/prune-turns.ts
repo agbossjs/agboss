@@ -49,7 +49,6 @@ export function pruneMethods(db: DatabaseSync): Pick<TurnStore, "pruneThreadTurn
         olderThanNewest(db, tenantId, threadId, keepLatest),
         ...compactions.map((memory) => coveredBy(db, tenantId, threadId, memory)),
       );
-      if (limit <= 0) return Promise.resolve(0);
       const args: SQLInputValue[] = [tenantId, threadId, limit, ...ENDED_STATUSES];
       const { changes } = db
         .prepare(

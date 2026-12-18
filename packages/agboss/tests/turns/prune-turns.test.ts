@@ -123,6 +123,8 @@ describe("#1661 AC3: pruneThreadTurns", () => {
   it.each([0, -1, 1.5, Number.NaN])("AC3: keepLatest %s is refused", async (keepLatest) => {
     const { store, thread } = await threadOf(["answered"]);
 
-    await expect(store.pruneThreadTurns("default", thread, keepLatest)).rejects.toThrow(RangeError);
+    await expect(store.pruneThreadTurns("default", thread, keepLatest)).rejects.toThrow(
+      new RangeError("keepLatest is a whole number from 1"),
+    );
   });
 });

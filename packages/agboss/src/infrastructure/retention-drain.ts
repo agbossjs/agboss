@@ -39,12 +39,13 @@ const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(r
  * the event loop yielded between asks. Whether the budget ran out with rows still due, and what was removed in all.
  */
 export async function drained(
-  expiry: Expiry,
+  {
+    remove,
+    batch,
+  }: { readonly remove: NonNullable<Expiry["remove"]>; readonly batch?: number | undefined },
   cutoff: Date,
   budget: Budget,
 ): Promise<{ readonly removed: number | undefined; readonly isCutShort: boolean }> {
-  const { remove, batch } = expiry;
-  if (remove === undefined) return { removed: undefined, isCutShort: false };
   let total: number | undefined;
   for (;;) {
     const removed = await remove(cutoff);
