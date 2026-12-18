@@ -114,4 +114,3 @@ describe("#1614 AC2: a 107 and a 108 file gain the root queue at open", () => {
     });
   }
 });
-

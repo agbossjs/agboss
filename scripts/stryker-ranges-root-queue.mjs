@@ -26,6 +26,7 @@ export function rootQueueShard() {
       "src/app/remote/root-workers.ts",
       "src/app/remote/root-eligibility.ts",
       "src/app/remote/root-stuck.ts",
+      "src/app/remote/newer-format-once.ts",
       "src/application/root-worker-start.ts",
       "src/application/stopped-timers.ts",
       "src/infrastructure/root-claim.ts",

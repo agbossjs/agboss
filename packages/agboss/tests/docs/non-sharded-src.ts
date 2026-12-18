@@ -2013,6 +2013,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the wiring of `app.enqueue`, `app.enqueueResume` and `app.resume` out of the parts of the workflow's deps (#1614): an object of calls, each built by a file the shard `root-queue` mutates; no branch of its own — the compiler checks every part's name",
-    ["src/app/intake-calls.ts"],
+    ["src/app/intake-calls.ts", "src/app/cancel-parts.ts"],
   ),
 ]);

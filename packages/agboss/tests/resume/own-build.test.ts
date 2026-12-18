@@ -164,6 +164,7 @@ describe("an instance's own build", () => {
         buildId: "b-1",
         snapshotHash: "h-1",
         at: clock.now().getTime(),
+        isWorker: true,
       },
     ]);
     expect(own.snapshot).toBe(SNAPSHOT);

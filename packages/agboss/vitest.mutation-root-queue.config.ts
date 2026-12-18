@@ -15,6 +15,8 @@ export default defineConfig({
       "tests/app/enqueue*.test.ts",
       "tests/app/root-worker*.test.ts",
       "tests/app/root-queue-payload.test.ts",
+      "tests/app/root-queue-retention.test.ts",
+      "tests/resume/enqueue-build-gate.test.ts",
       "tests/app/execution-roles.test.ts",
       "tests/a2a/ingress-task-enqueue.test.ts",
       "tests/app/ingress-controls.test.ts",

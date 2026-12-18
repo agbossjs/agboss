@@ -1,5 +1,5 @@
 import { interruptControlsOf } from "./interrupt-controls.js";
-import { cancelPartsOf } from "./cancel-thread.js";
+import { cancelPartsOf } from "./cancel-parts.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
 import { newThreadOf } from "./new-thread.js";

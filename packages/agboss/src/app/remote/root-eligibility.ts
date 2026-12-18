@@ -4,6 +4,7 @@ import { ResumeProblemCode } from "../../resume/resume-problems.js";
 import { restingProblems } from "../../resume/resume-relation.js";
 import type { ResumeSnapshot } from "../../resume/resume-snapshot.js";
 import { RANK_REFRESH_EVERY, type OwnBuild } from "../own-build.js";
+import { isFirstLeftToNewer } from "./newer-format-once.js";
 
 /**
  * What this build may claim of the root queue (#1614, #1465 R11, ADR-0043): the `(snapshotHash, "${workflow}:${start}")`
@@ -60,7 +61,7 @@ class RootEligibility {
   #leftToNewer(snapshotHash: string, format: number): void {
     if (this.#newer.has(snapshotHash)) return;
     this.#newer.add(snapshotHash);
-    this.own.sources.onNewerFormat?.();
+    if (isFirstLeftToNewer(this.own, snapshotHash)) this.own.sources.onNewerFormat?.();
     this.own.log.warn(
       ResumeProblemCode.NewerSnapshotFormat,
       `queued roots under snapshot ${snapshotHash} (format ${String(format)}) are left to a newer build: this build reads an older format`,

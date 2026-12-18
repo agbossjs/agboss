@@ -1,0 +1,281 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { eligibilityOf as childEligibilityOf } from "../../src/app/remote/child-eligibility.js";
+import { rootEligibilityOf } from "../../src/app/remote/root-eligibility.js";
+import { OwnBuild, RANK_REFRESH_EVERY } from "../../src/app/own-build.js";
+import { ms } from "../../src/units/index.js";
+import {
+  SNAPSHOT_FORMAT_VERSION,
+  type ResumeNode,
+  type ResumeSnapshot,
+  type WorkflowResumeContract,
+} from "../../src/resume/resume-snapshot.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import type { ListedBuild, BuildStore } from "../../src/turns/index.js";
+
+/**
+ * #1614 AC4 (#1465 R11): what a build may claim of the root queue — the `(snapshotHash, "workflow:start")` pairs of every stored
+ * snapshot whose start its own snapshot can run, read from the store at most every five seconds, per snapshot once; and its
+ * rank. A newer-format snapshot is counted once for the build, whichever queue meets it first.
+ */
+
+const node = (over: Partial<ResumeNode> = {}): ResumeNode => ({
+  kind: "step",
+  reads: [],
+  scopes: [],
+  ...over,
+});
+
+const flow = (over: Partial<WorkflowResumeContract> = {}): WorkflowResumeContract => ({
+  starts: ["start"],
+  nodes: { start: node() },
+  edges: [],
+  schemas: {},
+  launches: [],
+  errorHandlers: [],
+  contexts: { tenant: {}, execution: {} },
+  limits: { maxSteps: 10 },
+  piiHandedDown: "",
+  fileProcessors: {},
+  ...over,
+});
+
+const snapshot = (order: WorkflowResumeContract): ResumeSnapshot => ({
+  snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
+  application: "shop",
+  workflows: { order },
+});
+
+const MINE = snapshot(flow());
+const KEY = "order:start";
+
+let clock: VirtualClock;
+let listed: number;
+let reads: string[];
+let rank: number | undefined;
+let builds: ListedBuild[];
+let rows: Record<string, { format: number; payload: string }>;
+let warned: string[];
+let warnedText: string[];
+let newer: number;
+
+beforeEach(() => {
+  clock = new VirtualClock();
+  listed = 0;
+  reads = [];
+  rank = 4;
+  builds = [];
+  rows = {};
+  warned = [];
+  warnedText = [];
+  newer = 0;
+});
+
+const listing = (buildId: string, snapshotHash: string, buildSequence: number): ListedBuild => ({
+  buildId,
+  snapshotHash,
+  buildSequence,
+  registeredAt: 0,
+});
+
+const store = (): BuildStore => ({
+  registerBuild: () =>
+    Promise.resolve({
+      buildId: "mine",
+      snapshotHash: "h-mine",
+      buildSequence: 4,
+      isNew: true,
+      drift: [],
+    }),
+  activateBuild: () => Promise.resolve(undefined),
+  listBuilds: () => {
+    listed += 1;
+    return Promise.resolve(builds);
+  },
+  heartbeatBuild: () => Promise.resolve(4),
+  retireInstance: () => Promise.resolve(),
+  buildSequenceOf: () => Promise.resolve(rank),
+  liveBuilds: () => Promise.resolve([]),
+  findSnapshot: (_, hash) => {
+    reads.push(hash);
+    const row = rows[hash];
+    return Promise.resolve(
+      row === undefined
+        ? undefined
+        : { snapshotHash: hash, snapshotFormatVersion: row.format, payload: row.payload },
+    );
+  },
+  listSnapshots: () => Promise.resolve([]),
+  stampExecution: (stamp) => Promise.resolve({ isStamped: true, latest: stamp.build }),
+  executionBuild: () => Promise.resolve(undefined),
+  strandedRoots: () => Promise.resolve({ items: [] }),
+  restingCounts: () => Promise.resolve([]),
+  sweepSnapshots: () => Promise.resolve(0),
+});
+
+const own = async (registers = true): Promise<OwnBuild> => {
+  const built = new OwnBuild({
+    application: "shop",
+    instanceId: "pod-1",
+    buildId: "mine",
+    snapshot: MINE,
+    snapshotHash: "h-mine",
+    records: store(),
+    clock,
+    log: {
+      info: () => undefined,
+      warn: (code, text) => {
+        warned.push(code);
+        warnedText.push(text);
+      },
+      error: () => undefined,
+    },
+    onNewerFormat: () => {
+      newer += 1;
+    },
+    registers,
+  });
+  await built.register({});
+  return built;
+};
+
+const stored = (value: ResumeSnapshot): { format: number; payload: string } => ({
+  format: SNAPSHOT_FORMAT_VERSION,
+  payload: JSON.stringify(value),
+});
+
+const current = async (build: OwnBuild) => {
+  const eligibility = rootEligibilityOf(build);
+  if (eligibility === undefined) throw new Error("a build has an eligibility");
+  return eligibility();
+};
+
+/** A snapshot whose `order` workflow starts at `start`, with its first node of the kind given. */
+const starting = (kind: string): ResumeSnapshot =>
+  snapshot(flow({ nodes: { start: node({ kind }) } }));
+
+describe("AC4: what a build may claim of the root queue", () => {
+  it("AC4: is none for an instance with no build of its own: it claims as before", () => {
+    expect(rootEligibilityOf(undefined)).toBeUndefined();
+  });
+
+  it("AC4: has the build's own starts, with its rank now, for the snapshot it runs", async () => {
+    builds = [listing("mine", "h-mine", 4)];
+
+    expect(await current(await own())).toEqual({
+      selfBuildId: "mine",
+      buildSequence: 4,
+      entries: [{ snapshotHash: "h-mine", entryKey: KEY }],
+    });
+    expect(reads).toEqual([]);
+  });
+
+  it("AC4: adds the starts of an older snapshot its own can run, and leaves those it cannot", async () => {
+    builds = [
+      listing("old", "h-old", 1),
+      listing("changed", "h-changed", 2),
+      listing("mine", "h-mine", 4),
+    ];
+    rows["h-old"] = stored(starting("step"));
+    rows["h-changed"] = stored(starting("action"));
+
+    const found = await current(await own());
+
+    expect(found.entries).toEqual([
+      { snapshotHash: "h-old", entryKey: KEY },
+      { snapshotHash: "h-mine", entryKey: KEY },
+    ]);
+  });
+
+  it("AC4: takes the rank the store gives now, never below the one it registered with", async () => {
+    builds = [listing("mine", "h-mine", 4)];
+    rank = 9;
+    expect((await current(await own())).buildSequence).toBe(9);
+
+    await clock.advance(RANK_REFRESH_EVERY);
+    rank = 2;
+    expect((await current(await own())).buildSequence).toBe(4);
+  });
+
+  it("AC4: reads the builds from the store once within five seconds, and again after — not a millisecond less", async () => {
+    builds = [listing("mine", "h-mine", 4)];
+    const eligibility = rootEligibilityOf(await own());
+    if (eligibility === undefined) throw new Error("a build has an eligibility");
+
+    await eligibility();
+    await clock.advance(ms(RANK_REFRESH_EVERY - 1));
+    await eligibility();
+    expect(listed).toBe(1);
+
+    builds = [listing("mine", "h-mine", 4), listing("old", "h-old", 1)];
+    rows["h-old"] = stored(starting("step"));
+    await clock.advance(ms(1));
+    const found = await eligibility();
+
+    expect(listed).toBe(2);
+    expect(found.entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine", "h-old"]);
+  });
+
+  it("AC4: reads one snapshot once (it is immutable), and several builds on it are its entries once", async () => {
+    builds = [
+      listing("edit-1", "h-old", 1),
+      listing("edit-2", "h-old", 2),
+      listing("mine", "h-mine", 4),
+    ];
+    rows["h-old"] = stored(starting("step"));
+    const eligibility = rootEligibilityOf(await own());
+    if (eligibility === undefined) throw new Error("a build has an eligibility");
+
+    const found = await eligibility();
+    await clock.advance(RANK_REFRESH_EVERY);
+    await eligibility();
+
+    expect(found.entries.filter((entry) => entry.snapshotHash === "h-old")).toHaveLength(1);
+    expect(reads).toEqual(["h-old"]);
+  });
+
+  it("AC4: leaves a snapshot nobody can read out, and reads it again at the next look", async () => {
+    builds = [listing("gone", "h-gone", 1), listing("mine", "h-mine", 4)];
+    const eligibility = rootEligibilityOf(await own());
+    if (eligibility === undefined) throw new Error("a build has an eligibility");
+
+    expect((await eligibility()).entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+
+    rows["h-gone"] = stored(starting("step"));
+    await clock.advance(RANK_REFRESH_EVERY);
+    expect((await eligibility()).entries.map((entry) => entry.snapshotHash)).toEqual([
+      "h-gone",
+      "h-mine",
+    ]);
+  });
+
+  it("AC4: leaves a snapshot of a newer format to a newer build: warned about once, counted once for both queues", async () => {
+    builds = [listing("future", "h-future", 3), listing("mine", "h-mine", 4)];
+    rows["h-future"] = { format: SNAPSHOT_FORMAT_VERSION + 1, payload: "{}" };
+    const build = await own();
+    const roots = rootEligibilityOf(build);
+    const children = childEligibilityOf(build);
+    if (roots === undefined || children === undefined) throw new Error("a build has both");
+
+    expect((await roots()).entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+    await clock.advance(RANK_REFRESH_EVERY);
+    await roots();
+    await children();
+
+    // one snapshot, met by the root claim and the child claim: counted once; each queue warns of its own
+    expect(newer).toBe(1);
+    expect(warned).toEqual(["resume.newer-snapshot-format", "resume.newer-snapshot-format"]);
+    expect(warnedText[0]).toContain("queued roots under snapshot h-future");
+    expect(warnedText[0]).toContain(`format ${String(SNAPSHOT_FORMAT_VERSION + 1)}`);
+  });
+
+  it("AC4: is empty for a build that registered nothing: it may claim no root that names a build", async () => {
+    builds = [listing("mine", "h-mine", 4)];
+
+    expect(await current(await own(false))).toEqual({
+      selfBuildId: undefined,
+      buildSequence: 0,
+      entries: [],
+    });
+    expect(listed).toBe(0);
+  });
+});

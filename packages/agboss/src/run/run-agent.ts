@@ -71,11 +71,13 @@ async function warnIfStateless<TName extends string>(
 ): Promise<void> {
   if (deps.memories === undefined || deps.memories.memories.length > 0) return;
   const { threadId, ...logged } = subject;
-  // the run's own record (a queued root's, #1614) is no earlier turn
-  const earlier = (await deps.turns.lastTurns(subject.tenantId, threadId, 2)).filter(
-    (turn) => turn.runId !== subject.executionId,
-  );
-  if (earlier.length === 0) return;
+  const [latest] = await deps.turns.lastTurns(subject.tenantId, threadId, 1);
+  if (latest === undefined) return;
+  // the run's own record (a queued root's, #1614) is no earlier turn: the one before it is
+  if (latest.runId === subject.executionId) {
+    const earlier = await deps.turns.lastTurns(subject.tenantId, threadId, 2);
+    if (earlier.every((turn) => turn.runId === subject.executionId)) return;
+  }
   deps.log?.warn(
     "memory.thread-reuse-without-memory",
     `${deps.config.name} has no memory: this execution reuses a thread with turns, but no agent reads its earlier turns — set memory on the workflow or an agent`,
