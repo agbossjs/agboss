@@ -1999,4 +1999,18 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/stores/checkpoint-saver.ts",
     ],
   ),
+  ...reviewed(
+    "the types and the abstract contract of the durable root queue (#1614): interfaces, a type alias, an abstract class whose methods have no body, and the one-line bundle of command interfaces; no logic — the compiler checks every use, and the contract suites run on both stores (shard `root-queue` mutates the stores)",
+    [
+      "src/app/app-commands.ts",
+      "src/app/enqueue-types.ts",
+      "src/app/enqueue-parts.ts",
+      "src/infrastructure/root-execution-queue.repository.ts",
+      "src/infrastructure/root-queue-results.ts",
+    ],
+  ),
+  ...reviewed(
+    "the wiring of `app.enqueue`, `app.enqueueResume` and `app.resume` out of the parts of the workflow's deps (#1614): an object of calls, each built by a file the shard `root-queue` mutates; no branch of its own — the compiler checks every part's name",
+    ["src/app/intake-calls.ts"],
+  ),
 ]);
