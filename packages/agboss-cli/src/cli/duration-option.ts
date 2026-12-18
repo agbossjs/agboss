@@ -22,14 +22,14 @@ export function durationOf(
   given: string,
 ): Milliseconds | WorkingDuration {
   const found = FORM.exec(given.trim());
-  const amount = found === null ? Number.NaN : Number(found[1]);
-  const unit = found?.[2];
-  if (unit === undefined || !(amount > 0))
+  if (found === null || !(Number(found[1]) > 0))
     throw usageError(
       command,
       "usage.option-value",
       `option --${option} needs a duration like ${FORMS}, got "${given}"`,
     );
+  const amount = Number(found[1]);
+  const unit = found[2] as string;
   if (unit in WORKING) return WORKING[unit as keyof typeof WORKING](amount);
   const wall = WALL[unit as keyof typeof WALL](amount);
   if (wall < 1000)

@@ -79,7 +79,7 @@ describe("agboss threads: what the surface is given", () => {
       }),
     );
 
-    expect(calls).toEqual([
+    expect(calls).toStrictEqual([
       [
         "cancelThread",
         "t-1",
@@ -102,7 +102,7 @@ describe("agboss threads: what the surface is given", () => {
 
     await threads(contextOf(["cancel", "t-1"], { "dry-run": true, owner: "u-1" }));
 
-    expect(calls).toEqual([["cancelThread", "t-1", { ownerId: "u-1", dryRun: true }]]);
+    expect(calls).toStrictEqual([["cancelThread", "t-1", { ownerId: "u-1", dryRun: true }]]);
     expect(opened).toEqual([{ registersBuild: false }]);
     expect(said).toEqual(['would cancel: {"dryRun":true,"wouldAffect":"none"}']);
   });
@@ -114,7 +114,7 @@ describe("agboss threads: what the surface is given", () => {
     await threads(contextOf(["stop", "t-1"], { yes: true }));
     await threads(contextOf(["stop", "t-1"], { "dry-run": true }));
 
-    expect(calls).toEqual([
+    expect(calls).toStrictEqual([
       ["stopThread", "t-1", { mode: "immediate" }],
       ["stopThread", "t-1", {}],
       ["stopThread", "t-1", { dryRun: true }],
@@ -144,7 +144,7 @@ describe("agboss threads: what the surface is given", () => {
     const paused = await threads(contextOf(["pause", "t-1"], { mode: "after-step", owner: "u-1" }));
     const unpaused = await threads(contextOf(["unpause", "t-1"], { owner: "u-1" }));
 
-    expect(calls).toEqual([
+    expect(calls).toStrictEqual([
       ["pauseThread", "t-1", { ownerId: "u-1", mode: "after-step" }],
       ["unpauseThread", "t-1", { ownerId: "u-1" }],
     ]);
@@ -176,7 +176,7 @@ describe("agboss threads: what the surface is given", () => {
     const outcome = await threads(contextOf(["history", "t-1"], { tenant: "acme" }));
     await threads(contextOf(["history", "t-1"]));
 
-    expect(calls).toEqual([
+    expect(calls).toStrictEqual([
       ["getThreadHistory", "t-1", { tenantId: "acme" }],
       ["getThreadHistory", "t-1", {}],
     ]);
@@ -296,7 +296,7 @@ describe("agboss threads: the words of what is refused, and how a refusal of the
       }),
     );
 
-    expect(calls).toEqual([
+    expect(calls).toStrictEqual([
       ["pauseThread", "t-1", { tenantId: "acme", ownerId: "u", reason: "why" }],
       [
         "unpauseThread",
@@ -304,6 +304,30 @@ describe("agboss threads: the words of what is refused, and how a refusal of the
         { tenantId: "acme", actor: { id: "sre" }, anyOwner: true, reason: "back" },
       ],
     ]);
+  });
+});
+
+describe("agboss threads and pauses: more words of what is refused", () => {
+  it("an any-owner pause without an operator names the pause page; a bad owner names --owner", async () => {
+    await expect(threads(contextOf(["pause", "t-1"], { "any-owner": true }))).rejects.toMatchObject(
+      {
+        message:
+          "option --any-owner needs --actor <id>: name the operator — see agboss help threads pause",
+      },
+    );
+    await expect(
+      threads(contextOf(["stop", "t-1"], { yes: true, owner: "bad\nowner" })),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("option --owner must be a key's text") as string,
+    });
+  });
+
+  it("both a tenant and every tenant is refused naming the list page", async () => {
+    await expect(
+      pauses(contextOf(["list"], { tenant: "acme", "all-tenants": true })),
+    ).rejects.toMatchObject({
+      message: "name --tenant <id> or --all-tenants, not both — see agboss help pauses list",
+    });
   });
 });
 
@@ -347,7 +371,7 @@ describe("agboss pauses list: what the surface is given and what is shown", () =
     );
     await pauses(contextOf(["list"], { "all-tenants": true }));
 
-    expect(calls).toEqual([
+    expect(calls).toStrictEqual([
       ["listPauses", { includePauseIds: false, limit: 100 }],
       [
         "listPauses",

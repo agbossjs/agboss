@@ -161,7 +161,7 @@ const VERBS: Readonly<Record<string, (context: CommandContext) => Plan>> = {
 };
 
 export const handle: CommandHandler = async (context) => {
-  const name = context.positionals[0] ?? "";
+  const name = String(context.positionals[0]);
   const verb = VERBS[name];
   if (verb === undefined)
     throw usageError(

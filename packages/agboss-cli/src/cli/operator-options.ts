@@ -80,13 +80,13 @@ export function pauseCallerOf(context: CommandContext, command: string): PauseCa
     );
   if (org !== undefined && given === undefined)
     throw usageError(command, "usage.option-value", "option --org needs --answered-by <actor>");
-  const actor: PauseActor | undefined = actorFromOption(command, given);
-  const withOrg =
-    actor === undefined || org === undefined
-      ? actor
-      : { ...actor, orgId: checkedKeyOption(command, "org", org) };
+  const actor = actorFromOption(command, given);
   const base = tenantId === undefined ? {} : { tenantId };
-  if (withOrg !== undefined) return { ...base, actor: withOrg };
+  if (actor !== undefined)
+    return {
+      ...base,
+      actor: org === undefined ? actor : { ...actor, orgId: checkedKeyOption(command, "org", org) },
+    };
   return owner === undefined
     ? base
     : { ...base, ownerId: checkedKeyOption(command, "owner", owner) };

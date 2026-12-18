@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { ErasureInProgressError, ExecutionError, PauseError, ValidationError } from "@agboss/core";
 import { CliError } from "../../src/cli/errors.js";
+import { AGBossError } from "@agboss/core";
 import { operatorErrorOf } from "../../src/operator/refusals.js";
 
 const message = "it went wrong";
@@ -123,5 +124,15 @@ describe("operatorErrorOf: the words", () => {
     expect(
       (operatorErrorOf(withMessage(ExecutionError.Held, "held"), "stop") as CliError).message,
     ).toBe("held");
+  });
+});
+
+describe("operatorErrorOf: what passes as it is", () => {
+  it("an error of the application the table does not know, and the base error, pass untouched", () => {
+    const unknown = new AGBossError("something else");
+    const forced = new ExecutionError.UnknownThread({ message: "x" } as never);
+
+    expect(operatorErrorOf(unknown)).toBe(unknown);
+    expect(operatorErrorOf(forced)).not.toBe(forced);
   });
 });

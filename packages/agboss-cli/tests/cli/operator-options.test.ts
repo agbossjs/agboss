@@ -47,9 +47,9 @@ describe("tenantOf and scopeOf", () => {
   });
 
   it("the scope is one tenant, every tenant, or the default's own (nothing named)", () => {
-    expect(scopeOf(contextOf({ tenant: "acme" }), "c")).toEqual({ tenantId: "acme" });
+    expect(scopeOf(contextOf({ tenant: "acme" }), "c")).toStrictEqual({ tenantId: "acme" });
     expect(scopeOf(contextOf({ "all-tenants": true }), "c")).toEqual({ allTenants: true });
-    expect(scopeOf(contextOf(), "c")).toEqual({});
+    expect(scopeOf(contextOf(), "c")).toStrictEqual({});
   });
 
   it("both together are usage.option-value naming both options", () => {
@@ -114,6 +114,18 @@ describe("assertConfirmed", () => {
       hint: "run it with --dry-run first, then with --yes once it is the change meant",
       nextCommand: "agboss threads stop t-42 --dry-run",
     });
+  });
+
+  it("the command that follows keeps the arguments given, one space apart", () => {
+    const error = refusal(() =>
+      assertConfirmed(
+        contextOf({}, ["reassign", "p-1", "extra"], false),
+        "pauses reassign",
+        "moves",
+      ),
+    );
+
+    expect(error.advice.nextCommand).toBe("agboss pauses reassign p-1 extra --dry-run");
   });
 
   it("at a terminal the words do not say nothing is asked, and no argument leaves one space", () => {
