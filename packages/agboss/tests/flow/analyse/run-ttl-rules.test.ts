@@ -20,6 +20,15 @@ import { applicationOf } from "../../../src/application/assemble.js";
 import { assemblyWarningsOf } from "../../../src/application/start-log.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { days, hours, type Milliseconds } from "../../../src/units/index.js";
+import { TurnLimit } from "../../../src/config/types.js";
+import {
+  effectiveRunTtlOf,
+  isStateful,
+  runTtlProblem,
+  runTtlViolations,
+  unboundedStorageWarnings,
+} from "../../../src/application/run-ttl.js";
+import type { AssembledWorkflow } from "../../../src/workflow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
@@ -258,5 +267,95 @@ describe("#1661 AC2: @Memory({ maxKeptTurns })", () => {
           applicationWith([workflowOf({ memory: memoryOf({ ttl: hours(1), maxKeptTurns }) })]),
         ),
       ).toEqual([]);
+  });
+});
+
+/** An assembled workflow as the rules read it: its name, its class and the memories it was given (none: the key is absent). */
+const assembled = (
+  name: string,
+  spec: WorkflowSpec,
+  memories?: {
+    readonly memories: readonly object[];
+    readonly threadTtl?: Ttl.Forever | Milliseconds;
+  },
+): AssembledWorkflow =>
+  ({
+    config: { name },
+    graph: { type: workflowOf(spec) },
+    ...(memories === undefined ? {} : { memories }),
+  }) as unknown as AssembledWorkflow;
+
+const memoryEntry = (
+  type: Class,
+  ttl: Ttl.Forever | Milliseconds,
+  maxKeptTurns?: number | Ttl.Forever,
+) => ({
+  name: "a-memory",
+  type,
+  ttl,
+  ...(maxKeptTurns === undefined ? {} : { maxKeptTurns }),
+});
+
+describe("#1661 AC2: the rules on a workflow as assembled", () => {
+  it("AC2: a workflow with no memories at all is stateless, and falls back on the application", () => {
+    const bare = assembled("bare", { runTtl: undefined });
+
+    expect(isStateful(bare)).toBe(false);
+    expect(isStateful(assembled("with", {}, { memories: [{}] }))).toBe(true);
+    expect(effectiveRunTtlOf(bare, { runTtl: days(2) })).toBe(days(2));
+    expect(effectiveRunTtlOf(bare, {})).toBeUndefined();
+    expect(
+      effectiveRunTtlOf(assembled("with", {}, { memories: [{}], threadTtl: hours(1) }), {}),
+    ).toBe(hours(1));
+  });
+
+  it.each(["7", true, [], "Infinity"])(
+    "AC2: %j is no run TTL, whatever it would compare to",
+    (value) => {
+      expect(runTtlProblem(value)).toMatch(/^runTtl: .*, not a duration above 0/);
+    },
+  );
+
+  it("AC2: each refusal names the workflow as its node, and shows the fix", () => {
+    const violations = runTtlViolations(
+      [
+        assembled("invalid-workflow", { runTtl: "soon" }),
+        assembled("conflict-workflow", { runTtl: Ttl.None }, { memories: [{}] }),
+        assembled("required-workflow", {}),
+      ],
+      {},
+    );
+
+    expect(violations.map(({ code, nodes }) => ({ code, nodes }))).toEqual([
+      { code: "limits.run-ttl-invalid", nodes: ["invalid-workflow"] },
+      { code: "limits.run-ttl-conflicts-with-memory", nodes: ["conflict-workflow"] },
+      { code: "limits.run-ttl-required", nodes: ["required-workflow"] },
+    ]);
+    expect(violations[0]?.message).toContain(
+      "@Workflow({ runTtl: days(7) }) keeps a finished run for 7 days",
+    );
+    expect(violations[2]?.message).toContain(
+      "@Workflow({ runTtl: days(7) }) keeps a finished run for 7 days",
+    );
+  });
+
+  it("AC2: a workflow with no memories and Ttl.Forever from the application warns; with a finite one it does not", () => {
+    const bare = assembled("bare-workflow", {});
+
+    expect(unboundedStorageWarnings([bare], { runTtl: Ttl.Forever })).toHaveLength(1);
+    expect(unboundedStorageWarnings([bare], { runTtl: days(1) })).toEqual([]);
+  });
+
+  it("AC2: only a memory that keeps its threads for ever, is known and keeps every turn is unbounded", () => {
+    const everyTurn = memoryOf({ ttl: Ttl.Forever, maxKeptTurns: Ttl.Forever });
+    const allInWindow = memoryOf({ ttl: Ttl.Forever, uncompactedTurns: TurnLimit.All as never });
+    const unknown = Object;
+    const warn = (...entries: readonly ReturnType<typeof memoryEntry>[]) =>
+      unboundedStorageWarnings([assembled("w", {}, { memories: entries })], {}).length;
+
+    expect(warn(memoryEntry(everyTurn, hours(1), Ttl.Forever))).toBe(0); // a finite ttl is bounded
+    expect(warn(memoryEntry(unknown, Ttl.Forever, Ttl.Forever))).toBe(0); // no @Memory behind it: nothing to say
+    expect(warn(memoryEntry(allInWindow, Ttl.Forever, 50))).toBe(1); // a window of every turn
+    expect(warn(memoryEntry(everyTurn, Ttl.Forever, Ttl.Forever))).toBe(1);
   });
 });
