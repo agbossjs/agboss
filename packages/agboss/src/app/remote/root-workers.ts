@@ -1,0 +1,235 @@
+import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
+import type { Clock } from "../../infrastructure/clock.js";
+import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
+import type { FrameworkLog } from "../../infrastructure/logger.js";
+import type { RootClaimEligibility } from "../../infrastructure/root-claim.js";
+import type {
+  QueuedRootExecution,
+  RootExecutionQueueRepository,
+} from "../../infrastructure/root-execution-queue.repository.js";
+import { SWEEP_EVERY } from "../../infrastructure/recovery.js";
+import { seconds } from "../../units/index.js";
+import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
+import { claimRoomOf, type StepCapacity } from "../step-slots.js";
+import { ChildQueueWatch } from "./child-queue-watch.js";
+import { LookPacing } from "./look-pacing.js";
+import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
+
+/**
+ * The root claims of one application instance (#1614, ADR-0045): it claims queued roots (`depth = 1`) while it has a free step
+ * slot (#332), and only while no child (`depth >= 2`) waits in the child queue — the children of the trees already running
+ * come first, so a parent waiting on an `AnyWorker` child never deadlocks behind a queued root. It looks at once when a root
+ * is queued in this process or the store's watch wakes it, and at every sweep (`SWEEP_EVERY`), which claims whatever a lost
+ * wake-up left queued and puts back a `Running` row whose worker died before it began the root. A claimed root runs under
+ * its tree's 30 s lease (`run-queued-root.ts`); a crash leaves the row `Running` and the tree's record where the recovery
+ * sweep continues it.
+ */
+
+/** How soon the claim looks again after it yielded to a queued child. */
+const YIELD_RECHECK = seconds(1);
+
+export interface RootWorkerParts {
+  readonly queue: RootExecutionQueueRepository;
+  /** Where the children wait: a root is claimed only while none does. */
+  readonly childQueue: Pick<ChildExecutionQueueRepository, "countByStatus">;
+  /** Where a root's record is: the look at a stuck `Running` row reads it. */
+  readonly records: StuckRootParts["records"];
+  readonly clock: Clock;
+  readonly log: FrameworkLog;
+  readonly capacity?: StepCapacity | undefined;
+  readonly interruption: AbortSignal;
+  /** The runner of each workflow of the instance, by its name. */
+  readonly runners: ReadonlyMap<string, RunQueuedRoot>;
+  /**
+   * What this instance's build may claim (#1465 R11, ADR-0043), read at each claim: the allowlist of `(snapshotHash,
+   * "${workflow}:${start}")` and its rank, which the store's atomic claim keeps to. Absent: no filter.
+   */
+  readonly eligibility?: (() => Promise<RootClaimEligibility>) | undefined;
+  // TODO(#1616): the tenant-fair claim (`fairness`) — until then the longest-waiting eligible root goes first
+}
+
+export interface RootWorkers {
+  stop(): Promise<void>;
+}
+
+class Workers implements RootWorkers {
+  readonly #stopped = new AbortController();
+  /** The claimed roots at work here, by tree key: each one's row and its run. */
+  readonly #running = new Map<string, QueuedRootExecution & { readonly done: Promise<void> }>();
+  readonly #watch: ChildQueueWatch;
+  readonly #pacing: LookPacing;
+  readonly #warned = new Set<string>();
+  readonly #loop: Promise<void>;
+  #looking: Promise<void> | undefined;
+  #asked = 0;
+  #isRechecking = false;
+
+  constructor(private readonly parts: RootWorkerParts) {
+    this.#pacing = new LookPacing(parts.clock, this.#stopped.signal);
+    this.#watch = new ChildQueueWatch(parts.queue, () => void this.#look(), parts.log, "root");
+    this.#loop = this.#sweep();
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped.abort();
+    await this.#loop;
+    await this.#watch.close();
+    await Promise.allSettled([...this.#running.values()].map((root) => root.done));
+  }
+
+  async #sweep(): Promise<void> {
+    while (!this.#stopped.signal.aborted) {
+      await this.#watch.open();
+      await this.#look();
+      await requeuedStuckRoots(this.parts, new Set(this.#running.keys()));
+      await this.parts.clock.sleep(SWEEP_EVERY, this.#stopped.signal);
+    }
+  }
+
+  /** The roots it may claim now: each claimed root counted once, by its slot or its claim (#767). */
+  #room(): number {
+    return claimRoomOf(this.parts.capacity, this.#running.values());
+  }
+
+  /** A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). */
+  #look(): Promise<void> {
+    const deferred = this.#pacing.deferred(() => this.#look());
+    if (deferred !== undefined) return deferred;
+    this.#asked += 1;
+    this.#looking ??= this.#drainLooks().finally(() => {
+      this.#looking = undefined;
+    });
+    return this.#looking;
+  }
+
+  async #drainLooks(): Promise<void> {
+    while (this.#asked > 0 && !this.#stopped.signal.aborted) {
+      this.#asked = 0;
+      await this.#claimAll();
+    }
+  }
+
+  async #claimAll(): Promise<void> {
+    while (!this.#stopped.signal.aborted && this.#room() > 0) {
+      if (await this.#childrenWait()) {
+        this.#recheckSoon();
+        return;
+      }
+      const claimed = await this.#claim();
+      if (claimed === undefined) return;
+      this.#start(claimed);
+    }
+  }
+
+  /** Whether a child waits in the queue: it is claimed before any root. A store that cannot be read counts as none. */
+  async #childrenWait(): Promise<boolean> {
+    try {
+      return (await this.parts.childQueue.countByStatus()).queued > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The claim yielded to a child: it looks again shortly, once, until no child waits. */
+  #recheckSoon(): void {
+    if (this.#isRechecking) return;
+    this.#isRechecking = true;
+    void this.parts.clock
+      .sleep(YIELD_RECHECK, this.#stopped.signal)
+      .then(() => {
+        this.#isRechecking = false;
+        if (!this.#stopped.signal.aborted) void this.#look();
+      })
+      .catch(() => {
+        this.#isRechecking = false;
+      });
+  }
+
+  async #claim(): Promise<QueuedRootExecution | undefined> {
+    try {
+      return await this.parts.queue.claimNextQueued(await this.parts.eligibility?.());
+    } catch (error) {
+      this.parts.log.warn(
+        "root-queue.failed",
+        `the root queue could not be read: ${String(error)}`,
+        {},
+      );
+      return undefined;
+    }
+  }
+
+  #start(row: QueuedRootExecution): void {
+    const key = treeKeyOf(row.tenantId, row.executionId);
+    const finish = (ran: boolean): void => {
+      this.#running.delete(key);
+      if (ran) void this.#look();
+    };
+    const done = this.#run(row, key).then(
+      () => {
+        finish(true);
+      },
+      (error: unknown) => {
+        // the row stays `Running`: a look at the sweep puts it back when its record never left `queued`
+        this.parts.log.warn(
+          "root-queue.run-failed",
+          `root ${row.executionId} could not be run: ${String(error)}`,
+          { executionId: row.executionId, tenantId: row.tenantId },
+        );
+        finish(false);
+      },
+    );
+    this.#running.set(key, { ...row, done });
+  }
+
+  async #run(row: QueuedRootExecution, key: string): Promise<void> {
+    const runner = this.parts.runners.get(row.workflow);
+    if (runner === undefined) {
+      this.#refused(row, key, `${row.workflow} is not a workflow of this application`);
+      await this.#requeue(row);
+      return;
+    }
+    await this.#answered(row, key, await runner(row));
+  }
+
+  async #answered(row: QueuedRootExecution, key: string, end: QueuedRootEnd): Promise<void> {
+    const { tenantId, executionId } = row;
+    switch (end.kind) {
+      case "ended":
+        await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
+        return;
+      case "locked":
+        this.#pacing.refused(key);
+        await this.#requeue(row);
+        return;
+      case "unreadable":
+        this.#refused(
+          row,
+          key,
+          `the payload of root ${executionId} cannot be opened by this instance`,
+        );
+        await this.#requeue(row);
+        return;
+      case "left":
+        return;
+    }
+  }
+
+  /** A root this instance leaves to another: warned once, the next look paced. */
+  #refused(row: QueuedRootExecution, key: string, text: string): void {
+    this.#pacing.refused(key);
+    if (this.#warned.has(key)) return;
+    this.#warned.add(key);
+    this.parts.log.warn("root-queue.refused", text, {
+      executionId: row.executionId,
+      tenantId: row.tenantId,
+    });
+  }
+
+  /** Puts a claimed root back in the queue, only while it is still this claim. */
+  async #requeue(row: QueuedRootExecution): Promise<void> {
+    if (row.claimedAt === undefined) return;
+    await this.parts.queue.requeueIfClaimed(row.tenantId, row.executionId, row.claimedAt);
+  }
+}
+
+export const startRootWorkers = (parts: RootWorkerParts): RootWorkers => new Workers(parts);
