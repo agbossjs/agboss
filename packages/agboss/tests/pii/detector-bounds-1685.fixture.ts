@@ -20,7 +20,7 @@ import type {
 } from "../../src/core/observability.js";
 import { Application } from "../../src/application/application.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { seconds } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 
@@ -116,6 +116,7 @@ const defaults = {
 @Workflow({
   name: "reading-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ReadingStart).toAgent(ReadingAgent).toFinish(ReadingFinish)],
   defaults,
@@ -125,6 +126,7 @@ export class ReadingWorkflow {}
 @Workflow({
   name: "excluding-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ExcludingStart).toAgent(ExcludingAgent).toFinish(ExcludingFinish)],
   defaults,
