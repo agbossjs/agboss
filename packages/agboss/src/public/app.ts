@@ -204,8 +204,12 @@ export type {
   JudgeVerdictRecord,
 } from "../flow/runtime/step-records.js";
 export { ExecutionRole } from "../app/execution-role.js";
+export type { AppCommands } from "../app/app-commands.js";
 export type {
+  EnqueueCommands,
   EnqueueOptions,
+  EnqueueOptionsArgs,
+  EnqueueOptionsOf,
   EnqueuedExecution,
   EnqueuedResume,
 } from "../app/enqueue-types.js";

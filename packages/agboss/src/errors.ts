@@ -49,8 +49,12 @@ export {
 export { cancelFencedErrorOf } from "./app/handed-over.js";
 export type {
   CancelFencedFacts,
+  FencedVariant,
   HeldVariant,
   HoldUndoBlockedVariant,
+  IncompatibleResumeVariant,
+  InvalidMintedIdVariant,
+  RoleForbiddenVariant,
 } from "./core/error-families/run-error-facts.js";
 export type { DefaultedOptions } from "./core/error-families/family.js";
 export type {
