@@ -46,7 +46,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(108);
+    expect(SQLITE_SCHEMA_VERSION).toBe(109);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -87,3 +87,31 @@ describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
     expect(versionOf(path)).toBe(MIGRATED_FROM - 1);
   });
 });
+
+describe("#1614 AC2: a 107 and a 108 file gain the root queue at open", () => {
+  /** A file as 0.1.3 left it: today's schema without `root_execution_queue`, stamped `stamp`, one fence row kept. */
+  function fileWithoutQueue(stamp: number): string {
+    const path = releasedFile(stamp);
+    const old = openSqliteDatabase(path);
+    old.exec("DROP TABLE root_execution_queue");
+    old.close();
+    return path;
+  }
+
+  for (const stamp of [107, 108]) {
+    it(`AC2: a ${String(stamp)} file opens with the root queue table, stamped as this build, its rows kept`, () => {
+      const path = fileWithoutQueue(stamp);
+
+      const connection = connectionTo(path);
+
+      expect(connection.columnsOf("root_execution_queue")).toContain("payload");
+      expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
+      expect(
+        connection.database
+          .prepare("SELECT cancel_requested_at FROM agboss_tree_fences WHERE root_execution_id = ?")
+          .get(TREE.rootExecutionId),
+      ).toEqual({ cancel_requested_at: 1 });
+    });
+  }
+});
+

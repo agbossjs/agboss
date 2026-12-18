@@ -1,5 +1,6 @@
 import { expectationsProbeOf } from "./test-app-expectations.js";
 import { intakeOf } from "./test-app-intake.js";
+import { ExecutionRole } from "../app/execution-role.js";
 import { rememberExecutionControl } from "../app/execution-control.js";
 import { LeaseGate, rememberLeaseGate } from "./leases.js";
 import type { BuiltApplication } from "../application/create-app.js";
@@ -206,9 +207,9 @@ export function createTestApp(environment: TestEnvironment): TestApp {
         await built();
       }),
     ...resolvingOf(readyApp),
-    // the instance's role is its build's (an `instances: [{ role }]` entry goes to the i-th instance built): known once built
+    // the instance's role is its build's (an `instances: [{ role }]` entry goes to the i-th instance built): `All` until it is built
     get role() {
-      return readyApp().role;
+      return ready?.app.role ?? ExecutionRole.All;
     },
     close: async (options) => {
       closed = true;
