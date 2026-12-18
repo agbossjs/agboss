@@ -21,6 +21,7 @@ import {
 } from "./a2a-kit.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
 import { eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
+import { holdAcquires } from "./s18-leases.js";
 import { openedNoticeDelivered, pauseStateOn } from "./pause-kit.js";
 
 /**
@@ -82,27 +83,6 @@ export async function pausedTask(
   // #1688: the delivery of its `opened` notice reads the pause by id, the read 18b holds
   await openedNoticeDelivered(cluster, a, taskId);
   return taskId;
-}
-
-/** Holds every `lease.acquire` of `key` on `pods`; the returned function disarms and releases only those holds. */
-async function holdAcquires(
-  cluster: FaultCluster,
-  pods: readonly FaultPod[],
-  key: string,
-): Promise<() => Promise<void>> {
-  const arms = await Promise.all(
-    pods.map(async (pod) => ({
-      pod,
-      armId: String(await holdStore(pod, StoreHoldPoint.LeaseAcquire, key, { times: 1000 })),
-    })),
-  );
-  return async () => {
-    for (const { pod, armId } of arms) {
-      await pod.command({ op: "disarm", armId });
-      for (const held of eventsOf(cluster, "held", pod).filter((event) => event.armId === armId))
-        await release(pod, held);
-    }
-  };
 }
 
 /** The race set up: a's follow-up held at `point` (`phase`), the task and the follow-up. */
