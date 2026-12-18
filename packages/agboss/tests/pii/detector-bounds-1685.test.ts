@@ -60,8 +60,29 @@ function stuck() {
   };
 }
 
-const settled = async (promise: Promise<unknown>): Promise<"pending" | "done"> =>
-  Promise.race([promise.then(() => "done" as const), Promise.resolve("pending" as const)]);
+/** Whether `promise` has settled after the work already queued ran. */
+async function settled(promise: Promise<unknown>): Promise<"pending" | "done"> {
+  let state: "pending" | "done" = "pending";
+  void promise.then(
+    () => {
+      state = "done";
+    },
+    () => {
+      state = "done";
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  return state;
+}
+
+/** A clock that keeps the signal of every sleep it was asked for. */
+class WatchedClock extends VirtualClock {
+  readonly signals: (AbortSignal | undefined)[] = [];
+  override sleep(delay: Milliseconds, signal?: AbortSignal): Promise<void> {
+    this.signals.push(signal);
+    return super.sleep(delay, signal);
+  }
+}
 
 describe("#1685 AC1: the observability mask walks a value under one deadline", () => {
   it("AC1: every string leaf is MASK_FAILED once the one deadline passes, the shape and the numbers stay", async () => {
@@ -412,5 +433,46 @@ describe("#1685 AC1: a log entry fails by the mask's own signal, never by its te
       message: MASK_FAILED,
       attributes: { maskedError: MASK_FAILED },
     });
+  });
+});
+
+describe("#1685 AC2: the model boundary's timer", () => {
+  it("AC2: the timer is released when the detector answers and when it throws", async () => {
+    const answered = new WatchedClock();
+    await maskForModel(
+      setOf(
+        answered,
+        policyOf("quick-pii-policy", () => []),
+      ),
+      [new HumanMessage("alice")],
+      {},
+    );
+    const failed = new WatchedClock();
+    await maskForModel(
+      setOf(
+        failed,
+        policyOf("broken-pii-policy", () => Promise.reject(new Error("boom"))),
+      ),
+      [new HumanMessage("alice")],
+      {},
+    ).catch(() => undefined);
+
+    expect(answered.signals.map((signal) => signal?.aborted)).toEqual([true]);
+    expect(failed.signals.map((signal) => signal?.aborted)).toEqual([true]);
+  });
+
+  it("AC2: a policy without a timeout waits the default five seconds, not none and not forever", async () => {
+    const clock = new WatchedClock();
+    const detector = stuck();
+    const asked = maskedModelText(
+      setOf(clock, policyOf("stuck-pii-policy", detector.findMatches)),
+      "alice",
+      {},
+    ).catch((error: unknown) => error);
+
+    await clock.advance(ms(4999));
+    expect(await settled(asked)).toBe("pending");
+    await clock.advance(ms(1));
+    expect(await asked).toMatchObject({ kind: "detection-failed" });
   });
 });

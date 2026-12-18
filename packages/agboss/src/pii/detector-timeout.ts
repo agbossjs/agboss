@@ -1,4 +1,4 @@
-import { SystemClock, type Clock } from "../infrastructure/clock.js";
+import { SystemClock, timeoutOn, type Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import {
   DEFAULT_PII_DETECTOR_TIMEOUT,
@@ -8,8 +8,9 @@ import {
 import type { PiiPolicySet } from "./policy-set.js";
 
 /** The bound of one policy's detector (or refusal text) at the model boundary (#1685): its `timeout`, else the default. */
-export const policyTimeoutOf = (meta: PiiPolicyMeta): Milliseconds =>
-  (isCustomPolicy(meta) ? meta.timeout : undefined) ?? DEFAULT_PII_DETECTOR_TIMEOUT;
+export function policyTimeoutOf(meta: PiiPolicyMeta): Milliseconds {
+  return (isCustomPolicy(meta) ? meta.timeout : undefined) ?? DEFAULT_PII_DETECTOR_TIMEOUT;
+}
 
 /**
  * The longest a project's own detector may take for one log entry (#1610): the largest `timeout` of the
@@ -41,19 +42,19 @@ export function boundedDetector<TResult>(
   onTimeout: () => Error,
 ): Promise<TResult> {
   return new Promise<TResult>((resolve, reject) => {
-    const stop = new AbortController();
-    void clock.sleep(delay, stop.signal).then(() => {
-      if (!stop.signal.aborted) reject(onTimeout());
+    const timeout = timeoutOn(clock, delay, onTimeout);
+    timeout.signal.addEventListener("abort", () => {
+      reject(timeout.signal.reason as Error);
     });
     void Promise.resolve()
       .then(work)
       .then(
         (done) => {
-          stop.abort();
+          timeout.release();
           resolve(done);
         },
         (error: unknown) => {
-          stop.abort();
+          timeout.release();
           reject(error instanceof Error ? error : new Error(String(error)));
         },
       );
