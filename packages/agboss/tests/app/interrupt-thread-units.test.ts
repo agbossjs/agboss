@@ -95,7 +95,7 @@ function partsOf(options: Options = {}) {
     clock: { now: () => new Date("2026-11-20T10:00:00.000Z") },
     admit: vi.fn(async (request: unknown, checks: () => Promise<unknown>) => {
       requests.push(request);
-      await checks();
+      return checks();
     }),
     known,
   } as never;
