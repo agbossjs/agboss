@@ -15,7 +15,7 @@ import {
 } from "../../src/flow/runtime/remote/remote-child-signals.js";
 import { Application } from "../../src/application/application.js";
 import { ChildPlacement, Workflow, WorkflowStart, Ttl } from "../../src/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { ItemDto } from "../flow/runtime/fixtures/fan-out.workflow.js";
@@ -40,6 +40,7 @@ class NestedMidWorkflowStart {}
 @Workflow({
   name: "nested-other-worker-mid-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   placement: ChildPlacement.OtherWorker,
   flow: [
@@ -60,6 +61,7 @@ class NestedRootWorkflowStart {}
 @Workflow({
   name: "nested-other-worker-root-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(NestedRootWorkflowStart)

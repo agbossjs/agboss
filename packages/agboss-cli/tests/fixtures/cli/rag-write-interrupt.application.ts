@@ -12,6 +12,7 @@ import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js"
 import { starOf } from "../../../../agboss/tests/fixtures/test-flow/star.js";
 import { testConfig, testDefaults } from "../../../../agboss/tests/helpers.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { days } from "@agboss/core";
 
 @Rag({
   name: "write-rag",
@@ -79,6 +80,7 @@ export class WriteReaderAgent {}
 @Workflow({
   name: "write-notes-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: starOf(WriteReaderAgent),

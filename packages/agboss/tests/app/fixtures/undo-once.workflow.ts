@@ -13,7 +13,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toFinish, toAction, toWorkflow } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { ConfirmBookingAction } from "./finished-undo.workflow.js";
 import { GatedItemAction } from "./remote-child-yield.workflow.js";
@@ -49,7 +49,7 @@ export class OnceRootWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-root-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceRootWorkflowStart)
       .toAction(PaidBookingAction)
@@ -70,7 +70,7 @@ export class OnceRemoteChildWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "once-remote-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceRemoteChildWorkflowStart)
       .toAction(PaidBookingAction)
@@ -90,7 +90,7 @@ export class OnceJoinWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-join-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceJoinWorkflowStart)
       .inParallel([toAction(PaidBookingAction), toAction(GatedItemAction)])
@@ -118,7 +118,7 @@ export class OnceJoinSideFailedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-join-side-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceJoinSideWorkflowStart)
       .inParallel([toAction(PaidBookingAction), toAction(GatedItemAction)])
@@ -139,7 +139,7 @@ export class OnceLocalWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-local-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceLocalWorkflowStart)
       .toWorkflow(OnceRootWorkflow)
@@ -157,7 +157,7 @@ export class OnceAnyWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-any-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceAnyWorkflowStart)
       .toWorkflow(OnceRemoteChildWorkflow)
@@ -190,7 +190,7 @@ export class OnceBudgetRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceBudgetWorkflowStart)
       .toAction(PaidBookingAction)
@@ -215,7 +215,7 @@ export class OnceHeldWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-held-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceHeldWorkflowStart)
       .toAction(PaidBookingAction)
@@ -240,7 +240,7 @@ export class OnceBranchWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-branch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceBranchWorkflowStart)
       .toAction(PaidBookingAction)
@@ -262,7 +262,7 @@ export class OnceLevelWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-level-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnceLevelWorkflowStart)
       .toAction(PaidBookingAction)

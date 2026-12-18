@@ -11,7 +11,7 @@ import {
   inline,
   Ttl,
 } from "../../../../src/index.js";
-import { seconds, usd, type Usd } from "../../../../src/units/index.js";
+import { seconds, usd, type Usd, days } from "../../../../src/units/index.js";
 import { onStart } from "../../../helpers/flow.js";
 import { Application } from "../../../../src/application/application.js";
 import {
@@ -150,7 +150,7 @@ const paths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "spend-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   providers: [ShipAction],
   flow: paths,
 })
@@ -170,7 +170,7 @@ export class SpendApplication {}
   defaults: { models: { maxTokens: 1000 } },
   name: "tight-spend-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   providers: [ShipAction],
   flow: paths,
 })

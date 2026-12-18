@@ -1,4 +1,4 @@
-import { StepError } from "@agboss/core";
+import { StepError, days } from "@agboss/core";
 import {
   onAction,
   onStart,
@@ -25,7 +25,7 @@ import { TopicResearchWorkflowStart } from "./topic-research.workflow-start.js";
 @Workflow({
   name: "topic-research-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TopicResearchWorkflowStart)
       .toAgent(ResearcherAgent)

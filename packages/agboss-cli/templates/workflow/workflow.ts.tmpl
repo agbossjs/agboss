@@ -9,7 +9,7 @@ import { {{routerClass}} } from "{{routerFrom}}";
 @Workflow({
   name: "{{kebab}}-workflow",
   version: "0.1.0",
-  historyTtl: days(90), // how long the history of finished executions is kept (Ttl.Forever, Ttl.None)
+  runTtl: days(7), historyTtl: days(90), // how long the history of finished executions is kept (Ttl.Forever, Ttl.None)
   // the graph, one path: the text goes to the main router, which picks the agent that answers
   flow: [
     onStart(TextWorkflowStart)

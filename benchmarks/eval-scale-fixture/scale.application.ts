@@ -23,6 +23,7 @@ import {
   type BudgetHandler,
   type JudgeHandler,
   type JudgeInput,
+  days,
 } from "@agboss/core";
 import { Text } from "@agboss/core/dto";
 import {
@@ -213,6 +214,7 @@ export class ScaleWorkflowFinish {}
 @Workflow({
   name: "scale-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ScaleWorkflowStart)

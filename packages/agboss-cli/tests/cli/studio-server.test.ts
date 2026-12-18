@@ -62,8 +62,7 @@ const APPLICATION = `import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
-  onStart,
-} from "@agboss/core";
+  onStart, days } from "@agboss/core";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { usd } from "@agboss/core/units";
 
@@ -91,7 +90,7 @@ export class EchoWorkflowFinish {}
 @Workflow({
   name: "echo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(EchoWorkflowStart)
       .toAction(EchoAction)

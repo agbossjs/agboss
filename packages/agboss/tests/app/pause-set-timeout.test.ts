@@ -139,6 +139,7 @@ class GatedEmailPolicy {}
   name: "gated-workflow",
   piiPolicies: [GatedEmailPolicy],
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(GatedStart).toExternalTask(GatedTask).toAction(RecordGatedAction).toFinish(GatedFinish),

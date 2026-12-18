@@ -111,6 +111,7 @@ function applicationWith(name: string, channel: Class): Class {
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(RefundWorkflowStart).toAgent(ClerkAgent).toFinish(RefundWorkflowFinish)],
     defaults: {

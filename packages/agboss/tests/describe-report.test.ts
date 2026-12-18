@@ -40,6 +40,7 @@ import {
 import { onStart } from "./helpers/flow.js";
 import { PauseRespondent } from "../src/pause/respondent.js";
 import { TestModelProvider } from "../src/testing/test-model-provider.js";
+import { days } from "../src/units/index.js";
 
 /** A block rule with its own text, beside one whose class computes it. */
 @PiiPolicy({
@@ -71,6 +72,7 @@ class ClerkWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "clerk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ClerkWorkflowStart).toAgent(ClerkAgent).toFinish(ClerkWorkflowFinish)],
   piiPolicies: [CardPiiPolicy],
@@ -257,6 +259,7 @@ class OwnNoteWorkflowFinish {}
   name: "own-note-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(OwnNoteWorkflowStart).toAgent(OwnNoteAgent).toFinish(OwnNoteWorkflowFinish)],
 })

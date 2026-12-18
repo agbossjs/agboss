@@ -16,7 +16,7 @@ import { execute, onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { Reply } from "../testing/fixtures/desk.workflow.js";
 import { TestOpenRouterProvider } from "./providers.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 class NoteDto {
   @Text({ prompt: "the note" })
@@ -44,6 +44,7 @@ class EchoNoteAction {
   defaults: { models: { maxTokens: 1000 } },
   name: "note-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(NoteWorkflowStart).toAction(EchoNoteAction).toFinish(Reply)],
 })
@@ -70,6 +71,7 @@ class NoteWriterAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "noted-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(NoteWorkflowStart).toAgent(NoteWriterAgent).toFinish(Reply)],
 })

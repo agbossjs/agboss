@@ -1,4 +1,4 @@
-import { StepError } from "@agboss/core";
+import { StepError, days } from "@agboss/core";
 import { onStart, toFinish, Workflow, toAgent, Ttl } from "@agboss/core";
 import { EditorialPlanAction } from "../../actions/editorial-plan.action.js";
 import { ReviewReportAction } from "../../actions/review-report.action.js";
@@ -19,7 +19,7 @@ import { ReviewWorkflowStart } from "./review.workflow-start.js";
 @Workflow({
   name: "review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ReviewWorkflowStart)
       .toAgent(SectionSplitterAgent)

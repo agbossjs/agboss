@@ -1,4 +1,4 @@
-import { StepError } from "@agboss/core";
+import { StepError, days } from "@agboss/core";
 import { Workflow, onStart, toAction, Ttl } from "@agboss/core";
 import { AlertRecruiterAction } from "../../actions/alert-recruiter.action.js";
 import { BookOnboardingSlotAction } from "../../actions/book-onboarding-slot.action.js";
@@ -26,7 +26,7 @@ import { SendOfferWorkflowStart } from "./send-offer.workflow-start.js";
 @Workflow({
   name: "send-offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SendOfferWorkflowStart)
       .toAction(RegisterOfferAction)

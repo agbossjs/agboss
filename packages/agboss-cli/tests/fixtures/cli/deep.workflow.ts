@@ -14,6 +14,7 @@ import {
 } from "../../../../agboss/tests/flow/fixtures/kit.fixture.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
 import { seconds } from "@agboss/core/units";
+import { days } from "@agboss/core";
 
 // the types import the DTO from a module the check loads
 export { OfferDraftDto };
@@ -84,7 +85,7 @@ export class DeepFifthAction {
   defaults: { models: { maxTokens: 1000 } },
   name: "deep-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SecondKitWorkflowStart)
       .toAgent(EditKitAgent)

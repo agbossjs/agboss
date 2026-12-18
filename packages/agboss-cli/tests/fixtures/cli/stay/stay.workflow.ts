@@ -13,6 +13,7 @@ import { onStart } from "../../../../../agboss/tests/flow/fixtures/paths.js";
 import { BookingDto as HotelBookingDto, HotelWorkflowStart } from "./hotel.workflow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
 import { seconds } from "@agboss/core/units";
+import { days } from "@agboss/core";
 
 export class BookingDto {
   @Text({ prompt: "the stay confirmed" })
@@ -39,7 +40,7 @@ export class StayWorkflowFinish {}
 @Workflow({
   name: "stay-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(HotelWorkflowStart)
     .toAction(ConfirmAction)
     .toFinish(StayWorkflowFinish)],

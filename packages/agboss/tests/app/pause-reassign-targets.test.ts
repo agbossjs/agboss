@@ -27,8 +27,7 @@ import type {
 } from "../../src/pause/notice-events.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { hours, minutes, seconds } from "../../src/units/index.js";
-import { days } from "../../src/units/index.js";
+import { hours, minutes, seconds, days } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -212,6 +211,7 @@ class RecordTierAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "tiers-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(TiersStart)
@@ -226,6 +226,7 @@ class TiersWorkflow {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "outside-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(OutsideStart)

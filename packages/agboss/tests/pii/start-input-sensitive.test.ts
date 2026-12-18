@@ -27,7 +27,7 @@ import {
 import type { ExecutionEndEvent } from "../../src/core/observability.js";
 import { maskedStartInput } from "../../src/pii/final-output-mask.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
@@ -65,6 +65,7 @@ class ChildDeskFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "child-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChildDeskStart).toFinish(ChildDeskFinish)],
 })
@@ -88,6 +89,7 @@ class ParentDeskFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "parent-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ParentDeskStart).toWorkflow(ChildDeskWorkflow).toFinish(ParentDeskFinish)],
 })
@@ -121,6 +123,7 @@ class MemoryDeskFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "memory-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(MemoryDeskStart).toAgent(MemoryDeskAgent).toFinish(MemoryDeskFinish)],
 })

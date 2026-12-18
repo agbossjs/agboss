@@ -17,6 +17,7 @@ import {
   TestChat,
 } from "../../../../agboss/tests/fixtures/test-flow/test.flow.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { days } from "@agboss/core";
 
 // `agboss check` fixture (#199): a {{typo}} in the agent's prompt file and one in the router's prompt, and an unused key (#1347c)
 
@@ -47,7 +48,7 @@ export class Main {}
 @Workflow({
   name: "prompts-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [
     onStart(TestChat)

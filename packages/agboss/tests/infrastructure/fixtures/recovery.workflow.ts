@@ -34,7 +34,7 @@ import {
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { createSqliteTurnStore, type BuildStore, type Turn } from "../../../src/turns/index.js";
 import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
-import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
+import { hours, seconds, type Milliseconds, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
@@ -321,7 +321,7 @@ export class ReceiptWorkflowFinish {}
 @Workflow({
   name: "recovery-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 8 },

@@ -18,6 +18,7 @@ import {
 } from "../flow/fixtures/compensation-parts.js";
 import { onStart, toAction } from "../flow/fixtures/paths.js";
 import { StepError } from "../../src/core/error-families/step-errors.js";
+import { days } from "../../src/units/index.js";
 
 /**
  * #1459 AC6 — `agboss describe` prints every tool's and action's effect with its protection, and
@@ -27,6 +28,7 @@ import { StepError } from "../../src/core/error-families/step-errors.js";
 @Workflow({
   name: "effects-booking-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TripWorkflowStart)

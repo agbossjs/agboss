@@ -1,4 +1,4 @@
-import { StepError } from "@agboss/core";
+import { StepError, days } from "@agboss/core";
 import {
   onStart,
   toExternalTask,
@@ -26,7 +26,7 @@ import { ContractSignedWorkflowFinish } from "./contract-signed.workflow-finish.
 @Workflow({
   name: "contract-committee-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ContractCommitteeWorkflowStart)
       .inParallel([

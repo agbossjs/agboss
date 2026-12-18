@@ -16,6 +16,7 @@ import {
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../../agboss/tests/helpers/flow.js";
 import { StreamModelProvider } from "../stream-model-provider.js";
+import { days } from "@agboss/core";
 
 @WorkflowStart({
   name: "ask-workflow-start",
@@ -42,7 +43,7 @@ export class AnsweringAgent {}
 @Workflow({
   name: "ask-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(AskWorkflowStart)
     .toAgent(AnsweringAgent)
     .toFinish(AnswerWorkflowFinish)],

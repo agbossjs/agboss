@@ -108,6 +108,7 @@ export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRe
     // a pass retries a lost write at its next read of the counters, seconds later: only a pass
     // asleep for a day meets the refusal
     costLedgerEntries: hours(24),
+    sweepBudgetPerTick: DEFAULT_SWEEP_BUDGET,
   });
 
 /** Every field of `RetentionOptions`: a key outside them is a typo, never a silent default. */
@@ -151,7 +152,7 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...(given.runTtl === undefined && given.idleThreadTtl === undefined
       ? {}
       : { runTtl: given.runTtl ?? given.idleThreadTtl }),
-    sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_SWEEP_BUDGET,
+    sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_RETENTION.sweepBudgetPerTick,
   };
 }
 

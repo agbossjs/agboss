@@ -14,6 +14,7 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
+  days,
 } from "@agboss/core";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { McpServer, McpServerClient, McpTransport } from "@agboss/core/mcp";
@@ -111,6 +112,7 @@ export class D146WorkflowFinish {}
 @Workflow({
   name: "d146-effects-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(D146WorkflowStart)

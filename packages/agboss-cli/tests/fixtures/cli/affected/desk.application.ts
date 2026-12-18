@@ -11,6 +11,7 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
+  days,
 } from "@agboss/core";
 import { fromSource } from "@agboss/core/internal";
 import { Text, WorkflowFinishTextDto } from "@agboss/core/dto";
@@ -99,6 +100,7 @@ export class AnswerWorkflowFinish {}
 @Workflow({
   name: "lookup-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     fromSource({ kind: ComponentKind.WorkflowStart, node: AskWorkflowStart })

@@ -11,6 +11,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #646 — the documented pattern: two executions started and the clock advanced at once. Each one's
@@ -51,7 +52,7 @@ export class ChunkWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chunk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChunkWorkflowStart)
     .toAgent(ChunkWorkerAgent)
     .toFinish(ChunkWorkflowFinish)],

@@ -31,7 +31,7 @@ import {
   ConfirmBookingAction,
 } from "./finished-undo.workflow.js";
 import { GatedItemAction } from "./remote-child-yield.workflow.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /** The armed action, who was held in its `onActionStart`, how to let it go; every charge made. */
 export const actionGate = {
@@ -94,6 +94,7 @@ export class SideKeptWorkflowFinish {}
 @Workflow({
   name: "side-undo-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SideUndoWorkflowStart)
@@ -115,6 +116,7 @@ export class ChargedWorkflowFinish {}
 @Workflow({
   name: "charge-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChargeWorkflowStart)

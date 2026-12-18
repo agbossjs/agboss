@@ -15,7 +15,7 @@ import {
   Observer,
   Ttl,
 } from "../../../src/index.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -277,7 +277,7 @@ export class FenceFarFinish {}
 @Workflow({
   name: "fence-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FenceChargeStart)
       .toAction(ReserveOrderAction)
@@ -290,7 +290,7 @@ export class FenceChargeWorkflow {}
 @Workflow({
   name: "fence-pay-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FencePayStart)
       .toAction(ReserveOrderAction)
@@ -304,7 +304,7 @@ export class FencePayWorkflow {}
   placement: ChildPlacement.AnyWorker,
   name: "fence-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(FenceChildStart)
     .toAction(ChargeTextAction)
     .toFinish(FenceChildFinish)],
@@ -314,7 +314,7 @@ export class FenceChildWorkflow {}
 @Workflow({
   name: "fence-far-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(FenceFarStart)
     .toWorkflow(FenceChildWorkflow)
     .toFinish(FenceFarFinish)],

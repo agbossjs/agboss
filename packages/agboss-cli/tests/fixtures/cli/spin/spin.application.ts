@@ -19,6 +19,7 @@ import {
 } from "../../../../../agboss/tests/flow/fixtures/evals.fixture.js";
 import { onStart } from "../../../../../agboss/tests/flow/fixtures/paths.js";
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
+import { days } from "@agboss/core";
 
 /** How many times the model looks the same order up before it answers. */
 const LOOKUPS = 3;
@@ -67,6 +68,7 @@ export class SpinAgent {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "spin-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(AskWorkflowStart).toAgent(SpinAgent).toFinish(AnswerWorkflowFinish)],
 })

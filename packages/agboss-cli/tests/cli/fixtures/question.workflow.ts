@@ -60,7 +60,7 @@ export class LimitWorkflowFinish {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "limit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(LimitWorkflowStart)
       .toExternalTask(LimitExternalTask)

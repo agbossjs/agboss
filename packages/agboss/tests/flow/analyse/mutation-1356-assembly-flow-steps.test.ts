@@ -11,6 +11,7 @@ import { boundedStepsFrom } from "../../../src/flow/analyse/strongly-connected.j
 import { historyTtlRules } from "../../../src/flow/analyse/rules/history-ttl.js";
 import type { AnalysisContext } from "../../../src/flow/analyse/rules/context.js";
 import { branch, contextOf, edge, graphOf, join, named, node } from "./graph-fixture.js";
+import { days } from "../../../src/units/index.js";
 
 const start = (name: string) => node(name, ComponentKind.WorkflowStart);
 const router = (name: string) => node(name, ComponentKind.Router);
@@ -93,7 +94,7 @@ describe("#1356: [limits.history-ttl-*] words", () => {
       {
         code: "limits.history-ttl-required",
         message:
-          "kept-workflow sets no historyTtl — @Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days; Ttl.Forever keeps it for ever and Ttl.None keeps none",
+          "kept-workflow sets no historyTtl — @Workflow({ runTtl: days(7), historyTtl: days(90) }) keeps the history of its finished executions for 90 days; Ttl.Forever keeps it for ever and Ttl.None keeps none",
         nodes: ["kept-workflow"],
       },
     ]);
@@ -104,7 +105,7 @@ describe("#1356: [limits.history-ttl-*] words", () => {
       {
         code: "limits.history-ttl-invalid",
         message:
-          "kept-workflow has historyTtl: a string, not a duration above 0, Ttl.Forever or Ttl.None — @Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days",
+          "kept-workflow has historyTtl: a string, not a duration above 0, Ttl.Forever or Ttl.None — @Workflow({ runTtl: days(7), historyTtl: days(90) }) keeps the history of its finished executions for 90 days",
         nodes: ["kept-workflow"],
       },
     ]);

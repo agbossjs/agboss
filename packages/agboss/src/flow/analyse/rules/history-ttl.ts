@@ -1,6 +1,6 @@
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import { shownLimit } from "../../../graph/count-limit.js";
-import { Ttl } from "../../../units/index.js";
+import { Ttl, days } from "../../../units/index.js";
 import type { AnalysisContext } from "./context.js";
 
 /**
@@ -17,7 +17,7 @@ export function historyTtlRules(context: AnalysisContext): readonly RuleViolatio
   const historyTtl: unknown = context.workflow.historyTtl;
   if (historyTtl === undefined) {
     const message =
-      `${name} sets no historyTtl — @Workflow({ historyTtl: days(90) }) keeps the history of its finished ` +
+      `${name} sets no historyTtl — @Workflow({ runTtl: days(7), historyTtl: days(90) }) keeps the history of its finished ` +
       "executions for 90 days; Ttl.Forever keeps it for ever and Ttl.None keeps none";
     return [violation("limits.history-ttl-required", message, [name])];
   }
@@ -26,6 +26,6 @@ export function historyTtlRules(context: AnalysisContext): readonly RuleViolatio
     return [];
   const message =
     `${name} has historyTtl: ${shownLimit(historyTtl)}, not a duration above 0, Ttl.Forever or Ttl.None — ` +
-    "@Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days";
+    "@Workflow({ runTtl: days(7), historyTtl: days(90) }) keeps the history of its finished executions for 90 days";
   return [violation("limits.history-ttl-invalid", message, [name])];
 }

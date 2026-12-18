@@ -12,6 +12,7 @@ import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js"
 import { starOf } from "../../../../agboss/tests/fixtures/test-flow/star.js";
 import { testConfig, testDefaults } from "../../../../agboss/tests/helpers.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { days } from "@agboss/core";
 
 /** What the test sees of the run: that it started, and whether its signal aborted it. */
 export interface InterruptProbe {
@@ -61,6 +62,7 @@ export class SlowReaderAgent {}
 @Workflow({
   name: "slow-notes-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: starOf(SlowReaderAgent),

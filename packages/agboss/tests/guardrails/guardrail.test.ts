@@ -31,7 +31,7 @@ import {
   NoLegalAdviceGuardrail,
   PromptInjectionGuardrail,
 } from "./guardrails.fixture.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 const JEV = "typesafe/jev-1.13";
 
@@ -255,6 +255,7 @@ class GuardedRouter {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "gr-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(GuardedStart)

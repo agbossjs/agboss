@@ -10,7 +10,7 @@ import {
   WorkflowStart,
   inline,
 } from "../../../src/index.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { ContactPiiPolicy } from "../../pii/pii.fixture.js";
 import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "./budgets.js";
@@ -56,7 +56,7 @@ export class JudgedDeskFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "judged-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(JudgedDeskStart)
     .toAgent(JudgedDeskAgent)
     .toFinish(JudgedDeskFinish)],

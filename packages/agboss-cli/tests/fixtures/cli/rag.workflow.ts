@@ -14,6 +14,7 @@ import { starOf } from "../../../../agboss/tests/fixtures/test-flow/star.js";
 import { testConfig, testDefaults } from "../../../../agboss/tests/helpers.js";
 import { usd } from "@agboss/core/units";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { days } from "@agboss/core";
 
 @Rag({
   name: "notes-rag",
@@ -83,7 +84,7 @@ export class WriterAgent {}
 @Workflow({
   name: "notes-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: starOf(ReaderAgent, WriterAgent),
 })

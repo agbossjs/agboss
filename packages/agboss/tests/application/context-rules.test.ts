@@ -19,7 +19,7 @@ import {
   Ttl,
 } from "../../src/index.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { testExecutionContext } from "../../src/testing/index.js";
@@ -72,6 +72,7 @@ const flow = [onStart(RefundsWorkflowStart).toAgent(OrdersAgent).toFinish(Orders
   defaults: { models: { maxTokens: 1000 } },
   name: "plain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow,
 })
@@ -81,6 +82,7 @@ class PlainWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "units-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow,
   providers: [UnitNamesService],

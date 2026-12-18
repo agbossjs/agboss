@@ -30,6 +30,7 @@ import {
   SentKitWorkflowFinish,
 } from "../fixtures/kit.fixture.js";
 import { onAgent, onStart, toAgent, toAction } from "../fixtures/paths.js";
+import { days } from "../../../src/units/index.js";
 
 const BAD: readonly (readonly [string, unknown, string])[] = [
   ["NaN", Number.NaN, "NaN"],
@@ -84,6 +85,7 @@ function loopOf(
     defaults: { models: { maxTokens: 1000 } },
     name: `limit-${String(count)}-loop-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(LimitReviewAgent),

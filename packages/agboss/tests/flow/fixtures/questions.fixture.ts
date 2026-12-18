@@ -249,7 +249,7 @@ export class CheckLimitAction implements ActionHandler<CheckLimitAction> {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "purchase-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PurchaseWorkflowStart)
       .toAction(DraftQuestionAction)
@@ -280,7 +280,7 @@ export class OwnerPurchaseWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "owner-purchase-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OwnerPurchaseWorkflowStart)
       .toAction(DraftQuestionAction)

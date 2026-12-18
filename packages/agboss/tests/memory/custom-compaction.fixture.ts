@@ -26,6 +26,7 @@ import type { Class } from "../../src/components/injection.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 /** A knowledge graph: keeps the facts, answers one summary per turn after the previous ones. */
 @Injectable()
@@ -114,6 +115,7 @@ export const graphDeskOn = (memory: Class, name: string): Class => {
     defaults: { models: { maxTokens: 1000 } },
     name: "graph-desk-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(GraphStart).toAgent(GraphAgent).toFinish(GraphAnswer)],
     memory,

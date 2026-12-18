@@ -9,6 +9,7 @@ import {
   RemoteItemWorkflow,
   RemoteChecksAction,
 } from "../../flow/runtime/fixtures/remote-children.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #485 — queued work to measure: `metrics-batch-workflow` launches up to 20 children on any
@@ -28,6 +29,7 @@ export class MetricsBatchWorkflowStart {}
 @Workflow({
   name: "metrics-batch-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxConcurrency: 30 },
   flow: [

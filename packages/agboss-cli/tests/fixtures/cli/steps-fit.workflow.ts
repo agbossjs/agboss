@@ -19,6 +19,7 @@ import {
   SecondKitWorkflowStart,
 } from "../../../../agboss/tests/flow/fixtures/kit.fixture.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { days } from "@agboss/core";
 
 // the types import the DTO from a module the check loads
 export { OfferDraftDto };
@@ -26,7 +27,7 @@ export { OfferDraftDto };
 @Workflow({
   name: "steps-fit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 5 },
   defaults: { models: { maxTokens: 1000 } },
   flow: [

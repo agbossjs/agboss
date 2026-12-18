@@ -13,7 +13,7 @@ import {
 } from "../../../../src/index.js";
 import { optional } from "../../../../src/flow/dto-wrappers.js";
 import { Budget, BudgetPeriod, BudgetScope, type BudgetHandler } from "../../../../src/index.js";
-import { usd, type Usd, seconds } from "../../../../src/units/index.js";
+import { usd, type Usd, seconds, days } from "../../../../src/units/index.js";
 import { onAgent, onStart, toFinish, toAction, toAgent } from "../../../helpers/flow.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS, TestApplicationDailyBudget } from "../../fixtures/budgets.js";
@@ -92,7 +92,7 @@ export class GateRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "edit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(EditStart)
       .toAgent(EditorAgent),
@@ -137,7 +137,7 @@ export class PatientGateRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "patient-edit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(EditStart)
       .toAgent(PatientEditorAgent),
@@ -179,7 +179,7 @@ const editPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "short-edit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 3 },
   flow: [
     onStart(EditStart)
@@ -211,7 +211,7 @@ export class ShortEditApplication {}
   defaults: { models: { maxTokens: 1000 } },
   name: "cheap-edit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: editPaths,
 })
 export class CheapEditWorkflow {}
