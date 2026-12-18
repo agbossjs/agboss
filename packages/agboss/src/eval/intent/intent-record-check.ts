@@ -6,8 +6,9 @@ import {
   type LedgerFinding,
   type VerifiedRecord,
 } from "../../trust/ledger.js";
-import type { CurrentIntent, IntentCheckContext } from "./intent-check-types.js";
-import { activeCasesOf, baseNodesOf, suiteOf } from "./intent-base-scope.js";
+import type { IntentCheckContext } from "./intent-check-types.js";
+import { citedOf } from "./intent-cited.js";
+import { baseNodesOf, suiteCaseIdsOf } from "./intent-base-scope.js";
 import { whyIntentDoesNotCover, type IntentTarget } from "./intent-scope.js";
 import { ALL_COHORT } from "../suite/cohorts.js";
 
@@ -15,31 +16,6 @@ import { ALL_COHORT } from "../suite/cohorts.js";
  * What the ledger's records that rewrite or retire a guarded item must hold to (#1449): the cited intent change is a
  * signed item that is not retired, and its scope covers what the case was when the base signed it.
  */
-
-/** The intent change file the record cites when it was approved (at its current content, by a signer not revoked) and not retired before the record was signed; why not otherwise. */
-function citedOf(
-  context: IntentCheckContext,
-  record: VerifiedRecord,
-  itemId: string,
-): CurrentIntent | string {
-  const current = context.input.intents.get(itemId);
-  if (current === undefined) return `cites ${itemId}, which no intent change file holds`;
-  const own = context.all.filter((one) => one.entry.itemId === itemId);
-  const signed = own.some(
-    (one) =>
-      one.entry.changeKind !== ChangeKind.Retire &&
-      one.entry.surfaceHash === current.hash &&
-      one.signer.status !== "revoked",
-  );
-  if (!signed)
-    return `cites ${itemId}, which is a draft, or was edited after it was signed, or its signer was revoked: only a signed intent change counts`;
-  const retired = own.find(
-    (one) => one.entry.changeKind === ChangeKind.Retire && one.signer.status !== "revoked",
-  );
-  if (retired !== undefined && context.at(retired) <= context.at(record))
-    return `cites ${itemId}, which was retired before this signature`;
-  return current;
-}
 
 const LABEL_PARTS: ReadonlySet<string> = new Set(["tags", "cohorts", "isInvariant", "security"]);
 
@@ -154,23 +130,16 @@ function citedFinding(
 ): LedgerFinding | undefined {
   const { entry } = record;
   const cited = citedOf(context, record, itemId);
-  if (typeof cited === "string")
-    return ledgerFinding(
-      LedgerCode.IntentNotApproved,
-      `record ${entry.recordId} ${cited}`,
-      whereOf(record),
-    );
+  if (!cited.ok)
+    return ledgerFinding(cited.code, `record ${entry.recordId} ${cited.message}`, whereOf(record));
   const base = before.flatMap((one) => one.entry.cohorts ?? [ALL_COHORT]);
-  const suite = suiteOf(entry.itemId);
   const target: IntentTarget = {
     itemId: entry.itemId,
     cohorts: base,
     nodes: baseNodesOf(context, entry.itemId, before),
-    ...(suite !== undefined && entry.itemId.startsWith("suite-policy:")
-      ? { suiteCaseIds: activeCasesOf(context, record, suite) }
-      : {}),
+    suiteCaseIds: suiteCaseIdsOf(context, record, entry.itemId),
   };
-  const why = whyIntentDoesNotCover(cited.intent, target);
+  const why = whyIntentDoesNotCover(cited.current.intent, target);
   if (why === undefined) return undefined;
   return ledgerFinding(
     LedgerCode.IntentScope,

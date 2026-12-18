@@ -686,6 +686,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the ESLint plugin: tooling", ["src/eslint/**"]),
   ...reviewed(
+    "the part of the OpenTelemetry logs bridge that needs `@opentelemetry/api` as a value (#1610): it reads the active span and builds the `Context` a record is emitted in, two calls of the API; what it hands on is mutated in the shard `logging` (`otel-logs.ts`), and tests/logging/otel-logger-bridge.test.ts and tests/logging/json-logger.test.ts run it against a real context manager and span; no spend, lease, fence or cancel decision",
+    ["src/logging/otel-context.ts"],
+  ),
+  ...reviewed(
+    "the build of the OpenTelemetry sink of `createApp({ loggerProvider })` (#1610): reads two options, loads `otel-context.ts` when one is given and names the framework's version for the instrumentation scope; no spend, lease, fence or cancel decision, and what the sink does with a record is mutated in the shard `logging`; tests/logging/otel-logger-bridge.test.ts runs it with a caller's provider and an adapter, and tests/logging/json-logger.test.ts with a tracer provider alone",
+    ["src/application/log-sink.ts"],
+  ),
+  ...reviewed(
     "the evaluation harness (0.1.2): no spend, fencing or cancel decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests; the protected surface in src/eval/surface is sharded (trust)",
     [
       "src/eval/case-from-execution.ts",
@@ -745,6 +753,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/flow/context/errors.ts",
       "src/flow/context/execution-context.ts",
       "src/flow/context/frame.ts",
+      "src/flow/context/frame-lease.ts",
+      "src/flow/context/frame-trace.ts",
       "src/flow/context/idempotency.ts",
       "src/flow/context/live-context.ts",
       "src/flow/context/runtime-contexts.ts",
@@ -1220,7 +1230,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/inheritance.ts",
       "src/pii/kinds.ts",
       "src/pii/masking.ts",
-      "src/pii/masked-logger.ts",
       "src/pii/message-mask.ts",
       "src/pii/observability-mask.ts",
       "src/pii/pii-policy.decorator.ts",
@@ -1257,6 +1266,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ]),
   ...reviewed("re-exports the public infrastructure types and stores", [
     "src/public/infrastructure.ts",
+    "src/public/logging.ts",
   ]),
   ...reviewed(
     "the virtual worker of an eval attempt (#884): a second claimer over the attempt's in-memory child queue, so a child bound for another worker runs inside the attempt; no store of a real deployment, so no spend, lease, fence or cancel decision of a run in production (the queue's claim and the child's own end are mutated where they live); covered by tests/eval/eval-virtual-worker.test.ts",

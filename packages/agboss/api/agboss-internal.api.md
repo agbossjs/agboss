@@ -8,6 +8,7 @@ import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
+import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
 import { Graph } from '@langchain/core/runnables/graph';
 import { inspect } from 'node:util';
@@ -96,6 +97,7 @@ export interface AppDepsOptions {
     // (undocumented)
     readonly container?: ContainerOptions;
     readonly gateway?: ModelGateway;
+    readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly providerFetch?: ProviderFetch;
@@ -1897,7 +1899,7 @@ export interface FailureFacts {
     readonly drift?: DriftClassification | undefined;
     // (undocumented)
     readonly expectation: ExpectationChange;
-    readonly itemId?: string;
+    readonly itemId?: string | undefined;
     // (undocumented)
     readonly judgeUnreliable?: boolean;
     readonly manifestChanged: boolean;
@@ -2485,7 +2487,7 @@ export function intentSurfaceOf(intent: IntentChange): Surface;
 // @public
 export interface IntentTarget {
     readonly cohorts: readonly string[];
-    readonly itemId?: string;
+    readonly itemId?: string | undefined;
     readonly nodes?: readonly string[] | undefined;
     readonly suiteCaseIds?: readonly string[] | undefined;
 }
@@ -2807,6 +2809,7 @@ export enum LedgerCode {
     ChainBroken = "eval.approval-chain-broken",
     // (undocumented)
     Forked = "eval.approval-forked",
+    IntentAfterRecord = "eval.intent-after-record",
     IntentChain = "eval.intent-chain",
     IntentCoversInvariant = "eval.intent-covers-invariant",
     IntentEdited = "eval.intent-edited",

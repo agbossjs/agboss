@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import * as expectations from "../../scripts/stryker-ranges-cli-expectations.mjs";
 import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
+import * as checkShards from "../../scripts/stryker-ranges-cli-checks.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -40,14 +41,7 @@ export const SHARDS = {
       functionOf("src/cli.ts", "function streamTo("),
     ],
   },
-  // #1485: what decides that an `@agboss/*` package is the framework's own build — the lockfile readers, the claims a
-  // statement must make, the Sigstore glue, the stage and its signed exceptions. A claim that is not checked is a
-  // compromised package that passes the gate. `network-ports.ts` only declares the two ports the stage's network
-  // calls go through and is reviewed in `tests/docs/non-sharded-src.ts`
-  "supply-chain": {
-    configFile: "vitest.mutation-supply-chain.config.ts",
-    mutate: ["src/supply-chain/*.ts", "!src/supply-chain/network-ports.ts"],
-  },
+  "supply-chain": checkShards.supplyChainShard(),
   // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
   // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):
   // a mutant no test kills widens the subset, and code outside it is run by a pull request's gate instead of deferred
@@ -57,6 +51,7 @@ export const SHARDS = {
       "src/eval/source-digest/{grammar,grammar-*,bare-names,framework-names,opaque,unvouched,sourced,types}.ts",
     ],
   },
+  "raw-console": checkShards.rawConsoleShard(),
   // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
   // way to change what a case reaches and keep its digest
   "source-digest-closure": {
@@ -156,6 +151,7 @@ export const SHARDS = {
       "src/eval/deprecate-cli.ts",
       "src/eval/find-provenance-cli.ts",
       "src/eval/intent-attribution.ts",
+      "src/eval/intent-clock.ts",
       "src/eval/intent-files.ts",
       "src/eval/intent-scope-facts.ts",
       "src/eval/judge-fixtures-cli.ts",

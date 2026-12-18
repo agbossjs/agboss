@@ -569,7 +569,10 @@ describe("enforces base nodes in gate check --pr (#1589)", () => {
           changeKind: ChangeKind.Structural,
           ...more,
         },
-        batch: { batchId: `b${String(batchAt)}`, timestamp: "T" },
+        batch: {
+          batchId: `b${String(batchAt)}`,
+          timestamp: new Date(Date.UTC(2026, 11, 14, 15, 0, batchAt)).toISOString(),
+        },
         signer: { id: "a", status: "active" },
       },
     ] as const;

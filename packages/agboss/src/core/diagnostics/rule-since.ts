@@ -109,6 +109,7 @@ export const SINCE_TEXT = `
 0.1.4:
   limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
   retention.unbounded-storage
+  pii.timeout-invalid
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

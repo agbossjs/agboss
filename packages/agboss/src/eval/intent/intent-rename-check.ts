@@ -46,8 +46,8 @@ export function renameMovedWhy(
   // Stryker disable next-line ArrayDeclaration: equivalent: no cohort is named "Stryker was here", so a new item with no cohorts holds none of the old item's either way
   if (!base.every((cohort) => (renamed.cohorts ?? []).includes(cohort)))
     return `${renamed.itemId} must be in every cohort the old item was in`;
-  const baseNodes = live.flatMap((one) => one.nodes ?? []);
-  if (!baseNodes.every((node) => (renamed.nodes ?? []).includes(node)))
+  const kept = new Set(renamed.nodes);
+  if (!live.flatMap((one) => one.nodes ?? []).every((node) => kept.has(node)))
     return `${renamed.itemId} must run every node the old item did`;
   const moves = live
     .map((one) => semanticMovesOf(renamed.itemKind, one.parts, renamed.parts))

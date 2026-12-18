@@ -114,6 +114,7 @@ export const PII_POLICY_KEYS = optionKeys<DeclarativePiiPolicyOptions | CustomPi
   "previousSecret",
   "deps",
   "action",
+  "timeout",
 ]);
 
 export const FILE_POLICY_KEYS = optionKeys<FilePolicyOptions>()([

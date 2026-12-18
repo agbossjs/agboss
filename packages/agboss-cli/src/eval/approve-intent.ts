@@ -15,6 +15,7 @@ import {
 import { textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import type { Analysis } from "./approve-analysis.js";
+import { requireClockAfterIntent } from "./intent-clock.js";
 
 /**
  * What `eval approve` and `eval deprecate` ask of a change of what is right (#1449): it is signed under an approved
@@ -43,9 +44,13 @@ export function baseNodesOf(
   now: readonly string[] | undefined,
 ): readonly string[] | undefined {
   if (heads.length === 0) return now;
-  const nodes = heads.map((one) => one.entry.nodes ?? now);
-  if (nodes.some((one) => one === undefined)) return undefined;
-  return [...new Set(nodes.flatMap((one) => one ?? []))].sort();
+  const union = new Set<string>();
+  for (const one of heads) {
+    const own = one.entry.nodes ?? now;
+    if (own === undefined) return undefined;
+    for (const node of own) union.add(node);
+  }
+  return [...union].sort();
 }
 
 /** The cases of a suite signed and not retired: what retiring the suite's policy leaves unguarded. */
@@ -119,6 +124,7 @@ export function approvedIntentOf(
   context: CommandContext,
   found: Analysis,
   command: string,
+  now: Date = new Date(),
 ): { readonly itemId: string; readonly current: CurrentIntent } | undefined {
   const given = textOption(context.values, "intent");
   if (given === undefined) return undefined;
@@ -144,6 +150,7 @@ export function approvedIntentOf(
       "eval.intent-scope",
       `agboss ${command}: ${itemId}: ${problems.join("; ")}`,
     );
+  requireClockAfterIntent(found, { itemId, hash: current.hash }, command, now);
   return { itemId, current };
 }
 
@@ -165,18 +172,17 @@ export function requireCovered(
     return miss === undefined ? [] : [{ item: one, miss }];
   });
   const cohorts = misses.filter((one) => one.miss.dimension === "cohorts").map((one) => one.item);
-  const others = misses.filter((one) => one.miss.dimension !== "cohorts");
   if (cohorts.length > 0)
     throw new CliError(
       "usage",
       "eval.intent-scope",
       `agboss ${command}: the scope of ${intent.itemId} (${intent.current.intent.scope.cohorts.join(", ")}) does not cover the cohorts ${cohorts.map((one) => `${one.itemId} had when it was approved (${one.baseCohorts.join(", ")})`).join("; ")}`,
     );
-  if (others.length > 0)
+  if (misses.length > 0)
     throw new CliError(
       "usage",
       "eval.intent-scope",
-      `agboss ${command}: the scope of ${intent.itemId} does not cover ${others.map((one) => `${one.item.itemId}: its scope ${one.miss.why}`).join("; ")}`,
+      `agboss ${command}: the scope of ${intent.itemId} does not cover ${misses.map((one) => `${one.item.itemId}: its scope ${one.miss.why}`).join("; ")}`,
     );
 }
 

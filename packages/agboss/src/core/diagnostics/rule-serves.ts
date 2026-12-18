@@ -99,7 +99,7 @@ shape:
   mesh.peer-without-keys model.no-tool-calling observer.no-hooks observer.not-an-observer
   observer.unknown-hook channel.poll-handler-missing channel.poll-interval-required
   channel.poll-interval-too-short pause.remind-before-invalid
-  pause.remind-before-working-without-working-timeout pii.conflicting-rules pii.duplicate-target
+  pause.remind-before-working-without-working-timeout pii.conflicting-rules pii.duplicate-target pii.timeout-invalid
   pii.exclude-not-inherited pii.kind-needs-model pii.missing-refusal pii.original-file
   pii.redacted-needs-kinds pii.unused-refusal prompt.bare-text prompt.input-in-instructions
   prompt.invalid-variable prompt.missing-file prompt.path-as-text prompt.secret-in-instructions

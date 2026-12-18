@@ -3,13 +3,11 @@ import type { IntentCheckContext } from "./intent-check-types.js";
 
 /** What an item was when the base signed it, for the scope of an intent change (#1589): its nodes, and the cases of its suite. */
 
+const POLICY = "suite-policy:";
+
 /** The suite a `case:<suite>/<case>` or a `suite-policy:<suite>` belongs to. */
-export const suiteOf = (itemId: string): string | undefined => {
-  if (itemId.startsWith("suite-policy:")) return itemId.slice("suite-policy:".length);
-  if (!itemId.startsWith("case:")) return undefined;
-  const name = itemId.slice("case:".length);
-  return name.includes("/") ? name.slice(0, name.indexOf("/")) : undefined;
-};
+export const suiteOf = (itemId: string): string | undefined =>
+  itemId.startsWith(POLICY) ? itemId.slice(POLICY.length) : /^case:([^/]+)\//u.exec(itemId)?.[1];
 
 /** The nodes of the records an item had when the base signed it: what they recorded, else what the base's source says; none when one cannot be known. */
 export function baseNodesOf(
@@ -19,14 +17,17 @@ export function baseNodesOf(
 ): readonly string[] | undefined {
   const suite = suiteOf(itemId);
   const fallback = context.input.fallbackNodes;
-  const nodes = before.map(
-    (one) =>
+  const union = new Set<string>();
+  if (before.length === 0) return undefined;
+  for (const one of before) {
+    const own =
       one.entry.nodes ??
       fallback?.get(one.entry.itemId) ??
-      (suite === undefined ? undefined : fallback?.get(`suite-policy:${suite}`)),
-  );
-  if (nodes.length === 0 || nodes.some((one) => one === undefined)) return undefined;
-  return [...new Set(nodes.flatMap((one) => one ?? []))].sort();
+      (suite === undefined ? undefined : fallback?.get(`${POLICY}${suite}`));
+    if (own === undefined) return undefined;
+    for (const node of own) union.add(node);
+  }
+  return [...union].sort();
 }
 
 /** Every case of the suite that was signed and not retired before the record: what retiring the suite's policy leaves without a guard. */
@@ -47,3 +48,13 @@ export function activeCasesOf(
     .map(([id]) => id)
     .sort();
 }
+
+/** For a suite's policy: the cases of its suite that were signed and not retired before the record; none for any other item. */
+export const suiteCaseIdsOf = (
+  context: IntentCheckContext,
+  record: VerifiedRecord,
+  itemId: string,
+): readonly string[] | undefined =>
+  itemId.startsWith(POLICY)
+    ? activeCasesOf(context, record, itemId.slice(POLICY.length))
+    : undefined;
