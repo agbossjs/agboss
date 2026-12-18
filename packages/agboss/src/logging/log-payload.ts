@@ -206,6 +206,16 @@ export function maskedNow(
   }
 }
 
+/** Whether the mask left `MASK_FAILED` in a string of `payload`. */
+function hasMaskFailed(payload: LogPayload): boolean {
+  let isFailed = false;
+  mappedStrings(payload, (text) => {
+    if (text === MASK_FAILED) isFailed = true;
+    return text;
+  });
+  return isFailed;
+}
+
 /** The payload masked with whatever the policies take to find a value (a project's detector may wait). */
 export async function maskedLater(
   mask: ObservabilityMask,
@@ -223,7 +233,9 @@ export async function maskedLater(
               String(await mask.value(sensitive === undefined ? key : sensitive.maskNow(key))),
             )) as LogAttributes,
           };
-    return checkedPayload(await mask.value(keyed), payload);
+    const masked = checkedPayload(await mask.value(keyed), payload);
+    // a mask that gave up on a string (#1685) fails the whole entry, as one that throws does (#1610)
+    return hasMaskFailed(masked) ? failedPayload(payload) : masked;
   } catch {
     return failedPayload(payload);
   }
