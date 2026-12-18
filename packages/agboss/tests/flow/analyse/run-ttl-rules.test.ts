@@ -30,6 +30,7 @@ import {
 } from "../../../src/application/run-ttl.js";
 import type { AssembledWorkflow } from "../../../src/workflow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { onStart } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
@@ -279,11 +280,11 @@ const assembled = (
     readonly threadTtl?: Ttl.Forever | Milliseconds;
   },
 ): AssembledWorkflow =>
-  ({
+  asFixture<AssembledWorkflow>({
     config: { name },
     graph: { type: workflowOf(spec) },
     ...(memories === undefined ? {} : { memories }),
-  }) as unknown as AssembledWorkflow;
+  });
 
 const memoryEntry = (
   type: Class,
