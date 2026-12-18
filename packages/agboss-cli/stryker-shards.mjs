@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import * as expectations from "../../scripts/stryker-ranges-cli-expectations.mjs";
 import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
 import * as checkShards from "../../scripts/stryker-ranges-cli-checks.mjs";
+import { operatorShard } from "../../scripts/stryker-ranges-cli-operator.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -242,22 +243,8 @@ export const SHARDS = {
       "src/eval/shadow-report.ts",
     ],
   },
-  // #1624: the operator commands — what each says it will not do without a confirmation, the actor and the override of
-  // an owner, the id of a pause that is not shown unless asked, the duration flag, what a refusal of the application is
-  // as the CLI tells it (a usage error or a conflict, never an internal one)
-  operator: {
-    configFile: "vitest.mutation-operator.config.ts",
-    mutate: [
-      "src/cli/duration-option.ts",
-      "src/cli/operator-options.ts",
-      "src/operator/refusals.ts",
-      "src/operator/plan.ts",
-      "src/pauses-answer.ts",
-      "src/pauses-change.ts",
-      "src/pauses.ts",
-      "src/threads.ts",
-    ],
-  },
+  // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
+  operator: operatorShard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
   "eval-gates": evalShards.evalGatesShard(),
   "eval-triage": evalShards.evalTriageShard(),
