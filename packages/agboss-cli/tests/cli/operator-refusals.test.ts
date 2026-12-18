@@ -134,5 +134,8 @@ describe("operatorErrorOf: what passes as it is", () => {
 
     expect(operatorErrorOf(unknown)).toBe(unknown);
     expect(operatorErrorOf(forced)).not.toBe(forced);
+    // a plain error that only carries a code of the table is not the application's
+    const carrying = Object.assign(new Error("x"), { code: "pause.closed" });
+    expect(operatorErrorOf(carrying)).toBe(carrying);
   });
 });

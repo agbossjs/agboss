@@ -57,9 +57,9 @@ const AS_REFUSED: ReadonlySet<string> = new Set([
 
 /** The CLI's own error for a refusal of the application; the error itself when it is none the table knows. */
 export function operatorErrorOf(error: unknown, command?: "stop"): unknown {
-  // a CliError is no AGBossError: it passes with every other error that is not the application's
+  // what is not the application's (a CliError, a plain error, a text) passes as it is, whatever it carries
   if (!(error instanceof AGBossError)) return error;
-  const refusal = REFUSALS.get(String(Reflect.get(error.constructor, "code")));
+  const refusal = REFUSALS.get(error.code);
   if (refusal === undefined) return error;
   const mapped = refusal(error.message);
   return command === "stop" && AS_REFUSED.has(mapped.code)

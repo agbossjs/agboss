@@ -62,8 +62,7 @@ function callerOf(context: CommandContext, command: string) {
 
 /** `--mode`: how the step in flight is treated (the parser holds it to the modes: its `choices`). */
 function modeOf(context: CommandContext): { readonly mode?: InterruptMode } {
-  const given = textOption(context.values, "mode");
-  const mode = given === undefined ? undefined : MODE_BY_TEXT.get(given);
+  const mode = MODE_BY_TEXT.get(String(textOption(context.values, "mode")));
   return mode === undefined ? {} : { mode };
 }
 

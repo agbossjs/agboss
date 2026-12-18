@@ -201,9 +201,11 @@ describe("pauseCallerOf", () => {
     ).toBe(
       "pass --answered-by <actor> (a channel's pause) or --owner <ownerId> (an owner's pause), not both — see agboss help pauses answer",
     );
-    expect(refusal(() => pauseCallerOf(contextOf({ org: "ops" }), "pauses answer")).message).toBe(
+    const orphan = refusal(() => pauseCallerOf(contextOf({ org: "ops" }), "pauses answer"));
+    expect(orphan.message).toBe(
       "option --org needs --answered-by <actor> — see agboss help pauses answer",
     );
+    expect(orphan.code).toBe("usage.option-value");
     expect(refusal(() => pauseCallerOf(contextOf({ owner: "bad\nowner" }), "c")).message).toContain(
       "--owner",
     );
