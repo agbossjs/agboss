@@ -1,5 +1,6 @@
 import { redactedFilesIn } from "../a2a/files/a2a-file-scrub.js";
 import type { LogAttributes, LogAttributeValue } from "../infrastructure/logger.js";
+import { MASK_FAILED } from "../pii/detector-timeout.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
 import { mappedStrings } from "../pii/strings.js";
@@ -11,8 +12,7 @@ import { mappedStrings } from "../pii/strings.js";
  * mask that throws or answers with the wrong shape leaves `MASK_FAILED`, never the raw values.
  */
 
-/** What an entry's text and attributes become when the mask throws or answers with a wrong shape. */
-export const MASK_FAILED = "<masked: the PII mask failed>";
+export { MASK_FAILED };
 
 /** The text and attributes of one call. */
 export interface LogPayload {

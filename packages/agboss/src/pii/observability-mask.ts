@@ -5,7 +5,8 @@ import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import type { Milliseconds } from "../units/index.js";
-import { detectorTimeoutOf } from "./detector-timeout.js";
+import type { Clock } from "../infrastructure/clock.js";
+import { detectorTimeoutOf, MASK_FAILED, SYSTEM_CLOCK } from "./detector-timeout.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { DetectionMode } from "./runtime-policy.js";
 import { mappedStrings, mappedStringsAsync } from "./strings.js";
@@ -127,20 +128,67 @@ const parsedJson = (text: string): { readonly value: unknown } | undefined => {
   }
 };
 
+/**
+ * The text mask of one walk over a value (#1685): one deadline for the whole walk, not one per string. Once it
+ * passes, or a detector throws, every string still to mask is `MASK_FAILED` at once — the shape of the value
+ * stays, no raw text is shown — and what the stuck detector answers later is swallowed.
+ */
+function boundedWalk(
+  set: PiiPolicySet,
+  clock: Clock,
+): { readonly mask: (item: string) => Promise<string>; readonly end: () => void } {
+  const stop = new AbortController();
+  let isFailed = false;
+  let fail = (): void => undefined;
+  const expired = new Promise<string>((resolve) => {
+    fail = () => {
+      isFailed = true;
+      resolve(MASK_FAILED);
+    };
+  });
+  // only a project's detector may be slow: formats answer at once
+  const isBounded = set.policies.some((policy) => isCustomPolicy(policy.meta));
+  if (isBounded)
+    void clock.sleep(detectorTimeoutOf(set), stop.signal).then(() => {
+      if (!stop.signal.aborted) fail();
+    });
+  const masked = (item: string): Promise<string> =>
+    set.mask(item, {}, DetectionMode.WithoutModel).then(
+      (found) => found.masked.text,
+      () => {
+        fail();
+        return MASK_FAILED;
+      },
+    );
+  return {
+    mask: (item) => {
+      if (item === "") return Promise.resolve(item);
+      if (isFailed) return Promise.resolve(MASK_FAILED);
+      return isBounded ? Promise.race([masked(item), expired]) : masked(item);
+    },
+    end: () => {
+      stop.abort();
+    },
+  };
+}
+
 /** The mask of a workflow's observability: its policies, and the context classes of its application. */
 export function observabilityMaskOf(
   set: PiiPolicySet,
   contexts?: ObservedContexts,
+  clock: Clock = SYSTEM_CLOCK,
 ): ObservabilityMask {
   const text = (line: string): string => set.maskNow(line);
-  const maskText = async (item: string): Promise<string> =>
-    (await set.mask(item, {}, DetectionMode.WithoutModel)).masked.text;
   // a file's bytes are never shown, whatever the policies (#899 §0)
   const value = async (data: unknown): Promise<unknown> => {
     const shown = redactedFilesIn(data);
-    return set.isEmpty
-      ? shown
-      : mappedStringsAsync(await withMaskedMessages(shown, maskText), maskText);
+    if (set.isEmpty) return shown;
+    const walk = boundedWalk(set, clock);
+    try {
+      return await mappedStringsAsync(await withMaskedMessages(shown, walk.mask), walk.mask);
+    } finally {
+      walk.end();
+    }
   };
   return {
     value,
