@@ -1,32 +1,13 @@
-import { Injectable } from "../components/decorators.js";
-import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
-import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import { erasing, erasedRootQueue } from "./in-memory-erase.js";
-import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { stepOf } from "./in-memory-step.js";
-import { mayClaimRoot, type RootClaimEligibility } from "./root-claim.js";
+import type { RootClaimEligibility } from "./root-claim.js";
 import {
-  claimedRoot,
-  isKeyExpired,
-  rootClaimOrder,
-  rootCountsOf,
-  sameFingerprint,
-  sameKey,
-  withoutKey,
   type EnqueueRootOutcome,
   type RootExecutionQueueCounts,
   type RunningRootPage,
 } from "./root-queue-results.js";
-import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
-export type {
-  EnqueueRootOutcome,
-  RootClaimEligibility,
-  RootExecutionQueueCounts,
-  RunningRootPage,
-};
+export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
 export type { RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
@@ -116,6 +97,17 @@ export abstract class RootExecutionQueueRepository {
     executionId: string,
     claimedAt: Date,
   ): Promise<boolean>;
+  /**
+   * Ends a claim whatever instance made it — the recovery sweep's: a worker died after it began the root and a sweep continued
+   * the tree, so the claimer's own end never came. Only while the row is still the claim made at `claimedAt` (`Running`);
+   * `false` when it is not. The row is `status`, ended now.
+   */
+  abstract completeIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    status: ExecutionRecordStatus,
+  ): Promise<boolean>;
   /** Ends a root this instance claimed (`Running`, its `instanceId`); `false` when it is not this instance's running root. */
   abstract completeByTenantIdAndExecutionId(
     tenantId: string,
@@ -147,242 +139,4 @@ export abstract class RootExecutionQueueRepository {
   watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
   /** Tells the workers a root was queued (PostgreSQL `NOTIFY`): called after `enqueue`. Optional. */
   notifyWorkAvailable?(): Promise<void>;
-}
-
-/** Whether the key of an in-memory row is one of a queued row the claim may take. */
-const isClaimable = (root: QueuedRootExecution, eligibility: RootClaimEligibility | undefined) =>
-  root.status === ExecutionRecordStatus.Queued &&
-  root.erased !== true &&
-  mayClaimRoot(root, eligibility);
-
-/**
- * The built-in default: the queue in this instance's memory — every operation is one synchronous step, so it is atomic.
- * The instances of one test share it (`testWith(App, { instances: 2 })`).
- */
-@Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
-export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepository {
-  /** What the store keeps of a person (#1470, ADR-0037). */
-  static readonly dataMap = ROOT_EXECUTION_QUEUE_DATA_MAP;
-
-  constructor(
-    private readonly clock: Clock,
-    private readonly applicationContext: ApplicationContext,
-    private readonly database: InMemoryDatabase,
-  ) {
-    super();
-  }
-
-  /** The same queue as another instance sees it. */
-  asWorker(instanceId: string): InMemoryRootExecutionQueueRepository {
-    const context = applicationContextAs(this.applicationContext, instanceId);
-    return new InMemoryRootExecutionQueueRepository(this.clock, context, this.database);
-  }
-
-  ping(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome> {
-    return stepOf(() => this.#enqueued(root));
-  }
-
-  #enqueued(root: QueuedRootExecution): EnqueueRootOutcome {
-    const { rootQueue, treeFences } = this.database;
-    if (treeFences.get(treeKeyOf(root.tenantId, root.executionId))?.erasedAt !== undefined)
-      return { kind: "erased" };
-    const key = treeKeyOf(root.tenantId, root.executionId);
-    const same = rootQueue.get(key);
-    if (same !== undefined) return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
-    if (root.idempotencyKeyDigest !== undefined) {
-      const found = this.#keyed(root);
-      if (found !== undefined) return found;
-    }
-    const row: QueuedRootExecution = {
-      ...root,
-      status: ExecutionRecordStatus.Queued,
-      instanceId: undefined,
-      claimedAt: undefined,
-      endedAt: undefined,
-    };
-    rootQueue.set(key, row);
-    for (const wake of this.database.rootQueueWatchers) wake();
-    return { kind: "enqueued", row };
-  }
-
-  /** The outcome of a business key a stored row holds; a key that ran out is cleared on its row, and is none. */
-  #keyed(root: QueuedRootExecution): EnqueueRootOutcome | undefined {
-    const now = this.clock.now();
-    for (const [key, stored] of this.database.rootQueue) {
-      if (!sameKey(stored, root)) continue;
-      if (isKeyExpired(stored, now)) {
-        this.database.rootQueue.set(key, withoutKey(stored));
-        continue;
-      }
-      // an erased root's row — tombstoned, or its tree's fence already erased — is refused, never replayed
-      if (stored.erased === true || this.#isTreeErased(stored)) return { kind: "erased" };
-      return sameFingerprint(stored, root)
-        ? { kind: "replayed", row: stored }
-        : { kind: "conflict" };
-    }
-    return undefined;
-  }
-
-  #isTreeErased(root: QueuedRootExecution): boolean {
-    const fence = this.database.treeFences.get(treeKeyOf(root.tenantId, root.executionId));
-    return fence?.erasedAt !== undefined;
-  }
-
-  findByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-  ): Promise<QueuedRootExecution | undefined> {
-    return Promise.resolve(this.database.rootQueue.get(treeKeyOf(tenantId, executionId)));
-  }
-
-  claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined> {
-    return stepOf(() => {
-      const [first] = [...this.database.rootQueue.values()]
-        .filter((root) => isClaimable(root, eligibility))
-        .sort(rootClaimOrder);
-      if (first === undefined) return undefined;
-      const claimed = claimedRoot(first, this.applicationContext.instanceId, this.clock.now());
-      this.database.rootQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
-      return claimed;
-    });
-  }
-
-  requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {
-    return stepOf(() => {
-      const key = treeKeyOf(tenantId, executionId);
-      const stored = this.database.rootQueue.get(key);
-      if (
-        stored?.status !== ExecutionRecordStatus.Running ||
-        stored.claimedAt?.getTime() !== claimedAt.getTime()
-      )
-        return false;
-      this.database.rootQueue.set(key, {
-        ...stored,
-        status: ExecutionRecordStatus.Queued,
-        instanceId: undefined,
-        claimedAt: undefined,
-      });
-      for (const wake of this.database.rootQueueWatchers) wake();
-      return true;
-    });
-  }
-
-  completeByTenantIdAndExecutionId(
-    tenantId: string,
-    executionId: string,
-    status: ExecutionRecordStatus,
-  ): Promise<boolean> {
-    return stepOf(() => {
-      const key = treeKeyOf(tenantId, executionId);
-      const stored = this.database.rootQueue.get(key);
-      if (
-        stored?.status !== ExecutionRecordStatus.Running ||
-        stored.instanceId !== this.applicationContext.instanceId
-      )
-        return false;
-      this.database.rootQueue.set(key, { ...stored, status, endedAt: this.clock.now() });
-      return true;
-    });
-  }
-
-  withdrawQueuedByThread(
-    tenantId: string,
-    threadId: string,
-  ): Promise<readonly QueuedRootExecution[]> {
-    return stepOf(() =>
-      [...this.database.rootQueue.values()]
-        .filter(
-          (root) =>
-            root.tenantId === tenantId &&
-            root.threadId === threadId &&
-            root.status === ExecutionRecordStatus.Queued,
-        )
-        .map((root) => this.#withdrawn(root)),
-    );
-  }
-
-  withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
-    return stepOf(() => {
-      const stored = this.database.rootQueue.get(treeKeyOf(tenantId, executionId));
-      if (stored?.status !== ExecutionRecordStatus.Queued) return false;
-      this.#withdrawn(stored);
-      return true;
-    });
-  }
-
-  /** Removes a queued row — or, with a business key, keeps it `Cancelled` with no payload; the row as it was. */
-  #withdrawn(root: QueuedRootExecution): QueuedRootExecution {
-    const key = treeKeyOf(root.tenantId, root.executionId);
-    if (root.idempotencyKeyDigest === undefined) this.database.rootQueue.delete(key);
-    else
-      this.database.rootQueue.set(key, {
-        ...root,
-        status: ExecutionRecordStatus.Cancelled,
-        payload: null,
-        endedAt: this.clock.now(),
-      });
-    return root;
-  }
-
-  releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        if (root.experimentId !== experimentId || root.status !== ExecutionRecordStatus.Queued)
-          continue;
-        count += 1;
-        if (root.isShadowDryRun === true) this.database.rootQueue.delete(key);
-        else this.database.rootQueue.set(key, { ...root, targetBuildId: undefined });
-      }
-      return count;
-    });
-  }
-
-  findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
-    const running = [...this.database.rootQueue.entries()]
-      .filter(([key, root]) => root.status === ExecutionRecordStatus.Running && key > (after ?? ""))
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-    const page = running.slice(0, limit);
-    const last = page.at(-1);
-    return Promise.resolve({
-      items: page.map(([, root]) => root),
-      ...(running.length > limit && last !== undefined ? { nextCursor: last[0] } : {}),
-    });
-  }
-
-  deleteExpiredBefore(cutoff: Date): Promise<number> {
-    return stepOf(() => {
-      let count = 0;
-      for (const [key, root] of [...this.database.rootQueue]) {
-        const isEnded = root.endedAt !== undefined && root.endedAt.getTime() < cutoff.getTime();
-        const isKept =
-          root.idempotencyKeyDigest !== undefined && !isKeyExpired(root, cutoff);
-        if (!isEnded || isKept) continue;
-        this.database.rootQueue.delete(key);
-        count += 1;
-      }
-      return count;
-    });
-  }
-
-  countByStatus(): Promise<RootExecutionQueueCounts> {
-    return Promise.resolve(rootCountsOf(this.database.rootQueue.values()));
-  }
-
-  override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
-    this.database.rootQueueWatchers.add(onQueued);
-    return Promise.resolve({
-      close: () => {
-        this.database.rootQueueWatchers.delete(onQueued);
-        return Promise.resolve();
-      },
-    });
-  }
-
-  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
-  readonly eraseData = erasing(() => this.database, erasedRootQueue);
 }

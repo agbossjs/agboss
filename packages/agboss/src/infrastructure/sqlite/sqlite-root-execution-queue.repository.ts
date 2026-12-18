@@ -19,8 +19,10 @@ import type { RootClaimEligibility } from "../root-claim.js";
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { CountRow, dateOf, eligibleRootSql, rootOf } from "./sqlite-root-queue-rows.js";
+import { eligibleRootSql, rootOf } from "./sqlite-root-queue-rows.js";
 import { savedRoot } from "./sqlite-root-queue-save.js";
+import { countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
+import { withdrawnOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
  * `RootExecutionQueueRepository` on the application's SQLite file (#1614): one row per accepted root. A claim reads the
@@ -95,19 +97,26 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {
-    const { changes } = this.connection.database
-      .prepare(
-        `UPDATE root_execution_queue SET status = ?, instance_id = NULL, claimed_at = NULL
-         WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
-      )
-      .run(
-        ExecutionRecordStatus.Queued,
-        tenantId,
-        executionId,
-        ExecutionRecordStatus.Running,
-        claimedAt.getTime(),
-      );
-    return Promise.resolve(Number(changes) === 1);
+    return this.#updated(
+      `UPDATE root_execution_queue SET status = ?, instance_id = NULL, claimed_at = NULL
+       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
+      [ExecutionRecordStatus.Queued, tenantId, executionId],
+      [ExecutionRecordStatus.Running, claimedAt.getTime()],
+    );
+  }
+
+  completeIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    status: ExecutionRecordStatus,
+  ): Promise<boolean> {
+    return this.#updated(
+      `UPDATE root_execution_queue SET status = ?, ended_at = ?
+       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND claimed_at = ?`,
+      [status, this.clock.now().getTime(), tenantId, executionId],
+      [ExecutionRecordStatus.Running, claimedAt.getTime()],
+    );
   }
 
   completeByTenantIdAndExecutionId(
@@ -115,19 +124,21 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     executionId: string,
     status: ExecutionRecordStatus,
   ): Promise<boolean> {
-    const { changes } = this.connection.database
-      .prepare(
-        `UPDATE root_execution_queue SET status = ?, ended_at = ?
-         WHERE tenant_id = ? AND execution_id = ? AND status = ? AND instance_id = ?`,
-      )
-      .run(
-        status,
-        this.clock.now().getTime(),
-        tenantId,
-        executionId,
-        ExecutionRecordStatus.Running,
-        this.applicationContext.instanceId,
-      );
+    return this.#updated(
+      `UPDATE root_execution_queue SET status = ?, ended_at = ?
+       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND instance_id = ?`,
+      [status, this.clock.now().getTime(), tenantId, executionId],
+      [ExecutionRecordStatus.Running, this.applicationContext.instanceId],
+    );
+  }
+
+  /** `true` when `sql`, run with the SET values and then the WHERE values, changed exactly one row. */
+  #updated(
+    sql: string,
+    first: readonly (string | number)[],
+    then: readonly (string | number)[],
+  ): Promise<boolean> {
+    const { changes } = this.connection.database.prepare(sql).run(...first, ...then);
     return Promise.resolve(Number(changes) === 1);
   }
 
@@ -135,53 +146,13 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     tenantId: string,
     threadId: string,
   ): Promise<readonly QueuedRootExecution[]> {
-    const { database } = this.connection;
     const at = this.clock.now().getTime();
-    return Promise.resolve(
-      this.connection.transaction(() => {
-        const rows = database
-          .prepare(
-            "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND thread_id = ? AND status = ?",
-          )
-          .all(tenantId, threadId, ExecutionRecordStatus.Queued)
-          .map(rootOf);
-        for (const row of rows) this.#withdrawn(row, at);
-        return rows;
-      }),
-    );
+    return Promise.resolve(withdrawnOfThread(this.connection, at, { tenantId, threadId }));
   }
 
   withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean> {
     const at = this.clock.now().getTime();
-    return Promise.resolve(
-      this.connection.transaction(() => {
-        const row = this.connection.database
-          .prepare(
-            "SELECT * FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ? AND status = ?",
-          )
-          .get(tenantId, executionId, ExecutionRecordStatus.Queued);
-        if (row === undefined) return false;
-        this.#withdrawn(rootOf(row), at);
-        return true;
-      }),
-    );
-  }
-
-  /** A queued row removed — or, with a business key, kept `Cancelled` with no payload. */
-  #withdrawn(root: QueuedRootExecution, at: number): void {
-    const { database } = this.connection;
-    if (root.idempotencyKeyDigest === undefined) {
-      database
-        .prepare("DELETE FROM root_execution_queue WHERE tenant_id = ? AND execution_id = ?")
-        .run(root.tenantId, root.executionId);
-      return;
-    }
-    database
-      .prepare(
-        `UPDATE root_execution_queue SET status = ?, payload = NULL, ended_at = ?
-         WHERE tenant_id = ? AND execution_id = ?`,
-      )
-      .run(ExecutionRecordStatus.Cancelled, at, root.tenantId, root.executionId);
+    return Promise.resolve(withdrawnRoot(this.connection, at, { tenantId, executionId }));
   }
 
   releasePinnedBuildForExperiment(experimentId: string): Promise<number> {
@@ -205,21 +176,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
-    const rows = this.connection.database
-      .prepare(
-        `SELECT * FROM root_execution_queue WHERE status = ? AND (tenant_id || char(0) || execution_id) > ?
-         ORDER BY tenant_id, execution_id LIMIT ?`,
-      )
-      .all(ExecutionRecordStatus.Running, after ?? "", limit + 1)
-      .map(rootOf);
-    const items = rows.slice(0, limit);
-    const last = items.at(-1);
-    return Promise.resolve({
-      items,
-      ...(rows.length > limit && last !== undefined
-        ? { nextCursor: `${last.tenantId}\u0000${last.executionId}` }
-        : {}),
-    });
+    return Promise.resolve(runningPageOf(this.connection.database, limit, after));
   }
 
   deleteExpiredBefore(cutoff: Date): Promise<number> {
@@ -236,22 +193,15 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
 
   /** One aggregate over the claims index's `status` prefix: the queued and the running rows only. */
   countByStatus(): Promise<RootExecutionQueueCounts> {
-    const { Queued, Running } = ExecutionRecordStatus;
-    const row = this.connection.database
-      .prepare(
-        `SELECT COALESCE(SUM(status = ?), 0) AS queued, COALESCE(SUM(status = ?), 0) AS running,
-                MIN(CASE WHEN status = ? THEN queued_at END) AS oldest
-         FROM root_execution_queue WHERE status IN (?, ?)`,
-      )
-      .get(Queued, Running, Queued, Queued, Running);
-    const { queued, running, oldest } = CountRow.parse(row);
-    return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
+    return Promise.resolve(countsOf(this.connection.database));
   }
 
   /** The wake-up of the file's other connections: `onQueued` is called within one poll when another process queued a root. */
   override async watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
     const { openedWatch } = await lazyLoad(import("./sqlite-child-queue-watch.js"));
-    return this.connection.serve(() => openedWatch(this.connection, onQueued, "root_execution_queue"));
+    return this.connection.serve(() =>
+      openedWatch(this.connection, onQueued, "root_execution_queue"),
+    );
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): a keyed row is tombstoned, any other deleted. */

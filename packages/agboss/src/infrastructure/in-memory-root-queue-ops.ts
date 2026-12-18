@@ -1,0 +1,105 @@
+import { ExecutionRecordStatus } from "./execution-record-status.js";
+import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
+import {
+  isKeyExpired,
+  sameFingerprint,
+  sameKey,
+  withoutKey,
+  type EnqueueRootOutcome,
+} from "./root-queue-results.js";
+
+/** What the in-memory root queue does to its rows on enqueue and withdrawal (#1614): each a synchronous step, so each is atomic. */
+
+const isTreeErased = (database: InMemoryDatabase, root: QueuedRootExecution): boolean =>
+  database.treeFences.get(treeKeyOf(root.tenantId, root.executionId))?.erasedAt !== undefined;
+
+/** The outcome of a business key a stored row holds; a key that ran out is cleared on its row, and is none. */
+function keyedIn(
+  database: InMemoryDatabase,
+  now: Date,
+  root: QueuedRootExecution,
+): EnqueueRootOutcome | undefined {
+  for (const [key, stored] of database.rootQueue) {
+    if (!sameKey(stored, root)) continue;
+    if (isKeyExpired(stored, now)) {
+      database.rootQueue.set(key, withoutKey(stored));
+      continue;
+    }
+    // an erased root's row — tombstoned, or its tree's fence already erased — is refused, never replayed
+    if (stored.erased === true || isTreeErased(database, stored)) return { kind: "erased" };
+    return sameFingerprint(stored, root) ? { kind: "replayed", row: stored } : { kind: "conflict" };
+  }
+  return undefined;
+}
+
+/** A root saved `Queued`, or the outcome that says why not: its tree erased, the root or its business key already there. */
+export function enqueuedIn(
+  database: InMemoryDatabase,
+  now: Date,
+  root: QueuedRootExecution,
+): EnqueueRootOutcome {
+  const { rootQueue } = database;
+  if (isTreeErased(database, root)) return { kind: "erased" };
+  const key = treeKeyOf(root.tenantId, root.executionId);
+  const same = rootQueue.get(key);
+  if (same !== undefined)
+    return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
+  const found = root.idempotencyKeyDigest === undefined ? undefined : keyedIn(database, now, root);
+  if (found !== undefined) return found;
+  const row: QueuedRootExecution = {
+    ...root,
+    status: ExecutionRecordStatus.Queued,
+    instanceId: undefined,
+    claimedAt: undefined,
+    endedAt: undefined,
+  };
+  rootQueue.set(key, row);
+  for (const wake of database.rootQueueWatchers) wake();
+  return { kind: "enqueued", row };
+}
+
+/** Removes a queued row — or, with a business key, keeps it `Cancelled` with no payload; the row as it was. */
+function withdrawnRow(
+  database: InMemoryDatabase,
+  now: Date,
+  root: QueuedRootExecution,
+): QueuedRootExecution {
+  const key = treeKeyOf(root.tenantId, root.executionId);
+  if (root.idempotencyKeyDigest === undefined) database.rootQueue.delete(key);
+  else
+    database.rootQueue.set(key, {
+      ...root,
+      status: ExecutionRecordStatus.Cancelled,
+      payload: null,
+      endedAt: now,
+    });
+  return root;
+}
+
+/** The queued roots of a thread, withdrawn. */
+export const withdrawnOfThreadIn = (
+  database: InMemoryDatabase,
+  now: Date,
+  thread: { readonly tenantId: string; readonly threadId: string },
+): readonly QueuedRootExecution[] =>
+  [...database.rootQueue.values()]
+    .filter(
+      (root) =>
+        root.tenantId === thread.tenantId &&
+        root.threadId === thread.threadId &&
+        root.status === ExecutionRecordStatus.Queued,
+    )
+    .map((root) => withdrawnRow(database, now, root));
+
+/** One queued root, withdrawn; `true` when this call did. */
+export function withdrawnRootIn(
+  database: InMemoryDatabase,
+  now: Date,
+  root: { readonly tenantId: string; readonly executionId: string },
+): boolean {
+  const stored = database.rootQueue.get(treeKeyOf(root.tenantId, root.executionId));
+  if (stored?.status !== ExecutionRecordStatus.Queued) return false;
+  withdrawnRow(database, now, stored);
+  return true;
+}

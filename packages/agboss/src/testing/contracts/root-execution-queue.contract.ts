@@ -62,11 +62,51 @@ const ROOT_QUEUE_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = 
       const claim = await claimNext(first);
       await clock.advance(seconds(1));
 
-      expect(await first.requeueIfClaimed("default", "r-1", new Date("2026-01-05T09:00:00.5Z"))).toBe(false);
-      expect(await first.requeueIfClaimed("default", "r-1", claim?.claimedAt ?? new Date(0))).toBe(true);
-      expect(await first.requeueIfClaimed("default", "r-1", claim?.claimedAt ?? new Date(0))).toBe(false);
+      expect(
+        await first.requeueIfClaimed("default", "r-1", new Date("2026-01-05T09:00:00.5Z")),
+      ).toBe(false);
+      expect(await first.requeueIfClaimed("default", "r-1", claim?.claimedAt ?? new Date(0))).toBe(
+        true,
+      );
+      expect(await first.requeueIfClaimed("default", "r-1", claim?.claimedAt ?? new Date(0))).toBe(
+        false,
+      );
 
-      expect(await claimNext(second)).toMatchObject({ executionId: "r-1", instanceId: "instance-2" });
+      expect(await claimNext(second)).toMatchObject({
+        executionId: "r-1",
+        instanceId: "instance-2",
+      });
+    },
+  },
+  {
+    name: "a sweep ends a claim of a dead worker, only for the claim it was: the claimed time must match, also as read back from JSON",
+    run: async ({ clock, first, second }) => {
+      await first.enqueue(root("r-1"));
+      const claim = await claimNext(first);
+      await clock.advance(seconds(1));
+      const claimedAt = claim?.claimedAt ?? new Date(0);
+      // a store that keeps JSON hands the time back as text: the same instant, parsed, is the same claim
+      const parsed = new Date(JSON.parse(JSON.stringify(claimedAt)) as string);
+      const { Answered, Cancelled } = ExecutionRecordStatus;
+
+      expect(
+        await second.completeIfClaimed(
+          "default",
+          "r-1",
+          new Date("2026-01-05T09:00:00.5Z"),
+          Answered,
+        ),
+      ).toBe(false);
+      expect(await second.completeIfClaimed("default", "r-1", parsed, Cancelled)).toBe(true);
+      expect(await second.completeIfClaimed("default", "r-1", parsed, Answered)).toBe(false);
+      expect(await first.findByTenantIdAndExecutionId("default", "r-1")).toMatchObject({
+        status: Cancelled,
+        endedAt: expect.any(Date) as Date,
+      });
+      expect(await first.countByStatus()).toMatchObject({ running: 0, queued: 0 });
+      // a queued row is no claim, and a root with no claim is not ended
+      await first.enqueue(root("r-2"));
+      expect(await second.completeIfClaimed("default", "r-2", claimedAt, Answered)).toBe(false);
     },
   },
   {

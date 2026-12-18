@@ -1,10 +1,13 @@
 import { expect, vi, type TestAPI } from "vitest";
 import { ErasureKind, type ErasureTarget } from "../../src/infrastructure/execution-erasure.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import {
+  ExecutionRecordRepository,
+  ExecutionRecordStatus,
+} from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, type WorkflowFixtures } from "../../src/testing/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, usd } from "../../src/units/index.js";
 import { Searcher, SearchStart, seen, ShortlistDto } from "./fixtures/run-input.workflow.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 
@@ -203,6 +206,82 @@ export function rootWorkerCases(makeTest: () => TestAPI<WorkflowFixtures>): void
       await clock.advance(seconds(31));
 
       await poll(() => seen.actions.length).toBe(1);
+    },
+  );
+
+  for (const [recordStatus, rowStatus] of [
+    ["answered", "answered"],
+    ["failed", "failed"],
+    ["cancelled", "cancelled"],
+    ["stopped", "stopped"],
+    ["paused", "paused"],
+  ] as const)
+    makeTest()(
+      `AC4: a Running row whose record is ${recordStatus} (its worker died, the recovery sweep went on) is ended ${rowStatus}, not left Running`,
+      async ({ apps, clock }) => {
+        const { ingress, worker } = instancesOf({ apps });
+        const root = await queued(ingress);
+        const queue = ingress.resolve(RootExecutionQueueRepository);
+        // a claimer that died after it began: its record has moved on without it
+        expect(await queue.claimNextQueued()).toMatchObject({ executionId: root.executionId });
+        const records = ingress.resolve(ExecutionRecordRepository);
+        const turn = await records.findByTenantIdAndRunId("default", root.executionId);
+        const outcome = {
+          replyWith: "",
+          status: recordStatus,
+          stopReason: "",
+          route: [],
+          steps: [],
+          costUsd: usd(0),
+        };
+        expect(
+          await records.completeIfStatus(turn?.id ?? "", ExecutionRecordStatus.Queued, outcome),
+        ).toBe(true);
+        await worker.ready();
+
+        await clock.advance(seconds(31));
+        await clock.advance(seconds(31));
+
+        await poll(
+          async () =>
+            (await queue.findByTenantIdAndExecutionId("default", root.executionId))?.status,
+        ).toBe(rowStatus);
+        expect(await queue.countByStatus()).toMatchObject({ running: 0, queued: 0 });
+        expect(seen.actions).toHaveLength(0);
+      },
+    );
+
+  makeTest()(
+    "AC4: a Running row whose record is still running is left alone: its holder moves it",
+    async ({ apps, clock }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      const root = await queued(ingress);
+      const queue = ingress.resolve(RootExecutionQueueRepository);
+      expect(await queue.claimNextQueued()).toMatchObject({ executionId: root.executionId });
+      const records = ingress.resolve(ExecutionRecordRepository);
+      const turn = await records.findByTenantIdAndRunId("default", root.executionId);
+      const running = {
+        replyWith: "",
+        status: "running",
+        stopReason: "",
+        route: [],
+        steps: [],
+        costUsd: usd(0),
+      } as const;
+      expect(
+        await records.completeIfStatus(turn?.id ?? "", ExecutionRecordStatus.Queued, running),
+      ).toBe(true);
+      // a holder moves the tree (a crashed tree with no holder is the recovery sweep's)
+      const leases = ingress.resolve(ExecutionLeaseRepository);
+      expect(await leases.acquire("default", root.executionId, seconds(3600))).toBeDefined();
+      await worker.ready();
+
+      await clock.advance(seconds(31));
+      await clock.advance(seconds(31));
+
+      expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toMatchObject({
+        status: "running",
+      });
     },
   );
 }

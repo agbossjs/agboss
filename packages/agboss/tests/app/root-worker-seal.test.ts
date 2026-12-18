@@ -12,6 +12,7 @@ import { ExecutionRecordRepository } from "../../src/infrastructure/execution-re
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import {
+  SEALED_ROOT_IDEMPOTENCY_VARIABLE,
   SEALED_ROOT_PII_VARIABLE,
   sealedJobSearchApplication,
 } from "./fixtures/root-worker.fixture.js";
@@ -26,6 +27,7 @@ import {
 const KEY = "root-worker-seal-key";
 beforeAll(() => {
   vi.stubEnv(SEALED_ROOT_PII_VARIABLE, KEY);
+  vi.stubEnv(SEALED_ROOT_IDEMPOTENCY_VARIABLE, "root-worker-seal-idempotency-key");
 });
 afterAll(() => {
   vi.unstubAllEnvs();

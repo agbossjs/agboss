@@ -21,7 +21,7 @@ import { InMemoryCostLedgerRepository } from "../infrastructure/cost-ledger.repo
 import { InMemoryPausedExecutionRepository } from "../infrastructure/in-memory-paused-execution.repository.js";
 import { InMemoryExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
 import { InMemoryChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
-import { InMemoryRootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
+import { InMemoryRootExecutionQueueRepository } from "../infrastructure/in-memory-root-execution-queue.repository.js";
 
 /**
  * Which implementation of each infrastructure contract an application runs on, and why (#261):
