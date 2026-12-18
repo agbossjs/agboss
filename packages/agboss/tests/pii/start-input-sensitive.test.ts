@@ -314,6 +314,9 @@ describe("#1301 finding 3: a child's input and output are masked in what is stor
     const [turn] = await app
       .resolve(ExecutionRecordRepository)
       .lastTurns(DEFAULT_TENANT_ID, "t-child", 1);
-    isMasked(turn?.task ?? "", [AUTHOR, REPORTER]);
+    // #1661: nothing reads a stateless workflow's start line, so none of its input is stored in it at all
+    expect(turn?.task).toBe("start parent-desk-workflow-start [stateless]");
+    expect(turn?.task).not.toContain(AUTHOR);
+    expect(turn?.task).not.toContain(REPORTER);
   });
 });

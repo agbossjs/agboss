@@ -120,10 +120,10 @@ describe("#1661 AC3: a stateful workflow's Turn.task", () => {
     mockModel,
   }) => {
     mockModel(TickAgent).thenReturnAlways(replyWith("ok"));
-    const records = app.resolve(ExecutionRecordRepository);
 
     for (let bar = 1; bar <= 12; bar += 1)
       await execute(app, TickStart, { text: `bar ${String(bar)}` }, { threadId: "BTCUSDT" });
+    const records = app.resolve(ExecutionRecordRepository);
 
     const kept = await records.lastTurns("default", "BTCUSDT", 100);
     // four kept before the last run began, and the last run's own

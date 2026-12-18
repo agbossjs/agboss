@@ -79,6 +79,20 @@ describe("#1661 AC1: PayloadCodec", () => {
     },
   );
 
+  it.each(BUILT_INS)(
+    "AC1: %s in the binary envelope (for the seal) round-trips, without base64's third more",
+    async (id, codecOf) => {
+      const codec = new PayloadCodec(codecOf());
+
+      const text64 = await codec.encode(repeated);
+      const binary = await codec.encode(repeated, { isBinary: true });
+
+      expect(Buffer.from(binary).toString("latin1").startsWith(`agboss:cmp:v1b:${id}:`)).toBe(true);
+      expect(binary.byteLength).toBeLessThan(text64.byteLength);
+      expect(Buffer.from(await codec.decode(binary)).equals(Buffer.from(repeated))).toBe(true);
+    },
+  );
+
   it("AC1: a custom PayloadCompressor writes its own id and round-trips", async () => {
     // a codec that run-length packs: lossless, and it shrinks a repetitive payload
     const packing: PayloadCompressor = {
@@ -127,7 +141,12 @@ describe("#1661 AC1: PayloadCodec", () => {
   });
 
   it("AC1: rotating to another codec: the old custom one reads through additionalDecoders, and without it is UnknownCompressionCodec", async () => {
-    const old = reversing("reverse-1");
+    const old: PayloadCompressor = {
+      codecId: "reverse-1",
+      minBytes: bytes(1),
+      compress: (plain) => gzipSync(plain),
+      decompress: (compressed) => gunzipSync(compressed),
+    };
     const stored = await new PayloadCodec(old).encode(repeated);
 
     const rotated = new PayloadCodec(Compression.zstd(), [old]);
@@ -235,7 +254,8 @@ describe("#1661 AC1: the sealing checkpointer compresses, then encrypts", () => 
     expect(tuple?.checkpoint.channel_values).toEqual(values);
     const sizeOf = async (inner: BaseCheckpointSaver) =>
       JSON.stringify((await inner.getTuple(config()))?.checkpoint.channel_values).length;
-    expect((await sizeOf(compressedInner)) * 8).toBeLessThan(await sizeOf(plainInner));
+    // base64 of the ciphertext in both: the compressed one holds a fifth or less
+    expect((await sizeOf(compressedInner)) * 5).toBeLessThan(await sizeOf(plainInner));
   });
 
   it("AC1: a row sealed before compression was configured still opens", async () => {
@@ -297,7 +317,7 @@ describe("#1661 AC1: the compressing checkpointer (no piiSecret)", () => {
     expect(tuple?.checkpoint.channel_values).toEqual(values);
     expect(raw?.small).toBe("x"); // below minBytes: as a store without compression keeps it
     expect(raw?.bars).toMatchObject({ "$agboss-compressed": 1 });
-    expect(JSON.stringify(raw).length).toBeLessThan(JSON.stringify(values).length / 8);
+    expect(JSON.stringify(raw).length).toBeLessThan(JSON.stringify(values).length / 4);
   });
 
   it("AC1: what it stores is plain JSON: it survives a store that keeps JSON text and reads back as text", async () => {

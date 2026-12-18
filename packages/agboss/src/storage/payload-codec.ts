@@ -13,6 +13,8 @@ import { Compression } from "./zlib-codecs.js";
  * stored — before the AEAD seal when there is one (`compress → encrypt`), after the open on the way back.
  */
 const PREFIX = Buffer.from("agboss:cmp:v1:");
+/** The same envelope with the compressed bytes as they are, for a place that holds bytes (the AEAD seal's input): no base64's third more. */
+const BINARY_PREFIX = Buffer.from("agboss:cmp:v1b:");
 
 /** A codec id: 1 to 32 of `[a-z0-9-]`, and never the reserved `none`. */
 const CODEC_ID = /^[a-z0-9-]{1,32}$/u;
@@ -24,8 +26,8 @@ function assertCodecId(codecId: string): void {
     );
 }
 
-const startsWithPrefix = (bytes: Uint8Array): boolean =>
-  bytes.length > PREFIX.length && Buffer.from(bytes.subarray(0, PREFIX.length)).equals(PREFIX);
+const startsWith = (bytes: Uint8Array, prefix: Buffer): boolean =>
+  bytes.length > prefix.length && Buffer.from(bytes.subarray(0, prefix.length)).equals(prefix);
 
 /** Writes with one compressor, if any, and reads with every codec it knows: the built-ins, the rotated-out ones, its own. */
 export class PayloadCodec {
@@ -55,25 +57,36 @@ export class PayloadCodec {
   }
 
   /** `plain` as it is stored: compressed when a compressor is set, the payload reaches its `minBytes` and it shrinks. */
-  async encode(plain: Uint8Array): Promise<Uint8Array> {
+  async encode(
+    plain: Uint8Array,
+    options: { readonly isBinary?: boolean } = {},
+  ): Promise<Uint8Array> {
     const codec = this.#compression;
     if (codec === undefined || plain.byteLength < (codec.minBytes ?? DEFAULT_MIN_BYTES))
       return plain;
     const compressed = await codec.compress(plain);
+    const isBinary = options.isBinary === true;
     const stored = Buffer.concat([
-      PREFIX,
+      isBinary ? BINARY_PREFIX : PREFIX,
       Buffer.from(`${codec.codecId}:${String(plain.byteLength)}:`),
-      Buffer.from(Buffer.from(compressed).toString("base64url")),
+      isBinary
+        ? Buffer.from(compressed)
+        : Buffer.from(Buffer.from(compressed).toString("base64url")),
     ]);
     return stored.byteLength < plain.byteLength ? stored : plain;
   }
 
   /** `stored` as it was before `encode`: a payload that was not compressed comes back as it is. */
   async decode(stored: Uint8Array): Promise<Uint8Array> {
-    if (!startsWithPrefix(stored)) return stored;
-    const [codecId = "", declared = "", data = ""] = Buffer.from(stored.subarray(PREFIX.length))
-      .toString()
-      .split(":");
+    const isBinary = startsWith(stored, BINARY_PREFIX);
+    if (!isBinary && !startsWith(stored, PREFIX)) return stored;
+    const body = Buffer.from(stored.subarray((isBinary ? BINARY_PREFIX : PREFIX).length));
+    // `<codec>:<size>:` is ASCII; what follows is the data, as text or as bytes
+    const first = body.indexOf(58);
+    const second = first < 0 ? -1 : body.indexOf(58, first + 1);
+    const codecId = body.subarray(0, Math.max(first, 0)).toString();
+    const declared = second < 0 ? "" : body.subarray(first + 1, second).toString();
+    const data = second < 0 ? Buffer.alloc(0) : body.subarray(second + 1);
     const codec = this.#decoders.get(codecId);
     if (codec === undefined)
       throw new StoreError.UnknownCompressionCodec({ codec: codecId.slice(0, 32) });
@@ -86,7 +99,7 @@ export class PayloadCodec {
     if (size > max) throw tooLarge();
     let plain: Uint8Array;
     try {
-      plain = await codec.decompress(Buffer.from(data, "base64url"));
+      plain = await codec.decompress(isBinary ? data : Buffer.from(data.toString(), "base64url"));
     } catch (error) {
       // zlib stops at `maxOutputLength`: a header that lied about its size
       if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") throw tooLarge();

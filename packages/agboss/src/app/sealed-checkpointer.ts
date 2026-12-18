@@ -167,7 +167,9 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
     const [type, bytes] = await this.serde.dumpsTyped(value);
     // compress, then encrypt: ciphertext does not compress (#1661)
     const plain = Buffer.from(
-      await this.#codec.encode(Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)])),
+      await this.#codec.encode(Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)]), {
+        isBinary: true,
+      }),
     );
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv("aes-256-gcm", this.#current, iv);

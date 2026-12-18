@@ -37,7 +37,7 @@ function candidatesOf(
   connection: SqliteConnection,
   cutoff: number,
   after: Position | undefined,
-): { readonly trees: readonly ExecutionTree[]; readonly last: Position | undefined } {
+): { readonly trees: readonly ExecutionTree[]; readonly positions: readonly Position[] } {
   const cursor =
     after === undefined
       ? { sql: "", args: [] }
@@ -53,20 +53,16 @@ function candidatesOf(
     )
     .all(cutoff, ...cursor.args, CANDIDATES_PER_READ)
     .map((row) => Candidate.parse(row));
-  const tail = rows.at(-1);
   return {
     trees: rows.map((row) => ({
       tenantId: row.tenant_id,
       rootExecutionId: row.root_execution_id,
     })),
-    last:
-      tail === undefined
-        ? undefined
-        : {
-            expiresAt: tail.expires_at,
-            tenantId: tail.tenant_id,
-            rootExecutionId: tail.root_execution_id,
-          },
+    positions: rows.map((row) => ({
+      expiresAt: row.expires_at,
+      tenantId: row.tenant_id,
+      rootExecutionId: row.root_execution_id,
+    })),
   };
 }
 
@@ -108,18 +104,20 @@ export async function deleteEndedTrees(
   while (gone.length < look.limit) {
     const from = after;
     const page = await connection.serve(() => candidatesOf(connection, cutoff, from));
-    for (const tree of page.trees) {
-      if (gone.length >= look.limit) break;
-      if (!(await look.isEnded(tree))) continue;
-      if (await connection.serve(() => removed(connection, tree, cutoff))) gone.push(tree);
+    for (const [index, tree] of page.trees.entries()) {
+      // the next look goes on after the last candidate this one decided, never past one it did not reach
+      after = page.positions[index];
+      look.cursor.position = after;
+      if (await look.isEnded(tree)) {
+        if (await connection.serve(() => removed(connection, tree, cutoff))) gone.push(tree);
+      }
+      if (gone.length >= look.limit) return gone;
     }
-    after = page.last;
     // a short page: every candidate was read, the next look starts over
     if (page.trees.length < CANDIDATES_PER_READ) {
       look.cursor.position = undefined;
       return gone;
     }
-    look.cursor.position = after;
   }
   return gone;
 }

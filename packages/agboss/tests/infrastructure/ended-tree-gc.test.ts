@@ -59,8 +59,7 @@ function inMemoryWorld(): World {
   return {
     clock,
     leases,
-    idsOf: (root) =>
-      [...database.executionIds.values()].filter((value) => value === key(root)).length,
+    idsOf: (root) => (database.executionIds.has(root) ? 1 : 0),
     hasFence: (root) => database.treeFences.has(key(root)),
     hasLease: (root) => database.executionLeases.has(key(root)),
   };
@@ -116,7 +115,7 @@ describe.each([
   it("AC4: removes the lease row of an ended tree past the cutoff, and tells the tree; its fence row and ids stay", async () => {
     const world = worldOf();
     await endedTree(world, "root-1");
-    world.clock.advance(minutes(10));
+    await world.clock.advance(minutes(10));
 
     const gone = await world.leases.deleteEndedTreeMetadataBefore(
       new Date(world.clock.now().getTime() - minutes(5)),
@@ -134,7 +133,7 @@ describe.each([
     const world = worldOf();
     await endedTree(world, "root-1");
     await endedTree(world, "root-2");
-    world.clock.advance(days(400));
+    await world.clock.advance(days(400));
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
     const found = async (scope: ErasureScope) =>
       (await world.leases.treesOfScope(scope, { limit: 10 })).items.map(
@@ -173,7 +172,7 @@ describe.each([
     const identity = { tenantId: "default", executionId: "live", rootExecutionId: "live" };
     await world.leases.claimExecutionId(identity);
     await world.leases.acquire("default", "live", days(30));
-    world.clock.advance(days(10));
+    await world.clock.advance(days(10));
 
     const gone = await world.leases.deleteEndedTreeMetadataBefore(
       world.clock.now(),
@@ -189,7 +188,7 @@ describe.each([
     const world = worldOf();
     await endedTree(world, "paused-root");
     await endedTree(world, "done-root");
-    world.clock.advance(minutes(10));
+    await world.clock.advance(minutes(10));
     const asked: string[] = [];
 
     const gone = await world.leases.deleteEndedTreeMetadataBefore(
@@ -216,7 +215,7 @@ describe.each([
       threadId: undefined,
     });
     await endedTree(world, "plain-root");
-    world.clock.advance(days(400));
+    await world.clock.advance(days(400));
 
     const gone = await world.leases.deleteEndedTreeMetadataBefore(
       world.clock.now(),
@@ -237,7 +236,7 @@ describe.each([
     await world.leases.raiseFrameworkHold(tree("held-root"), {
       reason: HoldReason.CheckpointUnreadable,
     });
-    world.clock.advance(days(1));
+    await world.clock.advance(days(1));
 
     const gone = await world.leases.deleteEndedTreeMetadataBefore(
       world.clock.now(),
@@ -252,7 +251,7 @@ describe.each([
   it("AC4: a tree taken again while the sweep looked keeps its rows (checked again where they are removed)", async () => {
     const world = worldOf();
     await endedTree(world, "root-1");
-    world.clock.advance(minutes(10));
+    await world.clock.advance(minutes(10));
 
     const gone = await world.leases.deleteEndedTreeMetadataBefore(
       world.clock.now(),
@@ -271,7 +270,7 @@ describe.each([
   it("AC4: at most `limit` trees, the rest at the next ask", async () => {
     const world = worldOf();
     for (const root of ["a", "b", "c"]) await endedTree(world, root);
-    world.clock.advance(minutes(10));
+    await world.clock.advance(minutes(10));
 
     const first = await world.leases.deleteEndedTreeMetadataBefore(
       world.clock.now(),
@@ -292,7 +291,7 @@ describe.each([
     for (let index = 0; index < 150; index += 1)
       await endedTree(world, `kept-${String(index).padStart(3, "0")}`, false);
     for (let index = 0; index < 3; index += 1) await endedTree(world, `zz-${String(index)}`, false);
-    world.clock.advance(minutes(10));
+    await world.clock.advance(minutes(10));
     const isEnded = (candidate: { rootExecutionId: string }) =>
       Promise.resolve(candidate.rootExecutionId.startsWith("zz-"));
 
@@ -314,7 +313,7 @@ describe.each([
       ownerId: undefined,
       threadId: undefined,
     });
-    world.clock.advance(days(1));
+    await world.clock.advance(days(1));
     const source: Pick<RetentionSources, "clock" | "endedTrees" | "sweepBudgetPerTick"> = {
       clock: world.clock,
       endedTrees: { leases: world.leases, isEnded: everyEnded, horizon: MIN_TREE_METADATA_HORIZON },
@@ -398,10 +397,13 @@ describe("#1661 AC4: the budget of a look", () => {
         leases: {
           deleteEndedTreeMetadataBefore: () => {
             asks.count += 1;
-            clock.advance(ms(60));
-            return Promise.resolve(
-              Array.from({ length: ENDED_TREES_PER_ASK }, (_, index) => tree(`t-${String(index)}`)),
-            );
+            return clock
+              .advance(ms(60))
+              .then(() =>
+                Array.from({ length: ENDED_TREES_PER_ASK }, (_, index) =>
+                  tree(`t-${String(index)}`),
+                ),
+              );
           },
         },
         isEnded: everyEnded,
