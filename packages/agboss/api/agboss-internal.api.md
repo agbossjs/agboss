@@ -241,8 +241,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly piiPolicies: readonly Class[];
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
+    readonly runTtl?: Milliseconds | Ttl | undefined;
     readonly shutdownTimeout: Milliseconds;
     readonly source?: string;
+    readonly sweepBudgetPerTick: Milliseconds;
     readonly tenantContext: TenantContextClass;
     // (undocumented)
     readonly version: string;
@@ -4055,7 +4057,7 @@ export interface RuleStatement {
     // (undocumented)
     readonly serves: RuleClass;
     readonly severity?: "error" | "warning";
-    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3";
+    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3" | "0.1.4";
 }
 
 // @public

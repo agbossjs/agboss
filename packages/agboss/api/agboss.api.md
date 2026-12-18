@@ -981,6 +981,15 @@ export type Brand<TValue, TName extends string> = TValue & {
 };
 
 // @public
+export interface BrotliCodecOptions {
+    // (undocumented)
+    readonly maxDecompressedBytes?: Bytes;
+    // (undocumented)
+    readonly minBytes?: Bytes;
+    readonly quality?: number;
+}
+
+// @public
 export function Budget<const TDeps extends readonly Token[] = []>(options: BudgetOptions<TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => BudgetHandler>(value: TClass) => TClass;
 
 // @public
@@ -1145,6 +1154,10 @@ export interface BuildStore {
     readonly executionBuild: (tenantId: string, rootExecutionId: string) => Promise<ExecutionBuild | undefined>;
     // (undocumented)
     readonly findSnapshot: (application: string, snapshotHash: string) => Promise<StoredSnapshot | undefined>;
+    readonly forgetExecutionBuilds: (trees: readonly {
+        readonly tenantId: string;
+        readonly rootExecutionId: string;
+    }[]) => Promise<number>;
     readonly heartbeatBuild: (beat: BuildBeat) => Promise<number>;
     readonly listBuilds: (application: string) => Promise<readonly ListedBuild[]>;
     readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
@@ -2181,6 +2194,15 @@ interface ComponentSource {
 }
 
 // @public
+export const Compression: {
+    none: () => undefined;
+    zstd: (options?: ZlibCodecOptions) => PayloadCompressor;
+    gzip: (options?: ZlibCodecOptions) => PayloadCompressor;
+    brotli: (options?: BrotliCodecOptions) => PayloadCompressor;
+    deflate: (options?: ZlibCodecOptions) => PayloadCompressor;
+};
+
+// @public
 export type ConfigError = ConfigError.GraphRules | ConfigError.FlowSyntax | ConfigError.NotAWorkflowStart | ConfigError.WorkingCalendar | ConfigError.Component | ConfigError.Prompt | ConfigError.NoDefaultRouter | ConfigError.Environment | ConfigError.Profile | ConfigError.ModelProvider | ConfigError.ModelSettings | ConfigError.ModelKind | ConfigError.Dto | ConfigError.Unit | ConfigError.PromptCaching | ConfigError.RateLimitPolicy | ConfigError.CircuitBreakerPolicy | ConfigError.Reasoning | ConfigError.RetryPolicy | ConfigError.EvalCase | ConfigError.RagIndex | ConfigError.WorkflowLoad | ConfigError.ApplicationLoad | ConfigError.Tool | ConfigError.Option | ConfigError.ModelCost;
 
 // @public
@@ -2502,8 +2524,10 @@ export function DatabaseStorage(options: DatabaseStorageOptions): <TClass extend
 
 // @public
 export interface DatabaseStorageOptions {
+    readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
     readonly anonymisationSecret?: SecretRef;
     readonly auditLogTtl: Milliseconds | Ttl.Forever | Ttl.None;
+    readonly compression?: PayloadCompressor | undefined;
     // (undocumented)
     readonly description?: string;
     readonly driver: DatabaseDriver;
@@ -3672,6 +3696,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    deleteEndedTreeMetadataBefore(...look: readonly [cutoff: Date, limit: number, isEnded: EndedTree]): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
@@ -3923,6 +3948,7 @@ export abstract class ExecutionRecordRepository {
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[]): Promise<number>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -4212,7 +4238,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -6479,6 +6505,7 @@ export function Memory<const TDeps extends readonly Token[] = []>(options: CodeM
 export interface MemoryBaseOptions {
     // (undocumented)
     readonly description: string;
+    readonly maxKeptTurns?: number | Ttl.Forever;
     readonly name: string;
     readonly ttl: Milliseconds | Ttl.Forever;
     readonly turnsBetweenCompactions?: number;
@@ -8214,6 +8241,17 @@ export interface PauseTrailEntry {
 }
 
 // @public
+export interface PayloadCompressor {
+    readonly codecId: string;
+    // (undocumented)
+    compress(plain: Uint8Array): Uint8Array | Promise<Uint8Array>;
+    // (undocumented)
+    decompress(compressed: Uint8Array): Uint8Array | Promise<Uint8Array>;
+    readonly maxDecompressedBytes?: Bytes;
+    readonly minBytes?: Bytes;
+}
+
+// @public
 export interface PendingApproval extends PendingPauseBase {
     // (undocumented)
     readonly kind: PauseKind.Approval;
@@ -9171,6 +9209,8 @@ export interface RetentionOptions {
     readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
     readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly pauseRecords?: Milliseconds;
+    readonly runTtl?: Milliseconds | Ttl;
+    readonly sweepBudgetPerTick?: Milliseconds;
 }
 
 // @public
@@ -9286,6 +9326,9 @@ export interface RuleViolation {
     // (undocumented)
     readonly nodes: readonly string[];
 }
+
+// @public
+export type RunTtlRuleCode = "limits.run-ttl-required" | "limits.run-ttl-invalid" | "limits.run-ttl-conflicts-with-memory" | "retention.unbounded-storage";
 
 // @public
 export function S3Driver(options: S3DriverOptions): ObjectDriver;
@@ -9745,6 +9788,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     markPauseAnswerNotTaken(...args: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>): Promise<void>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[]): Promise<number>;
     reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
@@ -11572,6 +11617,7 @@ export interface WorkflowOptions<TName extends string = string, TFlow extends re
     readonly placement?: ChildPlacement;
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
+    readonly runTtl?: Milliseconds | Ttl;
     readonly services?: readonly ServiceEntry[];
     readonly softLimits?: SoftLimitOptions;
     readonly toolInterceptors?: readonly Class[];
@@ -11729,6 +11775,15 @@ export interface WrittenLedgerMark {
 interface WrongKind<TName extends string, TLabel extends string> {
     // (undocumented)
     readonly __error: `${TName} is not ${TLabel}`;
+}
+
+// @public
+export interface ZlibCodecOptions {
+    readonly level?: number;
+    // (undocumented)
+    readonly maxDecompressedBytes?: Bytes;
+    // (undocumented)
+    readonly minBytes?: Bytes;
 }
 
 // Warnings were encountered during analysis:
@@ -13020,6 +13075,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "turnNumber".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "addSummary".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "latestSummaries".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "pruneThreadTurns".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "savePauseAnswer".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "markPauseAnswerNotTaken".
@@ -13259,6 +13315,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/run/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turnId".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "data".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "compress".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "decompress".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "minBytes".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "minBytes".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "inMemory".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "SqliteDriver".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "bucket".

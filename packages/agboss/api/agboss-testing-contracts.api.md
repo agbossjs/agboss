@@ -149,6 +149,9 @@ export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & 
 }, changes?: Partial<EffectKeyFields>) => EffectKey;
 
 // @public
+export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseRepository>): void;
+
+// @public
 export function erasureContract(target: ErasureContractTarget): void;
 
 // @public

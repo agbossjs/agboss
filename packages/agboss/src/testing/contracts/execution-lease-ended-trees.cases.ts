@@ -5,7 +5,8 @@ import type {
 } from "../../infrastructure/execution-lease.repository.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { days, seconds } from "../../units/index.js";
-import { pingOf, registerContract, type ContractCase, type ContractTarget } from "./define.js";
+import { pingOf, registerContract, type ContractCase } from "./define.js";
+import type { ContractTarget } from "./instance-context.js";
 import type { ContractInstances } from "./instance-context.js";
 
 /**
