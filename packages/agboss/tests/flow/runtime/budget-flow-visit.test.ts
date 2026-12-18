@@ -138,7 +138,14 @@ const stateOf = () =>
   ({ runId: "run-1", path: ["a"], outdatedValues: [], compensations: [] }) as never;
 
 function setup(reportedUsage: UsageRecord[] = []) {
-  const reported = { usage: reportedUsage, children: [], piiTokens: {}, compensations: [] };
+  const reported = {
+    usage: reportedUsage,
+    children: [],
+    actionCalls: [],
+    a2aCalls: [],
+    piiTokens: {},
+    compensations: [],
+  };
   vi.mocked(reportingOf).mockReturnValue({ reported, services: {} });
   vi.mocked(checkVisit).mockResolvedValue(true);
   const deps = {

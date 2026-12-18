@@ -164,7 +164,11 @@ false`); a "not understood" call wins over an answer beside it. The framework's 
   sets it), a correction keeps the call's shape — no new key at any depth, no other kind of value,
   no list of another length; nested objects are laid over the call's —, and every decision's
   `overrideInput` pass the tool's own input strictly (an unknown key at any depth is refused,
-  never dropped). The kept record keeps the call as asked (`asked`) beside the decision. Tests:
+  never dropped). The kept record keeps the call as asked (`asked`) beside the decision. A
+  `@ToolApproval` with **no `input`** (it gates any tool, so the call's shape is unknown — #1656) is
+  read as an approval too, with the decisions `approve` and `refuse` only and no `overrideInput`: a yes
+  with a limit or a change ("ok but only up to $500") is not understood, never an approval of the call
+  as asked; name an `input` on the approval to get capped approvals. Tests:
   `mockModel(I).thenReturn(replyWith(ReplyInterpreterNotUnderstoodDto, { reason }))`. **For a tool approval the model may be a decision
   model** (Jev, #267 S124 a): it reads approve / refuse only — one `Decision.boolean("approved")` about
   the question and the reply (the same input message, as the decision's state), the interpreter's
@@ -1809,6 +1813,11 @@ one on a decision model by its yes / no — `mockModel(DepositReplyInterpreter).
 `mockService(Interpreter).interpret.mockReturnValue(ChannelInterpretation.understood({ approved: true }))`
 (`mockModel` of a code interpreter is a setup error: it calls no model). Retention is tested with `clock.advance(…)`: the sweep runs on the
 test's clock.
+
+To test a pause's whole life through a vendor channel — the card posted, the reminder and the expiry on the
+working calendar, a reassignment (the old card's buttons off), a new deadline, a button or a free-text reply through
+the interpreter and `permitAnswer`, a `poll` — without the vendor's client, use `testWith(App, { simulateChannels: true })`
+and its `channelSimulator` fixture, at `$0` ([Testing](Testing#channelsimulator--the-applications-channels-at-0-1622)).
 
 ## Not yet
 

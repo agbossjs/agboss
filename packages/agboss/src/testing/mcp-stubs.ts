@@ -1,3 +1,4 @@
+import type { Class } from "../components/injection.js";
 import type { McpConnect } from "../app/app-deps.js";
 import type {
   McpServerClient,
@@ -6,7 +7,7 @@ import type {
   ToolsOf,
 } from "../components/mcp-client.js";
 import { connectMcpServers, type McpCaller } from "../tools/index.js";
-import { LiveCallBlockedError } from "./errors.js";
+import { LiveCallBlockedError, TestSetupError } from "./errors.js";
 import type { ScriptBook } from "./script-book.js";
 
 /** One call a stubbed server got: the server tool and its arguments. */
@@ -106,4 +107,22 @@ export function stubbedMcpConnect(
       },
     };
   };
+}
+
+/** The names of the MCP servers kept real; anything else in `real` is a setup error. */
+export function realServers(
+  servers: ReadonlyMap<Class, string>,
+  real: readonly Class[],
+): Set<string> {
+  return new Set(
+    real.map((cls) => {
+      const name = servers.get(cls);
+      if (name === undefined) {
+        throw new TestSetupError({
+          message: `real: [${cls.name}] — not an MCP server of this application`,
+        });
+      }
+      return name;
+    }),
+  );
 }

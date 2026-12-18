@@ -22,6 +22,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { EvalDeps } from "../eval/eval.js";
 import type { AgentExecutionDeps } from "../run/types.js";
 import type { TracingAdapter } from "../tracing/index.js";
+import type { LoggingAdapter, OtelLoggerProvider } from "../logging/otel-logs.js";
 import type { ModelGateway } from "../llm/gateway.js";
 import { createModelRegistry } from "../llm/registry.js";
 import type { ProviderFetch } from "../models/resilient-fetch.js";
@@ -144,6 +145,8 @@ export interface AppDepsOptions {
    * the workflow's PII policies before it reaches a span. Absent = no tracing.
    */
   readonly tracerProvider?: TracerProvider | TracingAdapter;
+  /** Where the instance's log records go besides its `Logger` (#1610): see `CreateAppOptions`. */
+  readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
 }
 
 /**

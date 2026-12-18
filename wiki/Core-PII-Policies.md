@@ -93,6 +93,6 @@ nothing tokenizes by a key of the instance (the built-in `WorkflowStartTextDto.a
 Rotating a key: name the old one as `previousSecret` / `previousPiiSecret`, and a value a thread has
 already tokenized under it keeps its token, so a resumed execution shows the model one token per
 value; the token map is in the checkpoint, so every old token still reveals. The `Logger` a
-component injects is masked as the framework's own log is. Under `testWith` an unset key gets a
+component injects is masked as the framework's own log is. A project's own detector may take `timeout` (default five seconds, `[pii.timeout-invalid]` for a value that is not a positive duration up to a day) for one log entry: past it, or past the end of `app.close({ timeout })`, the entry is written as `<masked: the PII mask failed>` (its attributes as `{ maskedError }`), never raw, and the entries behind it go on. Under `testWith` an unset key gets a
 fixed test key, and `mockModel(CustomerPiiPolicy)` scripts its model detection (`pii:<policy>` in
 the spend). Wiki → Guards (PII).

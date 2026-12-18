@@ -8,8 +8,7 @@ import { startRecoverySweep, type RecoverySweep } from "../infrastructure/recove
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { AssembledApplication } from "./assemble.js";
-import type { Clock } from "../infrastructure/clock.js";
-import { waitOf } from "../infrastructure/clock.js";
+import { waitOf, type Clock } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import type { StepHolds } from "../app/step-slots.js";
 import type { StepsAtStop } from "./instance-steps.js";
@@ -57,6 +56,8 @@ export interface GracefulStopParts {
   readonly shutdownTimeout: Milliseconds;
   /** The instance's running step bodies at its stop (#367): the stop's end, the wait for them. */
   readonly steps: StepsAtStop;
+  /** The instance's log pipeline (#1610): its entries written and its provider flushed before `onDestroy`. */
+  readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
 }
 
 export interface GracefulStop {
@@ -84,6 +85,7 @@ async function executionsEnded(
   await Promise.all([swept, ...parts.workflows.map((workflow) => workflow.settled())]);
   ended.abort();
   await parts.steps.settled();
+  if (parts.logs) await parts.steps.within(parts.logs.close(parts.steps.signal), "the log writes");
 }
 
 /**
@@ -173,6 +175,8 @@ export interface InstanceParts extends Pick<
   readonly isolated?: IsolatedParts | undefined;
   /** The instance's running step bodies at its stop (#367). */
   readonly stepsAtStop: StepsAtStop;
+  /** The instance's log pipeline (#1610). */
+  readonly logs?: { close(deadline: AbortSignal): Promise<void> } | undefined;
   /** The instance's audit log (#501): its remote children's takeovers and hand-overs. */
   readonly auditLog?: AuditLogWriter;
   /** The instance's pause notices (#940): the pause timers' look, and the fast path's looks. */
@@ -252,6 +256,7 @@ export function stopOf(
     interruption,
     shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
+    logs: parts.logs,
   });
   return { stop, sweep, timers, erasures };
 }

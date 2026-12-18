@@ -20,6 +20,9 @@ import type { A2AServerFixture } from "./a2a-server.js";
 import type { McpServerFixture } from "./mcp-server.js";
 import type { A2AStub, RagStub } from "./boundary-stubs.js";
 import { withTestLeases, type TestLeases } from "./leases.js";
+import type { ChannelSimulator } from "./channel-simulator.js";
+
+export { ChannelSimulator } from "./channel-simulator.js";
 import "./vitest-types.js";
 
 /** What every test of `testWith(Application)` gets as its fixtures. */
@@ -112,6 +115,13 @@ export interface WorkflowFixtures {
    * `clock.advance(seconds(31))` between, another instance takes the lease over.
    */
   readonly leases: TestLeases;
+  /**
+   * The `$0` channel simulator (#1622): the cards the application's channels were sent, and what a person does with
+   * them — `decide`, `reply`, `reassign`, `setTimeout`, `advanceToReminder`, `advancePastDeadline`, `enqueuePoll`.
+   * Fed by `testWith(App, { simulateChannels })` and `ChannelSimulator.for(Target)` in `services`; with neither,
+   * reading a card is `test.channel-simulator-not-enabled`.
+   */
+  readonly channelSimulator: ChannelSimulator;
 }
 
 /** How many app instances the test runs (#831: a count, or one entry per instance). */

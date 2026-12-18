@@ -94,6 +94,15 @@ export const SHARDS = {
   "fence-tree": ranges.fenceTreeShard(),
   "fence-workers": ranges.fenceWorkersShard(),
   "fence-config": ranges.fenceConfigShard(),
+  // #1610: the structured log — the pipeline that stamps, masks and orders an entry, the step logger, the JSON line, the OTel bridge
+  logging: {
+    configFile: "vitest.mutation-logging.config.ts",
+    mutate: [
+      "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
+      "src/pii/masked-logger.ts",
+      "src/pii/detector-timeout.ts",
+    ],
+  },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),
@@ -139,7 +148,12 @@ export const SHARDS = {
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {
     configFile: "vitest.mutation-shadow.config.ts",
-    mutate: ["src/eval/shadow/*.ts"],
+    mutate: [
+      "src/eval/shadow/*.ts",
+      // the record of the calls a replay serves: an action visit's and an A2A client's call's (#1586)
+      "src/flow/runtime/runners/action-record.ts",
+      "src/a2a/client/a2a-call-record.ts",
+    ],
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),

@@ -19,15 +19,11 @@ import { rootOf } from "../eval/surfaces-cli.js";
 import { contextOf } from "../eval/source-context.js";
 import { policySurfaceOf } from "../eval/project-policy.js";
 import { readIntentFiles, type IntentFiles } from "../eval/intent-files.js";
+import { baseNodesForGate } from "../eval/base-suite-nodes.js";
 import { readTrust, trustPathsOf, type TrustState } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
-import {
-  baseNearestRootOf,
-  baseProjectOf,
-  baseTreeHasTrustFiles,
-  baseTrustRootsOf,
-  fromTop,
-} from "./base-project.js";
+import { baseTreeHasTrustFiles } from "./base-project.js";
+import { movedProjectProblems } from "./check-approvals-moved.js";
 import type { CheckProblem } from "./check-problems.js";
 import {
   deferredItemsOf,
@@ -51,6 +47,8 @@ const isSet = (value: string | undefined): value is string => value !== undefine
 
 // Stryker disable next-line ArrayDeclaration: equivalent: a string has no severity, so it is no error and no problem is reported
 const NO_FINDINGS: readonly never[] = [];
+
+export { movedProjectProblems, unnamedBaseProblems } from "./check-approvals-moved.js";
 
 /** A finding's message without the `[code]` it is printed after. */
 export const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "");
@@ -76,49 +74,6 @@ export function isApprovalGated(target: GateDataTarget): boolean {
         (file) => textAtRef(context.io.cwd, ref, file) !== undefined,
       ))
   );
-}
-
-/** The base names no application: the head's root must be the base's own project root, or the one folder the base keeps trust files in. */
-export function unnamedBaseProblems(
-  context: GateCheckTarget["context"],
-  ref: string,
-  headRoot: string,
-): readonly CheckProblem[] {
-  const roots = baseTrustRootsOf(context.io.cwd, ref);
-  const own = baseNearestRootOf(context.io.cwd, ref);
-  if (roots.length === 0 || (roots.includes(headRoot) && (headRoot === own || roots.length === 1)))
-    return [];
-  return [
-    {
-      file: "package.json",
-      code: "eval.application-moved",
-      message: `cannot determine the base branch's project (it names no application) and the project root of this branch (${headRoot || "."}) is not the base's own project root (${own || "."}) nor the only place it keeps a registry or a ledger; refusing`,
-    },
-  ];
-}
-
-/** A change of the application path or the project root is itself a gated policy change: it is refused, not followed. */
-export function movedProjectProblems(
-  context: GateCheckTarget["context"],
-  ref: string | undefined,
-  root: string,
-  applicationFile: string,
-): readonly CheckProblem[] {
-  if (ref === undefined) return [];
-  const base = baseProjectOf(context.io.cwd, ref);
-  const now = {
-    application: fromTop(context.io.cwd, applicationFile),
-    root: fromTop(context.io.cwd, root),
-  };
-  if (base === undefined) return unnamedBaseProblems(context, ref, now.root);
-  if (base.application === now.application && base.root === now.root) return [];
-  return [
-    {
-      file: base.application,
-      code: "eval.application-moved",
-      message: `the base branch's application is ${base.application} (project ${base.root || "."}) and this branch's is ${now.application} (project ${now.root || "."}): moving the application or the project root changes where the approvals are read, so it needs a person's review, not a signature of this branch`,
-    },
-  ];
 }
 
 /** What the trust files say, as problems: the registry against its pin and the base's, the ledger against the registry and the base's; `more` are findings of the ledger the caller derived. */
@@ -167,13 +122,14 @@ export function trustProblems(
 export function intentFindingsOf(
   files: IntentFiles,
   ledger: VerifiedLedger | undefined,
+  fallbackNodes?: ReadonlyMap<string, readonly string[]>,
 ): readonly LedgerFinding[] {
   const unread = files.problems.map((one) =>
     ledgerFinding(LedgerCode.IntentInvalid, `${one.file} ${one.reason}`),
   );
   return ledger === undefined
     ? unread
-    : [...unread, ...intentFindings({ ledger, intents: files.intents })];
+    : [...unread, ...intentFindings({ ledger, intents: files.intents, fallbackNodes })];
 }
 
 /** The problems of the registry, the ledger and the surfaces against their approvals; the base branch's ledger when `--base` names one. */
@@ -188,7 +144,11 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
   return [
     ...trustProblems(context, ref, paths, found.trust, [
       ...found.findings,
-      ...intentFindingsOf(found.intentFiles, found.trust.ledger),
+      ...intentFindingsOf(
+        found.intentFiles,
+        found.trust.ledger,
+        baseNodesForGate(context, ref, root),
+      ),
     ]),
     // the same items `gate check --pr` holds to their source digest: red there is red here, never the other way round
     ...incompleteProblemsOf(found.sourceProblems),
@@ -232,7 +192,7 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
       ...findingsOfStatuses([...statuses, ...withoutWaivedOf(digests, sourced)], { hasBaseline }),
       // a fork of any item, a baseline's waivers included: two branches both signed
       ...forkFindingsOf(ledger.records),
-      ...intentFindingsOf(intents, trust.ledger),
+      ...intentFindingsOf(intents, trust.ledger, baseNodesForGate(context, ref, root)),
     ]),
     ...incompleteProblemsOf(digests.problems),
   ]);

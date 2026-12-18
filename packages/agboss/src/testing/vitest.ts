@@ -13,8 +13,11 @@
  * project file it loads by path (the application `workflowOf` looks for, its environments, eval
  * suites) bypasses vite — no decorators, and a second module graph. Inlined, the core and the files
  * it loads go through vite, in the test's graph. Types only from vitest: no runtime dependency.
+ * The setup file also loads what the first execution loads lazily, before the first test starts,
+ * so a cold run does not spend that test's time budget on it (#1650).
  */
 import type { ViteUserConfig } from "vitest/config";
+import { WARM_EXECUTION_VARIABLE } from "./warm-execution.js";
 
 /** The `test` options of a vitest config. */
 export type VitestTestOptions = NonNullable<ViteUserConfig["test"]>;
@@ -61,6 +64,9 @@ export function agbossVitest(test: VitestTestOptions = {}): VitestTestOptions {
   const server = test.server ?? {};
   return {
     ...test,
+    // #1650: the lazy loads of the first execution happen in the setup file, not in the first test (the
+    // user's own value of the variable wins: "0" turns it off)
+    env: { [WARM_EXECUTION_VARIABLE]: "1", ...test.env },
     setupFiles: withSetupFile(test.setupFiles),
     server: { ...server, deps: { ...server.deps, inline: withCoreInlined(server.deps?.inline) } },
   };

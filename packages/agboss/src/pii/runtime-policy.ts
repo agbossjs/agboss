@@ -140,7 +140,10 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
     }),
     findNow: (text) => {
       const found = handler.findMatches(text);
-      return Array.isArray(found) ? found.map(findingOf) : [];
+      if (Array.isArray(found)) return found.map(findingOf);
+      // an answer that comes later is no finding now (`mask` waits for it): its failure is not the caller's, and no one is left to hear it
+      void Promise.resolve(found).catch(() => undefined);
+      return [];
     },
     refusalOf: () => Promise.resolve(""),
   };

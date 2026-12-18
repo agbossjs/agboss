@@ -39,6 +39,20 @@ const DECISION_SCHEMA: JsonSchema = {
   description: DECISION_DESCRIPTION,
 };
 
+/** What the model reads about its decision when the approval gates any tool (#1656): no change to offer. */
+export const ANY_TOOL_DECISION_DESCRIPTION =
+  "approve: the reply agrees to the call as it is. refuse: the reply refuses the call. A yes with a limit or a change is neither: it is not understood.";
+
+const ANY_TOOL_DECISION_SCHEMA: JsonSchema = {
+  type: "string",
+  enum: [ReplyDecision.Approve, ReplyDecision.Refuse],
+  description: ANY_TOOL_DECISION_DESCRIPTION,
+};
+
+/** What the model reads about the not-understood tool of an approval of any tool (#1656). */
+export const ANY_TOOL_NOT_UNDERSTOOD_DESCRIPTION =
+  "The reply neither approves nor refuses — unclear, off topic, a shrug, a maybe — or is a yes with a limit or a change, which this approval cannot apply: say why. Not a refusal: the question stays open. A plain yes is an approval and a no is a refusal, never this.";
+
 /** What the model reads about the not-understood tool. */
 export const NOT_UNDERSTOOD_DESCRIPTION =
   "The reply neither approves nor refuses — unclear, off topic, a shrug, a maybe — or names a limit that would need converting: say why. Not a refusal: the question stays open. A yes with a limit is an approval, never this; a no is a refusal, never this — answer it with refuse.";
@@ -56,21 +70,29 @@ function correctionOf(approves: DtoClass): JsonSchema {
   return { ...Object.fromEntries(schema), description: OVERRIDE_ARGUMENTS_DESCRIPTION };
 }
 
-/** The answer tool, `overrideInput` typed by `approves` for an approval role. */
+/**
+ * The answer tool of an approval role: `overrideInput` typed by `approves`; for an approval of any
+ * tool (no `approves`, #1656) only the decision, approve or refuse, and its reason.
+ */
 function answerDefinitionOf(answer: DtoClass, approves: DtoClass | undefined): ToolDefinition {
   const [tool] = answerToolsOf(answer).tools;
   if (tool === undefined) throw new TypeError(`no answer tool for ${answer.name}`);
-  if (answer !== ToolCallApprovalDecisionDto || approves === undefined) return tool.definition;
+  if (answer !== ToolCallApprovalDecisionDto) return tool.definition;
   const parameters = tool.definition.function.parameters as JsonSchema & {
     readonly properties: Readonly<Record<string, JsonSchema>>;
   };
-  // #688: three named decisions, never a boolean a cheap model reads "a limit below the call" into
-  const rest = Object.entries(parameters.properties).filter(([key]) => key !== "approved");
-  const properties = {
-    ...Object.fromEntries(rest),
-    decision: DECISION_SCHEMA,
-    overrideInput: correctionOf(approves),
-  };
+  // #688: named decisions, never a boolean a cheap model reads "a limit below the call" into
+  const rest = Object.entries(parameters.properties).filter(
+    ([key]) => key !== "approved" && (approves !== undefined || key !== "overrideInput"),
+  );
+  const properties =
+    approves === undefined
+      ? { ...Object.fromEntries(rest), decision: ANY_TOOL_DECISION_SCHEMA }
+      : {
+          ...Object.fromEntries(rest),
+          decision: DECISION_SCHEMA,
+          overrideInput: correctionOf(approves),
+        };
   return {
     ...tool.definition,
     function: {
@@ -80,20 +102,34 @@ function answerDefinitionOf(answer: DtoClass, approves: DtoClass | undefined): T
   };
 }
 
-const notUnderstoodDefinition: ToolDefinition = {
+const notUnderstoodDefinitionOf = (description: string): ToolDefinition => ({
   type: "function",
   function: {
     name: NOT_UNDERSTOOD_TOOL,
-    description: NOT_UNDERSTOOD_DESCRIPTION,
+    description,
     parameters: withSortedKeys(jsonSchemaOf(ReplyInterpreterNotUnderstoodDto)),
   },
-};
+});
 
-/** The tools of an interpreter answering `answer` for a role that approves `approves`. */
+const notUnderstoodDefinition = notUnderstoodDefinitionOf(NOT_UNDERSTOOD_DESCRIPTION);
+const anyToolNotUnderstoodDefinition = notUnderstoodDefinitionOf(
+  ANY_TOOL_NOT_UNDERSTOOD_DESCRIPTION,
+);
+
+/** Whether `answer` is an approval role's decision (a question role's answer is its own DTO, #659). */
+export const isApprovalAnswer = (answer: DtoClass): boolean =>
+  answer === ToolCallApprovalDecisionDto;
+
+/**
+ * The tools of an interpreter answering `answer` for a role that approves `approves`: with none
+ * (an approval of any tool, #1656) it still reads approve or refuse, and a yes with a limit is not
+ * understood — the call's shape is unknown, no correction can be laid over it.
+ */
 export function replyToolsOf(answer: DtoClass, approves: DtoClass | undefined): ReplyTools {
   const definition = answerDefinitionOf(answer, approves);
+  const isAnyTool = isApprovalAnswer(answer) && approves === undefined;
   return {
-    definitions: [definition, notUnderstoodDefinition],
+    definitions: [definition, isAnyTool ? anyToolNotUnderstoodDefinition : notUnderstoodDefinition],
     answer: definition.function.name,
     notUnderstood: NOT_UNDERSTOOD_TOOL,
   };
@@ -107,8 +143,8 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * the call it approves is the whole input, the fields the reply changed replaced — or why the
  * model's answer is none (#688: failing closed).
  */
-export function withCorrectedCall(answer: unknown, ask: unknown): ReplyAnswer {
-  const approval = approvalOf(answer);
+export function withCorrectedCall(answer: unknown, ask: unknown, canChange = true): ReplyAnswer {
+  const approval = approvalOf(answer, canChange);
   if (approval.kind !== "answer") return approval;
   const { answer: approved } = approval;
   const correction = isRecord(approved) ? approved.overrideInput : undefined;
@@ -129,6 +165,8 @@ export type ReplyAnswer =
 /** The keys an approval may carry: in the DTO's own shape (a script's), or beside a decision. */
 const DTO_KEYS: ReadonlySet<string> = new Set(["approved", "reason", "overrideInput"]);
 const DECISION_KEYS: ReadonlySet<string> = new Set(["decision", "reason", "overrideInput"]);
+
+const CANNOT_CHANGE = "this approval cannot change the call";
 
 const invalid = (reason: string): ReplyAnswer => ({ kind: "invalid", reason });
 
@@ -152,14 +190,24 @@ function dtoShaped(answer: Readonly<Record<string, unknown>>): ReplyAnswer {
  * The model's decision as the role's answer (#688), failing closed: with a `decision` nothing else
  * of the answer counts — `approve` is the call as it is (a correction beside it dropped, never a
  * raise the reply did not ask for), `approve-with-changes` needs a correction of at least one field,
- * `refuse` is a refusal with its reason; an unknown decision, or a key beside it no decision has
+ * `refuse` is a refusal with its reason; with `canChange` false (an approval of any tool, #1656)
+ * `approve-with-changes` is no answer either; an unknown decision, or a key beside it no decision has
  * (`approved` too), is no answer.
  */
-function approvalOf(answer: unknown): ReplyAnswer {
+function approvalOf(answer: unknown, canChange: boolean): ReplyAnswer {
   if (!isRecord(answer)) return { kind: "answer", answer };
-  if (!("decision" in answer)) return dtoShaped(answer);
+  if (!("decision" in answer)) {
+    // #1656: the DTO's own shape too: an approval of any tool takes no correction
+    if (!canChange && answer.overrideInput !== undefined) return invalid(CANNOT_CHANGE);
+    return dtoShaped(answer);
+  }
   const extra = unknownKeysOf(answer, DECISION_KEYS);
   if (extra.length > 0) return invalid(`it has ${extra.join(", ")} beside its decision`);
+  return decisionOf(answer, canChange);
+}
+
+/** An answer with a `decision` (its keys checked): the role's answer, or none. */
+function decisionOf(answer: Readonly<Record<string, unknown>>, canChange: boolean): ReplyAnswer {
   const { decision, overrideInput } = answer;
   const reason = reasonOf(answer);
   if (decision === ReplyDecision.Refuse)
@@ -167,6 +215,8 @@ function approvalOf(answer: unknown): ReplyAnswer {
   if (decision === ReplyDecision.Approve)
     return { kind: "answer", answer: { ...reason, approved: true } };
   if (decision !== ReplyDecision.ApproveWithChanges) return invalid("it names no decision");
+  // #1656: an approval of any tool offers no change: a model that makes one anyway is no answer
+  if (!canChange) return invalid(CANNOT_CHANGE);
   if (!isRecord(overrideInput) || Object.keys(overrideInput).length === 0)
     return invalid("an approval with changes that changes nothing");
   return { kind: "answer", answer: { ...reason, approved: true, overrideInput } };

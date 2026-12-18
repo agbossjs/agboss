@@ -9,6 +9,7 @@ import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
 import { checkVisit, countsAsStep, sidePathAfter, type ExecutionLimits } from "./limits.js";
 import { recordsOf, reportingOf, type GraphNode, type NodeRunner } from "./node-runner.js";
+import { spentOf } from "./visit-spent.js";
 import { compensationsOfVisit } from "../compensation.js";
 import type { CompensationParts } from "./compensation/registry.js";
 import type { Class } from "../../components/injection.js";
@@ -176,7 +177,7 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
         assertInputPresent(deps.graph, node, state);
         return runInFrame(frame, () => runner(state, config));
       });
-      const spent = { ...outcome, usage: [...(outcome.usage ?? []), ...reported.usage] };
+      const spent = spentOf(outcome, reported);
       const at = { executionId: frame.execution.executionId, now: clock.now(), frame, startedAt };
       const calendar = { clock, interruption: config?.signal };
       const done = await succeeded(node, state, spent, deps, at, calendar);

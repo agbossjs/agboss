@@ -306,7 +306,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the failure codes of the supply-chain stage (#1485) and of a project's tsconfig a digest or a check cannot take (#1467): `cli-codes` rows (a code, what it means, what to do) that the codes test holds against the source; the stage, the verification and the refusal are mutated by their shards, and these rows decide nothing",
-    ["src/cli/cli-codes-source.ts", "src/cli/cli-codes-supply-chain.ts"],
+    [
+      "src/cli/cli-codes-source.ts",
+      "src/cli/cli-codes-supply-chain.ts",
+      "src/cli/cli-codes-log.ts",
+    ],
   ),
   ...reviewed(
     "the tool-spin detector the eval commands print advice from (#1525): a pure reading of a kept trajectory — repeated calls by a digest of their arguments, failure streaks — pinned case by case by tests/cli/spin-detector.test.ts; a finding is advice that names `loopPolicy`, it changes no exit code and decides no signature, approval, spend, lease or fence (the runtime's `loopPolicy` is the core's, mutated by the core's shards)",

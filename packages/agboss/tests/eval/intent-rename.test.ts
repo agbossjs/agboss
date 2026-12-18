@@ -131,6 +131,23 @@ describe("a rename record", () => {
     expect(codesOf({ old, added: { cohorts: ["*", "region:eu", "tag:x"] } })).toEqual([]);
   });
 
+  it("#1589: keeps every node the old item ran; an old item that recorded none asks nothing", () => {
+    const old = { nodes: ["node-a", "node-b"] };
+    expect(codesOf({ old, added: { nodes: ["node-a"] } })).toEqual(INVALID);
+    expect(codesOf({ old, added: { nodes: undefined } })).toEqual(INVALID);
+    expect(codesOf({ old, added: { nodes: ["node-a", "node-b", "node-c"] } })).toEqual([]);
+    expect(codesOf({ added: { nodes: undefined } })).toEqual([]);
+    // and says which item and what it must keep
+    expect(
+      renameMovedWhy([{ nodes: ["a", "b"] }], {
+        itemId: "case:x/new",
+        itemKind: "case",
+        nodes: ["a"],
+        parts: { expected: "e" },
+      }),
+    ).toBe("case:x/new must run every node the old item did");
+  });
+
   it("moves no part that says what is right, and records the parts to prove it", () => {
     expect(codesOf({ added: { parts: { ...PARTS, expected: "e2" } } })).toEqual(INVALID);
     expect(codesOf({ added: { parts: undefined } })).toEqual(INVALID);

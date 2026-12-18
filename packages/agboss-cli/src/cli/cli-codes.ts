@@ -6,6 +6,7 @@ import { GATE_EVAL_CODES } from "./cli-codes-gate-eval.js";
 import { TRIAGE_CODES } from "./cli-codes-triage.js";
 import { SOURCE_CODES } from "./cli-codes-source.js";
 import { SUPPLY_CHAIN_CODES } from "./cli-codes-supply-chain.js";
+import { LOG_CODES } from "./cli-codes-log.js";
 import type { CliErrorKind } from "./errors.js";
 
 /**
@@ -111,8 +112,8 @@ export const USAGE_CODES: readonly CliCode[] = [
   ),
   usage(
     "eval.intent-scope",
-    "the intent change's scope does not cover the cohorts the case had when it was approved, names no cohort, or names an invariant",
-    "name the cohorts the change is for in scope.cohorts; an invariant (Path Scope, compensation, budgets, tenancy, PII, a security case) is in no scope",
+    "the intent change's scope does not cover the cohorts or the nodes the case had when it was approved, does not name the case in scope.cases, names no cohort, has an empty or repeated scope.nodes or scope.cases, or names an invariant",
+    "name the cohorts the change is for in scope.cohorts, the nodes in scope.nodes and the exact cases in scope.cases (<suite>/<case>; retiring a suite's policy needs every active case of the suite named); an invariant (Path Scope, compensation, budgets, tenancy, PII, a security case) is in no scope",
   ),
   usage(
     "eval.intent-covers-invariant",
@@ -207,5 +208,6 @@ export const CLI_CODES: readonly CliCode[] = [
   ...RUN_CODES,
   ...GATE_EVAL_CODES,
   ...SUPPLY_CHAIN_CODES,
+  ...LOG_CODES,
   ...SOURCE_CODES,
 ];

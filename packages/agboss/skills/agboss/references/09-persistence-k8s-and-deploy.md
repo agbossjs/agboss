@@ -354,7 +354,7 @@ Autoscaling.
 ## Several instances
 
 - **The lease.** `execute` / `resume` move a tree only while holding its lease (keyed by `tenantId`
-  and the root execution id, `seconds(30)`, renewed every 10 s and before every checkpoint write).
+  and the root execution id, `seconds(30)`, renewed every 7.5 s, a quarter of the lease, and before every checkpoint write).
   A holder that lost it stops: its call rejects with `ExecutionLeaseLostError` — no `.onError`, no
   failed record; the new holder owns the execution.
 - **Recovery.** Every instance looks for `running` roots at start and every 30 s, takes the lease of

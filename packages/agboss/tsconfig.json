@@ -28,6 +28,7 @@
     "vitest.mutation-fence-workers.config.ts",
     "vitest.mutation-fence-config.config.ts",
     "vitest.mutation-hold-policy.config.ts",
+    "vitest.mutation-logging.config.ts",
     "vitest.mutation-cancel-x-runs.config.ts",
     "vitest.mutation-cancel-x-pauses.config.ts",
     "vitest.mutation-ledger-run.config.ts",

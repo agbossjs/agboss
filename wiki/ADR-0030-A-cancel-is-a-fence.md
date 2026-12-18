@@ -6,7 +6,7 @@
 ## Context
 
 A tree's cancel request (#360) reached its holder only at the holder's next lease renewal (every
-10 s): the holder read the request after a confirmed renewal, and an instance taking the lease read
+7.5 s, a quarter of the lease; it was 10 s until #928): the holder read the request after a confirmed renewal, and an instance taking the lease read
 it at the take. A local `app.cancel` only aborted the run in this process. In that window a live
 holder could still commit a fenced effect or record and send an outbound call — fenced writes
 checked the lease token and the scope's mark, never the cancel — so "cancelled means no money

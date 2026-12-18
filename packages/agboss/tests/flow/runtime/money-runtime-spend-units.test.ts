@@ -19,6 +19,7 @@ import {
   recordLostPasses,
 } from "../../../src/flow/runtime/lost-pass-records.js";
 import { recordsOf, reportingOf } from "../../../src/flow/runtime/node-runner.js";
+import { maskedOwnRecords } from "../../../src/flow/runtime/child-own.js";
 import { countedServiceSpend } from "../../../src/flow/runtime/limits.js";
 import { routerRunner } from "../../../src/flow/runtime/runners/router.js";
 import { failedOutcome, runningOutcome } from "../../../src/run/execute.js";
@@ -80,6 +81,8 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       piiTokens: { t: "1" },
       toolCalls: [{ c: 1 }],
       retrievals: [{ r: 1 }],
+      actionCalls: [{ a: 1 }],
+      a2aCalls: [{ p: 1 }],
     };
     const out = recordsOf({ read: [], ...given } as never);
 
@@ -91,6 +94,8 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
       piiTokens: {},
       toolCalls: [],
       retrievals: [],
+      actionCalls: [],
+      a2aCalls: [],
     });
   });
 
@@ -121,7 +126,14 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
   it("a visit starts with nothing reported; children, tokens and undo entries are collected as they come", () => {
     const { reported, services } = reportingOf(limits(5), node, []);
 
-    expect(reported).toEqual({ usage: [], children: [], piiTokens: {}, compensations: [] });
+    expect(reported).toEqual({
+      usage: [],
+      children: [],
+      actionCalls: [],
+      a2aCalls: [],
+      piiTokens: {},
+      compensations: [],
+    });
     services.recordChild?.({ child: 1 } as never);
     services.keepPiiTokens?.({ a: "1" });
     services.keepPiiTokens?.({ b: "2" });
@@ -131,6 +143,43 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
     expect(reported.children).toEqual([{ child: 1 }]);
     expect(reported.piiTokens).toEqual({ a: "1", b: "2" });
     expect(reported.compensations).toEqual(["e1", "e2"]);
+  });
+
+  it("#1586: the action's visit and the calls to A2A agents are collected, each in its own list, as they end", () => {
+    const { reported, services } = reportingOf(limits(5), node, []);
+
+    services.recordActionCall?.({ action: 1 } as never);
+    services.recordA2ACall?.({ a2a: 1 } as never);
+    services.recordActionCall?.({ action: 2 } as never);
+    services.recordA2ACall?.({ a2a: 2 } as never);
+
+    expect(reported.actionCalls).toEqual([{ action: 1 }, { action: 2 }]);
+    expect(reported.a2aCalls).toEqual([{ a2a: 1 }, { a2a: 2 }]);
+    expect(reported.children).toEqual([]);
+  });
+
+  it("#1586: a record's own data masks what it holds, and adds no field it does not hold", () => {
+    const deps = { graph: { dtos: new Map() } };
+
+    const none = maskedOwnRecords(deps, {});
+    const some = maskedOwnRecords(deps, {
+      scope: [{ value: 1 }] as never,
+      outdatedValues: [{ value: 2 }] as never,
+      actionCalls: [{ input: 3, output: 4 }] as never,
+      a2aCalls: [{ input: 5 }] as never,
+    });
+
+    expect(none).toStrictEqual({});
+    expect(Object.keys(maskedOwnRecords(deps, { scope: [] }))).toEqual(["scope"]);
+    expect(Object.keys(maskedOwnRecords(deps, { outdatedValues: [] }))).toEqual(["outdatedValues"]);
+    expect(Object.keys(maskedOwnRecords(deps, { actionCalls: [] }))).toEqual(["actionCalls"]);
+    expect(Object.keys(maskedOwnRecords(deps, { a2aCalls: [] }))).toEqual(["a2aCalls"]);
+    expect(some).toStrictEqual({
+      scope: [{ value: 1 }],
+      outdatedValues: [{ value: 2 }],
+      actionCalls: [{ input: 3, output: 4 }],
+      a2aCalls: [{ input: 5 }],
+    });
   });
 
   it("#1519: a spend is checked before it is made against the execution's budgets, as they answer", () => {
@@ -392,7 +441,7 @@ describe("#1366: the cost a child's record and a turn report", () => {
     launchedBy: { nodeId: "n", visitNumber: 1 },
     start: "start",
     input: { i: 1 },
-    records: { components: new Map(), graph: { nodes: new Map() } },
+    records: { components: new Map(), graph: { nodes: new Map(), dtos: new Map() } },
   };
 
   it("a child that failed: its spend is the usage it ended with, its error recorded, no finish", () => {
@@ -425,6 +474,11 @@ describe("#1366: the cost a child's record and a turn report", () => {
       path: ["p"],
       toolCalls: [],
       retrievals: [],
+      scope: {},
+      outdatedValues: [],
+      actionCalls: [],
+      a2aCalls: [],
+      fileTranscripts: {},
       stepRecords: [],
       children: [],
     };
@@ -465,6 +519,11 @@ describe("#1366: the cost a child's record and a turn report", () => {
       path: [],
       toolCalls: [],
       retrievals: [],
+      scope: {},
+      outdatedValues: [],
+      actionCalls: [],
+      a2aCalls: [],
+      fileTranscripts: {},
       stepRecords: [],
       children: [],
     };

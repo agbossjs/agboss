@@ -78,6 +78,7 @@ function newItemProblem(
   if (surface === undefined || next === undefined || next.heads.length > 0)
     return `${to} must be a new item nobody has signed: its record replaces nothing`;
   const cohorts = found.cohorts.get(to);
+  const nodes = found.nodes.get(to);
   const why = renameMovedWhy(
     live.map((one) => one.entry),
     {
@@ -85,6 +86,7 @@ function newItemProblem(
       itemKind: surface.kind,
       parts: surface.parts,
       ...(cohorts === undefined ? {} : { cohorts }),
+      ...(nodes === undefined ? {} : { nodes }),
       ...((cohorts ?? []).some(isInvariantCohort) ? { isInvariant: true } : {}),
     },
   );
@@ -99,6 +101,9 @@ function labelsOf(live: readonly VerifiedRecord[]): Pick<ItemToSign, "isInvarian
     ...(live.some((one) => one.entry.isInvariant === true) ? { isInvariant: true } : {}),
     ...(live.some((one) => one.entry.cohorts !== undefined)
       ? { cohorts: baseCohortsOf(live) }
+      : {}),
+    ...(live.some((one) => one.entry.nodes !== undefined)
+      ? { nodes: [...new Set(live.flatMap((one) => one.entry.nodes ?? []))].sort() }
       : {}),
   };
 }

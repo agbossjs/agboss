@@ -17,7 +17,10 @@ import {
 import { Text } from "../../../src/dto/index.js";
 import { ToolCallApprovalDecisionDto } from "../../../src/dto/standard/framework.js";
 import { PiiPolicySet } from "../../../src/pii/policy-set.js";
-import { QUESTION_REPLY_INTERPRETER_SYSTEM } from "../../../src/prompts/reply-interpreter.js";
+import {
+  ANY_TOOL_REPLY_INTERPRETER_SYSTEM,
+  QUESTION_REPLY_INTERPRETER_SYSTEM,
+} from "../../../src/prompts/reply-interpreter.js";
 import { Injectable } from "../../../src/components/decorators.js";
 import { componentOf } from "../../../src/components/metadata.js";
 import { runtimePolicyOf } from "../../../src/pii/runtime-policy.js";
@@ -42,7 +45,16 @@ const interpreter = {
   model: "test/wire-reader",
   instructions: "Read the reply.",
 };
+/** An approval that names no input (it gates any tool, #1656). */
 const question = { ...interpreter, input: undefined };
+
+class WireAnswerDto {
+  @Text()
+  note!: string;
+}
+
+/** A question role (#659): its answer is its own DTO, not an approval's decision. */
+const questionRole = { ...interpreter, answer: WireAnswerDto, input: undefined };
 const answerName = replyToolsOf(ToolCallApprovalDecisionDto, undefined).answer;
 const ASK = { account: "A-1" };
 
@@ -105,9 +117,17 @@ describe("#1366: how the model is asked", () => {
   it("the system text has no stray whitespace around it when the role has no instructions", async () => {
     const { gateway, asked } = gatewayGiving(new AIMessage({ content: "hm" }));
 
-    await read(gateway, { role: { ...question, instructions: "" } });
+    await read(gateway, { role: { ...questionRole, instructions: "" } });
 
     expect(asked[0]?.[0]?.content).toBe(QUESTION_REPLY_INTERPRETER_SYSTEM.trim());
+  });
+
+  it("#1656: an approval that names no input is asked with the approval text of any tool, not the question role's", async () => {
+    const { gateway, asked } = gatewayGiving(new AIMessage({ content: "hm" }));
+
+    await read(gateway, { role: { ...question, instructions: "" } });
+
+    expect(asked[0]?.[0]?.content).toBe(ANY_TOOL_REPLY_INTERPRETER_SYSTEM.trim());
   });
 
   it("a model that cannot call tools is refused as that", async () => {

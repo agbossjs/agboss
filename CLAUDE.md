@@ -1715,7 +1715,8 @@ AnswerDto, respondent, timeout, channelInterpreter?, maxVisits? })` for a questi
   is not understood; every decision's `overrideInput` pass the tool's input strictly (an unknown key at any depth is
   refused, never dropped) — a reply interpreter may change approved arguments within the call's DTO; put money limits
   in a guardrail or the action (a tool interceptor's `@BeforeTool` / `beforeAnyTool` sees the corrected call before the tool runs);
-  `PauseAnswerRecord.asked` keeps the call as asked beside the decision), one
+  `PauseAnswerRecord.asked` keeps the call as asked beside the decision; an approval with no `input` (it gates any tool,
+  #1656) reads `approve` / `refuse` only, no `overrideInput`: a yes with a limit is not understood), one
   call per move (`parallel_tool_calls: false`), static `prompt`; for an approval
   target a decision model too (an interpreter's model on a decisions provider) — approve / refuse only, one `Decision.boolean("approved")`, P(yes) > 0.5,
   no `reason` / `overrideInput` (#267 S124); the call checked against the tree's budgets, counted in their
@@ -2529,8 +2530,8 @@ export class PlanService {
 ```
 
 - **The execution lease (#265, Q58):** `execute` / `resume` move a tree only while holding its lease
-  (keyed by `tenantId` and `rootExecutionId`, `seconds(30)`, renewed every 10 s and before
-  every checkpoint write, released when the pass ends; live while `expiresAt > now` and only then,
+  (keyed by `tenantId` and `rootExecutionId`, `seconds(30)`, renewed every 7.5 s — `RENEW_EVERY`, a
+  quarter of the lease — and before every checkpoint write, released when the pass ends; live while `expiresAt > now` and only then,
   for its holder too — at `now >= expiresAt` its `renew`, `yield`, `reclaim`, `renewNow()` and
   fenced writes are refused, taken or not, and the holder takes the tree again only by `acquire`, a
   takeover from itself, #534). A `resume` records its decision first — the root's record of a

@@ -10,7 +10,9 @@ import { CliError, usageError } from "../cli/errors.js";
 import { itemIdsOf, listFlag } from "./item-flags.js";
 import {
   approvedIntentOf,
+  activeCaseIdsOf,
   baseCohortsOf,
+  baseNodesOf,
   intentRequiredMessage,
   isInvariantItem,
   requireCovered,
@@ -46,6 +48,10 @@ function retirementIntentOf(
       itemId,
       moves: ["retirement"],
       baseCohorts: baseCohortsOf(live),
+      baseNodes: baseNodesOf(live, found.nodes.get(itemId)),
+      ...(itemId.startsWith("suite-policy:")
+        ? { suiteCaseIds: activeCaseIdsOf(found.statuses, itemId.slice("suite-policy:".length)) }
+        : {}),
       invariant: isInvariantItem(live, found.cohorts.get(itemId)),
     };
   });

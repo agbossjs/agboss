@@ -14,6 +14,7 @@ CHANGELOG.md
 changes
 CLAUDE.md
 CONTRIBUTING.md
+docs # Public cited reference docs only (checked by scripts/check-docs.mjs); specs/plans stay in GitHub Issues
 LICENSE
 Makefile
 NOTICE
