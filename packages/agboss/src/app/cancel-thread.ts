@@ -67,9 +67,12 @@ export async function cancelThread(
     const { markedOnly } = await lazyLoad(import("./cancel-marked.js"));
     return { cancelled: (await markedOnly(parts, thread, command)) || queued };
   }
-  const isTreeCancelled = await cancelledTrees(parts, thread, { transition, command });
-  // the queue's roots (#1614) after the trees, as the trees were cancelled before there was a queue: nothing of theirs waits on it
-  return { cancelled: (await queuedCancelled(parts, thread, command)) || isTreeCancelled };
+  // the thread's trees and its queued roots (#1614) are two stores' business: asked together, so a cancel answers when it did before the queue
+  const [isTreeCancelled, isQueued] = await Promise.all([
+    cancelledTrees(parts, thread, { transition, command }),
+    queuedCancelled(parts, thread, command),
+  ]);
+  return { cancelled: isTreeCancelled || isQueued };
 }
 
 /** The trees of the thread this instance moves or can reach: marked, aborted, ended when paused, or asked of their holder elsewhere. */

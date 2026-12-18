@@ -65,13 +65,24 @@ export async function stopThread(
     const isMarked = await markedOnly(parts, thread, command);
     return { state: stateOfQueued(queued, isMarked) };
   }
-  const stopped = await stoppedTrees(parts, thread, { options, command, reason, mode });
-  // the queue's roots after the trees (#1614): a row nobody claimed is withdrawn and stopped, one a worker claimed is left the request
-  const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
-  const queued = await interruptedQueued(parts, thread, command);
+  // the trees and the queued roots (#1614) are two stores' business: asked together, so a stop answers when it did before the queue
+  const [stopped, queued] = await Promise.all([
+    stoppedTrees(parts, thread, { options, command, reason, mode }),
+    queuedStopped(parts, thread, command),
+  ]);
   return {
     state: stopped === StopRequestState.NotRunning ? stateOfQueued(queued, false) : stopped,
   };
+}
+
+/** The thread's queued roots, stopped: a row nobody claimed is withdrawn and stopped, one a worker claimed is left the request. */
+async function queuedStopped(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  command: CancelCommand,
+): Promise<QueuedSettlement> {
+  const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
+  return interruptedQueued(parts, thread, command);
 }
 
 /** The thread's trees this instance moves or can reach, stopped: marked and told, ended when paused, or asked of their holder elsewhere. */

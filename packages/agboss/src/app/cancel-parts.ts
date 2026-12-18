@@ -1,3 +1,4 @@
+import { lazyLoad } from "../infrastructure/clock.js";
 import type { WorkflowDepsParts } from "./app-deps.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 
@@ -9,8 +10,12 @@ import type { CancelThreadParts } from "./cancel-thread.js";
 export const cancelPartsOf = (
   base: Omit<CancelThreadParts, "rootQueue" | "role">,
   parts: Pick<WorkflowDepsParts, "infrastructure" | "ownBuild">,
-): CancelThreadParts => ({
-  ...base,
-  rootQueue: parts.infrastructure.rootQueue,
-  role: parts.ownBuild?.sources.role,
-});
+): CancelThreadParts => {
+  // the queue's side of a cancel is loaded with the app, never between a cancel's marks and its answer (a caller reads the tree's end right after it)
+  void lazyLoad(import("./cancel-queued.js"));
+  return {
+    ...base,
+    rootQueue: parts.infrastructure.rootQueue,
+    role: parts.ownBuild?.sources.role,
+  };
+};
