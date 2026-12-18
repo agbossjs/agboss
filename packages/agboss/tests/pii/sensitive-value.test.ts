@@ -69,4 +69,38 @@ describe("#1586: maskedSensitiveValue", () => {
     expect(maskedSensitiveValue(new Map([["PlainDto", PlainDto]]), value, displayMask)).toBe(value);
     expect(maskedSensitiveValue(new Map(), value, displayMask)).toBe(value);
   });
+
+  it("keeps a list a list, element by element, at the top and in a field", () => {
+    const message = { text: "hi", author: SECRET };
+    const masked = { text: "hi", author: "<author>" };
+
+    const top = maskedSensitiveValue(dtos, [message, "x", [message]], displayMask);
+    const inField = maskedSensitiveValue(dtos, { list: [message, { note: "kept" }] }, displayMask);
+
+    expect(Array.isArray(top)).toBe(true);
+    expect(top).toEqual([masked, "x", [masked]]);
+    expect(Array.isArray((inField as { list: unknown }).list)).toBe(true);
+    expect(inField).toEqual({ list: [masked, { note: "kept" }] });
+  });
+
+  it("reads the classes of one graph's index once, however many values it masks", () => {
+    let reads = 0;
+    class CountingIndex extends Map<string, DtoClass> {
+      override values(): MapIterator<DtoClass> {
+        reads += 1;
+        return super.values();
+      }
+    }
+    const index = new CountingIndex([
+      ["DeskMessageDto", DeskMessageDto],
+      ["PlainDto", PlainDto],
+    ]);
+
+    const first = maskedSensitiveValue(index, { text: "hi", author: SECRET }, displayMask);
+    const second = maskedSensitiveValue(index, { text: "ho", author: SECRET }, displayMask);
+
+    expect(first).toEqual({ text: "hi", author: "<author>" });
+    expect(second).toEqual({ text: "ho", author: "<author>" });
+    expect(reads).toBe(1);
+  });
 });
