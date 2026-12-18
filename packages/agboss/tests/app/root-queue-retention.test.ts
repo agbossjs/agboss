@@ -1,6 +1,7 @@
 /**
  * #1614 AC2: the ended roots of the root queue do not stay for ever: the recovery sweep removes an ended row that holds no
- * business key at its next look, and one that holds a key once the key ran out (until then it is the replay's answer).
+ * business key once the pause records' retention (24 h by default) passed, and one that holds a key the retention after the key ran
+ * out (until then it is the replay's answer).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
@@ -34,7 +35,7 @@ const test = testWith(sealedJobSearchApplication("memory"), {
 });
 
 describe("#1614 AC2: the ended roots of the queue are swept", () => {
-  test("AC2: an unkeyed ended root goes at the next look; a keyed one stays until its key ran out", async ({
+  test("AC2: an unkeyed ended root goes after the retention; a keyed one stays until its key ran out too", async ({
     apps,
     clock,
     mockModel,
@@ -50,14 +51,31 @@ describe("#1614 AC2: the ended roots of the queue are swept", () => {
     const queue = worker.resolve(RootExecutionQueueRepository);
     const input = { text: "find", limit: 3 };
     const plain = await ingress.enqueue(SearchStart, input as never);
-    const keyed = await ingress.enqueue(SearchStart, input as never, { idempotencyKey: "order:1" });
+    const keyed = await ingress.enqueue(SearchStart, input as never, {
+      idempotencyKey: "order:1",
+      idempotencyTtl: hours(48),
+    });
     await expect.poll(() => seen.actions.length, { timeout: 8000 }).toBe(2);
     await expect.poll(async () => (await queue.countByStatus()).running, { timeout: 8000 }).toBe(0);
 
     await clock.advance(seconds(31));
     await clock.advance(seconds(31));
+    // ended rows stay for the retention: a look finds them
+    expect(await queue.findByTenantIdAndExecutionId("default", plain.executionId)).toMatchObject({
+      status: "answered",
+    });
 
-    expect(await queue.findByTenantIdAndExecutionId("default", plain.executionId)).toBeUndefined();
+    // the sweep is a background loop: it catches up with the clock's jump look by look
+    await clock.advance(hours(25));
+    await expect
+      .poll(
+        async () => {
+          await clock.advance(seconds(31));
+          return queue.findByTenantIdAndExecutionId("default", plain.executionId);
+        },
+        { timeout: 8000 },
+      )
+      .toBeUndefined();
     expect(await queue.findByTenantIdAndExecutionId("default", keyed.executionId)).toMatchObject({
       status: "answered",
     });
@@ -70,9 +88,16 @@ describe("#1614 AC2: the ended roots of the queue are swept", () => {
       status: "answered",
     });
 
-    await clock.advance(hours(25));
-    await clock.advance(seconds(31));
-
-    expect(await queue.findByTenantIdAndExecutionId("default", keyed.executionId)).toBeUndefined();
+    // the key ran out at 48 h, and the row stays the retention after that
+    await clock.advance(hours(49));
+    await expect
+      .poll(
+        async () => {
+          await clock.advance(seconds(31));
+          return queue.findByTenantIdAndExecutionId("default", keyed.executionId);
+        },
+        { timeout: 8000 },
+      )
+      .toBeUndefined();
   });
 });

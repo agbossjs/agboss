@@ -40,11 +40,11 @@ export const retentionSourcesOf = (
   threadRecords: infrastructure.records,
   threadTtls: threadTtlsOf(assembled),
   expiries: [
-    // the ended roots of the durable queue (#1614): an unkeyed row at once, a keyed one when its business key ran out
+    // the ended roots of the durable queue (#1614), as long as the pause records stay: an unkeyed row then, a keyed one once its business key ran out too
     {
       what: "the ended roots of the root queue",
       remove: (cutoff) => infrastructure.rootQueue.deleteExpiredBefore(cutoff),
-      retention: 0,
+      retention: assembled.pauseRecordRetention,
     },
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
     fileExpiryOf({
