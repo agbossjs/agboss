@@ -34,7 +34,14 @@ const instancesOf = ({ apps }: Pick<WorkflowFixtures, "apps">) => {
 type Instance = ReturnType<typeof instancesOf>["ingress"];
 
 /** A root nobody will run: its names and its payload, for rows the case writes itself. */
-export async function templateOf(ingress: Instance) {
+export interface Template {
+  readonly queue: RootExecutionQueueRepository;
+  readonly workflow: string;
+  readonly start: string;
+  readonly payload: { readonly input: unknown; readonly contexts: unknown };
+}
+
+export async function templateOf(ingress: Instance): Promise<Template> {
   await ingress.ready();
   const root = await ingress.enqueue(SearchStart, INPUT as never);
   const queue = ingress.resolve(RootExecutionQueueRepository);
@@ -46,14 +53,9 @@ export async function templateOf(ingress: Instance) {
     queue,
     workflow: root.workflow,
     start: root.start,
-    payload: JSON.parse(row.payload) as {
-      input: unknown;
-      contexts: unknown;
-    },
+    payload: JSON.parse(row.payload) as Template["payload"],
   };
 }
-
-export type Template = Awaited<ReturnType<typeof templateOf>>;
 
 export const rowOf = (
   template: Template,
