@@ -63,7 +63,6 @@ export interface CapabilityCheck<TStore> {
 const CAPABILITY_NAMES: Readonly<Record<StoreCapability, string>> = {
   [StoreCapability.WatchQueued]: "StoreCapability.WatchQueued",
   [StoreCapability.LatestByStep]: "StoreCapability.LatestByStep",
-  [StoreCapability.EndedTreeMetadataGc]: "StoreCapability.EndedTreeMetadataGc",
 };
 
 /** `StoreCapability.WatchQueued`, as a message names it. */

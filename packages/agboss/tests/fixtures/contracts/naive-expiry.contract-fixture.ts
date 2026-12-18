@@ -7,7 +7,6 @@ import {
   executionLeaseContract,
   fencedEffectContract,
   outboundCallContract,
-  StoreCapability,
 } from "../../../src/testing/contracts/index.js";
 import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { inMemoryFencedEffects } from "../../infrastructure/contracts/fenced-effect-stores.js";
@@ -30,20 +29,14 @@ const leasesWith = (liveness: HolderLiveness) =>
 executionLeaseContract({
   ...leasesWith(holderAndEpochOnly),
   name: "leases by holder and epoch only",
-  capabilities: [StoreCapability.EndedTreeMetadataGc],
 });
-executionLeaseContract({
-  ...leasesWith(throughExpiry),
-  name: "leases live through expiresAt",
-  capabilities: [StoreCapability.EndedTreeMetadataGc],
-});
+executionLeaseContract({ ...leasesWith(throughExpiry), name: "leases live through expiresAt" });
 executionLeaseContract({
   ...inMemoryTarget(
     ({ storeClock, application, database }) =>
       new FromOldEndLeaseRepository(storeClock, application, database),
   ),
   name: "leases renewed from their old end",
-  capabilities: [StoreCapability.EndedTreeMetadataGc],
 });
 
 /** The fencing stores of a test on a clock `lag` behind their lease store's. */

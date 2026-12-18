@@ -1,27 +1,19 @@
 import { expect } from "vitest";
-import {
+import type {
+  ExecutionLease,
   ExecutionLeaseRepository,
-  type ExecutionLease,
 } from "../../infrastructure/execution-lease.repository.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { days, seconds } from "../../units/index.js";
-import type { CapabilityCheck, ContractCase } from "./define.js";
+import { pingOf, registerContract, type ContractCase, type ContractTarget } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
-import { StoreCapability } from "./store-capability.js";
 
 /**
  * The sweep of ended trees' lease rows (#1661): a lease released before the cutoff, of a tree the caller calls ended, goes —
  * the tree is then taken at token 1 again; a live lease, a tree not ended and an erased one stay. The fence row and the
- * execution ids stay always: after the sweep an erasure by owner, thread or tenant still finds the tree, whatever
- * other store holds its data. Run for a store that declares `StoreCapability.EndedTreeMetadataGc`.
+ * execution ids stay always: after the sweep an erasure by owner, thread or tenant still finds the tree, whatever other
+ * store holds its data. A store that sweeps (`deleteEndedTreeMetadataBefore`) runs them with `endedTreeMetadataContract`.
  */
-const SWEEPS: CapabilityCheck<ExecutionLeaseRepository> = {
-  capability: StoreCapability.EndedTreeMetadataGc,
-  isPresent: (store) =>
-    store.deleteEndedTreeMetadataBefore !==
-    ExecutionLeaseRepository.prototype.deleteEndedTreeMetadataBefore,
-  without: "a store keeps every lease row of every tree that ended (#1661)",
-};
 
 type Instances = ContractInstances<ExecutionLeaseRepository>;
 
@@ -54,7 +46,6 @@ const found = async (
 export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   {
     name: "a lease released before the cutoff goes: the tree is taken again at token 1; its fence and ids stay, so an erasure still finds it",
-    capability: SWEEPS,
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       await endedTree(first, "root-1");
       await clock.advance(days(1));
@@ -91,7 +82,6 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
   },
   {
     name: "a live lease, a lease released after the cutoff and a tree the caller does not call ended keep their rows",
-    capability: SWEEPS,
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       await endedTree(first, "not-ended");
       await endedTree(first, "recent");
@@ -110,7 +100,6 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
   },
   {
     name: "an erased tree keeps its lease row and its tombstone for good",
-    capability: SWEEPS,
     run: async ({ clock, first, second }: Instances): Promise<void> => {
       await endedTree(first, "erased-root");
       await first.markErased({
@@ -130,3 +119,11 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
     },
   },
 ];
+
+/**
+ * The contract of a lease store that sweeps the lease rows of ended trees (#1661, `deleteEndedTreeMetadataBefore`): a store
+ * with the default (it keeps every row) does not run it. A lease store's own `executionLeaseContract` runs beside it.
+ */
+export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseRepository>): void {
+  registerContract("ended trees' lease rows", target, [{ cases: LEASE_ENDED_TREE_CASES }], pingOf);
+}

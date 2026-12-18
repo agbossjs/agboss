@@ -17,11 +17,6 @@ export enum StoreCapability {
    * its whole namespace and sorts it in memory.
    */
   LatestByStep = "latestByStep",
-  /**
-   * `ExecutionLeaseRepository.deleteEndedTreeMetadataBefore` (#1661): the lease rows of trees that ended are swept (the fence
-   * row and the execution ids stay: they locate a tree's data for an erasure). Without it a store keeps every lease row.
-   */
-  EndedTreeMetadataGc = "endedTreeMetadataGc",
 }
 
 const CAPABILITIES: ReadonlySet<string> = new Set(Object.values(StoreCapability));

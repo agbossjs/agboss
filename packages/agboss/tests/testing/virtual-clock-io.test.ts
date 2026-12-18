@@ -6,7 +6,6 @@
  * bounded by `settleTimeout` of real time (`UnsettledWorkError`, never a hang).
  */
 import { describe, expect, it } from "vitest";
-import { StoreCapability } from "../../src/testing/contracts/index.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { executionLeaseContract } from "../../src/testing/contracts/index.js";
@@ -43,7 +42,6 @@ describe("#511 AC1: lease-holder cases pass on a store with real I/O latency", (
       behindNetwork(new InMemoryExecutionLeaseRepository(storeClock, application, database)),
     ),
     name: "in-memory behind 20 ms of network",
-    capabilities: [StoreCapability.EndedTreeMetadataGc],
   });
 });
 

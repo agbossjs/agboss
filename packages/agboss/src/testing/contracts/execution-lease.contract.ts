@@ -3,7 +3,6 @@ import type { ExecutionLeaseRepository } from "../../infrastructure/execution-le
 import { seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { LEASE_AUTHORITY_CASES } from "./execution-lease-authority.cases.js";
-import { LEASE_ENDED_TREE_CASES } from "./execution-lease-ended-trees.cases.js";
 import { LEASE_CANCEL_CASES } from "./execution-lease-cancel.cases.js";
 import { LEASE_PAUSE_CASES } from "./execution-lease-pause.cases.js";
 import { LEASE_HOLD_CASES } from "./execution-lease-hold.cases.js";
@@ -162,7 +161,6 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
         cases: [...LEASE_STEER_CASES, ...LEASE_STEER_ERASURE_CASES],
       },
       { title: "an erased tree's marks (#1604)", cases: LEASE_ERASED_MARK_CASES },
-      { title: "the sweep of ended trees' lease rows (#1661)", cases: LEASE_ENDED_TREE_CASES },
       { title: "the framework's holder of a tree's lease", cases: LEASE_HOLDER_CASES },
       { title: "the framework's holder at the lease's expiry", cases: LEASE_CONFIRM_CASES },
       { title: "the framework's take of finished work", cases: LEASE_RETIRE_HOLDER_CASES },

@@ -5,7 +5,7 @@ import type { NewStatusTransition } from "../../../src/turns/index.js";
 import type { ExecutionTree } from "../../../src/infrastructure/execution-tree.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
-import { executionLeaseContract, StoreCapability } from "../../../src/testing/contracts/index.js";
+import { executionLeaseContract } from "../../../src/testing/contracts/index.js";
 import { inMemoryTarget } from "../../infrastructure/contracts/store-kinds.js";
 
 /** A pause that writes its reason whether the tree was erased or not. */
@@ -35,5 +35,4 @@ executionLeaseContract({
       new ReasonAfterErasureLeases(storeClock, application, database),
   ),
   name: "a lease store whose pause writes its reason onto an erased tree",
-  capabilities: [StoreCapability.EndedTreeMetadataGc],
 });
