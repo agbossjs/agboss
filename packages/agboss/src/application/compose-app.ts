@@ -12,7 +12,8 @@ import type { BuiltApplication } from "./create-app.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { appWorkflowOf, rememberAppWorkflow } from "../app/app-workflow.js";
 import type { BuiltApp } from "../app/create-app.js";
-import type { AnyTenantApp } from "../app/types.js";
+import type { AnyTenantApp, ExecutionOptions } from "../app/types.js";
+import type { SimulateOptions } from "../app/simulate-types.js";
 import type { Class } from "../components/injection.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { AssembledApplication } from "./assemble.js";
@@ -27,6 +28,8 @@ import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
 import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
+import type { DryRunHost } from "./dry-run-host.js";
+import { executedDry } from "./dry-run-execute.js";
 
 /**
  * The app of an application instance (#261): `execute` runs the workflow its start belongs to (a
@@ -69,6 +72,8 @@ export interface InstanceSurface
   readonly outboundCalls: OutboundCallRepository;
   /** `app.executionExpectations` (#1550): the instance's window of ended executions. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** What answers a dry run (#1620): its stores' overlays; absent for an instance that has none. */
+  readonly dryRun?: DryRunHost | undefined;
 }
 
 /** `cancel` and `stop`: each routed to the workflow its thread belongs to. */
@@ -122,8 +127,23 @@ export function composeApp(
     // the start a plain text goes to: the first listed workflow's that has one
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
-    execute: async (start, input, ...options) =>
-      (starts.get(start) ?? first).app.execute(start, input, ...options),
+    execute: async (start, input, ...options) => {
+      const run = (call: ExecutionOptions | undefined) =>
+        (starts.get(start) ?? first).app.execute(start, input, ...(call === undefined ? [] : [call]) as typeof options);
+      const [given] = options as [ExecutionOptions | undefined];
+      if (given?.dryRun === undefined || given.dryRun === false) return run(given);
+      return executedDry(surface.dryRun, surface.clock, given, run);
+    },
+    simulate: async (start, input, ...options) => {
+      const [given] = options as [(SimulateOptions & ExecutionOptions) | undefined];
+      const { onUnstubbedWrite, pausePolicy, mocks, ...call } = given ?? {};
+      const dryRun = {
+        ...(onUnstubbedWrite === undefined ? {} : { onUnstubbedWrite }),
+        ...(pausePolicy === undefined ? {} : { pausePolicy }),
+        ...(mocks === undefined ? {} : { mocks }),
+      };
+      return (await app.execute(start, input, { ...call, dryRun } as never)) as never;
+    },
     resume: async (request, options) =>
       (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
     ...pauseCallsOf(ofPause),
@@ -157,6 +177,8 @@ export interface InstanceAppParts extends InstanceParts {
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
   readonly build?: StartedBuild | undefined;
+  /** What answers a dry run (#1620). */
+  readonly dryRun?: DryRunHost | undefined;
   /** The instance's window of ended executions (#1550). */
   readonly expectations?: ExpectationRecorder | undefined;
 }
@@ -177,6 +199,7 @@ export function instanceAppOf(
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    dryRun: parts.dryRun,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);

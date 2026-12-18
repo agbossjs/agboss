@@ -10,6 +10,7 @@ import {
   type StoreCallParts,
 } from "./store-call-outcome.js";
 import { limitOf, StoreCallKind } from "./store-call-kind.js";
+import { currentDryRunScope } from "./dry-run-scope.js";
 
 export type { StoreCallCounter, StoreCallParts } from "./store-call-outcome.js";
 export { LONG_CONTRACTS, MAINTENANCE_METHODS } from "./store-call-kind.js";
@@ -166,7 +167,10 @@ export function boundedStoreOf<T extends object>(
 ): T {
   if (targets.has(store)) return store;
   const proxy = new Proxy(store, {
-    get(target, property) {
+    get(production, property) {
+      // a dry run (#1620, ADR-0046) of this very application is answered by its own overlay of the store
+      const run = parts.routesDryRun === true ? currentDryRunScope() : undefined;
+      const target = (run?.owner === parts ? run.overlay(contract, production) : undefined) ?? production;
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function" || typeof property !== "string") return value;
       if (property === "constructor" || HOOKS.has(property)) return value;
