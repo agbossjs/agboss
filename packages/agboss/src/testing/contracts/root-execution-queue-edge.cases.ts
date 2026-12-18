@@ -51,7 +51,7 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
     name: "the claimed roots are paged in key order whatever the order they were claimed in, a page that holds the rest has no cursor, and a cursor is exclusive",
     run: async ({ first }) => {
       await first.enqueue(
-        root("r-2", { tenantId: "other", queuedAt: new Date("2026-01-05T09:00:01Z") }),
+        root("r-2", { tenantId: "Acme", queuedAt: new Date("2026-01-05T09:00:01Z") }),
       );
       await first.enqueue(root("r-3", { queuedAt: new Date("2026-01-05T09:00:02Z") }));
       await first.enqueue(root("r-1", { queuedAt: new Date("2026-01-05T09:00:03Z") }));
@@ -66,12 +66,12 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
       const tail = await first.findRunningByStatus(3, head.nextCursor);
       const none = await first.findRunningByStatus(3, tail.nextCursor ?? "x");
 
-      expect(keyOf(all)).toEqual(["default/r-1", "default/r-2", "default/r-3", "other/r-2"]);
+      expect(keyOf(all)).toEqual(["Acme/r-2", "default/r-1", "default/r-2", "default/r-3"]);
       expect(all.nextCursor).toBeUndefined();
       expect(more.nextCursor).toBeUndefined();
-      expect(keyOf(head)).toEqual(["default/r-1", "default/r-2", "default/r-3"]);
+      expect(keyOf(head)).toEqual(["Acme/r-2", "default/r-1", "default/r-2"]);
       expect(head.nextCursor).toBeDefined();
-      expect(keyOf(tail)).toEqual(["other/r-2"]);
+      expect(keyOf(tail)).toEqual(["default/r-3"]);
       expect(tail.nextCursor).toBeUndefined();
       expect(none.items).toEqual([]);
     },

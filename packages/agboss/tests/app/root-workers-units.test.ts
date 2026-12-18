@@ -43,6 +43,7 @@ function rig(
     capacity?: { free: () => number };
     eligibility?: () => Promise<never>;
     watch?: (onQueued: () => void) => void;
+    watchRejects?: boolean;
   } = {},
 ) {
   const clock = new VirtualClock();
@@ -58,6 +59,9 @@ function rig(
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
     findRunningByStatus: vi.fn(() => Promise.resolve({ items: [] as QueuedRootExecution[] })),
+    ...(over.watchRejects === true
+      ? { watchQueued: vi.fn(() => Promise.reject(new Error("no watch"))) }
+      : {}),
     ...(over.watch === undefined
       ? {}
       : {
@@ -196,9 +200,8 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     ]);
     expect(made.queue.completeByTenantIdAndExecutionId).not.toHaveBeenCalled();
     expect(made.queue.requeueIfClaimed).not.toHaveBeenCalled();
-    const asked = claimed(made);
     await made.clock.advance(seconds(1));
-    expect(claimed(made)).toBe(asked);
+    expect(made.runner).toHaveBeenCalledTimes(1);
     // the sweep is the next look: then the second root goes
     await made.clock.advance(seconds(30));
     await vi.waitFor(() => {
@@ -293,6 +296,56 @@ describe("#1614 AC3: the children come first", () => {
 
     expect(made.childQueue.countByStatus).toHaveBeenCalledTimes(1);
     expect(claimed(made)).toBe(0);
+  });
+});
+
+describe("#1614 AC3: the wait for a child is one wait", () => {
+  it("AC3: wake-ups while a child waits start no second wait: one look follows the second", async () => {
+    let wake: () => void = () => undefined;
+    const made = started(
+      rig({
+        claims: [rowOf("r-1")],
+        children: () => Promise.resolve({ queued: 1 }),
+        watch: (onQueued) => {
+          wake = onQueued;
+        },
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(made.childQueue.countByStatus).toHaveBeenCalledTimes(1);
+    });
+
+    wake();
+    wake();
+    await vi.waitFor(() => {
+      expect(made.childQueue.countByStatus).toHaveBeenCalledTimes(3);
+    });
+    await made.clock.advance(seconds(1));
+
+    await vi.waitFor(() => {
+      expect(made.childQueue.countByStatus).toHaveBeenCalledTimes(4);
+    });
+    await made.clock.advance(ms(1));
+    expect(made.childQueue.countByStatus).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("#1614 AC3: the watch of the root queue", () => {
+  it("AC3: a watch that does not open is told as the root queue's, and the worker goes on", async () => {
+    const made = started(rig({ claims: [rowOf("r-1")], watchRejects: true }));
+
+    await vi.waitFor(() => {
+      expect(made.warnings).toHaveLength(1);
+    });
+
+    expect(made.warnings[0]).toEqual([
+      "child-queue.watch-failed",
+      "the root queue's watch did not open (work queued elsewhere is claimed at the sweep): Error: no watch",
+      {},
+    ]);
+    await vi.waitFor(() => {
+      expect(made.runner).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

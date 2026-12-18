@@ -1,0 +1,328 @@
+/**
+ * #1614 AC4: `app.cancel` and `app.stop` of queued roots, on fakes of the queue, the records and the tree's marks — which
+ * rows are withdrawn, which records are ended, which roots are asked and by whom, and what each answer counts.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { markedOnly } from "../../src/app/cancel-marked.js";
+import { interruptedQueued, withdrawnRoot } from "../../src/app/cancel-queued.js";
+import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+
+const NOW = new Date("2026-01-05T09:00:00Z");
+
+const rowOf = (
+  executionId: string,
+  over: Partial<QueuedRootExecution> = {},
+): QueuedRootExecution => ({
+  tenantId: "default",
+  executionId,
+  threadId: "th-1",
+  workflow: "wf",
+  start: "wf-start",
+  status: ExecutionRecordStatus.Queued,
+  payload: "{}",
+  tenantWeight: 1,
+  queuedAt: NOW,
+  ...over,
+});
+
+const recordOf = (runId: string | null, status: string, over: Record<string, unknown> = {}) => ({
+  id: `turn-${String(runId)}`,
+  runId,
+  status,
+  workflow: "wf",
+  tenantId: "default",
+  threadId: "th-1",
+  configVersion: "1.0.0",
+  ...over,
+});
+
+/** What cancel and stop need: the records (by run id), the queue, the marks and the tree's keys. */
+function rig(
+  over: {
+    rows?: QueuedRootExecution[];
+    queue?: Record<string, QueuedRootExecution | undefined>;
+    records?: ReturnType<typeof recordOf>[];
+    after?: Record<string, string>;
+    withdraws?: boolean;
+  } = {},
+) {
+  const byRun = new Map((over.records ?? []).map((record) => [record.runId, record]));
+  const turns = {
+    lastTurns: vi.fn(() => Promise.resolve(over.records ?? [])),
+    findByTenantIdAndRunId: vi.fn((_tenant: string, runId: string) =>
+      Promise.resolve(byRun.get(runId)),
+    ),
+    completeIfStatus: vi.fn(() => Promise.resolve(true)),
+    byIds: vi.fn((ids: string[]) => {
+      const found = (over.records ?? []).find((record) => record.id === ids[0]);
+      return Promise.resolve(
+        found === undefined ? [] : [{ ...found, status: over.after?.[found.id] ?? found.status }],
+      );
+    }),
+  };
+  const rootQueue = {
+    withdrawQueuedByThread: vi.fn(() => Promise.resolve(over.rows ?? [])),
+    withdrawQueuedByExecutionId: vi.fn(() => Promise.resolve(over.withdraws ?? true)),
+    findByTenantIdAndExecutionId: vi.fn((_tenant: string, executionId: string) =>
+      Promise.resolve(over.queue?.[executionId]),
+    ),
+  };
+  const leases = { requestCancel: vi.fn(), requestStop: vi.fn() };
+  const trees = { saveIfAbsentInTree: vi.fn(), deleteAllInTree: vi.fn() };
+  const parts = {
+    deps: {
+      turns,
+      config: { name: "wf", version: "1.0.0" },
+      steering: { seal: undefined },
+    },
+    rootQueue,
+    clock: { now: () => NOW },
+    leases,
+    trees,
+  };
+  return { parts: parts as never, turns, rootQueue, leases, trees };
+}
+
+const thread = { tenantId: "default", threadId: "th-1" };
+
+describe("#1614 AC4: one queued root withdrawn (an erasure's first phase)", () => {
+  const tree = { tenantId: "default", rootExecutionId: "r-1" };
+
+  it("AC4: a row that is not there, or not queued, is not withdrawn: false, nothing asked of the queue", async () => {
+    const gone = rig({ queue: {} });
+    const claimed = rig({
+      queue: { "r-1": rowOf("r-1", { status: ExecutionRecordStatus.Running }) },
+    });
+
+    expect(await withdrawnRoot(gone.parts, tree, {})).toBe(false);
+    expect(await withdrawnRoot(claimed.parts, tree, {})).toBe(false);
+
+    expect(gone.rootQueue.withdrawQueuedByExecutionId).not.toHaveBeenCalled();
+    expect(claimed.rootQueue.withdrawQueuedByExecutionId).not.toHaveBeenCalled();
+  });
+
+  it("AC4: a row a worker claimed first is not the caller's: false, its record untouched", async () => {
+    const made = rig({ queue: { "r-1": rowOf("r-1") }, withdraws: false });
+
+    expect(await withdrawnRoot(made.parts, tree, {})).toBe(false);
+
+    expect(made.turns.findByTenantIdAndRunId).not.toHaveBeenCalled();
+    expect(made.turns.completeIfStatus).not.toHaveBeenCalled();
+  });
+
+  it("AC4: a withdrawn row ends its queued record cancelled, with the asker and the reason; a stop ends it stopped", async () => {
+    const cancelled = rig({
+      queue: { "r-1": rowOf("r-1") },
+      records: [recordOf("r-1", "queued")],
+    });
+    const stopped = rig({
+      queue: { "r-1": rowOf("r-1") },
+      records: [recordOf("r-1", "queued")],
+    });
+
+    expect(await withdrawnRoot(cancelled.parts, tree, { ownerId: "o-1", reason: "why" })).toBe(
+      true,
+    );
+    expect(
+      await withdrawnRoot(stopped.parts, tree, {
+        kind: InterruptKind.Stop,
+        mode: InterruptMode.AfterStep,
+      }),
+    ).toBe(true);
+
+    expect(cancelled.turns.completeIfStatus).toHaveBeenCalledWith(
+      "turn-r-1",
+      ExecutionRecordStatus.Queued,
+      expect.objectContaining({ status: "cancelled", steps: [] }) as unknown,
+      { reason: "why", actor: "o-1" },
+    );
+    expect(stopped.turns.completeIfStatus).toHaveBeenCalledWith(
+      "turn-r-1",
+      ExecutionRecordStatus.Queued,
+      expect.objectContaining({ status: "stopped", stopReason: "the run was stopped" }) as unknown,
+      {},
+    );
+  });
+});
+
+describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => {
+  it("AC4: a withdrawn row's record is ended once and counted; a queued record with no row is ended and counted; records of another workflow or with no run are left", async () => {
+    const made = rig({
+      rows: [rowOf("r-1")],
+      queue: {},
+      records: [
+        recordOf("r-1", "queued"),
+        recordOf("r-2", "queued"),
+        recordOf("r-3", "queued", { workflow: "other" }),
+        recordOf(null, "queued"),
+        recordOf("r-4", "answered"),
+      ],
+    });
+
+    const settled = await interruptedQueued(made.parts, thread, {});
+
+    expect(settled).toEqual({ withdrawn: 2, requested: 0 });
+    expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual([
+      "turn-r-1",
+      "turn-r-2",
+    ]);
+    expect(made.turns.lastTurns).toHaveBeenCalledWith("default", "th-1", 20);
+  });
+
+  it("AC4: a record whose row waits is left to the withdrawal, one whose row ended is ended, a claimed row is asked", async () => {
+    const made = rig({
+      queue: {
+        "r-1": rowOf("r-1"),
+        "r-2": rowOf("r-2", { status: ExecutionRecordStatus.Answered }),
+        "r-3": rowOf("r-3", { status: ExecutionRecordStatus.Running }),
+      },
+      records: [recordOf("r-1", "queued"), recordOf("r-2", "queued"), recordOf("r-3", "queued")],
+    });
+
+    const settled = await interruptedQueued(made.parts, thread, { ownerId: "o-1", reason: "why" });
+
+    expect(settled).toEqual({ withdrawn: 1, requested: 1 });
+    expect(made.turns.completeIfStatus.mock.calls.map(([id]) => id)).toEqual(["turn-r-2"]);
+    expect(made.leases.requestCancel).toHaveBeenCalledTimes(1);
+    expect(made.leases.requestCancel).toHaveBeenCalledWith(
+      { tenantId: "default", rootExecutionId: "r-3" },
+      expect.objectContaining({ actor: "o-1", reason: "why", threadId: "th-1" }) as unknown,
+    );
+    expect(made.trees.saveIfAbsentInTree).toHaveBeenCalledWith(
+      { tenantId: "default", rootExecutionId: "r-3" },
+      CANCEL_REQUEST_KEY,
+      { requestedAt: NOW.toISOString(), ownerId: "o-1", reason: "why" },
+    );
+  });
+
+  it("AC4: a request with no asker is written for nobody; a stop is written as a stop with its mode", async () => {
+    const cancelled = rig({
+      queue: { "r-3": rowOf("r-3", { status: ExecutionRecordStatus.Running }) },
+      records: [recordOf("r-3", "queued")],
+    });
+    const stopped = rig({
+      queue: { "r-3": rowOf("r-3", { status: ExecutionRecordStatus.Running }) },
+      records: [recordOf("r-3", "queued")],
+    });
+
+    await interruptedQueued(cancelled.parts, thread, {});
+    await interruptedQueued(stopped.parts, thread, {
+      kind: InterruptKind.Stop,
+      mode: InterruptMode.Immediate,
+    });
+
+    expect(cancelled.trees.saveIfAbsentInTree.mock.calls[0]?.[2]).toEqual({
+      requestedAt: NOW.toISOString(),
+      ownerId: null,
+      reason: undefined,
+    });
+    expect(cancelled.leases.requestStop).not.toHaveBeenCalled();
+    expect(stopped.leases.requestStop).toHaveBeenCalledWith(
+      { tenantId: "default", rootExecutionId: "r-3" },
+      InterruptMode.Immediate,
+      expect.objectContaining({ trigger: "stop" }) as unknown,
+    );
+    expect(stopped.leases.requestCancel).not.toHaveBeenCalled();
+  });
+
+  it.each(["queued", "running", "paused"])(
+    "AC4: a claimed root whose record is still %s after the request is asked",
+    async (status) => {
+      const made = rig({
+        queue: { "r-3": rowOf("r-3", { status: ExecutionRecordStatus.Running }) },
+        records: [recordOf("r-3", "queued")],
+        after: { "turn-r-3": status },
+      });
+
+      expect(await interruptedQueued(made.parts, thread, {})).toEqual({
+        withdrawn: 0,
+        requested: 1,
+      });
+      expect(made.trees.deleteAllInTree).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AC4: a claimed root that ended meanwhile is not asked, and the request goes with the tree's keys", async () => {
+    const made = rig({
+      queue: { "r-3": rowOf("r-3", { status: ExecutionRecordStatus.Running }) },
+      records: [recordOf("r-3", "queued")],
+      after: { "turn-r-3": "answered" },
+    });
+
+    expect(await interruptedQueued(made.parts, thread, {})).toEqual({
+      withdrawn: 0,
+      requested: 0,
+    });
+
+    expect(made.trees.deleteAllInTree).toHaveBeenCalledWith({
+      tenantId: "default",
+      rootExecutionId: "r-3",
+    });
+  });
+});
+
+describe("#1614 AC1: the running and paused roots of a thread, asked on an instance with no lease", () => {
+  it("AC1: each running or paused root of this workflow gets the request: who asked, why, its run id; nothing else is asked", async () => {
+    const made = rig({
+      records: [
+        recordOf("r-1", "running"),
+        recordOf("r-2", "paused", { configVersion: null }),
+        recordOf("r-3", "queued"),
+        recordOf("r-4", "answered"),
+        recordOf("r-5", "running", { workflow: "other" }),
+        recordOf(null, "running"),
+      ],
+    });
+
+    expect(await markedOnly(made.parts, thread, { ownerId: "o-1", reason: "why" })).toBe(true);
+
+    expect(made.turns.lastTurns).toHaveBeenCalledWith("default", "th-1", 20);
+    expect(made.leases.requestCancel.mock.calls.map(([tree]) => tree)).toEqual([
+      { tenantId: "default", rootExecutionId: "r-1" },
+      { tenantId: "default", rootExecutionId: "r-2" },
+    ]);
+    expect(made.leases.requestCancel.mock.calls[0]?.[1]).toMatchObject({
+      actor: "o-1",
+      reason: "why",
+      threadId: "th-1",
+    });
+    expect(made.trees.saveIfAbsentInTree.mock.calls.map(([, key, value]) => [key, value])).toEqual([
+      [CANCEL_REQUEST_KEY, { requestedAt: NOW.toISOString(), ownerId: "o-1", reason: "why" }],
+      [CANCEL_REQUEST_KEY, { requestedAt: NOW.toISOString(), ownerId: "o-1", reason: "why" }],
+    ]);
+  });
+
+  it("AC1: no root alive is no request, and the answer says so; a request with no asker is written for nobody", async () => {
+    const none = rig({ records: [recordOf("r-1", "answered")] });
+    const anon = rig({ records: [recordOf("r-1", "running")] });
+
+    expect(await markedOnly(none.parts, thread, {})).toBe(false);
+    expect(await markedOnly(anon.parts, thread, {})).toBe(true);
+
+    expect(none.leases.requestCancel).not.toHaveBeenCalled();
+    expect(anon.trees.saveIfAbsentInTree.mock.calls[0]?.[2]).toEqual({
+      requestedAt: NOW.toISOString(),
+      ownerId: null,
+      reason: undefined,
+    });
+  });
+
+  it("AC1: a stop is written as a stop with its mode, not as a cancel", async () => {
+    const made = rig({ records: [recordOf("r-1", "running")] });
+
+    await markedOnly(made.parts, thread, {
+      kind: InterruptKind.Stop,
+      mode: InterruptMode.AfterStep,
+    });
+
+    expect(made.leases.requestStop).toHaveBeenCalledWith(
+      { tenantId: "default", rootExecutionId: "r-1" },
+      InterruptMode.AfterStep,
+      expect.objectContaining({ trigger: "stop" }) as unknown,
+    );
+    expect(made.leases.requestCancel).not.toHaveBeenCalled();
+  });
+});

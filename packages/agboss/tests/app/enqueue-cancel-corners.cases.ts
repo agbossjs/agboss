@@ -7,6 +7,7 @@ import { RootExecutionQueueRepository } from "../../src/infrastructure/root-exec
 import { type WorkflowFixtures } from "../../src/testing/index.js";
 import { SearchStart } from "./fixtures/run-input.workflow.js";
 import { ROOT_WORKER_INSTANCES } from "./root-worker.cases.js";
+import { rowOf, templateOf } from "./root-worker-corners.cases.js";
 
 /**
  * #1614 AC4: the corners of `app.cancel` and `app.stop` of queued roots — what the thread's history and the ended record say,
@@ -183,4 +184,56 @@ export function enqueueCancelCornerCases(makeTest: () => TestAPI<WorkflowFixture
       ).toBeUndefined();
     },
   );
+
+  makeTest()(
+    "AC4: a root whose ingress died before its record: the cancel writes the record with the start's input as its task",
+    async ({ apps }) => {
+      const { ingress } = instancesOf({ apps });
+      const template = await templateOf(ingress);
+      await template.queue.enqueue(rowOf(template, "r-died", { threadId: "thread-died" }));
+      await ingress.resolve(ExecutionRecordRepository).createThread({
+        workflow: template.workflow,
+        tenantId: "default",
+        threadId: "thread-died",
+        ownerId: undefined,
+      });
+
+      expect(await ingress.cancel("thread-died")).toEqual({ cancelled: true });
+
+      const record = await ingress
+        .resolve(ExecutionRecordRepository)
+        .findByTenantIdAndRunId("default", "r-died");
+      expect(record).toMatchObject({ status: "cancelled" });
+      expect(record?.task).toContain("find");
+    },
+  );
+
+  for (const [what, payload] of [
+    ["no payload", null],
+    ["a payload nobody can read", "{not json"],
+  ] as const)
+    makeTest()(
+      `AC4: a queued row with ${what} is cancelled too: its record is written with no input`,
+      async ({ apps }) => {
+        const { ingress } = instancesOf({ apps });
+        const template = await templateOf(ingress);
+        await template.queue.enqueue(
+          rowOf(template, "r-blind", { threadId: "thread-blind", payload }),
+        );
+        await ingress.resolve(ExecutionRecordRepository).createThread({
+          workflow: template.workflow,
+          tenantId: "default",
+          threadId: "thread-blind",
+          ownerId: undefined,
+        });
+
+        expect(await ingress.cancel("thread-blind")).toEqual({ cancelled: true });
+
+        const record = await ingress
+          .resolve(ExecutionRecordRepository)
+          .findByTenantIdAndRunId("default", "r-blind");
+        expect(record).toMatchObject({ status: "cancelled" });
+        expect(record?.task).not.toContain("find");
+      },
+    );
 }

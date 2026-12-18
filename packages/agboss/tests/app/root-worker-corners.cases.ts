@@ -34,7 +34,7 @@ const instancesOf = ({ apps }: Pick<WorkflowFixtures, "apps">) => {
 type Instance = ReturnType<typeof instancesOf>["ingress"];
 
 /** A root nobody will run: its names and its payload, for rows the case writes itself. */
-async function templateOf(ingress: Instance) {
+export async function templateOf(ingress: Instance) {
   await ingress.ready();
   const root = await ingress.enqueue(SearchStart, INPUT as never);
   const queue = ingress.resolve(RootExecutionQueueRepository);
@@ -53,9 +53,9 @@ async function templateOf(ingress: Instance) {
   };
 }
 
-type Template = Awaited<ReturnType<typeof templateOf>>;
+export type Template = Awaited<ReturnType<typeof templateOf>>;
 
-const rowOf = (
+export const rowOf = (
   template: Template,
   executionId: string,
   over: Partial<QueuedRootExecution> & { input?: unknown } = {},
@@ -298,6 +298,109 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
       expect(Number(outcome?.costUsd)).toBe(0);
       expect(context).toEqual({ trigger: "start" });
       moved.mockRestore();
+    },
+  );
+
+  for (const [status, ended] of [
+    ["running", undefined],
+    ["paused", undefined],
+    ["queued", undefined],
+    ["answered", "answered"],
+    ["failed", "failed"],
+    ["stopped", "stopped"],
+  ] as const)
+    makeTest()(
+      `AC4: a record another path moved to ${status} first: ${ended === undefined ? "the row is left running" : `the row ends ${ended}`}, and the lease is given back`,
+      async ({ apps }) => {
+        const { ingress, worker } = instancesOf({ apps });
+        const template = await templateOf(ingress);
+        await worker.ready();
+        const records = worker.resolve(ExecutionRecordRepository);
+        const found = records.findByTenantIdAndRunId.bind(records);
+        const moved = vi.spyOn(records, "completeIfStatus").mockResolvedValueOnce(false);
+        vi.spyOn(records, "findByTenantIdAndRunId").mockImplementation(async (...args) => {
+          const turn = await found(...args);
+          return turn === undefined ? turn : { ...turn, status };
+        });
+
+        await template.queue.enqueue(rowOf(template, "r-moved-by"));
+
+        await poll(() => moved.mock.calls.length).toBeGreaterThan(0);
+        if (ended !== undefined)
+          await poll(() => statusOf(template.queue, "r-moved-by")).toBe(ended);
+        else
+          await vi.waitFor(async () => {
+            expect(
+              await ingress
+                .resolve(ExecutionLeaseRepository)
+                .acquire("default", "r-moved-by", seconds(30)),
+            ).toBeDefined();
+          });
+        await poll(() => statusOf(template.queue, "r-moved-by")).toBe(ended ?? "running");
+        expect(seen.actions).toHaveLength(0);
+      },
+    );
+
+  makeTest()(
+    "AC4: a record that is gone when the move failed leaves the row running",
+    async ({ apps }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      const template = await templateOf(ingress);
+      await worker.ready();
+      const records = worker.resolve(ExecutionRecordRepository);
+      vi.spyOn(records, "completeIfStatus").mockResolvedValueOnce(false);
+      const lookup = vi.spyOn(records, "findByTenantIdAndRunId").mockResolvedValue(undefined);
+
+      await template.queue.enqueue(rowOf(template, "r-gone"));
+
+      await poll(() => lookup.mock.calls.length).toBeGreaterThan(0);
+      await vi.waitFor(async () => {
+        expect(
+          await ingress.resolve(ExecutionLeaseRepository).acquire("default", "r-gone", seconds(30)),
+        ).toBeDefined();
+      });
+      expect(await statusOf(template.queue, "r-gone")).toBe("running");
+    },
+  );
+
+  makeTest()(
+    "AC4: a request that came through a mesh without a trusted peer runs as any other",
+    async ({ apps }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      const template = await templateOf(ingress);
+      const contexts = { ...(template.payload.contexts as object), mesh: { chain: [] } };
+      await ingress
+        .resolve(ExecutionLeaseRepository)
+        .requestCancel({ tenantId: "default", rootExecutionId: "r-mesh" });
+      await template.queue.enqueue({
+        ...rowOf(template, "r-mesh"),
+        payload: JSON.stringify({ input: INPUT, contexts }),
+      });
+
+      await worker.ready();
+
+      await poll(() => statusOf(template.queue, "r-mesh")).toBe("cancelled");
+      expect(seen.actions).toHaveLength(0);
+    },
+  );
+
+  makeTest()(
+    "AC4: a thread that cannot be read is not a refusal of the root: the row is left running, not failed",
+    async ({ apps, clock }) => {
+      const { ingress, worker } = instancesOf({ apps });
+      const template = await templateOf(ingress);
+      await worker.ready();
+      const records = worker.resolve(ExecutionRecordRepository);
+      const owner = vi
+        .spyOn(records, "threadOwner")
+        .mockRejectedValue(new Error("the store is down"));
+
+      await template.queue.enqueue(rowOf(template, "r-unreadable"));
+
+      await poll(() => owner.mock.calls.length).toBeGreaterThan(0);
+      await clock.advance(seconds(1));
+      expect(await statusOf(template.queue, "r-unreadable")).toBe("running");
+      expect(seen.actions).toHaveLength(0);
     },
   );
 }

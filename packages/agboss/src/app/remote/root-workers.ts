@@ -126,6 +126,7 @@ class Workers implements RootWorkers {
   async #childrenWait(): Promise<boolean> {
     try {
       return (await this.parts.childQueue.countByStatus()).queued > 0;
+      // Stryker disable next-line BlockStatement: equivalent: an empty catch answers `undefined`, which the caller reads as no child waiting as `false` is
     } catch {
       return false;
     }
@@ -139,11 +140,10 @@ class Workers implements RootWorkers {
       .sleep(YIELD_RECHECK, this.#stopped.signal)
       .then(() => {
         this.#isRechecking = false;
-        if (!this.#stopped.signal.aborted) void this.#look();
+        void this.#look();
       })
-      .catch(() => {
-        this.#isRechecking = false;
-      });
+      // stopped: the sleep is cut short and there is no look to make
+      .catch(() => undefined);
   }
 
   async #claim(): Promise<QueuedRootExecution | undefined> {
@@ -194,24 +194,21 @@ class Workers implements RootWorkers {
 
   async #answered(row: QueuedRootExecution, key: string, end: QueuedRootEnd): Promise<void> {
     const { tenantId, executionId } = row;
-    switch (end.kind) {
-      case "ended":
-        await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
-        return;
-      case "locked":
-        this.#pacing.refused(key);
-        await this.#requeue(row);
-        return;
-      case "unreadable":
-        this.#refused(
-          row,
-          key,
-          `the payload of root ${executionId} cannot be opened by this instance`,
-        );
-        await this.#requeue(row);
-        return;
-      case "left":
-        return;
+    if (end.kind === "ended") {
+      await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
+      return;
+    }
+    // "left": handed over mid-run, the row stays `Running` and the recovery sweep continues the tree
+    if (end.kind === "locked") {
+      this.#pacing.refused(key);
+      await this.#requeue(row);
+    } else if (end.kind === "unreadable") {
+      this.#refused(
+        row,
+        key,
+        `the payload of root ${executionId} cannot be opened by this instance`,
+      );
+      await this.#requeue(row);
     }
   }
 
