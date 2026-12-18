@@ -177,20 +177,17 @@ describe("#265 S66 h: a resume's late `running` write never lands over the holde
     );
     const paused = await execute(app, OrderWorkflowStart, { text: "charge twice" });
     const answered = answerNextPauseFrom(second(apps));
-    hooks.beforeGuardedWrite = async () => {
-      // a resume writes `running` before it records its answer (#850), and again only once it holds
-      // the lease and finds an answer to take (#1179: never before the lease, where it could land
-      // on a holder's rest or end). The fourth write waits until the holder ended the tree
-      if (seen.guarded.length !== 3) return;
-      for (let tick = 0; tick < 1000 && !seen.completed.includes("answered"); tick += 1) {
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-    };
-
     const moved = await app.resume(answerOf(paused, approve));
     const waited = await answered.call;
     await clock.advance(seconds(31));
 
+    // The four compare-and-set writes happen in this order by themselves; nothing here waits for it
+    // (#1639: a wait for the holder's end sat in the fourth write, which is the holder's own drain
+    // mark, made before it ends the tree, so the wait could never hold and only burned 1000 turns).
+    // The last write is the holder's drain mark after its rest: the other resume's mark, made once
+    // it holds a pass to run, already landed on that rest (#1187), so the drain's mark finds the
+    // record running and does not land. What the test proves: no `running` write lands over a
+    // record that moved on, and the tree's end is the last word, `answered`.
     expect(seen.guarded).toEqual([
       { status: "running", landed: true },
       { status: "running", landed: false },

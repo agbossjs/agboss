@@ -39,6 +39,11 @@ export default defineConfig({ test: agbossVitest({ include: ["tests/**/*.test.ts
   `@agboss/postgres`) left external would load a core of its own, its classes undecorated for the
   test's.
 - `setupFiles` gains `@agboss/core/testing/setup`, once.
+- `env.AGBOSS_WARM_EXECUTION` is `"1"` (#1650): the setup file then loads, before the first test, the
+  modules the core loads lazily on the first `app.execute` (about a hundred and fifty, transformed by
+  vite the first time). Without it the first test of every file pays for them inside its own 5 s: 0.4 s
+  on a developer machine, over 5 s on a loaded CI runner. The work is the same, moved out of the test's
+  time budget; set the variable to `"0"` in your `env` to turn it off.
 - Inlined, vite reads the core's source maps: `@agboss/core` and `@agboss/cli` ship their `src/`
   beside `dist/` (#645), so a test run prints no "Sourcemap … points to missing source files" and a
   stack trace inside the core names a line of `node_modules/@agboss/core/src/…` you can open.

@@ -33,6 +33,21 @@ export const REPLY_INTERPRETER_SYSTEM = [
   `When the reply neither agrees nor refuses — unclear, off topic, a shrug, a question back, a maybe, contradictory — or its limit is in another currency than the call's own and would need converting (euros or shekels on a call in US dollars), call ${NOT_UNDERSTOOD_TOOL} with why; that is not a refusal.`,
 ].join("\n");
 
+/**
+ * The system message of the reply interpreter of an approval that names no `input` (#1656): it gates
+ * any tool, so the call's shape is not known and no correction can be laid over it. The reply
+ * approves the call as it is, refuses it, or is not understood: a yes with a limit or a change is
+ * never an approval of the call as asked.
+ */
+export const ANY_TOOL_REPLY_INTERPRETER_SYSTEM = [
+  "Someone answered a question in free text, in any language. Read their reply as the answer to that question.",
+  "Answer only with what the reply says; never decide what it does not say. Call exactly one tool, once.",
+  'A plain yes agrees to the call as it is: approve ("yes", "ok", "approved", "go ahead", "да", "oui").',
+  'A reply that says no refuses the call, with or without a reason ("no", "not now", "no, not this quarter", "no, we have no budget", "нет", "לא"): refuse, with the reason — a no is never unclear, even when it says nothing about the details of the call.',
+  `This approval can only agree to the call as it is or refuse it: it cannot change the call. A yes with a limit, a condition or a change ("yes, up to $900", "ok but max 900", "fine if it stays under $900") is neither of the two — call ${NOT_UNDERSTOOD_TOOL} with why; never approve the call as it is under a limit the reply gave.`,
+  `When the reply neither agrees nor refuses — unclear, off topic, a shrug, a question back, a maybe, contradictory — call ${NOT_UNDERSTOOD_TOOL} with why; that is not a refusal.`,
+].join("\n");
+
 /** The system message of a question role's reply interpreter (#659): the answer is the role's DTO. */
 export const QUESTION_REPLY_INTERPRETER_SYSTEM = [
   READ_THE_REPLY,

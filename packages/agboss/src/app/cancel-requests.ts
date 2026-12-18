@@ -29,7 +29,7 @@ import { ExecutionStatus, type ExecutionOutput } from "./types.js";
  * Cancelling from any instance (#360): `app.cancel` on an instance that does not move the thread's
  * execution writes a cancel request under the reserved tree key `@agboss/cancel-request` of the
  * shared `ExecutionTreeRepository`; the holder reads it after every confirmed lease renewal (the
- * background one every 10 s and the one before each checkpoint write) and before its tree rests
+ * background one every 7.5 s, `RENEW_EVERY`, and the one before each checkpoint write) and before its tree rests
  * paused, and an instance taking the tree's lease (a resume, a recovery) reads it first — a found
  * request stops the execution as a local cancel does, or ends the tree as cancelled without a pass.
  * The key goes with the tree's other keys when it ends. Loaded on the first cancel or tree pass.
