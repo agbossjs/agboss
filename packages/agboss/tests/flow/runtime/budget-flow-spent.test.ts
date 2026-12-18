@@ -36,9 +36,9 @@ describe("#1586: spentOf", () => {
 
   it("an outcome with no lists has the reported ones; with none reported, empty lists", () => {
     expect(
-      spentOf({ read: [] } as never, reported({ actionCalls: [{ a: 1 }], a2aCalls: [{ b: 2 }] })),
+      spentOf({ read: [] }, reported({ actionCalls: [{ a: 1 }], a2aCalls: [{ b: 2 }] })),
     ).toEqual({ read: [], usage: [], actionCalls: [{ a: 1 }], a2aCalls: [{ b: 2 }] });
-    expect(spentOf({ read: [] } as never, reported())).toEqual({
+    expect(spentOf({ read: [] }, reported())).toEqual({
       read: [],
       usage: [],
       actionCalls: [],

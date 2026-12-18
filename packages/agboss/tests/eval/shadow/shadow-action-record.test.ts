@@ -114,7 +114,7 @@ describe("#1586: an action visit's record", () => {
 
   it.each([
     ["a lost lease", () => new ExecutionLeaseLostError({ message: "lost" } as never)],
-    ["a cancel", () => new ExecutionCancelledError({ message: "cancelled" } as never)],
+    ["a cancel", () => new ExecutionCancelledError({ message: "cancelled" })],
     [
       "a limit",
       () =>

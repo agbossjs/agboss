@@ -133,7 +133,7 @@ describe("#1586: how a call ends", () => {
 
   it.each([
     ["a lost lease", () => new ExecutionLeaseLostError({ message: "lost" } as never)],
-    ["a cancel", () => new ExecutionCancelledError({ message: "cancelled" } as never)],
+    ["a cancel", () => new ExecutionCancelledError({ message: "cancelled" })],
     [
       "a limit",
       () =>

@@ -24,9 +24,11 @@ const NEW_CHILD_FIELDS = ["scope", "outdatedValues", "actionCalls", "a2aCalls", 
 const legacyChildOf = (child: ChildExecutionRecord): ChildExecutionRecord => {
   const kept: Record<string, unknown> = { ...child };
   for (const field of NEW_CHILD_FIELDS) Reflect.deleteProperty(kept, field);
-  return { ...(kept as unknown as ChildExecutionRecord), children: child.children.map(legacyChildOf) };
+  return {
+    ...(kept as unknown as ChildExecutionRecord),
+    children: child.children.map(legacyChildOf),
+  };
 };
-
 
 /**
  * What #1586 added to a kept execution: the action calls, the A2A calls and the file transcriptions of the root, and the
