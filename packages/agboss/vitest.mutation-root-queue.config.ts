@@ -20,6 +20,7 @@ export default defineConfig({
       "tests/app/execution-roles.test.ts",
       "tests/app/execution-role-units.test.ts",
       "tests/app/resume-first-phase.test.ts",
+      "tests/app/resume-calls-units.test.ts",
       "tests/a2a/enqueued-task-units.test.ts",
       "tests/a2a/ingress-task-enqueue.test.ts",
       "tests/app/ingress-controls.test.ts",

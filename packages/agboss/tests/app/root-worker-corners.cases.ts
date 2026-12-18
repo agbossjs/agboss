@@ -23,6 +23,9 @@ export { ROOT_WORKER_INSTANCES as WORKER_CORNER_INSTANCES };
 
 const INPUT = { text: "find", limit: 3 };
 
+/** A moment of real time for what a worker does after the call a case waited for: the row's end, the lease. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 200));
+
 const poll = <T>(read: () => T | Promise<T>) => expect.poll(read, { timeout: 8000, interval: 25 });
 
 const instancesOf = ({ apps }: Pick<WorkflowFixtures, "apps">) => {
@@ -192,16 +195,24 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
       const template = await templateOf(ingress);
       await worker.ready();
       const records = worker.resolve(ExecutionRecordRepository);
-      vi.spyOn(records, "completeIfStatus").mockRejectedValueOnce(
-        new ApplicationStoppingError({ message: "stopping" }),
-      );
+      const moved = vi
+        .spyOn(records, "completeIfStatus")
+        .mockRejectedValueOnce(new ApplicationStoppingError({ message: "stopping" }));
 
       await template.queue.enqueue(rowOf(template, "r-stopping"));
 
-      await poll(() => records.findByTenantIdAndRunId("default", "r-stopping")).toMatchObject({
-        status: "queued",
-      });
+      await poll(() => moved.mock.calls.length).toBeGreaterThan(0);
+      await settle();
+      expect((await records.findByTenantIdAndRunId("default", "r-stopping"))?.status).toBe(
+        "queued",
+      );
       expect(await statusOf(template.queue, "r-stopping")).toBe("running");
+      // handed over: the lease is not the worker's to give up, it expires
+      expect(
+        await ingress
+          .resolve(ExecutionLeaseRepository)
+          .acquire("default", "r-stopping", seconds(30)),
+      ).toBeUndefined();
       expect(seen.actions).toHaveLength(0);
     },
   );
@@ -328,6 +339,7 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
         await template.queue.enqueue(rowOf(template, "r-moved-by"));
 
         await poll(() => moved.mock.calls.length).toBeGreaterThan(0);
+        await settle();
         if (ended !== undefined)
           await poll(() => statusOf(template.queue, "r-moved-by")).toBe(ended);
         else

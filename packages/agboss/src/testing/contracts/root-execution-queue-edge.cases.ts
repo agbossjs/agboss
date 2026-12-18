@@ -75,7 +75,7 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
       expect(tail.nextCursor).toBeUndefined();
       expect(none.items).toEqual([]);
       // a page of no root is no page of claimed roots: nothing to name a cursor by
-      expect(await first.findRunningByStatus(0)).toEqual({ items: [] });
+      expect(await first.findRunningByStatus(0)).toStrictEqual({ items: [] });
     },
   },
   {

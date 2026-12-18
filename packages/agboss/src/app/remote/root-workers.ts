@@ -127,12 +127,8 @@ class Workers implements RootWorkers {
 
   /** Whether a child waits in the queue: it is claimed before any root. A store that cannot be read counts as none. */
   async #childrenWait(): Promise<boolean> {
-    // Stryker disable next-line BlockStatement: equivalent: an empty catch answers `undefined`, which the caller reads as no child waiting as `false` is
-    try {
-      return (await this.parts.childQueue.countByStatus()).queued > 0;
-    } catch {
-      return false;
-    }
+    const children = await this.parts.childQueue.countByStatus().catch(() => undefined);
+    return (children?.queued ?? 0) > 0;
   }
 
   /** The claim yielded to a child: it looks again shortly, once, until no child waits. */

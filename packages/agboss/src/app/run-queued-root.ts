@@ -170,7 +170,7 @@ async function runUnderLease(
   row: QueuedRootExecution,
   run: PreparedRoot,
   lease: HeldExecutionLease,
-): Promise<{ readonly end: QueuedRootEnd | undefined; readonly isMoving: boolean }> {
+): Promise<QueuedRootEnd | undefined> {
   const { deps } = parts;
   const { leases } = parts.cancel;
   const { state, contexts, input, turnId } = run;
@@ -191,10 +191,9 @@ async function runUnderLease(
     context,
   );
   // a cancel or the recovery moved it first: what they made of it is the row's end
-  if (!moved) return { end: await endOfMoved(parts, state), isMoving: false };
+  if (!moved) return endOfMoved(parts, state);
   await deps.observer.onExecutionStart(executionEventAt(state, deps));
-  if (await isCancelMarked(leases, treeOf(state)))
-    return { end: await endedByMark(parts, state, lease), isMoving: false };
+  if (await isCancelMarked(leases, treeOf(state))) return endedByMark(parts, state, lease);
   const begun = { start: row.start, input, threadId };
   const options = { ownerId, executionId, contexts, queuedTurn: turnId };
   const result = await parts.moves.first(
@@ -203,7 +202,7 @@ async function runUnderLease(
     (moving, signal) => runOpenedAgent(begun, moving, { ...options, signal }, budgets),
     lease,
   );
-  return { end: { kind: "ended", status: STATUS_OF[result.status] }, isMoving: true };
+  return { kind: "ended", status: STATUS_OF[result.status] };
 }
 
 /** The root of a row on this instance, as described above. */
@@ -214,21 +213,20 @@ export const queuedRootRunnerOf =
     if (isEnd(prepared)) return prepared;
     const lease = await parts.cancel.leases.tryHold(treeOf(prepared.state));
     if (lease === undefined) return { kind: "locked" };
-    // `moves.first` releases it in its drain; a path that never reached it gives the lease back
-    let isMoving = false;
+    // `moves.first` releases it in its drain, and releasing again is nothing; a root handed over is not released: it is
+    // not this instance's to give up, the lease expires or the instance that took it over keeps it
+    let isHandedOverAway = false;
     try {
-      const ran = await runUnderLease(parts, row, prepared, lease);
-      isMoving = ran.isMoving;
-      return ran.end;
+      return await runUnderLease(parts, row, prepared, lease);
     } catch (error) {
       if (isHandedOver(error) || error instanceof ApplicationStoppingError) {
-        isMoving = true;
+        isHandedOverAway = true;
         return undefined;
       }
       // a failure of the pass is recorded by it; one before the pass (the budgets) ends the record here
       await failedStart(parts, prepared.state, error);
       return failed;
     } finally {
-      if (!isMoving) await lease.release().catch(() => undefined);
+      if (!isHandedOverAway) await lease.release().catch(() => undefined);
     }
   };

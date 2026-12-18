@@ -58,6 +58,10 @@ const expiryOf = (parsed: z.infer<typeof RootRow>): Date | null | undefined =>
 const shadowFlagOf = (column: number | null): boolean | undefined =>
   column === null ? undefined : column === 1;
 
+/** The `is_shadow_dry_run` column of a flag: none when the root has none. */
+const shadowColumnOf = (flag: boolean | undefined): number | null =>
+  flag === undefined ? null : flag ? 1 : 0;
+
 /** A row as the contract gives it back. */
 export function rootOf(row: unknown): QueuedRootExecution {
   const parsed = RootRow.parse(row);
@@ -114,7 +118,7 @@ export function valuesOf(root: QueuedRootExecution): readonly (string | number |
     orNull(root.targetProfile),
     orNull(root.experimentId),
     orNull(root.variantId),
-    orNull(root.isShadowDryRun === undefined ? undefined : Number(root.isShadowDryRun)),
+    shadowColumnOf(root.isShadowDryRun),
   ];
 }
 

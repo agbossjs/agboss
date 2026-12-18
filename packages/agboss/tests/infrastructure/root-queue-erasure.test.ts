@@ -20,6 +20,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import type { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { isSqliteImplementation } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
@@ -260,5 +261,14 @@ describe("#1614 AC1: the in-memory queue's rows and instances", () => {
     expect(await queue.completeIfClaimed("default", "r-1", new Date(0), "answered" as never)).toBe(
       false,
     );
+  });
+});
+
+describe("#1614 AC1: the SQLite queue is a SQLite implementation", () => {
+  it("AC1: it keeps nothing outside its file, so a gate of the connection's lifetime covers it", () => {
+    const stack = sqliteStack();
+
+    expect(isSqliteImplementation(stack.queue)).toBe(true);
+    expect(isSqliteImplementation(inMemoryStack().queue)).toBe(false);
   });
 });
