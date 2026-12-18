@@ -124,9 +124,20 @@ export class ChannelSimulator {
   }
 
   /** Clicks a decision button of an open card: `app.resume` with the actor; `test.simulated-card-closed` for a closed or replaced card. */
-  async decide<const TTarget extends Class>(
-    target: CardRef<TTarget>,
+  decide<const TTarget extends Class>(
+    target: TTarget,
     decision: PauseOutputOf<InstanceType<TTarget>>,
+    options?: EvalPauseOptions,
+  ): Promise<ExecutionOutput>;
+  /** The same for a card the simulator gave: its decision is typed by the card's own target. */
+  decide<TTarget>(
+    card: SimulatedCard<TTarget>,
+    decision: PauseOutputOf<TTarget>,
+    options?: EvalPauseOptions,
+  ): Promise<ExecutionOutput>;
+  async decide(
+    target: CardRef<Class>,
+    decision: unknown,
     options: EvalPauseOptions = {},
   ): Promise<ExecutionOutput> {
     return await this.#acts.resume(this.#acts.clickable(target), { decision }, options);

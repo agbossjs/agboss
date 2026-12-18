@@ -1,8 +1,8 @@
-import type { Class } from "../components/injection.js";
 import { nameOf } from "../components/name-of.js";
 import { TestSetupError } from "./errors.js";
 import type { CassetteHashes } from "./vcr-hashes.js";
 import { VcrMode } from "./vcr-mode.js";
+import type { VcrConfig } from "./vcr.js";
 
 /**
  * The components a VCR run records anew (#1622): `vcr.targets` and `AGBOSS_VCR_TARGETS`, what they
@@ -18,10 +18,7 @@ import { VcrMode } from "./vcr-mode.js";
 export const VCR_TARGETS_VARIABLE = "AGBOSS_VCR_TARGETS";
 
 /** The names `targets` and `AGBOSS_VCR_TARGETS` give: the classes by their `name`, the variable's split on commas. */
-export function targetNamesOf(
-  config: { readonly targets?: readonly (Class | string)[] | undefined },
-  env: NodeJS.ProcessEnv,
-): readonly string[] {
+export function targetNamesOf(config: VcrConfig, env: NodeJS.ProcessEnv): readonly string[] {
   const fromConfig = (config.targets ?? []).map((target) =>
     typeof target === "string" ? target : nameOf(target),
   );
@@ -56,7 +53,7 @@ export function withTargets(
  * other model components (judges, guardrails, interpreters …).
  */
 export function vcrTargetsOf(
-  config: { readonly targets?: readonly (Class | string)[] | undefined },
+  config: VcrConfig,
   env: NodeJS.ProcessEnv,
   hashes: CassetteHashes,
 ): ReadonlySet<string> {

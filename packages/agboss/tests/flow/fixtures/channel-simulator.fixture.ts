@@ -15,13 +15,13 @@ import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { days, minutes, seconds, workHours } from "../../../src/units/index.js";
-import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { TEST_BUDGETS } from "./budgets.js";
 import {
   ExpiryDecisionDto,
   ExpiryDoneDto,
   ExpiryOrderDto,
-} from "../../flow/fixtures/expiry.fixture.js";
-import { onStart } from "../../flow/fixtures/paths.js";
+} from "./expiry.fixture.js";
+import { onStart } from "./paths.js";
 import { TEL_AVIV } from "../../calendar/helpers.js";
 
 /**
@@ -43,7 +43,8 @@ export class VendorClient {
 @WorkingCalendar({ name: "desk-working-calendar" })
 export class DeskCalendar {
   async addWorkingTime(request: WorkingCalendarContext): Promise<Date> {
-    return await WorkingWeek.of(TEL_AVIV).addWorkingTime(request);
+    const week = WorkingWeek.of(TEL_AVIV);
+    return await week.addWorkingTime(request);
   }
 }
 

@@ -108,6 +108,7 @@ export const SINCE_TEXT = `
   hold-policy.invalid-duration
 0.1.4:
   pii.timeout-invalid
+  vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

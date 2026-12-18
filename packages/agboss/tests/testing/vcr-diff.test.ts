@@ -73,6 +73,17 @@ const recorded = (summary: RecordedRequestSummary, request = "hash-a"): Interact
   reply: { content: "ok" },
 });
 
+/** The `CassetteMissingError` a run ended with; any other end fails the test. */
+async function missOf(run: Promise<unknown>): Promise<CassetteMissingError> {
+  const failure: unknown = await run.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  if (!(failure instanceof CassetteMissingError))
+    throw new Error("the run did not miss its cassette");
+  return failure;
+}
+
 const diffOf = (actual: RecordedRequestSummary | undefined, interactions: readonly Interaction[]) =>
   cassetteDiffOf({ file: FILE, key: KEY, kind: "chat", actual, interactions });
 
@@ -392,10 +403,8 @@ describe("AC4: recorded cassettes show their requests", () => {
   replay(
     "AC4: a changed input misses with the field that changed, from the closest recording",
     async ({ app }) => {
-      const run = execute(app, ChatStart, { text: "Where is order 7?" });
+      const error = await missOf(execute(app, ChatStart, { text: "Where is order 7?" }));
 
-      await expect(run).rejects.toBeInstanceOf(CassetteMissingError);
-      const error = await run.catch((failure: unknown) => failure as CassetteMissingError);
       expect(error.cassetteDiff?.closestMatchIndex).toBeTypeOf("number");
       expect(error.cassetteDiff?.differences.length).toBeGreaterThan(0);
       expect(error.message).toContain("closest recording: interactions[");
@@ -428,12 +437,9 @@ describe("AC4: recorded cassettes show their requests", () => {
       const result = await execute(app, ChatStart, { text: "Where is order 42?" });
       expect(result).toFinishWith(Reply, { text: "Shipped." });
 
-      const miss = await execute(app, ChatStart, { text: "Where is order 7?" }).catch(
-        (failure: unknown) => failure as CassetteMissingError,
-      );
-      expect(miss).toBeInstanceOf(CassetteMissingError);
-      expect((miss as CassetteMissingError).cassetteDiff?.differences).toEqual([]);
-      expect((miss as CassetteMissingError).message).not.toContain("closest recording");
+      const miss = await missOf(execute(app, ChatStart, { text: "Where is order 7?" }));
+      expect(miss.cassetteDiff?.differences).toEqual([]);
+      expect(miss.message).not.toContain("closest recording");
     },
   );
 });

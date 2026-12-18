@@ -730,7 +730,7 @@ tested end to end. `testWith(App, { simulateChannels: true })` replaces every `@
 channel classes or pause targets: only those) with a channel that keeps its cards in memory. It has the real channel's
 decorator metadata — `name`, `target`, `ttl`, `timeout`, `pollInterval` — and none of its `deps`, so the vendor client is
 never built and no request is made; the pause engine, the target's `@WorkingCalendar` and `remindBefore`, the `VirtualClock`
-sweeps, the `@ChannelInterpreter` and `permitAnswer` are the real ones. Without the option every channel is the application's
+sweeps, the `@ChannelInterpreter` and `permitAnswer` are the real ones. `true` simulates the channels of the targets a pause may escalate to (`escalatesTo`) too, so no vendor channel is built at start; a list simulates only what it names — an escalation target left out keeps its own channel (list it, or use `true`). Without the option every channel is the application's
 own, and `channelSimulator` says `test.channel-simulator-not-enabled`. `services: [ChannelSimulator.for(RefundApproval, { ttl })]`
 simulates one target alone (`name`, `ttl`, `timeout`, `pollInterval`; the deadline, reminder and calendar are the target's).
 

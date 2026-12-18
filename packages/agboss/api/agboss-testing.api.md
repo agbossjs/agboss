@@ -290,7 +290,8 @@ export class ChannelSimulator {
     bind(app: () => TestApp): void;
     get cards(): readonly SimulatedCard[];
     cardsFor<const TTarget extends Class>(target: TTarget): readonly SimulatedCard<InstanceType<TTarget>>[];
-    decide<const TTarget extends Class>(target: CardRef<TTarget>, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    decide<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    decide<TTarget>(card: SimulatedCard<TTarget>, decision: PauseOutputOf<TTarget>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
     enqueuePoll<const TTarget extends Class>(target: TTarget, outcome: ChannelPollOutcome<InstanceType<TTarget>>): void;
     static for(target: Class, options?: ChannelSimulatorForOptions): Class;
     static isSimulated(cls: unknown): boolean;

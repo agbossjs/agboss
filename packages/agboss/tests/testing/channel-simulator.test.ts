@@ -11,7 +11,9 @@ import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
 import { componentOf } from "../../src/components/metadata.js";
 import { PauseStatus } from "../../src/index.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
+import type { ExecutionOutput } from "../../src/app/types.js";
 import { ChannelSimulator, testWith } from "../../src/testing/index.js";
+import type { TestApp } from "../../src/testing/test-app.js";
 import { days, minutes, seconds, workHours } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import {
@@ -22,7 +24,7 @@ import {
   EscalatedExternalTask,
   EscalatedVendorChannel,
   vendor,
-} from "./fixtures/channel-simulator.app.js";
+} from "../flow/fixtures/channel-simulator.fixture.js";
 
 /** Friday 16:30 in Tel Aviv: the desk's week is Sunday to Thursday, so two working hours end Sunday 11:00 (09:00Z). */
 const FRIDAY = "2026-01-09T14:30:00.000Z";
@@ -47,7 +49,7 @@ const standalone = testWith(DeskVendorApplication, {
 });
 const plain = testWith(DeskVendorApplication, { startAt: FRIDAY });
 
-const open = (app: Parameters<Parameters<typeof simulated>[2]>[0]["app"], orderId = "o-1") =>
+const open = (app: TestApp, orderId = "o-1"): Promise<ExecutionOutput> =>
   execute(app, DeskOrderStart, { orderId }, { threadId: `thread-${orderId}` });
 
 describe("AC5: simulates cards, replies, calendar reminders, reassignments", () => {
@@ -69,7 +71,7 @@ describe("AC5: simulates cards, replies, calendar reminders, reassignments", () 
         notices: [],
       });
       expect(card.expiresAt).toEqual(new Date(DEADLINE));
-      const listing = await app.listPauses({ allTenants: true, includePauseIds: true });
+      const listing = await app.listPauses({ includePauseIds: true });
       expect(listing.items.map((item) => item.pauseId)).toEqual([card.pauseId]);
       expect(paused.pending).toHaveLength(1);
       expect(card.trail.map((entry) => entry.action)).toEqual(["opened"]);
@@ -77,7 +79,7 @@ describe("AC5: simulates cards, replies, calendar reminders, reassignments", () 
       expect(channelSimulator.openCards).toHaveLength(1);
       expect(vendor).toEqual({ channelsBuilt: 0, sent: 0 });
       // the framework kept the card's reference on the pause
-      const page = await app.listPauses({ allTenants: true, externalRef: card.externalRef });
+      const page = await app.listPauses({ externalRef: card.externalRef });
       expect(page.items.map((item) => item.pauseKey)).toHaveLength(1);
     },
   );
@@ -200,7 +202,11 @@ describe("AC5: simulates cards, replies, calendar reminders, reassignments", () 
 
       expect(card).toMatchObject({ open: false, buttonsEnabled: false, status: "expired" });
       expect(card.notices.map((notice) => notice.kind)).toEqual(["expiring", "closed"]);
-      await expect(channelSimulator.decide(card, { approved: true }, lead)).rejects.toMatchObject({
+      const [expired] = channelSimulator.cardsFor(DeskExternalTask);
+      if (expired === undefined) throw new Error("the card is gone");
+      await expect(
+        channelSimulator.decide(expired, { approved: true }, lead),
+      ).rejects.toMatchObject({
         code: "test.simulated-card-closed",
       });
     },
@@ -273,7 +279,9 @@ describe("AC5: simulates cards, replies, calendar reminders, reassignments", () 
         code: "test.simulated-card-closed",
         message: expect.stringContaining("[test.simulated-card-closed]"),
       });
-      const done = await channelSimulator.decide(EscalatedExternalTask, { approved: true }, lead);
+      // a target only escalated to is in no workflow of the application, so it has no generated types
+      const approved = { approved: true } as never;
+      const done = await channelSimulator.decide(EscalatedExternalTask, approved, lead);
       expect(done.output).toEqual({ status: "o-1: approved" });
       expect(vendor).toEqual({ channelsBuilt: 0, sent: 0 });
     },
@@ -358,7 +366,7 @@ describe("AC5: what is simulated is chosen", () => {
   );
 
   listed(
-    "AC5: simulateChannels with a list simulates only the channels (or targets) in it",
+    "AC5: simulateChannels with a list simulates only the channels (or targets) in it — an escalatesTo target left out keeps its own channel",
     async ({ app, channelSimulator }) => {
       await open(app);
 

@@ -7,7 +7,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
 import {
   callTool,
@@ -21,6 +21,7 @@ import {
   VcrMode,
   VCR_TARGETS_VARIABLE,
 } from "../../src/testing/index.js";
+import { TestEnvironment } from "../../src/testing/environment.js";
 import { Cassette } from "../../src/testing/vcr-cassette.js";
 import { canonicalOrderOf } from "../../src/testing/vcr-file.js";
 import { cassetteHashesOf, type CassetteHashes } from "../../src/testing/vcr-hashes.js";
@@ -107,7 +108,17 @@ beforeAll(async () => {
   );
 });
 
+// A test app that updates a cassette records, and a CI run refuses that unless it opts in (#839): the
+// testWith fixtures below run as under CI's opt-in, the CI guards themselves are asserted by their own tests.
+const allowRecording = (): void => {
+  vi.stubEnv("AGBOSS_VCR_RECORD_IN_CI", "1");
+};
+beforeAll(allowRecording);
 afterEach(() => {
+  vi.unstubAllEnvs();
+  allowRecording();
+});
+afterAll(() => {
   vi.unstubAllEnvs();
 });
 
@@ -207,6 +218,26 @@ describe("AC1: update-missing records only missing calls and guards CI", () => {
       expect(readFileSync(updatingFile, "utf8")).toBe(bytes);
     },
   );
+
+  it("AC1: a test app that updates or targets under CI is refused before it is built, unless the run opts in", async () => {
+    vi.stubEnv("CI", "true");
+    vi.stubEnv("AGBOSS_VCR_RECORD_IN_CI", "");
+    const updating = { cassetteName: "update-missing-replay", dir, mode: VcrMode.UpdateMissing };
+    const targeting = { cassetteName: "update-missing-replay", dir, targets: [Support] };
+
+    await expect(TestEnvironment.of(DeskApplication, { vcr: updating })).rejects.toThrow(
+      /^\[vcr\.record-in-ci\] vcr\.mode update-missing records against real models/u,
+    );
+    await expect(TestEnvironment.of(DeskApplication, { vcr: targeting })).rejects.toThrow(
+      /^\[vcr\.record-in-ci\] vcr\.mode record-stale records against real models/u,
+    );
+    // the opt-in lets both through: the cassette is read, not written
+    vi.stubEnv("AGBOSS_VCR_RECORD_IN_CI", "1");
+    const bytes = readFileSync(updatingFile, "utf8");
+    const env = await TestEnvironment.of(DeskApplication, { vcr: updating });
+    await env.close();
+    expect(readFileSync(updatingFile, "utf8")).toBe(bytes);
+  });
 
   it("AC1: it records, so CI refuses it unless the run opts in", () => {
     const named = { cassetteName: "x", mode: VcrMode.UpdateMissing };
