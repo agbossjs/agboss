@@ -34,6 +34,7 @@ import {
   withOperation,
 } from "../../src/models/calls/operation-scope.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { usd } from "../../src/units/index.js";
 import { testFrame } from "../helpers/frame.js";
 import { collect, instanceMeter } from "./support/metric-reader.js";
 
@@ -273,6 +274,13 @@ interface Script {
   readonly failWith?: Error;
 }
 
+/** An empty chunk whose message carries no `tool_call_chunks` at all (a provider's own message type). */
+function withoutToolCallChunks(): ChatGenerationChunk {
+  const message = new AIMessageChunk({ content: "" });
+  Reflect.deleteProperty(message, "tool_call_chunks");
+  return new ChatGenerationChunk({ text: "", message });
+}
+
 /** Reads a stream to its end; the texts it gave. */
 async function drain(stream: AsyncIterable<ChatGenerationChunk>): Promise<string[]> {
   const texts: string[] = [];
@@ -386,13 +394,7 @@ describe("#1612 AC1: a chat model's calls are counted once, by the wrapper", () 
         clock,
         steps: [
           ["1s", chunkOf("")],
-          [
-            "1s",
-            new ChatGenerationChunk({
-              text: "",
-              message: new AIMessage("") as unknown as AIMessageChunk,
-            }),
-          ],
+          ["1s", withoutToolCallChunks()],
           ["1s", chunkOf("", true)],
           ["2s", chunkOf("late")],
         ],
@@ -529,7 +531,7 @@ describe("#1612 AC1: a chat model's calls are counted once, by the wrapper", () 
     }
     const chat = new GenerateOnly();
     const inherited = Reflect.get(BaseChatModel.prototype, "_streamResponseChunks");
-    const bare = { name: "not a chat" } as unknown as BaseChatModel;
+    const bare = Object.create(BaseChatModel.prototype) as BaseChatModel;
 
     const metered = meteredChat(chat, ABOUT, () => meters);
     const untouched = meteredChat(bare, ABOUT, () => meters);
@@ -545,9 +547,9 @@ describe("#1612 AC1: a chat model's calls are counted once, by the wrapper", () 
 
   it("a model with a generate and no stream method at all is wrapped for its generate only", async () => {
     const { calls, meters } = recordingMeters();
-    const plain = {
+    const plain = Object.assign(Object.create(null) as BaseChatModel, {
       _generate: () => Promise.resolve({ generations: [] }),
-    } as unknown as BaseChatModel;
+    });
 
     const metered = meteredChat(plain, ABOUT, () => meters);
     await metered._generate([], {});
@@ -692,16 +694,17 @@ describe("#1612 AC1: the labels and the instruments of the model meters", () => 
   it("a usage record is counted only in a step whose instance has meters", async () => {
     const told: UsageRecord[] = [];
     const meters = { models: { usage: (record: UsageRecord) => told.push(record) } };
-    const record = {
+    const record: UsageRecord = {
       provider: "p",
       model: "m",
       inputTokens: 1,
       outputTokens: 1,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
-      costUsd: 0.01,
+      costUsd: usd(0.01),
       costSource: CostSource.Api,
-    } as unknown as UsageRecord;
+      caller: "agent",
+    };
     countUsageOfCurrentStep();
 
     expect(() => tellUsage(record)).not.toThrow();

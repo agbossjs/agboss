@@ -42,6 +42,7 @@ interface Rule {
 }
 interface Rules {
   groups: { rules: Rule[] }[];
+  extra?: unknown;
 }
 const editRules = (change: (rules: Rules) => void): string => {
   const rules = parse(FRESH[RULES]) as Rules;
@@ -129,7 +130,7 @@ describe("#1612 AC4: the problems of the committed artifacts, word for word", ()
 
   it("an expression that is not a string is no expression, a string that is no `expr` is none either, a null is nothing", () => {
     const rules = editRules((all) => {
-      (all as unknown as { extra: unknown }).extra = {
+      all.extra = {
         expr: { sum: 1 },
         list: [{ expr: 3 }, null],
         none: null,
@@ -175,7 +176,7 @@ describe("#1612 AC4: the problems of the committed artifacts, word for word", ()
 
   it("a name key whose value is no text names nothing: what it holds is walked into", () => {
     const rules = editRules((all) => {
-      (all as unknown as { extra: unknown }).extra = { title: { nested: 1 }, alert: ["a"] };
+      all.extra = { title: { nested: 1 }, alert: ["a"] };
     });
 
     expect(problemsOf({ [RULES]: rules })[0]?.message).toBe(
