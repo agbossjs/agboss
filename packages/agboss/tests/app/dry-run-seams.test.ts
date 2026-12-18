@@ -29,6 +29,9 @@ function sourcesUnder(dir: string): string[] {
   });
 }
 
+/** A fact of an entry's kind as the source says it, also where a mutant wraps the literal. */
+const kindOf = (kind: string): RegExp => new RegExp(`kind: [^,\\n]*"${kind}"`);
+
 const scope = (options = {}): DryRunScope =>
   new DryRunScope({}, resolvedDryRun(options), undefined, () => new Date(0));
 
@@ -38,7 +41,9 @@ describe("#1620 AC1 the seam registry", () => {
     .map((file) => readFileSync(file, "utf8"));
   const used = new Set(
     sources.flatMap((text) =>
-      [...text.matchAll(/(?:liveSeam|refuseSeam)\("([a-z.-]+)"\)/g)].map((match) => match[1] ?? ""),
+      [...text.matchAll(/(?:liveSeam|refuseSeam)\([^;]*?"([a-z][a-z.-]*)"\)/g)].map(
+        (match) => match[1] ?? "",
+      ),
     ),
   );
 
@@ -56,11 +61,11 @@ describe("#1620 AC1 the seam registry", () => {
   it("AC1: every intercepted seam is named by the interception that answers it", () => {
     const text = sources.join("\n");
     const intercepted: Readonly<Record<string, RegExp>> = {
-      tool: /kind: "tool"/,
-      action: /kind: "action"/,
-      "idempotency.run-once": /kind: "run-once"/,
-      "idempotency.send-once": /kind: "send-once"/,
-      "idempotency.fenced": /kind: "fenced"/,
+      tool: kindOf("tool"),
+      action: kindOf("action"),
+      "idempotency.run-once": kindOf("run-once"),
+      "idempotency.send-once": kindOf("send-once"),
+      "idempotency.fenced": kindOf("fenced"),
       "service.write": /simulatedService/,
       "channel.send": /dryRunSent/,
       store: /routesDryRun/,
