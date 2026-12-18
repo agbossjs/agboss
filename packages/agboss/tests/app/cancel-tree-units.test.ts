@@ -445,7 +445,7 @@ describe("#1356: `app.cancel` of a thread", () => {
       live: runs,
       admit: vi.fn(async (request: unknown, checks: () => Promise<unknown>) => {
         requests.push(request);
-        await checks();
+        return checks();
       }),
       known,
     } as never;

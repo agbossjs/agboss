@@ -386,7 +386,11 @@ Who may: as an answer; the options are `PauseCallerOptions`, as `setPauseTimeout
 (`reassigned`) from then on; the deadline is kept; the agent and the step do not run again. Refused: a closed
 or expired pause (`PauseError.Closed`), an `assignee` that is no key's text (`ValidationError.DtoInvalid`, `dto:
 "ReassignPauseRequest"`), another tenant's pause (`PauseError.UnknownPause`); of two reassignments, or a
-reassignment and an answer, at once exactly one wins. [Pauses → Reassigning a pause](Pauses#reassigning-a-pause-to-someone-else-946).
+reassignment and an answer, at once exactly one wins. `target` and `channel` are the decorated class **or its
+component name** (`"tier-two-external-task"`, `"tier-two-sap-channel"`, #1624: what `agboss pauses reassign
+--target <name> --channel <name>` passes); a name the pause's workflow has none of is `PauseError.IncompatibleTarget`
+naming it, a name that is no key's text is `ValidationError.DtoInvalid`.
+[Pauses → Reassigning a pause](Pauses#reassigning-a-pause-to-someone-else-946).
 
 ## `app.cancel(threadId, { tenantId, ownerId })`
 
@@ -396,6 +400,15 @@ throws `PauseError.Closed`, `reason: cancelled`);
 `{ cancelled }` is `false` when the thread had neither ([Cancellation and idempotency](Saga-And-Cancellation)).
 A thread the tenant does not have is `ExecutionError.UnknownThread` (#261: a thread's key is `tenantId` +
 `threadId`).
+
+**An operator is not the owner (#1624).** `app.cancel`, `app.stop`, `app.pause` and `app.unpause` take
+`actor: { id, orgId? }` — who the operator is, as `app.steer` takes it — and `anyOwner: true`. The status history
+(`app.getStatusHistory`) names the `actor`, under #1471's actor write guard (`app.eraseData({ actorId })` anonymises
+it), instead of the `ownerId`. `anyOwner` lets the operator reach a thread **whatever its owner is**, never without being
+named: it needs an `actor`, excludes `ownerId` (`ValidationError.DtoInvalid` otherwise, before any store is read), and
+the thread must still exist in the tenant (`ExecutionError.UnknownThread`). An `actor` without `anyOwner` is no key to
+another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands (`app.liftHold`, `app.cancelHeld`) take
+the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
 
 ## `app.close(options?)`
 

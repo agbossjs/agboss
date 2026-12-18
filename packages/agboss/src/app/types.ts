@@ -195,6 +195,10 @@ export interface CancelOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /**
    * Why the thread was cancelled (#1341): kept in its status history (`getStatusHistory`) and
    * reported by the cancelled output and `onExecutionCancel`'s event. Free text, never a key.

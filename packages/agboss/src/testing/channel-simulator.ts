@@ -172,7 +172,13 @@ export class ChannelSimulator {
     const { actor, channel, ...rest } = request;
     const before = this.#book.count(card, "reassigned");
     // the pause engine knows a channel by the class its container made: the simulated one
-    const named = channel === undefined ? {} : { channel: this.#classes.get(channel) ?? channel };
+    const named =
+      channel === undefined
+        ? {}
+        : {
+            channel:
+              typeof channel === "string" ? channel : (this.#classes.get(channel) ?? channel),
+          };
     await this.#acts.call(card, "reassignPause", { ...rest, ...named }, actor);
     await this.#waits.until(
       () => !card.open || this.#book.count(card, "reassigned") > before,

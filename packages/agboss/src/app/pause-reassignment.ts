@@ -28,6 +28,7 @@ import type { AnswerParts } from "./resume.js";
 import { actorOf, pauseOf } from "./resume.js";
 import { assertReassignPermitted } from "./answer-permit.js";
 import type { PauseTarget } from "../flow/runtime/pause-channel.js";
+import { namedClassesOf } from "./pause-reassign-names.js";
 import { planOf, type ReassignPlan } from "./pause-reassign-plan.js";
 import { sendReplacement } from "./pause-resend.js";
 import type { AnyTenantApp, PauseCallerOptions } from "./types.js";
@@ -140,7 +141,10 @@ async function permittedPlan(
   },
   from: PauseTarget,
 ): Promise<ReassignPlan> {
-  const { pause, request, actor } = call;
+  const { pause, actor } = call;
+  // a name an operator typed is the class it names, from here on (the hooks of the targets read classes)
+  const { target, channel } = namedClassesOf(parts.deps, pause, call.request);
+  const request = { ...call.request, target, channel };
   // the reason is kept in the pause's chain of custody: masked by the pause's own workflow's policy
   const reason = await maskedReason(parts.deps, pause, request.reason);
   const asked = {

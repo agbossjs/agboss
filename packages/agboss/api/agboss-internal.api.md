@@ -953,6 +953,8 @@ export const cutoffDigestOf: (batchIds: readonly string[]) => string;
 // @public
 export interface DatabaseMigrationRun extends StorageMigration {
     readonly backend: string;
+    readonly dryRun: boolean;
+    readonly report?: StorageSchemaReport | undefined;
 }
 
 // @public
@@ -2419,6 +2421,9 @@ export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[]
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
+export function inspectedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv): Promise<StorageSchemaReport | undefined>;
+
+// @public
 export const INTENT_CHANGES_DIR = "eval-suites/intent-changes";
 
 // @public
@@ -3053,6 +3058,27 @@ export interface MessageErrorOptions extends AGBossErrorOptions {
 export function migratedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv, options: StorageMigrationOptions): Promise<DatabaseMigrationRun | undefined>;
 
 // @public
+export enum MigrationRefusal {
+    LiveInstances = "live-instances",
+    MigrationIncomplete = "migration-incomplete",
+    SchemaIncompatible = "schema-incompatible",
+    StopRequired = "stop-required"
+}
+
+// @public
+export class MigrationRefusedError extends AGBossError {
+    constructor(options: MigrationRefusedOptions);
+    // (undocumented)
+    static readonly code: "store.migration-refused";
+    // (undocumented)
+    readonly code: typeof MigrationRefusedError.code;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: MigrationRefusal;
+}
+
+// @public
 export const MIN_SAMPLES: {
     readonly p50: 10;
     readonly p95: 20;
@@ -3567,6 +3593,9 @@ export function referencedVariablesOf(assembled: AssembledApplication): readonly
 
 // @public
 export function referencesOf(assembled: AssembledApplication): readonly OwnedReference[];
+
+// @public
+export function refusalOfMigration(report: StorageSchemaReport, options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">): AGBossError | undefined;
 
 // @public
 export interface RegisteredSigner {
@@ -6287,6 +6316,10 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/run/continue-run.ts - (ae-undocumented) Missing documentation for "ContinueOptions".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turns".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "AgentExecutionOptions".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "name".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "reason".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "file".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "component".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "changes".
