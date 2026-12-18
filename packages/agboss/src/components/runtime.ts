@@ -31,7 +31,8 @@ import { buildRagRuntime, knowledgeIndexOf } from "./rag-retrieval.js";
 import { externalTaskOf } from "../channels/discovery.js";
 import type { ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
-import { inComponent } from "../app/effect-guard.js";
+import { dryRunStep } from "../app/dry-run-step.js";
+import { dryToolOf } from "./dry-tool.js";
 import { IDEMPOTENCY_OUTSIDE_APPLICATION, Idempotency } from "../app/idempotency.js";
 import { STEP_LOGGER_OUTSIDE_APPLICATION, StepLogger } from "../logging/step-logger.js";
 import { standaloneStorageEntriesOf } from "../storage/standalone-storage.js";
@@ -83,7 +84,7 @@ export const adapt = (handler: ToolHandler<any, any>, meta: ToolMeta): AnyTool =
     // one tool call counts its own decisions (#1462): `maxModelCalls`, declared by a tool with `DecisionModel`
     run: async (input): Promise<unknown> =>
       withModelCalls(meta.name, meta.maxModelCalls, (): unknown =>
-        inComponent(meta.name, meta.effect, (): unknown => handler.execute(input)),
+        dryRunStep(dryToolOf(handler, meta, input)),
       ),
   });
 

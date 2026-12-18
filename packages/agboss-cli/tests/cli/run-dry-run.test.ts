@@ -1,0 +1,134 @@
+/**
+ * #1620 AC3 — `agboss run --dry-run`: its flags become the dry run's options, a dry-run flag without
+ * `--dry-run` and `--dry-run` with `--pause` are usage refusals (exit 2) with their own codes, and the
+ * summary line is the one the spec prints.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { CommandContext, OptionValues } from "../../src/cli/context.js";
+import { CliError } from "../../src/cli/errors.js";
+import { dryRunOptionsOf, simulationLine } from "../../src/cli/run-dry-run.js";
+import { COMMANDS } from "../../src/cli/commands.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function ctxOf(values: OptionValues, cwd = "/tmp"): CommandContext {
+  return {
+    command: "run",
+    values,
+    positionals: [],
+    json: false,
+    io: {
+      stdout: { write: () => undefined },
+      stderr: { write: () => undefined },
+      env: {},
+      cwd,
+      stdinIsTTY: false,
+    },
+    say: () => undefined,
+    warn: () => undefined,
+  };
+}
+
+function codeOf(values: OptionValues): string {
+  try {
+    dryRunOptionsOf(ctxOf(values));
+  } catch (error) {
+    if (error instanceof CliError) return error.code;
+    throw error;
+  }
+  return "none";
+}
+
+describe("#1620 AC3 agboss run --dry-run flags", () => {
+  it("AC3: no --dry-run, no flag of it: a live run", () => {
+    expect(dryRunOptionsOf(ctxOf({}))).toBeUndefined();
+  });
+
+  it("AC3: --dry-run alone takes every default", () => {
+    expect(dryRunOptionsOf(ctxOf({ "dry-run": true }))).toEqual({});
+  });
+
+  it("AC3: --strict-dry-run and --auto-approve are the dry run's options", () => {
+    expect(
+      dryRunOptionsOf(ctxOf({ "dry-run": true, "strict-dry-run": true, "auto-approve": true })),
+    ).toEqual({ onUnstubbedWrite: "fail", pausePolicy: "auto-approve" });
+  });
+
+  it("AC3: each --mock-* fills its table, from JSON or from a file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dry-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "m.json"), '{"id":"f"}');
+
+    expect(
+      dryRunOptionsOf(
+        ctxOf(
+          {
+            "dry-run": true,
+            "mock-tool": ['refund={"id":"r"}'],
+            "mock-action": ["book=@m.json"],
+            "mock-a2a": ['agent.op={"ok":true}'],
+            "mock-mcp": ['srv__t={"v":1}'],
+          },
+          dir,
+        ),
+      ),
+    ).toEqual({
+      mocks: {
+        tools: { refund: { id: "r" } },
+        actions: { book: { id: "f" } },
+        a2a: { "agent.op": { ok: true } },
+        mcp: { srv__t: { v: 1 } },
+      },
+    });
+  });
+
+  for (const flag of ["strict-dry-run", "auto-approve"]) {
+    it(`AC3: --${flag} without --dry-run exits 2 usage.option-requires-dry-run`, () => {
+      expect(codeOf({ [flag]: true })).toBe("usage.option-requires-dry-run");
+    });
+  }
+
+  it("AC3: --mock-tool without --dry-run exits 2 usage.option-requires-dry-run", () => {
+    expect(codeOf({ "mock-tool": ["a={}"] })).toBe("usage.option-requires-dry-run");
+  });
+
+  it("AC3: --dry-run with --pause exits 2 usage.option-conflict", () => {
+    expect(codeOf({ "dry-run": true, pause: "p-1" })).toBe("usage.option-conflict");
+  });
+
+  it("AC3: a mock that is no name=json, no JSON or no file is a usage refusal", () => {
+    expect(codeOf({ "dry-run": true, "mock-tool": ["nokey"] })).toBe("usage.option-value");
+    expect(codeOf({ "dry-run": true, "mock-tool": ["a={bad"] })).toBe("input.not-json");
+    expect(codeOf({ "dry-run": true, "mock-tool": ["a=@/no/such/file.json"] })).toBe(
+      "input.file-not-found",
+    );
+  });
+
+  it("AC3: the summary line", () => {
+    expect(
+      simulationLine({
+        summary: { interceptedWrites: 3, synthesizedOutputs: 1, wouldPauseCount: 2 },
+      }),
+    ).toBe("dry-run simulation: 3 write(s) intercepted · 1 synthesized · 2 pause(s)");
+  });
+
+  it("AC3: help names every flag the command takes", () => {
+    const names = (COMMANDS.run?.options ?? []).map((option) => option.name);
+    for (const flag of [
+      "dry-run",
+      "strict-dry-run",
+      "auto-approve",
+      "mock-tool",
+      "mock-action",
+      "mock-a2a",
+      "mock-mcp",
+    ])
+      expect(names).toContain(flag);
+  });
+});

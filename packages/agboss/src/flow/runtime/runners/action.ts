@@ -12,7 +12,8 @@ import { extractRunContext } from "../../../core/run-context.js";
 import { recordingOf } from "./action-record.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { currentFrame, runInFrame, type FrameSpec } from "../../context/frame.js";
-import { inComponent } from "../../../app/effect-guard.js";
+import { dryRunStep } from "../../../app/dry-run-step.js";
+import { dryActionOf } from "./dry-action.js";
 import { isHandedOver } from "../../../app/handed-over.js";
 import { IdempotencyError } from "../../../core/error-families/effect-errors.js";
 import { OutboundCallError } from "../../../core/error-families/outbound-call-errors.js";
@@ -25,8 +26,9 @@ import type { Milliseconds } from "../../../units/index.js";
 import { ComponentKind } from "../records.js";
 
 /** What an action is: `execute(input)` (`implements ActionHandler<Self>`). */
-interface ActionInstance {
+export interface ActionInstance {
   execute(input: Readonly<Record<string, unknown>>): unknown;
+  simulate?(input: Readonly<Record<string, unknown>>): unknown;
 }
 
 const isAction = (value: unknown): value is ActionInstance =>
@@ -203,7 +205,12 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
     currentFrame()?.execution.lease?.assertHeld();
     const recorded = recordingOf(input.fields, extractRunContext(config, state.runId).clock);
     const result = await executed(
-      () => inComponent(name, declaration.options.effect, () => instance.execute(input.fields)),
+      () =>
+        dryRunStep(
+          dryActionOf(node, name, instance, input.fields, output, (value) => {
+            if (output !== undefined) checkedActionValue(node.id, output, value);
+          }),
+        ),
       node.id,
       timeout,
       deps.clock,

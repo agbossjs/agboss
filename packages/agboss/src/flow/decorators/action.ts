@@ -72,6 +72,8 @@ export type ActionOptions<TDeps extends readonly Token[] = readonly Token[]> =
  */
 export interface ExecuteMethod {
   execute(input: never): unknown;
+  /** What a dry run (#1620) answers instead of `execute` for an action that is not read-only: reads only. */
+  simulate?(input: never): unknown;
 }
 
 export function Action<const TDeps extends readonly Token[] = []>(options: ActionOptions<TDeps>) {

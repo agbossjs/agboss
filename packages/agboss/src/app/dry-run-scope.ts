@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Class } from "../components/injection.js";
-import type { StepRecord } from "../flow/context/execution-context.js";
 import { currentFrame } from "../flow/context/frame.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { SimulationError } from "../core/error-families/simulation-errors.js";
@@ -39,7 +38,10 @@ export function resolvedDryRun(dryRun: boolean | DryRunOptions | undefined): Res
 }
 
 /** An entry as it is recorded, before its payloads are masked. */
-export interface PendingEffect extends Omit<SimulatedEffectEntry, "input" | "simulatedOutput" | "partialStep"> {
+export interface PendingEffect extends Omit<
+  SimulatedEffectEntry,
+  "input" | "simulatedOutput" | "partialStep"
+> {
   input: unknown;
   simulatedOutput?: unknown;
   hasOutput: boolean;
@@ -64,7 +66,9 @@ export type EffectFacts = Pick<SimulatedEffectEntry, "kind" | "component" | "res
  */
 export class DryRunInterceptedSignal extends Error {
   constructor(readonly entry: PendingEffect) {
-    super(`dry run: ${entry.component} reached ${entry.kind} ${entry.seamName ?? ""} — nothing was written`);
+    super(
+      `dry run: ${entry.component} reached ${entry.kind} ${entry.seamName ?? ""} — nothing was written`,
+    );
     this.name = "DryRunInterceptedSignal";
   }
 }
@@ -81,8 +85,8 @@ export class DryRunScope {
   readonly #pauses: SimulatedPauseEntry[] = [];
   readonly #warnings = new Set<string>();
   readonly #overlays = new Map<Class, object>();
-  /** The keys of `Idempotency` calls an unstubbed write left unanswered: a second call of one is a replay. */
-  readonly interceptedKeys = new Set<string>();
+  /** The answers of the `Idempotency` calls of this run, by call: a second call of one is a replay. */
+  readonly replays = new Map<string, unknown>();
 
   constructor(
     /** The application instance's store bounds: a dry run of one instance never routes another's stores. */
@@ -104,10 +108,10 @@ export class DryRunScope {
   /** Records an intercepted write; its payloads are masked when the report is made. */
   record(facts: EffectFacts): PendingEffect {
     const frame = currentFrame();
-    const step: StepRecord | undefined = frame?.step;
+    if (frame === undefined) throw new TypeError("a dry run records a write inside a step");
     const entry: PendingEffect = {
       kind: facts.kind,
-      step: step as StepRecord,
+      step: frame.step,
       component: facts.component,
       resolution: facts.resolution,
       ...(facts.declaredEffect === undefined ? {} : { declaredEffect: facts.declaredEffect }),
@@ -119,7 +123,7 @@ export class DryRunScope {
       hasOutput: facts.hasOutput ?? facts.output !== undefined,
       ...(facts.output === undefined ? {} : { simulatedOutput: facts.output }),
       recordedAt: this.now().toISOString(),
-      mask: frame?.execution.observability,
+      mask: frame.execution.observability,
     };
     this.#effects.push(entry);
     return entry;
@@ -152,11 +156,12 @@ export class DryRunScope {
 }
 
 async function maskedEntry(entry: PendingEffect): Promise<SimulatedEffectEntry> {
-  const { mask, hasOutput, simulatedOutput, input, partialStep, ...rest } = entry;
+  const { mask, hasOutput, simulatedOutput, input, partialStep, businessKey, ...rest } = entry;
   const show = async (value: unknown): Promise<unknown> =>
     mask === undefined ? value : await mask.value(value);
   return {
     ...rest,
+    ...(businessKey === undefined ? {} : { businessKey: (await show(businessKey)) as string }),
     input: await show(input),
     ...(hasOutput ? { simulatedOutput: await show(simulatedOutput) } : {}),
     ...(partialStep === true ? { partialStep: true as const } : {}),
@@ -179,7 +184,7 @@ export const unstubbedWrite = (facts: EffectFacts): SimulationError.UnstubbedWri
   new SimulationError.UnstubbedWrite({
     message: `dry run: ${facts.component} reached a write (${facts.kind}${facts.seamName === undefined ? "" : ` "${facts.seamName}"`}, ${facts.declaredEffect ?? "undeclared effect"}) with no mock and no simulate() — nothing was written; stub it in mocks or run with onUnstubbedWrite: "synthesize"`,
     component: facts.component,
-    kind: facts.kind,
+    seamKind: facts.kind,
     seamName: facts.seamName,
     declaredEffect: facts.declaredEffect,
   });

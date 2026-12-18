@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { liveSeam } from "./dry-run-registry.js";
 import { inEffectScope } from "./effect-guard.js";
 import {
   ChannelOutcomeKind,
@@ -73,6 +74,7 @@ async function held(parts: PollParts, claim: Claimed): Promise<void> {
 
 /** The channel's `poll(ask)`, called in the pause's frame under its `timeout`, read-only for effects. */
 async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown> {
+  liveSeam("channel.poll");
   const { deps, clock } = parts;
   const { pause, polling, signal } = claim;
   const { channel } = polling;

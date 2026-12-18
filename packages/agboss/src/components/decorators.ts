@@ -30,6 +30,12 @@ import type { ToolRefusal } from "../tools/index.js";
  */
 export interface ToolHandler<TInput, TOutput> {
   execute: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
+  /**
+   * What a dry run (#1620, ADR-0046) answers instead of `execute` for a tool that is not read-only:
+   * it may query live `"reads"` services and writes nothing (`[effect.simulate-writes]`, and the
+   * runtime refuses a write in it). Its result is checked against `output`.
+   */
+  simulate?: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
 }
 
 /**

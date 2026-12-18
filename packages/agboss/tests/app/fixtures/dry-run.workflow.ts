@@ -1,0 +1,380 @@
+import { Integer, Text } from "../../../src/dto/index.js";
+import {
+  Action,
+  AllowAmbientEffects,
+  Idempotency,
+  Injectable,
+  OutboundRecovery,
+  PiiKind,
+  PiiPolicy,
+  Ttl,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+  type Tracked,
+} from "../../../src/index.js";
+import type { Class } from "../../../src/components/injection.js";
+import { Application } from "../../../src/application/application.js";
+import { hours, minutes } from "../../../src/units/index.js";
+import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { onStart } from "../../helpers/flow.js";
+import { MODEL_PROVIDERS } from "../../judges/fixtures/judged.workflow.js";
+
+/**
+ * #1620 — the effects of a dry run, each behind a counter that says how many times the live thing ran:
+ * a `"reads"` lookup, a `"writes-external"` mailer and a provider; every write action is one workflow.
+ */
+
+export const live = {
+  lookups: 0,
+  mails: 0,
+  ledger: 0,
+  provider: 0,
+  fences: 0,
+  ambient: 0,
+  simulated: 0,
+};
+
+export function resetLive(): void {
+  for (const key of Object.keys(live) as (keyof typeof live)[]) live[key] = 0;
+}
+
+interface SendRequest {
+  orderId: string;
+  email: string;
+}
+
+/** A receipt as plain JSON: what an `Idempotency` result is. */
+interface Receipt { receiptId: string; amount: number }
+
+export class OrderDto {
+  @Text({ prompt: "the order's id" })
+  orderId!: string;
+}
+
+export class ReceiptDto {
+  @Text({ prompt: "the receipt's id" })
+  receiptId!: string;
+
+  @Integer({ prompt: "the amount" })
+  amount!: number;
+}
+
+@PiiPolicy({
+  name: "email-pii-policy",
+  description: "Hides e-mail addresses in what is stored and reported",
+  rules: [PiiKind.Email.mask()],
+})
+export class EmailPiiPolicy {}
+
+@Injectable({ effect: "reads" })
+export class OrderLookup {
+  find(orderId: string): number {
+    live.lookups += 1;
+    return orderId.length;
+  }
+}
+
+@Injectable({ effect: "writes-external" })
+export class Mailer {
+  send(): void {
+    live.mails += 1;
+  }
+}
+
+/** The write of one order through `runOnce`, after a live lookup; `simulate` is the dry run's answer when it is set. */
+@Action({
+  name: "run-once-action",
+  description: "Books an order once",
+  effect: "idempotent",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [Idempotency, OrderLookup],
+})
+export class RunOnceAction {
+  constructor(
+    private readonly idempotency: Idempotency,
+    private readonly lookup: OrderLookup,
+  ) {}
+
+  async execute(input: { readonly order: Tracked<OrderDto> }): Promise<ReceiptDto> {
+    const amount = this.lookup.find(input.order.orderId);
+    const { result } = await this.idempotency.runOnce<Receipt, { amount: number }>({
+      name: "book",
+      key: `order:${input.order.orderId}`,
+      fingerprint: { amount },
+      ttl: hours(24),
+      execute: () => {
+        live.ledger += 1;
+        return { receiptId: `live-${input.order.orderId}`, amount };
+      },
+      simulate: () => ({ receiptId: `simulated-${input.order.orderId}`, amount }),
+    });
+    return result;
+  }
+}
+
+/** The same order booked twice under one key in one run. */
+@Action({
+  name: "twice-action",
+  description: "Books an order twice",
+  effect: "idempotent",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [Idempotency],
+})
+export class TwiceAction {
+  constructor(private readonly idempotency: Idempotency) {}
+
+  async execute(input: { readonly order: Tracked<OrderDto> }): Promise<ReceiptDto> {
+    const book = () =>
+      this.idempotency.runOnce<Receipt, { amount: number }>({
+        name: "book",
+        key: `order:${input.order.orderId}`,
+        fingerprint: { amount: 1 },
+        ttl: hours(24),
+        execute: () => {
+          live.ledger += 1;
+          return { receiptId: `live-${input.order.orderId}`, amount: 1 };
+        },
+        simulate: () => ({ receiptId: `simulated-${input.order.orderId}`, amount: 1 }),
+      });
+    await book();
+    return (await book()).result;
+  }
+}
+
+@Action({
+  name: "send-once-action",
+  description: "Charges through the provider once",
+  effect: "idempotent",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [Idempotency],
+})
+export class SendOnceAction {
+  constructor(private readonly idempotency: Idempotency) {}
+
+  async execute(input: { readonly order: Tracked<OrderDto> }): Promise<ReceiptDto> {
+    const { result } = await this.idempotency.sendOnce<SendRequest, Receipt>({
+      name: "charge",
+      key: `order:${input.order.orderId}`,
+      target: "payments",
+      operation: "charge",
+      request: { orderId: input.order.orderId, email: "jane.doe@example.com" },
+      timeout: minutes(2),
+      ttl: hours(48),
+      send: () => {
+        live.provider += 1;
+        return { receiptId: "live", amount: 5 };
+      },
+      recovery: OutboundRecovery.permanentLookup(() => Promise.reject(new Error("no lookup"))),
+    });
+    return result;
+  }
+}
+
+@Action({
+  name: "fenced-action",
+  description: "A fenced write, no simulate",
+  effect: "idempotent",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [Idempotency],
+})
+export class FencedAction {
+  constructor(private readonly idempotency: Idempotency) {}
+
+  async execute(): Promise<ReceiptDto> {
+    await this.idempotency.fenced("upsert", () => {
+      live.fences += 1;
+    });
+    return { receiptId: "live", amount: 1 };
+  }
+}
+
+@Action({
+  name: "at-least-once-action",
+  description: "Mails the customer: a repeat is accepted",
+  effect: "at-least-once",
+  reason: "a second mail is harmless",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [Mailer, OrderLookup],
+})
+export class AtLeastOnceAction {
+  constructor(
+    private readonly mailer: Mailer,
+    private readonly lookup: OrderLookup,
+  ) {}
+
+  execute(input: { readonly order: Tracked<OrderDto> }): ReceiptDto {
+    this.lookup.find(input.order.orderId);
+    this.mailer.send();
+    return { receiptId: "live", amount: 1 };
+  }
+}
+
+@AllowAmbientEffects({ reason: "posts to a webhook through fetch" })
+@Action({
+  name: "ambient-action",
+  description: "Writes where nothing sees it",
+  effect: "at-least-once",
+  reason: "a repeat is accepted",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+})
+export class AmbientAction {
+  execute(): ReceiptDto {
+    live.ambient += 1;
+    return { receiptId: "live", amount: 1 };
+  }
+}
+
+@Action({
+  name: "own-simulate-action",
+  description: "Answers a dry run itself, after a live lookup",
+  effect: "at-least-once",
+  reason: "a repeat is accepted",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [Mailer, OrderLookup],
+})
+export class OwnSimulateAction {
+  constructor(
+    private readonly mailer: Mailer,
+    private readonly lookup: OrderLookup,
+  ) {}
+
+  execute(): ReceiptDto {
+    this.mailer.send();
+    return { receiptId: "live", amount: 1 };
+  }
+
+  simulate(input: { readonly order: Tracked<OrderDto> }): ReceiptDto {
+    live.simulated += 1;
+    return { receiptId: `own-${input.order.orderId}`, amount: this.lookup.find(input.order.orderId) };
+  }
+}
+
+@Action({
+  name: "bad-simulate-action",
+  description: "Answers a dry run with a value its output refuses",
+  effect: "at-least-once",
+  reason: "a repeat is accepted",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+})
+export class BadSimulateAction {
+  execute(): ReceiptDto {
+    return { receiptId: "live", amount: 1 };
+  }
+
+  simulate(): unknown {
+    return { receiptId: 7 };
+  }
+}
+
+@Action({
+  name: "read-action",
+  description: "Looks an order up",
+  effect: "read-only",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [OrderLookup],
+})
+export class ReadAction {
+  constructor(private readonly lookup: OrderLookup) {}
+
+  execute(input: { readonly order: Tracked<OrderDto> }): ReceiptDto {
+    return { receiptId: "read", amount: this.lookup.find(input.order.orderId) };
+  }
+}
+
+/** An empty class that is a component's own: a decorator records on it. */
+const emptyClass = (label: string): Class => {
+  const made = class {
+    readonly label = label;
+  };
+  return made;
+};
+
+/** One workflow per action: start → the action → finish, each with names of its own. */
+function workflowOf(
+  label: string,
+  action: Class,
+): { readonly start: Class; readonly workflow: Class } {
+  const workflow = emptyClass(label);
+  const start = emptyClass(label);
+  const finish = emptyClass(label);
+  WorkflowStart({ name: `${label}-workflow-start`, description: "An order", input: OrderDto })(
+    start,
+  );
+  WorkflowFinish({
+    name: `${label}-workflow-finish`,
+    description: "The receipt",
+    output: ReceiptDto,
+  })(finish);
+  const path = onStart(start)
+    .toAction(action)
+    .toFinish(finish);
+  Workflow({
+    name: `${label}-workflow`,
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow: [path],
+    defaults: { actions: { timeout: hours(1) } },
+    providers: [OrderLookup, Mailer],
+  })(workflow);
+  return { start, workflow };
+}
+
+const kebab = (text: string): string =>
+  text.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
+
+const ACTIONS = {
+  runOnce: RunOnceAction,
+  twice: TwiceAction,
+  sendOnce: SendOnceAction,
+  fenced: FencedAction,
+  atLeastOnce: AtLeastOnceAction,
+  ambient: AmbientAction,
+  ownSimulate: OwnSimulateAction,
+  badSimulate: BadSimulateAction,
+  read: ReadAction,
+} as const;
+
+export type DryKind = keyof typeof ACTIONS;
+
+const built = Object.fromEntries(
+  Object.entries(ACTIONS)
+    .map(([kind, action]) => [kind, workflowOf(`dry-${kebab(kind)}`, action)]),
+) as Record<DryKind, { readonly start: Class; readonly workflow: Class }>;
+
+/** The start of each workflow. */
+export const starts = Object.fromEntries(
+  Object.entries(built)
+    .map(([kind, one]) => [kind, one.start]),
+) as Record<DryKind, Class>;
+
+@Application({
+  name: "dry-run-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  workflows: Object.values(built)
+    .map((one) => one.workflow),
+  providers: [...MODEL_PROVIDERS],
+  budgets: TEST_BUDGETS,
+  piiPolicies: [EmailPiiPolicy],
+})
+export class DryRunApplication {}

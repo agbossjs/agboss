@@ -277,6 +277,28 @@ worst case of each start with how each number is made up — the [check report](
   execution's context) and checked: one exhausted refuses it with `LimitError.Budget`
   (`limit.budget`) and an `onExecutionRejected` — no record, no model call ([FinOps](FinOps#at-run-time)).
 
+## `app.simulate(Start, input, options?)` — a dry run (#1620)
+
+```ts
+const result = await app.simulate(RefundStart, { orderId: "7" }, { mocks: { tools: { refund: { id: "r-1" } } } });
+result.simulation.effects; // every write that was intercepted, with the key, the request and the answer (PII-masked)
+```
+
+`app.simulate` is `app.execute(…, { dryRun })` with the dry run's options beside the call's, and the result always
+carries `simulation` ([ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams)). Reads, `@Rag.retrieve`
+and models run live and are metered against the `@Budget`s; no write happens and nothing is stored: a real execution
+afterwards with the same business key runs for real. `dryRun: true` takes the defaults.
+
+| Option | Default | |
+| --- | --- | --- |
+| `mocks` | none | `{ tools, actions, a2a, mcp, idempotency }`: the answer of a write, by name — a value or a function of the input, validated against the output DTO (`SimulationError.InvalidMock`) |
+| `onUnstubbedWrite` | `"synthesize"` | `"fail"`: a write nothing answers is `SimulationError.UnstubbedWrite` |
+| `pausePolicy` | `"pause-ephemeral"` | `"auto-approve"`: a `@ToolApproval` is approved; `{ answers }`: a scripted decision by target |
+
+A write is answered by, in order: the mock, the step's own `simulate(input)` (read-only: `[effect.simulate-writes]`),
+the `simulate` callback of its `Idempotency` call, a value of its output DTO. A `@Channel` is never called: a pause is in
+`simulation.wouldPause`. What a dry run cannot answer yet is refused with `SimulationError.Refused`, never run live.
+
 ## The result — `ExecutionOutput`
 
 | Field                                  | What it holds                                                                                                                                                                                               |

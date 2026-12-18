@@ -3,16 +3,6 @@ import { ExecutionRecordRepository } from "../infrastructure/execution-record-co
 import type { ExecutionRecordStatusQuery } from "../infrastructure/execution-record-status-page.js";
 import type { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import type { EndedTree } from "../infrastructure/execution-audit-log.repository.js";
-import {
-  FileRepository,
-  type FileKey,
-  type FileMetadata,
-  type FileOrphanSweep,
-  type FileOwner,
-  type FileOwnerCompletion,
-  type FileSweep,
-  type NewFile,
-} from "../infrastructure/file.repository.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type {
   BuildStore,
@@ -173,12 +163,7 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
     );
   }
 
-  async before(
-    tenantId: string,
-    threadId: string,
-    turnId: string,
-    limit: number,
-  ): Promise<Turn[]> {
+  async before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]> {
     const own = await this.overlay.byIds([turnId]);
     if (own.length === 0) return this.production.before(tenantId, threadId, turnId, limit);
     const production = await this.production.lastTurns(tenantId, threadId, limit);
@@ -216,7 +201,11 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
     );
   }
 
-  savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void> {
+  savePauseAnswer(
+    tenantId: string,
+    rootExecutionId: string,
+    answer: PauseAnswerRecord,
+  ): Promise<void> {
     return this.overlay.savePauseAnswer(tenantId, rootExecutionId, answer);
   }
 
@@ -242,98 +231,5 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
         rootExecutionId,
       )),
     ];
-  }
-}
-
-/** The files a dry run saved, in memory, by key. */
-class InMemoryFileRepository extends FileRepository {
-  readonly #files = new Map<string, NewFile>();
-
-  ping(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  save(file: NewFile): Promise<void> {
-    this.#files.set(`${file.tenantId}\u0000${file.fileId}`, file);
-    return Promise.resolve();
-  }
-
-  #at(key: FileKey): NewFile | undefined {
-    return this.#files.get(`${key.tenantId}\u0000${key.fileId}`);
-  }
-
-  findBytes(key: FileKey): Promise<Uint8Array | undefined> {
-    return Promise.resolve(this.#at(key)?.bytes);
-  }
-
-  findMetadata(key: FileKey): Promise<FileMetadata | undefined> {
-    const file = this.#at(key);
-    if (file === undefined) return Promise.resolve(undefined);
-    const metadata: Partial<NewFile> = { ...file };
-    delete metadata.bytes;
-    return Promise.resolve(metadata as FileMetadata);
-  }
-
-  markOwnerCompleted(_completion: FileOwnerCompletion): Promise<void> {
-    return Promise.resolve();
-  }
-
-  deleteExpired(_sweep: FileSweep): Promise<number> {
-    return Promise.resolve(0);
-  }
-
-  deleteOrphans(_sweep: FileOrphanSweep): Promise<number> {
-    return Promise.resolve(0);
-  }
-
-  deleteByOwner(owner: FileOwner): Promise<void> {
-    for (const [key, file] of this.#files)
-      if (file.tenantId === owner.tenantId && file.ownerId === owner.ownerId)
-        this.#files.delete(key);
-    return Promise.resolve();
-  }
-}
-
-/**
- * `FileRepository` for a dry run (#1620): a file the run saves stays in memory; one production holds
- * is read as it is. No sweep, no deletion and no completion mark reaches production.
- */
-export class ReadThroughFileRepository extends FileRepository {
-  readonly #own = new InMemoryFileRepository();
-
-  constructor(private readonly production: FileRepository) {
-    super();
-  }
-
-  ping(): Promise<void> {
-    return this.production.ping();
-  }
-
-  save(file: NewFile): Promise<void> {
-    return this.#own.save(file);
-  }
-
-  async findBytes(key: FileKey): Promise<Uint8Array | undefined> {
-    return (await this.#own.findBytes(key)) ?? (await this.production.findBytes(key));
-  }
-
-  async findMetadata(key: FileKey): Promise<FileMetadata | undefined> {
-    return (await this.#own.findMetadata(key)) ?? (await this.production.findMetadata(key));
-  }
-
-  markOwnerCompleted(completion: FileOwnerCompletion): Promise<void> {
-    return this.#own.markOwnerCompleted(completion);
-  }
-
-  deleteExpired(sweep: FileSweep): Promise<number> {
-    return this.#own.deleteExpired(sweep);
-  }
-
-  deleteOrphans(sweep: FileOrphanSweep): Promise<number> {
-    return this.#own.deleteOrphans(sweep);
-  }
-
-  deleteByOwner(owner: FileOwner): Promise<void> {
-    return this.#own.deleteByOwner(owner);
   }
 }

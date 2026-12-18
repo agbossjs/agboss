@@ -4,6 +4,7 @@ import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import { isWriting, portEffectOf, type ServiceEffectClass } from "../components/service-effect.js";
 import { componentOf } from "../components/metadata.js";
 import { InjectionToken, type Class, type Token } from "../components/injection.js";
+import { dryRunWrite } from "./dry-run-service.js";
 
 /**
  * The run-time half of the effect check (#1459, ADR-0041, decisions 41, 48, 57 & 146): in an
@@ -155,6 +156,9 @@ function countsAsSecondExternal(scope: EffectScope | undefined, call: GuardedCal
   return scope.externalWrites > 1;
 }
 
+/** Whether the guard checks a call made here: the step's own statement or the `Idempotency` callback it is in (#1620). */
+export const isGuardEnforced = (): boolean => isEnforced(components.getStore(), openScope()?.kind);
+
 /** Throws `IdempotencyError.UnprotectedWrite` when `call` is not allowed where it is made. */
 export function guardCall(call: GuardedCall): void {
   const component = components.getStore();
@@ -231,7 +235,10 @@ export function guarded<T>(instance: T, token: Token, statement: GuardedStatemen
           property === "call"
             ? mcpToolEffect(token as Class, statement.effect, args[0])
             : statement.effect;
-        guardCall({ service, port: statement.label, effect, selfFenced: statement.selfFenced });
+        const call = { service, port: statement.label, effect, selfFenced: statement.selfFenced };
+        const answered = dryRunWrite(call, token as Class, property, args);
+        if (answered !== undefined) return answered;
+        guardCall(call);
         return (value as (...a: unknown[]) => unknown).apply(target, args);
       };
     },

@@ -31,7 +31,7 @@ function streamOf(seed: string, path: string): SurrogateStream {
   return surrogateStreamOf(`dry-run:${seed}`, path);
 }
 
-const isFileDto = (dto: DtoClass): boolean => dto === (FileDto as unknown as DtoClass);
+const isFileDto = (dto: DtoClass): boolean => Object.is(dto, FileDto);
 
 function fileValue(): unknown {
   return FileDto.fromBytes(new Uint8Array([0x64, 0x72, 0x79]), {
@@ -85,7 +85,12 @@ function fieldValue(
   if (field.kind === "nested") return elementValue(field, dtoName, seed, path, depth);
   const stand = field.settings.example ?? field.settings.default;
   if (stand !== undefined) return stand;
-  return fieldSurrogateOf({ dto: dtoName, field, kindId: field.kind, stream: streamOf(seed, path) });
+  return fieldSurrogateOf({
+    dto: dtoName,
+    field,
+    kindId: field.kind,
+    stream: streamOf(seed, path),
+  });
 }
 
 function dtoValue(dto: DtoClass, seed: string, path: string, depth: number): unknown {

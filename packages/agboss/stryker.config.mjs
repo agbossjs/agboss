@@ -74,6 +74,8 @@ export const SHARDS = {
   resume: ranges.resumeShard(),
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
+  // #1620: a dry run answers every write instead of making it; the seam list that fails closed
+  "dry-run": ranges.dryRunShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),

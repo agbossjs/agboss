@@ -68,7 +68,7 @@ S9:
   a2a.message-skill-compensation a2a.message-skill-effect a2a.message-skill-tool effect.ambient-io
   effect.idempotent-unprotected effect.invalid effect.port-incompatible effect.read-only-kind
   effect.read-only-reaches-write effect.read-only-with-undo effect.reason-required
-  effect.service-undeclared effect.undeclared effect.undo-not-idempotent effect.unprotected-write
+  effect.service-undeclared effect.simulate-on-read-only effect.simulate-writes effect.undeclared effect.undo-not-idempotent effect.unprotected-write
 assumption:
   state.instance-field state.module-binding state.static-field
 shape:

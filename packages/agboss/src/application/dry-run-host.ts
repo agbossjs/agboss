@@ -8,9 +8,13 @@ import { FileRedactor } from "../files/file-redactor.js";
 import { FileTranscriber } from "../files/file-transcriber.js";
 import { RateLimitRepository } from "../infrastructure/rate-limit.repository.js";
 import type { DryRunScope, OverlayHost } from "../app/dry-run-scope.js";
-import { ReadThroughFileRepository, ReadThroughRecordRepository } from "../app/dry-run-stores.js";
+import { ReadThroughFileRepository } from "../app/dry-run-file-stores.js";
+import { ReadThroughRecordRepository } from "../app/dry-run-stores.js";
 import type { StoreBounds } from "../app/store-bounds.js";
-import { applicationContainerOf, type ApplicationContainerSources } from "./application-container.js";
+import {
+  applicationContainerOf,
+  type ApplicationContainerSources,
+} from "./application-container.js";
 
 /**
  * Where an application instance answers a dry run (#1620, ADR-0046): the stores of the run, made on
@@ -63,7 +67,10 @@ export function dryRunHostOf(sources: ApplicationContainerSources, owner: StoreB
           return undefined;
         const fresh = containerOf(run).get(contract) as object;
         if (contract === ExecutionRecordRepository)
-          return new ReadThroughRecordRepository(production as ExecutionRecordRepository, fresh as ExecutionRecordRepository);
+          return new ReadThroughRecordRepository(
+            production as ExecutionRecordRepository,
+            fresh as ExecutionRecordRepository,
+          );
         if (contract === FileRepository)
           return new ReadThroughFileRepository(production as FileRepository);
         return fresh;

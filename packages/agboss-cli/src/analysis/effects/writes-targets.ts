@@ -10,10 +10,11 @@ import { fieldsOf, type ClassFields } from "./walk-parts.js";
  * - `idempotent` `@Tool`/`@Action` (`execute`),
  * - `Idempotency`-owning `@Injectable` services (every public business method and function property),
  * - `@Channel` (`poll`),
- * - `read-only` `@Tool`/`@Action` and `READ_ONLY_KINDS` holding a mixed/writing `@McpServer`.
+ * - `read-only` `@Tool`/`@Action` and `READ_ONLY_KINDS` holding a mixed/writing `@McpServer`,
+ * - `simulate()` of a step and the `simulate` callbacks of its `Idempotency` calls (#1620): read-only.
  */
 
-export type WalkMode = "idempotent" | "service" | "poll" | "read-only";
+export type WalkMode = "idempotent" | "service" | "poll" | "read-only" | "simulate";
 
 export interface WalkTarget {
   readonly mode: WalkMode;
@@ -46,7 +47,9 @@ function isPublicInstanceMember(member: ts.ClassElement & ts.HasModifiers, name:
   );
 }
 
-function methodsOfClass(declaration: ts.ClassDeclaration): Map<string, ts.MethodDeclaration> {
+export function methodsOfClass(
+  declaration: ts.ClassDeclaration,
+): Map<string, ts.MethodDeclaration> {
   const methods = new Map<string, ts.MethodDeclaration>();
   for (const member of declaration.members)
     if (ts.isMethodDeclaration(member)) methods.set(member.name.getText(), member);
