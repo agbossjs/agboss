@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
+import { ExecutionError } from "@agboss/core";
 
 const calls: [string, ...unknown[]][] = [];
 const opened: { registersBuild: boolean }[] = [];
@@ -229,6 +230,80 @@ describe("agboss threads: what the surface is given", () => {
       code: "usage.option-value",
     });
     expect(opened).toEqual([]);
+  });
+});
+
+describe("agboss threads: the words of what is refused, and how a refusal of the application is told", () => {
+  it("a change nobody confirmed says its verb and its help page; an id is expected after the verb", async () => {
+    await expect(threads(contextOf(["cancel", "t-1"]))).rejects.toMatchObject({
+      code: "usage.confirmation-required",
+      message:
+        "agboss threads cancel cancels a thread and runs its undo: add --dry-run to see what would change, or --yes to do it (stdin is not a terminal: nothing is asked) — see agboss help threads cancel",
+    });
+    await expect(threads(contextOf(["stop", "t-1"]))).rejects.toMatchObject({
+      message:
+        "agboss threads stop stops a thread for good: add --dry-run to see what would change, or --yes to do it (stdin is not a terminal: nothing is asked) — see agboss help threads stop",
+    });
+    await expect(threads(contextOf(["pause"]))).rejects.toMatchObject({
+      message: "expected agboss threads pause <threadId> — see agboss help threads pause",
+    });
+    await expect(
+      threads(contextOf(["unpause", "t-1"], { "any-owner": true })),
+    ).rejects.toMatchObject({
+      message:
+        "option --any-owner needs --actor <id>: name the operator — see agboss help threads unpause",
+    });
+    await expect(
+      threads(contextOf(["history", "t-1"], { tenant: "bad\ntenant" })),
+    ).rejects.toMatchObject({
+      code: "usage.option-value",
+      message: expect.stringContaining("see agboss help threads history") as string,
+    });
+    expect(opened).toEqual([]);
+  });
+
+  it("an application's refusal of a stop is thread.refused; of a cancel it is the thread's own code", async () => {
+    const held = new (ExecutionError.Held as unknown as new (options: object) => Error)({
+      message: "held",
+    });
+    answers.stopThread = held;
+    answers.cancelThread = held;
+
+    await expect(threads(contextOf(["stop", "t-1"], { yes: true }))).rejects.toMatchObject({
+      code: "thread.refused",
+    });
+    await expect(threads(contextOf(["cancel", "t-1"], { yes: true }))).rejects.toMatchObject({
+      code: "execution.held",
+    });
+  });
+
+  it("a thread with a tenant, an owner and a reason keeps all three through pause and unpause", async () => {
+    answers.pauseThread = { state: "paused" };
+    answers.unpauseThread = {
+      status: "paused",
+      executionId: "e",
+      threadId: "t-1",
+      tenantId: "acme",
+    };
+
+    await threads(contextOf(["pause", "t-1"], { tenant: "acme", owner: "u", reason: "why" }));
+    await threads(
+      contextOf(["unpause", "t-1"], {
+        tenant: "acme",
+        actor: "sre",
+        "any-owner": true,
+        reason: "back",
+      }),
+    );
+
+    expect(calls).toEqual([
+      ["pauseThread", "t-1", { tenantId: "acme", ownerId: "u", reason: "why" }],
+      [
+        "unpauseThread",
+        "t-1",
+        { tenantId: "acme", actor: { id: "sre" }, anyOwner: true, reason: "back" },
+      ],
+    ]);
   });
 });
 

@@ -107,6 +107,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/generate.ts",
       "src/cli/holds-commands.ts",
       "src/cli/pauses-commands.ts",
+      "src/cli/operator-option-specs.ts",
       "src/cli/threads-commands.ts",
       "src/cli/steer.ts",
       "src/cli/hub-commands.ts",
