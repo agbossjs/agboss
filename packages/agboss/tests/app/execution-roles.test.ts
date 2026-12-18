@@ -33,6 +33,10 @@ describe("#1614 AC1: execution roles", () => {
     await expect(ingress.resume({ pauseId: "p", decision: {} })).rejects.toBeInstanceOf(
       ExecutionError.RoleForbidden,
     );
+    await expect(ingress.resume({ pauseId: "p", decision: {} })).rejects.toMatchObject({
+      role: ExecutionRole.Ingress,
+      operation: "resume",
+    });
   });
 
   test("AC1: Ingress liveness has no recovery-loop or pause-timers component", async ({

@@ -190,4 +190,44 @@ describe.each([
     );
     expect(replay).toEqual({ kind: "erased" });
   });
+  it("AC4: a root whose tree is erased is refused as erased, never queued, and a queued id is replayed unless its row was erased", async () => {
+    const stack = make();
+    await seed(stack);
+    await stack.leases.markErased({
+      tenantId: "default",
+      rootExecutionId: "gone",
+      threadId: "t-9",
+      ownerId: "u-9",
+    });
+
+    const refused = await stack.queue.enqueue(
+      queuedRoot("gone", { threadId: "t-9", ownerId: "u-9" }),
+    );
+    const again = await stack.queue.enqueue(
+      queuedRoot("plain-queued", { ownerId: "u-1", threadId: "t-1" }),
+    );
+    await erasedBy(stack, { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" });
+    const tombstoned = await stack.queue.enqueue(
+      queuedRoot("keyed-queued", { ownerId: "u-1", threadId: "t-1" }),
+    );
+
+    expect(refused).toEqual({ kind: "erased" });
+    expect(await rowOf(stack, "gone")).toBeUndefined();
+    expect(again).toMatchObject({ kind: "replayed", row: { executionId: "plain-queued" } });
+    expect(tombstoned).toEqual({ kind: "erased" });
+  });
+});
+
+describe("#1614 AC4: a queued row marked erased is not claimable (in-memory)", () => {
+  it("AC4: the claim skips it", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryRootExecutionQueueRepository(clock, context, database);
+    await queue.enqueue(queuedRoot("r-1"));
+    const entry = [...database.rootQueue][0];
+    if (entry === undefined) throw new Error("a queued row");
+    database.rootQueue.set(entry[0], { ...entry[1], erased: true });
+
+    expect(await queue.claimNextQueued()).toBeUndefined();
+  });
 });

@@ -89,4 +89,33 @@ describe("#1614: the sealed root-queue payload", () => {
       queuedPayloadOf({ key: "k" }, SITE, PAYLOAD),
     );
   });
+
+  it("AC2: the envelope's contexts is an object: a string, a number, null, an array or no contexts is no envelope", () => {
+    for (const contexts of ["tenant", 7, null, [], [{ tenant: {} }], undefined])
+      expect(
+        openedQueuedPayload(undefined, SITE, JSON.stringify({ input: 1, contexts })),
+      ).toBeUndefined();
+    expect(
+      openedQueuedPayload(undefined, SITE, JSON.stringify({ input: 1, contexts: {} })),
+    ).toEqual({ input: 1, contexts: {} });
+  });
+
+  it("AC2: a sealed envelope that is no envelope is refused too, whatever opened it", () => {
+    const keys = { key: "k1" };
+    for (const payload of [{ input: 1, contexts: "x" }, { input: 1, contexts: null }, { input: 1 }])
+      expect(
+        openedQueuedPayload(keys, SITE, queuedPayloadOf(keys, SITE, payload as never)),
+      ).toBeUndefined();
+  });
+
+  it("AC2: security: text beyond ASCII is sealed as UTF-8 and opens whole, and a seal is base64 with the iv and the tag around the body", () => {
+    const keys = { key: "k1" };
+    const payload = { input: { note: "Привет, мир — €" }, contexts: PAYLOAD.contexts };
+    const stored = queuedPayloadOf(keys, SITE, payload);
+
+    expect(openedQueuedPayload(keys, SITE, stored)).toEqual(payload);
+    expect(Buffer.from(stored, "base64").length).toBe(
+      12 + Buffer.byteLength(JSON.stringify(payload), "utf8") + 16,
+    );
+  });
 });

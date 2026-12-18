@@ -8,6 +8,7 @@ import { ExecutionStatus } from "../../src/app/types.js";
 import { PauseStatus } from "../../src/infrastructure/paused-execution.repository.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionOperation } from "../../src/core/observability.js";
 import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds } from "../../src/units/index.js";
@@ -105,5 +106,21 @@ describe("#1614 AC3: app.enqueueResume", () => {
     await clock.advance(seconds(31));
 
     await expect.poll(() => seen.tools.length).toBe(1);
+  });
+  test("AC3: app.resume on an instance that runs trees records the answer and continues the tree under its lease", async ({
+    apps,
+    mockModel,
+  }) => {
+    const { api } = instancesOf(apps);
+    mockModel(Searcher).thenReturn(
+      callTool(Apply, { text: "job 1" }),
+      replyWith(ShortlistDto, { text: "Applied." }),
+    );
+    const paused = await execute(api, SearchStart, { text: "apply", limit: 7 });
+
+    const done = await api.resume(answerOf(paused, approve));
+
+    expect(done.status).toBe(ExecutionStatus.Finished);
+    expect(seen.tools).toHaveLength(1);
   });
 });

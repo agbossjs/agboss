@@ -278,4 +278,29 @@ describe("AC4: what a build may claim of the root queue", () => {
     });
     expect(listed).toBe(0);
   });
+  it("AC4: a newer-format snapshot met by the root claim alone is counted by it, and a build with no counter still claims", async () => {
+    builds = [listing("future", "h-future", 3), listing("mine", "h-mine", 4)];
+    rows["h-future"] = { format: SNAPSHOT_FORMAT_VERSION + 1, payload: "{}" };
+    const counted = rootEligibilityOf(await own());
+    if (counted === undefined) throw new Error("a build has an eligibility");
+
+    await counted();
+
+    expect(newer).toBe(1);
+    const silent = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-2",
+      buildId: "mine",
+      snapshot: MINE,
+      snapshotHash: "h-mine",
+      records: store(),
+      clock,
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      registers: true,
+    });
+    await silent.register({});
+    const uncounted = rootEligibilityOf(silent);
+    if (uncounted === undefined) throw new Error("a build has an eligibility");
+    expect((await uncounted()).entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine"]);
+  });
 });

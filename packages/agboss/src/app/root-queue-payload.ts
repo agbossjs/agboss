@@ -78,8 +78,9 @@ function parsedEnvelope(json: string): RootQueuePayload | undefined {
     const parsed = Envelope.safeParse(JSON.parse(json));
     return parsed.success ? parsed.data : undefined;
   } catch {
-    return undefined;
+    // not JSON: no envelope
   }
+  return undefined;
 }
 
 /**

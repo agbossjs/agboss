@@ -9,8 +9,10 @@ import { ExecutionStatus } from "../../src/app/types.js";
 import { ExecutionError } from "../../src/index.js";
 import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+import { CANCEL_REQUEST_KEY } from "../../src/app/interrupt-requests.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
-import { callTool, testWith } from "../../src/testing/index.js";
+import { callTool, replyWith, testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
@@ -20,6 +22,7 @@ import {
   resetSeen,
   SearchStart,
   Searcher,
+  ShortlistDto,
 } from "./fixtures/run-input.workflow.js";
 
 const test = testWith(JobSearchApplication, {
@@ -130,5 +133,58 @@ describe("#1614 an Ingress instance's controls", () => {
       .toBe("completed");
     const queue = ingress.resolve(RootExecutionQueueRepository);
     expect(await queue.findByTenantIdAndExecutionId("default", queued.executionId)).toBeUndefined();
+  });
+  test("AC1: a cancel on an Ingress writes why it was asked with the request", async ({
+    apps,
+    mockModel,
+  }) => {
+    const { api, ingress } = instancesOf(apps);
+    mockModel(Searcher).thenReturn(callTool(Apply, { text: "job 1" }));
+    const paused = await execute(api, SearchStart, { text: "apply", limit: 7 });
+    await ingress.ready();
+    const tree = { tenantId: "default", rootExecutionId: paused.executionId };
+
+    expect(await ingress.cancel(paused.threadId, { reason: "wrong job" })).toEqual({
+      cancelled: true,
+    });
+
+    const request = await ingress
+      .resolve(ExecutionTreeRepository)
+      .findByIdInTree(tree, CANCEL_REQUEST_KEY);
+    expect(JSON.stringify(request)).toContain("wrong job");
+    expect(await ingress.resolve(ExecutionLeaseRepository).isCancelRequested(tree)).toBe(true);
+  });
+
+  test("AC1: a stop on an Ingress writes a stop request and no cancel mark", async ({
+    apps,
+    mockModel,
+  }) => {
+    const { api, ingress } = instancesOf(apps);
+    mockModel(Searcher).thenReturn(callTool(Apply, { text: "job 1" }));
+    const paused = await execute(api, SearchStart, { text: "apply", limit: 7 });
+    await ingress.ready();
+    const tree = { tenantId: "default", rootExecutionId: paused.executionId };
+    const leases = ingress.resolve(ExecutionLeaseRepository);
+
+    expect(await ingress.stop(paused.threadId, { reason: "hold it" })).toEqual({
+      state: "stopping",
+    });
+
+    expect(await leases.stopOf(tree)).toBeDefined();
+    expect(await leases.isCancelRequested(tree)).toBe(false);
+  });
+
+  test("AC1: a cancel on an Ingress of a thread whose root has ended asks nobody", async ({
+    apps,
+    mockModel,
+  }) => {
+    const { api, ingress } = instancesOf(apps);
+    mockModel(Searcher).thenReturn(replyWith(ShortlistDto, { text: "done" }));
+    const done = await execute(api, SearchStart, { text: "find", limit: 3 });
+    const tree = { tenantId: "default", rootExecutionId: done.executionId };
+
+    expect(await ingress.cancel(done.threadId)).toEqual({ cancelled: false });
+
+    expect(await ingress.resolve(ExecutionLeaseRepository).isCancelRequested(tree)).toBe(false);
   });
 });
