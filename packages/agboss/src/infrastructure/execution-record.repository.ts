@@ -131,6 +131,14 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
   }
+  pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+  ): Promise<number> {
+    return this.store.pruneThreadTurns(tenantId, threadId, keepLatest, compactions);
+  }
   get builds(): BuildStore {
     return this.store;
   }

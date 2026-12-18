@@ -303,7 +303,7 @@ import { SupportWorkflowStart } from "./support.workflow-start.js";
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(SupportWorkflowStart)
       .toAgent(SupportAgent)
@@ -831,7 +831,7 @@ export class LoopedWorkflowFinish {}
 @Workflow({
   name: "orders-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(OrdersWorkflowStart)
       .toAgent(OrdersAgent) // its tool calls the billing application over A2A

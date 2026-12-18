@@ -1,0 +1,262 @@
+/**
+ * #1661 AC2: `@Workflow({ runTtl })` (or `@Application({ retention: { runTtl } })`) is required of a workflow with no
+ * `@Memory` (`[limits.run-ttl-required]`); a value that is none of a duration above 0, `Ttl.Forever` and `Ttl.None`
+ * is `[limits.run-ttl-invalid]`; `Ttl.None` beside a `@Memory` is `[limits.run-ttl-conflicts-with-memory]`; and a run
+ * row nothing ever removes is the warning `[retention.unbounded-storage]`.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  Agent,
+  Application,
+  Memory,
+  Ttl,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+  inline,
+} from "../../../src/index.js";
+import type { Class } from "../../../src/components/injection.js";
+import { applicationOf } from "../../../src/application/assemble.js";
+import { assemblyWarningsOf } from "../../../src/application/start-log.js";
+import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
+import { days, hours, type Milliseconds } from "../../../src/units/index.js";
+import { TEST_BUDGETS } from "../fixtures/budgets.js";
+import { onStart } from "../../helpers/flow.js";
+import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+
+let count = 0;
+
+/** A memory of its own `ttl`, and the rest of what a test sets on it. */
+const memoryOf = (options: {
+  readonly ttl: Milliseconds | Ttl.Forever;
+  readonly maxKeptTurns?: number | Ttl.Forever;
+  readonly uncompactedTurns?: number;
+}): Class => {
+  count += 1;
+  @Memory({
+    name: `run-ttl-${String(count)}-memory`,
+    description: "A memory",
+    uncompactedTurns: 2,
+    ...options,
+  })
+  class RunTtlMemory {}
+  return RunTtlMemory;
+};
+
+interface WorkflowSpec {
+  readonly runTtl?: unknown;
+  readonly memory?: Class;
+}
+
+/** A workflow of one agent, with the `runTtl` and the memory a test gives it (a JavaScript caller may give anything). */
+const workflowOf = (spec: WorkflowSpec): Class => {
+  count += 1;
+  const name = `run-ttl-${String(count)}`;
+  @WorkflowStart({
+    name: `${name}-workflow-start`,
+    description: "A message",
+    input: WorkflowStartTextDto,
+  })
+  class Start {}
+  @WorkflowFinish({
+    name: `${name}-workflow-finish`,
+    description: "The answer",
+    output: WorkflowFinishTextDto,
+  })
+  class Finish {}
+  @Agent({
+    name: `${name}-agent`,
+    description: "Answers",
+    prompt: inline("Answer."),
+    model: "test/chat",
+  })
+  class Replier {}
+  @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
+    name: `${name}-workflow`,
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow: [onStart(Start).toAgent(Replier).toFinish(Finish)],
+    ...("runTtl" in spec ? { runTtl: spec.runTtl as never } : {}),
+    ...(spec.memory === undefined ? {} : { memory: spec.memory }),
+  })
+  class Named {}
+  return Named;
+};
+
+const applicationWith = (workflows: readonly Class[], retention?: object): Class => {
+  count += 1;
+  @Application({
+    name: `run-ttl-${String(count)}-application`,
+    modelProvider: TestModelProvider,
+    version: "1.0.0",
+    workflows,
+    budgets: TEST_BUDGETS,
+    ...(retention === undefined ? {} : { retention: retention as never }),
+  })
+  class RunTtlApplication {}
+  return RunTtlApplication;
+};
+
+/** The violations assembly refuses the application with, by code and message. */
+async function refusalOf(application: Class): Promise<{ code: string; message: string }[]> {
+  try {
+    await applicationOf(application);
+  } catch (error) {
+    const { violations } = error as { violations?: readonly { code: string; message: string }[] };
+    if (violations === undefined) throw error;
+    return violations.map(({ code, message }) => ({ code, message }));
+  }
+  return [];
+}
+
+const warningsOf = async (application: Class) =>
+  assemblyWarningsOf(await applicationOf(application))
+    .filter(({ code }) => code === "retention.unbounded-storage")
+    .map(({ message }) => message);
+
+describe("#1661 AC2: [limits.run-ttl-required]", () => {
+  it("AC2: a workflow with no @Memory and no runTtl, under an application with none, is refused, naming the workflow", async () => {
+    const workflow = workflowOf({});
+
+    const [found, ...rest] = await refusalOf(applicationWith([workflow]));
+
+    expect(rest).toEqual([]);
+    expect(found?.code).toBe("limits.run-ttl-required");
+    expect(found?.message).toMatch(/^run-ttl-\d+-workflow has no @Memory and sets no runTtl/);
+  });
+
+  it("AC2: an explicit runTtl is no refusal: a duration, Ttl.None and Ttl.Forever alike", async () => {
+    for (const runTtl of [hours(1), days(7), Ttl.None, Ttl.Forever])
+      expect(await refusalOf(applicationWith([workflowOf({ runTtl })]))).toEqual([]);
+  });
+
+  it("AC2: the application's retention.runTtl covers a workflow that sets none", async () => {
+    for (const runTtl of [days(1), Ttl.None, Ttl.Forever])
+      expect(await refusalOf(applicationWith([workflowOf({})], { runTtl }))).toEqual([]);
+  });
+
+  it("AC2: retention.idleThreadTtl, the older name of the duration, answers where runTtl is not set", async () => {
+    expect(await refusalOf(applicationWith([workflowOf({})], { idleThreadTtl: hours(2) }))).toEqual(
+      [],
+    );
+  });
+
+  it("AC2: a workflow with a @Memory needs no runTtl: its own ttl is the choice", async () => {
+    const workflow = workflowOf({ memory: memoryOf({ ttl: hours(1) }) });
+
+    expect(await refusalOf(applicationWith([workflow]))).toEqual([]);
+  });
+
+  it("AC2: an option left out is the same as one set to undefined", async () => {
+    const [found] = await refusalOf(applicationWith([workflowOf({ runTtl: undefined })]));
+
+    expect(found?.code).toBe("limits.run-ttl-required");
+  });
+});
+
+describe("#1661 AC2: [limits.run-ttl-invalid]", () => {
+  it.each([
+    ["0", 0, "0"],
+    ["a negative number", -1, "-1"],
+    ["NaN", Number.NaN, "NaN"],
+    ["Infinity", Number.POSITIVE_INFINITY, "Infinity"],
+    ["a word", "soon", "a string"],
+    ["null", null, "null"],
+    ["an object", {}, "an object"],
+  ])("AC2: %s is refused, named by its kind and never its text", async (_kind, value, shown) => {
+    const [found, ...rest] = await refusalOf(applicationWith([workflowOf({ runTtl: value })]));
+
+    expect(rest).toEqual([]);
+    expect(found?.code).toBe("limits.run-ttl-invalid");
+    expect(found?.message).toMatch(
+      new RegExp(`^run-ttl-\\d+-workflow has runTtl: ${shown}, not a duration above 0`),
+    );
+    expect(found?.message).not.toContain("soon");
+  });
+});
+
+describe("#1661 AC2: [limits.run-ttl-conflicts-with-memory]", () => {
+  it("AC2: Ttl.None on a workflow with a @Memory is refused: the memory keeps its thread, the TTL keeps no run", async () => {
+    const workflow = workflowOf({ runTtl: Ttl.None, memory: memoryOf({ ttl: hours(1) }) });
+
+    const [found, ...rest] = await refusalOf(applicationWith([workflow]));
+
+    expect(rest).toEqual([]);
+    expect(found?.code).toBe("limits.run-ttl-conflicts-with-memory");
+    expect(found?.message).toMatch(/^run-ttl-\d+-workflow has a @Memory/);
+  });
+
+  it("AC2: a duration beside a @Memory is no conflict: the memory's ttl wins", async () => {
+    const workflow = workflowOf({ runTtl: days(1), memory: memoryOf({ ttl: hours(1) }) });
+
+    expect(await refusalOf(applicationWith([workflow]))).toEqual([]);
+  });
+});
+
+describe("#1661 AC2: [retention.unbounded-storage]", () => {
+  it("AC2: runTtl: Ttl.Forever with no @Memory warns, naming the workflow and the fix", async () => {
+    const [text, ...rest] = await warningsOf(
+      applicationWith([workflowOf({ runTtl: Ttl.Forever })]),
+    );
+
+    expect(rest).toEqual([]);
+    expect(text).toMatch(/^run-ttl-\d+-workflow has runTtl: Ttl.Forever and no @Memory/);
+    expect(text).toContain("days(7)");
+  });
+
+  it("AC2: the application's retention.runTtl: Ttl.Forever warns for the workflow that falls back on it", async () => {
+    const warnings = await warningsOf(applicationWith([workflowOf({})], { runTtl: Ttl.Forever }));
+
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("AC2: a finite runTtl, Ttl.None and a finite memory warn of nothing", async () => {
+    const workflows = [
+      workflowOf({ runTtl: days(7) }),
+      workflowOf({ runTtl: Ttl.None }),
+      workflowOf({ memory: memoryOf({ ttl: hours(1) }) }),
+    ];
+
+    expect(await warningsOf(applicationWith(workflows))).toEqual([]);
+  });
+
+  it("AC2: a memory that keeps its threads for ever AND every turn warns; bounding the turns does not", async () => {
+    const unbounded = memoryOf({ ttl: Ttl.Forever, maxKeptTurns: Ttl.Forever });
+    const bounded = memoryOf({ ttl: Ttl.Forever, maxKeptTurns: 50 });
+    const byDefault = memoryOf({ ttl: Ttl.Forever });
+
+    const warned = await warningsOf(applicationWith([workflowOf({ memory: unbounded })]));
+    const quiet = await warningsOf(
+      applicationWith([workflowOf({ memory: bounded }), workflowOf({ memory: byDefault })]),
+    );
+
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("maxKeptTurns: Ttl.Forever");
+    expect(quiet).toEqual([]);
+  });
+});
+
+describe("#1661 AC2: @Memory({ maxKeptTurns })", () => {
+  it.each([
+    ["0", 0],
+    ["a fraction", 2.5],
+    ["a negative number", -3],
+    ["below the window it must hold", 1],
+  ])("AC2: %s is memory.invalid-setting", async (_kind, maxKeptTurns) => {
+    const workflow = workflowOf({ memory: memoryOf({ ttl: hours(1), maxKeptTurns }) });
+
+    const codes = (await refusalOf(applicationWith([workflow]))).map(({ code }) => code);
+
+    expect(codes).toEqual(["memory.invalid-setting"]);
+  });
+
+  it("AC2: a whole number holding the window, and Ttl.Forever, pass", async () => {
+    for (const maxKeptTurns of [2, 3, 100, Ttl.Forever])
+      expect(
+        await refusalOf(
+          applicationWith([workflowOf({ memory: memoryOf({ ttl: hours(1), maxKeptTurns }) })]),
+        ),
+      ).toEqual([]);
+  });
+});

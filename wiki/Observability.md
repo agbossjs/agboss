@@ -539,7 +539,7 @@ export class ChatWorkflowFinish {}
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [onStart(ChatWorkflowStart).toAgent(SupportAgent).toFinish(ChatWorkflowFinish)],
 })
 export class SupportWorkflow {}

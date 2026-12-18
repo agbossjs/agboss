@@ -242,7 +242,7 @@ import { RefundWorkflowStart } from "./refund.workflow-start.js";
 @Workflow({
   name: "refund-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundWorkflowStart)
       .toAgent(RefundAgent)
@@ -479,7 +479,7 @@ import { PurchaseWorkflowStart } from "./purchase.workflow-start.js";
 @Workflow({
   name: "purchase-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(PurchaseWorkflowStart) // the input, on the path (an agent or an action may build it)
       .toExternalTask(SpendingLimitExternalTask) // pauses; .onError(StepError.ExternalTask, …) may follow

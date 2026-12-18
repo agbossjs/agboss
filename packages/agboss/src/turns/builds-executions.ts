@@ -186,6 +186,25 @@ function stamps(db: DatabaseSync): Pick<BuildStore, "stampExecution" | "executio
   };
 }
 
+/** The build identity of ended trees, removed with them (#1661). */
+function forgetting(db: DatabaseSync): Pick<BuildStore, "forgetExecutionBuilds"> {
+  return {
+    forgetExecutionBuilds: (trees) =>
+      Promise.resolve(
+        inTransaction(db, () => {
+          const remove = db.prepare(
+            "DELETE FROM agboss_execution_builds WHERE tenant_id = ? AND root_execution_id = ?",
+          );
+          return trees.reduce(
+            (removed, tree) =>
+              removed + Number(remove.run(tree.tenantId, tree.rootExecutionId).changes),
+            0,
+          );
+        }),
+      ),
+  };
+}
+
 /** The snapshots, the resting executions and the stamps of the build store. */
 export const buildExecutionMethods = (
   db: DatabaseSync,
@@ -198,8 +217,10 @@ export const buildExecutionMethods = (
   | "restingCounts"
   | "stampExecution"
   | "executionBuild"
+  | "forgetExecutionBuilds"
 > => ({
   ...snapshots(db),
   ...resting(db),
   ...stamps(db),
+  ...forgetting(db),
 });

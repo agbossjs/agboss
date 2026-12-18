@@ -233,6 +233,17 @@ export interface TurnStore extends MemoryStore, BuildStore {
     cutoffs: ReadonlyMap<string, Date>,
     isEnded: EndedRun,
   ) => Promise<number>;
+  /**
+   * Removes the ended Turns (`answered`, `failed`, `cancelled`, `stopped`, `guarded`) older than the newest
+   * `keepLatest` of an active thread (#1661), never one that is `running`, `paused` or `queued`, and never one
+   * a compaction of `compactions` (memory names) has not summarised yet. The number removed.
+   */
+  readonly pruneThreadTurns: (
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+  ) => Promise<number>;
   /** The thread's status history (#1341d), oldest first: written in the transaction of each status change. */
   readonly statusHistory: (thread: {
     readonly tenantId: string;

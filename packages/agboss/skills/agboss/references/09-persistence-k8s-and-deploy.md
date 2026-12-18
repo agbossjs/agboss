@@ -140,7 +140,7 @@ const sameVersionOnly = (resume: IncompatibleResume): ResumeDecision =>
 @Workflow({
   name: "claim-workflow",
   version: "1.1.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ClaimWorkflowStart)
       .toAgent(ClaimAssessorAgent)

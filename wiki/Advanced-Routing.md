@@ -109,7 +109,7 @@ import { AnswerDto, AnswerWorkflowFinish, BillingAgent, ChatAgent, EscalatedWork
 ```ts
 @Workflow({
   name: "front-desk-workflow",
-  version: "1.0.0", historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   defaults: { router: { model: "typesafe/jev-1.13" } }, // the routers' model
   flow: [
     onStart(TicketWorkflowStart)
@@ -237,7 +237,7 @@ export class PriorityRouter implements RouterHandler<PriorityRouter> {
 
 @Workflow({
   name: "priority-workflow",
-  version: "1.0.0", historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(TicketWorkflowStart)
       .toAgent(PriorityAgent)
@@ -304,7 +304,7 @@ export class SupportWorkflowFinish {}
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(SupportWorkflowStart)
       .inParallel([

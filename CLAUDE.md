@@ -468,7 +468,7 @@ import { ChatWorkflowStart } from "./workflow-starts/chat.workflow-start.js";
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart) // what the step put on the path: its scope
       .toRouter(MainRouter)
@@ -949,7 +949,7 @@ export class OfferFailedWorkflowFinish {}
 @WorkflowFinish({ name: "offer-sent-workflow-finish", description: "Sent", output: OfferSentDto })
 export class OfferSentWorkflowFinish {}
 // @snippet
-@Workflow({ name: "offer-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: offerPaths })
+@Workflow({ name: "offer-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: offerPaths })
 export class OfferWorkflow {}
 -->
 
@@ -1042,7 +1042,7 @@ export class SupportWorkflowFinish {}
 })
 export class SupportRouter {}
 // @snippet
-@Workflow({ name: "launch-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
+@Workflow({ name: "launch-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
 export class LaunchWorkflow {}
 -->
 
@@ -1122,7 +1122,7 @@ export class VendorRankerAgent {}
 @WorkflowFinish({ name: "vendor-ranking-workflow-finish", description: "The ranking", output: VendorRankingDto })
 export class VendorRankingWorkflowFinish {}
 // @snippet
-@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: childPaths })
+@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: childPaths })
 export class VendorScreeningWorkflow {}
 -->
 
@@ -1131,7 +1131,7 @@ export class VendorScreeningWorkflow {}
 @Workflow({
   name: "vendor-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(VendorCheckWorkflowStart)
       .toAgent(VendorCheckerAgent)
@@ -1218,7 +1218,7 @@ export class DealReportWorkflowFinish {}
 @WorkflowFinish({ name: "quick-reject-workflow-finish", description: "Rejected at once", output: FastScreenDto })
 export class QuickRejectWorkflowFinish {}
 // @snippet
-@Workflow({ name: "quorum-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: quorumPaths })
+@Workflow({ name: "quorum-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: quorumPaths })
 export class QuorumWorkflow {}
 -->
 

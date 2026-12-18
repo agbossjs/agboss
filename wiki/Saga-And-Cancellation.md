@@ -93,7 +93,7 @@ import { Action, ExecutionContext, Workflow, onStart, type ActionHandler, type I
 import { seconds } from "@agboss/core/units";
 import { PaymentDto, RefundWorkflowStart, RefundedWorkflowFinish } from "./refund.workflow.js";
 // @snippet
-@Workflow({ name: "refund-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [onStart(RefundWorkflowStart).toAction(RefundPaymentAction).toFinish(RefundedWorkflowFinish)] })
+@Workflow({ name: "refund-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: [onStart(RefundWorkflowStart).toAction(RefundPaymentAction).toFinish(RefundedWorkflowFinish)] })
 export class RefundWorkflow {}
 -->
 

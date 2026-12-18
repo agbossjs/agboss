@@ -35,6 +35,8 @@ export enum StoreErrorKind {
   LedgerEntryInvalid = "ledger-entry-invalid",
   ClusterLeaseBehind = "cluster-lease-behind",
   LockTimeout = "lock-timeout",
+  PayloadTooLarge = "payload-too-large",
+  UnknownCompressionCodec = "unknown-compression-codec",
 }
 
 /** A store (a database, a cluster, an object storage) failed or refused. The store packages build these with `StoreError.of(kind, options)`. */
@@ -58,7 +60,9 @@ export type StoreError =
   | StoreError.LedgerEntryExpired
   | StoreError.LedgerEntryInvalid
   | StoreError.ClusterLeaseBehind
-  | StoreError.LockTimeout;
+  | StoreError.LockTimeout
+  | StoreError.PayloadTooLarge
+  | StoreError.UnknownCompressionCodec;
 
 /** The variants of `StoreError`, each with the facts it carries. */
 export declare namespace StoreError {
@@ -184,6 +188,24 @@ export declare namespace StoreError {
   >;
   /** The store's lock stayed held by another process past the wait: nothing was applied, a retry is safe. */
   export type LockTimeout = ErrorVariant<StoreErrorKind.LockTimeout, "store.lock-timeout">;
+  /** A compressed payload would expand past the codec's `maxDecompressedBytes` (#1661): refused fail-closed, never decompressed whole. */
+  export type PayloadTooLarge = ErrorVariant<
+    StoreErrorKind.PayloadTooLarge,
+    "store.payload-too-large"
+  > & {
+    /** The codec that was reading it. */
+    readonly codec: string;
+    /** The limit, in bytes. */
+    readonly maxDecompressedBytes: number;
+  };
+  /** A stored payload names a compression codec this application has no decoder for (#1661): list it in `additionalDecoders`. */
+  export type UnknownCompressionCodec = ErrorVariant<
+    StoreErrorKind.UnknownCompressionCodec,
+    "store.unknown-compression-codec"
+  > & {
+    /** The codec id the payload names (the id is text the application wrote, never the payload). */
+    readonly codec: string;
+  };
 }
 
 /** `StoreError`: the family's constructor and its variants'. */
@@ -210,6 +232,8 @@ export const StoreError: FamilyConstructor<
     LedgerEntryInvalid: StoreError.LedgerEntryInvalid;
     ClusterLeaseBehind: StoreError.ClusterLeaseBehind;
     LockTimeout: StoreError.LockTimeout;
+    PayloadTooLarge: StoreError.PayloadTooLarge;
+    UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
   }
 > &
   StoreErrorStatics = withOf(
@@ -238,6 +262,14 @@ export const StoreError: FamilyConstructor<
       LedgerEntryInvalid: [ledgerEntryInvalidMessageOf],
       ClusterLeaseBehind: ["the cluster's lease is behind the database's lease row"],
       LockTimeout: ["the store's lock stayed held by another process past the wait"],
+      PayloadTooLarge: [
+        (facts) =>
+          `a compressed payload would expand past ${String(facts.maxDecompressedBytes)} bytes (codec ${facts.codec}): refused`,
+      ],
+      UnknownCompressionCodec: [
+        (facts) =>
+          `a stored payload names the compression codec "${facts.codec}", which this application has no decoder for — list it in @DatabaseStorage({ additionalDecoders })`,
+      ],
     },
   }),
 );

@@ -341,7 +341,7 @@ export class OfficeWorkflowFinish {}
 @Workflow({
   name: "office-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(OfficeWorkflowStart)
       .toAgent(OfficeAgent)
@@ -666,7 +666,7 @@ export class RefundWorkflowFinish {}
 @Workflow({
   name: "refund-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [onStart(RefundWorkflowStart).toAgent(RefundAgent).toFinish(RefundWorkflowFinish)],
   providers: [SlackClient],
 })
@@ -968,7 +968,7 @@ export class RecordEscalatedDeskAction implements ActionHandler<RecordEscalatedD
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskWorkflowStart)
       .toExternalTask(DeskManagerExternalTask)
@@ -1512,7 +1512,7 @@ export class CiWorkflowFinish {}
 @Workflow({
   name: "ci-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [onStart(CiWorkflowStart).toExternalTask(WaitForCiExternalTask).toFinish(CiWorkflowFinish)],
 })
 export class CiWorkflow {}

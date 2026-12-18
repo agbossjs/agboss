@@ -181,7 +181,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "ticket-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(TicketWorkflowStart) // a start's map of fields: one value per field
       .toAgent(TicketTriageAgent)
@@ -1023,7 +1023,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "article-review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ArticleReviewWorkflowStart)
       .toAgent(SectionSplitterAgent)
@@ -1498,7 +1498,7 @@ import { PanelWorkflowStart } from "./panel.workflow-start.js";
   defaults: { actions: { timeout: seconds(30) } },
   name: "panel-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(PanelWorkflowStart)
       .inParallel([toAgent(SkillsPanelAgent), toAgent(CulturePanelAgent), toAgent(RiskPanelAgent)])
@@ -1660,7 +1660,7 @@ import { DealWorkflowStart } from "./deal.workflow-start.js";
   defaults: { actions: { timeout: seconds(30) } },
   name: "deal-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(DealWorkflowStart)
       .inParallel([
@@ -1852,7 +1852,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "vendor-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(VendorCheckWorkflowStart)
       .toAgent(VendorCheckerAgent)
@@ -2020,7 +2020,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "single-vendor-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(SingleVendorWorkflowStart)
       .toWorkflow(VendorCheckWorkflow)
@@ -2141,7 +2141,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "payment-recovery-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(PaymentRecoveryWorkflowStart)
       .toAction(SendInvoiceAction)
@@ -2166,7 +2166,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "pay-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(PayWorkflowStart)
       .toAction(ChargeCardAction)
@@ -2357,7 +2357,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "topic-research-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(TopicResearchWorkflowStart)
       .toAgent(TopicResearcherAgent)
@@ -2641,7 +2641,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "order-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(OrderWorkflowStart)
       .toAction(ReserveStockAction)
@@ -2843,7 +2843,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(TripWorkflowStart)
       .inParallel([toAction(BookFlightAction), toAction(BookHotelAction)])

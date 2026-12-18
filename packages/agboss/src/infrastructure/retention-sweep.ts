@@ -18,6 +18,7 @@ import { endedOrSweptTreeOf, endedTreeOf } from "./ended-tree.js";
 import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
+import { endedTreesExpiry, type EndedTreeSources } from "./ended-tree-gc.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, on the `Clock`: the
@@ -66,6 +67,10 @@ export interface RetentionSources {
   readonly threadTtls?: ReadonlyMap<string, Milliseconds> | undefined;
   readonly threadRecords?:
     Pick<ExecutionRecordRepository, "deleteIdleThreads" | "findByTenantIdAndRunId"> | undefined;
+  /** The metadata of trees that ended (#1661): the lease, fence and execution ids, and the build identity of each. */
+  readonly endedTrees?: EndedTreeSources | undefined;
+  /** How long one look may keep draining rows past their retention (`retention.sweepBudgetPerTick`, #1661); default 2 s. */
+  readonly sweepBudgetPerTick?: Milliseconds | undefined;
   /** More kinds of rows, each with its own removal (#807: the finished A2A tasks). */
   readonly expiries?: readonly Expiry[] | undefined;
   /** The ended outbound calls (#505), each removed once its `expires_at` has come (#1317); never a pending one. */
@@ -86,6 +91,9 @@ const UNKNOWN_PER_LOOK = 200;
 
 /** How many unflagged ended execution records one look compacts (#865 AC1, decision 114). */
 export const PAYLOAD_COMPACTION_PER_LOOK = 500;
+
+/** How many idle threads of one workflow the store removes in one ask (`THREADS_PER_LOOK` of the Turn store). */
+const IDLE_THREADS_PER_LOOK = 100;
 
 /**
  * A mailbox whose head notice is older than the retention and that no instance claims (a listener
@@ -114,6 +122,7 @@ const payloadCompactionExpiry = ({
   fullPayloadGraceWindow,
 }: RetentionSources): Expiry => ({
   what: "the unflagged execution payloads",
+  batch: PAYLOAD_COMPACTION_PER_LOOK,
   remove:
     executionHistory &&
     ((cutoff) => executionHistory.compactPayloadsBefore(cutoff, PAYLOAD_COMPACTION_PER_LOOK)),
@@ -143,6 +152,7 @@ const auditLogExpiry = ({
  */
 const idleThreadsExpiry = ({ threadRecords, threadTtls, auditLog }: RetentionSources): Expiry => ({
   what: "the idle memory threads",
+  batch: IDLE_THREADS_PER_LOOK,
   remove:
     threadRecords === undefined || threadTtls === undefined || threadTtls.size === 0
       ? undefined
@@ -219,6 +229,7 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
     },
     auditLogExpiry(sources),
     idleThreadsExpiry(sources),
+    endedTreesExpiry(sources),
     {
       what: "the expired outbound calls",
       remove: outboundCalls && ((now) => outboundCalls.deleteExpired(now)),
@@ -242,24 +253,75 @@ export interface SweptRows {
   readonly failure?: ObservedFailure;
 }
 
+/** The default of `sweepBudgetPerTick` where a source names none (#1661). */
+const DEFAULT_BUDGET_MS = 2_000;
+
+/** How many looks in a row spent the whole budget without catching up (per sources). */
+const saturatedLooks = new WeakMap<RetentionSources, number>();
+
+/** The looks in a row that spend the budget before `retention.sweep-budget-saturated` is logged. */
+export const SATURATED_LOOKS_BEFORE_WARNING = 5;
+
+const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/**
+ * One kind of rows removed (#1661): asked again while it gives back a full batch and the budget of the look is left,
+ * the event loop yielded between asks. Whether the budget ran out with rows still due, and what was removed in all.
+ */
+async function drained(
+  expiry: Expiry,
+  cutoff: Date,
+  budget: { readonly endsAt: number; readonly now: () => number },
+): Promise<{ readonly removed: number | undefined; readonly isCutShort: boolean }> {
+  const remove = expiry.remove;
+  if (remove === undefined) return { removed: undefined, isCutShort: false };
+  let total: number | undefined;
+  for (;;) {
+    const removed = await remove(cutoff);
+    if (typeof removed === "number") total = (total ?? 0) + removed;
+    const batch = expiry.batch;
+    if (batch === undefined || typeof removed !== "number" || removed < batch)
+      return { removed: total, isCutShort: false };
+    if (budget.now() >= budget.endsAt) return { removed: total, isCutShort: true };
+    await yieldToLoop();
+  }
+}
+
 /**
  * Removes every kind of rows past its retention and tells what each look removed (and which stores
- * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed.
+ * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed. A kind that
+ * removes in batches keeps draining within the look's budget (`sweepBudgetPerTick`); five looks in a row that
+ * spend it all without catching up log `retention.sweep-budget-saturated` (#1661).
  */
 export async function removeExpired(
   sources: RetentionSources,
   report: (text: string) => void,
 ): Promise<readonly SweptRows[]> {
   const swept: SweptRows[] = [];
-  for (const { what, remove, retention } of expiriesOf(sources)) {
+  const { clock } = sources;
+  const budgetMs = sources.sweepBudgetPerTick ?? DEFAULT_BUDGET_MS;
+  const started = clock.now().getTime();
+  const budget = { endsAt: started + budgetMs, now: () => clock.now().getTime() };
+  let isCutShort = false;
+  for (const expiry of expiriesOf(sources)) {
+    const { what, remove, retention } = expiry;
     if (remove === undefined || retention === undefined) continue;
     try {
-      const removed = await remove(new Date(sources.clock.now().getTime() - retention));
-      swept.push({ what, removed: typeof removed === "number" ? removed : undefined });
+      const done = await drained(expiry, new Date(clock.now().getTime() - retention), budget);
+      isCutShort ||= done.isCutShort;
+      swept.push({ what, removed: done.removed });
     } catch (error) {
       report(`${what} could not be removed: ${String(error)}`);
       swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
     }
   }
+  const looks = isCutShort ? (saturatedLooks.get(sources) ?? 0) + 1 : 0;
+  saturatedLooks.set(sources, looks);
+  if (looks >= SATURATED_LOOKS_BEFORE_WARNING)
+    sources.log?.warn(
+      "retention.sweep-budget-saturated",
+      `the retention sweep spent its whole budget (${String(budgetMs)} ms) in ${String(looks)} looks in a row and is still behind: raise retention.sweepBudgetPerTick or shorten the runs' retention`,
+      {},
+    );
   return swept;
 }

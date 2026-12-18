@@ -591,7 +591,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "supplier-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(SupplierCheckWorkflowStart)
       .toAgent(SupplierCheckerAgent)
@@ -861,7 +861,7 @@ import { SourcingWorkflowStart } from "./sourcing.workflow-start.js";
   defaults: { actions: { timeout: seconds(30) } },
   name: "sourcing-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(SourcingWorkflowStart)
       .toAgent(SupplierFinderAgent)
@@ -1232,7 +1232,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "helpdesk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(HelpdeskWorkflowStart)
       .toAgent(HelpdeskAgent)
@@ -1915,7 +1915,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "loan-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(LoanWorkflowStart)
       .toAgent(UnderwriterAgent)

@@ -120,6 +120,18 @@ export abstract class ExecutionRecordRepository {
     isEnded: EndedTree,
   ): Promise<number>;
   /**
+   * The sliding window of an active thread (#1661): removes the ended records (`answered`, `failed`, `cancelled`,
+   * `stopped`, `guarded`) older than the newest `keepLatest` of the thread — whether or not it ever goes idle —,
+   * never a `running`, `paused` or `queued` one, and never one a compaction in `compactions` (memory names) has not
+   * summarised yet. How many went.
+   */
+  abstract pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+  ): Promise<number>;
+  /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank
    * per `buildId`; each root execution names the build that started it and the one that took it last; liveness rows
    * say which builds are alive. One property, so a store of its own implements one object (`BuildStore`).

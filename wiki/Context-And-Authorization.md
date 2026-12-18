@@ -270,7 +270,7 @@ export class DataAgent {}
 @Workflow({
   name: "data-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   providers: [RoleService],
   flow: [
     onStart(DataWorkflowStart)

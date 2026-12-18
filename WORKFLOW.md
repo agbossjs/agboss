@@ -206,7 +206,7 @@ export class ChatFinish {}
 @Workflow({
   name: "admin-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(AdminAgent).toFinish(ChatFinish)],
   providers: [SlackClient],
 })

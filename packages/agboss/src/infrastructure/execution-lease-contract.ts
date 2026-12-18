@@ -12,6 +12,7 @@ import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
+import type { EndedTree } from "./execution-audit-log.repository.js";
 import { waitOf } from "./clock.js";
 import type {
   FrameworkHold,
@@ -214,6 +215,22 @@ export abstract class ExecutionLeaseRepository {
    * never asks it.
    */
   abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+
+  /**
+   * Removes the metadata of trees that ended (#1661): for each tree whose lease was released (not retired) before
+   * `cutoff` and which `isEnded` answers `true` for — its lease row, its fence row (`agboss_tree_fences`) and its
+   * execution ids — at most `limit` trees. Never a tree that is erased (`erased_at`: the tombstone of a GDPR
+   * erasure stays for good) or held, and never one whose lease changed since it was looked at (checked again in the
+   * removal). The trees removed, so the caller can drop what other stores keep of them. A store that does not implement
+   * it keeps its rows (the default removes none).
+   */
+  deleteEndedTreeMetadataBefore(
+    _cutoff: Date,
+    _limit: number,
+    _isEnded: EndedTree,
+  ): Promise<readonly ExecutionTree[]> {
+    return Promise.resolve([]);
+  }
 
   /**
    * The tree's lease for `duration` from now; `undefined` while another holder's lease is valid,

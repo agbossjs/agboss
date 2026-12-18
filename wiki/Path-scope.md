@@ -93,7 +93,7 @@ export class DraftReviewAgent {}
 
 @Workflow({
   name: "history-offer-workflow",
-  version: "1.0.0", historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(HistoryOfferWorkflowStart)
       .toAgent(FirstDraftAgent)
@@ -221,7 +221,7 @@ export class ReviewerAgent {}
 
 @Workflow({
   name: "article-workflow",
-  version: "1.0.0", historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ArticleWorkflowStart)
       .toAgent(ResearcherAgent)

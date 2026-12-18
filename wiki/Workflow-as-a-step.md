@@ -104,11 +104,11 @@ export class NoContractFailedWorkflowFinish {}
 @WorkflowFinish({ name: "check-error-workflow-finish", description: "The check failed", output: WorkflowStartTextDto })
 export class CheckErrorWorkflowFinish {}
 // @snippet
-@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: perItemPaths })
+@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: perItemPaths })
 export class VendorScreeningWorkflow {}
-@Workflow({ name: "contract-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: inlinePaths })
+@Workflow({ name: "contract-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: inlinePaths })
 export class ContractWorkflow {}
-@Workflow({ name: "link-contract-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: ownPaths })
+@Workflow({ name: "link-contract-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: ownPaths })
 export class LinkContractWorkflow {}
 -->
 
@@ -117,7 +117,7 @@ export class LinkContractWorkflow {}
 @Workflow({
   name: "vendor-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(VendorCheckWorkflowStart)
       .toAgent(VendorCheckerAgent),
@@ -317,7 +317,7 @@ export class InvoicedWorkflowFinish {}
 @Workflow({
   name: "payment-recovery-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(PaymentRecoveryWorkflowStart)
       .toAction(InvoiceAction)
@@ -330,7 +330,7 @@ export class PaidWorkflowFinish {}
 @WorkflowFinish({ name: "recovered-workflow-finish", description: "Paid another way", output: PaymentDoneDto })
 export class RecoveredWorkflowFinish {}
 // @snippet
-@Workflow({ name: "pay-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: recoveryPaths })
+@Workflow({ name: "pay-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: recoveryPaths })
 export class PayWorkflow {}
 -->
 
@@ -448,7 +448,7 @@ export class SupplierScoredWorkflowFinish {}
 @Workflow({
   name: "supplier-check-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(SupplierCheckWorkflowStart)
       .toAgent(SupplierCheckerAgent)
@@ -467,7 +467,7 @@ export class SupplierRankingWorkflowFinish {}
 @WorkflowFinish({ name: "screening-failed-workflow-finish", description: "A check failed", output: WorkflowStartTextDto })
 export class ScreeningFailedWorkflowFinish {}
 // @snippet
-@Workflow({ name: "supplier-screening-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: anyInstancePaths })
+@Workflow({ name: "supplier-screening-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: anyInstancePaths })
 export class SupplierScreeningWorkflow {}
 -->
 

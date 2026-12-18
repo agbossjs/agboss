@@ -1,5 +1,7 @@
 import { ms, Ttl, type Milliseconds } from "../units/index.js";
 import { effectiveRunTtlOf } from "./run-ttl.js";
+import { treeMetadataHorizonOf, type EndedTreeSources } from "../infrastructure/ended-tree-gc.js";
+import { endedTreeOf } from "../infrastructure/ended-tree.js";
 import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
 import { fileExpiryOf } from "./file-expiry.js";
@@ -25,6 +27,40 @@ const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Mill
     }),
   );
 
+/**
+ * The ended trees' metadata (#1661): swept past the longest finite run TTL (a `Ttl.None` one is 0), execution record, audit
+ * log and ledger entry retention, never under 2 leases; a tree of a workflow that keeps its runs for ever is never swept.
+ */
+const endedTreesOf = (
+  infrastructure: Infrastructure,
+  assembled: AssembledApplication,
+): EndedTreeSources => {
+  const ttls = assembled.workflows.map((workflow) => ({
+    name: workflow.config.name,
+    ttl: effectiveRunTtlOf(workflow, assembled),
+  }));
+  const forever = new Set(ttls.filter(({ ttl }) => ttl === Ttl.Forever).map(({ name }) => name));
+  const ended = endedTreeOf(infrastructure.records);
+  return {
+    leases: infrastructure.executionLeases,
+    builds: infrastructure.records.builds,
+    // a record that is gone ended with its run's TTL: its metadata may go; a live, paused or forever-kept one stays
+    isEnded: async (tree) => {
+      const record = await infrastructure.records.findByTenantIdAndRunId(
+        tree.tenantId,
+        tree.rootExecutionId,
+      );
+      return record === undefined ? true : !forever.has(record.workflow) && (await ended(tree));
+    },
+    horizon: treeMetadataHorizonOf([
+      ...ttls.map(({ ttl }) => (ttl === Ttl.None ? 0 : typeof ttl === "number" ? ttl : undefined)),
+      assembled.executionRecordRetention,
+      assembled.auditLogRetention,
+      assembled.ledgerEntryRetention,
+    ]),
+  };
+};
+
 export const retentionSourcesOf = (
   infrastructure: Infrastructure,
   assembled: AssembledApplication,
@@ -45,6 +81,8 @@ export const retentionSourcesOf = (
   auditLogRetention: assembled.auditLogRetention,
   threadRecords: infrastructure.records,
   threadTtls: threadTtlsOf(assembled),
+  endedTrees: endedTreesOf(infrastructure, assembled),
+  sweepBudgetPerTick: assembled.sweepBudgetPerTick,
   expiries: [
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
     fileExpiryOf({

@@ -198,7 +198,7 @@ export class NotesAgent {}
 @Workflow({
   name: "notes-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(NotesStart)
       .toAgent(NotesAgent)

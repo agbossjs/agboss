@@ -69,7 +69,7 @@ import { ReviewGateRouter } from "./review-gate.router.js";
 @Workflow({
   name: "review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskWorkflowStart)
       .toAgent(CoderAgent),
@@ -236,7 +236,7 @@ import { CreditLimitRouter } from "./credit-limit.router.js";
 @Workflow({
   name: "credit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(OrderWorkflowStart)
       .toRouter(CreditLimitRouter)
@@ -387,7 +387,7 @@ export class DeskRouter {}
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskStart)
       .toRouter(DeskRouter)

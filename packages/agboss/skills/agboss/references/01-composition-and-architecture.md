@@ -248,7 +248,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "shortlist-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(JobSearchWorkflowStart)
       .toAgent(ScreeningAgent)

@@ -68,7 +68,7 @@ import { Workflow, onRouter, onStart, toAgent, toFinish, toRouter, Ttl } from "@
 @Workflow({
   name: "chat-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever, // required: how long the execution's history is kept
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever, // required: how long the execution's history is kept
   flow: [
     // MainRouter is reached from the start and from the profiler → it is continued in its own path
     onStart(IntakeWorkflowStart)
@@ -213,7 +213,7 @@ import { DraftAgent, EditorAgent, NotifyRecruiterAction, OfferFailedWorkflowFini
 @Workflow({
   name: "offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(OfferWorkflowStart)
       .toAgent(DraftAgent)
@@ -274,7 +274,7 @@ import { OfferDraftDto } from "./offer.components.js";
 export class AuditWorkflowStart {}
 @WorkflowFinish({ name: "audited-workflow-finish", description: "Logged", output: OfferDraftDto })
 export class AuditedWorkflowFinish {}
-@Workflow({ name: "audit-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [onStart(AuditWorkflowStart).toAction(AuditLogAction).toFinish(AuditedWorkflowFinish)] })
+@Workflow({ name: "audit-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: [onStart(AuditWorkflowStart).toAction(AuditLogAction).toFinish(AuditedWorkflowFinish)] })
 export class AuditWorkflow {}
 -->
 
@@ -337,7 +337,7 @@ export class UpdateCrmAction {
 @WorkflowFinish({ name: "payment-workflow-finish", description: "The payment", output: PaymentDto })
 export class PaymentWorkflowFinish {}
 // @snippet
-@Workflow({ name: "launches-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
+@Workflow({ name: "launches-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
 export class LaunchesWorkflow {}
 -->
 

@@ -9,6 +9,7 @@ import {
 import { AGBossError, type AGBossErrorOptions } from "../core/errors.js";
 import { withUsageRead } from "./restored-usage.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
+import { PayloadCodec } from "../storage/payload-codec.js";
 
 /** What LangGraph's checkpointer contract takes (its types are not all re-exported). */
 type ListArguments = Parameters<BaseCheckpointSaver["list"]>;
@@ -96,11 +97,16 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
   /** The key a read tries after it: the previous one when the application is rotating. */
   readonly #previous: readonly Buffer[];
 
+  /** What a value is compressed with before it is sealed, and read back with (#1661): none, and every built-in codec to read. */
+  readonly #codec: PayloadCodec;
+
   constructor(
     readonly saver: BaseCheckpointSaver,
     keys: SealKeys,
+    codec: PayloadCodec = new PayloadCodec(),
   ) {
     super(saver.serde);
+    this.#codec = codec;
     this.#current = purposeKeyOf(keys.key, PiiKeyPurpose.CheckpointSeal);
     // Stryker disable next-line ArrayDeclaration: a non-key entry fails to open a value as a wrong key does — a lost key either way
     const previous: Buffer[] = [];
@@ -159,7 +165,10 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
   async #sealed(config: RunnableConfig, channel: string, value: unknown): Promise<unknown> {
     if (value === undefined || value === null) return value;
     const [type, bytes] = await this.serde.dumpsTyped(value);
-    const plain = Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)]);
+    // compress, then encrypt: ciphertext does not compress (#1661)
+    const plain = Buffer.from(
+      await this.#codec.encode(Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)])),
+    );
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv("aes-256-gcm", this.#current, iv);
     cipher.setAAD(aadOf(config, channel));
@@ -175,7 +184,9 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
     const raw = typeof stored.d === "string" ? Buffer.from(stored.d, "base64") : Buffer.alloc(0);
     if (raw.length < IV_BYTES + TAG_BYTES + 1)
       throw new CheckpointUnsealError({ reason: UnsealReason.Malformed });
-    const plain = this.#decrypted(raw, aadOf(config, channel));
+    const plain = Buffer.from(
+      await this.#codec.decode(this.#decrypted(raw, aadOf(config, channel))),
+    );
     const split = plain.indexOf(10);
     const type = plain.subarray(0, split).toString();
     return this.serde.loadsTyped(type, plain.subarray(split + 1));

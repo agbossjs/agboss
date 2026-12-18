@@ -42,9 +42,7 @@ export function effectiveRunTtlOf(
   workflow: Pick<AssembledWorkflow, "graph" | "memories">,
   defaults: RunTtlDefaults,
 ): RunTtl | undefined {
-  return (
-    workflow.memories?.threadTtl ?? declaredRunTtlOf(workflow.graph.type) ?? defaults.runTtl
-  );
+  return workflow.memories?.threadTtl ?? declaredRunTtlOf(workflow.graph.type) ?? defaults.runTtl;
 }
 
 /** The fix every message of the family shows. */

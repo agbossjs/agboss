@@ -137,7 +137,7 @@ export class MainRouter {}
 @Workflow({
   name: "job-scout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toRouter(MainRouter)

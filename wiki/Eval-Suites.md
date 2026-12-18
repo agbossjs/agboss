@@ -95,7 +95,7 @@ export class RefundWorkflowFinish {}
 
 @Workflow({
   name: "refunds-workflow",
-  version: "1.0.0", historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundWorkflowStart)
       .toAgent(RefundAgent)

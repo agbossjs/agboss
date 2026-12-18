@@ -223,7 +223,7 @@ export class SupportAgent {}
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatStart)
       .toAgent(SupportAgent)

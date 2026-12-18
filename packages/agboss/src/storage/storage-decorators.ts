@@ -9,6 +9,7 @@ import { componentOf, recordComponent } from "../components/metadata.js";
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import { resolvedName } from "../flow/names.js";
 import type { Milliseconds, Ttl } from "../units/index.js";
+import type { PayloadCompressor } from "./compression.js";
 import type { ClusterDriver, DatabaseDriver, ObjectDriver, StorageRole } from "./storage-driver.js";
 
 /**
@@ -61,6 +62,18 @@ export interface DatabaseStorageOptions {
    * being probed). With neither, an actor is not anonymised: the request fails closed.
    */
   readonly anonymisationSecret?: SecretRef;
+  /**
+   * Opt-in lossless payload compression (#1661): `Compression.zstd()`, `.gzip()`, `.brotli()`, `.deflate()` or a
+   * `PayloadCompressor` of your own. A checkpoint a run writes is compressed before it is sealed with `piiSecret`
+   * (`compress → encrypt`) and the live scope a node reads is never touched. Left out: nothing is compressed, rows stay plain
+   * readable JSON in a database client. Rows written uncompressed, or with another codec, still read.
+   */
+  readonly compression?: PayloadCompressor | undefined;
+  /**
+   * Compressors kept only to read rows written before `compression` was rotated to another codec (#1661): the built-in
+   * ones are always known; a custom codec you stop writing with goes here, or its rows are `StoreError.UnknownCompressionCodec`.
+   */
+  readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
 }
 
 /** `@ClusterStorage` options. */

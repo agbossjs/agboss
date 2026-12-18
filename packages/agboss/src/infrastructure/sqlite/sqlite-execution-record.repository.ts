@@ -170,6 +170,15 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.deleteIdleThreads(cutoffs, isEnded);
   }
 
+  pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+  ): Promise<number> {
+    return this.#records.pruneThreadTurns(tenantId, threadId, keepLatest, compactions);
+  }
+
   summaryCount(tenantId: string, threadId: string, compaction: string): Promise<number> {
     return this.#records.summaryCount(tenantId, threadId, compaction);
   }

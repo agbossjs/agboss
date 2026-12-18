@@ -550,7 +550,7 @@ import { OrdersService } from "./services/orders.service.js";
 
 @Workflow({
   name: "shop-workflow",
-  version: "2.0.0", historyTtl: Ttl.Forever,
+  version: "2.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toRouter(MainRouter)

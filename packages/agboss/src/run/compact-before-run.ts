@@ -1,6 +1,6 @@
 import { budgetLeftOf } from "../finops/cost-report.js";
 import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
-import { memoryPlanOf } from "../memory/plan.js";
+import { keptTurnsOf, memoryPlanOf } from "../memory/plan.js";
 import type { UsageRecord } from "../finops/usage.js";
 import type { Compacted, CompactionOutcome } from "./compaction.js";
 import { NO_THREAD_MEMORY, threadMemoryOf, type ThreadMemory } from "./thread.js";
@@ -58,5 +58,14 @@ export async function memoryBeforeRun<TName extends string>(
             : undefined,
           tokens: {},
         });
+  // an active thread keeps a window of finished turns, whether or not it ever goes idle (#1661)
+  const kept = keptTurnsOf(plan, deps.memories);
+  if (kept !== undefined)
+    await deps.turns.pruneThreadTurns(
+      run.tenantId,
+      run.threadId,
+      kept,
+      plan.compactions.map(({ name }) => name),
+    );
   return { ...(await threadMemoryOf(deps, thread)), ...compacted };
 }
