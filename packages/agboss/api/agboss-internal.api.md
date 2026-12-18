@@ -3119,7 +3119,9 @@ export const METRICS: {
     readonly instanceBuild: MetricSpec;
     readonly childrenQueued: MetricSpec;
     readonly childrenRunning: MetricSpec;
-    readonly oldestQueued: MetricSpec;
+    readonly childrenOldestQueued: MetricSpec;
+    readonly rootsQueued: MetricSpec;
+    readonly rootsOldestQueued: MetricSpec;
     readonly slotLimit: MetricSpec;
     readonly slotsBusy: MetricSpec;
     readonly slotsFree: MetricSpec;
