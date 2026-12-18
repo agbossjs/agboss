@@ -1965,6 +1965,23 @@ export abstract class MeshRequestRepository {
 }
 
 // @public
+export enum MigrationSafety {
+    OnlineSafe = "online-safe",
+    StopRequired = "stop-required"
+}
+
+// @public
+export interface MigrationStepInfo {
+    readonly minReaderVersion: number;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly safety: MigrationSafety;
+    // (undocumented)
+    readonly version: number;
+}
+
+// @public
 export interface MirroredLease {
     // (undocumented)
     readonly holderInstanceId: string;
@@ -3008,6 +3025,9 @@ export const RUNTIME_CLOCK: InjectionToken<Clock>;
 export const sameInstant: (a: Date | undefined, b: Date | undefined) => boolean;
 
 // @public
+export type SchemaRolloutState = "current" | "uninitialized" | "online-safe" | "stop-required" | "too-new" | "incompatible" | "incomplete";
+
+// @public
 export enum SchemaSetup {
     Check = "check",
     MigrateOnStart = "migrate-on-start"
@@ -3285,6 +3305,7 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
     readonly backend: string;
     readonly coordinationStores?: readonly Class[] | undefined;
     readonly describes: string;
+    readonly inspectSchema?: StorageInspectSchema | undefined;
     readonly leaseStore?: Class | undefined;
     readonly migrate?: StorageMigrate | undefined;
     readonly providers: readonly Provider[];
@@ -3295,6 +3316,9 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
 
 // @public
 export type StorageDriverSpec<TRole extends StorageRole> = Omit<StorageDriver<TRole>, typeof driverBrand>;
+
+// @public
+export type StorageInspectSchema = (settings: ResolvedSettings) => Promise<StorageSchemaReport>;
 
 // @public
 export type StorageMigrate = (settings: ResolvedSettings, options: StorageMigrationOptions) => Promise<StorageMigration>;
@@ -3308,6 +3332,8 @@ export interface StorageMigration {
 // @public
 export interface StorageMigrationOptions {
     readonly allowLiveLeases: boolean;
+    readonly dryRun?: boolean | undefined;
+    readonly onlineOnly?: boolean | undefined;
 }
 
 // @public
@@ -3315,6 +3341,29 @@ export enum StorageRole {
     Cluster = "cluster",
     Database = "database",
     Objects = "objects"
+}
+
+// @public
+export interface StorageSchemaReport {
+    // (undocumented)
+    readonly applied: readonly MigrationStepInfo[];
+    // (undocumented)
+    readonly appliedVersion: number;
+    // (undocumented)
+    readonly backend: string;
+    // (undocumented)
+    readonly baseline?: string | undefined;
+    // (undocumented)
+    readonly expectedVersion: number;
+    // (undocumented)
+    readonly liveInstances: number;
+    // (undocumented)
+    readonly liveLeases: number;
+    // (undocumented)
+    readonly pending: readonly MigrationStepInfo[];
+    // (undocumented)
+    readonly rollout: SchemaRolloutState;
+    readonly target: string;
 }
 
 // @public
@@ -4209,6 +4258,18 @@ export interface WrittenTree {
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "__index".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "[driverBrand]".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "role".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "version".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "name".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "safety".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "backend".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "baseline".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "appliedVersion".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "expectedVersion".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "pending".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveLeases".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveInstances".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "rollout".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
 // src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
 // src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".

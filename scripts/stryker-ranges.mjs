@@ -230,6 +230,8 @@ export function cancelShard() {
       "src/core/execution-cancelled.ts",
       // #1341c: an operator's pause and its lift — the command, the park, the unpause, the pause mark's reads
       "src/app/{pause-thread,unpause-thread,unpause-move,parked-output,paused-tree}.ts",
+      // #1624: who an interrupt is for and who asked — the owner, or an audited operator that may reach any owner's thread
+      "src/app/operator-caller.ts",
     ],
   };
 }
@@ -275,7 +277,7 @@ export function pausesShard() {
       "src/app/pause-expiry.ts:121-138",
       "src/infrastructure/stored-pause.ts",
       // #1307, #1310: the limits and the permission of a reassignment and a timeout change — the chain's counts and total wait, the destination, the deadline a change sets, the request's checks
-      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-plan,pause-reassign-support}.ts",
+      "src/app/{timeout-request,pause-timeout,pause-limits,pause-reassign-deadline,pause-reassign-names,pause-reassign-plan,pause-reassign-support}.ts",
     ],
   };
 }

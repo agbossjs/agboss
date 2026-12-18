@@ -792,6 +792,17 @@ the live history, read-only) and replays each kept execution on an instance of t
   clock is pinned at the execution's `startedAt`, the thread's earlier finished turns of the export are written into its
   memory, and masked PII is replaced everywhere — input, contexts, thread, tool calls, retrievals, pauses — by the same
   deterministic surrogates (#885, the project's `eval/surrogate.salt` or its default; never the production key).
+- **Masked fields and files (#1683).** A call is looked up in the domain the history stores it in: the kept call's input
+  (surrogated on its own: `syn-author-2`) and the candidate's live one (`syn-author-1`) both go through the boundary DTO's
+  `sensitive` fields under one deterministic key of the replay, then the observability masks' text — so a hashless
+  `PiiAction.mask()` field no longer diverges, `mask({ keepLast: 4 })` matches while the visible part does, and `tokenize()`
+  still tells one entity from another (a wrong customer is `diverged-boundary`). Only the lookup key is projected: the answer
+  the candidate gets is the kept one, surrogated. A kept file is a `RedactedFile` (no bytes); the candidate is given a stub of
+  it — the shortest bytes of its media type that the media check accepts (a 1x1 picture for png, jpeg, webp and gif, a one-page
+  PDF, the signature of an audio or video type), made from the file's digest and never padded to the production size — as an
+  inline `FileDto`, an earlier turn's file as a stored file of that turn's execution. The kept transcriptions are moved to the
+  stub's digest and a transcriber the candidate runs answers from them, so a file production transcribed is not transcribed
+  (or paid for) again unless the candidate transcribes with another model.
 - **Fail closed — the guarantee.** What keeps a declared boundary from running live is the cassette: a `@Tool`, `@Action`,
   `@Rag`, `@McpServer` or MCP facade the replay freezes never runs its own code, and a call the kept execution never made
   with those arguments is a miss (`eval.cassette-miss`) — recorded on the replay before the error is thrown (a component

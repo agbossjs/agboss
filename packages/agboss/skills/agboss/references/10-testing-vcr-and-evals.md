@@ -1643,6 +1643,25 @@ finds the same without running a test (`[vcr.stale-cassette]`, exit 3). A versio
 hashes) is no longer read (`CassetteMissingError`; `check --cassettes` lists it as unreadable):
 re-record it with `AGBOSS_VCR_MODE=record npm test`.
 
+Selective updates (#1622): `VcrMode.UpdateMissing` (`AGBOSS_VCR_MODE=update-missing`) replays every
+recording of an unchanged component, keeps all the recordings a run does not visit (safe under `vitest -t`
+on a shared cassette) and records only requests it has none for; a stale component is a `StaleCassetteError`
+unless targeted. `vcr: { cassetteName, targets: [RefundAgent] }` or `AGBOSS_VCR_TARGETS=refund-agent,triage-router`
+(class or kebab-case name) record only those components anew, hashes changed or not, and replay the rest at `$0`
+(`[vcr.unknown-target]`, `[vcr.targets-with-replay]` with `AGBOSS_VCR_MODE=replay`). Both are recordings: refused under
+`CI` (`[vcr.record-in-ci]`) unless `AGBOSS_VCR_RECORD_IN_CI=1`. A cassette is written in a canonical order (key, kind,
+request), so `.inParallel` / `.forEachItem` completion order never changes the file. New interactions keep an optional
+`requestSummary` (version stays 2); `CassetteMissingError.cassetteDiff` / `StaleCassetteError.cassetteDiff`
+(`{ file, key, kind, recordedForKey, closestMatchIndex?, differences: [{ path, recorded, actual }] }`) and the message
+name the closest recording's changed fields (`messages[1].content`, `tools`, `model`).
+
+Channels at `$0` (#1622): `testWith(App, { simulateChannels: true | [Channel or Target classes] })` replaces the
+application's `@Channel` classes with in-memory ones that keep their metadata and drop their `deps` (no vendor client is
+built); the `channelSimulator` fixture reads the cards (`cards`, `openCards`, `openCardFor(Target)`, `cardsFor`) and acts
+(`decide`, `reply` through the real interpreter and `permitAnswer`, `reassign`, `setTimeout`, `advanceToReminder`,
+`advancePastDeadline` on the target's working calendar, `enqueuePoll`); `ChannelSimulator.for(Target, { ttl })` in `services`
+simulates one target. A closed or replaced card is `test.simulated-card-closed`.
+
 ## The testing loops: the order to work in
 
 Work from the cheapest loop outwards; a later loop never replaces an earlier one.

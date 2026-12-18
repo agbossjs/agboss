@@ -13,7 +13,7 @@
 import "../polyfills/symbol-metadata.js";
 import "./vitest-types.js";
 
-export { testWith, type WorkflowFixtures } from "./test-with.js";
+export { testWith, ChannelSimulator, type WorkflowFixtures } from "./test-with.js";
 export { TestModelProvider, TestDecisionsModelProvider } from "./test-model-provider.js";
 export type { TestWithOptions } from "./environment.js";
 export type { TestWithSeams } from "./test-with-seams.js";
@@ -210,7 +210,7 @@ export {
 
 export { signedMeshEnvelope, type SignedMeshEnvelopeOptions } from "./mesh-envelope.js";
 
-export { VcrMode, type VcrConfig } from "./vcr.js";
+export { VcrMode, VCR_TARGETS_VARIABLE, type VcrConfig } from "./vcr.js";
 export type * from "./public-types.js";
 /** @beta Type machinery of the scripted turns and the matchers: not a contract, names may change. */
 export type * as TestingTypes from "./testing-types.js";

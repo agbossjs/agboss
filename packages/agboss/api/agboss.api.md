@@ -1237,6 +1237,8 @@ export interface CancelledExecutionOutput extends ExecutionOutputBase {
 
 // @public
 export interface CancelOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
     // (undocumented)
@@ -5070,6 +5072,7 @@ export interface HeldChangeOutput {
 
 // @public
 export interface HeldCommand extends HeldSelection {
+    readonly actor?: PauseActor | undefined;
     readonly dryRun?: boolean | undefined;
     readonly limit?: number | undefined;
     readonly operatorReason?: string | undefined;
@@ -8046,6 +8049,8 @@ export interface PauseEscalationLimits {
 
 // @public
 export interface PauseExecutionOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly mode?: InterruptMode | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
@@ -8979,10 +8984,10 @@ export interface ReassignExpiration {
 // @public
 export interface ReassignPauseRequest {
     readonly assignees?: readonly string[];
-    readonly channel?: Class;
+    readonly channel?: Class | string;
     readonly pauseId: string;
     readonly reason?: string;
-    readonly target?: Class;
+    readonly target?: Class | string;
     readonly timeout?: Milliseconds | WorkingDuration;
 }
 
@@ -10567,6 +10572,8 @@ export interface StopMark {
 
 // @public
 export interface StopOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly mode?: InterruptMode | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
@@ -11448,6 +11455,8 @@ export interface UnknownReconciliation {
 
 // @public
 export interface UnpauseExecutionOptions extends CallOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
     // (undocumented)

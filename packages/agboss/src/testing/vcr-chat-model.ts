@@ -5,26 +5,10 @@ import {
   type BindToolsInput,
   type ChatResult,
 } from "../langchain-adapter/models.js";
-import {
-  AIMessage,
-  type BaseMessage,
-  type ContentBlock,
-  type MessageContent,
-} from "../langchain-adapter/messages.js";
-import { partMetaOf, partOfBlock } from "../models/content.js";
+import { AIMessage, type BaseMessage } from "../langchain-adapter/messages.js";
 import type { Cassette, StoredReply } from "./vcr-cassette.js";
 import { requestHashOf } from "./vcr-cassette.js";
-
-/** A message's content as it is hashed: a file part as `{ kind, mediaType, sha256 }`, never its bytes (#899 §9). */
-const hashedContentOf = (content: MessageContent): MessageContent =>
-  typeof content === "string"
-    ? content
-    : content.map((block): ContentBlock => {
-        const part = partOfBlock(block);
-        if (part === undefined) return block;
-        const { kind, mediaType, sha256 } = partMetaOf(part);
-        return { type: "agboss_part", kind, mediaType, sha256 };
-      });
+import { chatSummaryOf, hashedContentOf } from "./vcr-summary.js";
 
 /** What a chat request is matched by: the model, the bound tools and every message's role and content. */
 export function chatRequestOf(
@@ -97,7 +81,7 @@ export class VcrChatModel extends BaseChatModel {
     const request = chatRequestOf(this.model, messages, this.tools);
     const reply = this.cassette.records(this.key, request)
       ? await this.#record(messages, request, options.signal)
-      : this.cassette.chat(this.key, request);
+      : this.cassette.chat(this.key, request, chatSummaryOf(this.model, messages, this.tools));
     const message = new AIMessage({ ...reply }); // a copy: LangChain fills in the fields it is given
     if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
     return { generations: [{ text: message.text, message }] };
@@ -114,7 +98,13 @@ export class VcrChatModel extends BaseChatModel {
         ? real
         : real.bindTools([...this.tools], this.binding);
     const reply = storedReplyOf(await model.invoke(messages, { signal }));
-    this.cassette.record({ kind: "chat", key: this.key, request, reply });
+    this.cassette.record({
+      kind: "chat",
+      key: this.key,
+      request,
+      requestSummary: chatSummaryOf(this.model, messages, this.tools),
+      reply,
+    });
     return reply;
   }
 }

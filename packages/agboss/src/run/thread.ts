@@ -38,10 +38,12 @@ export interface ThreadAccess {
   readonly tenantId: string;
   readonly threadId: string;
   readonly ownerId: string | undefined;
+  /** An audited operator's override (#1624): the thread's owner is not compared. */
+  readonly anyOwner?: true;
 }
 
 /** A thread `execute` creates: the caller's own id, or none — then one is made. */
-export interface NewThreadAccess extends Omit<ThreadAccess, "threadId"> {
+export interface NewThreadAccess extends Omit<ThreadAccess, "threadId" | "anyOwner"> {
   readonly threadId: string | undefined;
 }
 
@@ -94,7 +96,8 @@ export async function checkThreadAccess(
 ): Promise<void> {
   const thread = await turns.threadOwner(bundle, access.tenantId, access.threadId);
   if (thread === undefined) throw unknownThread(bundle, access.threadId);
-  if (thread.owner !== access.ownerId) throw notTheOwner(access.threadId);
+  if (access.anyOwner !== true && thread.owner !== access.ownerId)
+    throw notTheOwner(access.threadId);
 }
 
 /** A window as a count of turns: `TurnLimit.All` is every one. */

@@ -294,6 +294,18 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/storage/storage-migrate.ts"],
   ),
   ...reviewed(
+    "the refusal of a migration the schema report judges (#1624, #1617): an error class with one reason, no code of a run; thrown by `refusalOfMigration` in `storage-migrate.ts`, covered by tests/storage/storage-schema.test.ts and the options-bag walk of tests/public-api/error-options.test.ts",
+    ["src/storage/migration-refused.ts"],
+  ),
+  ...reviewed(
+    "a SQLite file's schema as `agboss db status` reads it (#1624): its stamp and the leases its holders have not released, read-only — the file is never created or written, no spend, lease, fence or cancel decision is made here; every rollout state is pinned by tests/storage/storage-schema.test.ts",
+    ["src/storage/sqlite-schema-report.ts"],
+  ),
+  ...reviewed(
+    "the re-exports of the storage drivers and of what they report of their schema (#1321, #1624): `export { … } from`, no code",
+    ["src/stores/storage-driver-exports.ts"],
+  ),
+  ...reviewed(
     "the storage settings of a container that is no application's (`agboss check`, a workflow on its own, #1321): reads the one listing application's driver settings from the process variables, leaves a missing variable out; no spend, lease, fence or limit decision of its own — which store holds them is decided in the sharded storage-assembly; covered by tests/storage/storage-application.test.ts",
     ["src/storage/standalone-storage.ts"],
   ),
