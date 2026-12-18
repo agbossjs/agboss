@@ -257,9 +257,11 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "testing/units/unit-rag-documents.ts":
     "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
   "turns/builds-executions.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/builds-forget.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds-rows.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/builds.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/idle-threads.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/prune-turns.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/pause-answer-writes.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/schema.ts": "the turns store's own file (see turns/sqlite-store)",
   "turns/types.ts":

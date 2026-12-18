@@ -11,7 +11,7 @@ import { compactDue } from "../../src/run/compaction.js";
 import { memoryBeforeRun } from "../../src/run/compact-before-run.js";
 import { threadMemoryOf } from "../../src/run/thread.js";
 
-vi.mock("../../src/memory/plan.js", () => ({ memoryPlanOf: vi.fn() }));
+vi.mock("../../src/memory/plan.js", () => ({ memoryPlanOf: vi.fn(), keptTurnsOf: vi.fn() }));
 vi.mock("../../src/run/compaction.js", () => ({ compactDue: vi.fn() }));
 vi.mock("../../src/run/thread.js", async (original) => ({
   ...(await original<typeof import("../../src/run/thread.js")>()),

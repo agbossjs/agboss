@@ -12,7 +12,8 @@ import {
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";
 import { starOf } from "../../../../agboss/tests/fixtures/test-flow/star.js";
 import { testConfig, testDefaults } from "../../../../agboss/tests/helpers.js";
-import { days, usd } from "@agboss/core/units";import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { days, usd } from "@agboss/core/units";
+import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
 
 @Rag({
   name: "notes-rag",

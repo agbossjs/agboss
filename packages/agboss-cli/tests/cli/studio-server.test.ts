@@ -53,7 +53,8 @@ async function untilUp(base: string, timeout: number, hasExited: () => boolean):
 }
 
 const APPLICATION = `import { Action, Application, Budget, BudgetPeriod, BudgetScope, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
-import { days, usd } from "@agboss/core/units";import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days, usd } from "@agboss/core/units";
+import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 
 @WorkflowStart({ name: "echo-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class EchoWorkflowStart {}

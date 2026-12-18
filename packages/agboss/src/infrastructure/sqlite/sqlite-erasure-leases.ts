@@ -37,13 +37,15 @@ import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   readonly #endedCursor: EndedTreeCursor = { position: undefined };
 
-  override async deleteEndedTreeMetadataBefore(
+  override deleteEndedTreeMetadataBefore(
     cutoff: Date,
     limit: number,
     isEnded: EndedTree,
   ): Promise<readonly ExecutionTree[]> {
-    const { deleteEndedTrees } = await lazyLoad(import("./sqlite-ended-tree-gc.js"));
-    return deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor });
+    // the loaded function serves each of its groups of statements itself (`connection.serve`)
+    return lazyLoad(import("./sqlite-ended-tree-gc.js")).then(({ deleteEndedTrees }) =>
+      deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor }),
+    );
   }
 
   openErasure(request: ErasureOpen): Promise<ErasureJob> {

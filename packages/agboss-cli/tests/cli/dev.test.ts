@@ -74,7 +74,8 @@ const main = join(cliRoot, "src/cli/main.ts");
 const applicationSource = (
   start: string,
 ): string => `import { Action, Application, Budget, BudgetPeriod, BudgetScope, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
-import { days, usd } from "@agboss/core/units";import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days, usd } from "@agboss/core/units";
+import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 
 @WorkflowStart({ name: "${start}-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class MessageWorkflowStart {}

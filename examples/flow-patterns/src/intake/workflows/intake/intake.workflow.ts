@@ -1,5 +1,6 @@
 import { onStart, toAgent, toFinish, Workflow, Ttl } from "@agboss/core";
-import { days, seconds } from "@agboss/core/units";import { FastScreenAgent } from "../../agents/fast-screen/fast-screen.agent.js";
+import { days, seconds } from "@agboss/core/units";
+import { FastScreenAgent } from "../../agents/fast-screen/fast-screen.agent.js";
 import { LegalCheckAgent } from "../../agents/legal-check/legal-check.agent.js";
 import { IntakeReportWorkflowFinish } from "./intake-report.workflow-finish.js";
 import { QuickScreenWorkflowFinish } from "./quick-screen.workflow-finish.js";
