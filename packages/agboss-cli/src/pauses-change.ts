@@ -11,11 +11,9 @@ import type { Plan } from "./operator/plan.js";
  * is for and how long it waits — each a dry run (the open pause and the change, nothing written) or confirmed.
  */
 
-const COMMAND = "pauses";
-
 /** The reassignment the options say: what moves, and where. */
 function reassignmentOf(context: CommandContext, pauseId: string) {
-  const command = `${COMMAND} reassign`;
+  const command = "pauses reassign";
   const assignees = listOption(context.values, "assignee");
   const release = flagOption(context.values, "release");
   if (release && assignees.length > 0)
@@ -25,21 +23,19 @@ function reassignmentOf(context: CommandContext, pauseId: string) {
     const value = textOption(context.values, name);
     return value === undefined ? {} : { [name]: value };
   };
-  const request = {
-    pauseId,
+  const change = {
     ...text("target"),
     ...text("channel"),
-    ...text("reason"),
     ...(release ? { assignees: [] } : assignees.length === 0 ? {} : { assignees }),
     ...(timeout === undefined ? {} : { timeout: durationOf(command, "timeout", timeout) }),
   };
-  if (Object.keys(request).length === 1)
+  if (Object.keys(change).length === 0)
     throw usageError(
       command,
       "usage.missing-option",
       "agboss pauses reassign needs something to change: --assignee, --release, --target, --channel or --timeout",
     );
-  return request;
+  return { pauseId, ...change, ...text("reason") };
 }
 
 function wording(change: unknown): string {
@@ -49,7 +45,7 @@ function wording(change: unknown): string {
 }
 
 export function reassigned(context: CommandContext): Plan {
-  const command = `${COMMAND} reassign`;
+  const command = "pauses reassign";
   const pauseId = idArgument(context, command, "pauseId");
   const request = reassignmentOf(context, pauseId);
   const caller = pauseCallerOf(context, command);
@@ -70,7 +66,7 @@ export function reassigned(context: CommandContext): Plan {
 
 /** The new deadline the options say: a duration, or none. */
 function timeoutOf(context: CommandContext): Milliseconds | WorkingDuration | Timeout {
-  const command = `${COMMAND} timeout`;
+  const command = "pauses timeout";
   const given = textOption(context.values, "timeout");
   const clear = flagOption(context.values, "clear");
   if (clear === (given !== undefined))
@@ -83,7 +79,7 @@ function timeoutOf(context: CommandContext): Milliseconds | WorkingDuration | Ti
 }
 
 export function timedOut(context: CommandContext): Plan {
-  const command = `${COMMAND} timeout`;
+  const command = "pauses timeout";
   const pauseId = idArgument(context, command, "pauseId");
   const reason = textOption(context.values, "reason");
   const request = {
