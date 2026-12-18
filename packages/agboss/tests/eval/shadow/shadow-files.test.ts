@@ -161,9 +161,7 @@ describe("#1683 AC1: a record's files", () => {
   });
 
   it("AC1: no padding: a stub is never the size production held", () => {
-    const [out] = [
-      new ShadowFileStubs("acme").rehydrated(redacted("image/png", "a")),
-    ] as unknown as [{ sizeBytes: number }];
+    const out = new ShadowFileStubs("acme").inlineOf(redacted("image/png", "a"));
 
     expect(out.sizeBytes).toBeLessThan(1000);
   });
@@ -172,8 +170,7 @@ describe("#1683 AC1: a record's files", () => {
     const stubs = new ShadowFileStubs("acme");
     const a = redacted("image/png", "a");
     const b = redacted("image/png", "b");
-    const shaOf = (file: RedactedFile): unknown =>
-      (stubs.rehydrated(file) as unknown as { sha256: string }).sha256;
+    const shaOf = (file: RedactedFile): unknown => stubs.inlineOf(file).sha256;
 
     expect(shaOf(a)).not.toBe(shaOf(b));
     expect(shaOf({ ...a })).toBe(shaOf(a));
@@ -197,12 +194,12 @@ describe("#1683 AC1: a record's files", () => {
     const stored = redacted("application/pdf", "p");
     const inline = redacted("image/png", "i", FilePayloadSource.Inline);
 
-    const turn = stubs.rehydratedTurn({ stored, inline }, "exec-1") as unknown as {
-      stored: Record<string, unknown>;
-      inline: unknown;
-    };
+    const kept: Record<string, unknown> = { stored, inline };
+    const turn = stubs.rehydratedTurn(kept, "exec-1");
+    const storedOut = stubs.storedOf(stored, "exec-1");
 
     expect(turn.inline).toEqual(inline);
+    expect(turn.stored).toEqual(storedOut);
     expect(turn.stored).toMatchObject({
       mediaType: "application/pdf",
       sha256: stubs.stubOf(stored).sha256,
@@ -210,20 +207,18 @@ describe("#1683 AC1: a record's files", () => {
     });
     expect(turn.stored).not.toHaveProperty("inline");
     expect(stubs.stored).toEqual([
-      { fileId: turn.stored.fileId, ownerId: "exec-1", stub: stubs.stubOf(stored) },
+      { fileId: storedOut.fileId, ownerId: "exec-1", stub: stubs.stubOf(stored) },
     ]);
   });
 
   it("AC1: seeded stored stubs are read back under their owner, with the digest of their bytes", async () => {
     const stubs = new ShadowFileStubs("acme");
-    const file = stubs.rehydratedTurn(redacted("application/pdf", "p"), "exec-1") as unknown as {
-      fileId: string;
-    };
+    const file = stubs.storedOf(redacted("application/pdf", "p"), "exec-1");
     const repository = new InMemoryFileRepository(new InMemoryDatabase());
 
     await seedStoredStubs(repository, { tenantId: "acme", now: new Date(0) }, stubs.stored);
 
-    const key = { tenantId: "acme", fileId: file.fileId };
+    const key = { tenantId: "acme", fileId: String(file.fileId) };
     const meta = await repository.findMetadata(key);
     const bytes = await repository.findBytes(key);
     expect(meta).toMatchObject({
