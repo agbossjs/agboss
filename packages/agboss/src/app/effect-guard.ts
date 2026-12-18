@@ -156,9 +156,6 @@ function countsAsSecondExternal(scope: EffectScope | undefined, call: GuardedCal
   return scope.externalWrites > 1;
 }
 
-/** Whether the guard checks a call made here: the step's own statement or the `Idempotency` callback it is in (#1620). */
-export const isGuardEnforced = (): boolean => isEnforced(components.getStore(), openScope()?.kind);
-
 /** Throws `IdempotencyError.UnprotectedWrite` when `call` is not allowed where it is made. */
 export function guardCall(call: GuardedCall): void {
   const component = components.getStore();
@@ -236,9 +233,10 @@ export function guarded<T>(instance: T, token: Token, statement: GuardedStatemen
             ? mcpToolEffect(token as Class, statement.effect, args[0])
             : statement.effect;
         const call = { service, port: statement.label, effect, selfFenced: statement.selfFenced };
+        // the guard first: a violation is reported in a dry run as it is in a live one
+        guardCall(call);
         const answered = dryRunWrite(call, token as Class, property, args);
         if (answered !== undefined) return answered;
-        guardCall(call);
         return (value as (...a: unknown[]) => unknown).apply(target, args);
       };
     },

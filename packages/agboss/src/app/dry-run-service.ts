@@ -12,7 +12,7 @@ import {
   type EffectFacts,
 } from "./dry-run-scope.js";
 import { liveSeam, refuseSeam } from "./dry-run-registry.js";
-import { isGuardEnforced, type GuardedCall } from "./effect-guard.js";
+import type { GuardedCall } from "./effect-guard.js";
 
 /**
  * A writing service called in a dry run (#1620, ADR-0046), where nothing around the call protects
@@ -72,8 +72,9 @@ function simulatedService(
 }
 
 /**
- * What a dry run does at a writing service called where the guard does not refuse it (the body of an
- * `"at-least-once"` step): the service is never called. `undefined`: not a dry run's to answer, the call goes on.
+ * What a dry run does at a writing service call the guard let through (self-fenced writers and the body of an
+ * `"at-least-once"` step included): the service is never called. `undefined` only for a read or outside a dry run:
+ * a writing call in a dry run is answered or unwinds its step, never made.
  */
 export function dryRunWrite(
   call: GuardedCall,
@@ -82,8 +83,7 @@ export function dryRunWrite(
   args: readonly unknown[],
 ): Promise<unknown> | undefined {
   const run = currentDryRunScope();
-  if (run === undefined || !isWriting(call.effect) || call.selfFenced === true) return undefined;
-  if (isGuardEnforced()) return undefined;
+  if (run === undefined || !isWriting(call.effect)) return undefined;
   return simulatedService(run, { ...call, ...mockTargetOf(service, property, args) }, args);
 }
 
