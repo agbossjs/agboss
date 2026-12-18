@@ -27,6 +27,8 @@ export interface CassetteHashes {
   of(key: string): ComponentHashes;
   /** Whether the application has the component (agents and model routers only are known). */
   knows(component: string): boolean;
+  /** The components the application has, by name. */
+  names(): readonly string[];
 }
 
 /** The component of a script key: what follows its kind (`agent:support-agent` → `support-agent`). */
@@ -63,6 +65,7 @@ export function cassetteHashesOf(workflows: readonly CassetteHashSource[]): Cass
   return {
     of: (key) => known.get(componentOfKey(key)) ?? { component: componentOfKey(key) },
     knows: (component) => known.has(component),
+    names: () => [...known.keys()].sort(),
   };
 }
 
@@ -70,6 +73,7 @@ export function cassetteHashesOf(workflows: readonly CassetteHashSource[]): Cass
 export const NO_HASHES: CassetteHashes = {
   of: (key) => ({ component: componentOfKey(key) }),
   knows: () => false,
+  names: () => [],
 };
 
 /**

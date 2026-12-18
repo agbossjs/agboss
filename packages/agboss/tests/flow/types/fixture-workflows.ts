@@ -8,6 +8,7 @@ export const FIXTURE_WORKFLOWS: readonly string[] = [
   "broken-children.fixture.ts",
   "broken-launch.fixture.ts",
   "broken.fixture.ts",
+  "channel-simulator.fixture.ts",
   "chat.fixture.ts",
   "children.fixture.ts",
   "clinic.fixture.ts",

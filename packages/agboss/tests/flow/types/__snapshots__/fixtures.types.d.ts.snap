@@ -7,6 +7,7 @@ import type { ArticleDraftAgent, ArticleWorkflow, ArticleWorkflowFinish, Article
 import type { BrokenReviewWorkflow, BrokenReviewWorkflowStart, CompanyGraderAgent, FullGradeWorkflowStart, QuickGradeWorkflowStart, TwinGradeWorkflow } from "../tests/flow/fixtures/broken-children.fixture.js";
 import type { BrokenScreeningWorkflow, ItemBlindAgent } from "../tests/flow/fixtures/broken-launch.fixture.js";
 import type { BrokenOfferWorkflow } from "../tests/flow/fixtures/broken.fixture.js";
+import type { DeskExternalTask, DeskOrderFinish, DeskOrderStart, DeskOrderWorkflow, DeskReplyInterpreter, DeskVendorApplication, EscalatedExternalTask, RecordDeskAction } from "../tests/flow/fixtures/channel-simulator.fixture.js";
 import type { AskResumeWorkflowFinish, ChatApplication, ChatWorkflow, ChatWorkflowFinish, IntakeWorkflowStart, MainRouter, NoReplyWorkflowFinish, ProfilerAgent, ScoutAgent } from "../tests/flow/fixtures/chat.fixture.js";
 import type { CompanyGradeDto, CompanyLinkDto, CompanyRejectedDto, CompanyReviewFailedDto, DeepDiveDto, GradedShortlistDto, JobOfferDto, PromisingCompanyDto } from "../tests/flow/fixtures/child-dtos.js";
 import type { CarDto, ChargeTripAction, ChargedTripWorkflow, ChargedTripWorkflowStart, ChildUndoApplication, CommitTripWorkflow, CommitTripWorkflowStart, ConfirmTripAction, DeclinedTripWorkflow, DeclinedTripWorkflowStart, MiddleTripWorkflow, MiddleTripWorkflowFinish, MiddleTripWorkflowStart, NestedChargedTripWorkflow, NestedChargedTripWorkflowStart, NestedQuorumTripWorkflow, NestedQuorumTripWorkflowStart, QuorumTripWorkflow, QuorumTripWorkflowStart, RefusedTripWorkflow, RefusedTripWorkflowStart, RemoteChargedTripWorkflow, RemoteChargedTripWorkflowStart, RemoteQuorumTripWorkflow, RemoteQuorumTripWorkflowStart, RemoteTripWorkflow, RemoteTripWorkflowFinish, RemoteTripWorkflowStart, ReserveCarAction, ReviewTripAction, TripBookedWorkflowFinish, TripChargedWorkflowFinish, TripChildWorkflow, TripChildWorkflowFinish, TripChildWorkflowStart, TripDto, TripRequestDto, TripRoomDto, TripSeatDto, TripSummaryDto } from "../tests/flow/fixtures/child-undo.fixture.js";
@@ -148,6 +149,8 @@ declare module "../src/flow/generated-types.js" {
       "deep-research-workflow-start": ResearchTopicDto;
       "delivery-topic-agent": TopicAnswerDto;
       "desk-agent": DeskAnswerDto | HandOverDto;
+      "desk-external-task": ExpiryDecisionDto;
+      "desk-order-workflow-start": ExpiryOrderDto;
       "desk-workflow-start": WorkflowStartTextDto;
       "draft-agent": OfferDraftDto;
       "draft-contract-action": ContractDto;
@@ -162,6 +165,7 @@ declare module "../src/flow/generated-types.js" {
       "editor-agent": OfferDraftDto;
       "escalate-refund-action": AgentRefundDoneDto;
       "escalate-to-ceo-action": EscalationDto;
+      "escalated-external-task": ExpiryDecisionDto;
       "expert-answer-agent": ExpertDraftDto;
       "expiring-director-external-task": ExpiryDecisionDto;
       "expiring-hour-director-external-task": ExpiryDecisionDto;
@@ -292,6 +296,7 @@ declare module "../src/flow/generated-types.js" {
       "quorum-trip-workflow-start": TripRequestDto;
       "quote-workflow-start": QuoteRequestDto;
       "ranker-agent": RankingDto;
+      "record-desk-action": ExpiryDoneDto;
       "record-escalated-action": ExpiryDoneDto;
       "record-expiry-action": ExpiryDoneDto;
       "record-extension-action": ExpiryDoneDto;
@@ -535,6 +540,11 @@ declare module "../src/flow/generated-types.js" {
       "delivery-topic-agent": { intent: Tracked<SupportIntentDto, typeof TopicsWorkflowStart> };
       "deposit-reply-interpreter": { readonly ask: DepositReturnDto; readonly reply: string };
       "desk-agent": { message: Tracked<WorkflowStartTextDto, typeof DeskWorkflowStart> };
+      "desk-external-task": { ask: Tracked<ExpiryOrderDto, typeof DeskOrderStart> };
+      "desk-order-workflow": ExpiryOrderDto;
+      "desk-order-workflow-finish": NoInput;
+      "desk-order-workflow-start": ExpiryOrderDto;
+      "desk-reply-interpreter": { readonly ask: ExpiryOrderDto; readonly reply: string };
       "desk-router": { message: Tracked<WorkflowStartTextDto, typeof CreditWorkflowStart> };
       "desk-workflow-finish": NoInput;
       "desk-workflow-start": WorkflowStartTextDto;
@@ -559,6 +569,7 @@ declare module "../src/flow/generated-types.js" {
       "editor-agent": { draft: Tracked<OfferDraftDto, typeof DraftAgent | typeof EditorAgent>; changes: Tracked<ChangesRequestedDto, typeof ReviewerAgent> };
       "escalate-refund-action": { request: Tracked<AgentRefundDto, typeof AgentExpiryWorkflowStart> };
       "escalate-to-ceo-action": { legal: Tracked<LegalDecisionDto, typeof LegalApproverAgent>; finance: Tracked<FinanceDecisionDto, typeof FinanceApproverAgent>; cfo: Tracked<CfoDecisionDto, typeof CfoApproverAgent>; coo: Tracked<CooDecisionDto, typeof CooApproverAgent> };
+      "escalated-external-task": { ask: Tracked<ExpiryOrderDto, never> };
       "eval-desk-workflow": WorkflowStartTextDto;
       "expense-reply-interpreter": { readonly ask: ExpenseRequestDto; readonly reply: string };
       "expert-answer-agent":
@@ -808,6 +819,7 @@ declare module "../src/flow/generated-types.js" {
       "quote-workflow-start": QuoteRequestDto;
       "ranker-agent": { checks: readonly Tracked<CompanyCheckDto, typeof CompanyAuditAgent | typeof ItemBlindAgent>[] };
       "ranking-workflow-finish": NoInput;
+      "record-desk-action": { order: Tracked<ExpiryOrderDto, typeof DeskOrderStart>; decision: Tracked<ExpiryDecisionDto, typeof DeskExternalTask> };
       "record-escalated-action": { order: Tracked<ExpiryOrderDto, typeof ExpiryWorkflowStart | typeof PublicExpiryWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof DirectorExternalTask | typeof HourDirectorExternalTask> };
       "record-expiry-action": { order: Tracked<ExpiryOrderDto, typeof ExpiryWorkflowStart | typeof MovableWorkflowStart | typeof OwnerWorkflowStart | typeof PlainWorkflowStart | typeof PublicExpiryWorkflowStart | typeof ReviewerWorkflowStart | typeof ShortExpiryWorkflowStart | typeof SlowExpiryWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof DirectorExternalTask | typeof ManagerExternalTask | typeof OwnerExternalTask | typeof ReviewerExternalTask | typeof ShortManagerExternalTask | typeof SlowManagerExternalTask | typeof MovableExternalTask> };
       "record-extension-action": { order: Tracked<ExpiryOrderDto, typeof ExtendManagerWorkflowStart | typeof ExtendOpenWorkflowStart | typeof ExtendOwnerWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof ExtendManagerExternalTask | typeof ExtendOpenExternalTask | typeof ExtendOwnerExternalTask> };
@@ -988,6 +1000,9 @@ declare module "../src/flow/generated-types.js" {
       "deal-report-panel-workflow-finish": DueDiligenceReportDto;
       "deal-room-opened-workflow-finish": AuditDto;
       "deposit-reply-interpreter": { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: DepositReturnDto };
+      "desk-external-task": ExpiryDecisionDto;
+      "desk-order-workflow-finish": ExpiryDoneDto;
+      "desk-reply-interpreter": ExpiryDecisionDto;
       "desk-workflow-finish": DeskAnswerDto;
       "draft-contract-action": ContractDto;
       "draft-history-action": DraftChangesDto;
@@ -1000,6 +1015,7 @@ declare module "../src/flow/generated-types.js" {
       "edge-twice-reply-interpreter": SpendingLimitAnswerDto;
       "escalate-refund-action": AgentRefundDoneDto;
       "escalate-to-ceo-action": EscalationDto;
+      "escalated-external-task": ExpiryDecisionDto;
       "expense-reply-interpreter": { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: ExpenseRequestDto };
       "expiring-director-external-task": ExpiryDecisionDto;
       "expiring-hour-director-external-task": ExpiryDecisionDto;
@@ -1084,6 +1100,7 @@ declare module "../src/flow/generated-types.js" {
       "quote-refused-workflow-finish": QuoteRefusedDto;
       "quote-workflow-finish": QuoteDto;
       "ranking-workflow-finish": RankingDto;
+      "record-desk-action": ExpiryDoneDto;
       "record-escalated-action": ExpiryDoneDto;
       "record-expiry-action": ExpiryDoneDto;
       "record-extension-action": ExpiryDoneDto;
@@ -1173,6 +1190,7 @@ declare module "../src/flow/generated-types.js" {
       "deal-workflow-start": { input: DealDto; output: AuditDto | DealDto | DueDiligenceReportDto | FastScreenDto; readonly finishes: "deal-room-opened-workflow-finish" | "due-diligence-report-workflow-finish" | "quick-reject-workflow-finish" | "reviewer-notified-workflow-finish" };
       "declined-trip-workflow-start": { input: TripRequestDto; output: TripRequestDto | TripSummaryDto; readonly finishes: "trip-charged-workflow-finish" | "trip-not-reserved-workflow-finish" };
       "deep-research-workflow-start": { input: ResearchTopicDto; output: ResearchFailedDto | ResearchReportDto; readonly finishes: "research-failed-workflow-finish" | "research-report-workflow-finish" };
+      "desk-order-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "desk-order-workflow-finish" };
       "desk-workflow-start": { input: WorkflowStartTextDto; output: DeskAnswerDto | HandOverDto; readonly finishes: "desk-workflow-finish" | "hand-over-workflow-finish"; tenant: DeskTenantContext; execution: DeskExecutionContext };
       "edge-once-workflow-start": { input: WorkflowStartTextDto; output: PurchasePlacedDto; readonly finishes: "purchase-workflow-finish" };
       "edge-twice-workflow-start": { input: WorkflowStartTextDto; output: PurchasePlacedDto; readonly finishes: "purchase-workflow-finish" };
@@ -1299,6 +1317,7 @@ declare module "../src/flow/generated-types.js" {
       "budget-owner-question-external-task": { readonly input: PurchaseQuestionDto; readonly output: SpendingLimitAnswerDto };
       "counsel-external-task": { readonly input: ContractDto; readonly output: SignOffDto };
       "deposit-tool-approval": { readonly input: DepositReturnDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: DepositReturnDto } };
+      "desk-external-task": { readonly input: ExpiryOrderDto; readonly output: ExpiryDecisionDto };
       "edge-once-external-task": { readonly input: PurchaseQuestionDto; readonly output: SpendingLimitAnswerDto };
       "edge-twice-external-task": { readonly input: PurchaseQuestionDto; readonly output: SpendingLimitAnswerDto };
       "expense-tool-approval": { readonly input: ExpenseRequestDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: ExpenseRequestDto } };
@@ -1731,6 +1750,33 @@ declare module "../tests/flow/fixtures/broken-launch.fixture.js" {
 declare module "../tests/flow/fixtures/broken.fixture.js" {
   interface BrokenOfferWorkflow {
     readonly [agbossComponent]?: { readonly name: "broken-offer-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+}
+
+declare module "../tests/flow/fixtures/channel-simulator.fixture.js" {
+  interface DeskExternalTask {
+    readonly [agbossComponent]?: { readonly name: "desk-external-task"; readonly kind: ComponentKind.ExternalTask };
+  }
+  interface DeskOrderFinish {
+    readonly [agbossComponent]?: { readonly name: "desk-order-workflow-finish"; readonly kind: ComponentKind.WorkflowFinish };
+  }
+  interface DeskOrderStart {
+    readonly [agbossComponent]?: { readonly name: "desk-order-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface DeskOrderWorkflow {
+    readonly [agbossComponent]?: { readonly name: "desk-order-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface DeskReplyInterpreter {
+    readonly [agbossComponent]?: { readonly name: "desk-reply-interpreter"; readonly kind: ComponentKind.ChannelInterpreter };
+  }
+  interface DeskVendorApplication {
+    readonly [agbossTenantContext]?: false;
+  }
+  interface EscalatedExternalTask {
+    readonly [agbossComponent]?: { readonly name: "escalated-external-task"; readonly kind: ComponentKind.ExternalTask };
+  }
+  interface RecordDeskAction {
+    readonly [agbossComponent]?: { readonly name: "record-desk-action"; readonly kind: ComponentKind.Action };
   }
 }
 

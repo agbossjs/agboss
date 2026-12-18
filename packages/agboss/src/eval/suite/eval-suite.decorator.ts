@@ -115,7 +115,7 @@ export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends Eva
   readonly modelCassette?: {
     readonly name?: string;
     readonly dir?: string;
-    readonly mode?: "record" | "replay" | "auto" | "record-stale";
+    readonly mode?: "record" | "replay" | "auto" | "record-stale" | "update-missing";
   };
   /** The cases, each name unique; `input` is what the node reads (an agent's message or fields, a router's message). With `casesFrom`, they may be none. */
   readonly cases?: readonly EvalCase[];

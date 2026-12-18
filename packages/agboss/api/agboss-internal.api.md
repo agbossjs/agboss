@@ -4058,7 +4058,7 @@ export interface RuleStatement {
     // (undocumented)
     readonly serves: RuleClass;
     readonly severity?: "error" | "warning";
-    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3";
+    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3" | "0.1.4";
 }
 
 // @public
