@@ -1,7 +1,9 @@
 /**
- * #1661 AC4: the metadata of trees that ended — the lease row, the fence row and the execution ids — is removed once the
- * tree is past its horizon, by the adaptive sweep; never a tree that is erased (`erased_at`: the GDPR tombstone), held, live
- * or not ended, and never one whose rows moved while the sweep looked. Run on the in-memory store and on SQLite.
+ * #1661 AC4: the lease row of a tree that ended is removed once the tree is past its horizon, by the adaptive sweep; never a
+ * tree that is erased (`erased_at`: the GDPR tombstone), held, live or not ended, and never one whose rows moved while the sweep
+ * looked. The fence row (owner and thread keys) and the execution ids STAY: they are what an erasure finds a tree's data by
+ * (the coordinator's finding: removing them is an erasure bypass while checkpoints, memory, history, A2A records or files
+ * still hold the data). Run on the in-memory store and on SQLite.
  */
 import { describe, expect, it } from "vitest";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
@@ -11,6 +13,7 @@ import {
   type ExecutionLease,
 } from "../../src/infrastructure/execution-lease.repository.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease-contract.js";
+import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import {
   endedTreesExpiry,
@@ -89,7 +92,13 @@ const tree = (rootExecutionId: string) => ({ tenantId: "default", rootExecutionI
 
 /** An ended tree: its id claimed, a fence row written (a cancel mark), its lease taken and released. */
 async function endedTree(world: World, root: string, mark = true): Promise<ExecutionLease> {
-  const identity = { tenantId: "default", executionId: root, rootExecutionId: root };
+  const identity = {
+    tenantId: "default",
+    executionId: root,
+    rootExecutionId: root,
+    ownerId: `owner-of-${root}`,
+    threadId: `thread-of-${root}`,
+  };
   expect(await world.leases.claimExecutionId(identity)).toBe(true);
   if (mark) await world.leases.requestCancel(tree(root));
   const lease = await world.leases.acquire("default", root, seconds(30));
@@ -104,7 +113,7 @@ describe.each([
   ["in memory", inMemoryWorld],
   ["on SQLite", sqliteWorld],
 ])("#1661 AC4: deleteEndedTreeMetadataBefore %s", (_store, worldOf) => {
-  it("AC4: removes the lease, the fence and the ids of an ended tree past the cutoff, and tells the tree", async () => {
+  it("AC4: removes the lease row of an ended tree past the cutoff, and tells the tree; its fence row and ids stay", async () => {
     const world = worldOf();
     await endedTree(world, "root-1");
     world.clock.advance(minutes(10));
@@ -117,8 +126,31 @@ describe.each([
 
     expect(gone).toEqual([tree("root-1")]);
     expect(world.hasLease("root-1")).toBe(false);
-    expect(world.hasFence("root-1")).toBe(false);
-    expect(world.idsOf("root-1")).toBe(0);
+    expect(world.hasFence("root-1")).toBe(true);
+    expect(world.idsOf("root-1")).toBe(1);
+  });
+
+  it("AC4: after the sweep an erasure by owner, by thread and by tenant still finds the tree whose data a store holds", async () => {
+    const world = worldOf();
+    await endedTree(world, "root-1");
+    await endedTree(world, "root-2");
+    world.clock.advance(days(400));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    const found = async (scope: ErasureScope) =>
+      (await world.leases.treesOfScope(scope, { limit: 10 })).items.map(
+        ({ rootExecutionId }) => rootExecutionId,
+      );
+
+    expect(
+      await found({ kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-of-root-1" }),
+    ).toEqual(["root-1"]);
+    expect(
+      await found({ kind: ErasureKind.Thread, tenantId: "default", threadId: "thread-of-root-2" }),
+    ).toEqual(["root-2"]);
+    expect((await found({ kind: ErasureKind.Tenant, tenantId: "default" })).toSorted()).toEqual([
+      "root-1",
+      "root-2",
+    ]);
   });
 
   it("AC4: keeps a tree released after the cutoff", async () => {
@@ -196,6 +228,7 @@ describe.each([
     expect(world.hasFence("erased-root")).toBe(true);
     expect(world.hasLease("erased-root")).toBe(true);
     expect(world.idsOf("erased-root")).toBe(1);
+    expect(world.hasFence("plain-root")).toBe(true);
   });
 
   it("AC4: never a held tree", async () => {
@@ -272,7 +305,7 @@ describe.each([
     ]);
   });
 
-  it("AC4: the adaptive sweep drains 5,000 ended trees across leases, fences and ids in one look, keeping the erased tombstone", async () => {
+  it("AC4: the adaptive sweep drains 5,000 ended trees' lease rows in one look, keeping the erased tombstone and every locator", async () => {
     const world = worldOf();
     for (let index = 0; index < 5_000; index += 1) await endedTree(world, `tick-${String(index)}`);
     await endedTree(world, "erased-root");
@@ -300,7 +333,8 @@ describe.each([
     );
     expect(world.hasLease("tick-0")).toBe(false);
     expect(world.hasLease("tick-4999")).toBe(false);
-    expect(world.idsOf("tick-17")).toBe(0);
+    expect(world.idsOf("tick-17")).toBe(1);
+    expect(world.hasFence("tick-17")).toBe(true);
     expect(world.hasFence("erased-root")).toBe(true);
   });
 });

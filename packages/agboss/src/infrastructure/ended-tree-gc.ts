@@ -6,9 +6,9 @@ import type { ExecutionLeaseRepository } from "./execution-lease-contract.js";
 import type { Expiry } from "./expiry.js";
 
 /**
- * The metadata of trees that ended (#1661): what stays of a run once its record is gone — the lease row (released), the
- * fence row, the execution ids, the build identity. Removed once the tree is past the longest of the retentions
- * that may still read it, and never while it is erased (a GDPR tombstone), held or live.
+ * The metadata of trees that ended (#1661): what stays of a run once its record is gone — the lease row (released) and the build
+ * identity. Removed once the tree is past the longest of the retentions that may still read it, never while it is held or live.
+ * The fence row and the execution ids are never removed here: erasure by owner, thread or tenant finds a tree by them.
  */
 
 /** How many trees one ask removes: the adaptive sweep asks again while it gets this many. */

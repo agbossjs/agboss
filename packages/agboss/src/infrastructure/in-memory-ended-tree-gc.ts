@@ -3,8 +3,9 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 
 /**
- * The metadata of ended trees (#1661), in memory: what `sqlite-ended-tree-gc.ts` does on a file — the rows of a tree whose
- * lease was released before the cutoff, which is neither erased nor held; a retired lease stays.
+ * The lease rows of ended trees (#1661), in memory: what `sqlite-ended-tree-gc.ts` does on a file — a tree whose lease was
+ * released before the cutoff, neither erased nor held, loses its lease row; a retired lease stays. Its fence row and execution
+ * ids stay: they are what an erasure finds the tree's data by (owner, thread, tenant).
  */
 export async function deleteInMemoryEndedTrees(
   database: InMemoryDatabase,
@@ -32,10 +33,6 @@ export async function deleteInMemoryEndedTrees(
     const fence = database.treeFences.get(key);
     if (now !== row || fence?.erasedAt !== undefined || fence?.hold !== undefined) continue;
     database.executionLeases.delete(key);
-    database.treeFences.delete(key);
-    database.rootTenants.delete(key);
-    for (const [executionId, root] of database.executionIds)
-      if (root === key) database.executionIds.delete(executionId);
     gone.push(tree);
   }
   return gone;

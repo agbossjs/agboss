@@ -4,10 +4,13 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
 
 /**
- * The metadata of trees that ended (#1661, SQLite): the lease row, the fence row and the execution ids of a tree
- * nobody can move any more — its lease released (`released` 1, or 2 closed as expired) longer ago than the cutoff, its
- * root's record ended (or gone with its run's `runTtl`), the tree neither erased (`erased_at`: a GDPR tombstone, never
- * removed) nor held. A retired lease (3) stays: it is what a stale holder of finished work meets.
+ * The lease row of a tree that ended (#1661, SQLite): its lease released (`released` 1, or 2 closed as expired) longer ago
+ * than the cutoff and its root's record ended (or gone with its run's `runTtl`), the tree neither erased nor held. A retired
+ * lease (3) stays: it is what a stale holder of finished work meets.
+ *
+ * The fence row (`agboss_tree_fences`: the owner and thread keys, the erasure mark) and the execution ids stay: they are what an
+ * erasure by owner, thread or tenant finds a tree by, and other stores (checkpoints, memory, history, A2A records, files) may
+ * still hold that tree's personal data after its lease is long gone — removing them would let `eraseData` miss it.
  */
 
 /** A page of candidates: read in one group, decided by `isEnded` (which awaits), removed in another. */
@@ -79,14 +82,6 @@ function removed(connection: SqliteConnection, tree: ExecutionTree, cutoff: numb
     if (still === undefined) return false;
     database
       .prepare("DELETE FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
-      .run(tree.tenantId, tree.rootExecutionId);
-    database
-      .prepare(
-        "DELETE FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ? AND erased_at IS NULL AND hold_reason IS NULL",
-      )
-      .run(tree.tenantId, tree.rootExecutionId);
-    database
-      .prepare("DELETE FROM execution_ids WHERE tenant_id = ? AND root_execution_id = ?")
       .run(tree.tenantId, tree.rootExecutionId);
     return true;
   });

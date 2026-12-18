@@ -217,12 +217,13 @@ export abstract class ExecutionLeaseRepository {
   abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
 
   /**
-   * Removes the metadata of trees that ended (#1661): for each tree whose lease was released (not retired) before
-   * `cutoff` and which `isEnded` answers `true` for — its lease row, its fence row (`agboss_tree_fences`) and its
-   * execution ids — at most `limit` trees. Never a tree that is erased (`erased_at`: the tombstone of a GDPR
-   * erasure stays for good) or held, and never one whose lease changed since it was looked at (checked again in the
-   * removal). The trees removed, so the caller can drop what other stores keep of them. A store that does not implement
-   * it keeps its rows (the default removes none).
+   * Removes the lease row of trees that ended (#1661): for each tree whose lease was released (not retired) before
+   * `cutoff` and which `isEnded` answers `true` for, at most `limit` trees. Never a tree that is erased or held, and never
+   * one whose lease changed since it was looked at (checked again in the removal). The fence row (the tree's owner and
+   * thread keys and its `erased_at` tombstone) and its execution ids are KEPT, always: they are the locators an erasure
+   * (`treesOfScope`) finds the tree's data by, and other stores may hold that data long after the lease is gone. The trees
+   * whose lease went, so the caller can drop what other stores keep of them that no erasure reads (the build identity).
+   * A store that does not implement it keeps its rows (the default removes none).
    */
   deleteEndedTreeMetadataBefore(
     _cutoff: Date,

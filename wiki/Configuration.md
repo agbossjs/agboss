@@ -350,10 +350,10 @@ export class ClaimsApplication {}
 
 The sweep drains the rows past their retention in batches (250 ended trees, 100 idle threads of a workflow, 500 payloads), asking
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
-spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the
-longest of its run TTLs and the execution record, audit log and ledger-entry retentions (never less than two leases), its lease
-row, its fence row, its execution ids and its build identity are removed — never while the tree is held or live, and never an
-erased tree's fence: the tombstone of a GDPR erasure stays for good.
+spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
+retentions (never less than two leases), its lease row and its build identity are removed — never while the tree is held or
+live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) and its execution ids stay: they
+are how `eraseData` by owner, thread or tenant finds a tree's data, which other stores may still hold.
 
 Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
 `@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are
