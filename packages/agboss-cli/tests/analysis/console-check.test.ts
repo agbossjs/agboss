@@ -52,6 +52,15 @@ describe("AC4: what the source check finds", () => {
     ).toEqual([]);
   });
 
+  it("AC4: only the console is reported of the ambient names a class uses", () => {
+    expect(
+      foundIn({
+        "src/a.service.ts": `${HEAD}@Injectable()\nexport class A { go() { return [process.cwd(), Date.now()]; } }\n`,
+        "src/b.service.ts": `${HEAD}@Injectable()\nexport class B { go() { process.cwd(); console.warn(Date.now()); } }\n`,
+      }),
+    ).toEqual(["B: console.warn"]);
+  });
+
   it("AC4: a message is reported once per class, with the first use's line", () => {
     const project = projectOf({
       "src/a.service.ts": `${HEAD}@Injectable()\nexport class A {\n  go() {\n    console.log(1);\n    console.warn(2);\n  }\n}\n`,
@@ -68,7 +77,7 @@ describe("AC4: what the source check finds", () => {
 describe("AC4: the warnings of agboss check", () => {
   const files = {
     "src/a.service.ts": `${HEAD}@Injectable()\nexport class A {\n  go() {\n    console.log(1);\n  }\n}\n`,
-    "src/b.service.ts": `${HEAD}@Injectable()\nexport class B {\n  go() {\n    console.log(2);\n  }\n}\n`,
+    "src/b.service.ts": `${HEAD}@Injectable()\nexport class B {\n  go() {\n    console.log(2);\n    console.error(3);\n  }\n}\n`,
   };
 
   /** The component source of a project, reaching only `reached`. */
@@ -94,6 +103,12 @@ describe("AC4: the warnings of agboss check", () => {
           "A writes to raw console (console.log) bypassing @PiiPolicy masking and trace correlation \u2014 inject StepLogger (deps: [StepLogger]) instead, or mark the class @AllowAmbientEffects({ reason })",
       },
     ]);
+  });
+
+  it("AC4: the chains of a message are told apart by a comma", () => {
+    const warnings = rawConsoleWarnings(sourceOf(["src/b.service.ts"]));
+
+    expect(warnings[0]?.message).toContain("raw console (console.error, console.log) bypassing");
   });
 
   it("AC4: a component the application does not reach is not warned about, and no source is none", () => {

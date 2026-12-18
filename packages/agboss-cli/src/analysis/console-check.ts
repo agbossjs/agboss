@@ -28,7 +28,7 @@ export interface RawConsoleFinding {
 }
 
 /** The framework loggers: a class that extends one writes the line itself. */
-const LOGGER_BASES: ReadonlySet<string> = new Set([
+const LOGGER_BASES: ReadonlySet<string | undefined> = new Set<string | undefined>([
   "Logger",
   "ConsoleLogger",
   "JsonLogger",
@@ -36,7 +36,7 @@ const LOGGER_BASES: ReadonlySet<string> = new Set([
 ]);
 
 const isLogger = (component: SourceComponent): boolean =>
-  LOGGER_BASES.has(frameworkBaseOf(component.declaration) ?? "");
+  LOGGER_BASES.has(frameworkBaseOf(component.declaration));
 
 /** The raw console uses of a component's closure; none for an exempt class. */
 export function rawConsoleFindingsOf(
