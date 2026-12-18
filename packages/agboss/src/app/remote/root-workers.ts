@@ -93,8 +93,11 @@ class Workers implements RootWorkers {
 
   /** A look now, or — within the backoff of a refused take — one when it ends (a wake-up is never skipped). */
   #look(): Promise<void> {
-    const deferred = this.#pacing.deferred(() => this.#look());
-    if (deferred !== undefined) return deferred;
+    return this.#pacing.deferred(() => this.#look()) ?? this.#askedLook();
+  }
+
+  /** A look made now: asked once more, and run by the drain that is at work or by a new one. */
+  #askedLook(): Promise<void> {
     this.#asked += 1;
     this.#looking ??= this.#drainLooks().finally(() => {
       this.#looking = undefined;
@@ -124,9 +127,9 @@ class Workers implements RootWorkers {
 
   /** Whether a child waits in the queue: it is claimed before any root. A store that cannot be read counts as none. */
   async #childrenWait(): Promise<boolean> {
+    // Stryker disable next-line BlockStatement: equivalent: an empty catch answers `undefined`, which the caller reads as no child waiting as `false` is
     try {
       return (await this.parts.childQueue.countByStatus()).queued > 0;
-      // Stryker disable next-line BlockStatement: equivalent: an empty catch answers `undefined`, which the caller reads as no child waiting as `false` is
     } catch {
       return false;
     }
@@ -192,23 +195,30 @@ class Workers implements RootWorkers {
     await this.#answered(row, key, await runner(row));
   }
 
-  async #answered(row: QueuedRootExecution, key: string, end: QueuedRootEnd): Promise<void> {
+  async #answered(
+    row: QueuedRootExecution,
+    key: string,
+    end: QueuedRootEnd | undefined,
+  ): Promise<void> {
     const { tenantId, executionId } = row;
-    if (end.kind === "ended") {
-      await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
-      return;
-    }
-    // "left": handed over mid-run, the row stays `Running` and the recovery sweep continues the tree
-    if (end.kind === "locked") {
-      this.#pacing.refused(key);
-      await this.#requeue(row);
-    } else if (end.kind === "unreadable") {
-      this.#refused(
-        row,
-        key,
-        `the payload of root ${executionId} cannot be opened by this instance`,
-      );
-      await this.#requeue(row);
+    // handed over mid-run: the row stays `Running` and the recovery sweep continues the tree
+    if (end === undefined) return;
+    switch (end.kind) {
+      case "ended":
+        await this.parts.queue.completeByTenantIdAndExecutionId(tenantId, executionId, end.status);
+        return;
+      case "locked":
+        this.#pacing.refused(key);
+        await this.#requeue(row);
+        return;
+      case "unreadable":
+        this.#refused(
+          row,
+          key,
+          `the payload of root ${executionId} cannot be opened by this instance`,
+        );
+        await this.#requeue(row);
+        return;
     }
   }
 

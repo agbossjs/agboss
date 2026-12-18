@@ -2,13 +2,23 @@
  * #1614 AC4: `app.cancel` and `app.stop` of queued roots, on fakes of the queue, the records and the tree's marks — which
  * rows are withdrawn, which records are ended, which roots are asked and by whom, and what each answer counts.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assertUndoReadable } from "../../src/app/ended-tree.js";
 import { markedOnly } from "../../src/app/cancel-marked.js";
 import { interruptedQueued, withdrawnRoot } from "../../src/app/cancel-queued.js";
 import { CANCEL_REQUEST_KEY, InterruptKind } from "../../src/app/interrupt-requests.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
 import type { QueuedRootExecution } from "../../src/infrastructure/root-execution-queue.repository.js";
+
+vi.mock("../../src/app/ended-tree.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/app/ended-tree.js")>();
+  return { ...original, assertUndoReadable: vi.fn(() => Promise.resolve()) };
+});
+
+beforeEach(() => {
+  vi.mocked(assertUndoReadable).mockClear();
+});
 
 const NOW = new Date("2026-01-05T09:00:00Z");
 
@@ -55,11 +65,13 @@ function rig(
     findByTenantIdAndRunId: vi.fn((_tenant: string, runId: string) =>
       Promise.resolve(byRun.get(runId)),
     ),
-    completeIfStatus: vi.fn(() => Promise.resolve(true)),
+    completeIfStatus: vi.fn((..._call: unknown[]) => Promise.resolve(true)),
     byIds: vi.fn((ids: string[]) => {
       const found = (over.records ?? []).find((record) => record.id === ids[0]);
       return Promise.resolve(
-        found === undefined ? [] : [{ ...found, status: over.after?.[found.id] ?? found.status }],
+        found === undefined || over.after?.[found.id] === "gone"
+          ? []
+          : [{ ...found, status: over.after?.[found.id] ?? found.status }],
       );
     }),
   };
@@ -70,8 +82,14 @@ function rig(
       Promise.resolve(over.queue?.[executionId]),
     ),
   };
-  const leases = { requestCancel: vi.fn(), requestStop: vi.fn() };
-  const trees = { saveIfAbsentInTree: vi.fn(), deleteAllInTree: vi.fn() };
+  const leases = {
+    requestCancel: vi.fn((..._call: unknown[]) => undefined),
+    requestStop: vi.fn((..._call: unknown[]) => undefined),
+  };
+  const trees = {
+    saveIfAbsentInTree: vi.fn((..._call: unknown[]) => undefined),
+    deleteAllInTree: vi.fn((..._call: unknown[]) => undefined),
+  };
   const parts = {
     deps: {
       turns,
@@ -145,6 +163,12 @@ describe("#1614 AC4: one queued root withdrawn (an erasure's first phase)", () =
       expect.objectContaining({ status: "stopped", stopReason: "the run was stopped" }) as unknown,
       {},
     );
+    // no asker and no reason: the history row says neither, not even as an empty field
+    expect(stopped.turns.completeIfStatus.mock.calls[0]?.[3]).toStrictEqual({});
+    expect(Object.keys(cancelled.turns.completeIfStatus.mock.calls[0]?.[3] ?? {})).toEqual([
+      "reason",
+      "actor",
+    ]);
   });
 });
 
@@ -262,6 +286,20 @@ describe("#1614 AC4: the queued roots of a thread, cancelled or stopped", () => 
       rootExecutionId: "r-3",
     });
   });
+  it("AC4: a claimed root whose record is not to be read after the request is not asked either", async () => {
+    const made = rig({
+      queue: { "r-3": rowOf("r-3", { status: ExecutionRecordStatus.Running }) },
+      records: [recordOf("r-3", "queued")],
+      after: { "turn-r-3": "gone" },
+    });
+
+    expect(await interruptedQueued(made.parts, thread, {})).toEqual({
+      withdrawn: 0,
+      requested: 0,
+    });
+
+    expect(made.trees.deleteAllInTree).toHaveBeenCalled();
+  });
 });
 
 describe("#1614 AC1: the running and paused roots of a thread, asked on an instance with no lease", () => {
@@ -324,5 +362,37 @@ describe("#1614 AC1: the running and paused roots of a thread, asked on an insta
       expect.objectContaining({ trigger: "stop" }) as unknown,
     );
     expect(made.leases.requestCancel).not.toHaveBeenCalled();
+  });
+
+  it("AC1: each root asked is checked first — its undo must be readable, as of the version it started under — and a refusal writes nothing", async () => {
+    const made = rig({
+      records: [recordOf("r-1", "running"), recordOf("r-2", "paused", { configVersion: null })],
+    });
+    const command = { ownerId: "o-1" };
+
+    await markedOnly(made.parts, thread, command);
+
+    const checks = vi.mocked(assertUndoReadable).mock.calls;
+    expect(checks.map(([, state]) => state)).toEqual([
+      { runId: "r-1", threadId: "th-1", tenantId: "default", startedVersion: "1.0.0" },
+      { runId: "r-2", threadId: "th-1", tenantId: "default", startedVersion: "1.0.0" },
+    ]);
+    expect(checks.every(([, , given]) => given === command)).toBe(true);
+
+    const blocked = rig({ records: [recordOf("r-1", "running")] });
+    vi.mocked(assertUndoReadable).mockRejectedValueOnce(new Error("the undo cannot be read"));
+    await expect(markedOnly(blocked.parts, thread, {})).rejects.toThrow("the undo cannot be read");
+    expect(blocked.leases.requestCancel).not.toHaveBeenCalled();
+    expect(blocked.trees.saveIfAbsentInTree).not.toHaveBeenCalled();
+  });
+
+  it("AC1: a root started under another version is checked as of that version", async () => {
+    const made = rig({ records: [recordOf("r-1", "running", { configVersion: "0.9.0" })] });
+
+    await markedOnly(made.parts, thread, {});
+
+    expect(vi.mocked(assertUndoReadable).mock.calls[0]?.[1]).toMatchObject({
+      startedVersion: "0.9.0",
+    });
   });
 });

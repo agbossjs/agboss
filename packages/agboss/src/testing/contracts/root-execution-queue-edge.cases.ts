@@ -18,7 +18,7 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
   {
     name: "the store answers its probe, and a call about a root that is not there changes nothing and says no",
     run: async ({ first }) => {
-      await first.ping();
+      await expect(first.ping()).resolves.toBeUndefined();
       const missing = ["default", "r-missing"] as const;
       const { Answered } = ExecutionRecordStatus;
 
@@ -74,6 +74,8 @@ const ROOT_QUEUE_EDGE_CASES: readonly ContractCase<RootExecutionQueueRepository>
       expect(keyOf(tail)).toEqual(["default/r-3"]);
       expect(tail.nextCursor).toBeUndefined();
       expect(none.items).toEqual([]);
+      // a page of no root is no page of claimed roots: nothing to name a cursor by
+      expect(await first.findRunningByStatus(0)).toEqual({ items: [] });
     },
   },
   {

@@ -118,6 +118,14 @@ beforeEach(() => {
   live = undefined;
 });
 
+/** One turn of the event loop: what a run that is not instant takes. */
+const later = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** Lets every promise a look began settle: a few turns of the event loop. */
+const flush = async (): Promise<void> => {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
 const claimed = (made: ReturnType<typeof rig>) => made.queue.claimNextQueued.mock.calls.length;
 
 describe("#1614 AC3: what a root worker claims and runs", () => {
@@ -186,7 +194,10 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
       rig({
         claims: [rowOf("r-1"), rowOf("r-2")],
         capacity: { free: () => 1 },
-        runner: () => Promise.reject(new Error("boom")),
+        runner: async () => {
+          await later();
+          throw new Error("boom");
+        },
       }),
     );
 
@@ -201,6 +212,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     expect(made.queue.completeByTenantIdAndExecutionId).not.toHaveBeenCalled();
     expect(made.queue.requeueIfClaimed).not.toHaveBeenCalled();
     await made.clock.advance(seconds(1));
+    await flush();
     expect(made.runner).toHaveBeenCalledTimes(1);
     // the sweep is the next look: then the second root goes
     await made.clock.advance(seconds(30));
@@ -408,7 +420,10 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     const made = started(
       rig({
         claims: [rowOf("r-1")],
-        runner: () => Promise.resolve({ kind: "locked" }),
+        runner: async () => {
+          await later();
+          return { kind: "locked" };
+        },
         watch: (onQueued) => {
           wake = onQueued;
         },
@@ -423,6 +438,7 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
     made.claims.push(rowOf("r-2"));
     wake();
     await made.clock.advance(ms(seconds(1) - 1));
+    await flush();
     expect(claimed(made)).toBe(asked);
     await made.clock.advance(ms(1));
 
@@ -432,9 +448,7 @@ describe("#1614 AC3: a root this instance leaves to another", () => {
   });
 
   it("AC3: a root left to the recovery is neither ended nor put back", async () => {
-    const made = started(
-      rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve({ kind: "left" }) }),
-    );
+    const made = started(rig({ claims: [rowOf("r-1")], runner: () => Promise.resolve(undefined) }));
 
     await vi.waitFor(() => {
       expect(made.runner).toHaveBeenCalledTimes(1);
@@ -534,6 +548,7 @@ describe("#1614 AC3: the look at the running roots a worker left", () => {
 
     await requeuedStuckRoots(parts, new Set(["default\u0000r-1"]));
 
+    expect(parts.log.warn).not.toHaveBeenCalled();
     expect(queue.requeueIfClaimed).not.toHaveBeenCalled();
     expect(queue.completeIfClaimed).not.toHaveBeenCalled();
   });

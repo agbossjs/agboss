@@ -100,7 +100,8 @@ async function requested(
     ownerId: command.ownerId ?? null,
     reason: command.reason,
     threadId: record.threadId,
-    ...(command.kind === undefined ? {} : { kind: command.kind, mode: command.mode }),
+    kind: command.kind,
+    mode: command.mode,
   });
   const now = (await deps.turns.byIds([record.id]))[0];
   if (now !== undefined && ["queued", "running", "paused"].includes(now.status)) return true;

@@ -45,7 +45,7 @@ export function enqueuedIn(
   const same = rootQueue.get(key);
   if (same !== undefined)
     return same.erased === true ? { kind: "erased" } : { kind: "replayed", row: same };
-  const found = root.idempotencyKeyDigest === undefined ? undefined : keyedIn(database, now, root);
+  const found = keyedIn(database, now, root);
   if (found !== undefined) return found;
   const row: QueuedRootExecution = {
     ...root,

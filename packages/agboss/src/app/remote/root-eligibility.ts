@@ -15,8 +15,6 @@ import { isFirstLeftToNewer } from "./newer-format-once.js";
  */
 class RootEligibility {
   #read: { readonly at: number; readonly entries: readonly RootClaimEntry[] } | undefined;
-  /** The start keys of each older snapshot this build may start, by its hash. */
-  readonly #startable = new Map<string, readonly string[]>();
   readonly #newer = new Set<string>();
 
   constructor(private readonly own: OwnBuild) {}
@@ -44,8 +42,6 @@ class RootEligibility {
 
   async #keysOf(snapshotHash: string, mine: string): Promise<readonly string[]> {
     if (snapshotHash === mine) return startKeysOf(this.own.snapshot);
-    const known = this.#startable.get(snapshotHash);
-    if (known !== undefined) return known;
     const old = await this.own.oldSnapshot(snapshotHash);
     if (old.kind === "newer-format") {
       this.#leftToNewer(snapshotHash, old.format);
@@ -53,9 +49,11 @@ class RootEligibility {
     }
     // missing: a damaged or swept row
     if (old.kind === "missing") return [];
-    const keys = startKeysOf(old.snapshot, this.own.snapshot);
-    this.#startable.set(snapshotHash, keys);
-    return keys;
+    const { snapshot } = this.own;
+    return startKeysOf(
+      old.snapshot,
+      (workflow, node) => restingProblems(old.snapshot, snapshot, { workflow, node }).length === 0,
+    );
   }
 
   #leftToNewer(snapshotHash: string, format: number): void {
@@ -70,13 +68,15 @@ class RootEligibility {
   }
 }
 
-/** The keys of the starts of `old` that `next` (default: `old` itself) may start. */
-function startKeysOf(old: ResumeSnapshot, next: ResumeSnapshot = old): readonly string[] {
+/** The keys of the starts of `snapshot` that `mayStart` allows (all of them by default). */
+function startKeysOf(
+  snapshot: ResumeSnapshot,
+  mayStart: (workflow: string, node: string) => boolean = () => true,
+): readonly string[] {
   const keys: string[] = [];
-  for (const [workflow, flow] of Object.entries(old.workflows))
+  for (const [workflow, flow] of Object.entries(snapshot.workflows))
     for (const node of flow.starts)
-      if (old === next || restingProblems(old, next, { workflow, node }).length === 0)
-        keys.push(rootEntryKeyOf(workflow, node));
+      if (mayStart(workflow, node)) keys.push(rootEntryKeyOf(workflow, node));
   return keys;
 }
 

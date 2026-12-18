@@ -82,4 +82,23 @@ export const ROOT_QUEUE_WATCH_CASES: readonly ContractCase<RootExecutionQueueRep
       });
     },
   },
+  {
+    name: "a watch that is closed is woken no more, and a watch beside it still is",
+    capability: WATCH,
+    run: async ({ first, second }: Instances): Promise<void> => {
+      let woken = 0;
+      const beside = wakeUps();
+      const closed = await watchOf(first)(() => {
+        woken += 1;
+      });
+      const open = await watchOf(first)(beside.onQueued);
+      await closed.close();
+
+      await second.enqueue(root("r-1"));
+
+      await beside.next();
+      expect(woken).toBe(0);
+      await open.close();
+    },
+  },
 ];

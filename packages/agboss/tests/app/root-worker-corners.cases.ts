@@ -364,7 +364,7 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
   );
 
   makeTest()(
-    "AC4: a request that came through a mesh without a trusted peer runs as any other",
+    "AC4: a request that came through a mesh without a trusted peer runs like any other",
     async ({ apps }) => {
       const { ingress, worker } = instancesOf({ apps });
       const template = await templateOf(ingress);

@@ -43,9 +43,7 @@ export type QueuedRootEnd =
   /** The tree's lease is another's: the row goes back to the queue. */
   | { readonly kind: "locked" }
   /** The payload cannot be opened here (no key, damaged): another instance may; the row goes back to the queue. */
-  | { readonly kind: "unreadable" }
-  /** Handed over mid-run: the row stays `Running`, the recovery sweep continues the tree. */
-  | { readonly kind: "left" };
+  | { readonly kind: "unreadable" };
 
 /** What running a queued root needs of its workflow's app. */
 export interface QueuedRootParts {
@@ -55,8 +53,8 @@ export interface QueuedRootParts {
   readonly cancel: CancelParts;
 }
 
-/** Runs one claimed root of the workflow. */
-export type RunQueuedRoot = (row: QueuedRootExecution) => Promise<QueuedRootEnd>;
+/** Runs one claimed root; `undefined` when it was handed over mid-run: the row stays `Running`, the recovery sweep continues the tree. */
+export type RunQueuedRoot = (row: QueuedRootExecution) => Promise<QueuedRootEnd | undefined>;
 
 const STATUS_OF: Readonly<Record<ExecutionStatus, ExecutionRecordStatus>> = {
   [ExecutionStatus.Finished]: ExecutionRecordStatus.Answered,
@@ -68,11 +66,14 @@ const STATUS_OF: Readonly<Record<ExecutionStatus, ExecutionRecordStatus>> = {
 const failed: QueuedRootEnd = { kind: "ended", status: ExecutionRecordStatus.Failed };
 
 /** The row's end for a record that is not `queued` any more: what another path made of it. */
-async function endOfMoved(parts: QueuedRootParts, state: TreeState): Promise<QueuedRootEnd> {
+async function endOfMoved(
+  parts: QueuedRootParts,
+  state: TreeState,
+): Promise<QueuedRootEnd | undefined> {
   const status = (await rootRecordOf(parts.deps, state))?.status;
   const ended = Object.values(ExecutionRecordStatus).find((known) => known === status);
   // running or paused: another holder moves it, the recovery sweep continues it — the row is not this worker's to end
-  if (ended === undefined || LIVE.includes(ended)) return { kind: "left" };
+  if (ended === undefined || LIVE.includes(ended)) return undefined;
   return { kind: "ended", status: ended };
 }
 
@@ -169,7 +170,7 @@ async function runUnderLease(
   row: QueuedRootExecution,
   run: PreparedRoot,
   lease: HeldExecutionLease,
-): Promise<{ readonly end: QueuedRootEnd; readonly isMoving: boolean }> {
+): Promise<{ readonly end: QueuedRootEnd | undefined; readonly isMoving: boolean }> {
   const { deps } = parts;
   const { leases } = parts.cancel;
   const { state, contexts, input, turnId } = run;
@@ -222,7 +223,7 @@ export const queuedRootRunnerOf =
     } catch (error) {
       if (isHandedOver(error) || error instanceof ApplicationStoppingError) {
         isMoving = true;
-        return { kind: "left" };
+        return undefined;
       }
       // a failure of the pass is recorded by it; one before the pass (the budgets) ends the record here
       await failedStart(parts, prepared.state, error);

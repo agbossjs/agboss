@@ -81,7 +81,7 @@ export async function writeCancelRequest(
     /** The thread the cancel is of: its history row is written with the mark (#1341d). */
     readonly threadId?: string;
     /** `Stop` writes a stop request instead (#1341b) — with the mode of `request.mode`. */
-    readonly kind?: InterruptKind;
+    readonly kind?: InterruptKind | undefined;
   },
   options?: CancelRequestOptions,
 ): Promise<boolean> {

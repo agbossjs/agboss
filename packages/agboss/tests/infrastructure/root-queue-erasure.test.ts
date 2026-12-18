@@ -231,3 +231,34 @@ describe("#1614 AC4: a queued row marked erased is not claimable (in-memory)", (
     expect(await queue.claimNextQueued()).toBeUndefined();
   });
 });
+
+describe("#1614 AC1: the in-memory queue's rows and instances", () => {
+  it("AC1: a worker view of the queue claims as its own instance", async () => {
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryRootExecutionQueueRepository(new VirtualClock(), context, database);
+    const other = queue.asWorker("instance-2");
+    await queue.enqueue(queuedRoot("r-1"));
+
+    const claimed = await other.claimNextQueued();
+
+    expect(claimed).toMatchObject({ executionId: "r-1", instanceId: "instance-2" });
+    expect(
+      await other.completeByTenantIdAndExecutionId("default", "r-1", "answered" as never),
+    ).toBe(true);
+  });
+
+  it("AC1: a running row with no claim time is no claim: it is neither put back nor ended as one", async () => {
+    const database = new InMemoryDatabase();
+    const queue = new InMemoryRootExecutionQueueRepository(new VirtualClock(), context, database);
+    await queue.enqueue(queuedRoot("r-1"));
+    await queue.claimNextQueued();
+    const entry = [...database.rootQueue][0];
+    if (entry === undefined) throw new Error("a claimed row");
+    database.rootQueue.set(entry[0], { ...entry[1], claimedAt: undefined });
+
+    expect(await queue.requeueIfClaimed("default", "r-1", new Date(0))).toBe(false);
+    expect(await queue.completeIfClaimed("default", "r-1", new Date(0), "answered" as never)).toBe(
+      false,
+    );
+  });
+});

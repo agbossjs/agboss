@@ -68,7 +68,7 @@ export function queuedPayloadOf(
     iv,
   );
   cipher.setAAD(aadOf(site));
-  const body = Buffer.concat([cipher.update(json, "utf8"), cipher.final()]);
+  const body = Buffer.concat([cipher.update(Buffer.from(json)), cipher.final()]);
   return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64");
 }
 

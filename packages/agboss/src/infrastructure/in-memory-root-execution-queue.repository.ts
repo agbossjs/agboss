@@ -167,14 +167,19 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
   }
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
-    const running = [...this.database.rootQueue.entries()]
-      .filter(([key, root]) => root.status === ExecutionRecordStatus.Running && key > (after ?? ""))
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-    const page = running.slice(0, limit);
+    const running = new Map(
+      [...this.database.rootQueue].filter(
+        ([key, root]) => root.status === ExecutionRecordStatus.Running && key > (after ?? ""),
+      ),
+    );
+    // by key, as the code units of the text compare (the default sort), whatever order the rows were saved in
+    const keys = [...running.keys()].sort();
+    const page = keys.slice(0, limit);
     const last = page.at(-1);
     return Promise.resolve({
-      items: page.map(([, root]) => root),
-      ...(running.length > limit && last !== undefined ? { nextCursor: last[0] } : {}),
+      // Stryker disable next-line ArrayDeclaration: equivalent: every key of the page is a key of `running`, so the empty list is never read
+      items: page.flatMap((key) => running.get(key) ?? []),
+      ...(keys.length > limit && last !== undefined ? { nextCursor: last } : {}),
     });
   }
 

@@ -50,7 +50,7 @@ function keyedOutcome(
   for (const row of keyed(database, root)) {
     const stored = rootOf(row);
     const until = stored.idempotencyExpiresAt;
-    if (until !== null && until !== undefined && until.getTime() <= now) {
+    if (until instanceof Date && until.getTime() <= now) {
       cleared(database, stored);
       continue;
     }
@@ -76,10 +76,8 @@ export function savedRoot(
     const stored = rootOf(same);
     return stored.erased === true ? { kind: "erased" } : { kind: "replayed", row: stored };
   }
-  if (root.idempotencyKeyDigest !== undefined) {
-    const outcome = keyedOutcome(database, root, now);
-    if (outcome !== undefined) return outcome;
-  }
+  const outcome = keyedOutcome(database, root, now);
+  if (outcome !== undefined) return outcome;
   database.prepare(INSERT_SQL).run(...valuesOf(root));
   return {
     kind: "enqueued",

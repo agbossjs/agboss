@@ -22,35 +22,30 @@ export async function markedOnly(
 ): Promise<boolean> {
   const { deps } = parts;
   const records = await deps.turns.lastTurns(thread.tenantId, thread.threadId, 20);
-  const alive = records.filter(
-    (record) =>
-      (record.status === RUNNING || record.status === PAUSED) &&
-      record.workflow === deps.config.name &&
-      record.runId !== null,
+  const alive = records.flatMap((record) =>
+    (record.status === RUNNING || record.status === PAUSED) &&
+    record.workflow === deps.config.name &&
+    record.runId !== null
+      ? [{ runId: record.runId, startedVersion: record.configVersion ?? deps.config.version }]
+      : [],
   );
-  for (const record of alive) {
-    const runId = record.runId ?? "";
+  for (const { runId, startedVersion } of alive)
     await assertUndoReadable(
       deps,
-      {
-        runId,
-        threadId: thread.threadId,
-        tenantId: thread.tenantId,
-        startedVersion: record.configVersion ?? deps.config.version,
-      },
+      { runId, threadId: thread.threadId, tenantId: thread.tenantId, startedVersion },
       command,
     );
-  }
-  for (const record of alive)
+  for (const { runId } of alive)
     await writeCancelRequest(
       parts,
-      { tenantId: thread.tenantId, rootExecutionId: record.runId ?? "" },
+      { tenantId: thread.tenantId, rootExecutionId: runId },
       {
         requestedAt: parts.clock.now().toISOString(),
         ownerId: command.ownerId ?? null,
         reason: command.reason,
         threadId: thread.threadId,
-        ...(command.kind === undefined ? {} : { kind: command.kind, mode: command.mode }),
+        kind: command.kind,
+        mode: command.mode,
       },
     );
   return alive.length > 0;
