@@ -246,13 +246,17 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
       const template = await templateOf(ingress);
       await worker.ready();
       const records = worker.resolve(ExecutionRecordRepository);
-      vi.spyOn(records, "completeIfStatus").mockResolvedValueOnce(false);
+      const completed = vi.spyOn(
+        worker.resolve(RootExecutionQueueRepository),
+        "completeByTenantIdAndExecutionId",
+      );
+      const moved = vi.spyOn(records, "completeIfStatus").mockResolvedValueOnce(false);
 
       await template.queue.enqueue(rowOf(template, "r-moved"));
 
-      await poll(() => records.findByTenantIdAndRunId("default", "r-moved")).toMatchObject({
-        status: "queued",
-      });
+      await poll(() => moved.mock.calls.length).toBeGreaterThan(0);
+      await settle();
+      expect((await records.findByTenantIdAndRunId("default", "r-moved"))?.status).toBe("queued");
       await vi.waitFor(async () => {
         expect(
           await ingress
@@ -260,6 +264,7 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
             .acquire("default", "r-moved", seconds(30)),
         ).toBeDefined();
       });
+      expect(completed).not.toHaveBeenCalled();
       expect(await statusOf(template.queue, "r-moved")).toBe("running");
       expect(seen.actions).toHaveLength(0);
     },
@@ -330,6 +335,10 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
         await worker.ready();
         const records = worker.resolve(ExecutionRecordRepository);
         const found = records.findByTenantIdAndRunId.bind(records);
+        const completed = vi.spyOn(
+          worker.resolve(RootExecutionQueueRepository),
+          "completeByTenantIdAndExecutionId",
+        );
         const moved = vi.spyOn(records, "completeIfStatus").mockResolvedValueOnce(false);
         vi.spyOn(records, "findByTenantIdAndRunId").mockImplementation(async (...args) => {
           const turn = await found(...args);
@@ -351,6 +360,8 @@ export function rootWorkerCornerCases(makeTest: () => TestAPI<WorkflowFixtures>)
             ).toBeDefined();
           });
         await poll(() => statusOf(template.queue, "r-moved-by")).toBe(ended ?? "running");
+        if (ended === undefined) expect(completed).not.toHaveBeenCalled();
+        else expect(completed).toHaveBeenCalledWith("default", "r-moved-by", ended);
         expect(seen.actions).toHaveLength(0);
       },
     );

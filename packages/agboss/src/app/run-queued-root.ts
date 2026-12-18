@@ -1,5 +1,4 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
-import { ApplicationStoppingError } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
@@ -219,7 +218,7 @@ export const queuedRootRunnerOf =
     try {
       return await runUnderLease(parts, row, prepared, lease);
     } catch (error) {
-      if (isHandedOver(error) || error instanceof ApplicationStoppingError) {
+      if (isHandedOver(error)) {
         isHandedOverAway = true;
         return undefined;
       }
