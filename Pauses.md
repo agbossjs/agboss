@@ -1198,7 +1198,8 @@ instance, an expiry look on any instance, all read the new deadline from the rec
 ### Reassigning a pause to someone else (#946)
 
 The approver is on leave: the request must go to a deputy, and the agent or the step must not run again.
-`await app.reassignPause({ pauseId, assignees: ["deputy-3"] }, { actor })` — the `ownerId` for a thread
+`await app.reassignPause({ pauseId, assignees: ["deputy-3"] }, { actor })` (`target` and `channel` take the class or its
+component name, #1624) — the `ownerId` for a thread
 owner's pause: whoever may answer may reassign; `PauseCallerOptions`, as `setPauseTimeout` — moves the open pause
 to another addressee of **the same channel** and returns `PauseReassignment { pauseKey }`, the new pause's key.
 It is the same role's implementation that routes on `assignee` (a Slack user, an address, a queue): no other
