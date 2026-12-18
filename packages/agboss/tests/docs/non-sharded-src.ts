@@ -310,6 +310,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/storage/standalone-storage.ts"],
   ),
   ...reviewed(
+    "the application's rules read off its assembled workflows (#1661): only lists the three families — the `runTtl` rules (run-ttl, assembly-rules), the idempotency-key rule and the carrier rules — each decided in its own file; covered by tests/flow/analyse/run-ttl-rules.test.ts and the assembly tests of the other two",
+    ["src/application/assembled-rules.ts"],
+  ),
+  ...reviewed(
     "the checks that a profile's names (memories, toolApprovals, externalTasks) exist once the workflows are assembled (#1318c): a name nothing has is a ProfileError at start; the values themselves are applied by the assembly (the memory, the pause deadline) and the limits by the sharded budget rules; covered by tests/config/shelves.test.ts and pause-shelves.test.ts",
     ["src/application/profile-checks.ts"],
   ),

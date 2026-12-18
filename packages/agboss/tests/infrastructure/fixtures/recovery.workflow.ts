@@ -34,7 +34,7 @@ import {
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { createSqliteTurnStore, type BuildStore, type Turn } from "../../../src/turns/index.js";
 import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
-import { hours, seconds, type Milliseconds, days } from "../../../src/units/index.js";
+import { days, hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
@@ -124,13 +124,7 @@ export class Query {
 }
 
 /** A step: counted, so a test sees whether it ran again. */
-@Tool({
-  name: "step-tool",
-  description: "Takes a step",
-  effect: "read-only",
-  input: Query,
-  output: Query,
-})
+@Tool({ name: "step-tool", description: "Takes a step", effect: "read-only", input: Query, output: Query })
 export class Step {
   execute(input: Query): Promise<Query> {
     seen.steps.push(input.text);
@@ -142,8 +136,7 @@ export class Step {
 @Tool({
   name: "hold-tool",
   description: "Waits",
-  effect: "at-least-once",
-  reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -345,7 +338,9 @@ export class RecoveryMemory {}
     tools: { maxToolCalls: 8 },
   },
   memory: RecoveryMemory,
-  flow: [onStart(OrderWorkflowStart).toAgent(Clerk).toFinish(ReceiptWorkflowFinish)],
+  flow: [onStart(OrderWorkflowStart)
+    .toAgent(Clerk)
+    .toFinish(ReceiptWorkflowFinish)],
 })
 export class RecoveryWorkflow {}
 
