@@ -15,65 +15,81 @@ import { decoratorOptionsOf, stringOf, unwrapped, valueOf } from "./source-diges
  */
 
 const SKIPPED = new Set(["node_modules", "dist", ".git", ".stryker-tmp", "coverage"]);
-const NODE_DECORATORS: ReadonlySet<string> = new Set(["Agent", "Router"]);
+const NODE_DECORATORS: ReadonlySet<string | undefined> = new Set(["Agent", "Router"]);
 /** No source file this big is a suite or a component. */
 const MAX_BYTES = 1_000_000;
 
-/** What the files say: the name each node class is declared with, and the class each suite targets. */
+/** Where the text is read from: the working tree under `root`, or — with a ref — the tree of that ref in git, under the same folder. */
+export interface SuiteSource {
+  readonly root: string;
+  readonly cwd: string;
+  readonly ref?: string | undefined;
+}
+
+/** What the files say: the name each node class is declared with (`null` when two are alike), and the class each suite targets. */
 interface Found {
   readonly names: Map<string, string | null>;
   readonly targets: Map<string, string>;
 }
 
-const decoratorsOf = (node: ts.ClassDeclaration): readonly ts.Decorator[] =>
-  ts.getDecorators(node) ?? [];
-
-const calleeOf = (decorator: ts.Decorator): string | undefined => {
+/** The name of the function a decorator calls, when it is called by a plain name: `@Agent({ … })`. */
+function calleeOf(decorator: ts.Decorator): string | undefined {
   const call = decorator.expression;
   return ts.isCallExpression(call) && ts.isIdentifier(call.expression)
     ? call.expression.text
     : undefined;
-};
+}
 
-/** The class an `@EvalSuite` names as its `target`, when it is written as a plain name. */
-function targetNameOf(options: ts.ObjectLiteralExpression): string | undefined {
+/** A suite's `target`, when it is written as a plain name: `@EvalSuite({ name, target: RefundAgent })`. */
+function readSuite(name: string, options: ts.ObjectLiteralExpression, found: Found): void {
   const target = valueOf(options, "target");
   const inner = target === undefined ? undefined : unwrapped(target);
-  return inner !== undefined && ts.isIdentifier(inner) ? inner.text : undefined;
+  if (inner !== undefined && ts.isIdentifier(inner)) found.targets.set(name, inner.text);
 }
 
 /** What one decorator says: a suite's target by the suite's name, or a node class's name. */
 function readDecorator(decorator: ts.Decorator, className: string, found: Found): void {
   const callee = calleeOf(decorator);
   const options = decoratorOptionsOf(decorator);
-  const name = options === undefined ? undefined : stringOf(valueOf(options, "name"));
-  if (callee === undefined || options === undefined || name === undefined) return;
-  if (callee === "EvalSuite") {
-    const target = targetNameOf(options);
-    if (target !== undefined) found.targets.set(name, target);
-  } else if (NODE_DECORATORS.has(callee)) {
+  if (options === undefined) return;
+  const name = stringOf(valueOf(options, "name"));
+  if (name === undefined) return;
+  if (callee === "EvalSuite") readSuite(name, options, found);
+  if (NODE_DECORATORS.has(callee))
     found.names.set(className, found.names.has(className) ? null : name);
-  }
 }
 
-function readClass(statement: ts.ClassDeclaration, found: Found): void {
-  if (statement.name === undefined) return;
-  for (const decorator of decoratorsOf(statement))
-    readDecorator(decorator, statement.name.text, found);
-}
+type NamedClass = ts.ClassDeclaration & { readonly name: ts.Identifier };
+
+const isNamedClass = (statement: ts.Statement): statement is NamedClass =>
+  ts.isClassDeclaration(statement) && statement.name !== undefined;
 
 /** Reads one file: node classes by class name (`null` when two are alike), suites by name. */
-function readFile(text: string, found: Found): void {
-  const source = ts.createSourceFile("file.ts", text, ts.ScriptTarget.Latest, false);
-  for (const statement of source.statements)
-    if (ts.isClassDeclaration(statement)) readClass(statement, found);
+function readFile(file: string, text: string): Found {
+  const found: Found = { names: new Map(), targets: new Map() };
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  for (const statement of source.statements.filter(isNamedClass))
+    for (const decorator of ts.getDecorators(statement) ?? [])
+      readDecorator(decorator, statement.name.text, found);
+  return found;
+}
+
+/** What several files say together: a class name two of them declare is alike for none. */
+function merged(files: readonly Found[]): Found {
+  const all: Found = { names: new Map(), targets: new Map() };
+  for (const one of files) {
+    for (const [className, name] of one.names)
+      all.names.set(className, all.names.has(className) ? null : name);
+    for (const [suite, target] of one.targets) all.targets.set(suite, target);
+  }
+  return all;
 }
 
 /** The `.ts` files under a folder of the working tree. */
 function filesOnDisk(dir: string): readonly string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (SKIPPED.has(entry.name)) return [];
     const path = join(dir, entry.name);
+    if (SKIPPED.has(entry.name)) return [];
     if (entry.isDirectory()) return filesOnDisk(path);
     return entry.isFile() && entry.name.endsWith(".ts") && statSync(path).size <= MAX_BYTES
       ? [path]
@@ -81,38 +97,32 @@ function filesOnDisk(dir: string): readonly string[] {
   });
 }
 
-/** `suite-policy:<suite>` → the node its target is, from the text of the tree at `ref`, or of the working tree under `root`. */
-export function baseSuiteNodesOf(input: {
-  readonly cwd: string;
-  readonly root: string;
-  readonly ref: string | undefined;
-  /** The project's folder from the top of the repository (`""` for the top); with a ref only. */
-  readonly rootFromTop: string;
-}): ReadonlyMap<string, readonly string[]> {
-  const found: Found = { names: new Map(), targets: new Map() };
+/** The text of every `.ts` file of the source, by its name; throws when one cannot be read. */
+function textsOf(source: SuiteSource): readonly (readonly [string, string])[] {
+  const { ref, cwd } = source;
+  if (ref === undefined)
+    return filesOnDisk(source.root).map((file) => [file, readFileSync(file, "utf8")] as const);
+  const top = fromTop(source.cwd, source.root);
+  const prefix = top === "" ? "" : `${top}/`;
+  const listed = runTrustedGit(cwd, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", ref]);
+  return listed
+    .split("\0")
+    .filter((file) => file.endsWith(".ts") && file.startsWith(prefix))
+    .filter((file) => !file.split("/").some((part) => SKIPPED.has(part)))
+    .map((file) => [file, runTrustedGit(cwd, ["show", `${ref}:${file}`])] as const);
+}
+
+/** `suite-policy:<suite>` → the node its target is, from the text of the source; nothing at all when the text cannot be read. */
+export function baseSuiteNodesOf(source: SuiteSource): ReadonlyMap<string, readonly string[]> {
+  let files: readonly Found[];
   try {
-    if (input.ref === undefined) {
-      for (const file of filesOnDisk(input.root)) readFile(readFileSync(file, "utf8"), found);
-    } else {
-      const prefix = input.rootFromTop === "" ? "" : `${input.rootFromTop}/`;
-      const listed = runTrustedGit(input.cwd, [
-        "ls-tree",
-        "-r",
-        "-z",
-        "--name-only",
-        "--full-tree",
-        input.ref,
-      ]);
-      for (const file of listed.split("\0")) {
-        if (!file.endsWith(".ts") || !file.startsWith(prefix)) continue;
-        if (file.split("/").some((part) => SKIPPED.has(part))) continue;
-        readFile(runTrustedGit(input.cwd, ["show", `${input.ref}:${file}`]), found);
-      }
-    }
+    files = textsOf(source).map(([file, text]) => readFile(file, text));
   } catch {
-    // nothing readable is nothing resolved: a scope that names nodes then fails closed
+    // nothing readable, or a file the parser cannot take (a stack of ten thousand brackets), is nothing resolved: a scope that
+    // names nodes then fails closed, and none of what was read before it counts
     return new Map();
   }
+  const found = merged(files);
   return new Map(
     [...found.targets].flatMap(([suite, target]) => {
       const name = found.names.get(target);
@@ -128,10 +138,4 @@ export const baseNodesForGate = (
   context: Pick<CommandContext, "io">,
   ref: string | undefined,
   root: string,
-): ReadonlyMap<string, readonly string[]> =>
-  baseSuiteNodesOf({
-    cwd: context.io.cwd,
-    root,
-    ref,
-    rootFromTop: ref === undefined ? "" : fromTop(context.io.cwd, root),
-  });
+): ReadonlyMap<string, readonly string[]> => baseSuiteNodesOf({ root, cwd: context.io.cwd, ref });

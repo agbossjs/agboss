@@ -33,8 +33,10 @@ export function scopeProblemsOf(intent: IntentChange): readonly string[] {
     ...(cases?.length === 0
       ? ["its scope.cases is empty: omit cases to cover every matching case, or name at least one"]
       : []),
-    ...repeatedOf(nodes ?? []).map((one) => `its scope.nodes names ${one} more than once`),
-    ...repeatedOf((cases ?? []).map(normalizeCaseItemId)).map(
+    ...(nodes === undefined ? [] : repeatedOf(nodes)).map(
+      (one) => `its scope.nodes names ${one} more than once`,
+    ),
+    ...(cases === undefined ? [] : repeatedOf(cases.map(normalizeCaseItemId))).map(
       (one) => `its scope.cases names ${one} more than once`,
     ),
   ];
@@ -43,7 +45,7 @@ export function scopeProblemsOf(intent: IntentChange): readonly string[] {
 /** What an item is, for the scope of an intent change (#1589): what it was when the base signed it. */
 export interface IntentTarget {
   /** The ledger item id: `case:<suite>/<case>` or `suite-policy:<suite>`. */
-  readonly itemId?: string;
+  readonly itemId?: string | undefined;
   /** The cohorts of the item when it was signed (`["*"]` when unrecorded). */
   readonly cohorts: readonly string[];
   /** The nodes of the item when it was signed; `undefined` when nobody recorded them and they cannot be resolved. */
