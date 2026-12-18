@@ -15,7 +15,7 @@ export const pausedErrorOf = (
   new ExecutionPausedError({
     message: `thread "${threadId}" was paused`,
     ...(reason === undefined ? {} : { details: { reason } }),
-    ...(cause === undefined ? {} : { cause }),
+    cause,
   });
 
 /**

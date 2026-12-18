@@ -24,6 +24,7 @@ import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { isFencedHolder } from "../../src/app/fenced-holder.js";
+import { pausedErrorOf } from "../../src/app/paused-tree.js";
 
 const ended = vi.hoisted(() => ({ end: vi.fn() }));
 vi.mock("../../src/app/ended-tree.js", async (importOriginal) => ({
@@ -670,10 +671,25 @@ describe("#1694: a holder whose token a pause or a hold fenced", () => {
     leases.hold.mockResolvedValue(undefined as never);
     const before = ended.end.mock.calls.length;
 
-    await expect(endedAnew(parts, STATE, parking as never)).rejects.toBeInstanceOf(
-      ExecutionLeaseLostError,
+    const handedOver = await endedAnew(parts, STATE, parking as never).catch(
+      (error: unknown) => error,
     );
+    expect(handedOver).toBeInstanceOf(ExecutionLeaseLostError);
+    expect(handedOver).toMatchObject({ rootExecutionId: "root-1" });
     expect(parking.release).toHaveBeenCalledOnce();
     expect(ended.end.mock.calls).toHaveLength(before);
+  });
+});
+
+describe("#1694: the pause a fenced holder parks with", () => {
+  it("#1694 carries what ended its run as its cause, and none when it was given none", () => {
+    const cancel = new Error("cancelled");
+
+    const parked = pausedErrorOf("thread-1", undefined, cancel);
+    const plain = pausedErrorOf("thread-1");
+
+    expect(parked.cause).toBe(cancel);
+    expect(parked.message).toBe('thread "thread-1" was paused');
+    expect(Object.hasOwn(plain, "cause")).toBe(false);
   });
 });
