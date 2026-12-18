@@ -155,7 +155,10 @@ function sharedOf(
   const { bounds } = shared;
   if (bounds === undefined) return { shared, dryRun: undefined };
   bounds.routesDryRun = true;
-  return { shared, dryRun: dryRunHostOf({ ...own, instances: undefined, database: undefined }, bounds) };
+  return {
+    shared,
+    dryRun: dryRunHostOf({ ...own, instances: undefined, database: undefined }, bounds),
+  };
 }
 
 async function builtOn(

@@ -170,7 +170,8 @@ export function boundedStoreOf<T extends object>(
     get(production, property) {
       // a dry run (#1620, ADR-0046) of this very application is answered by its own overlay of the store
       const run = parts.routesDryRun === true ? currentDryRunScope() : undefined;
-      const target = (run?.owner === parts ? run.overlay(contract, production) : undefined) ?? production;
+      const target =
+        (run?.owner === parts ? run.overlay(contract, production) : undefined) ?? production;
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function" || typeof property !== "string") return value;
       if (property === "constructor" || HOOKS.has(property)) return value;

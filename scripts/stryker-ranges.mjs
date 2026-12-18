@@ -46,6 +46,8 @@ export function dryRunShard() {
     configFile: "vitest.mutation-dry-run.config.ts",
     mutate: [
       "src/app/dry-run-registry.ts",
+      "src/app/simulate-types.ts",
+      "src/core/error-families/simulation-errors.ts",
       "src/app/dry-run-scope.ts",
       "src/app/dry-run-seams.ts",
       "src/app/dry-run-service.ts",

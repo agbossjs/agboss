@@ -19,7 +19,9 @@ export async function executedDry<TOutput>(
   if (host === undefined)
     throw new TypeError("a dry run needs an application instance: this app was not built with one");
   const { dryRun, ...call } = options;
-  const scope = new DryRunScope(host.owner, resolvedDryRun(dryRun), host.overlays, () => clock.now());
+  const scope = new DryRunScope(host.owner, resolvedDryRun(dryRun), host.overlays, () =>
+    clock.now(),
+  );
   const result = await inDryRun(scope, () => run(call));
   return { ...result, simulation: await scope.report() } as SimulatedExecutionOutput<TOutput>;
 }

@@ -22,15 +22,7 @@ export type DryRunResolution =
 
 /** The seam an intercepted write went through. */
 export type SimulatedEffectKind =
-  | "tool"
-  | "action"
-  | "run-once"
-  | "send-once"
-  | "fenced"
-  | "mcp"
-  | "a2a"
-  | "rag-write"
-  | "channel";
+  "tool" | "action" | "run-once" | "send-once" | "fenced" | "mcp" | "a2a" | "rag-write" | "channel";
 
 /** One intercepted write: where, what it was called with (masked) and how it was answered. */
 export interface SimulatedEffectEntry {
@@ -75,8 +67,7 @@ export interface SimulationReport {
 
 /** A mock: the value itself, or a function of the call's input. */
 export type DryRunMockValue<TIn = unknown, TOut = unknown> =
-  | TOut
-  | ((input: TIn) => TOut | Promise<TOut>);
+  TOut | ((input: TIn) => TOut | Promise<TOut>);
 
 /** The caller's answers for writes, by component. */
 export interface DryRunMocks {
