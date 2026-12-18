@@ -64,10 +64,13 @@ export const inMemoryStores = (): StoreSet => ({
   executionHistory: inMemoryTarget(
     ({ database }) => new InMemoryExecutionHistoryRepository(database),
   ),
-  executionLease: inMemoryTarget(
-    ({ storeClock, application, database }) =>
-      new InMemoryExecutionLeaseRepository(storeClock, application, database),
-  ),
+  executionLease: {
+    ...inMemoryTarget(
+      ({ storeClock, application, database }) =>
+        new InMemoryExecutionLeaseRepository(storeClock, application, database),
+    ),
+    capabilities: [StoreCapability.EndedTreeMetadataGc],
+  },
   executionAuditLog: inMemoryTarget(
     ({ database }) => new InMemoryExecutionAuditLogRepository(database),
   ),
@@ -114,10 +117,13 @@ export const sqliteStores = (): StoreSet => ({
   executionHistory: sqliteTarget(
     ({ connection }) => new SqliteExecutionHistoryRepository(connection()),
   ),
-  executionLease: sqliteTarget(
-    ({ storeClock, application, connection }) =>
-      new SqliteExecutionLeaseRepository(connection(), storeClock, application),
-  ),
+  executionLease: {
+    ...sqliteTarget(
+      ({ storeClock, application, connection }) =>
+        new SqliteExecutionLeaseRepository(connection(), storeClock, application),
+    ),
+    capabilities: [StoreCapability.EndedTreeMetadataGc],
+  },
   executionAuditLog: sqliteTarget(
     ({ connection }) => new SqliteExecutionAuditLogRepository(connection()),
   ),

@@ -4,7 +4,7 @@ import type { ExecutionTree } from "../../../src/infrastructure/execution-tree.r
 import type { TreeKeys } from "../../../src/infrastructure/execution-erasure.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { treeKeyOf } from "../../../src/infrastructure/in-memory-database.js";
-import { executionLeaseContract } from "../../../src/testing/contracts/index.js";
+import { executionLeaseContract, StoreCapability } from "../../../src/testing/contracts/index.js";
 import { inMemoryTarget } from "../../infrastructure/contracts/store-kinds.js";
 
 /** Phase 2 of an erasure that marks the tree erased but writes its hold back. */
@@ -28,4 +28,5 @@ executionLeaseContract({
       new HoldKeepingLeases(storeClock, application, database),
   ),
   name: "a lease store whose erasure keeps the framework's hold",
+  capabilities: [StoreCapability.EndedTreeMetadataGc],
 });
