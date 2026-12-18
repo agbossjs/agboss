@@ -440,6 +440,9 @@ export interface StoreSet {
 }
 
 // @public
+export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
+
+// @public
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";
 
 // @public
