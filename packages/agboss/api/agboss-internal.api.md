@@ -1622,10 +1622,12 @@ export const executionFieldsOf: (type: ExecutionContextClass, raw: unknown) => C
 
 // @public
 export class ExecutionObserverManager extends ObserverHookCalls implements Required<ExecutionObserver> {
-    constructor(observers: readonly ExecutionObserver[], onFailure?: ObserverFailure, mask?: EventMask, builtIn?: readonly ExecutionObserver[], unknownCosts?: UnknownCostTally | undefined);
+    constructor(observers: readonly ExecutionObserver[], onFailure?: ObserverFailure, mask?: EventMask, builtIn?: readonly ExecutionObserver[], unknownCosts?: UnknownCostTally | undefined,
+    meters?: CallMeters | undefined);
     // (undocumented)
     protected each<TEvent>(hook: ObserverHook, event: TEvent, call: (observer: ExecutionObserver, event: TEvent) => Promise<void> | void): Promise<void>;
     masked(mask: EventMask): ExecutionObserverManager;
+    readonly meters?: CallMeters | undefined;
     // (undocumented)
     onActionEnd(event: ActionEndEvent): Promise<void>;
     // (undocumented)
@@ -3055,6 +3057,91 @@ export interface MessageErrorOptions extends AGBossErrorOptions {
 }
 
 // @public
+export enum MetricKind {
+    Counter = "counter",
+    Histogram = "histogram",
+    ObservableGauge = "observable-gauge"
+}
+
+// @public
+export const METRICS: {
+    readonly noticesWaiting: MetricSpec;
+    readonly noticesDead: MetricSpec;
+    readonly channelDeliveries: MetricSpec;
+    readonly channelDeliveryDuration: MetricSpec;
+    readonly channelInbound: MetricSpec;
+    readonly channelInboundDuration: MetricSpec;
+    readonly ragRetrievals: MetricSpec;
+    readonly ragRetrievalDuration: MetricSpec;
+    readonly ragRetrievalResults: MetricSpec;
+    readonly ragReranks: MetricSpec;
+    readonly ragRerankDuration: MetricSpec;
+    readonly modelCalls: MetricSpec;
+    readonly modelCallDuration: MetricSpec;
+    readonly modelTtft: MetricSpec;
+    readonly modelTokens: MetricSpec;
+    readonly modelSpend: MetricSpec;
+    readonly modelQueueWaiting: MetricSpec;
+    readonly modelQueueWait: MetricSpec;
+    readonly modelRateLimitThrottles: MetricSpec;
+    readonly modelCircuitState: MetricSpec;
+    readonly modelCircuitTransitions: MetricSpec;
+    readonly modelFallbacks: MetricSpec;
+    readonly heldExecutionsByReason: MetricSpec;
+    readonly oldestHeldExecutionAge: MetricSpec;
+    readonly holdPolicyActions: MetricSpec;
+    readonly unknownCosts: MetricSpec;
+    readonly unknownCostsUnrecorded: MetricSpec;
+    readonly storeCallsTimedOut: MetricSpec;
+    readonly resumeSkippedNewerFormat: MetricSpec;
+    readonly compensations: MetricSpec;
+    readonly pausesOpened: MetricSpec;
+    readonly pausesClosed: MetricSpec;
+    readonly pausesTimeToAnswer: MetricSpec;
+    readonly pausesTimeoutChanged: MetricSpec;
+    readonly pausesReassigned: MetricSpec;
+    readonly pausesAnswersNotTaken: MetricSpec;
+    readonly pausesPollFailed: MetricSpec;
+    readonly executionsHeld: MetricSpec;
+    readonly heldExecutions: MetricSpec;
+    readonly executionActiveDuration: MetricSpec & {
+        readonly buckets: readonly number[];
+    };
+    readonly executionOutputTokens: MetricSpec & {
+        readonly buckets: readonly number[];
+    };
+    readonly executionSpend: MetricSpec & {
+        readonly buckets: readonly number[];
+    };
+    readonly executionSoftLimitExceeded: MetricSpec;
+    readonly instanceBuild: MetricSpec;
+    readonly childrenQueued: MetricSpec;
+    readonly childrenRunning: MetricSpec;
+    readonly oldestQueued: MetricSpec;
+    readonly slotLimit: MetricSpec;
+    readonly slotsBusy: MetricSpec;
+    readonly slotsFree: MetricSpec;
+    readonly stepsWaiting: MetricSpec;
+    readonly leasesHeld: MetricSpec;
+    readonly takeovers: MetricSpec;
+    readonly handedOver: MetricSpec;
+    readonly executionsEnded: MetricSpec;
+};
+
+// @public
+export interface MetricSpec {
+    readonly buckets?: readonly number[];
+    // (undocumented)
+    readonly description: string;
+    // (undocumented)
+    readonly kind: MetricKind;
+    readonly labels: readonly string[];
+    // (undocumented)
+    readonly name: string;
+    readonly unit: string;
+}
+
+// @public
 export function migratedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv, options: StorageMigrationOptions): Promise<DatabaseMigrationRun | undefined>;
 
 // @public
@@ -3250,6 +3337,38 @@ export function notAppendedFindings(baseText: string, currentText: string): read
 
 // @public
 export const notCountedLine: () => string;
+
+// @public
+export interface ObservabilityFacts {
+    // (undocumented)
+    readonly applicationName: string;
+    // (undocumented)
+    readonly applicationVersion: string;
+    // (undocumented)
+    readonly channels: readonly string[];
+    // (undocumented)
+    readonly models: readonly string[];
+    // (undocumented)
+    readonly providers: readonly {
+        readonly name: string;
+        readonly hasCircuitBreaker: boolean;
+        readonly hasRateLimit: boolean;
+    }[];
+    // (undocumented)
+    readonly rags: readonly {
+        readonly name: string;
+        readonly reranker?: string;
+    }[];
+    // (undocumented)
+    readonly workflows: readonly {
+        readonly name: string;
+        readonly starts: readonly string[];
+        readonly hasSoftLimits: boolean;
+    }[];
+}
+
+// @public
+export function observabilityFactsOf(assembled: AssembledApplication): ObservabilityFacts;
 
 // @public
 export interface ObservedExecution {
@@ -5620,6 +5739,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "workflows".
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/application/execution-history-store.ts - (ae-undocumented) Missing documentation for "history".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "applicationName".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "applicationVersion".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "workflows".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "providers".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "models".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "rags".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "channels".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "owner".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "path".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "reference".
@@ -6289,6 +6415,9 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "assembled".
 // src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "env".
 // src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "cwd".
+// src/metrics/metric-spec.ts - (ae-undocumented) Missing documentation for "name".
+// src/metrics/metric-spec.ts - (ae-undocumented) Missing documentation for "kind".
+// src/metrics/metric-spec.ts - (ae-undocumented) Missing documentation for "description".
 // src/models/problems.ts - (ae-undocumented) Missing documentation for "problemLine".
 // src/models/resolve.ts - (ae-undocumented) Missing documentation for "providers".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "model".

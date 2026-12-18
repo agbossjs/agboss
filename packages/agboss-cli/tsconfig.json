@@ -19,6 +19,7 @@
     "vitest.mutation-raw-console.config.ts",
     "vitest.mutation-expectations.config.ts",
     "vitest.mutation-stream.config.ts",
+    "vitest.mutation-observability.config.ts",
     "vitest.mutation-supply-chain.config.ts",
     "vitest.mutation-trust-baseline.config.ts",
     "vitest.mutation-trust-approvals.config.ts",

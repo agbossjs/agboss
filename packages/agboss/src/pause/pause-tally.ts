@@ -1,4 +1,13 @@
 import type { PauseRecord } from "../infrastructure/pause-record.js";
+import type { ChannelKind, ChannelOutcome } from "../metrics/channel-metric-specs.js";
+
+/** One outbound call to a `@Channel` that ended (#1612): which channel, what it was asked, how it ended, how long it took. */
+export interface ChannelDeliveryReport {
+  readonly channel: string;
+  readonly kind: ChannelKind;
+  readonly outcome: ChannelOutcome;
+  readonly seconds: number;
+}
 
 /**
  * Where a pause's applied changes are counted (#943): the instance that applied a change tells its
@@ -19,6 +28,8 @@ export interface PauseTally {
   answerNotTaken(pause: PauseRecord): void;
   /** A poll of the pause's channel failed (a throw, a timeout, a bad outcome; #1492): it is retried with a growing pause. */
   pollFailed(pause: PauseRecord): void;
+  /** A call to a channel — an ask, a notice, a poll — ended (#1612). */
+  delivered(report: ChannelDeliveryReport): void;
 }
 
 /** The tally of a seam, when the application counts (a meter provider was given). */

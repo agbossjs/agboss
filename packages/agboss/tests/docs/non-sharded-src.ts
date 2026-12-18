@@ -1143,6 +1143,24 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/metrics/instance-metrics.ts"],
   ),
   ...reviewed("the metrics: read-only", ["src/metrics/pause-metrics.ts"]),
+  ...reviewed(
+    "#1612: declares the names, units, labels and bounds of the model, RAG and channel metrics, and the types of what reports to them; the facts the generated artifacts are made of are read from the assembly, covered by tests/metrics/model-provider-metrics.test.ts and the CLI's tests/cli/observability-*.test.ts",
+    [
+      "src/metrics/model-metric-specs.ts",
+      "src/metrics/rag-metric-specs.ts",
+      "src/metrics/channel-metric-specs.ts",
+      "src/metrics/call-meters.ts",
+      "src/application/observability-facts.ts",
+    ],
+  ),
+  ...reviewed(
+    "#1612: wiring that hands what exists to the meters — the internal entry's re-exports, the usage listener a model call's record is told to, the chat, decision and embedding clients counted on the instance's meters; the figures themselves are in the `metrics` shard; covered by tests/metrics/model-provider-metrics.test.ts",
+    [
+      "src/application/internal-application.ts",
+      "src/finops/usage-listener.ts",
+      "src/llm/metered-clients.ts",
+    ],
+  ),
   ...reviewed("declares the names, units and labels of the metrics", [
     "src/metrics/metric-catalog.ts",
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit

@@ -1285,6 +1285,24 @@ export interface ChannelHandler<TTarget> {
 }
 
 // @public
+export type ChannelInboundOutcome = "accepted" | "duplicate" | "ignored" | "unauthorized" | "failed";
+
+// @public
+export interface ChannelInboundReport {
+    // (undocumented)
+    readonly channel: string;
+    // (undocumented)
+    readonly durationSeconds: number;
+    // (undocumented)
+    readonly outcome: ChannelInboundOutcome;
+    // (undocumented)
+    readonly transport: ChannelInboundTransport;
+}
+
+// @public
+export type ChannelInboundTransport = "webhook" | "socket" | "bot-poll";
+
+// @public
 export type ChannelInterpretation<TOutput = never> = UnderstoodChannelInterpretation<TOutput> | NotUnderstoodChannelInterpretation;
 
 // @public
@@ -9091,6 +9109,9 @@ export interface ReplyResumeRequest {
 }
 
 // @public
+export function reportChannelInbound(app: object, report: ChannelInboundReport): void;
+
+// @public
 export interface RerankEndEvent extends RerankStartEvent {
     readonly costUsd: Usd;
     // (undocumented)
@@ -13283,6 +13304,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/mesh/mesh.decorator.ts - (ae-undocumented) Missing documentation for "name".
 // src/mesh/mesh.decorator.ts - (ae-undocumented) Missing documentation for "description".
 // src/mesh/mesh.decorator.ts - (ae-undocumented) Missing documentation for "peers".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "channel".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "transport".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "durationSeconds".
 // src/models/circuit-breaker.ts - (ae-undocumented) Missing documentation for "message".
 // src/models/circuit-breaker.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/models/circuit-breaker.ts - (ae-undocumented) Missing documentation for "cause".

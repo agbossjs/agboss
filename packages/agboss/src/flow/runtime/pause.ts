@@ -13,7 +13,8 @@ import {
   type PauseRecord,
 } from "../../infrastructure/pause-record.js";
 import type { PauseChannel, PauseTarget } from "./pause-channel.js";
-import { sendOnce } from "./pause-send.js";
+import { sendOnce, type Sent } from "./pause-send.js";
+import { timedDelivery } from "../../metrics/delivery-timing.js";
 import { PauseExpirySignal } from "./pause-expiry-failure.js";
 import { assertSameQuestion, deciderOf, livePauseAfter } from "./pause-chain.js";
 import { noticesWritten, recipientsIn } from "../../pause/index.js";
@@ -201,11 +202,25 @@ async function sentOnce(site: PauseStepSite, pause: PauseRecord): Promise<StepAn
   // finds that channel; this step's own target does not have it — never mark it sent unasked
   if (pause.channel !== undefined && channelOfPause(target, pause) === undefined) return undefined;
   await site.onSend();
-  const sent = await sendOnce(channelOfPause(target, pause), pause, site.signal, {
-    frame: site.frame,
-    clock: site.clock,
-    interruption: site.signal,
-  });
+  const channel = channelOfPause(target, pause);
+  const asked = (): Promise<Sent> =>
+    sendOnce(channel, pause, site.signal, {
+      frame: site.frame,
+      clock: site.clock,
+      interruption: site.signal,
+    });
+  // an owner's pause with no channel asks nobody: there is no delivery to count (#1612)
+  const sent =
+    channel === undefined
+      ? await asked()
+      : await timedDelivery(
+          pauseTallyOf(site),
+          site.clock,
+          { channel: channel.name, kind: "ask" },
+          asked,
+          (value) => ("decision" in value ? "decided" : "await-reply"),
+          site.signal,
+        );
   if ("decision" in sent) return answeredAtOnce(site, pause, sent.decision);
   const recipients = recipientsIn(site, pause);
   const isPending = await pauses.markSentByTenantIdAndPauseId(

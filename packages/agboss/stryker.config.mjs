@@ -155,6 +155,24 @@ export const SHARDS = {
       "src/a2a/client/a2a-call-record.ts",
     ],
   },
+  // #1612: the provider, RAG and channel metrics — what a call, a retrieval, a rerank and a delivery tell the meters,
+  // the `model` label's bound, the breaker's state set and the call's outcome read from its failure
+  metrics: {
+    configFile: "vitest.mutation-metrics.config.ts",
+    mutate: [
+      "src/metrics/model-metrics.ts",
+      "src/metrics/model-gauges.ts",
+      "src/metrics/rag-metrics.ts",
+      "src/metrics/channel-meters.ts",
+      "src/metrics/channel-metrics.ts",
+      "src/metrics/guarded-metric.ts",
+      "src/models/calls/call-outcome.ts",
+      "src/models/calls/metered-call.ts",
+      "src/models/calls/operation-scope.ts",
+      "src/metrics/delivery-timing.ts",
+      "src/rag/metered-retrieval.ts",
+    ],
+  },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
   // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks

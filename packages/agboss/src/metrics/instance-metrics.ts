@@ -24,6 +24,12 @@ import { executionMetersOn } from "./execution-figures.js";
 import type { ExpectationRecorderParts } from "../application/expectation-reservoir.js";
 import { HeldLeaseTally } from "./held-lease-tally.js";
 import { heldGaugesOf } from "./held-metrics.js";
+import type { CallMeters } from "./call-meters.js";
+import type { ChannelInboundReport } from "./channel-metrics.js";
+import { channelInboundOn } from "./channel-meters.js";
+import { modelGaugesOf, type BreakerReading } from "./model-gauges.js";
+import { countUsageOfCurrentStep, modelMetersOn } from "./model-metrics.js";
+import { ragMetersOn } from "./rag-metrics.js";
 
 /**
  * An application instance's metrics (#485), on the `Meter` of the `meterProvider` given to
@@ -50,6 +56,20 @@ export interface MetricSources {
   readonly stepSlots?: StepCapacity | undefined;
   /** The build the instance runs (#1461); none = an unattested one. */
   readonly build?: StartedBuild | undefined;
+  /** What the provider, RAG and channel metrics are bounded by and read (#1612); absent: none declared. */
+  readonly declared?: DeclaredForMetrics | undefined;
+}
+
+/** What the application declares that the provider and channel metrics are bounded by or read (#1612). */
+export interface DeclaredForMetrics {
+  /** Its models: primary, fallback and those of the active profile; any other string is `other`. */
+  readonly models: ReadonlySet<string>;
+  /** Its `@Channel` names: any other inbound channel is `unknown`. */
+  readonly channels: ReadonlySet<string>;
+  /** Its providers' breakers, read from the shared store at collection. */
+  readonly breakers: readonly BreakerReading[];
+  /** The calls waiting in each provider's queue now. */
+  readonly waiting: () => ReadonlyMap<string, number>;
 }
 
 /** The labels of the build gauge: the build's id, whether it is attested and — when it is not — why. */
@@ -181,6 +201,10 @@ export class InstanceMetrics {
   readonly resumeSkippedNewerFormat: Counter;
   /** Where an ended execution's figures and a soft-limit breach are recorded (#1550). */
   readonly executionMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
+  /** What the model, RAG and rerank code reports to (#1612). */
+  readonly callMeters: CallMeters;
+  /** Records an inbound event of a channel (#1612). */
+  readonly channelInbound: (report: ChannelInboundReport) => void;
   /** Where what the hold policy did on its own is counted (#1552). */
   readonly holdPolicyActions: Counter;
   readonly #meter: Meter;
@@ -188,7 +212,15 @@ export class InstanceMetrics {
 
   constructor(sources: MetricSources) {
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
-    this.observer = metricsObserverOf(this.#meter);
+    const models = modelMetersOn(this.#meter, sources.log, sources.declared?.models ?? new Set());
+    this.callMeters = { models, rag: ragMetersOn(this.#meter, sources.log), clock: sources.clock };
+    this.channelInbound = channelInboundOn(
+      this.#meter,
+      sources.log,
+      sources.declared?.channels ?? new Set(),
+    );
+    countUsageOfCurrentStep();
+    this.observer = metricsObserverOf(this.#meter, models);
     this.executionMeters = executionMetersOn(this.#meter, sources.log);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
     this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
@@ -201,6 +233,11 @@ export class InstanceMetrics {
       heldGaugesOf(this.#meter, sources),
       buildGaugeOf(this.#meter, sources),
       instanceGaugesOf(this.#meter, sources, this.heldLeases),
+      ...modelGaugesOf(this.#meter, {
+        waiting: sources.declared?.waiting ?? (() => new Map()),
+        breakers: sources.declared?.breakers ?? [],
+        log: sources.log,
+      }),
     ];
     for (const { callback, observables } of this.#registrations)
       this.#meter.addBatchObservableCallback(callback, observables);

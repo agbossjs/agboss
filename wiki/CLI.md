@@ -655,6 +655,26 @@ scripts without a path — `"chat": "agboss chat --start <project>-text-workflow
 workflow added by `generate workflow` joins the same application and gets `chat:<name>` /
 `run:<name>` by its own start.
 
+## observability (#1612)
+
+`agboss observability generate --out-dir <dir> [--force] [--prometheus-datasource <uid>] [--profile <list>] [--application <path>]`
+assembles the application (no key, no store) and writes `otel-collector.yaml`, `prometheus-rules.yaml` and
+`grafana-dashboard.json`, made of what it declares — workflows with their starts and soft limits, providers with their
+breakers and rate limits, models, knowledge bases with their rerankers, channels — and of the metric catalog of
+`@agboss/core`. The files are deterministic (no timestamp), so a rerun changes nothing; one that exists and differs is
+kept unless `--force` (exit 4, `[observability.output-exists]`). Every `agboss.cluster.*` gauge is aggregated with
+`max` and every `agboss.instance.*` metric with `sum`; a gauge a later release adds to the catalog is rendered by the
+next `generate`.
+
+`agboss observability check --dir <dir>` compares the committed files with what is generated now — their data, not
+their bytes — offline. Exit 3: `[observability.artifact-missing]`, `[observability.invalid-cluster-aggregation]` (a rule
+or a panel that wraps an `agboss_cluster_*` gauge in `sum`) or `[observability.artifact-drift]` (names what drifted and
+the `generate … --force` that fixes it). Put it in CI beside `agboss check`.
+
+The builders are pure: `buildOtelCollectorConfig`, `buildPrometheusRules` and `buildGrafanaDashboard` take an
+`ObservabilityArtifactInputs` and return the text (`@agboss/cli`'s `observability/` modules), so `agboss deploy helm`
+(#1627) reuses them for a `PrometheusRule` and a Grafana `ConfigMap`.
+
 ## Watch mode and Studio (#268)
 
 ```bash
