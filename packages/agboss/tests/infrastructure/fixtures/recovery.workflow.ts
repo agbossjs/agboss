@@ -1,4 +1,3 @@
-import { Window1Memory } from "../../helpers/window-memory.js";
 import type { Page } from "../../../src/app/page.js";
 import { until } from "../../helpers/until.js";
 import { OwnerToolApproval } from "../../flow/fixtures/owner-approval.fixture.js";
@@ -21,6 +20,7 @@ import {
   type ExecutionLease,
   type ExecutionResumeEvent,
   inline,
+  Memory,
   Ttl,
 } from "../../../src/index.js";
 import { ApplicationContext, Clock } from "../../../src/index.js";
@@ -124,7 +124,13 @@ export class Query {
 }
 
 /** A step: counted, so a test sees whether it ran again. */
-@Tool({ name: "step-tool", description: "Takes a step", effect: "read-only", input: Query, output: Query })
+@Tool({
+  name: "step-tool",
+  description: "Takes a step",
+  effect: "read-only",
+  input: Query,
+  output: Query,
+})
 export class Step {
   execute(input: Query): Promise<Query> {
     seen.steps.push(input.text);
@@ -136,7 +142,8 @@ export class Step {
 @Tool({
   name: "hold-tool",
   description: "Waits",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -318,18 +325,27 @@ export class OrderWorkflowStart {}
 @WorkflowFinish({ name: "receipt-workflow-finish", description: "The receipt", output: ReceiptDto })
 export class ReceiptWorkflowFinish {}
 
+/** A window of one turn that keeps every turn of the thread (a task's failure is read from its turn however many follow). */
+@Memory({
+  name: "recovery-memory",
+  description: "Remembers one turn in full, keeps every turn",
+  ttl: days(3650),
+  maxKeptTurns: Ttl.Forever,
+  uncompactedTurns: 1,
+})
+export class RecoveryMemory {}
+
 @Workflow({
   name: "recovery-workflow",
   version: "1.0.0",
-  runTtl: days(7), historyTtl: Ttl.Forever,
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 8 },
   },
-  memory: Window1Memory,
-  flow: [onStart(OrderWorkflowStart)
-    .toAgent(Clerk)
-    .toFinish(ReceiptWorkflowFinish)],
+  memory: RecoveryMemory,
+  flow: [onStart(OrderWorkflowStart).toAgent(Clerk).toFinish(ReceiptWorkflowFinish)],
 })
 export class RecoveryWorkflow {}
 
