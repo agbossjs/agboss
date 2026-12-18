@@ -18,6 +18,8 @@ import type { EndedChildRecord, ChildIdentityRecord, HandledErrorRecord } from "
 import { mergeCompensations, type CompensationEntry } from "../compensation.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
 import type { SidePathRecord } from "./limits.js";
 
@@ -110,6 +112,10 @@ export const ExecutionState = Annotation.Root({
   toolCalls: Annotation<ToolCallRecord[]>({ reducer: append, default: () => [] }),
   /** Its agents' searches of knowledge bases (#887), in the order their visits ended, each visit's in the order they ran. */
   retrievals: Annotation<RagCallRecord[]>({ reducer: append, default: () => [] }),
+  /** Its actions' visits (#1586), in the order they ended: what each read and gave. */
+  actionCalls: Annotation<ActionCallRecord[]>({ reducer: append, default: () => [] }),
+  /** Its steps' calls to `@A2AAgent`s (#1586), in the order they ended. */
+  a2aCalls: Annotation<A2ACallRecord[]>({ reducer: append, default: () => [] }),
   /** One record per visit of a node (#395 C3), in the order the visits ended (`record.steps`). */
   stepRecords: Annotation<ExecutionStepRecord[]>({ reducer: append, default: () => [] }),
   /**

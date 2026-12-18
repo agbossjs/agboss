@@ -12,7 +12,6 @@ import type { WaitingPause } from "../pause/types.js";
 import {
   StoredCompensation,
   StoredCostReport,
-  StoredEndedChild,
   StoredError,
   StoredExecutionStep,
   StoredOrigin,
@@ -22,6 +21,8 @@ import {
   StoredRagCall,
   StoredToolCall,
 } from "./stored-record-parts.js";
+import { StoredEndedChild } from "./stored-ended.js";
+import { storedCallsShape } from "./stored-calls.js";
 import { StoredPauseToolCall } from "./stored-pause.js";
 import { readStored, StoredComponent, StoredInstant, StoredTrailEntry } from "./stored-step.js";
 import { PauseRespondent } from "../pause/respondent.js";
@@ -91,6 +92,7 @@ const StoredData: z.ZodType<ExecutionData> = z.object({
   compensations: z.array(StoredCompensationEntry).optional(),
   toolCalls: z.array(StoredToolCall).optional(),
   retrievals: z.array(StoredRagCall).default([]),
+  ...storedCallsShape,
   steps: z.array(StoredExecutionStep).optional(),
   origin: StoredOrigin.optional(),
 });

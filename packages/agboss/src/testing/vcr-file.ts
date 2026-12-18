@@ -12,6 +12,7 @@ import type { RouteOutcome } from "../routers/index.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { stableJson } from "../turns/index.js";
 import { CassetteMissingError } from "./errors.js";
+import type { RecordedRequestSummary } from "./vcr-summary.js";
 
 /**
  * A cassette file (#395 PR 4): version 2 keeps, with every interaction, the component that made the
@@ -37,6 +38,8 @@ const Recorded = {
   component: z.string().optional(),
   promptHash: z.string().optional(),
   schemaHash: z.string().optional(),
+  /** What the request was, for a person (#1622): optional, so a cassette recorded before it replays as it did. */
+  requestSummary: z.custom<RecordedRequestSummary>(isObject).optional(),
 };
 
 const ChatInteraction = z.strictObject({
@@ -128,9 +131,22 @@ export function readCassette(file: string): CassetteContent {
   return parsed.data;
 }
 
-/** Writes the interactions as a version 2 cassette, keys sorted (a stable diff). */
+const compared = (left: string, right: string): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
+/**
+ * The interactions in the order a file keeps them (#1622): by key, kind and request — never by
+ * the order calls arrived in, which parallel branches shuffle. Equal requests keep their order
+ * (the sort is stable): the n-th recording of a request is still the n-th call's.
+ */
+export const canonicalOrderOf = (interactions: readonly Interaction[]): Interaction[] =>
+  [...interactions].sort(
+    (a, b) => compared(a.key, b.key) || compared(a.kind, b.kind) || compared(a.request, b.request),
+  );
+
+/** Writes the interactions as a version 2 cassette: keys sorted, interactions in canonical order (a stable diff). */
 export function writeCassette(file: string, interactions: readonly Interaction[]): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const content = { version: CASSETTE_VERSION, interactions };
+  const content = { version: CASSETTE_VERSION, interactions: canonicalOrderOf(interactions) };
   fs.writeFileSync(file, `${JSON.stringify(JSON.parse(stableJson(content)), null, 2)}\n`);
 }

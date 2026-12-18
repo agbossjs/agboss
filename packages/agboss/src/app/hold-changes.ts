@@ -1,3 +1,6 @@
+import type { PauseActor } from "../channels/pause-contexts.js";
+import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
+import { operatorCallerOf } from "./operator-caller.js";
 import { AGBossError } from "../core/errors.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
@@ -24,6 +27,9 @@ import {
  * hold epoch, and only then is the hold cleared.
  */
 
+/** Who the history names: the operator when one is given (#1624), else `ownerId`. */
+const auditOf = (command: HeldCommand): string | undefined => command.actor?.id ?? command.ownerId;
+
 /** The history row a lift writes: the thread rests `Paused` (a business rest or a parked tree) until its holder moves it. */
 const liftTransitionOf = (
   thread: { readonly tenantId: string; readonly threadId: string },
@@ -33,7 +39,7 @@ const liftTransitionOf = (
   threadId: thread.threadId,
   toStatus: ThreadStatus.Paused,
   trigger: StatusTrigger.LiftHold,
-  ...(command.ownerId === undefined ? {} : { actor: command.ownerId }),
+  ...(auditOf(command) === undefined ? {} : { actor: auditOf(command) }),
   ...(command.operatorReason === undefined ? {} : { reason: command.operatorReason }),
 });
 
@@ -108,6 +114,11 @@ async function changedAll(
   change: Change,
 ): Promise<HeldChangeOutput> {
   const limit = limitOf(command.limit);
+  // #1624: the operator is named by a key's text, before any store is read (a bulk call writes it into every history)
+  operatorCallerOf("HeldCommand", command.tenantId ?? DEFAULT_TENANT_ID, {
+    ownerId: command.ownerId,
+    actor: command.actor,
+  });
   const { trees, next } = await selectedPage(surface, { ...command, limit }, limit);
   const items: HeldChange[] = [];
   for (const tree of trees) {
@@ -166,6 +177,8 @@ export function cancelHeldIn(
     options: {
       tenantId: string;
       ownerId?: string;
+      actor?: PauseActor;
+      anyOwner?: true;
       reason?: string;
       heldBy: HeldCancelBinding;
     },
@@ -176,7 +189,11 @@ export function cancelHeldIn(
     // #1552: bound to the hold it was selected under — a tree lifted or held again since is not cancelled
     const { cancelled } = await cancel(held.threadId, {
       tenantId: held.tenantId,
-      ...(command.ownerId === undefined ? {} : { ownerId: command.ownerId }),
+      ...(command.actor === undefined
+        ? command.ownerId === undefined
+          ? {}
+          : { ownerId: command.ownerId }
+        : { actor: command.actor, anyOwner: true as const }),
       ...(command.operatorReason === undefined ? {} : { reason: command.operatorReason }),
       heldBy: { rootExecutionId: tree.rootExecutionId, holdEpoch: tree.hold.holdEpoch },
     });

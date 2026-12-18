@@ -6,12 +6,14 @@ import type { Class } from "../../components/injection.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history-types.js";
 import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { attemptChangeOf } from "../run/attempt-isolation.js";
+import { ShadowFileStubs, ShadowTranscripts } from "./shadow-files.js";
+import { preparedWorld, transcriptsOf } from "./shadow-replay-world.js";
 import { shadowCallsOf } from "./shadow-calls.js";
 import { candidateRecordOf } from "./shadow-candidate.js";
 import { candidateRun, type CandidateRun } from "./shadow-candidate-run.js";
-import { ShadowCassette } from "./shadow-cassette.js";
+import { ShadowCassette, ShadowProjection } from "./shadow-cassette.js";
 import { classifyShadow } from "./shadow-classify.js";
-import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
+import type { ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
 import { inShadowScope, SHADOW_SUITE } from "./shadow-scope.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
@@ -62,6 +64,12 @@ interface ReplayParts {
   readonly cassette: ShadowCassette;
   readonly spend: ShadowSpend;
   readonly signal: AbortSignal;
+  /** The record with its files as stubs: what the candidate is given and the cassette is made of. */
+  readonly execution: ExecutionHistoryRecord;
+  readonly stubs: ShadowFileStubs;
+  readonly projection: ShadowProjection;
+  /** The earlier turns with their files as stubs. */
+  readonly past: readonly ShadowPastTurn[];
 }
 
 /** The replay on its own instance: the thread written, the start run, both sides compared. */
@@ -83,10 +91,10 @@ async function replayOn(
     // Stryker disable next-line StringLiteral: the invariant's text, never reached (a start's workflow is built with it)
     "a start's workflow is built",
   );
-  await writePastTurns(workflow.deps, record, input.past);
   const { clock } = built.infrastructure;
+  await preparedWorld(workflow.deps, built, parts);
   const began = clock.now().getTime();
-  const ran = await candidateRun(built.app, start.component, record, parts.signal);
+  const ran = await candidateRun(built.app, start.component, parts.execution, parts.signal);
   const latencyMs = clock.now().getTime() - began;
   const { spend, tripwire } = parts;
   const kept = keptSideOf(record);
@@ -154,9 +162,28 @@ export function replayRecord(run: ShadowRun, input: ShadowInput): Promise<Shadow
   const tripwire = new ShadowTripwire(() => {
     controller.abort();
   });
-  const cassette = new ShadowCassette(shadowCallsOf(record), tripwire);
-  const parts = { tripwire, cassette, spend: new ShadowSpend(), signal: controller.signal };
-  return inShadowScope({ cassette, tripwire }, () =>
+  const stubs = new ShadowFileStubs(record.tenantId);
+  // the earlier turns first: their files are stored under their own executions; then the record's own
+  const past = input.past.map((turn) => ({
+    ...turn,
+    input: stubs.rehydratedTurn(turn.input, turn.ownerId),
+    output: stubs.rehydratedTurn(turn.output, turn.ownerId),
+  }));
+  const execution = stubs.rehydrated(record);
+  const projection = new ShadowProjection(record.executionId);
+  const cassette = new ShadowCassette(shadowCallsOf(execution), tripwire, projection);
+  const transcripts = new ShadowTranscripts(stubs.remappedTranscripts(transcriptsOf(record)));
+  const parts = {
+    tripwire,
+    cassette,
+    spend: new ShadowSpend(),
+    signal: controller.signal,
+    execution,
+    stubs,
+    past,
+    projection,
+  };
+  return inShadowScope({ cassette, tripwire, transcripts }, () =>
     inOwnChildSignals(async () => {
       // Stryker disable next-line ObjectLiteral: the pin (business time, the run's ids) is attemptChangeOf's (#884); it reaches only pause deadlines and budget windows
       const pin = { now: new Date(record.startedAt), idGenerator: run.idGenerator };

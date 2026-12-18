@@ -1,5 +1,6 @@
 import { DriftClassification } from "../drift/drift-types.js";
-import { intentCovers, type IntentChange, type IntentEvidence } from "./intent-change.js";
+import type { IntentChange, IntentEvidence } from "./intent-change.js";
+import { intentCovers, type IntentTarget } from "./intent-scope.js";
 
 /**
  * Why an approved case failed, layered over the run's outcomes (#1449): the report says whether the harness
@@ -51,6 +52,9 @@ export interface FailureFacts {
   readonly expectation: ExpectationChange;
   /** The cohorts the case is in now. */
   readonly cohorts: readonly string[];
+  /** The case's item id (`case:<suite>/<case>`) and the nodes it runs: a draft whose scope names other nodes or cases does not speak for it (#1589). */
+  readonly itemId?: string | undefined;
+  readonly nodes?: readonly string[] | undefined;
   /** The intent changes of the workflow nobody has signed (drafts), proposed by a person or by mine-traces. */
   readonly drafts: readonly DraftIntent[];
 }
@@ -70,7 +74,8 @@ export interface CaseAttribution {
 
 /** The drafts whose scope covers the case: a cohort of users the proposal speaks for. */
 function agreeingDrafts(facts: FailureFacts): readonly DraftIntent[] {
-  return facts.drafts.filter((one) => intentCovers(one.intent, facts.cohorts));
+  const target: IntentTarget = { cohorts: facts.cohorts, itemId: facts.itemId, nodes: facts.nodes };
+  return facts.drafts.filter((one) => intentCovers(one.intent, target));
 }
 
 /** The attribution of a failed case whose node's manifest is unchanged: only what the classifier said, and nothing without it. */

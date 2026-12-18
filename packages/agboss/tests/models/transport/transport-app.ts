@@ -1,3 +1,4 @@
+import type { MeterProvider } from "@opentelemetry/api";
 import type { App } from "../../../src/app/types.js";
 import { applicationOf } from "../../../src/application/assemble.js";
 import { buildApplication } from "../../../src/application/create-app.js";
@@ -19,6 +20,8 @@ export interface TransportAppParts {
   readonly created?: unknown[];
   /** More instances in place of the application's classes. */
   readonly overrides?: ReadonlyMap<Token, unknown>;
+  /** The instance's metrics (#1612). */
+  readonly meterProvider?: MeterProvider;
 }
 
 /**
@@ -35,6 +38,7 @@ export async function transportApp(application: Class, parts: TransportAppParts)
     assembled,
     {
       processEnv: {},
+      ...(parts.meterProvider === undefined ? {} : { meterProvider: parts.meterProvider }),
       ...(parts.send === undefined ? {} : { providerFetch: parts.send }),
       container: {
         overrides,

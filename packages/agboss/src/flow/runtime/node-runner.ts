@@ -14,6 +14,8 @@ import type { CompensationEntry } from "../compensation.js";
 import type { NodeValue } from "./scope.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 import type { GuardrailDecisionRecord, JudgeVerdictRecord } from "./step-records.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
 
@@ -42,6 +44,9 @@ export interface NodeOutcome {
   readonly toolCalls?: readonly ToolCallRecord[];
   /** An agent's searches of knowledge bases in the order they ran (#887). */
   readonly retrievals?: readonly RagCallRecord[];
+  /** The visit's action call and its code's calls to A2A agents (#1586). */
+  readonly actionCalls?: readonly ActionCallRecord[];
+  readonly a2aCalls?: readonly A2ACallRecord[];
   /** An agent's judges' verdicts; an agent's or a model router's guardrails' decisions (#395 C3). */
   readonly judgeVerdicts?: readonly JudgeVerdictRecord[];
   readonly guardrailDecisions?: readonly GuardrailDecisionRecord[];
@@ -73,6 +78,8 @@ export interface VisitRecords {
   readonly piiTokens: PiiTokenMap;
   readonly toolCalls: ToolCallRecord[];
   readonly retrievals: RagCallRecord[];
+  readonly actionCalls: ActionCallRecord[];
+  readonly a2aCalls: A2ACallRecord[];
 }
 
 export const recordsOf = (outcome: NodeOutcome): VisitRecords => ({
@@ -81,6 +88,8 @@ export const recordsOf = (outcome: NodeOutcome): VisitRecords => ({
   piiTokens: outcome.piiTokens ?? {},
   toolCalls: [...(outcome.toolCalls ?? [])],
   retrievals: [...(outcome.retrievals ?? [])],
+  actionCalls: [...(outcome.actionCalls ?? [])],
+  a2aCalls: [...(outcome.a2aCalls ?? [])],
 });
 
 /** Spend a failure carries that the execution's state does not hold yet. */
@@ -91,6 +100,9 @@ export const unrecordedSpendOf = (error: unknown): readonly UsageRecord[] =>
 export interface Reported {
   readonly usage: UsageRecord[];
   readonly children: EndedChildRecord[];
+  /** The action's visit and the calls to A2A agents the step's code made (#1586), in the order they ended. */
+  readonly actionCalls: ActionCallRecord[];
+  readonly a2aCalls: A2ACallRecord[];
   /** A failed child's PII tokens (#120): kept with its error. */
   piiTokens: PiiTokenMap;
   /** A failed child's entries its automatic undo closed (#340): kept with its error. */
@@ -103,13 +115,26 @@ export function reportingOf(
   node: RuntimeNode,
   path: readonly string[],
 ): { readonly reported: Reported; readonly services: FrameServices } {
-  const reported: Reported = { usage: [], children: [], piiTokens: {}, compensations: [] };
+  const reported: Reported = {
+    usage: [],
+    children: [],
+    actionCalls: [],
+    a2aCalls: [],
+    piiTokens: {},
+    compensations: [],
+  };
   const services: FrameServices = {
     reportUsage: (record: UsageRecord): void => {
       reported.usage.push(countedServiceSpend(limits, node, path, record));
     },
     recordChild: (record: EndedChildRecord): void => {
       reported.children.push(record);
+    },
+    recordActionCall: (record: ActionCallRecord): void => {
+      reported.actionCalls.push(record);
+    },
+    recordA2ACall: (record: A2ACallRecord): void => {
+      reported.a2aCalls.push(record);
     },
     keepPiiTokens: (tokens: PiiTokenMap): void => {
       reported.piiTokens = { ...reported.piiTokens, ...tokens };

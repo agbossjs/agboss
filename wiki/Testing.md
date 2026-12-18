@@ -723,6 +723,37 @@ the open pause of that target, and `await replyToPause(RefundApproval, "yes, but
 free-text reply its interpreter reads — the same two calls an eval case's `pauses` list. A target with no open
 pause is `test.no-open-pause`.
 
+### `channelSimulator` — the application's channels at `$0` (#1622)
+
+An approval or an external task whose `@Channel` posts to Slack, Telegram or GitHub needs the vendor's client to be
+tested end to end. `testWith(App, { simulateChannels: true })` replaces every `@Channel` of the application (a list of
+channel classes or pause targets: only those) with a channel that keeps its cards in memory. It has the real channel's
+decorator metadata — `name`, `target`, `ttl`, `timeout`, `pollInterval` — and none of its `deps`, so the vendor client is
+never built and no request is made; the pause engine, the target's `@WorkingCalendar` and `remindBefore`, the `VirtualClock`
+sweeps, the `@ChannelInterpreter` and `permitAnswer` are the real ones. `true` simulates the channels of the targets a pause may escalate to (`escalatesTo`) too, so no vendor channel is built at start; a list simulates only what it names — an escalation target left out keeps its own channel (list it, or use `true`). Without the option every channel is the application's
+own, and `channelSimulator` says `test.channel-simulator-not-enabled`. `services: [ChannelSimulator.for(RefundApproval, { ttl })]`
+simulates one target alone (`name`, `ttl`, `timeout`, `pollInterval`; the deadline, reminder and calendar are the target's).
+
+```ts no-check: the desk application, its start and its two approval targets are the reader's own
+const test = testWith(DeskApplication, { simulateChannels: true, startAt: "2026-01-09T14:30:00.000Z" }); // Friday evening
+
+test("reminded on Sunday, reassigned, answered in words", async ({ app, channelSimulator }) => {
+  await app.execute(DeskOrderStart, { orderId: "o-1" });
+  const card = channelSimulator.openCardFor(DeskApproval); // cards, openCards, cardsFor(Target)
+
+  await channelSimulator.advanceToReminder(card); // the VirtualClock to the working-time reminder: onPauseExpiring
+  const moved = await channelSimulator.reassign(card, { target: LeadApproval, assignees: ["lead"], actor: { id: "ops" } });
+  expect(channelSimulator.cardsFor(DeskApproval)[0]).toMatchObject({ open: false, buttonsEnabled: false });
+  const done = await channelSimulator.reply(moved, "yes", { actor: { id: "lead" } }); // interpreter, permitAnswer
+});
+```
+
+`decide(card | Target, decision, { actor })` clicks a button and `reply(…, text, { actor })` writes free text (`app.resume`);
+`setTimeout(…, ttl | null)` changes the deadline; `advancePastDeadline(…)` expires the pause; `enqueuePoll(Target, outcome)`
+is what the runtime's next `poll` of that channel gets. A card is a snapshot (`open`, `buttonsEnabled`, `status`, `notices`
+told once per `deliveryId`, `replacesPauseId`); clicking a closed or replaced card is `test.simulated-card-closed`, a target
+with no open card `test.no-open-pause`. A refused actor (`permitAnswer`) or a reply no interpreter reads leaves the card open.
+
 ## Matchers
 
 | Matcher                                          | On                       | Passes when                                          |
@@ -1451,7 +1482,8 @@ Modes: `VcrMode.Auto` (default outside CI) records a missing cassette and replay
 `VcrMode.Record` always calls the models and rewrites the file; `VcrMode.Replay` (default under `CI`)
 only replays and fails without a cassette; `VcrMode.RecordStale` replays and records anew only the
 stale components (below). The process variable `AGBOSS_VCR_MODE` — a member's value — overrides
-every test's own `mode` for one run: `AGBOSS_VCR_MODE=record-stale npm test`.
+every test's own `mode` for one run: `AGBOSS_VCR_MODE=record-stale npm test`;
+`VcrMode.UpdateMissing` (`update-missing`) and `vcr.targets` are below (#1622).
 
 Under `CI` no test records against real models (#839, fail closed): a mode that would — `Record`,
 `RecordStale`, or `Auto` with no cassette, whether `vcr.mode` or `AGBOSS_VCR_MODE` set it — fails
@@ -1459,6 +1491,49 @@ the test app's start with `[vcr.record-in-ci]` (a `TestSetupError` naming where 
 `CI` and the remedy), before any model is asked. Record without `CI` and commit the cassette; a CI
 job that records on purpose sets `AGBOSS_VCR_RECORD_IN_CI=1` (or `true` — any other value is no
 opt-in).
+
+### Selective updates — `UpdateMissing` and `targets` (#1622)
+
+`RecordStale` rewrites the file from what one run visited, so `vitest -t "one test"` would drop the
+recordings of the other tests that share the cassette. Two ways re-record less:
+
+- **`VcrMode.UpdateMissing`** (`AGBOSS_VCR_MODE=update-missing`): every recording of a component that
+  did not change is replayed at `$0`, every recording the run does not visit stays in the file, and
+  the real model is called only for a request the cassette has none for. A component that changed since it
+  was recorded is a `StaleCassetteError` — never recorded over its other recordings, so a cassette
+  `agboss gate check --cassettes` reads never mixes two prompts — unless it is a target (below). No cassette
+  yet: everything is recorded.
+- **`vcr: { cassetteName, targets: [RefundAgent] }`** or `AGBOSS_VCR_TARGETS=refund-agent,triage-router`
+  (the component classes or their kebab-case names; the two add up): only these components' calls are recorded
+  anew — their old recordings are replaced, their hashes changed or not — and every other component replays at
+  `$0`. Targets turn a mode that only replays (`Replay`, `Auto`) into `RecordStale`; `AGBOSS_VCR_MODE=replay` with
+  targets contradicts itself (`[vcr.targets-with-replay]`); a name the application has no model component of is
+  `[vcr.unknown-target]`, listing the known ones.
+
+Both record against real models, so under `CI` they are refused like every recording (`[vcr.record-in-ci]`) unless
+`AGBOSS_VCR_RECORD_IN_CI=1`.
+
+### Parallel branches and readable misses (#1622)
+
+A cassette is written in a canonical order — by component key, kind and request — never in the order calls arrived
+in, so `.inParallel(…)` and `.forEachItem(…)` branches that finish in another order change no byte of the file
+(equal requests keep their order: the n-th recording of a request is the n-th call's), and replay matches by request,
+whichever branch asks first (`TestConcurrency.Sequential`, `Real` or `inOrder(…)`).
+
+Beside its opaque request hash an interaction keeps `requestSummary` (optional: a version 2 cassette recorded
+before it replays unchanged): the model, the bound tools' names, every message's role and text — a file part as
+`{ type: "agboss_part", kind, mediaType, sha256 }`, never its bytes —, a router's instructions and input, a
+judge's questions, an embeddings batch's texts cut to 160 characters. It is never matched on. When a replay misses,
+`CassetteMissingError` (and `StaleCassetteError`) carries `cassetteDiff` — JSON-serializable: the cassette `file`, the
+`key`, the `kind`, how many interactions it holds for that key, the `closestMatchIndex` and the `differences`
+(`{ path, recorded, actual }`: `model`, `tools`, `messages[1].content`) — and its message prints the closest recording
+and up to 12 differences, each value cut to 400 characters:
+
+```text
+cassette.json has no recording of this agent:refund-agent request (1 recorded for agent:refund-agent: a prompt, tool or input changed) — …
+  closest recording: interactions[0] of agent:refund-agent
+  messages[1].content: recorded "Refund order 42" → now "Refund order 43"
+```
 
 ### Stale cassettes (#395)
 

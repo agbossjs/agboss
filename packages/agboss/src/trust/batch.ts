@@ -33,6 +33,8 @@ export interface ItemToSign {
   readonly isInvariant?: boolean;
   /** A case's cohorts now (#1449). */
   readonly cohorts?: readonly string[];
+  /** The nodes of a case or a suite policy now (#1589). */
+  readonly nodes?: readonly string[];
   /** A `ChangeKind.Rename` (#1031): the item id the old one became. */
   readonly renamedTo?: string;
   /** A waiver (`ChangeKind.Waiver`, #864): the baseline's metrics as they were before the loosening, by metric. */
@@ -40,6 +42,15 @@ export interface ItemToSign {
   /** A waiver: when it stops, an ISO 8601 instant; a waiver with none is no waiver. */
   readonly expiresAt?: string;
 }
+
+/** What a signature records of an item's scope: its cohorts, its nodes, the item it was renamed to. */
+const labelsOf = (
+  one: Pick<ItemToSign, "cohorts" | "nodes" | "renamedTo">,
+): Pick<ApprovalLedgerEntry, "cohorts" | "nodes" | "renamedTo"> => ({
+  ...(one.cohorts === undefined ? {} : { cohorts: one.cohorts }),
+  ...(one.nodes === undefined ? {} : { nodes: one.nodes }),
+  ...(one.renamedTo === undefined ? {} : { renamedTo: one.renamedTo }),
+});
 
 /** The unsigned batch for `items`: the payload a signature covers. */
 export function batchPayloadOf(
@@ -65,8 +76,7 @@ export function batchPayloadOf(
       ...(one.reason === undefined ? {} : { reason: one.reason }),
       ...(one.intentChangeId === undefined ? {} : { intentChangeId: one.intentChangeId }),
       ...(one.isInvariant === undefined ? {} : { isInvariant: one.isInvariant }),
-      ...(one.cohorts === undefined ? {} : { cohorts: one.cohorts }),
-      ...(one.renamedTo === undefined ? {} : { renamedTo: one.renamedTo }),
+      ...labelsOf(one),
       ...(one.preLooseningMetric === undefined
         ? {}
         : { preLooseningMetric: one.preLooseningMetric }),

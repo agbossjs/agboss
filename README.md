@@ -15,6 +15,8 @@
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
 
+**Comparison:** [How AGBoss compares with Promptfoo, DeepEval and Langfuse](docs/comparison.md), every cell with a source and a verification date.
+
 ## What is AGBoss and what does it give you?
 
 AGBoss 0.1.3 is a TypeScript framework for AI agent harnesses that are checked before they run and keep

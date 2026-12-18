@@ -42,7 +42,14 @@ gate itself, offline, with no hosting service, years after a record was made.
    the same item it replaces (`previousRecordIds`); only the head counts, so a case put back to a content it
    once had is stale. A line of the base ledger that a branch lacks fails the gate. Different items merge as a
    union of lines with no new signature; two branches that signed one item leave a fork, closed by one entry
-   naming both heads. An honest revert is not free: it is stale until a person signs it.
+   naming both heads. An honest revert is not free: it is stale until a person signs it. A case's and a suite
+   policy's entry also records the `nodes` it ran when it was signed (#1589), beside its `cohorts`: the scope of
+   an intent change is checked against that base record — never against the candidate's own `target` or `start`
+   — and a record signed before `0.1.4` is resolved from the base's source read as text, or fails closed. The
+   record id does not hash `nodes`, so no earlier id moves.
+   The order of an intent change and the records under it (#1590) is read from the ledger itself: the earliest valid
+   signature of the cited intent change sits in a strictly earlier batch than the record and carries a signed
+   timestamp not later than the record's — never from git commit dates, which a rebase moves.
 5. **One touch signs a batch.** A hardware key with a touch gives one signature per touch, so the ledger unit
    is one batch record per JSONL line, with one SSHSIG over its canonical payload; one touch signs 1 or 800
    items (decision 38). Before signing the approver is shown each distinct change once, with its count, and

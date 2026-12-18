@@ -1,6 +1,7 @@
 import { totalCost, type UsageRecord } from "../finops/usage.js";
 import { reportFrameEvent } from "../flow/observers/execution-event.js";
 import { RerankOutcome } from "../flow/observers/rerank.js";
+import { meteredRerank } from "./metered-retrieval.js";
 import type { KnowledgeRetrieval } from "./types.js";
 
 /**
@@ -40,7 +41,7 @@ export async function observedRerank(
   const started = { rag, reranker, ...about };
   await reportFrameEvent((observer, base) => observer.onRerankStart({ ...base, ...started }));
   try {
-    const { retrieval, outcome } = await rerank();
+    const { retrieval, outcome } = await meteredRerank(names, rerank, (done) => done.outcome);
     await reportFrameEvent((observer, base) =>
       observer.onRerankEnd({
         ...base,
