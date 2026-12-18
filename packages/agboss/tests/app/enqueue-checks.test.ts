@@ -19,6 +19,7 @@ import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lea
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import type { BuildStore } from "../../src/turns/index.js";
 import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
+import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import { replyWith, testWith } from "../../src/testing/index.js";
 import { hours, Ttl, usd } from "../../src/units/index.js";
@@ -445,4 +446,27 @@ describe("#1614 AC2: an instance whose record store keeps no builds", () => {
     expect(row?.snapshotHash).toBeUndefined();
     expect(row?.buildSequence).toBeUndefined();
   });
+});
+
+describe("#1614 AC2: the queued record of a root", () => {
+  sealedTest(
+    "AC2: says only that the root is queued: no reply, no stop reason, no route, no steps, no cost",
+    async ({ app }) => {
+      await app.ready();
+
+      const queued = await app.enqueue(sealed.Start, bundle(1) as never);
+
+      const record = await app
+        .resolve(ExecutionRecordRepository)
+        .findByTenantIdAndRunId("default", queued.executionId);
+      expect(record).toMatchObject({
+        status: "queued",
+        replyWith: "",
+        stopReason: "",
+        route: [],
+        steps: [],
+      });
+      expect(Number(record?.costUsd)).toBe(0);
+    },
+  );
 });
