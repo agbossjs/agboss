@@ -1813,6 +1813,11 @@ one on a decision model by its yes / no — `mockModel(DepositReplyInterpreter).
 (`mockModel` of a code interpreter is a setup error: it calls no model). Retention is tested with `clock.advance(…)`: the sweep runs on the
 test's clock.
 
+To test a pause's whole life through a vendor channel — the card posted, the reminder and the expiry on the
+working calendar, a reassignment (the old card's buttons off), a new deadline, a button or a free-text reply through
+the interpreter and `permitAnswer`, a `poll` — without the vendor's client, use `testWith(App, { simulateChannels: true })`
+and its `channelSimulator` fixture, at `$0` ([Testing](Testing#channelsimulator--the-applications-channels-at-0-1622)).
+
 ## Not yet
 
 An agent asking an external task as one of its tools is #712. Choosing a channel implementation per environment (a terminal in dev, Slack in prod) is a
