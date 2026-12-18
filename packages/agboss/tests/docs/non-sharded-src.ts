@@ -1144,6 +1144,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the metrics: read-only", ["src/metrics/pause-metrics.ts"]),
   ...reviewed(
+    "the version of the framework the meter names, moved out of `instance-metrics.ts` as it was (#1614) to keep that file under the line limit; covered by tests/sweep-1366h/metrics/instance-metrics-version-1366h.test.ts",
+    ["src/metrics/framework-version.ts"],
+  ),
+  ...reviewed(
+    "the root queue's gauges (#1614): the queued roots and the longest wait, read from the queue at collection; observability only, no rule of money, lease or cancel; covered by tests/metrics/root-queue-metrics.test.ts",
+    ["src/metrics/root-queue-gauges.ts"],
+  ),
+  ...reviewed(
     "#1612: declares the names, units, labels and bounds of the model, RAG and channel metrics, and the types of what reports to them; the facts the generated artifacts are made of are read from the assembly, covered by tests/metrics/model-provider-metrics.test.ts and the CLI's tests/cli/observability-*.test.ts",
     [
       "src/metrics/model-metric-specs.ts",

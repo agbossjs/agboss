@@ -11,10 +11,10 @@ import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { UnknownCostTally } from "../core/observer-manager.js";
 import type { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../infrastructure/clock.js";
-import type { RootExecutionQueueRepository } from "../infrastructure/root-execution-queue.repository.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { frameworkPackageJson } from "../package-json.js";
+import { versionOf } from "./framework-version.js";
+import { rootGaugesOf, type RootQueueGaugeSources } from "./root-queue-gauges.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
@@ -48,7 +48,7 @@ export interface MetricSources {
   readonly meterProvider: MeterProvider;
   readonly queue: ChildExecutionQueueRepository;
   /** The root queue (#1614): its queued roots and the longest wait are gauges. */
-  readonly rootQueue: Pick<RootExecutionQueueRepository, "countByStatus">;
+  readonly rootQueue: RootQueueGaugeSources["rootQueue"];
   /** The pause store: its mailboxes are counted at collection (#943). */
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
   /** The lease store: the trees the framework holds are counted at collection (#1458). */
@@ -95,15 +95,6 @@ function buildGaugeOf(meter: Meter, sources: MetricSources): Registration {
   return { callback, observables: [gauge] };
 }
 
-const versionOf = (): string => {
-  const parsed = frameworkPackageJson();
-  const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed
-      ? parsed.version
-      : undefined;
-  return typeof version === "string" ? version : "unknown";
-};
-
 const gaugeOf = (meter: Meter, spec: MetricSpec): ObservableGauge =>
   meter.createObservableGauge(spec.name, { unit: spec.unit, description: spec.description });
 
@@ -137,30 +128,6 @@ function clusterGaugesOf(meter: Meter, sources: MetricSources): Registration {
     }
   };
   return { callback, observables: [queued, running, oldest] };
-}
-
-/** The cluster's queued roots (#1614): one store read per collection; a failed read reports none of them. */
-function rootGaugesOf(meter: Meter, sources: MetricSources): Registration {
-  const queued = gaugeOf(meter, METRICS.rootsQueued);
-  const oldest = gaugeOf(meter, METRICS.rootsOldestQueued);
-  let isFailing = false;
-  const callback: BatchObservableCallback = async (result) => {
-    try {
-      const depth = await sources.rootQueue.countByStatus();
-      isFailing = false;
-      const waitedFrom = depth.oldestQueuedAt?.getTime();
-      const waited = waitedFrom === undefined ? 0 : sources.clock.now().getTime() - waitedFrom;
-      result.observe(queued, depth.queued);
-      result.observe(oldest, Math.max(0, waited) / 1000);
-    } catch (error) {
-      if (!isFailing) {
-        const message = `the root queue could not be read for the metrics: ${String(error)}`;
-        sources.log.warn("metrics.root-queue-unreadable", message);
-      }
-      isFailing = true;
-    }
-  };
-  return { callback, observables: [queued, oldest] };
 }
 
 /** The cluster's pause mailboxes: one store read per collection; a failed read reports none. */
