@@ -325,7 +325,7 @@ the application's `Clock`:
 
 <!-- snippet-context
 import { Application } from "@agboss/core";
-import { hours, minutes } from "@agboss/core/units";
+import { days, hours, minutes, seconds } from "@agboss/core/units";
 export class ClaimsWorkflow {} // a @Workflow of its own
 -->
 

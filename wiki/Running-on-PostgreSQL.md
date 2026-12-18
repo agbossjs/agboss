@@ -393,7 +393,11 @@ A workload that passes a megabyte of numbers through a graph of five steps write
 write-ahead log. `@DatabaseStorage({ compression })` compresses the stored payloads, losslessly, before they are sealed with
 `piiSecret` (`compress → encrypt`: ciphertext does not compress), and decompresses them after they are opened:
 
-```ts
+```ts no-check: @agboss/postgres is a package of agbossjs/postgres, not installed in this repository
+import { Compression, DatabaseStorage, secret } from "@agboss/core";
+import { days } from "@agboss/core/units";
+import { PostgresDriver } from "@agboss/postgres";
+
 @DatabaseStorage({
   driver: PostgresDriver({ url: secret("DATABASE_URL") }),
   auditLogTtl: days(30),
