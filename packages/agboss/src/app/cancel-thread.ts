@@ -2,10 +2,9 @@ import type { ThreadKey } from "./live-runs.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
-import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { type ThreadAccess } from "../run/thread.js";
-import { NO_CALLER, operatorCallerOf } from "./operator-caller.js";
+import { operatorCallerOf } from "./operator-caller.js";
 import type { CancelParts } from "./cancel-requests.js";
 import { remoteCancel } from "./cancel-remote.js";
 import { cancelTransitionOf } from "./cancel-marks.js";
@@ -37,18 +36,17 @@ export async function cancelThread(
   const { live, paused } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
   const request = { operation: ExecutionOperation.Cancel, ...thread };
-  let caller = NO_CALLER;
-  await parts.admit(request, () => {
+  const caller = await parts.admit(request, async () => {
     // #552: the tenant id and the thread id are a key's text, as at execute — refused, never echoed
-    checkedTenantId(thread.tenantId);
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    caller = operatorCallerOf("CancelOptions", thread.tenantId, options); // #589, #1624
-    return parts.known({
+    const operator = operatorCallerOf("CancelOptions", thread.tenantId, options); // #589, #1624
+    await parts.known({
       ...thread,
-      ownerId: caller.ownerId,
-      ...(caller.anyOwner ? { anyOwner: true as const } : {}),
+      ownerId: operator.ownerId,
+      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
     });
+    return operator;
   });
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy
   const reason = await maskedOperatorReason(parts.deps, options.reason);

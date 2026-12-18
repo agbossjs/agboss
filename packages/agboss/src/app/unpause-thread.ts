@@ -1,9 +1,8 @@
-import { NO_CALLER, operatorCallerOf } from "./operator-caller.js";
+import { operatorCallerOf } from "./operator-caller.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
-import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
@@ -29,18 +28,20 @@ export async function unpauseThread(
 ): Promise<ExecutionOutput> {
   const { deps, leases, moves } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
-  let caller = NO_CALLER;
-  await parts.admit({ operation: ExecutionOperation.Unpause, ...thread }, () => {
-    checkedTenantId(thread.tenantId);
-    const rule = keyTextRuleOf(threadId);
-    if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    caller = operatorCallerOf("UnpauseExecutionOptions", thread.tenantId, options); // #589, #1624
-    return parts.known({
-      ...thread,
-      ownerId: caller.ownerId,
-      ...(caller.anyOwner ? { anyOwner: true as const } : {}),
-    });
-  });
+  const caller = await parts.admit(
+    { operation: ExecutionOperation.Unpause, ...thread },
+    async () => {
+      const rule = keyTextRuleOf(threadId);
+      if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
+      const operator = operatorCallerOf("UnpauseExecutionOptions", thread.tenantId, options); // #589, #1624
+      await parts.known({
+        ...thread,
+        ownerId: operator.ownerId,
+        ...(operator.anyOwner ? { anyOwner: true as const } : {}),
+      });
+      return operator;
+    },
+  );
   const records = await deps.turns.lastTurns(thread.tenantId, threadId, 20);
   const own = records.filter((record) => record.workflow === deps.config.name);
   const alive = own.filter(

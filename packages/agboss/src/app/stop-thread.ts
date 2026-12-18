@@ -1,8 +1,7 @@
-import { NO_CALLER, operatorCallerOf } from "./operator-caller.js";
+import { operatorCallerOf } from "./operator-caller.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
-import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { cancelledPaused, type CancelCommand } from "./cancel-paused.js";
 import { InterruptSettlement, remoteInterrupt } from "./cancel-remote.js";
@@ -35,17 +34,16 @@ export async function stopThread(
   const { live } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
   const request = { operation: ExecutionOperation.Stop, ...thread };
-  let caller = NO_CALLER;
-  await parts.admit(request, () => {
-    checkedTenantId(thread.tenantId);
+  const caller = await parts.admit(request, async () => {
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    caller = operatorCallerOf("StopOptions", thread.tenantId, options); // #589, #1624
-    return parts.known({
+    const operator = operatorCallerOf("StopOptions", thread.tenantId, options); // #589, #1624
+    await parts.known({
       ...thread,
-      ownerId: caller.ownerId,
-      ...(caller.anyOwner ? { anyOwner: true as const } : {}),
+      ownerId: operator.ownerId,
+      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
     });
+    return operator;
   });
   const mode = options.mode ?? InterruptMode.AfterStep;
   // the reason is kept by the tree (history, mark, key): masked by the workflow's PII policy

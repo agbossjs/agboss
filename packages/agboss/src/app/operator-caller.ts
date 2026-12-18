@@ -55,6 +55,3 @@ export function operatorCallerOf(
     });
   return { ownerId, audit: actor?.id ?? ownerId, anyOwner: anyOwner === true };
 }
-
-/** Before the call is checked: nobody (what a call that is refused never reads). */
-export const NO_CALLER: OperatorCaller = { ownerId: undefined, audit: undefined, anyOwner: false };

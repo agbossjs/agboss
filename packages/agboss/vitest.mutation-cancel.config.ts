@@ -51,6 +51,7 @@ export default defineConfig({
       // #1356: the pause and stop commands' units, the stop and pause marks' reads
       // #1624: an operator interrupts a user-owned thread as a named actor
       "tests/app/thread-actor-override.test.ts",
+      "tests/app/operator-caller-units.test.ts",
       "tests/app/{external-pause*,parked-units,stop*,pause-parked-orphan,pause-cancel-fence,unpause*,interrupt-*,list-pauses,pause-answer-guarded}.test.ts",
     ],
   },

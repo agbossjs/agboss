@@ -1,8 +1,7 @@
-import { NO_CALLER, operatorCallerOf } from "./operator-caller.js";
+import { operatorCallerOf } from "./operator-caller.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { checkedTenantId } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
@@ -36,17 +35,16 @@ export async function pauseThread(
 ): Promise<PauseOutput> {
   const { live, leases } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
-  let caller = NO_CALLER;
-  await parts.admit({ operation: ExecutionOperation.Pause, ...thread }, () => {
-    checkedTenantId(thread.tenantId);
+  const caller = await parts.admit({ operation: ExecutionOperation.Pause, ...thread }, async () => {
     const rule = keyTextRuleOf(threadId);
     if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-    caller = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
-    return parts.known({
+    const operator = operatorCallerOf("PauseExecutionOptions", thread.tenantId, options); // #589, #1624
+    await parts.known({
       ...thread,
-      ownerId: caller.ownerId,
-      ...(caller.anyOwner ? { anyOwner: true as const } : {}),
+      ownerId: operator.ownerId,
+      ...(operator.anyOwner ? { anyOwner: true as const } : {}),
     });
+    return operator;
   });
   const mode = options.mode ?? InterruptMode.AfterStep;
   // the reason is kept by the tree (history, lease row): masked by the workflow's PII policy
