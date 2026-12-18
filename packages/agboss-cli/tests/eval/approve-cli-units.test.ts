@@ -85,14 +85,18 @@ const LEDGER = "/p/eval/approvals.jsonl";
 describe("eval approve", () => {
   const registry = { registry: true };
   const trust = { mode: "hardware", paths: { ledger: LEDGER } };
-  const analysisOf = (statuses: ReturnType<typeof status>[], mode = "hardware") =>
+  const analysisOf = (
+    statuses: ReturnType<typeof status>[],
+    mode = "hardware",
+    intents: Map<string, unknown> = new Map(),
+  ) =>
     asFixture({
       statuses,
       trust: { ...trust, mode },
       surfaces: new Map([["s", 1]]),
       cohorts: new Map(),
       nodes: new Map(),
-      intentFiles: { intents: new Map() },
+      intentFiles: { intents },
     });
 
   beforeEach(() => {
@@ -109,6 +113,26 @@ describe("eval approve", () => {
     mocks.groupChanges.mockReturnValue([{ label: "g1" }, { label: "g2" }]);
     mocks.waitingOf.mockReturnValue(["waiting"]);
     mocks.signAndAppend.mockReturnValue("batch-1");
+  });
+
+  it("says the blast radius of an intent change before the key is touched (#1589)", async () => {
+    const intent = { id: "i", workflow: "w", statement: "s", scope: { cohorts: ["*"] } };
+    mocks.analyse.mockResolvedValue(
+      analysisOf(
+        [status("intent-change:w/i", ItemState.Draft)],
+        "hardware",
+        new Map([["intent-change:w/i", { intent, hash: "h" }]]),
+      ),
+    );
+
+    const outcome = await evalApproveCommand(contextOf());
+
+    expect(said).toContain("blast radius of intent-change:w/i:");
+    expect(said).toContain("  covers 0 case(s) in this project");
+    expect(said.indexOf("blast radius of intent-change:w/i:")).toBeLessThan(
+      said.findIndex((line) => line.startsWith("signed ")),
+    );
+    expect((outcome.result as { intentBlastRadius: unknown[] }).intentBlastRadius).toHaveLength(1);
   });
 
   it("becomes the signing of a judge's fixtures with --judge, and of a baseline's waiver with --baseline; the fixtures first", async () => {

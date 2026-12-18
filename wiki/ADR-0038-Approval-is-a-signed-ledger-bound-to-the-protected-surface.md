@@ -47,6 +47,9 @@ gate itself, offline, with no hosting service, years after a record was made.
    an intent change is checked against that base record — never against the candidate's own `target` or `start`
    — and a record signed before `0.1.4` is resolved from the base's source read as text, or fails closed. The
    record id does not hash `nodes`, so no earlier id moves.
+   The order of an intent change and the records under it (#1590) is read from the ledger itself: the earliest valid
+   signature of the cited intent change sits in a strictly earlier batch than the record and carries a signed
+   timestamp not later than the record's — never from git commit dates, which a rebase moves.
 5. **One touch signs a batch.** A hardware key with a touch gives one signature per touch, so the ledger unit
    is one batch record per JSONL line, with one SSHSIG over its canonical payload; one touch signs 1 or 800
    items (decision 38). Before signing the approver is shown each distinct change once, with its count, and

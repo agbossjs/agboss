@@ -152,6 +152,8 @@ export enum LedgerCode {
   IntentChain = "eval.intent-chain",
   /** A signed intent change was signed again with other content: a later meaning is a new intent change that supersedes it. */
   IntentEdited = "eval.intent-edited",
+  /** The cited intent change was signed after (or in the same batch as) the record that rewrites or retires an item under it (#1590). */
+  IntentAfterRecord = "eval.intent-after-record",
 }
 
 /** One thing a check found. */

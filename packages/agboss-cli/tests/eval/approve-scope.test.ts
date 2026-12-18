@@ -68,6 +68,16 @@ describe("requireCovered holds an item to the nodes and the cases of the scope",
     expect(refusal(scope, [policy(["case:s/c1", "case:s/c2"])])?.code).toBe("eval.intent-scope");
   });
 
+  it("several misses are told together, each with its item, in order", () => {
+    const error = refusal({ nodes: ["a"] }, [
+      item("case:s/c1", { baseNodes: ["b"] }),
+      item("case:s/c2", { baseNodes: ["c"] }),
+    ]);
+    expect(error?.message).toBe(
+      "agboss eval approve: the scope of intent-change:desk/i does not cover case:s/c1: its scope names nodes (a), which do not cover the nodes it ran when it was approved (b); case:s/c2: its scope names nodes (a), which do not cover the nodes it ran when it was approved (c)",
+    );
+  });
+
   it("a miss of the cohorts keeps its words; the cohorts are said first", () => {
     const error = refusal({ cohorts: ["region:eu"], nodes: ["a"] }, [
       item("case:s/c", { baseCohorts: ["region:us"], baseNodes: ["b"] }),
@@ -84,6 +94,9 @@ describe("what an item was when it was approved", () => {
     expect(baseNodesOf([head(undefined)], ["x"])).toEqual(["x"]);
     expect(baseNodesOf([head(["a"]), head(undefined)], ["x"])).toEqual(["a", "x"]);
     expect(baseNodesOf([head(undefined)], undefined)).toBeUndefined();
+    expect(baseNodesOf([head(["a"]), head(undefined)], undefined)).toBeUndefined();
+    expect(baseNodesOf([head(undefined), head(["a"])], undefined)).toBeUndefined();
+    expect(baseNodesOf([head(["a"])], undefined)).toEqual(["a"]);
     // an item no record holds yet is what the application runs now
     expect(baseNodesOf([], ["x"])).toEqual(["x"]);
   });

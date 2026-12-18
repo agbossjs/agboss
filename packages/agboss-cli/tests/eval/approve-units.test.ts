@@ -394,10 +394,12 @@ describe("the approved intent change --intent names", () => {
   const found = (
     state: ItemState | undefined,
     files: Record<string, unknown> = { "intent-change:w/i": current },
+    ledger?: unknown,
   ) =>
     asFixture<Analysis>({
       intentFiles: { intents: new Map(Object.entries(files)) },
       statuses: state === undefined ? [] : [{ itemId: "intent-change:w/i", state }],
+      trust: { ledger },
     });
   const refusal = (run: () => unknown): CliError => {
     try {
@@ -455,6 +457,83 @@ describe("the approved intent change --intent names", () => {
         `agboss eval deprecate: intent-change:w/i is ${named}, not approved: an intent change is a draft until an approver signs it (agboss eval approve --item intent-change:w/i) — a change made under it can only be signed after`,
       );
     }
+  });
+
+  describe("the clock (#1590)", () => {
+    const signedAt = (batchId: string, timestamp: string, more: Record<string, unknown> = {}) => ({
+      entry: { itemId: "intent-change:w/i", changeKind: "calibration", surfaceHash: "h", ...more },
+      batch: { batchId, timestamp },
+      signer: { status: "active" },
+    });
+    const ledgerOf = (...records: ReturnType<typeof signedAt>[]) => ({
+      batches: records.map((one) => ({ batchId: one.batch.batchId })),
+      records: new Map(records.map((one, at) => [`r${String(at)}`, one])),
+    });
+    const sign = (now: string, ledger: unknown, command = "eval approve") =>
+      approvedIntentOf(
+        contextOf({ intent: "w/i" }),
+        found(ItemState.Approved, undefined, ledger),
+        command,
+        new Date(now),
+      );
+
+    it("AC4: refuses signing when local clock precedes intent, naming both times, whichever command signs", () => {
+      const ledger = ledgerOf(signedAt("b1", "2026-12-14T15:05:00.000Z"));
+      for (const command of ["eval approve", "eval deprecate"]) {
+        const error = refusal(() => sign("2026-12-14T15:00:00.000Z", ledger, command));
+
+        expect([error.kind, error.code]).toEqual(["usage", "eval.intent-after-record"]);
+        expect(error.message).toContain(`agboss ${command}: cannot sign under intent-change:w/i`);
+        expect(error.message).toContain("signed at 2026-12-14T15:05:00.000Z");
+        expect(error.message).toContain("clock is earlier (2026-12-14T15:00:00.000Z)");
+      }
+    });
+
+    it("signs at the instant the intent was signed or later; a ledger with no record of it asks nothing", () => {
+      const ledger = ledgerOf(signedAt("b1", "2026-12-14T15:05:00.000Z"));
+      expect(sign("2026-12-14T15:05:00.000Z", ledger)?.itemId).toBe("intent-change:w/i");
+      expect(sign("2026-12-14T16:00:00.000Z", ledger)?.itemId).toBe("intent-change:w/i");
+      expect(sign("2000-01-01T00:00:00.000Z", undefined)?.itemId).toBe("intent-change:w/i");
+      expect(sign("2000-01-01T00:00:00.000Z", ledgerOf())?.itemId).toBe("intent-change:w/i");
+    });
+
+    it("is held to the earliest valid signature at the current content: a retirement, another content and a revoked signer are not it", () => {
+      const early = signedAt("b1", "2026-12-14T15:00:00.000Z");
+      const ledger = ledgerOf(
+        signedAt("b-1", "2026-12-14T09:00:00.000Z", { itemId: "intent-change:w/other" }),
+        signedAt("b0", "2026-12-14T18:00:00.000Z", { changeKind: "retire" }),
+        signedAt("b0b", "2026-12-14T19:00:00.000Z", { surfaceHash: "other" }),
+        { ...signedAt("b0c", "2026-12-14T20:00:00.000Z"), signer: { status: "revoked" } },
+        early,
+        signedAt("b2", "2026-12-14T21:00:00.000Z"),
+        // another item at the same content, signed earlier than all of them, is not the intent change's signature
+        signedAt("b-1", "2026-12-14T09:00:00.000Z", { itemId: "intent-change:w/other" }),
+      );
+      expect(sign("2026-12-14T15:00:00.000Z", ledger)?.itemId).toBe("intent-change:w/i");
+      expect(refusal(() => sign("2026-12-14T14:59:59.000Z", ledger)).code).toBe(
+        "eval.intent-after-record",
+      );
+    });
+
+    it("an earliest signature by the order of the ledger, not of the records' map", () => {
+      const ledger = {
+        batches: [{ batchId: "b-late" }, { batchId: "b-early" }],
+        records: new Map([
+          ["r1", signedAt("b-early", "2026-12-14T15:00:00.000Z")],
+          ["r2", signedAt("b-late", "2026-12-14T17:00:00.000Z")],
+        ]),
+      };
+      expect(refusal(() => sign("2026-12-14T16:00:00.000Z", ledger)).code).toBe(
+        "eval.intent-after-record",
+      );
+    });
+
+    it("a signed time that does not read refuses too: the order cannot be told", () => {
+      const ledger = ledgerOf(signedAt("b1", "not-a-date"));
+      expect(refusal(() => sign("2030-01-01T00:00:00.000Z", ledger)).code).toBe(
+        "eval.intent-after-record",
+      );
+    });
   });
 
   it("is refused where its scope is unusable, naming every problem", () => {

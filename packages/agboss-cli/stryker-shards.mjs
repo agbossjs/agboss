@@ -161,6 +161,7 @@ export const SHARDS = {
       "src/eval/deprecate-cli.ts",
       "src/eval/find-provenance-cli.ts",
       "src/eval/intent-attribution.ts",
+      "src/eval/intent-clock.ts",
       "src/eval/intent-files.ts",
       "src/eval/intent-scope-facts.ts",
       "src/eval/judge-fixtures-cli.ts",
