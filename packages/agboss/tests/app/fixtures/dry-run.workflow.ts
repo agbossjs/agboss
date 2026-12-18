@@ -302,7 +302,7 @@ export class ReadAction {
 }
 
 /** An empty class that is a component's own: a decorator records on it. */
-const emptyClass = (label: string): Class => {
+const emptyClass = (label: string): new () => { readonly label: string } => {
   const made = class {
     readonly label = label;
   };
