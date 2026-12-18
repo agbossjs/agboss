@@ -144,10 +144,12 @@ export const SHARDS = {
     mutate: [
       "src/eval/application-identity.ts",
       "src/eval/approve-analysis.ts",
+      "src/eval/approve-blast-radius.ts",
       "src/eval/approve-cli.ts",
       "src/eval/approve-intent.ts",
       "src/eval/approve-items.ts",
       "src/eval/approve-waiver.ts",
+      "src/eval/base-suite-nodes.ts",
       "src/eval/calibrate-cli.ts",
       "src/eval/calibrate-files.ts",
       "src/eval/calibrate-live.ts",
@@ -155,6 +157,7 @@ export const SHARDS = {
       "src/eval/find-provenance-cli.ts",
       "src/eval/intent-attribution.ts",
       "src/eval/intent-files.ts",
+      "src/eval/intent-scope-facts.ts",
       "src/eval/judge-fixtures-cli.ts",
       "src/eval/migrate-cases-files.ts",
       "src/eval/migrate-cases-holdout-files.ts",
@@ -178,6 +181,7 @@ export const SHARDS = {
     mutate: [
       "src/cli/base-project.ts",
       "src/cli/check-approvals-source.ts",
+      "src/cli/check-approvals-moved.ts",
       "src/cli/check-approvals.ts",
       "src/cli/check-retention.ts",
       "src/cli/gate-build.ts",

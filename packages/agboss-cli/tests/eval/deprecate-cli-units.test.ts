@@ -89,6 +89,8 @@ describe("eval deprecate", () => {
     asFixture({
       surfaces,
       cohorts: new Map(Object.entries(cohorts)),
+      nodes: new Map(),
+      statuses: [],
       trust: {
         paths: { ledger: LEDGER },
         ledger: { records: new Map(records.map((one) => [one.entry.recordId, one])) },
@@ -270,7 +272,13 @@ describe("eval deprecate", () => {
             baseCohorts: ["region:eu"],
             invariant: false,
           },
-          { itemId: "suite-policy:s", moves: ["retirement"], baseCohorts: [], invariant: false },
+          {
+            itemId: "suite-policy:s",
+            moves: ["retirement"],
+            baseCohorts: [],
+            suiteCaseIds: [],
+            invariant: false,
+          },
         ],
       );
       expect(

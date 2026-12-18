@@ -57,6 +57,8 @@ export interface ApprovalLedgerEntry {
   readonly isInvariant?: boolean;
   /** A case's cohorts when it was signed (#1449): the base the scope of an intent change is checked against, so moving a case out of a cohort in the same change launders nothing. */
   readonly cohorts?: readonly string[];
+  /** The nodes of a case or a suite policy when it was signed (#1589): the base `scope.nodes` of an intent change is checked against, so re-pointing a suite's target in the same change launders nothing. */
+  readonly nodes?: readonly string[];
   /** A `rename`: the item id the old one became (#1031); the batch holds the new item's record, replacing nothing. */
   readonly renamedTo?: string;
   /** A waiver: the baseline metric before the loosening. */
