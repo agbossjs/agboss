@@ -168,6 +168,29 @@ describe("#1683 AC2: a lookup in the masked domain", () => {
     });
   });
 
+  it("AC2: a projection with no text mask reads the strings as they are", () => {
+    const kept = {
+      boundary: ShadowBoundary.Rag,
+      name: "docs",
+      input: "mail user-aa11@x",
+      hasInput: true,
+      answer: { kind: "returns", value: 1 },
+    } satisfies ShadowCall;
+    const cassette = new ShadowCassette([kept], new ShadowTripwire(), { fieldKey: "k" });
+
+    expect(() => cassette.take(ShadowBoundary.Rag, "docs", "mail user-bb22@x")).toThrow();
+    expect(cassette.take(ShadowBoundary.Rag, "docs", "mail user-aa11@x")).toMatchObject({
+      kind: "returns",
+    });
+  });
+
+  it("AC2: a name with no kept call is a miss, and another name's calls are not its own", () => {
+    const cassette = new ShadowCassette([call(sent())], new ShadowTripwire(), projection());
+
+    expect(() => cassette.take(ShadowBoundary.Tool, "other-tool", undefined)).toThrow();
+    expect(() => cassette.take(ShadowBoundary.Tool, "other-tool", sent())).toThrow();
+  });
+
   it("AC2: without a projection a lookup is the canonical input, as before", () => {
     const cassette = new ShadowCassette([call({ b: 2, a: 1 })], new ShadowTripwire());
 

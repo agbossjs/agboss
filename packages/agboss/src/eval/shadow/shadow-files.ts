@@ -21,7 +21,6 @@ import type { FileRepository } from "../../infrastructure/file.repository.js";
 type Plain = Readonly<Record<string, unknown>>;
 
 const SOURCES: ReadonlySet<unknown> = new Set(Object.values(FilePayloadSource));
-const utf8 = (text: string): Uint8Array => Uint8Array.from(Buffer.from(text, "utf8"));
 const SOURCE_KEYS = ["fileId", "inline", "url"] as const;
 
 /** Whether a value is a file as a record keeps it: metadata and a source, none of what leads to bytes. */
@@ -32,8 +31,14 @@ export function isRedactedFile(value: unknown): value is RedactedFile {
 
 // --- the stubs of one replay -----------------------------------------------------------------------------------
 
+/** A name as a part of an object that has one: no key for a file with none. */
+function nameOf(filename: string | undefined): { readonly filename?: string } {
+  return filename === undefined ? {} : { filename };
+}
+
 /** The digest of some bytes, lower-case hex. */
-const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const sha256Of = (data: Uint8Array | string): string =>
+  createHash("sha256").update(data).digest("hex");
 
 /** One stub: the bytes a kept file stands for in the replay. */
 export interface FileStub {
@@ -59,32 +64,28 @@ const MAX_DEPTH = 64;
  */
 export class ShadowFileStubs {
   readonly #byIdentity = new Map<string, FileStub>();
-  /** The digest of each kept file by the digest of its stub: the keys of the kept transcriptions. */
-  readonly #stubOfOriginal = new Map<string, string>();
+  /** The digest of the stub of each kept file by the file's identity (its own digest, the one a transcription's key starts with). */
+  readonly #stubOfIdentity = new Map<string, string>();
   readonly #stored: StoredStub[] = [];
 
   constructor(private readonly tenantId: string) {}
 
   /** The stub of a kept file; one file is one stub however many times the record names it. */
   stubOf(file: RedactedFile): FileStub {
-    const identity =
-      file.sha256 ?? `${file.mediaType}|${file.filename ?? ""}|${String(file.sizeBytes ?? "")}`;
-    const key = `${file.mediaType}|${file.filename ?? ""}|${identity}`;
+    const identity = file.sha256 ?? JSON.stringify([file.mediaType, file.filename, file.sizeBytes]);
+    const key = JSON.stringify([file.mediaType, file.filename, identity]);
     const known = this.#byIdentity.get(key);
     if (known !== undefined) return known;
-    const seed = createHash("sha256")
-      .update(`${this.tenantId}\u0000${identity}`)
-      .digest("hex")
-      .slice(0, 32);
+    const seed = sha256Of(`${this.tenantId}\u0000${identity}`).slice(0, 32);
     const bytes = stubBytesForMediaType(file.mediaType, seed);
     const made: FileStub = {
       mediaType: mediaTypeEssenceOf(file.mediaType),
-      ...(file.filename === undefined ? {} : { filename: file.filename }),
+      ...nameOf(file.filename),
       bytes,
       sha256: sha256Of(bytes),
     };
     this.#byIdentity.set(key, made);
-    if (file.sha256 !== undefined) this.#stubOfOriginal.set(file.sha256, made.sha256);
+    this.#stubOfIdentity.set(identity, made.sha256);
     return made;
   }
 
@@ -93,7 +94,7 @@ export class ShadowFileStubs {
     const stub = this.stubOf(file);
     return {
       mediaType: stub.mediaType,
-      ...(stub.filename === undefined ? {} : { filename: stub.filename }),
+      ...nameOf(stub.filename),
       sha256: stub.sha256,
       sizeBytes: stub.bytes.byteLength,
       inline: Buffer.from(stub.bytes).toString("base64"),
@@ -103,12 +104,12 @@ export class ShadowFileStubs {
   /** The file as an earlier turn's line holds it: a stored file of that turn's execution. */
   storedOf(file: RedactedFile, ownerId: string): Plain {
     const stub = this.stubOf(file);
-    const fileId = `shadow-${sha256Of(utf8(`${ownerId}\u0000${stub.sha256}`)).slice(0, 40)}`;
-    if (!this.#stored.some((one) => one.fileId === fileId && one.ownerId === ownerId))
+    const fileId = `shadow-${sha256Of(`${ownerId}\u0000${stub.sha256}`).slice(0, 40)}`;
+    if (!this.#stored.some((one) => one.fileId === fileId))
       this.#stored.push({ fileId, ownerId, stub });
     return {
       mediaType: stub.mediaType,
-      ...(stub.filename === undefined ? {} : { filename: stub.filename }),
+      ...nameOf(stub.filename),
       fileId,
       sha256: stub.sha256,
       sizeBytes: stub.bytes.byteLength,
@@ -142,7 +143,7 @@ export class ShadowFileStubs {
     return Object.fromEntries(
       Object.entries(transcripts).map(([key, text]) => {
         const at = key.indexOf(":");
-        const stub = this.#stubOfOriginal.get(key.slice(0, Math.max(at, 0)));
+        const stub = this.#stubOfIdentity.get(key.slice(0, Math.max(at, 0)));
         return [stub === undefined ? key : `${stub}${key.slice(at)}`, text];
       }),
     );
@@ -176,7 +177,7 @@ export async function seedStoredStubs(
       fileId,
       ownerId,
       mediaType: stub.mediaType,
-      ...(stub.filename === undefined ? {} : { filename: stub.filename }),
+      ...nameOf(stub.filename),
       sha256: stub.sha256,
       sizeBytes: byteSize(stub.bytes.byteLength),
       createdAt: tenant.now,
@@ -194,7 +195,6 @@ export class ShadowTranscripts {
   /** The kept text of the file with this stub digest, from the transcriber that starts its key's rest with `transcriber`. */
   find(sha256: string, transcriber: string): string | undefined {
     const prefix = `${sha256}:${transcriber}`;
-    const key = Object.keys(this.kept).find((one) => one.startsWith(prefix));
-    return key === undefined ? undefined : this.kept[key];
+    return Object.entries(this.kept).find(([key]) => key.startsWith(prefix))?.[1];
   }
 }

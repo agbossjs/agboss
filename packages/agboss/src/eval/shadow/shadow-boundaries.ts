@@ -4,16 +4,15 @@ import type { DtoClass } from "../../dto/types.js";
 import type { Class } from "../../components/injection.js";
 import { componentOf } from "../../components/metadata.js";
 import { nameOf } from "../../components/name-of.js";
-import { declarationOf } from "../../flow/decorators/declaration.js";
+import { declarationOf, type InputFields } from "../../flow/decorators/declaration.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { ToolRefusal } from "../../tools/index.js";
 import { maskedDtoValue } from "../../dto/redact.js";
 import { FileDto } from "../../dto/standard/file.js";
-import { maskedShapeValue, type ShapeOf } from "../../pii/field-masks.js";
+import { maskedShapeValue } from "../../pii/field-masks.js";
 import { FileTranscriber, ModelFileTranscriber } from "../../files/file-transcriber.js";
 import type { FileContent } from "../../files/file-bytes.js";
 import type { ModelBinding } from "../../llm/registry.js";
-import { isFieldMap } from "../../flow/decorators/declaration.js";
 import { MCP_SEPARATOR } from "./shadow-calls.js";
 import { ShadowBoundaryError } from "./shadow-boundary-error.js";
 import type { ShadowAnswer, ShadowInputShape } from "./shadow-cassette.js";
@@ -75,11 +74,11 @@ const CHANNEL_NOTICES = [
   "onPauseJoinFailed",
 ] as const;
 
-function patchChannel(instance: object): void {
+const patchChannel: Patch = (instance) => {
   replace(instance, "send", () => Promise.resolve(ChannelOutcome.awaitReply()));
   replace(instance, "poll", () => Promise.resolve(ChannelOutcome.awaitReply()));
   for (const notice of CHANNEL_NOTICES) replace(instance, notice, () => Promise.resolve());
-}
+};
 
 /** A knowledge base's writes, replaced only where the class has them (their presence is read by the framework). */
 const RAG_WRITES = ["index", "deleteScope"] as const;
@@ -94,80 +93,71 @@ const patchRag: Patch = (instance, name) => {
 };
 
 /** What each call of an `@A2AAgent` is answered by: the kept answer of `<agent>.<operation>` for its arguments (#1586). */
-const patchA2A: Patch = (instance, name) => {
-  const meta = componentOf(instance.constructor);
-  const executeShape =
-    meta?.kind === "a2a-agent" && meta.meta.input !== undefined
-      ? dtoShape(meta.meta.input)
-      : undefined;
-  const answer = (operation: string, input: unknown, shape?: ShadowInputShape): Promise<unknown> =>
-    answered(ShadowBoundary.A2A, `${name}.${operation}`, input, shape);
-  replace(instance, "execute", (input: unknown) => answer("execute", input, executeShape));
-  replace(instance, "send", (message: unknown) => answer("send", message));
-  replace(instance, "reply", (taskId: unknown, reply: unknown) =>
-    answer("reply", { taskId, answer: reply }),
-  );
-  replace(instance, "getTask", (taskId: unknown) => answer("getTask", { taskId }));
-  replace(instance, "cancel", (taskId: unknown) => answer("cancel", { taskId }));
-  replace(instance, "agentCard", () => answer("agentCard", {}));
-  // a file's bytes come from the replay's world, never from the agent's server
-  replace(instance, "downloadFile", () => refused(ShadowBoundary.A2A, `${name}.downloadFile`));
-};
+const patchA2A =
+  (executeShape: ShadowInputShape | undefined): Patch =>
+  (instance, name) => {
+    const answer = (
+      operation: string,
+      input: unknown,
+      shape?: ShadowInputShape,
+    ): Promise<unknown> => answered(ShadowBoundary.A2A, `${name}.${operation}`, input, shape);
+    replace(instance, "execute", (input: unknown) => answer("execute", input, executeShape));
+    replace(instance, "send", (message: unknown) => answer("send", message));
+    replace(instance, "reply", (taskId: unknown, reply: unknown) =>
+      answer("reply", { taskId, answer: reply }),
+    );
+    replace(instance, "getTask", (taskId: unknown) => answer("getTask", { taskId }));
+    replace(instance, "cancel", (taskId: unknown) => answer("cancel", { taskId }));
+    replace(instance, "agentCard", () => answer("agentCard", {}));
+    // a file's bytes come from the replay's world, never from the agent's server
+    replace(instance, "downloadFile", () => refused(ShadowBoundary.A2A, `${name}.downloadFile`));
+  };
 
-/** How each kind of component that leaves the process is frozen, by its decorator's kind. */
-const PATCHES: Readonly<Record<string, Patch>> = {
-  tool: (instance, name) => {
-    const dto = componentOf(instance.constructor);
-    const shape = dto?.kind === "tool" ? dtoShape(dto.meta.input) : undefined;
+/** A tool's `execute`, answered for its arguments as its input DTO shows them. */
+const patchTool =
+  (shape: ShadowInputShape): Patch =>
+  (instance, name) => {
     replace(instance, "execute", (input: unknown) =>
       answered(ShadowBoundary.Tool, name, input, shape),
     );
-  },
-  rag: patchRag,
-  "mcp-server": (instance, name) => {
-    replace(instance, "call", (tool: string, args: unknown) =>
-      answered(ShadowBoundary.Mcp, `${name}${MCP_SEPARATOR}${tool}`, args),
-    );
-  },
-  "a2a-agent": patchA2A,
-  channel: (instance) => {
-    patchChannel(instance);
-  },
+  };
+
+const patchMcpServer: Patch = (instance, name) => {
+  replace(instance, "call", (tool: string, args: unknown) =>
+    answered(ShadowBoundary.Mcp, `${name}${MCP_SEPARATOR}${tool}`, args),
+  );
 };
 
 /** An action's input: a map of fields, each of its shape; the `sensitive` ones of each go through the mask. */
-function actionShapeOf(cls: Class): ShadowInputShape | undefined {
-  const declaration = declarationOf(cls);
-  const fields: unknown =
-    declaration === undefined ? undefined : Reflect.get(declaration.options, "input");
-  if (typeof fields !== "object" || fields === null || !isFieldMap(fields as never))
-    return undefined;
-  const shapes = fields as Readonly<Record<string, ShapeOf>>;
+function actionShapeOf(fields: InputFields | undefined): ShadowInputShape | undefined {
+  if (fields === undefined) return undefined;
   return (input, mask) =>
     typeof input !== "object" || input === null
       ? input
-      : Object.fromEntries(
-          Object.entries(input).map(([field, value]) => {
-            const shape = Object.hasOwn(shapes, field) ? shapes[field] : undefined;
-            return [field, shape === undefined ? value : maskedShapeValue(shape, value, mask)];
-          }),
-        );
+      : {
+          ...input,
+          ...Object.fromEntries(
+            Object.entries(fields).map(([field, shape]) => [
+              field,
+              maskedShapeValue(shape, Reflect.get(input, field), mask),
+            ]),
+          ),
+        };
 }
 
-const patchAction = (cls: Class): Patch => {
-  const shape = actionShapeOf(cls);
-  return (instance, name) => {
+const patchAction =
+  (fields: InputFields | undefined): Patch =>
+  (instance, name) => {
+    const shape = actionShapeOf(fields);
     replace(instance, "execute", (input: unknown) =>
       answered(ShadowBoundary.Action, name, input, shape),
     );
   };
-};
 
 /** A tool's input as its DTO shows it: `sensitive` fields through the mask, a file's bytes left as they are. */
-const dtoShape =
-  (dto: DtoClass): ShadowInputShape =>
-  (input, mask) =>
-    maskedDtoValue(dto, input, mask, FileDto);
+function dtoShape(dto: DtoClass): ShadowInputShape {
+  return (input, mask) => maskedDtoValue(dto, input, mask, FileDto);
+}
 
 /** The kept transcription of a file for a frozen transcriber; the live transcriber's own answer when none was kept. */
 function patchTranscriber(instance: FileTranscriber): void {
@@ -195,9 +185,26 @@ function patchTranscriber(instance: FileTranscriber): void {
 
 /** The patch of a class: by its component kind, an action by its flow declaration; none for anything else. */
 function patchOf(cls: Class): Patch | undefined {
-  const kind = componentOf(cls)?.kind;
-  if (kind !== undefined) return Object.hasOwn(PATCHES, kind) ? PATCHES[kind] : undefined;
-  return declarationOf(cls)?.kind === ComponentKind.Action ? patchAction(cls) : undefined;
+  const meta = componentOf(cls);
+  if (meta === undefined) {
+    const declaration = declarationOf(cls);
+    return declaration?.kind === ComponentKind.Action
+      ? patchAction(declaration.options.input)
+      : undefined;
+  }
+  switch (meta.kind) {
+    case "tool":
+      return patchTool(dtoShape(meta.meta.input));
+    case "rag":
+      return patchRag;
+    case "mcp-server":
+      return patchMcpServer;
+    case "a2a-agent":
+      return patchA2A(meta.meta.input === undefined ? undefined : dtoShape(meta.meta.input));
+    case "channel":
+      return patchChannel;
+  }
+  return undefined;
 }
 
 /** The container's `onCreate` of a replay's build: every instance gets its frozen boundary. */

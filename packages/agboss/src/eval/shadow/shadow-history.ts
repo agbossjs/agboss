@@ -18,8 +18,8 @@ import { byStart } from "./shadow-select.js";
 
 /** One earlier turn of the thread: its start and finish by name, with what they held. */
 export interface ShadowPastTurn {
-  /** The turn's execution: the owner of its stored files, and the run its turn line names (none: no file to own). */
-  readonly ownerId?: string;
+  /** The turn's execution: the owner of its stored files, and the run its turn line names. */
+  readonly ownerId: string;
   readonly start: string;
   readonly input: unknown;
   readonly finish: string;
@@ -62,7 +62,7 @@ export async function writePastTurns(
   await deps.turns.createThread({ workflow, tenantId, threadId });
   for (const turn of turns)
     await deps.turns.append({
-      runId: turn.ownerId ?? null,
+      runId: turn.ownerId,
       tenantId,
       threadId,
       workflow,

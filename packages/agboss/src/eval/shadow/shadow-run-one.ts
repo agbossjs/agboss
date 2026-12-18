@@ -11,7 +11,7 @@ import { preparedWorld, transcriptsOf } from "./shadow-replay-world.js";
 import { shadowCallsOf } from "./shadow-calls.js";
 import { candidateRecordOf } from "./shadow-candidate.js";
 import { candidateRun, type CandidateRun } from "./shadow-candidate-run.js";
-import { ShadowCassette, type ShadowProjection } from "./shadow-cassette.js";
+import { ShadowCassette, ShadowProjection } from "./shadow-cassette.js";
 import { classifyShadow } from "./shadow-classify.js";
 import type { ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
@@ -164,20 +164,13 @@ export function replayRecord(run: ShadowRun, input: ShadowInput): Promise<Shadow
   });
   const stubs = new ShadowFileStubs(record.tenantId);
   // the earlier turns first: their files are stored under their own executions; then the record's own
-  const past = input.past.map((turn) =>
-    turn.ownerId === undefined
-      ? turn
-      : {
-          ...turn,
-          input: stubs.rehydratedTurn(turn.input, turn.ownerId),
-          output: stubs.rehydratedTurn(turn.output, turn.ownerId),
-        },
-  );
+  const past = input.past.map((turn) => ({
+    ...turn,
+    input: stubs.rehydratedTurn(turn.input, turn.ownerId),
+    output: stubs.rehydratedTurn(turn.output, turn.ownerId),
+  }));
   const execution = stubs.rehydrated(record);
-  const projection: ShadowProjection = {
-    fieldKey: `shadow-replay:${record.executionId}`,
-    text: (text) => text,
-  };
+  const projection = new ShadowProjection(record.executionId);
   const cassette = new ShadowCassette(shadowCallsOf(execution), tripwire, projection);
   const transcripts = new ShadowTranscripts(stubs.remappedTranscripts(transcriptsOf(record)));
   const parts = {

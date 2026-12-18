@@ -51,11 +51,12 @@ export type ShadowInputShape = (input: unknown, mask: FieldMask) => unknown;
  * `mask(part)` leaves the visible part, `tokenize()` gives one token per value, so a wrong entity still differs), then
  * the observability mask's text, no file's bytes. Only the lookup key is projected; the answer is returned as kept.
  */
-export interface ShadowProjection {
-  /** The key every field token of this replay is made under. */
-  readonly fieldKey: string;
+export class ShadowProjection {
   /** The observability masks' text path (no model), applied to every string; set once the replay's workflows exist. */
-  text: (text: string) => string;
+  text?: (text: string) => string;
+
+  /** `fieldKey`: the key every field token of this replay is made under. */
+  constructor(readonly fieldKey: string) {}
 }
 
 export class ShadowCassette {
@@ -75,9 +76,9 @@ export class ShadowCassette {
     for (const call of calls) {
       const key = keyOf(call.boundary, call.name);
       if (call.hasInput) {
-        const same = this.#kept.get(key) ?? [];
-        same.push(call);
-        this.#kept.set(key, same);
+        const same = this.#kept.get(key);
+        if (same === undefined) this.#kept.set(key, [call]);
+        else same.push(call);
       } else queueOf(this.#any, key).push(call.answer);
     }
   }
@@ -88,7 +89,10 @@ export class ShadowCassette {
     if (projection === undefined) return sortedJson(input);
     const fields =
       shape === undefined ? input : shape(input, tokenFieldMask(projection.fieldKey, {}).mask);
-    return sortedJson(mappedStrings(redactedFilesIn(fields), projection.text));
+    const shown = redactedFilesIn(fields);
+    return sortedJson(
+      projection.text === undefined ? shown : mappedStrings(shown, projection.text),
+    );
   }
 
   /** The kept calls of a name by their projected input: made at the name's first take, its queues shifted from then on. */
@@ -96,8 +100,10 @@ export class ShadowCassette {
     const known = this.#exact.get(key);
     if (known !== undefined) return known;
     const index = new Map<string, ShadowAnswer[]>();
-    for (const call of this.#kept.get(key) ?? [])
-      queueOf(index, this.#keyOfInput(call.input, shape)).push(call.answer);
+    const calls = this.#kept.get(key);
+    if (calls !== undefined)
+      for (const call of calls)
+        queueOf(index, this.#keyOfInput(call.input, shape)).push(call.answer);
     this.#exact.set(key, index);
     return index;
   }
