@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ShadowCassette } from "./shadow-cassette.js";
+import type { ShadowTranscripts } from "./shadow-files.js";
 import type { ShadowTripwire } from "./shadow-tripwire.js";
 
 /**
@@ -10,6 +11,8 @@ import type { ShadowTripwire } from "./shadow-tripwire.js";
 export interface ShadowScope {
   readonly cassette: ShadowCassette;
   readonly tripwire: ShadowTripwire;
+  /** The kept transcriptions of the replay's files (#1683); none for the build's scope. */
+  readonly transcripts?: ShadowTranscripts;
 }
 
 /** The name a replay's instance is built and rebuilt under (`builtForEvalOf`, `attemptChangeOf`). */
