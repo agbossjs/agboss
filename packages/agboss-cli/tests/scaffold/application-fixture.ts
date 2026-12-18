@@ -28,8 +28,8 @@ export function writeApplication(root: string, workflow: ListedWorkflow): string
   writeFileSync(
     join(root, path),
     [
-      'import { Application } from "@agboss/core";
-import { days } from "@agboss/core/units";',
+      'import { Application } from "@agboss/core";',
+      'import { days } from "@agboss/core/units";',
       `import { ${workflow.className} } from "./${from}";`,
       "",
       "@Application({",
