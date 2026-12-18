@@ -105,9 +105,9 @@ describe("#1614 AC3: A2A task intake on an Ingress instance", () => {
 
       // queued, not run: no worker exists yet, and the task is as accepted
       const queue = ingress.resolve(RootExecutionQueueRepository);
-      expect(
-        (await queue.findByTenantIdAndExecutionId("default", accepted.id))?.status,
-      ).toBe("queued");
+      expect((await queue.findByTenantIdAndExecutionId("default", accepted.id))?.status).toBe(
+        "queued",
+      );
       const records = ingress.resolve(ExecutionRecordRepository);
       expect((await records.findByTenantIdAndRunId("default", accepted.id))?.status).toBe("queued");
       expect(await stateOf(url, accepted.id)).toBe("TASK_STATE_SUBMITTED");

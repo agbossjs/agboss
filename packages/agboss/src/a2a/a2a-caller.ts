@@ -14,7 +14,9 @@ export type A2AIngressApp = A2AApp & Required<Pick<A2AApp, "role" | "enqueue" | 
 
 /** Whether `app` is an `ExecutionRole.Ingress` instance: its tasks are queued for a worker, never run here. */
 export const isIngressApp = (app: A2AApp): app is A2AIngressApp =>
-  app.role === ExecutionRole.Ingress && app.enqueue !== undefined && app.enqueueResume !== undefined;
+  app.role === ExecutionRole.Ingress &&
+  app.enqueue !== undefined &&
+  app.enqueueResume !== undefined;
 
 /**
  * The A2A v1.0 operation a request asks for (#808): its JSON-RPC method — what an authenticator

@@ -39,8 +39,9 @@ describe("#1324: the store seams", () => {
     const fromTurn = stores.recordTransitionOf(thread, "paused", undefined, undefined);
     expect(fromRecord).toEqual(fromTurn);
     expect(fromRecord).toMatchObject({ toStatus: "paused" });
+    // a root taken into the queue (#1614) is the thread's first transition: `null → queued`, by an enqueue
     expect(
       stores.recordTransitionOf(thread, stores.ExecutionRecordStatus.Queued, undefined, undefined),
-    ).toBeUndefined();
+    ).toMatchObject({ toStatus: "queued", trigger: "enqueue" });
   });
 });

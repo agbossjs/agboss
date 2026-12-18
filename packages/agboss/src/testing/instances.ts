@@ -20,6 +20,18 @@ export interface TestInstanceOptions {
   readonly role?: ExecutionRole;
 }
 
+/** The build options an instance's entry sets: its meter provider (#485) and its role (#1614), when it names them. */
+export function runtimeOptionsOf(instance: TestInstanceOptions | undefined): {
+  readonly meterProvider?: MeterProvider;
+  readonly role?: ExecutionRole;
+} {
+  const { meterProvider, role } = instance ?? {};
+  return {
+    ...(meterProvider === undefined ? {} : { meterProvider }),
+    ...(role === undefined ? {} : { role }),
+  };
+}
+
 /** The keys a `TestInstanceOptions` may have: another is a typo the test would silently ignore. */
 const INSTANCE_OPTION_KEYS: ReadonlySet<string> = new Set(["clockSkew", "meterProvider", "role"]);
 

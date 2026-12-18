@@ -64,7 +64,8 @@ export class SqliteQueueWatch implements ChildExecutionQueueWatch {
     private readonly onQueued: () => void,
     private readonly every: Milliseconds = QUEUE_WATCH_EVERY,
     private readonly sleep: WatchSleep = hostSleep,
-    private readonly table: "child_execution_queue" | "root_execution_queue" = "child_execution_queue",
+    private readonly table:
+      "child_execution_queue" | "root_execution_queue" = "child_execution_queue",
   ) {
     this.#seen = this.#versionNow();
     // opened inside a gated method, it is not that method's continuation: its wake-ups run outside it

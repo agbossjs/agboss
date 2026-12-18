@@ -42,6 +42,22 @@ const RootRow = z.object({
 export const dateOf = (millis: number | null): Date | undefined =>
   millis === null ? undefined : new Date(millis);
 
+/** A column's `NULL` as an absent field. */
+const unnull = <T>(value: T | null): T | undefined => value ?? undefined;
+
+/** An absent field as a column's `NULL`. */
+const orNull = <T>(value: T | undefined): T | null => value ?? null;
+
+/** The business key's expiry: absent without a key, `null` for a key that never expires. */
+const expiryOf = (parsed: z.infer<typeof RootRow>): Date | null | undefined =>
+  parsed.idempotency_key_digest === null
+    ? undefined
+    : (dateOf(parsed.idempotency_expires_at) ?? null);
+
+/** A row's `is_shadow_dry_run` column as the flag it holds. */
+const shadowFlagOf = (column: number | null): boolean | undefined =>
+  column === null ? undefined : column === 1;
+
 /** A row as the contract gives it back. */
 export function rootOf(row: unknown): QueuedRootExecution {
   const parsed = RootRow.parse(row);
@@ -49,29 +65,28 @@ export function rootOf(row: unknown): QueuedRootExecution {
     tenantId: parsed.tenant_id,
     executionId: parsed.execution_id,
     threadId: parsed.thread_id,
-    ownerId: parsed.owner_id ?? undefined,
+    ownerId: unnull(parsed.owner_id),
     workflow: parsed.workflow,
     start: parsed.start_name,
     status: parsed.status,
     payload: parsed.payload,
     tenantWeight: parsed.tenant_weight,
     queuedAt: new Date(parsed.queued_at),
-    instanceId: parsed.instance_id ?? undefined,
+    instanceId: unnull(parsed.instance_id),
     claimedAt: dateOf(parsed.claimed_at),
     endedAt: dateOf(parsed.ended_at),
-    buildId: parsed.build_id ?? undefined,
-    snapshotHash: parsed.snapshot_hash ?? undefined,
-    buildSequence: parsed.build_sequence ?? undefined,
-    idempotencyKeyDigest: parsed.idempotency_key_digest ?? undefined,
-    fingerprint: parsed.fingerprint ?? undefined,
-    idempotencyExpiresAt:
-      parsed.idempotency_key_digest === null ? undefined : (dateOf(parsed.idempotency_expires_at) ?? null),
-    scheduleSlotKey: parsed.schedule_slot_key ?? undefined,
-    targetBuildId: parsed.target_build_id ?? undefined,
-    targetProfile: parsed.target_profile ?? undefined,
-    experimentId: parsed.experiment_id ?? undefined,
-    variantId: parsed.variant_id ?? undefined,
-    isShadowDryRun: parsed.is_shadow_dry_run === null ? undefined : parsed.is_shadow_dry_run === 1,
+    buildId: unnull(parsed.build_id),
+    snapshotHash: unnull(parsed.snapshot_hash),
+    buildSequence: unnull(parsed.build_sequence),
+    idempotencyKeyDigest: unnull(parsed.idempotency_key_digest),
+    fingerprint: unnull(parsed.fingerprint),
+    idempotencyExpiresAt: expiryOf(parsed),
+    scheduleSlotKey: unnull(parsed.schedule_slot_key),
+    targetBuildId: unnull(parsed.target_build_id),
+    targetProfile: unnull(parsed.target_profile),
+    experimentId: unnull(parsed.experiment_id),
+    variantId: unnull(parsed.variant_id),
+    isShadowDryRun: shadowFlagOf(parsed.is_shadow_dry_run),
     erased: parsed.erased === 1 ? true : undefined,
   };
 }
@@ -82,24 +97,24 @@ export function valuesOf(root: QueuedRootExecution): readonly (string | number |
     root.tenantId,
     root.executionId,
     root.threadId,
-    root.ownerId ?? null,
+    orNull(root.ownerId),
     root.workflow,
     root.start,
     root.payload,
     root.tenantWeight,
     root.queuedAt.getTime(),
-    root.buildId ?? null,
-    root.snapshotHash ?? null,
-    root.buildSequence ?? null,
-    root.idempotencyKeyDigest ?? null,
-    root.fingerprint ?? null,
-    root.idempotencyExpiresAt?.getTime() ?? null,
-    root.scheduleSlotKey ?? null,
-    root.targetBuildId ?? null,
-    root.targetProfile ?? null,
-    root.experimentId ?? null,
-    root.variantId ?? null,
-    root.isShadowDryRun === undefined ? null : Number(root.isShadowDryRun),
+    orNull(root.buildId),
+    orNull(root.snapshotHash),
+    orNull(root.buildSequence),
+    orNull(root.idempotencyKeyDigest),
+    orNull(root.fingerprint),
+    orNull(root.idempotencyExpiresAt?.getTime()),
+    orNull(root.scheduleSlotKey),
+    orNull(root.targetBuildId),
+    orNull(root.targetProfile),
+    orNull(root.experimentId),
+    orNull(root.variantId),
+    orNull(root.isShadowDryRun === undefined ? undefined : Number(root.isShadowDryRun)),
   ];
 }
 

@@ -28,7 +28,7 @@ const erased = async (queue: RootExecutionQueueRepository): Promise<void> => {
 const TOMORROW = new Date("2026-01-06T09:00:00Z");
 
 /** The business key of a queued root (#825, #1614): replayed for the same input, refused for another, free once it ran out. */
-export const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
+const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
   {
     name: "a business key replays its first root for the same input, whichever instance asks",
     run: async ({ first, second }) => {
@@ -211,3 +211,6 @@ export const ROOT_QUEUE_KEY_CASES: readonly ContractCase<RootExecutionQueueRepos
     },
   },
 ];
+
+export const rootQueueKeyCases = (): readonly ContractCase<RootExecutionQueueRepository>[] =>
+  ROOT_QUEUE_KEY_CASES;

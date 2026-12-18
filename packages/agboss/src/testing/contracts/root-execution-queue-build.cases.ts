@@ -27,7 +27,7 @@ const allow = (
   entries: entries.map(([snapshotHash, entryKey]) => ({ snapshotHash, entryKey })),
 });
 
-export const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
+const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRepository>[] = [
   {
     name: "the build is kept as queued, and survives the claim (#1465)",
     run: async ({ first, second }) => {
@@ -62,7 +62,9 @@ export const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRep
       await first.enqueue(built("r-1"));
 
       expect(await first.claimNextQueued(allow(1, ["h2", ENTRY]))).toBeUndefined();
-      expect(await first.claimNextQueued(allow(1, ["h1", "items-workflow:other-start"]))).toBeUndefined();
+      expect(
+        await first.claimNextQueued(allow(1, ["h1", "items-workflow:other-start"])),
+      ).toBeUndefined();
       expect(await first.claimNextQueued(allow(0, ["h1", ENTRY]))).toBeUndefined();
       expect(await first.claimNextQueued(allow(1))).toBeUndefined();
 
@@ -111,3 +113,6 @@ export const ROOT_QUEUE_BUILD_CASES: readonly ContractCase<RootExecutionQueueRep
     },
   },
 ];
+
+export const rootQueueBuildCases = (): readonly ContractCase<RootExecutionQueueRepository>[] =>
+  ROOT_QUEUE_BUILD_CASES;

@@ -20,13 +20,13 @@ const INPUT = { text: "find", limit: 3 };
 const two = instanceMeters(2);
 const test = testWith(RootQueueMetricsApplication, {
   instances: [
-    { role: ExecutionRole.Ingress, meterProvider: two[0]?.provider as never },
-    { role: ExecutionRole.Api, meterProvider: two[1]?.provider as never },
+    { role: ExecutionRole.Ingress, meterProvider: two[0]?.provider },
+    { role: ExecutionRole.Api, meterProvider: two[1]?.provider },
   ],
 });
 const failing = instanceMeters(1);
 const failingStore = testWith(RootQueueMetricsApplication, {
-  instances: [{ role: ExecutionRole.Ingress, meterProvider: failing[0]?.provider as never }],
+  instances: [{ role: ExecutionRole.Ingress, meterProvider: failing[0]?.provider }],
 });
 
 describe("#1614 AC5: root queue gauges", () => {

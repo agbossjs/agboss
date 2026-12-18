@@ -2,7 +2,8 @@ import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { randomUUID } from "node:crypto";
 import type { Message } from "@a2a-js/sdk";
 import { executeWithoutInputCheck } from "../../app/execute-without-input-check.js";
-import { isIngressApp, type A2AIngressApp } from "../a2a-caller.js";
+import { isIngressApp } from "../a2a-caller.js";
+import { enqueuedTask } from "./a2a-enqueued-task.js";
 import { DurableExecutionStatus } from "../../app/execution-control.js";
 import { claimedUnstarted } from "../tasks/a2a-task-claim.js";
 import { failedStatusOf, rejectedStatusOf } from "../tasks/task-status.js";
@@ -61,24 +62,6 @@ interface NewMessage {
   readonly inputFor: (taskId: string) => Promise<StartInput>;
 }
 
-/**
- * The task's root queued under its reserved id (#1614, ADR-0045): the same checks as a start, no lease, no step here. The id
- * was kept already when this is a resend of a message whose first accept got as far as queueing the root: it is queued,
- * and a second root is never made (`DuplicateExecutionId`, the lease store keeping every id once).
- */
-async function enqueuedTask(
-  app: A2AIngressApp,
-  sent: { readonly skill: ServedSkill; readonly input: unknown },
-  options: object,
-): Promise<void> {
-  try {
-    // the generated `ExecutionInputOf<Start>` is not known here: the enqueue checks the input at run time, as `execute` does
-    await app.enqueue(sent.skill.start, sent.input as never, ...([options] as [never]));
-  } catch (error) {
-    if (!(error instanceof ExecutionError.DuplicateExecutionId)) throw error;
-  }
-}
-
 /** Starts the task's execution under its reserved id, here, detached from the request. */
 function started(
   parts: A2AServerParts,
@@ -105,7 +88,10 @@ function started(
   void parts.runs.start(taskKeyOf(task), async (onStream) => {
     try {
       // an ingress instance (#1614) queues the task's root for a worker and runs nothing: its status is the worker's
-      if (isIngressApp(parts.app)) return await enqueuedTask(parts.app, sent, options);
+      if (isIngressApp(parts.app)) {
+        await enqueuedTask(parts.app, sent, options);
+        return undefined;
+      }
       return await executeWithoutInputCheck(parts.app, sent.skill.start, sent.input, {
         ...options,
         onStream,

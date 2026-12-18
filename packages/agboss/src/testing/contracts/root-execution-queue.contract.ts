@@ -6,8 +6,8 @@ import type {
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import { seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
-import { ROOT_QUEUE_BUILD_CASES } from "./root-execution-queue-build.cases.js";
-import { ROOT_QUEUE_KEY_CASES } from "./root-execution-queue-key.cases.js";
+import { rootQueueBuildCases } from "./root-execution-queue-build.cases.js";
+import { rootQueueKeyCases } from "./root-execution-queue-key.cases.js";
 import { ROOT_QUEUE_WATCH_CASES } from "./root-execution-queue-watch.cases.js";
 import { queuedRoot as root } from "./queued-root.js";
 import type { ContractTarget } from "./instance-context.js";
@@ -214,8 +214,8 @@ export function rootExecutionQueueContract(
 ): void {
   const cases = [
     ...ROOT_QUEUE_CASES,
-    ...ROOT_QUEUE_KEY_CASES,
-    ...ROOT_QUEUE_BUILD_CASES,
+    ...rootQueueKeyCases(),
+    ...rootQueueBuildCases(),
     ...ROOT_QUEUE_WATCH_CASES,
   ];
   registerContract("root execution queue contract", target, [{ cases }], pingOf);

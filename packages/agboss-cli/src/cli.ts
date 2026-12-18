@@ -4,7 +4,8 @@ import { styleText } from "node:util";
 import { type CommandContext, type CommandHandler } from "./cli/context.js";
 import { KeptText } from "./cli/kept-text.js";
 import { runContextOf } from "./cli/run-context.js";
-import { builtForPlan, runPlanOf, runPlanned } from "./cli/run-execute.js";
+import { builtForPlan } from "./cli/run-built.js";
+import { runPlanOf, runPlanned } from "./cli/run-execute.js";
 import { assertEnqueueStarts, ENQUEUE_ROLE, enqueueStart, isEnqueue } from "./cli/run-enqueue.js";
 import { pauseResumeCallOf } from "./cli/run-pause.js";
 

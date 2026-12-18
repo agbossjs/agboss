@@ -1274,6 +1274,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
     "src/public/build-store-types.ts",
+    "src/public/execution-roles.ts",
+    "src/public/root-queue.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
     "src/public/dsl-types.ts",

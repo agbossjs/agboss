@@ -14,7 +14,8 @@ import { mapRunError, type RunExecutionContextOptions } from "./run-context.js";
 export const ENQUEUE_ROLE = ExecutionRole.Ingress;
 
 /** Whether the call asked to queue the run. */
-export const isEnqueue = (context: CommandContext): boolean => flagOption(context.values, "enqueue");
+export const isEnqueue = (context: CommandContext): boolean =>
+  flagOption(context.values, "enqueue");
 
 /** `--enqueue` queues a new run: it cannot resume a pause (`--pause`), which is answered with `app.resume`. */
 export function assertEnqueueStarts(context: CommandContext): void {

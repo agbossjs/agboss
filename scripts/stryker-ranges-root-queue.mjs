@@ -22,6 +22,7 @@ export function rootQueueShard() {
       "src/app/run-queued-root.ts",
       "src/app/cancel-queued.ts",
       "src/app/cancel-marked.ts",
+      "src/a2a/server/a2a-enqueued-task.ts",
       "src/app/remote/root-workers.ts",
       "src/app/remote/root-eligibility.ts",
       "src/app/remote/root-stuck.ts",
