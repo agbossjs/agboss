@@ -382,31 +382,32 @@ describe("#1661 AC4: the horizon", () => {
 });
 
 describe("#1661 AC4: the budget of a look", () => {
-  const stubs = (clock: VirtualClock, asks: { count: number }, log: string[]): RetentionSources =>
-    ({
-      clock,
-      pauseRecordRetention: days(1),
-      pauses: noPauses,
-      sweepBudgetPerTick: ms(100),
-      log: { warn: (code: string) => log.push(code) },
-      endedTrees: {
-        // always a full batch: never caught up
-        leases: {
-          deleteEndedTreeMetadataBefore: () => {
-            asks.count += 1;
-            return clock
-              .advance(ms(60))
-              .then(() =>
-                Array.from({ length: ENDED_TREES_PER_ASK }, (_, index) =>
-                  tree(`t-${String(index)}`),
-                ),
-              );
-          },
+  const stubs = (
+    clock: VirtualClock,
+    asks: { count: number },
+    log: string[],
+  ): RetentionSources => ({
+    clock,
+    pauseRecordRetention: days(1),
+    pauses: noPauses as never,
+    sweepBudgetPerTick: ms(100),
+    log: { warn: (code: string) => log.push(code) } as never,
+    endedTrees: {
+      // always a full batch: never caught up
+      leases: {
+        deleteEndedTreeMetadataBefore: () => {
+          asks.count += 1;
+          return clock
+            .advance(ms(60))
+            .then(() =>
+              Array.from({ length: ENDED_TREES_PER_ASK }, (_, index) => tree(`t-${String(index)}`)),
+            );
         },
-        isEnded: everyEnded,
-        horizon: MIN_TREE_METADATA_HORIZON,
       },
-    }) as unknown as RetentionSources;
+      isEnded: everyEnded,
+      horizon: MIN_TREE_METADATA_HORIZON,
+    },
+  });
 
   it("AC4: asks again while it gets a full batch, and stops once the budget is spent", async () => {
     const clock = new VirtualClock();
