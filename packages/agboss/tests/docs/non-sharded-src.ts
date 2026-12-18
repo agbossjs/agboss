@@ -2012,6 +2012,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the orphan look's wake maps by workflow; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
+    ["src/application/stopping-sweep.ts"],
+  ),
+  ...reviewed(
     "the wiring of `app.enqueue`, `app.enqueueResume` and `app.resume` out of the parts of the workflow's deps (#1614): an object of calls, each built by a file the shard `root-queue` mutates; no branch of its own — the compiler checks every part's name",
     ["src/app/intake-calls.ts", "src/app/cancel-parts.ts"],
   ),

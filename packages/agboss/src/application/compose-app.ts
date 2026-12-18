@@ -1,5 +1,5 @@
-import { ExecutionRole, runsForeground } from "../app/execution-role.js";
-import { ExecutionError } from "../core/error-families/run-errors.js";
+import { ExecutionRole } from "../app/execution-role.js";
+import { foregroundOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -49,26 +49,6 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
   }
   return starts;
 }
-
-/** An `Ingress` instance runs no execution in its process (#1614): `execute` and `resume` are refused before anything is read. */
-function refusedOnIngress(role: ExecutionRole, operation: "execute" | "resume"): void {
-  if (!runsForeground(role)) throw new ExecutionError.RoleForbidden({ role, operation });
-}
-
-/** `execute` and `resume` of an instance with `role`: refused on an `Ingress` one. */
-const foregroundOf = (
-  role: ExecutionRole,
-  calls: Pick<AnyTenantApp, "execute" | "resume">,
-): Pick<AnyTenantApp, "execute" | "resume"> => ({
-  execute: (...call) => {
-    refusedOnIngress(role, "execute");
-    return calls.execute(...call);
-  },
-  resume: (...call) => {
-    refusedOnIngress(role, "resume");
-    return calls.resume(...call);
-  },
-});
 
 /** `enqueue` and `enqueueResume` take no lease and run no step here: every role may call them (#1614). */
 const intakeOf = (

@@ -28,6 +28,7 @@ import {
   type IsolatedParts,
 } from "./instance-workers.js";
 import { stoppedTimersOf } from "./stopped-timers.js";
+import { stoppingOf, wakesOf } from "./stopping-sweep.js";
 import { runsBackground, ExecutionRole } from "../app/execution-role.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
@@ -203,12 +204,6 @@ export interface InstanceStop {
   readonly erasures: { resume: ErasureResume };
 }
 
-/** What the sweep's orphan look wakes, by workflow: a root beside an untaken answer (#1187), a parked root an unpause died on (#1341c). */
-const wakesOf = (workflows: readonly BuiltApp[]) => ({
-  wakes: new Map(workflows.map((one) => [one.deps.config.name, one.wakeAnswered])),
-  parked: new Map(workflows.map((one) => [one.deps.config.name, one.wakeParked])),
-});
-
 /** The instance's recovery sweep, started now (`onStart` is done, #265 S30), and its graceful stop. */
 export function stopOf(
   assembled: AssembledApplication,
@@ -243,14 +238,7 @@ export function stopOf(
       ? instanceTimersOf(parts, workflows, interruption.signal)
       : beatOnlyTimersOf(parts, role, interruption.signal, idle.timers);
   const stopTimers = stoppedTimersOf(timers, parts);
-  const stopping: RecoverySweep = {
-    stop: () =>
-      parts.stepsAtStop.within(
-        Promise.all([sweep.stop(), workers.stop(), supervisor.stop(), stopTimers()]),
-      ),
-    lastSweptAt: () => sweep.lastSweptAt(),
-    isStopped: () => sweep.isStopped(),
-  };
+  const stopping = stoppingOf(sweep, [workers, supervisor], stopTimers, parts);
   const stop = gracefulStopOf({
     workflows,
     created: parts.created,

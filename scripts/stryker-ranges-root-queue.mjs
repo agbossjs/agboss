@@ -12,6 +12,7 @@ export function rootQueueShard() {
     mutate: [
       "src/app/execution-role.ts",
       "src/app/role-refusal.ts",
+      "src/application/foreground-calls.ts",
       "src/app/enqueue.ts",
       "src/app/enqueue-checks.ts",
       "src/app/enqueue-row.ts",
