@@ -114,7 +114,7 @@ function frameOf(
     execution,
     step: { nodeId: "n-1", visitNumber: 2, copyNumber: 3, ...over.step },
     ...(over.trace === undefined ? {} : { trace: over.trace }),
-  } as unknown as FrameSpec;
+  } as never;
 }
 
 /** The one entry a call made inside a step wrote. */
@@ -612,7 +612,7 @@ describe("AC1: the step logger's pieces", () => {
 
 describe("AC2: the detector's bound", () => {
   const setOf = (...metas: Record<string, unknown>[]): PiiPolicySet =>
-    ({ policies: metas.map((meta) => ({ meta })) }) as unknown as PiiPolicySet;
+    ({ policies: metas.map((meta) => ({ meta })) }) as never;
   const custom = (timeout?: number): Record<string, unknown> => ({
     action: {},
     ...(timeout === undefined ? {} : { timeout }),
