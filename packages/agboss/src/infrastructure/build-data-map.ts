@@ -23,7 +23,7 @@ export const BUILD_COLLECTIONS = {
   agboss_build_instances: collection(
     Keep,
     {},
-    { [None]: "application_name, instance_id, build_id, snapshot_hash, beat_at" },
+    { [None]: "application_name, instance_id, build_id, snapshot_hash, beat_at, is_worker" },
   ),
   agboss_execution_builds: collection(
     Delete,

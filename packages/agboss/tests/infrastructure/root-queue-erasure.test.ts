@@ -1,0 +1,193 @@
+/**
+ * #1614 AC4 (ADR-0037, ADR-0045): what an erasure of each scope does to the durable root queue, on the in-memory and the SQLite
+ * store: a row with no business key is deleted, one with a key is tombstoned (no payload, `erased`) — and a tombstoned row that
+ * was still queued or running ends `Cancelled`, so it never counts as waiting or running for ever. An ended row keeps its status.
+ */
+import { describe, expect, it } from "vitest";
+import { keysOf } from "../../src/app/erase-scope.js";
+import { applicationContextOf } from "../../src/flow/context/application-context.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import {
+  ErasureKind,
+  type ErasableStore,
+  type ErasureScope,
+} from "../../src/infrastructure/execution-erasure.js";
+import {
+  InMemoryExecutionLeaseRepository,
+  type ExecutionLeaseRepository,
+} from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
+import type { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
+import { storeClockOf } from "../helpers/store-clock.js";
+import { applicationOn, connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
+
+interface Stack {
+  readonly leases: ExecutionLeaseRepository;
+  readonly queue: RootExecutionQueueRepository & ErasableStore;
+}
+
+const context = applicationContextOf({
+  name: "root-queue-erasure",
+  version: "1.0.0",
+  instanceId: "i-1",
+  startedAt: new Date(0),
+  profiles: ["test"],
+});
+
+function inMemoryStack(): Stack {
+  const clock = new VirtualClock();
+  const database = new InMemoryDatabase();
+  return {
+    leases: new InMemoryExecutionLeaseRepository(storeClockOf(clock), context, database),
+    queue: new InMemoryRootExecutionQueueRepository(clock, context, database),
+  };
+}
+
+function sqliteStack(): Stack {
+  const clock = new VirtualClock();
+  const path = temporarySqlitePath();
+  const connection = connectionTo(path);
+  return {
+    leases: new SqliteExecutionLeaseRepository(
+      connection,
+      storeClockOf(clock),
+      applicationOn(path),
+    ),
+    queue: new SqliteRootExecutionQueueRepository(connection, clock, applicationOn(path)),
+  };
+}
+
+/** The rows: by owner and thread, with and without a business key, in each status an erasure may find. */
+const ROWS = [
+  { id: "keyed-running", owner: "u-1", thread: "t-2", keyed: true, claim: true },
+  {
+    id: "keyed-answered",
+    owner: "u-1",
+    thread: "t-2",
+    keyed: true,
+    end: ExecutionRecordStatus.Answered,
+  },
+  { id: "plain-queued", owner: "u-1", thread: "t-1" },
+  { id: "keyed-queued", owner: "u-1", thread: "t-1", keyed: true },
+  { id: "plain-other-owner", owner: "u-2", thread: "t-3" },
+  { id: "keyed-other-tenant", owner: "u-1", thread: "t-1", keyed: true, tenantId: "other" },
+] as const;
+
+async function seed(stack: Stack): Promise<void> {
+  for (const [index, row] of ROWS.entries()) {
+    const tenantId = "tenantId" in row ? row.tenantId : "default";
+    await stack.leases.claimExecutionId({
+      executionId: row.id,
+      tenantId,
+      ownerId: row.owner,
+      threadId: row.thread,
+    });
+    await stack.queue.enqueue(
+      queuedRoot(row.id, {
+        tenantId,
+        ownerId: row.owner,
+        threadId: row.thread,
+        payload: `{"input":"secret-${row.id}"}`,
+        queuedAt: new Date(Date.UTC(2026, 0, 5, 9, 0, index)),
+        ...("keyed" in row
+          ? { idempotencyKeyDigest: `d-${row.id}`, fingerprint: `f-${row.id}` }
+          : {}),
+      }),
+    );
+  }
+  // the claim takes the longest-waiting row: the order of the rows is the order of the claims
+  for (const row of ROWS) {
+    if (!("claim" in row) && !("end" in row)) continue;
+    const claimed = await stack.queue.claimNextQueued();
+    if (claimed === undefined) throw new Error("a row to claim");
+    if ("end" in row)
+      await stack.queue.completeByTenantIdAndExecutionId(
+        claimed.tenantId,
+        claimed.executionId,
+        row.end,
+      );
+  }
+}
+
+const erasedBy = (stack: Stack, scope: ErasureScope) =>
+  stack.queue.eraseData({ scope, keys: () => keysOf({ leases: stack.leases }, scope) });
+
+const rowOf = (stack: Stack, id: string, tenantId = "default") =>
+  stack.queue.findByTenantIdAndExecutionId(tenantId, id);
+
+describe.each([
+  ["in-memory", inMemoryStack],
+  ["SQLite", sqliteStack],
+] as const)("#1614: the root queue under an erasure of each scope (%s)", (_name, make) => {
+  it("AC4: an owner's erasure deletes its unkeyed rows and tombstones the keyed ones, live ones ending Cancelled", async () => {
+    const stack = make();
+    await seed(stack);
+    expect(await stack.queue.countByStatus()).toMatchObject({ running: 1, queued: 4 });
+
+    const done = await erasedBy(stack, {
+      kind: ErasureKind.Owner,
+      tenantId: "default",
+      ownerId: "u-1",
+    });
+
+    expect(done.erased).toStrictEqual({ root_execution_queue: 1 });
+    expect(done.tombstoned).toStrictEqual({ root_execution_queue: 3 });
+    expect(await rowOf(stack, "plain-queued")).toBeUndefined();
+    for (const id of ["keyed-queued", "keyed-running", "keyed-answered"]) {
+      const row = await rowOf(stack, id);
+      expect(row, id).toMatchObject({ erased: true, payload: null });
+      expect(row?.endedAt, id).toBeInstanceOf(Date);
+    }
+    expect((await rowOf(stack, "keyed-queued"))?.status).toBe("cancelled");
+    expect((await rowOf(stack, "keyed-running"))?.status).toBe("cancelled");
+    expect((await rowOf(stack, "keyed-answered"))?.status).toBe("answered");
+    // another owner's and another tenant's rows are untouched
+    expect(await rowOf(stack, "plain-other-owner")).toMatchObject({
+      payload: `{"input":"secret-plain-other-owner"}`,
+    });
+    const untouched = await rowOf(stack, "keyed-other-tenant", "other");
+    expect(untouched?.erased).toBeUndefined();
+    expect(untouched?.payload).not.toBeNull();
+    expect(await stack.queue.countByStatus()).toMatchObject({ queued: 2, running: 0 });
+  });
+
+  it("AC4: a thread's erasure reaches its rows and no other, a tenant's all of its own", async () => {
+    const stack = make();
+    await seed(stack);
+
+    await erasedBy(stack, { kind: ErasureKind.Thread, tenantId: "default", threadId: "t-3" });
+    expect(await rowOf(stack, "plain-other-owner")).toBeUndefined();
+    expect(await rowOf(stack, "plain-queued")).toBeDefined();
+
+    await erasedBy(stack, { kind: ErasureKind.Tenant, tenantId: "default" });
+    expect(await rowOf(stack, "plain-queued")).toBeUndefined();
+    expect(await rowOf(stack, "keyed-other-tenant", "other")).toMatchObject({ status: "queued" });
+    expect(await stack.queue.countByStatus()).toMatchObject({ running: 0, queued: 1 });
+  });
+
+  it("AC4: a tombstoned row is never claimed, and a replay of its key is refused as erased", async () => {
+    const stack = make();
+    await seed(stack);
+    await erasedBy(stack, { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" });
+
+    expect(await stack.queue.claimNextQueued()).toMatchObject({ executionId: "plain-other-owner" });
+    expect(await stack.queue.claimNextQueued()).toMatchObject({
+      executionId: "keyed-other-tenant",
+    });
+    expect(await stack.queue.claimNextQueued()).toBeUndefined();
+    const replay = await stack.queue.enqueue(
+      queuedRoot("again", {
+        ownerId: "u-1",
+        threadId: "t-1",
+        idempotencyKeyDigest: "d-keyed-queued",
+        fingerprint: "f-keyed-queued",
+      }),
+    );
+    expect(replay).toEqual({ kind: "erased" });
+  });
+});

@@ -48,6 +48,7 @@ const STORE_NAMES: readonly (keyof ErasureStores)[] = [
   "a2aDirectMessages",
   "executionHistory",
   "childQueue",
+  "rootQueue",
   "fencedEffects",
   "outboundCalls",
 ];

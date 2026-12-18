@@ -15,7 +15,7 @@ import {
   type EraseReport,
   type EraseSelection,
 } from "./erase-types.js";
-import { RUNNER_LEASE, erasablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
+import { claimedJob, erasablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
 import { draining, erasing } from "./erase-phases.js";
 import { ErasureError } from "./erase-scope.js";
 import { eraseActorIn } from "./erase-actor.js";
@@ -86,7 +86,7 @@ async function jobRun(
 ): Promise<EraseReport> {
   const kept = keptOf(surface);
   const found = await census(sourcesOf(surface), scope);
-  const job = await surface.leases.claimErasure(opened.jobId, RUNNER_LEASE);
+  const job = await claimedJob(surface, opened.jobId);
   if (job === undefined)
     return reported(
       scope,

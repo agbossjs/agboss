@@ -35,6 +35,7 @@ export function jobSearchSqliteApplication(): Class {
 
 /** The variable the sealed job search application reads its `piiSecret` from: set by the test. */
 export const SEALED_ROOT_PII_VARIABLE = "ROOT_WORKER_PII_SECRET";
+export const SEALED_ROOT_IDEMPOTENCY_VARIABLE = "ROOT_WORKER_IDEMPOTENCY_SECRET";
 
 /** The job search application with `piiSecret` named (its queued payloads are sealed), on SQLite or on the in-memory stores. */
 export function sealedJobSearchApplication(on: "sqlite" | "memory"): Class {
@@ -52,6 +53,7 @@ export function sealedJobSearchApplication(on: "sqlite" | "memory"): Class {
     auditLogTtl: hours(1),
     ledgerEntriesTtl: hours(1),
     piiSecret: secret(SEALED_ROOT_PII_VARIABLE),
+    idempotencySecret: secret(SEALED_ROOT_IDEMPOTENCY_VARIABLE),
   })
   class SealedRootStorage {}
 

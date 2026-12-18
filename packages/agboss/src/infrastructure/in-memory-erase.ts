@@ -78,10 +78,15 @@ export function inScopeOf(database: InMemoryDatabase, scope: ErasureScope): InSc
   };
 }
 
-const none = (): StoreErasure => ({ erased: {}, tombstoned: {}, cleared: {}, notSelected: [] });
+export const none = (): StoreErasure => ({
+  erased: {},
+  tombstoned: {},
+  cleared: {},
+  notSelected: [],
+});
 
 /** Deletes the entries of `map` whose row `isGone` says goes; how many. */
-function deletedWhere<K, V>(map: Map<K, V>, isGone: (key: K, row: V) => boolean): number {
+export function deletedWhere<K, V>(map: Map<K, V>, isGone: (key: K, row: V) => boolean): number {
   let count = 0;
   for (const [key, row] of [...map])
     if (isGone(key, row)) {
@@ -121,30 +126,6 @@ export function erasedChildQueue(database: InMemoryDatabase, scope: ErasureScope
   return {
     ...none(),
     erased: { child_execution_queue: deleted(database.childQueue, (_key, row) => row, isIn) },
-  };
-}
-
-/**
- * The queued roots (#1614): a row with a business key is tombstoned — its payload goes, `erased` is raised, the key stays so a
- * replay is refused — and any other row is deleted.
- */
-export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
-  const isIn = inScopeOf(database, scope);
-  let tombstoned = 0;
-  const erased = deletedWhere(database.rootQueue, (key, row) => {
-    const keys = { ...row, rootExecutionId: row.executionId };
-    if (!isIn(keys)) return false;
-    if (row.idempotencyKeyDigest === undefined) return true;
-    if (row.erased !== true) {
-      database.rootQueue.set(key, { ...row, payload: null, erased: true });
-      tombstoned += 1;
-    }
-    return false;
-  });
-  return {
-    ...none(),
-    erased: { root_execution_queue: erased },
-    tombstoned: { root_execution_queue: tombstoned },
   };
 }
 
