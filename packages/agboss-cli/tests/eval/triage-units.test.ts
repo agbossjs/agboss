@@ -503,11 +503,44 @@ describe("the answers", () => {
     const wideScope = readIntent(wide.writes[0]?.text ?? "", `region-eu-${NOW}`).scope;
     expect(wideScope.cases).toBeUndefined();
     expect(wideScope.nodes).toEqual(["refund-agent"]);
-    expect(wide.result.intentDrafts[0]?.cases).toBeUndefined();
+    expect(Object.keys(wide.result.intentDrafts[0] ?? {})).not.toContain("cases");
     // a suite of a workflow runs many nodes: none is named, the cases still are
     const workflow = readIntent(drafted(false, []).writes[0]?.text ?? "", `region-eu-${NOW}`).scope;
     expect(workflow.nodes).toBeUndefined();
     expect(workflow.cases).toEqual(["case:refunds/a", "case:refunds/b"]);
+    expect(Object.keys(drafted(false, []).result.intentDrafts[0] ?? {})).not.toContain("nodes");
+  });
+
+  it("AC4: the cases of several answered clusters, and the nodes, are told sorted whatever order they came in", () => {
+    for (const names of [
+      ["a", "b"],
+      ["b", "a"],
+    ] as const) {
+      const [first, second] = names;
+      const plan = planOf(
+        input([
+          facts(first, { baseCohorts: EU, diff: diff(["refund-window"]) }),
+          facts(second, { baseCohorts: EU, diff: diff(["tone"]) }),
+        ]),
+      );
+      const done = applyAnswers(
+        {
+          plan,
+          answers: {
+            planHash: plan.planHash,
+            clusters: [yes(plan, "tone"), yes(plan, "refund-window")],
+          },
+          today: NOW,
+          existing: new Map(),
+          scopeNodes: ["z-agent", "a-agent", "z-agent"],
+        },
+        true,
+      );
+      expect(done.result.intentDrafts).toHaveLength(1);
+      const scope = readIntent(done.writes[0]?.text ?? "", `region-eu-${NOW}`).scope;
+      expect(scope.cases, names.join()).toEqual(["case:refunds/a", "case:refunds/b"]);
+      expect(scope.nodes).toEqual(["a-agent", "z-agent"]);
+    }
   });
 });
 

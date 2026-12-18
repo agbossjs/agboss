@@ -25,6 +25,7 @@ export default defineConfig({
       "tests/eval/application-identity*.test.ts",
       "tests/eval/approve-units.test.ts",
       "tests/eval/approve-intent.test.ts",
+      "tests/eval/approve-items.test.ts",
       "tests/eval/approve-scope.test.ts",
       "tests/eval/base-suite-nodes.test.ts",
       "tests/eval/approve-analysis-units.test.ts",

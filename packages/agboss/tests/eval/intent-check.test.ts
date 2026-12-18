@@ -1012,4 +1012,28 @@ describe("the cited intent change is signed before the record that rewrites an e
     expect(codes(found)).toEqual([LedgerCode.IntentNotApproved]);
     expect(found[0]?.message).toContain("which was retired before this signature");
   });
+
+  it("an intent signed in a batch the ledger does not hold is no earlier than anything", () => {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    sign(made, {
+      itemId: itemOf(intent),
+      itemKind: "intent-change",
+      surfaceHash: surface.hash,
+      parts: surface.parts,
+    });
+    // the record after it, and the batch of the intent taken out of the ledger's list of batches
+    sign(made, {
+      itemId: CASE,
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      ...cites,
+    });
+    made.batches.splice(1, 1);
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    expect(codes(intentFindings({ ledger: ledgerOf(made), intents }))).toEqual([
+      LedgerCode.IntentAfterRecord,
+    ]);
+  });
 });

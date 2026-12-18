@@ -100,8 +100,31 @@ describe("the blast radius of an intent change", () => {
     expect(line).not.toContain("case:s/c10");
   });
 
+  it("names several cohorts and nodes with a comma and a space; ten ids print whole, an eleventh is counted", () => {
+    const intent = intentOf({
+      cohorts: ["region:eu", "plan:pro"],
+      nodes: ["a", "b"],
+      cases: ["s/x", "s/y"],
+    });
+    const radius = blastRadiusOf(intent, ITEM, projectOf({}, intent));
+    expect(blastRadiusLines(radius)[1]).toBe(
+      "  cohorts: region:eu, plan:pro · nodes: a, b · cases: case:s/x, case:s/y",
+    );
+    const ten = Array.from({ length: 10 }, (_, n) => `case:s/c${String(n)}`);
+    const exact = blastRadiusLines({ ...radius, matchedCaseIds: ten })[2];
+    expect(exact).toBe(`  covers 10 case(s) in this project: ${ten.join(", ")}`);
+    const eleven = blastRadiusLines({ ...radius, matchedCaseIds: [...ten, "case:s/c10"] })[2];
+    expect(eleven).toBe(`  covers 11 case(s) in this project: ${ten.join(", ")} … 1 more`);
+  });
+
   it("is told for the intent change being signed, and for the one the chosen items are signed under, once each", () => {
     const found = projectOf({ "case:s/a": [EU, ["n"]] });
+    // files that are no intent change of the chosen ones are not asked for: a case id, or an id nobody chose
+    for (const trap of ["case:s/a", "Stryker was here"])
+      (found.intentFiles.intents as Map<string, unknown>).set(trap, {
+        intent: intentOf(),
+        hash: "h",
+      });
     const chosen = [
       asFixture<ItemStatus>({ itemId: ITEM }),
       asFixture<ItemStatus>({ itemId: "case:s/a" }),

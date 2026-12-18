@@ -500,11 +500,14 @@ describe("the approved intent change --intent names", () => {
     it("is held to the earliest valid signature at the current content: a retirement, another content and a revoked signer are not it", () => {
       const early = signedAt("b1", "2026-12-14T15:00:00.000Z");
       const ledger = ledgerOf(
+        signedAt("b-1", "2026-12-14T09:00:00.000Z", { itemId: "intent-change:w/other" }),
         signedAt("b0", "2026-12-14T18:00:00.000Z", { changeKind: "retire" }),
         signedAt("b0b", "2026-12-14T19:00:00.000Z", { surfaceHash: "other" }),
         { ...signedAt("b0c", "2026-12-14T20:00:00.000Z"), signer: { status: "revoked" } },
         early,
         signedAt("b2", "2026-12-14T21:00:00.000Z"),
+        // another item at the same content, signed earlier than all of them, is not the intent change's signature
+        signedAt("b-1", "2026-12-14T09:00:00.000Z", { itemId: "intent-change:w/other" }),
       );
       expect(sign("2026-12-14T15:00:00.000Z", ledger)?.itemId).toBe("intent-change:w/i");
       expect(refusal(() => sign("2026-12-14T14:59:59.000Z", ledger)).code).toBe(

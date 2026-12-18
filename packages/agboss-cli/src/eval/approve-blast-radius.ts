@@ -31,16 +31,13 @@ export function blastRadiusOf(
   itemId: string,
   found: Analysis,
 ): IntentBlastRadius {
-  const matched = [...found.surfaces.keys()]
-    .filter((id) => id.startsWith("case:"))
+  const matched = [...found.cohorts]
     .filter(
-      (id) =>
-        whyIntentDoesNotCover(intent, {
-          itemId: id,
-          cohorts: found.cohorts.get(id) ?? ["*"],
-          nodes: found.nodes.get(id),
-        }) === undefined,
+      ([id, cohorts]) =>
+        whyIntentDoesNotCover(intent, { itemId: id, cohorts, nodes: found.nodes.get(id) }) ===
+        undefined,
     )
+    .map(([id]) => id)
     .sort();
   return {
     itemId,

@@ -8,7 +8,7 @@ import {
 } from "../../trust/ledger.js";
 import type { IntentCheckContext } from "./intent-check-types.js";
 import { citedOf } from "./intent-cited.js";
-import { activeCasesOf, baseNodesOf, suiteOf } from "./intent-base-scope.js";
+import { baseNodesOf, suiteCaseIdsOf } from "./intent-base-scope.js";
 import { whyIntentDoesNotCover, type IntentTarget } from "./intent-scope.js";
 import { ALL_COHORT } from "../suite/cohorts.js";
 
@@ -133,14 +133,11 @@ function citedFinding(
   if (!cited.ok)
     return ledgerFinding(cited.code, `record ${entry.recordId} ${cited.message}`, whereOf(record));
   const base = before.flatMap((one) => one.entry.cohorts ?? [ALL_COHORT]);
-  const suite = suiteOf(entry.itemId);
   const target: IntentTarget = {
     itemId: entry.itemId,
     cohorts: base,
     nodes: baseNodesOf(context, entry.itemId, before),
-    ...(suite !== undefined && entry.itemId.startsWith("suite-policy:")
-      ? { suiteCaseIds: activeCasesOf(context, record, suite) }
-      : {}),
+    suiteCaseIds: suiteCaseIdsOf(context, record, entry.itemId),
   };
   const why = whyIntentDoesNotCover(cited.current.intent, target);
   if (why === undefined) return undefined;
