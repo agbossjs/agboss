@@ -17,7 +17,7 @@ import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
-import { hours, type Milliseconds, days } from "../../src/units/index.js";
+import { hours, days, type Milliseconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -28,7 +28,7 @@ class HourMemory {}
 @Memory({ name: "forever-memory", description: "For ever", ttl: Ttl.Forever })
 class ForeverMemory {}
 
-const workflowOf = (name: string, memory?: Class) => {
+const workflowOf = (name: string, memory?: Class, runTtl?: Milliseconds | Ttl) => {
   @WorkflowStart({
     name: `${name}-workflow-start`,
     description: "A message",
@@ -52,7 +52,7 @@ const workflowOf = (name: string, memory?: Class) => {
     defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
-    runTtl: days(7),
+    ...(runTtl === undefined ? {} : { runTtl }),
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(Replier).toFinish(Finish)],
     ...(memory === undefined ? {} : { memory }),
@@ -89,9 +89,9 @@ describe("#1303c: the ttl of a workflow's memory reaches the sweep", () => {
     expect(sources.threadRecords).toBe(records);
   });
 
-  it("lists no workflow that is stateless or keeps its threads for ever", async () => {
+  it("lists no workflow that keeps its runs or its threads for ever", async () => {
     const forever = await ttlsOf([workflowOf("forever", ForeverMemory)], {});
-    const stateless = await ttlsOf([workflowOf("plain")], {});
+    const stateless = await ttlsOf([workflowOf("plain", undefined, Ttl.Forever)], {});
 
     expect(forever.threadTtls).toEqual(new Map());
     expect(stateless.threadTtls).toEqual(new Map());
@@ -115,10 +115,33 @@ describe("#1030: retention.idleThreadTtl is the fallback of the workflows with n
   });
 
   it("is Ttl.Forever by default: nothing listed for a workflow with no memory, and Ttl.Forever says so too", async () => {
-    const none = await ttlsOf([workflowOf("plain")], {});
+    const none = await ttlsOf([workflowOf("plain", undefined, Ttl.Forever)], {});
     const forever = await ttlsOf([workflowOf("plain")], {}, { idleThreadTtl: Ttl.Forever });
 
     expect(none.threadTtls).toEqual(new Map());
     expect(forever.threadTtls).toEqual(new Map());
+  });
+});
+
+describe("#1661: @Workflow({ runTtl }) is what the sweep removes the threads of a workflow with no memory by", () => {
+  it("lists a duration as it is, Ttl.None as 0 (gone at the next look), and never Ttl.Forever; its own wins over the application's", async () => {
+    const sources = await ttlsOf(
+      [
+        workflowOf("week", undefined, days(7)),
+        workflowOf("none", undefined, Ttl.None),
+        workflowOf("forever", undefined, Ttl.Forever),
+        workflowOf("own", undefined, hours(2)),
+      ],
+      {},
+      { idleThreadTtl: hours(24) },
+    );
+
+    expect(sources.threadTtls).toEqual(
+      new Map([
+        ["week-workflow", days(7)],
+        ["none-workflow", 0],
+        ["own-workflow", hours(2)],
+      ]),
+    );
   });
 });

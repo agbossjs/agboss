@@ -99,6 +99,10 @@ export function ledgerRetentionShard() {
     mutate: [
       "src/infrastructure/retention-sweep.ts",
       "src/infrastructure/ended-tree.ts",
+      "src/infrastructure/ended-tree-gc.ts",
+      "src/infrastructure/in-memory-ended-tree-gc.ts",
+      "src/infrastructure/sqlite/sqlite-ended-tree-gc.ts",
+      "src/turns/prune-turns.ts",
       "src/components/rag.ts",
       "src/components/rag-reranker.ts",
       "src/components/rag-retrieval.ts",

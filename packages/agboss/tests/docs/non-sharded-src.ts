@@ -515,6 +515,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "runs a code reply interpreter and wraps its answer; code interpreters report no usage",
     ["src/channels/reply-code.ts"],
   ),
+  ...reviewed(
+    "the start line a Turn keeps (#1661): a descriptor for a workflow no memory reads, else the masked start line; no spend, lease, fence or cancel is decided, and the line only a memory reads back is pinned by tests/run/high-frequency-turns.test.ts",
+    ["src/run/stateless-task.ts"],
+  ),
   ...reviewed("the memory of a thread (its window and compaction): no money decision", [
     "src/memory/**",
   ]),
