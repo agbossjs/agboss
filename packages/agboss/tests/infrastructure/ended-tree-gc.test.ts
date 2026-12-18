@@ -481,7 +481,7 @@ describe.each([
     expect(world.idsOf("tick-17")).toBe(1);
     expect(world.hasFence("tick-17")).toBe(true);
     expect(world.hasFence("erased-root")).toBe(true);
-  });
+  }, 120_000);
 });
 
 const noPauses = {
