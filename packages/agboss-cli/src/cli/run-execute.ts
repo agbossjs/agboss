@@ -1,4 +1,9 @@
-import { ExecutionStatus, type AnyTenantApp, type ExecutionOutput } from "@agboss/core";
+import {
+  ExecutionStatus,
+  type AnyTenantApp,
+  type ExecutionOutput,
+  type ExecutionRole,
+} from "@agboss/core";
 import {
   builtApplicationOf,
   executeWithoutInputCheck,
@@ -63,6 +68,7 @@ export async function runPlanOf(
 export async function builtForPlan(
   context: CommandContext,
   plan: RunPlan,
+  role?: ExecutionRole,
 ): Promise<{
   readonly built: Awaited<ReturnType<typeof builtApplicationOf>>;
   readonly verifyState: () => void;
@@ -71,7 +77,11 @@ export async function builtForPlan(
   const state = cliStateOf(context);
   const built = await builtApplicationOf(
     plan.application,
-    { profile: textOption(context.values, "profile"), processEnv: context.io.env },
+    {
+      profile: textOption(context.values, "profile"),
+      processEnv: context.io.env,
+      ...(role === undefined ? {} : { role }),
+    },
     state === undefined ? {} : { cliSqlitePath: state.path, cliSqlitePrepare: state.prepare },
   );
   const verifyState = state?.verify ?? ((): void => undefined);
