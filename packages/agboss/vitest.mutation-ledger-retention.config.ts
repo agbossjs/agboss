@@ -23,6 +23,7 @@ export default defineConfig({
       "tests/infrastructure/ledger-retention-units.test.ts",
       "tests/app/audit-sweep-takeover.test.ts",
       "tests/rag/ledger-rag-spend.test.ts",
+      "tests/metrics/rag-and-channel-metrics.test.ts",
       "tests/rag/ledger-rag-meta.test.ts",
       // #1519: a @Rag's embedding settings and its embeddings spend joined once
       "tests/rag/ledger-rag-embeddings.test.ts",

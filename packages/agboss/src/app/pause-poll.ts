@@ -16,6 +16,8 @@ import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 import type { PollPause } from "../application/pause-poll-look.js";
 import { unsealErrorOf } from "./hold-reason.js";
 import { callInFrame } from "./pause-notice-call.js";
+import { pauseTallyOf } from "../pause/pause-tally.js";
+import { timedDelivery } from "../metrics/delivery-timing.js";
 import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
 import { channelOf } from "./pause-resend.js";
 import type { PolledAnswer } from "./channel-decision.js";
@@ -99,7 +101,19 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
 async function polled(parts: PollParts, claim: Claimed): Promise<void> {
   let outcome: unknown;
   try {
-    outcome = await polledOutcome(parts, claim);
+    outcome = await timedDelivery(
+      pauseTallyOf(parts.deps.pause),
+      parts.clock,
+      { channel: claim.polling.channel.name, kind: "poll" },
+      () => polledOutcome(parts, claim),
+      (value) =>
+        !isChannelPollOutcome(value)
+          ? "failed"
+          : value.kind === ChannelOutcomeKind.AwaitReply
+            ? "no-answer"
+            : "decided",
+      claim.signal,
+    );
   } catch (error) {
     // the instance stopped: the claim is given back, the pause is due for the next instance
     if (claim.signal.aborted) return released(parts, claim);

@@ -23,6 +23,7 @@ function functionOf(file, firstLine) {
 }
 
 export const SHARDS = {
+  observability: evalShards.observabilityShard(),
   // `agboss run`'s stream path (#1048): the stream listener that prints, the text it keeps (a retracted step is gone),
   // the answer printed from the result when the kept text is not it, and the resumed runs that stream to the same
   // terminal (#1123)
