@@ -21,8 +21,8 @@ import {
   seedStoredStubs,
   ShadowFileStubs,
   ShadowTranscripts,
-  stubBytesForMediaType,
 } from "../../../src/eval/shadow/shadow-files.js";
+import { stubBytesForMediaType } from "../../../src/eval/shadow/shadow-file-bytes.js";
 import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-file.repository.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { ExecutionStatus } from "../../../src/index.js";
@@ -197,7 +197,7 @@ describe("#1683 AC1: a record's files", () => {
     const stored = redacted("application/pdf", "p");
     const inline = redacted("image/png", "i", FilePayloadSource.Inline);
 
-    const turn = stubs.rehydratedTurn({ stored, inline }, "exec-1") as {
+    const turn = stubs.rehydratedTurn({ stored, inline }, "exec-1") as unknown as {
       stored: Record<string, unknown>;
       inline: unknown;
     };
@@ -301,6 +301,8 @@ describe("#1683 AC1: a kept multimodal execution replayed", () => {
       };
       const output = await execute(app, FilesStart, input, { tenant: { tenantId: "acme" } });
       expect(output.status).toBe(ExecutionStatus.Finished);
+      // production transcribed both files: what a replay must not pay for again
+      expect(filesWorld.transcriptions).toBe(2);
     } finally {
       await app.close();
     }

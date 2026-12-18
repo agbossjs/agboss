@@ -6,14 +6,14 @@ import type { Class } from "../../components/injection.js";
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history-types.js";
 import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { attemptChangeOf } from "../run/attempt-isolation.js";
-import { FileRepository } from "../../infrastructure/file.repository.js";
-import { ShadowFileStubs, ShadowTranscripts, seedStoredStubs } from "./shadow-files.js";
+import { ShadowFileStubs, ShadowTranscripts } from "./shadow-files.js";
+import { preparedWorld, transcriptsOf } from "./shadow-replay-world.js";
 import { shadowCallsOf } from "./shadow-calls.js";
 import { candidateRecordOf } from "./shadow-candidate.js";
 import { candidateRun, type CandidateRun } from "./shadow-candidate-run.js";
 import { ShadowCassette, type ShadowProjection } from "./shadow-cassette.js";
 import { classifyShadow } from "./shadow-classify.js";
-import { writePastTurns, type ShadowPastTurn } from "./shadow-history.js";
+import type { ShadowPastTurn } from "./shadow-history.js";
 import type { ShadowReplay, ShadowSide } from "./shadow-kinds.js";
 import { inShadowScope, SHADOW_SUITE } from "./shadow-scope.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
@@ -58,21 +58,6 @@ const candidateSideOf = (ran: CandidateRun, cost: CandidateCost): ShadowSide =>
     ? failedSideOf(ran.error, cost)
     : endedSideOf(ran.output, cost.latencyMs);
 
-/** The kept transcriptions of the record and of every child below it. */
-function transcriptsOf(tree: {
-  readonly fileTranscripts?: Readonly<Record<string, string>> | undefined;
-  readonly children: readonly {
-    readonly fileTranscripts?: Readonly<Record<string, string>> | undefined;
-    readonly children: readonly unknown[];
-  }[];
-}): Readonly<Record<string, string>> {
-  return Object.assign(
-    {},
-    tree.fileTranscripts,
-    ...tree.children.map((child) => transcriptsOf(child as typeof tree)),
-  ) as Readonly<Record<string, string>>;
-}
-
 /** What one replay holds while it runs: its leaks, its cassette, its spend, how to halt it. */
 interface ReplayParts {
   readonly tripwire: ShadowTripwire;
@@ -107,16 +92,7 @@ async function replayOn(
     "a start's workflow is built",
   );
   const { clock } = built.infrastructure;
-  // what the observability masks of the candidate's workflows show of a string: the other half of the lookup's domain
-  const masks = built.workflows.map((one) => one.deps.pii?.observability);
-  parts.projection.text = (text) => masks.reduce((shown, mask) => mask?.text(shown) ?? shown, text);
-  // the earlier turns' files, as stored files of the turns' executions (what a history file is read from)
-  await seedStoredStubs(
-    workflow.deps.container.get(FileRepository),
-    { tenantId: record.tenantId, now: clock.now() },
-    parts.stubs.stored,
-  );
-  await writePastTurns(workflow.deps, record, parts.past);
+  await preparedWorld(workflow.deps, built, parts);
   const began = clock.now().getTime();
   const ran = await candidateRun(built.app, start.component, parts.execution, parts.signal);
   const latencyMs = clock.now().getTime() - began;

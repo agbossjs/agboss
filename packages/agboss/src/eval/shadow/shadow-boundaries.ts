@@ -95,7 +95,7 @@ const patchRag: Patch = (instance, name) => {
 
 /** What each call of an `@A2AAgent` is answered by: the kept answer of `<agent>.<operation>` for its arguments (#1586). */
 const patchA2A: Patch = (instance, name) => {
-  const meta = componentOf(instance.constructor as Class);
+  const meta = componentOf(instance.constructor);
   const executeShape =
     meta?.kind === "a2a-agent" && meta.meta.input !== undefined
       ? dtoShape(meta.meta.input)
@@ -117,7 +117,7 @@ const patchA2A: Patch = (instance, name) => {
 /** How each kind of component that leaves the process is frozen, by its decorator's kind. */
 const PATCHES: Readonly<Record<string, Patch>> = {
   tool: (instance, name) => {
-    const dto = componentOf(instance.constructor as Class);
+    const dto = componentOf(instance.constructor);
     const shape = dto?.kind === "tool" ? dtoShape(dto.meta.input) : undefined;
     replace(instance, "execute", (input: unknown) =>
       answered(ShadowBoundary.Tool, name, input, shape),
@@ -139,7 +139,7 @@ const PATCHES: Readonly<Record<string, Patch>> = {
 function actionShapeOf(cls: Class): ShadowInputShape | undefined {
   const declaration = declarationOf(cls);
   const fields: unknown =
-    declaration === undefined ? undefined : Reflect.get(declaration.options as object, "input");
+    declaration === undefined ? undefined : Reflect.get(declaration.options, "input");
   if (typeof fields !== "object" || fields === null || !isFieldMap(fields as never))
     return undefined;
   const shapes = fields as Readonly<Record<string, ShapeOf>>;

@@ -84,10 +84,7 @@ export function filesApplicationOf(transcriptionModel = "local/vision"): {
     prompt: inline("Read the files."),
     model: "local/reader",
     input: { bundle: ScanBundleDto },
-    files: ModelFiles.of({
-      views: [FileView.Original, FileView.Transcription],
-      transcriptionModel,
-    }),
+    files: ModelFiles.of({ views: [FileView.Original, FileView.Transcription] }),
   })
   class ScanReaderAgent {}
 
@@ -114,7 +111,7 @@ export function filesApplicationOf(transcriptionModel = "local/vision"): {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(FilesStart).toAgent(ScanReaderAgent).toFinish(FilesFinish)],
-    defaults: { models: { maxTokens: 1000, temperature: 0 } },
+    defaults: { models: { maxTokens: 1000, temperature: 0 }, files: { transcriptionModel } },
   })
   class ScanReaderWorkflow {}
 
