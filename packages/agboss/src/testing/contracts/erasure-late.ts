@@ -10,6 +10,7 @@ import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.j
 import { keyOf } from "./fenced-effect-data.js";
 import { recordOf } from "./execution-history-data.js";
 import { pauseOf } from "./paused-execution-data.js";
+import { streamDelta } from "./execution-stream-data.js";
 import { queuedChild } from "./queued-child.js";
 
 /**
@@ -201,6 +202,20 @@ export const LATE_WRITERS: readonly LateWriter[] = [
           parentExecutionId: w.subject.rootExecutionId,
           run: JSON.stringify({ input: w.ledger.of(w.subject, "childQueue.run") }),
         }),
+      ) ?? Promise.resolve(),
+  },
+  {
+    name: "an event of the tree's stream",
+    run: (w) =>
+      w.stores.executionStreams?.appendBatch(
+        {
+          tenantId: w.subject.tenantId,
+          rootExecutionId: w.subject.rootExecutionId,
+          threadId: w.subject.threadId,
+          ownerId: w.subject.ownerId,
+        },
+        [streamDelta(w.subject, w.ledger.of(w.subject, "executionStreams.event"))],
+        { maxEventsPerTree: 100 },
       ) ?? Promise.resolve(),
   },
   {

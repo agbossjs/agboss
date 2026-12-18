@@ -41,6 +41,10 @@ import {
   ExecutionAuditLogRepository,
   InMemoryExecutionAuditLogRepository,
 } from "./execution-audit-log.repository.js";
+import {
+  ExecutionStreamRepository,
+  InMemoryExecutionStreamRepository,
+} from "./execution-stream.repository.js";
 import { OutboundCallRepository } from "./outbound-call.repository.js";
 import { InMemoryOutboundCallRepository } from "./in-memory-outbound-call.repository.js";
 import { isSqliteImplementation } from "./sqlite/sqlite-connection.js";
@@ -79,6 +83,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [FencedEffectRepository, InMemoryFencedEffectRepository],
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
+  [ExecutionStreamRepository, InMemoryExecutionStreamRepository],
   // #899: how a file is transcribed for a model — the built-in calls the agent's vision model
   [FileTranscriber, ModelFileTranscriber],
   // #899: how a file is redacted — the built-in calls the agent's vision model for an image's regions
@@ -201,6 +206,8 @@ export interface Infrastructure {
   readonly auditLog: ExecutionAuditLogRepository;
   /** The intents of calls that leave the system (#505): recorded before each is sent. */
   readonly outboundCalls: OutboundCallRepository;
+  /** The executions' streams (#1613): the timeline of each tree, readable from any instance. */
+  readonly executionStreams: ExecutionStreamRepository;
   /**
    * What the holders of leases take and renew them in, and their timers (the background renewal,
    * the local expiry) sleep on — a test's `leases.freeze` gate (#471); absent = `executionLeases` on
@@ -248,6 +255,7 @@ export const infrastructureOf = (
   fencedEffects: resolve(FencedEffectRepository) as FencedEffectRepository,
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,
+  executionStreams: resolve(ExecutionStreamRepository) as ExecutionStreamRepository,
 });
 
 /**

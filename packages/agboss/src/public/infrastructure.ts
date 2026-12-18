@@ -113,6 +113,17 @@ export { SqlitePausedExecutionRepository } from "../infrastructure/sqlite/sqlite
 export { SqliteRateLimitRepository } from "../infrastructure/sqlite/sqlite-rate-limit.repository.js";
 export { SqliteFencedEffectRepository } from "../infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 export { SqliteOutboundCallRepository } from "../infrastructure/sqlite/sqlite-outbound-call.repository.js";
+export { SqliteExecutionStreamRepository } from "../infrastructure/sqlite/sqlite-execution-stream.repository.js";
+export {
+  ExecutionStreamRepository,
+  type ExecutionStreamAppendOptions,
+  type ExecutionStreamSlice,
+  type ExecutionStreamTreeKey,
+  type ExecutionStreamView,
+  type ExecutionStreamWatch,
+  type ExecutionTimelineEvent,
+  type SequencedExecutionEvent,
+} from "../infrastructure/execution-stream.repository.js";
 export { SqliteChildExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 // what a store class declares (#526, #825): its backend and how it checks the lease
 export type { StoreDescriptor } from "../infrastructure/execution-lease.repository.js";

@@ -28,6 +28,7 @@ export type EraseStores = Pick<
   | "childQueue"
   | "fencedEffects"
   | "outboundCalls"
+  | "executionStreams"
   | "actorKeyring"
 >;
 
@@ -68,6 +69,7 @@ const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): Eras
     childQueue: surface.childQueue,
     fencedEffects: surface.fencedEffects,
     outboundCalls: surface.outboundCalls,
+    executionStreams: surface.executionStreams,
     auditLog: surface.auditLog,
   },
   control: executionControlOf(app()),
