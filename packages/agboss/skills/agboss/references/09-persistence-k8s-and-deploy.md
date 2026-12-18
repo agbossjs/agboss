@@ -125,6 +125,7 @@ import {
   toFinish,
   Ttl,
 } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { ClaimAssessorAgent } from "../../agents/claim-assessor/claim-assessor.agent.js";
 import { ClaimAssessmentDto } from "../../dto/claim-assessment.dto.js";
@@ -140,7 +141,7 @@ const sameVersionOnly = (resume: IncompatibleResume): ResumeDecision =>
 @Workflow({
   name: "claim-workflow",
   version: "1.1.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ClaimWorkflowStart)
       .toAgent(ClaimAssessorAgent)

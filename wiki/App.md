@@ -11,6 +11,7 @@ same `app`.
 <!--
 ```ts file=job-scout.workflow.ts
 import { inline, Agent, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 @WorkflowStart({ name: "chat-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class ChatWorkflowStart {}
@@ -21,7 +22,7 @@ export class ShortlistAgent {}
 @Workflow({
   name: "job-scout-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toAgent(ShortlistAgent)

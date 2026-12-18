@@ -85,13 +85,14 @@ export class OrderWorkflowFinish {}
 import { Ttl } from "@agboss/core";
 import { Workflow, onAction, onStart, toAction } from "@agboss/core";
 import { CarrierError, ChargeCardAction, NotifyFinanceTeamAction, OrderFailedWorkflowFinish, OrderRequestDto, OrderShippedDto, OrderWorkflowFinish, OrderWorkflowStart, PaymentDto, PaymentProviderError, RefundCardAction, ReleaseStockAction, ReserveStockAction, ShipOrderAction, StockReservationDto } from "./order.components.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
 // ReserveStockAction { compensateWith: ReleaseStockAction }, ChargeCardAction { compensateWith: RefundCardAction }
 @Workflow({
   name: "order-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OrderWorkflowStart)
       .toAction(ReserveStockAction)
@@ -279,6 +280,7 @@ import { Ttl } from "@agboss/core";
 import { toAction } from "@agboss/core";
 import { Workflow, onStart, toFinish } from "@agboss/core";
 import { BookFlightAction, BookHotelAction, BookingFailedError, FlightBookingDto, HotelBookingDto, SummariseTripAction, TripBookedWorkflowFinish, TripNotBookedWorkflowFinish, TripRequestDto, TripWorkflowStart } from "./trip.components.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
@@ -286,7 +288,7 @@ import { BookFlightAction, BookHotelAction, BookingFailedError, FlightBookingDto
 // neither has committedBy: the finish commits
 @Workflow({
   name: "trip-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TripWorkflowStart)
       .inParallel([toAction(BookFlightAction), toAction(BookHotelAction)])

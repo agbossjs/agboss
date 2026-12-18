@@ -24,6 +24,7 @@ by its runner, `agboss eval run` ([below](#running-a-suite-agboss-eval-run), #39
 import { Ttl } from "@agboss/core";
 import { inline, Application, Injectable, Judge, JudgeChatModel, JudgeVerdict, Tool, Workflow, WorkflowFinish, WorkflowStart, Agent, onStart, type JudgeHandler, type JudgeInput, type ToolHandler } from "@agboss/core";
 import { Integer, Text, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts file=src/refunds/refunds.ts
@@ -95,7 +96,7 @@ export class RefundWorkflowFinish {}
 
 @Workflow({
   name: "refunds-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundWorkflowStart)
       .toAgent(RefundAgent)

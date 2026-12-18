@@ -64,11 +64,12 @@ import { AskResumeWorkflowFinish, ChatWorkflowFinish, IntakeWorkflowStart, MainR
 
 ```ts file=chat.workflow.ts
 import { Workflow, onRouter, onStart, toAgent, toFinish, toRouter, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 @Workflow({
   name: "chat-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever, // required: how long the execution's history is kept
+  runTtl: days(7), historyTtl: Ttl.Forever, // required: how long the execution's history is kept
   flow: [
     // MainRouter is reached from the start and from the profiler → it is continued in its own path
     onStart(IntakeWorkflowStart)
@@ -207,13 +208,14 @@ export class OfferSentWorkflowFinish {}
 <!-- snippet-context
 import { Workflow, LimitError, onAgent, onStart, toAction, toAgent, toFinish, Ttl } from "@agboss/core";
 import { DraftAgent, EditorAgent, NotifyRecruiterAction, OfferFailedWorkflowFinish, OfferSentWorkflowFinish, OfferWorkflowStart, ReviewerAgent, SendOfferAction } from "./offer.components.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
 @Workflow({
   name: "offer-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OfferWorkflowStart)
       .toAgent(DraftAgent)
@@ -267,6 +269,7 @@ path after it then reaches a finish only through the undo, newest first; `agboss
 
 <!-- snippet-context
 import { Action, Metadata, Workflow, WorkflowFinish, WorkflowStart, onStart, toAction, toFinish, Ttl, type ActionHandler, type InputOf } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { seconds } from "@agboss/core/units";
 import { OfferDraftDto } from "./offer.components.js";
 // @snippet
@@ -274,7 +277,7 @@ import { OfferDraftDto } from "./offer.components.js";
 export class AuditWorkflowStart {}
 @WorkflowFinish({ name: "audited-workflow-finish", description: "Logged", output: OfferDraftDto })
 export class AuditedWorkflowFinish {}
-@Workflow({ name: "audit-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: [onStart(AuditWorkflowStart).toAction(AuditLogAction).toFinish(AuditedWorkflowFinish)] })
+@Workflow({ name: "audit-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: [onStart(AuditWorkflowStart).toAction(AuditLogAction).toFinish(AuditedWorkflowFinish)] })
 export class AuditWorkflow {}
 -->
 
@@ -295,6 +298,7 @@ type, like any other.
 
 <!-- snippet-context
 import { inline, Action, Agent, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toAction, toFinish, Ttl, listOf } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Bool, Integer, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { seconds } from "@agboss/core/units";
 
@@ -337,7 +341,7 @@ export class UpdateCrmAction {
 @WorkflowFinish({ name: "payment-workflow-finish", description: "The payment", output: PaymentDto })
 export class PaymentWorkflowFinish {}
 // @snippet
-@Workflow({ name: "launches-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
+@Workflow({ name: "launches-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
 export class LaunchesWorkflow {}
 -->
 

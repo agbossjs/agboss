@@ -441,6 +441,7 @@ export class DeskWorkflowFinish {}
 
 ```ts file=src/desk/workflows/desk/desk.workflow.ts
 import { Workflow, onStart, toAgent, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { SupportAgent } from "../../agents/support/support.agent.js";
 import { DeskAnswerDto } from "../../dto/desk-answer.dto.js";
@@ -451,7 +452,7 @@ import { DeskWorkflowStart } from "./desk.workflow-start.js";
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskWorkflowStart)
       .toAgent(SupportAgent)
@@ -1124,6 +1125,7 @@ export class HoldSeatAction implements ActionHandler<HoldSeatAction> {
 
 ```ts file=src/booking/workflows/seat/seat.workflow.ts
 import { Workflow, onStart, toAction, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { HoldSeatAction } from "../../actions/hold-seat.action.js";
 import { IssueTicketAction } from "../../actions/issue-ticket.action.js";
 import { SeatHoldDto } from "../../dto/seat-hold.dto.js";
@@ -1136,7 +1138,7 @@ import { TicketIssuedWorkflowFinish } from "./ticket-issued.workflow-finish.js";
 @Workflow({
   name: "seat-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SeatWorkflowStart)
       .toAction(HoldSeatAction)

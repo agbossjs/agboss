@@ -78,6 +78,7 @@ import { oneOf, historyOf } from "@agboss/core";
 import { inline, Agent, Workflow, onAgent, onStart } from "@agboss/core";
 
 import { ChangesRequestedDto, DraftApprovedDto, DraftEditorAgent, FirstDraftAgent, HistoryOfferWorkflowStart, OfferDraftDto, OfferWorkflowFinish, ShortlistDto } from "./history.components.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
@@ -93,7 +94,7 @@ export class DraftReviewAgent {}
 
 @Workflow({
   name: "history-offer-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HistoryOfferWorkflowStart)
       .toAgent(FirstDraftAgent)
@@ -205,6 +206,7 @@ import { oneOf } from "@agboss/core";
 import { inline, Agent, Workflow, onAgent, onStart } from "@agboss/core";
 
 import { ApprovalDto, ArticleChangesDto, ArticleDto, ArticleRequestDto, ArticleWorkflowFinish, ArticleWorkflowStart, DraftDto, PublisherAgent, ResearchDto, ResearcherAgent, WriterAgent } from "./review.components.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
@@ -221,7 +223,7 @@ export class ReviewerAgent {}
 
 @Workflow({
   name: "article-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ArticleWorkflowStart)
       .toAgent(ResearcherAgent)

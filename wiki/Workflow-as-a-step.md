@@ -24,6 +24,7 @@ import { inline, Action, Agent, LimitError, StepError, Workflow, WorkflowFinish,
 import { Bool, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf, oneOf, optional } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
+import { days } from "@agboss/core/units";
 
 export class VendorDto {
   @Text({ prompt: "the vendor's name" })
@@ -104,11 +105,11 @@ export class NoContractFailedWorkflowFinish {}
 @WorkflowFinish({ name: "check-error-workflow-finish", description: "The check failed", output: WorkflowStartTextDto })
 export class CheckErrorWorkflowFinish {}
 // @snippet
-@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: perItemPaths })
+@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: perItemPaths })
 export class VendorScreeningWorkflow {}
-@Workflow({ name: "contract-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: inlinePaths })
+@Workflow({ name: "contract-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: inlinePaths })
 export class ContractWorkflow {}
-@Workflow({ name: "link-contract-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: ownPaths })
+@Workflow({ name: "link-contract-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: ownPaths })
 export class LinkContractWorkflow {}
 -->
 
@@ -117,7 +118,7 @@ export class LinkContractWorkflow {}
 @Workflow({
   name: "vendor-check-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(VendorCheckWorkflowStart)
       .toAgent(VendorCheckerAgent),
@@ -286,6 +287,7 @@ side path that can catch a limit stays actions and finishes only
 
 <!-- snippet-context
 import { Action, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toWorkflow, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Text } from "@agboss/core/dto";
 import { seconds } from "@agboss/core/units";
 export class PaymentDto {
@@ -317,7 +319,7 @@ export class InvoicedWorkflowFinish {}
 @Workflow({
   name: "payment-recovery-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaymentRecoveryWorkflowStart)
       .toAction(InvoiceAction)
@@ -330,7 +332,7 @@ export class PaidWorkflowFinish {}
 @WorkflowFinish({ name: "recovered-workflow-finish", description: "Paid another way", output: PaymentDoneDto })
 export class RecoveredWorkflowFinish {}
 // @snippet
-@Workflow({ name: "pay-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: recoveryPaths })
+@Workflow({ name: "pay-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: recoveryPaths })
 export class PayWorkflow {}
 -->
 
@@ -425,6 +427,7 @@ instances that share the stores ([Several instances](Several-instances#children-
 
 <!-- snippet-context
 import { inline, Agent, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, toWorkflow, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf } from "@agboss/core";
 export class SupplierDto {
@@ -448,7 +451,7 @@ export class SupplierScoredWorkflowFinish {}
 @Workflow({
   name: "supplier-check-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SupplierCheckWorkflowStart)
       .toAgent(SupplierCheckerAgent)
@@ -467,7 +470,7 @@ export class SupplierRankingWorkflowFinish {}
 @WorkflowFinish({ name: "screening-failed-workflow-finish", description: "A check failed", output: WorkflowStartTextDto })
 export class ScreeningFailedWorkflowFinish {}
 // @snippet
-@Workflow({ name: "supplier-screening-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: anyInstancePaths })
+@Workflow({ name: "supplier-screening-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: anyInstancePaths })
 export class SupplierScreeningWorkflow {}
 -->
 

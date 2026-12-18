@@ -104,12 +104,13 @@ import { Ttl } from "@agboss/core";
 import { Workflow, StepError, onAgent, onStart, toFinish } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { AnswerDto, AnswerWorkflowFinish, BillingAgent, ChatAgent, EscalatedWorkflowFinish, FrontRouter, MoneyRouter, NeedsHumanDto, OpenTicketAction, RefundAgent, ReplyWorkflowFinish, TicketDto, TicketRouter, TicketWorkflowStart, TriageAgent, UnroutedWorkflowFinish } from "./nodes.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
 @Workflow({
   name: "front-desk-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { router: { model: "typesafe/jev-1.13" } }, // the routers' model
   flow: [
     onStart(TicketWorkflowStart)
@@ -218,6 +219,7 @@ import { seconds } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { AnswerDto, AnswerWorkflowFinish, TicketWorkflowStart } from "./nodes.js";
 import { PageOnCallAction, PriorityAgent, PriorityDto, QueueTicketAction } from "./rule.parts.js";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts
@@ -237,7 +239,7 @@ export class PriorityRouter implements RouterHandler<PriorityRouter> {
 
 @Workflow({
   name: "priority-workflow",
-  version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TicketWorkflowStart)
       .toAgent(PriorityAgent)
@@ -268,6 +270,7 @@ branches of the launch run as listed.
 
 <!-- snippet-context
 import { Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { toAgent, toRouter, skip, optional, StepError } from "@agboss/core";
 import { inline, Agent, DecidedBy, Router, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
 import { Text, WorkflowStartTextDto } from "@agboss/core/dto";
@@ -304,7 +307,7 @@ export class SupportWorkflowFinish {}
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SupportWorkflowStart)
       .inParallel([

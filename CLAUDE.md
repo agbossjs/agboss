@@ -457,6 +457,7 @@ export class DecisionsModelProvider {}
 ```ts file=src/desk/desk.workflow.ts
 // desk.workflow.ts — the module: the paths (`flow`), defaults, memory, providers; money: the application's budgets
 import { Workflow, onStart, toRouter, toFinish, toAgent, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { SupportAgent } from "./agents/support.agent.js";
 import { MainRouter } from "./routers/main.router.js";
@@ -468,7 +469,7 @@ import { ChatWorkflowStart } from "./workflow-starts/chat.workflow-start.js";
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart) // what the step put on the path: its scope
       .toRouter(MainRouter)
@@ -902,6 +903,7 @@ workflows: { placement } } })`, else `CurrentProcess`; `OtherWorker` is never cl
 
 <!-- snippet-context
 import { Action, Agent, LimitError, Workflow, WorkflowFinish, WorkflowStart, onAgent, onStart, toAction, toAgent, toFinish, inline, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Bool, Text } from "@agboss/core/dto";
 import { oneOf } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
@@ -949,7 +951,7 @@ export class OfferFailedWorkflowFinish {}
 @WorkflowFinish({ name: "offer-sent-workflow-finish", description: "Sent", output: OfferSentDto })
 export class OfferSentWorkflowFinish {}
 // @snippet
-@Workflow({ name: "offer-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: offerPaths })
+@Workflow({ name: "offer-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: offerPaths })
 export class OfferWorkflow {}
 -->
 
@@ -978,6 +980,7 @@ export const offerPaths = [
 
 <!-- snippet-context
 import { Agent, DecidedBy, Router, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, inline, skip, toAgent, toFinish, toRouter, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Bool, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf, optional } from "@agboss/core";
 
@@ -1042,7 +1045,7 @@ export class SupportWorkflowFinish {}
 })
 export class SupportRouter {}
 // @snippet
-@Workflow({ name: "launch-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
+@Workflow({ name: "launch-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: launchPaths, executionLimits: { maxSteps: 60 } })
 export class LaunchWorkflow {}
 -->
 
@@ -1076,6 +1079,7 @@ import { Action, Agent, StepError, Workflow, WorkflowFinish, WorkflowStart, onSt
 import { Bool, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf, oneOf } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
+import { days } from "@agboss/core/units";
 
 export class VendorDto {
   @Text({ prompt: "the vendor's name" })
@@ -1122,7 +1126,7 @@ export class VendorRankerAgent {}
 @WorkflowFinish({ name: "vendor-ranking-workflow-finish", description: "The ranking", output: VendorRankingDto })
 export class VendorRankingWorkflowFinish {}
 // @snippet
-@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: childPaths })
+@Workflow({ name: "vendor-screening-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: childPaths })
 export class VendorScreeningWorkflow {}
 -->
 
@@ -1131,7 +1135,7 @@ export class VendorScreeningWorkflow {}
 @Workflow({
   name: "vendor-check-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(VendorCheckWorkflowStart)
       .toAgent(VendorCheckerAgent)
@@ -1159,6 +1163,7 @@ export const childPaths = [
 
 <!-- snippet-context
 import { Agent, Arbiter, Arbitrate, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, inline, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Integer, Text } from "@agboss/core/dto";
 import { listOf, optional } from "@agboss/core";
 import { minutes, seconds } from "@agboss/core/units";
@@ -1218,7 +1223,7 @@ export class DealReportWorkflowFinish {}
 @WorkflowFinish({ name: "quick-reject-workflow-finish", description: "Rejected at once", output: FastScreenDto })
 export class QuickRejectWorkflowFinish {}
 // @snippet
-@Workflow({ name: "quorum-workflow", version: "1.0.0", runTtl: Ttl.Forever, historyTtl: Ttl.Forever, flow: quorumPaths })
+@Workflow({ name: "quorum-workflow", version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: quorumPaths })
 export class QuorumWorkflow {}
 -->
 

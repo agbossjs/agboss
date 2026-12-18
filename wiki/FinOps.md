@@ -175,6 +175,7 @@ export class ExecutionBudget implements BudgetHandler {
 
 <!-- snippet-context
 import { Budget, BudgetPeriod, BudgetScope, TenantContext, Workflow, WorkflowFinish, WorkflowStart, onStart, type BudgetHandler, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Float, WorkflowStartTextDto } from "@agboss/core/dto";
 import { usd, type Usd } from "@agboss/core/units";
 export class ShopTenantContext extends TenantContext {
@@ -188,7 +189,7 @@ export class ScreeningWorkflowFinish {}
 @Workflow({
   name: "screening-workflow",
   version: "1.0.0",
-  runTtl: Ttl.Forever, historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ScreeningWorkflowStart)
       .toFinish(ScreeningWorkflowFinish),
