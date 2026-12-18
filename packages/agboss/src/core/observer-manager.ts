@@ -41,6 +41,7 @@ import type {
 } from "./observability.js";
 import { isWanted, type ObserverHook, type ExecutionObserver } from "./observer-hooks.js";
 import { callAll, type ObserverFailure } from "./observer-call.js";
+import type { CallMeters } from "../metrics/call-meters.js";
 
 export { unmasked, type EventMask, type UnknownCostTally } from "./observer-mask.js";
 import { unmasked, type EventMask, type UnknownCostTally } from "./observer-mask.js";
@@ -70,14 +71,16 @@ export class ExecutionObserverManager
     private readonly mask: EventMask = unmasked,
     private readonly builtIn: readonly ExecutionObserver[] = [],
     readonly unknownCosts?: UnknownCostTally,
+    /** The instance's meters (#1612): where model, RAG and rerank code reports; absent = not counted. */
+    readonly meters?: CallMeters,
   ) {
     super();
   }
 
   /** The same observers, every event masked first (a workflow's PII policies, #120 AC7). */
   masked(mask: EventMask): ExecutionObserverManager {
-    const { observers, onFailure, builtIn, unknownCosts } = this;
-    return new ExecutionObserverManager(observers, onFailure, mask, builtIn, unknownCosts);
+    const { observers, onFailure, builtIn, unknownCosts, meters } = this;
+    return new ExecutionObserverManager(observers, onFailure, mask, builtIn, unknownCosts, meters);
   }
 
   protected async each<TEvent>(

@@ -5,6 +5,8 @@ import type {
 } from "./step-records.js";
 import type { ToolCallRecord } from "./tool-calls.js";
 import type { RagCallRecord } from "./rag-calls.js";
+import type { ActionCallRecord } from "./action-calls.js";
+import type { A2ACallRecord } from "./a2a-calls.js";
 
 /**
  * What a failed visit carries to where its failure is recorded (#395 S6), the way a failure carries
@@ -19,6 +21,9 @@ import type { RagCallRecord } from "./rag-calls.js";
 export interface CarriedRecords {
   readonly toolCalls: readonly ToolCallRecord[];
   readonly retrievals: readonly RagCallRecord[];
+  /** The visit's action call and the calls its code made to A2A agents (#1586). */
+  readonly actionCalls: readonly ActionCallRecord[];
+  readonly a2aCalls: readonly A2ACallRecord[];
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
   /** The failed visit's step record, once no side path took the failure. */
@@ -28,6 +33,8 @@ export interface CarriedRecords {
 const NOTHING: CarriedRecords = {
   toolCalls: [],
   retrievals: [],
+  actionCalls: [],
+  a2aCalls: [],
   judgeVerdicts: [],
   guardrailDecisions: [],
   steps: [],
@@ -72,6 +79,8 @@ export function carryRecords(
   carried.set(error, {
     toolCalls: joined(known.toolCalls, records.toolCalls),
     retrievals: joined(known.retrievals, records.retrievals),
+    actionCalls: joined(known.actionCalls, records.actionCalls),
+    a2aCalls: joined(known.a2aCalls, records.a2aCalls),
     judgeVerdicts: joined(known.judgeVerdicts, records.judgeVerdicts),
     guardrailDecisions: joined(known.guardrailDecisions, records.guardrailDecisions),
     steps: joined(known.steps, records.steps),

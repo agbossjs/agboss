@@ -141,7 +141,7 @@ function factsOf(
 ): TriageCaseFacts {
   const heads = liveHeadsOf(status);
   const cohorts = cohortsOf(found, status, reported);
-  const semantic = semanticItemsOf([status], found.surfaces, found.cohorts)[0];
+  const semantic = semanticItemsOf([status], found.surfaces, found.cohorts, found.nodes)[0];
   return {
     caseId: status.itemId,
     workflow: report.workflow.name,

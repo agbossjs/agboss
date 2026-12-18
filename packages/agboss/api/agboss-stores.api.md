@@ -1051,19 +1051,26 @@ export { emptyCheckpoint }
 
 // @public
 export interface EndedChildRecord {
+    // (undocumented)
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children: readonly EndedChildRecord[];
     readonly depth: number;
     readonly error?: ErrorRecord;
     readonly executionId: string;
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     readonly finish?: ComponentRecord;
     readonly input: unknown;
     readonly itemIndex?: number;
     readonly launchedBy: ChildLaunchRecord;
+    // (undocumented)
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
     readonly output?: unknown;
     readonly parentExecutionId: string;
     readonly path: readonly string[];
     readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
+    readonly scope?: readonly ScopeValueRecord[];
     readonly spend: CostReport;
     readonly start: ComponentRecord;
     readonly status: ChildExecutionStatus;
@@ -1175,8 +1182,13 @@ export interface ExecutionContextRecord {
 
 // @public
 export interface ExecutionData {
+    // (undocumented)
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children?: readonly EndedChildRecord[];
     readonly compensations?: readonly CompensationEntry[];
+    // (undocumented)
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     readonly handledErrors?: readonly HandledErrorRecord[];
     // (undocumented)
     readonly lastError: ErrorRecord | null;
@@ -1372,8 +1384,11 @@ export interface ExecutionOrigin extends MeshOrigin {
 
 // @public
 export interface ExecutionRecord<TPause = PauseAnswerRecord> {
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children: readonly ChildExecutionRecord<TPause>[];
     readonly compensations: readonly CompensationRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly lastError?: ErrorRecord;
     readonly origin?: ExecutionOrigin;
@@ -1945,6 +1960,23 @@ export abstract class MeshRequestRepository {
     abstract renewLease(key: MeshRequestKey, attemptId: string, lockedUntil: string): Promise<boolean>;
     abstract saveIfAbsent(record: MeshRequestRecord): Promise<boolean>;
     abstract saveResponse(key: MeshRequestKey, attemptId: string, response: unknown): Promise<boolean>;
+}
+
+// @public
+export enum MigrationSafety {
+    OnlineSafe = "online-safe",
+    StopRequired = "stop-required"
+}
+
+// @public
+export interface MigrationStepInfo {
+    readonly minReaderVersion: number;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly safety: MigrationSafety;
+    // (undocumented)
+    readonly version: number;
 }
 
 // @public
@@ -2991,6 +3023,9 @@ export const RUNTIME_CLOCK: InjectionToken<Clock>;
 export const sameInstant: (a: Date | undefined, b: Date | undefined) => boolean;
 
 // @public
+export type SchemaRolloutState = "current" | "uninitialized" | "online-safe" | "stop-required" | "too-new" | "incompatible" | "incomplete";
+
+// @public
 export enum SchemaSetup {
     Check = "check",
     MigrateOnStart = "migrate-on-start"
@@ -3266,6 +3301,7 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
     readonly backend: string;
     readonly coordinationStores?: readonly Class[] | undefined;
     readonly describes: string;
+    readonly inspectSchema?: StorageInspectSchema | undefined;
     readonly leaseStore?: Class | undefined;
     readonly migrate?: StorageMigrate | undefined;
     readonly providers: readonly Provider[];
@@ -3276,6 +3312,9 @@ export interface StorageDriver<TRole extends StorageRole = StorageRole> {
 
 // @public
 export type StorageDriverSpec<TRole extends StorageRole> = Omit<StorageDriver<TRole>, typeof driverBrand>;
+
+// @public
+export type StorageInspectSchema = (settings: ResolvedSettings) => Promise<StorageSchemaReport>;
 
 // @public
 export type StorageMigrate = (settings: ResolvedSettings, options: StorageMigrationOptions) => Promise<StorageMigration>;
@@ -3289,6 +3328,8 @@ export interface StorageMigration {
 // @public
 export interface StorageMigrationOptions {
     readonly allowLiveLeases: boolean;
+    readonly dryRun?: boolean | undefined;
+    readonly onlineOnly?: boolean | undefined;
 }
 
 // @public
@@ -3296,6 +3337,29 @@ export enum StorageRole {
     Cluster = "cluster",
     Database = "database",
     Objects = "objects"
+}
+
+// @public
+export interface StorageSchemaReport {
+    // (undocumented)
+    readonly applied: readonly MigrationStepInfo[];
+    // (undocumented)
+    readonly appliedVersion: number;
+    // (undocumented)
+    readonly backend: string;
+    // (undocumented)
+    readonly baseline?: string | undefined;
+    // (undocumented)
+    readonly expectedVersion: number;
+    // (undocumented)
+    readonly liveInstances: number;
+    // (undocumented)
+    readonly liveLeases: number;
+    // (undocumented)
+    readonly pending: readonly MigrationStepInfo[];
+    // (undocumented)
+    readonly rollout: SchemaRolloutState;
+    readonly target: string;
 }
 
 // @public
@@ -3833,6 +3897,8 @@ export interface WrittenTree {
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "version".
 // src/flow/context/execution-context.ts - (ae-undocumented) Missing documentation for "component".
 // src/flow/context/execution-fence.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
+// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "path".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "scope".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "outdatedValues".
@@ -4158,6 +4224,8 @@ export interface WrittenTree {
 // src/run/types.ts - (ae-undocumented) Missing documentation for "scope".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "outdatedValues".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "lastError".
+// src/run/types.ts - (ae-undocumented) Missing documentation for "a2aCalls".
+// src/run/types.ts - (ae-undocumented) Missing documentation for "fileTranscripts".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "startInput".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "output".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "budgetUsd".
@@ -4170,6 +4238,18 @@ export interface WrittenTree {
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "__index".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "[driverBrand]".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "role".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "version".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "name".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "safety".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "backend".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "baseline".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "appliedVersion".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "expectedVersion".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "pending".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveLeases".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveInstances".
+// src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "rollout".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
 // src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
 // src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".

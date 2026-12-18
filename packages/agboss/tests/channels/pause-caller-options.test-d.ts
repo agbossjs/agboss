@@ -39,8 +39,10 @@ describe("#946: app.reassignPause takes PauseCallerOptions too", () => {
     void app.reassignPause({ pauseId: "p", assignee: "d" });
     // @ts-expect-error — the wait is `timeout`, the 0.1.0 `expiresIn` is gone
     void app.reassignPause({ pauseId: "p", assignees: ["d"], expiresIn: 1000 });
-    // @ts-expect-error — a target is a class, not its name
-    void app.reassignPause({ pauseId: "p", target: "some-tool-approval" });
+    // a target and a channel are a class or its component name (#1624)
+    void app.reassignPause({ pauseId: "p", target: "some-tool-approval", channel: "some-channel" });
+    // @ts-expect-error — a target is a class or its name, never a number
+    void app.reassignPause({ pauseId: "p", target: 42 });
     expectTypeOf(await app.reassignPause(reassignment)).toEqualTypeOf<{
       readonly pauseKey: string;
       readonly target: string;

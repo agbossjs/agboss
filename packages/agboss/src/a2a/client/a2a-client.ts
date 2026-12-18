@@ -43,6 +43,7 @@ import { inputPartsOf, partsOf } from "./a2a-parts.js";
 import { a2aCardOf } from "./a2a-card-map.js";
 import { a2aTaskOf } from "./a2a-public-map.js";
 import type { A2AAgentCard, A2AMessageInput, A2ATask } from "../a2a-types.js";
+import { recordA2ACalls } from "./a2a-call-record.js";
 import type { A2ADownloadOptions, FileDto } from "./a2a-download.js";
 
 /**
@@ -267,3 +268,5 @@ export class A2AClient<TIn extends object = object, TOut extends object = object
 
 // a component that reaches a client sends under a call key of the idempotency secret (#1317d)
 markBusinessKeyWriter(A2AClient);
+// each call is recorded with the step that made it (#1586)
+recordA2ACalls(A2AClient);

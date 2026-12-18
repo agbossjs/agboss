@@ -173,7 +173,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
   /**
    * `true` when a payload compaction (#865, `compactPayloadsBefore`) stripped its heavy payloads: the
    * record is the header, the path, the spend, the error, the finish, `feedback` and `anomalies` only —
-   * no input or output, no scope, steps, tool calls, retrievals, children, pauses, contexts, audit rows
+   * no input or output, no scope, steps, tool calls, retrievals, action and A2A calls, file transcriptions, children, pauses, contexts, audit rows
    * or outbound calls. A trace promotion (`--from-execution`) and `mine-traces` refuse it.
    * Absent otherwise.
    */

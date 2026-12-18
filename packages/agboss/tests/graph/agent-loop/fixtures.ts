@@ -152,6 +152,8 @@ const executionStateOf = (): ExecutionStateType => ({
   approvals: [],
   toolCalls: [],
   retrievals: [],
+  actionCalls: [],
+  a2aCalls: [],
   stepRecords: [],
   launch: null,
   child: null,

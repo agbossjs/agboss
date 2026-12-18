@@ -1,7 +1,11 @@
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type { RouteOutcome } from "../routers/index.js";
 import { versionOf } from "../turns/index.js";
-import { CassetteMissingError, StaleCassetteError } from "./errors.js";
+import { StaleCassetteError } from "./errors.js";
+import fs from "node:fs";
+import { cassetteDiffOf } from "./vcr-diff.js";
+import { missingOf } from "./vcr-miss.js";
+import type { RecordedRequestSummary } from "./vcr-summary.js";
 import {
   componentOfKey,
   staleComponentsOf,
@@ -9,7 +13,7 @@ import {
   type StaleComponent,
 } from "./vcr-hashes.js";
 import {
-  RE_RECORD,
+  CASSETTE_VERSION,
   readCassette,
   writeCassette,
   type CassetteContent,
@@ -35,6 +39,7 @@ enum CassetteMode {
   Replay = "replay",
   Record = "record",
   RecordStale = "record-stale",
+  UpdateMissing = "update-missing",
 }
 
 /** The stale components of a cassette by name. */
@@ -54,8 +59,11 @@ const componentOf = (interaction: Interaction): string =>
  * (`agent:<name>`, `judge:<name>`, `router:<name>`, `compaction:<name>`) and request hash. Replay
  * returns the n-th recording of an equal request in order; a component changed since it was
  * recorded is a `StaleCassetteError` (#395 PR 4), anything else unrecorded a
- * `CassetteMissingError` — both reported through `report`, so the test fails even when the run
- * swallows them. `RECORD_STALE` replays the rest and records the stale components' calls anew.
+ * `CassetteMissingError` (with the closest recording's field diff, #1622) — both reported through `report`,
+ * so the test fails even when the run swallows them. `RECORD_STALE` replays the rest and records the
+ * stale components' calls anew; `UPDATE_MISSING` replays what is recorded, keeps every recording the run
+ * does not visit and records only the requests the cassette has none for; `targets` of either records
+ * the named components anew whatever their hashes.
  */
 export class Cassette {
   readonly #used = new Map<string, number>();
@@ -68,6 +76,25 @@ export class Cassette {
     private readonly stale: ReadonlyMap<string, StaleComponent>,
     private readonly report: (failure: Error) => Error,
   ) {}
+
+  /** The cassette in `file` as `content`, the `targets` components' recordings dropped. */
+  static #selective(
+    file: string,
+    mode: CassetteMode.RecordStale | CassetteMode.UpdateMissing,
+    content: CassetteContent,
+    hashes: CassetteHashes,
+    report: (failure: Error) => Error,
+    targets: ReadonlySet<string>,
+  ): Cassette {
+    const stale = staleOf(content, hashes);
+    // a targeted component is recorded anew, so it is no stale one to refuse
+    for (const target of targets) stale.delete(target);
+    const dropped = (interaction: Interaction): boolean =>
+      targets.has(componentOf(interaction)) ||
+      (mode === CassetteMode.RecordStale && stale.has(componentOf(interaction)));
+    const kept = content.interactions.filter((interaction) => !dropped(interaction));
+    return new Cassette(file, mode, kept, hashes, stale, report);
+  }
 
   /** Replays `file`; a missing or unreadable cassette fails here, before the test runs. */
   static replaying(
@@ -87,17 +114,41 @@ export class Cassette {
 
   /**
    * Replays `file` but records the calls of its stale components anew (`VcrMode.RecordStale`):
-   * their old recordings are dropped, the others kept as they are.
+   * their old recordings are dropped, the others kept as they are. `targets` (component names)
+   * are recorded anew too, stale or not (#1622).
    */
   static recordingStale(
     file: string,
     hashes: CassetteHashes,
     report: (failure: Error) => Error,
+    targets: ReadonlySet<string> = new Set(),
   ): Cassette {
-    const content = readCassette(file);
-    const stale = staleOf(content, hashes);
-    const kept = content.interactions.filter((interaction) => !stale.has(componentOf(interaction)));
-    return new Cassette(file, CassetteMode.RecordStale, kept, hashes, stale, report);
+    return Cassette.#selective(
+      file,
+      CassetteMode.RecordStale,
+      readCassette(file),
+      hashes,
+      report,
+      targets,
+    );
+  }
+
+  /**
+   * `VcrMode.UpdateMissing` (#1622): replays every recording of a component that did not change, keeps
+   * all of them in the file whether this run visits them or not, and records the requests none answers.
+   * A stale component is refused (`StaleCassetteError`) unless it is one of `targets`, which are recorded
+   * anew. No cassette yet: everything is recorded.
+   */
+  static updatingMissing(
+    file: string,
+    hashes: CassetteHashes,
+    report: (failure: Error) => Error,
+    targets: ReadonlySet<string> = new Set(),
+  ): Cassette {
+    const content: CassetteContent = fs.existsSync(file)
+      ? readCassette(file)
+      : { version: CASSETTE_VERSION, interactions: [] };
+    return Cassette.#selective(file, CassetteMode.UpdateMissing, content, hashes, report, targets);
   }
 
   /**
@@ -108,33 +159,38 @@ export class Cassette {
    */
   records(key: string, request: string): boolean {
     if (this.mode === CassetteMode.Record) return true;
+    if (this.mode === CassetteMode.UpdateMissing)
+      // a stale component's call is refused by the take, not recorded over what its other recordings say
+      return !this.stale.has(componentOfKey(key)) && !this.#hasUnused(key, request);
     if (this.mode !== CassetteMode.RecordStale) return false;
     return this.stale.has(componentOfKey(key)) || !this.#hasUnused(key, request);
   }
 
-  chat(key: string, request: string): StoredReply {
-    const found = this.#take("chat", key, request);
-    if (found?.kind !== "chat") throw this.#missing(key);
+  /** `summary` is what the request was: a miss shows how it differs from the closest recording (#1622). */
+  chat(key: string, request: string, summary?: RecordedRequestSummary): StoredReply {
+    const found = this.#take("chat", key, request, summary);
+    if (found?.kind !== "chat") throw this.report(missingOf(this.#site("chat", key, summary)));
     return found.reply;
   }
 
-  decision(key: string, request: string): RouteOutcome {
-    const found = this.#take("decision", key, request);
-    if (found?.kind !== "decision") throw this.#missing(key);
+  decision(key: string, request: string, summary?: RecordedRequestSummary): RouteOutcome {
+    const found = this.#take("decision", key, request, summary);
+    if (found?.kind !== "decision")
+      throw this.report(missingOf(this.#site("decision", key, summary)));
     return found.outcome;
   }
 
   /** A judge's `judgeModel.decide` (a decision model's answers and cost). */
-  decide(key: string, request: string): DecisionOutcome {
-    const found = this.#take("decide", key, request);
-    if (found?.kind !== "decide") throw this.#missing(key);
+  decide(key: string, request: string, summary?: RecordedRequestSummary): DecisionOutcome {
+    const found = this.#take("decide", key, request, summary);
+    if (found?.kind !== "decide") throw this.report(missingOf(this.#site("decide", key, summary)));
     return found.outcome;
   }
 
   /** An embeddings batch (#1519): its vectors and the spend recorded with it, replayed with no network. */
-  embed(key: string, request: string): StoredEmbedding {
-    const found = this.#take("embed", key, request);
-    if (found?.kind !== "embed") throw this.#missing(key);
+  embed(key: string, request: string, summary?: RecordedRequestSummary): StoredEmbedding {
+    const found = this.#take("embed", key, request, summary);
+    if (found?.kind !== "embed") throw this.report(missingOf(this.#site("embed", key, summary)));
     return found.outcome;
   }
 
@@ -159,14 +215,26 @@ export class Cassette {
     return recorded > taken;
   }
 
-  #take(kind: Interaction["kind"], key: string, request: string): Interaction | undefined {
+  #take(
+    kind: Interaction["kind"],
+    key: string,
+    request: string,
+    summary: RecordedRequestSummary | undefined,
+  ): Interaction | undefined {
     const stale = this.stale.get(componentOfKey(key));
-    if (stale !== undefined && this.mode === CassetteMode.Replay) {
+    if (
+      stale !== undefined &&
+      (this.mode === CassetteMode.Replay || this.mode === CassetteMode.UpdateMissing)
+    ) {
       throw this.report(
         new StaleCassetteError({
           file: this.file,
           component: stale.component,
           changes: stale.changes,
+          cassetteDiff: cassetteDiffOf({
+            ...this.#site(kind, key, summary),
+            staleChanges: stale.changes,
+          }),
         }),
       );
     }
@@ -178,12 +246,8 @@ export class Cassette {
     )[n];
   }
 
-  #missing(key: string): Error {
-    const recorded = this.interactions.filter((i) => i.key === key).length;
-    return this.report(
-      new CassetteMissingError({
-        message: `${this.file} has no recording of this ${key} request (${String(recorded)} recorded for ${key}: a prompt, tool or input changed) — ${RE_RECORD}`,
-      }),
-    );
+  /** What a miss or a stale call is compared with: this cassette's interactions and the request. */
+  #site(kind: Interaction["kind"], key: string, actual: RecordedRequestSummary | undefined) {
+    return { file: this.file, key, kind, actual, interactions: this.interactions };
   }
 }

@@ -13,4 +13,11 @@ export enum VcrMode {
    * changed since it was recorded (#395 PR 4) — the others are kept as they are.
    */
   RecordStale = "record-stale",
+  /**
+   * Replay every recorded call of a component that did not change, keep every recording a run does
+   * not visit (safe under `vitest -t`: a shared cassette's other tests keep theirs) and call the
+   * real models only for the requests the cassette has none for (#1622). A component that changed
+   * since it was recorded is a `StaleCassetteError` — unless it is a `targets` one.
+   */
+  UpdateMissing = "update-missing",
 }

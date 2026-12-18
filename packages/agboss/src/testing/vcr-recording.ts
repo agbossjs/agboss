@@ -16,11 +16,12 @@ import { cassetteFileOf, vcrModeOf, VcrMode, type VcrConfig } from "./vcr.js";
 const isCi = (env: NodeJS.ProcessEnv): boolean =>
   env.CI !== undefined && !["", "0", "false"].includes(env.CI.toLowerCase());
 
-/** Whether a mode calls real models (a recording): `Record`, `RecordStale`, `Auto` with no cassette. */
+/** Whether a mode calls real models (a recording): `Record`, `RecordStale`, `UpdateMissing`, `Auto` with no cassette. */
 export function isRecording(mode: VcrMode, cassette: string): boolean {
   return (
     mode === VcrMode.Record ||
     mode === VcrMode.RecordStale ||
+    mode === VcrMode.UpdateMissing ||
     (mode === VcrMode.Auto && !fs.existsSync(cassette))
   );
 }

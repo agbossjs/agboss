@@ -110,6 +110,7 @@ export {
   type Waiting,
 } from "./trust/batch.js";
 export { fingerprintOf, publicKeyOfLine, type SshPublicKey } from "./trust/ssh-key.js";
+export { suiteNodesOf } from "./eval/suite/suite-nodes.js";
 export { signSshsig, verifySshsig } from "./trust/sshsig.js";
 export {
   attributeFailure,
@@ -126,6 +127,7 @@ export {
   INTENT_FILE_SUFFIX,
   isIntentGuarded,
   isInvariantCohort,
+  normalizeCaseItemId,
   parseIntentChange,
   scopeProblemsOf,
   semanticMovesOf,
@@ -133,7 +135,10 @@ export {
   type CurrentIntent,
   type DraftIntent,
   type FailureFacts,
+  intentMissOf,
+  whyIntentDoesNotCover,
   type IntentChange,
+  type IntentTarget,
   type IntentCheckInput,
   type IntentDriftSuspected,
   type IntentEvidence,

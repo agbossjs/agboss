@@ -195,6 +195,10 @@ export interface CancelOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /**
    * Why the thread was cancelled (#1341): kept in its status history (`getStatusHistory`) and
    * reported by the cancelled output and `onExecutionCancel`'s event. Free text, never a key.
@@ -345,6 +349,13 @@ export interface App<TApp = unknown>
    * the step bodies they left awaited in the grace, then `onDestroy`. A shorter `timeout` ends sooner.
    */
   close(options?: CloseOptions): Promise<void>;
+  /**
+   * Resolves when every entry logged so far is written (#1610): the `StepLogger` and `Logger` entries
+   * of the steps — masked in the order of the calls, a project's asynchronous `@PiiPolicy` detector
+   * included — handed to the `Logger` and the `loggerProvider`, which is flushed too. A call that
+   * runs steps (`execute`, `resume`, `cancel`, `stop`, `unpause`) and `close()` do it before they return.
+   */
+  flushLogs(): Promise<void>;
   /**
    * The liveness probe (#300): no network, no database — the instance (`Unhealthy`, `stopping`,
    * from `close()` on) and its recovery loop (`Unhealthy` when its last sweep is older than three

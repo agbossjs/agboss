@@ -7,9 +7,11 @@ import { isPiiGroup, MODEL_ONLY_KINDS, type PiiKind } from "./kinds.js";
 import {
   isCustomPolicy,
   PiiFileAction,
+  type CustomPiiPolicyMeta,
   type DeclarativePiiPolicyMeta,
   type PiiPolicyMeta,
 } from "./pii-policy.decorator.js";
+import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { duplicateTargetsOf, kindActionsOf } from "./policy-rules.js";
 
 /**
@@ -65,6 +67,17 @@ function modelViolations(cls: Class, meta: DeclarativePiiPolicyMeta): RuleViolat
   );
 }
 
+function timeoutViolations(cls: Class, meta: CustomPiiPolicyMeta): RuleViolation[] {
+  if (meta.timeout === undefined) return [];
+  const problem =
+    Number.isFinite(meta.timeout) && meta.timeout > 0
+      ? timerProblemOf("timeout", meta.timeout, MAX_TIMEOUT)
+      : `timeout is ${String(meta.timeout)}, not a positive duration`;
+  return problem === undefined
+    ? []
+    : [violation("pii.timeout-invalid", `${meta.name}: ${problem}`, [cls.name])];
+}
+
 function ownViolations(cls: Class, meta: PiiPolicyMeta): RuleViolation[] {
   const problem = kebabNameProblem(meta.name, "a PII policy");
   const name = problem === undefined ? [] : [violation(problem.code, problem.message, [cls.name])];
@@ -78,7 +91,7 @@ function ownViolations(cls: Class, meta: PiiPolicyMeta): RuleViolation[] {
             [cls.name],
           ),
         ];
-  if (isCustomPolicy(meta)) return [...name, ...files];
+  if (isCustomPolicy(meta)) return [...name, ...files, ...timeoutViolations(cls, meta)];
   const own = duplicateTargetsOf(meta.rules).map((target) =>
     violation(
       "pii.duplicate-target",

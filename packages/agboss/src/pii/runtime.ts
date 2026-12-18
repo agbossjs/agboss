@@ -1,3 +1,4 @@
+import type { Clock } from "../infrastructure/clock.js";
 import type { Class } from "../components/injection.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
@@ -77,6 +78,8 @@ export interface PiiRuntimeParts {
   readonly previousFieldKey?: string | undefined;
   /** The key is the instance's own (S94); absent = the application's (or a test's). */
   readonly isInstanceKey?: boolean;
+  /** The clock the project detectors' bounds run on (#1685); the system's when absent. */
+  readonly clock?: Clock;
 }
 
 /** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
@@ -99,6 +102,7 @@ function runtimePoliciesOf(
       const policy = runtimePolicyOf({
         meta,
         instance: parts.resolve(cls),
+        clock: parts.clock,
         ...policyKeysOf(meta, parts),
         ...detectorOf(pii, meta.name),
         ...(model === undefined ? {} : { detection: parts.detectionOf(meta.name, model) }),
@@ -190,7 +194,7 @@ function runtimeOf(
   const byName = new Map([...own.policies.values()].map((policy) => [policy.name, policy]));
   const runtime: PiiRuntime = {
     policiesOf: elementSetsOf(own, inherited, workflowPolicies),
-    observability: observabilityMaskOf(observed, parts.contexts),
+    observability: observabilityMaskOf(observed, parts.contexts, parts.clock),
     observed,
     workflowPolicies,
     fieldKey: parts.fieldKey,

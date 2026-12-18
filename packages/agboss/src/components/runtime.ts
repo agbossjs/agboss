@@ -33,6 +33,7 @@ import type { ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
 import { inComponent } from "../app/effect-guard.js";
 import { IDEMPOTENCY_OUTSIDE_APPLICATION, Idempotency } from "../app/idempotency.js";
+import { STEP_LOGGER_OUTSIDE_APPLICATION, StepLogger } from "../logging/step-logger.js";
 import { standaloneStorageEntriesOf } from "../storage/standalone-storage.js";
 import { declaredToolPartsOf } from "./tool-links.js";
 
@@ -131,6 +132,7 @@ export const containerFor = (bundle: WorkflowMeta, services: WorkflowServices): 
   // #890: no application's container (`agboss check`, a workflow on its own) has no fenced-effect store
   if (services.container === undefined) {
     core.set(Idempotency, IDEMPOTENCY_OUTSIDE_APPLICATION);
+    core.set(StepLogger, STEP_LOGGER_OUTSIDE_APPLICATION);
     for (const [token, settings] of standaloneStorageEntriesOf(bundle)) core.set(token, settings);
   }
   const container: Container = createContainer(

@@ -52,6 +52,8 @@ import { Idempotency } from "../app/idempotency.js";
 import { FileRedactor, ModelImageRedactor } from "../files/file-redactor.js";
 import { FileTranscriber, ModelFileTranscriber } from "../files/file-transcriber.js";
 import { Files } from "../a2a/files/files.service.js";
+import { StepLogger } from "../logging/step-logger.js";
+import { LogPipeline } from "../logging/log-pipeline.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import { targetOf } from "../app/store-call-bound.js";
@@ -107,6 +109,9 @@ const CORE_SERVICES: readonly (readonly [Class, Class])[] = [
   [Idempotency, Idempotency],
   // #859: what a step reads and keeps its A2A task's files with
   [Files, Files],
+  // #1610: what a component logs with — stamped with its step, masked, in the order of the calls
+  [StepLogger, StepLogger],
+  [LogPipeline, LogPipeline],
 ];
 
 /** What an application's container creates when nothing listed provides it. */

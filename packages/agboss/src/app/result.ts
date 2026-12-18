@@ -30,6 +30,9 @@ const recordOf = (run: AgentExecutionOutput): ExecutionRecord => ({
   compensations: compensationRecordsOf(run.data.compensations),
   toolCalls: run.data.toolCalls ?? [],
   retrievals: run.data.retrievals,
+  ...(run.data.actionCalls === undefined ? {} : { actionCalls: run.data.actionCalls }),
+  ...(run.data.a2aCalls === undefined ? {} : { a2aCalls: run.data.a2aCalls }),
+  ...(run.data.fileTranscripts === undefined ? {} : { fileTranscripts: run.data.fileTranscripts }),
   steps: run.data.steps ?? [],
   ...(run.data.origin === undefined ? {} : { origin: run.data.origin }),
 });

@@ -16,6 +16,7 @@
  */
 export const TIMEOUTS_MS = {
   fencing: 200_000,
+  metrics: 120_000,
   "fencing-effects": 240_000,
   "sqlite-stores": 120_000,
   "sqlite-tx": 120_000,
@@ -67,6 +68,7 @@ export const TIMEOUTS_MS = {
   "fence-workers": 120_000,
   "fence-config": 120_000,
   "hold-policy": 120_000,
+  logging: 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,
@@ -95,6 +97,7 @@ export const TIMEOUTS_MS = {
   "rag-hybrid": 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
+  "cli-observability": 120_000,
   "cli-supply-chain": 120_000,
   "cli-source-digest": 120_000,
   "cli-trust-baseline": 120_000,
@@ -108,6 +111,7 @@ export const TIMEOUTS_MS = {
   "cli-eval-triage": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
+  "cli-raw-console": 120_000,
 };
 
 /**

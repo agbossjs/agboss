@@ -19,6 +19,9 @@ export type RecordedState = Pick<
   | "compensations"
   | "toolCalls"
   | "retrievals"
+  | "actionCalls"
+  | "a2aCalls"
+  | "fileTranscripts"
   | "stepRecords"
   | "launches"
   | "handledErrors"
@@ -41,6 +44,9 @@ export const EMPTY_STATE: RecordedState = {
   compensations: [],
   toolCalls: [],
   retrievals: [],
+  actionCalls: [],
+  a2aCalls: [],
+  fileTranscripts: {},
   stepRecords: [],
   launches: [],
   handledErrors: [],
