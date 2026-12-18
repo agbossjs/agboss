@@ -35,6 +35,12 @@ const LOGGER_BASES: ReadonlySet<string | undefined> = new Set<string | undefined
   "SilentLogger",
 ]);
 
+/**
+ * What only lists components: its closure is every component it lists, so a console of theirs would be told
+ * again under it, at the price of walking the whole application.
+ */
+const COMPOSITIONS: ReadonlySet<string> = new Set(["Application", "Workflow"]);
+
 const isLogger = (component: SourceComponent): boolean =>
   LOGGER_BASES.has(frameworkBaseOf(component.declaration));
 
@@ -43,7 +49,12 @@ export function rawConsoleFindingsOf(
   project: SourceProject,
   component: SourceComponent,
 ): readonly RawConsoleFinding[] {
-  if (isLogger(component) || allowsAmbient(component.declaration)) return [];
+  if (
+    COMPOSITIONS.has(component.decorator) ||
+    isLogger(component) ||
+    allowsAmbient(component.declaration)
+  )
+    return [];
   const { statements } = closureOf(project, component.declaration);
   const uses = statements
     .flatMap((statement) => ambientUsesOf(project, statement))

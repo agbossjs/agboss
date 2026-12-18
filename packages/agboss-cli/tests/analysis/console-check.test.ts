@@ -20,7 +20,7 @@ function foundIn(files: Readonly<Record<string, string>>): string[] {
 }
 
 const HEAD =
-  'import { Injectable, Tool, Action, Logger, AllowAmbientEffects } from "@agboss/core";\n';
+  'import { Injectable, Tool, Action, Logger, AllowAmbientEffects, Application, Workflow } from "@agboss/core";\n';
 
 describe("AC4: what the source check finds", () => {
   it("AC4: every console method, in the class and through a helper", () => {
@@ -59,6 +59,16 @@ describe("AC4: what the source check finds", () => {
         "src/b.service.ts": `${HEAD}@Injectable()\nexport class B { go() { process.cwd(); console.warn(Date.now()); } }\n`,
       }),
     ).toEqual(["B: console.warn"]);
+  });
+
+  it("AC4: an application and a workflow only list components: what theirs write is told once, under theirs", () => {
+    const files = {
+      "src/a.tool.ts": `${HEAD}@Tool({ name: "a-tool" } as never)\nexport class A { go() { console.log(1); } }\n`,
+      "src/w.workflow.ts": `${HEAD}import { A } from "./a.tool.js";\n@Workflow({ tools: [A] } as never)\nexport class W { go() { console.log(2); return A; } }\n`,
+      "src/app.ts": `${HEAD}import { W } from "./w.workflow.js";\n@Application({ workflows: [W] } as never)\nexport class App { go() { console.log(3); return W; } }\n`,
+    };
+
+    expect(foundIn(files)).toEqual(["A: console.log"]);
   });
 
   it("AC4: a message is reported once per class, with the first use's line", () => {
