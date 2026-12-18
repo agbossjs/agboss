@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import {
   actorOf,
   assertConfirmed,
@@ -20,13 +21,13 @@ const contextOf = (
   positionals: readonly string[] = [],
   stdinIsTTY?: boolean,
 ): CommandContext =>
-  ({
+  asFixture<CommandContext>({
     command: "x",
     values,
     positionals,
     json: true,
     io: { stdinIsTTY },
-  }) as unknown as CommandContext;
+  });
 
 const refusal = (run: () => unknown): CliError => {
   try {

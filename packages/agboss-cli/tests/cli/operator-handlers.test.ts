@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { ExecutionError } from "@agboss/core";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const calls: [string, ...unknown[]][] = [];
 const opened: { registersBuild: boolean }[] = [];
@@ -44,7 +45,7 @@ const { handle: pauses } = await import("../../src/pauses.js");
 
 const said: string[] = [];
 const contextOf = (positionals: readonly string[], values: OptionValues = {}): CommandContext =>
-  ({
+  asFixture<CommandContext>({
     command: positionals[0] ?? "",
     values,
     positionals,
@@ -52,7 +53,7 @@ const contextOf = (positionals: readonly string[], values: OptionValues = {}): C
     io: { stdinIsTTY: false },
     say: (line: string) => said.push(line),
     warn: () => undefined,
-  }) as unknown as CommandContext;
+  });
 
 const AT = new Date("2026-12-17T10:00:00.000Z");
 
@@ -263,7 +264,7 @@ describe("agboss threads: the words of what is refused, and how a refusal of the
   });
 
   it("an application's refusal of a stop is thread.refused; of a cancel it is the thread's own code", async () => {
-    const held = new (ExecutionError.Held as unknown as new (options: object) => Error)({
+    const held = new ExecutionError.Held({
       message: "held",
     });
     answers.stopThread = held;
