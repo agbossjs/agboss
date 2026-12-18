@@ -71,7 +71,9 @@ export function queuedPayloadOf(
 function parsedEnvelope(json: string): RootQueuePayload | undefined {
   try {
     const parsed = Envelope.safeParse(JSON.parse(json));
-    return parsed.success ? (parsed.data as unknown as RootQueuePayload) : undefined;
+    return parsed.success
+      ? { ...parsed.data, contexts: parsed.data.contexts as ExecutionContextValues }
+      : undefined;
   } catch {
     return undefined;
   }

@@ -10,7 +10,7 @@ export const DEV_COMMAND: CommandSpec = {
   category: "Language & Verification",
   summary: "watch mode: the types regenerated and the problems printed on every change",
   description:
-    "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. With --role it also runs an instance of the application with that execution role (all, ingress, api or worker) on the project's stores (.agboss/cli.sqlite for default in-memory applications, unless --ephemeral): agboss dev --role worker claims and runs what agboss run --enqueue queued, and calls the application's models and spends. Requires a terminal unless --headless is given. Stops on SIGINT.",
+    "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. With --role it also runs an instance of the application with that execution role (all, ingress, api or worker) on the project's stores (.agboss/cli.sqlite for default in-memory applications, unless --ephemeral): agboss dev --role worker claims and runs what agboss run queued with its enqueue option, and calls the application's models and spends. Requires a terminal unless --headless is given. Stops on SIGINT.",
   usage:
     "agboss dev [--role <all|ingress|api|worker>] [--ephemeral] [--headless] [--profile <list>] [--application <path>]",
   options: [
