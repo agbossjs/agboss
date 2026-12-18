@@ -21,14 +21,12 @@ const AFTER = new Date("2026-01-05T12:00:00.000Z");
 const NEW_CHILD_FIELDS = ["scope", "outdatedValues", "actionCalls", "a2aCalls", "fileTranscripts"];
 
 /** A child as 0.1.3 kept it: none of the fields #1586 added, at any depth. */
-const legacyChildOf = (child: ChildExecutionRecord): ChildExecutionRecord => {
-  const kept: Record<string, unknown> = { ...child };
-  for (const field of NEW_CHILD_FIELDS) Reflect.deleteProperty(kept, field);
-  return {
-    ...(kept as unknown as ChildExecutionRecord),
-    children: child.children.map(legacyChildOf),
-  };
-};
+const legacyChildOf = (child: ChildExecutionRecord): ChildExecutionRecord => ({
+  ...(Object.fromEntries(
+    Object.entries(child).filter(([field]) => !NEW_CHILD_FIELDS.includes(field)),
+  ) as ChildExecutionRecord),
+  children: child.children.map(legacyChildOf),
+});
 
 /**
  * What #1586 added to a kept execution: the action calls, the A2A calls and the file transcriptions of the root, and the

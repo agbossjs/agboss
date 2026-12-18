@@ -91,10 +91,12 @@ function childRecord(): Record<string, unknown> {
     stepRecords: [],
     children: [],
   } as never;
-  return childRecordOf(child, state, {
-    status: ChildExecutionStatus.Failed,
-    usage: [],
-  }) as unknown as Record<string, unknown>;
+  return {
+    ...childRecordOf(child, state, {
+      status: ChildExecutionStatus.Failed,
+      usage: [],
+    }),
+  };
 }
 
 const PARTS = ["scope", "outdatedValues", "actionCalls", "a2aCalls"] as const;
