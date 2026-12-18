@@ -1,4 +1,5 @@
-import { StepError, days } from "@agboss/core";
+import { StepError } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { onStart, toAction, Workflow, toFinish, Ttl } from "@agboss/core";
 import { MarkVendorFailedAction } from "../../actions/mark-vendor-failed.action.js";
 import { VendorCheckerAgent } from "../../agents/vendor-checker/vendor-checker.agent.js";

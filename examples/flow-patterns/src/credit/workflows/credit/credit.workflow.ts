@@ -1,4 +1,5 @@
-import { onAction, onStart, toFinish, Workflow, toAgent, toAction, Ttl, days } from "@agboss/core";
+import { onAction, onStart, toFinish, Workflow, toAgent, toAction, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { ChargeCardAction } from "../../actions/charge-card.action.js";
 import { ApprovalAgent } from "../../agents/approval/approval.agent.js";
 import { OrderIntakeAgent } from "../../agents/order-intake/order-intake.agent.js";

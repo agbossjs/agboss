@@ -16,7 +16,7 @@ import {
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../../agboss/tests/helpers/flow.js";
 import { StreamModelProvider } from "../stream-model-provider.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 @WorkflowStart({
   name: "ask-workflow-start",

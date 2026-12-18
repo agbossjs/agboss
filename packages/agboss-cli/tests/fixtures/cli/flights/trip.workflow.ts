@@ -6,7 +6,7 @@ import { Ttl } from "../../../../../agboss/src/units/index.js";
 import { WorkflowFinish } from "../../../../../agboss/src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../../../agboss/src/flow/decorators/workflow-start.js";
 import { Text } from "../../../../../agboss/src/dto/index.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 // declared next to the start: the check loads the components' files (its types import it from here)
 export class FlightBookingDto {

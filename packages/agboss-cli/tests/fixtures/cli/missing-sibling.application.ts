@@ -4,7 +4,7 @@ import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js"
 import { TestAnswer, TestChat } from "../../../../agboss/tests/fixtures/test-flow/test.flow.js";
 import { onStart } from "../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 /** `agboss check` fixture (#1527 M2): the shell tool prefers a read tool its agent does not bind. */
 export class PathQuery {

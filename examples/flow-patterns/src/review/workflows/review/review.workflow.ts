@@ -1,4 +1,5 @@
-import { StepError, days } from "@agboss/core";
+import { StepError } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { onStart, toFinish, Workflow, toAgent, Ttl } from "@agboss/core";
 import { EditorialPlanAction } from "../../actions/editorial-plan.action.js";
 import { ReviewReportAction } from "../../actions/review-report.action.js";

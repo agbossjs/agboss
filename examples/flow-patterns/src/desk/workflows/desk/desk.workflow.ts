@@ -1,4 +1,5 @@
-import { Workflow, onStart, Ttl, days } from "@agboss/core";
+import { Workflow, onStart, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { DeskHttpAuthenticator } from "../../a2a/desk.http-authenticator.js";
 import { DeskAgent } from "../../agents/desk/desk.agent.js";
 import { CaseNotesMemory } from "../../memories/case-notes/case-notes.memory.js";

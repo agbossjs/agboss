@@ -21,9 +21,7 @@ import { Text } from "../../../../agboss/src/dto/index.js";
 import type { Usd } from "../../../../agboss/src/units/index.js";
 import { onStart, toWorkflow } from "../../../../agboss/tests/flow/fixtures/paths.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
-import { seconds } from "@agboss/core/units";
-import { days } from "@agboss/core";
-
+import { days, seconds } from "@agboss/core/units";
 /** One item of the batch. */
 export class ReportItemDto {
   @Text({ prompt: "the item" })

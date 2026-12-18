@@ -17,7 +17,7 @@ import {
   TestChat,
 } from "../../../../agboss/tests/fixtures/test-flow/test.flow.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 // `agboss check` fixture (#199): a {{typo}} in the agent's prompt file and one in the router's prompt, and an unused key (#1347c)
 

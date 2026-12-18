@@ -52,19 +52,8 @@ async function untilUp(base: string, timeout: number, hasExited: () => boolean):
   throw new Error(`the Studio server did not answer at ${base}`);
 }
 
-const APPLICATION = `import {
-  Action,
-  Application,
-  Budget,
-  BudgetPeriod,
-  BudgetScope,
-  Ttl,
-  Workflow,
-  WorkflowFinish,
-  WorkflowStart,
-  onStart, days } from "@agboss/core";
-import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
-import { usd } from "@agboss/core/units";
+const APPLICATION = `import { Action, Application, Budget, BudgetPeriod, BudgetScope, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
+import { days, usd } from "@agboss/core/units";import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 
 @WorkflowStart({ name: "echo-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class EchoWorkflowStart {}

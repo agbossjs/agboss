@@ -13,7 +13,7 @@ import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js"
 import { starOf } from "../../../../agboss/tests/fixtures/test-flow/star.js";
 import { testConfig, testDefaults } from "../../../../agboss/tests/helpers.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 @Rag({ name: "owner-notes-rag", description: "An owner's notes", scope: RagScope.Owner, topK: 2 })
 export class OwnerNotesRag extends RagSource {

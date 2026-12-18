@@ -1,4 +1,5 @@
-import { Workflow, onStart, Ttl, days } from "@agboss/core";
+import { Workflow, onStart, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { DeskA2AAgent } from "../../a2a/desk.a2a-agent.js";
 import { HelplineAgent } from "../../agents/helpline/helpline.agent.js";
 import { HelplineAnswerWorkflowFinish } from "./helpline-answer.workflow-finish.js";

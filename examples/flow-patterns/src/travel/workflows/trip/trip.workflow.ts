@@ -1,4 +1,5 @@
-import { Workflow, onStart, toFinish, toAction, Ttl, days } from "@agboss/core";
+import { Workflow, onStart, toFinish, toAction, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { BookFlightAction } from "../../actions/book-flight.action.js";
 import { BookHotelAction } from "../../actions/book-hotel.action.js";
 import { TripBookedAction } from "../../actions/trip-booked.action.js";

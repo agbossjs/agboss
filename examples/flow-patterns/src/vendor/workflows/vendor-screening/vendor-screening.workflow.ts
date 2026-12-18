@@ -1,4 +1,5 @@
-import { onStart, Workflow, toWorkflow, Ttl, days } from "@agboss/core";
+import { onStart, Workflow, toWorkflow, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { VendorFinderAgent } from "../../agents/vendor-finder/vendor-finder.agent.js";
 import { VendorRankerAgent } from "../../agents/vendor-ranker/vendor-ranker.agent.js";
 import { VendorCheckWorkflow } from "../vendor-check/vendor-check.workflow.js";

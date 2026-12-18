@@ -14,11 +14,10 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
-  days,
 } from "@agboss/core";
+import { days, seconds } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { McpServer, McpServerClient, McpTransport } from "@agboss/core/mcp";
-import { seconds } from "@agboss/core/units";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../agboss/tests/flow/fixtures/paths.js";

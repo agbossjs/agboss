@@ -19,7 +19,7 @@ import {
   SecondKitWorkflowStart,
 } from "../../../../agboss/tests/flow/fixtures/kit.fixture.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 // the types import the DTO from a module the check loads
 export { OfferDraftDto };

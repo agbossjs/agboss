@@ -1,4 +1,5 @@
-import { Workflow, onStart, Ttl, days } from "@agboss/core";
+import { Workflow, onStart, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { KycAgent } from "../../agents/kyc/kyc.agent.js";
 import { KycResultWorkflowFinish } from "./kyc-result.workflow-finish.js";
 import { KycFilePolicy } from "../../file-policies/kyc.file-policy.js";

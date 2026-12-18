@@ -19,7 +19,7 @@ import {
 } from "../../../../../agboss/tests/flow/fixtures/evals.fixture.js";
 import { onStart } from "../../../../../agboss/tests/flow/fixtures/paths.js";
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
-import { days } from "@agboss/core";
+import { days } from "@agboss/core/units";
 
 /** How many times the model looks the same order up before it answers. */
 const LOOKUPS = 3;

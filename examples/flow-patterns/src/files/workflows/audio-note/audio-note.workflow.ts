@@ -1,4 +1,5 @@
-import { Workflow, onStart, Ttl, days } from "@agboss/core";
+import { Workflow, onStart, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { AudioNoteAgent } from "../../agents/audio-note/audio-note.agent.js";
 import { AudioNoteResultWorkflowFinish } from "./audio-note-result.workflow-finish.js";
 import { AudioNoteFilePolicy } from "../../file-policies/audio-note.file-policy.js";

@@ -12,9 +12,7 @@ import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.
 import { onStart } from "../../../../../agboss/tests/flow/fixtures/paths.js";
 import { BookingDto as HotelBookingDto, HotelWorkflowStart } from "./hotel.workflow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
-import { seconds } from "@agboss/core/units";
-import { days } from "@agboss/core";
-
+import { days, seconds } from "@agboss/core/units";
 export class BookingDto {
   @Text({ prompt: "the stay confirmed" })
   confirmation!: string;

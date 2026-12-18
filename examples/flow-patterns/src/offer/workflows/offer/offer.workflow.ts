@@ -1,4 +1,5 @@
-import { LimitError, days } from "@agboss/core";
+import { LimitError } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import {
   onAgent,
   onStart,

@@ -1,4 +1,5 @@
-import { StepError, days } from "@agboss/core";
+import { StepError } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Workflow, onStart, toAction, Ttl } from "@agboss/core";
 import { AlertRecruiterAction } from "../../actions/alert-recruiter.action.js";
 import { BookOnboardingSlotAction } from "../../actions/book-onboarding-slot.action.js";

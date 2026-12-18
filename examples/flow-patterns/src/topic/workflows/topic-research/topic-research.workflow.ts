@@ -1,4 +1,5 @@
-import { StepError, days } from "@agboss/core";
+import { StepError } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import {
   onAction,
   onStart,

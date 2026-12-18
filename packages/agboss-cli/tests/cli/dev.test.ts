@@ -71,19 +71,10 @@ const cliRoot = new URL("../..", import.meta.url).pathname;
 const main = join(cliRoot, "src/cli/main.ts");
 
 /** An application of one workflow, its start named `<start>-workflow-start`; imports the package. */
-const applicationSource = (start: string): string => `import {
-  Action,
-  Application,
-  Budget,
-  BudgetPeriod,
-  BudgetScope,
-  Ttl,
-  Workflow,
-  WorkflowFinish,
-  WorkflowStart,
-  onStart, days } from "@agboss/core";
-import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
-import { usd } from "@agboss/core/units";
+const applicationSource = (
+  start: string,
+): string => `import { Action, Application, Budget, BudgetPeriod, BudgetScope, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
+import { days, usd } from "@agboss/core/units";import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 
 @WorkflowStart({ name: "${start}-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class MessageWorkflowStart {}

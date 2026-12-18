@@ -21,9 +21,7 @@ import {
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
-import { seconds } from "@agboss/core/units";
-import { days } from "@agboss/core";
-
+import { days, seconds } from "@agboss/core/units";
 @WorkflowStart({
   name: "inbox-workflow-start",
   description: "A message to the inbox",
