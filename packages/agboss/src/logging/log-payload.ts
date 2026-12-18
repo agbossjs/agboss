@@ -206,15 +206,9 @@ export function maskedNow(
   }
 }
 
-/** Whether the mask left `MASK_FAILED` in a string of `payload`. */
-function hasMaskFailed(payload: LogPayload): boolean {
-  let isFailed = false;
-  mappedStrings(payload, (text) => {
-    if (text === MASK_FAILED) isFailed = true;
-    return text;
-  });
-  return isFailed;
-}
+/** `mask.value` that rejects when the walk gave up (`valueOrThrow`). */
+const maskedValue = (mask: ObservabilityMask, data: unknown): Promise<unknown> =>
+  mask.valueOrThrow === undefined ? mask.value(data) : mask.valueOrThrow(data);
 
 /** The payload masked with whatever the policies take to find a value (a project's detector may wait). */
 export async function maskedLater(
@@ -230,12 +224,13 @@ export async function maskedLater(
         : {
             ...prepared,
             attributes: (await keysMaskedLater(prepared.attributes, async (key) =>
-              String(await mask.value(sensitive === undefined ? key : sensitive.maskNow(key))),
+              String(
+                await maskedValue(mask, sensitive === undefined ? key : sensitive.maskNow(key)),
+              ),
             )) as LogAttributes,
           };
-    const masked = checkedPayload(await mask.value(keyed), payload);
-    // a mask that gave up on a string (#1685) fails the whole entry, as one that throws does (#1610)
-    return hasMaskFailed(masked) ? failedPayload(payload) : masked;
+    // a mask that gave up on a string (#1685) rejects here: the whole entry fails, as one whose mask throws does (#1610)
+    return checkedPayload(await maskedValue(mask, keyed), payload);
   } catch {
     return failedPayload(payload);
   }

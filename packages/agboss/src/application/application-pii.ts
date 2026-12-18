@@ -135,6 +135,7 @@ export function applicationPiiMaskOf(
   let mask = own.observability;
   return {
     value: (data) => mask.value(data),
+    valueOrThrow: (data) => (mask.valueOrThrow ?? mask.value)(data),
     text: (line) => mask.text(line),
     get isSyncOnly() {
       return mask.isSyncOnly;

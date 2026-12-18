@@ -5,6 +5,7 @@ import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
 import type { Milliseconds } from "../units/index.js";
+import { PiiError } from "../core/error-families/limit-errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { detectorTimeoutOf, MASK_FAILED, SYSTEM_CLOCK } from "./detector-timeout.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
@@ -23,6 +24,11 @@ import { maskedMessageOf } from "./message-mask.js";
 export interface ObservabilityMask {
   /** A JSON-like value (an event, the record), every string masked; class instances kept. */
   value(value: unknown): Promise<unknown>;
+  /**
+   * `value`, but it rejects when the walk gave up on a string (a detector that threw or ran past its deadline, #1685):
+   * for a caller that fails a whole entry (the log, #1610) instead of showing `MASK_FAILED` leaves. Absent = `value` cannot fail.
+   */
+  valueOrThrow?(value: unknown): Promise<unknown>;
   /** One line of the log, at once. */
   text(text: string): string;
   /** A trace attribute: JSON text masked as its value, any other text as text. */
@@ -136,7 +142,11 @@ const parsedJson = (text: string): { readonly value: unknown } | undefined => {
 function boundedWalk(
   set: PiiPolicySet,
   clock: Clock,
-): { readonly mask: (item: string) => Promise<string>; readonly end: () => void } {
+): {
+  readonly mask: (item: string) => Promise<string>;
+  readonly end: () => void;
+  readonly hasFailed: () => boolean;
+} {
   const stop = new AbortController();
   let isFailed = false;
   let fail = (): void => undefined;
@@ -169,6 +179,7 @@ function boundedWalk(
     end: () => {
       stop.abort();
     },
+    hasFailed: () => isFailed,
   };
 }
 
@@ -180,18 +191,31 @@ export function observabilityMaskOf(
 ): ObservabilityMask {
   const text = (line: string): string => set.maskNow(line);
   // a file's bytes are never shown, whatever the policies (#899 §0)
-  const value = async (data: unknown): Promise<unknown> => {
+  const walked = async (data: unknown): Promise<{ value: unknown; hasFailed: boolean }> => {
     const shown = redactedFilesIn(data);
-    if (set.isEmpty) return shown;
+    if (set.isEmpty) return { value: shown, hasFailed: false };
     const walk = boundedWalk(set, clock);
     try {
-      return await mappedStringsAsync(await withMaskedMessages(shown, walk.mask), walk.mask);
+      const masked = await mappedStringsAsync(
+        await withMaskedMessages(shown, walk.mask),
+        walk.mask,
+      );
+      return { value: masked, hasFailed: walk.hasFailed() };
     } finally {
       walk.end();
     }
   };
+  const value = async (data: unknown): Promise<unknown> => (await walked(data)).value;
+  // the failure is told out of band, never by comparing a string with the placeholder
+  const valueOrThrow = async (data: unknown): Promise<unknown> => {
+    const { value: masked, hasFailed } = await walked(data);
+    if (hasFailed)
+      throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
+    return masked;
+  };
   return {
     value,
+    valueOrThrow,
     text,
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     detectorTimeout: detectorTimeoutOf(set),

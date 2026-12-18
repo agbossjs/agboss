@@ -9,6 +9,7 @@ import { HumanMessage } from "../../src/langchain-adapter/messages.js";
 import { maskedModelText, maskForModel } from "../../src/pii/model-boundary.js";
 import { observabilityMaskOf } from "../../src/pii/observability-mask.js";
 import { MASK_FAILED } from "../../src/pii/detector-timeout.js";
+import { maskedLater, payloadOf } from "../../src/logging/log-payload.js";
 import type { PiiMatch, PiiPolicyMeta } from "../../src/pii/pii-policy.decorator.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
@@ -351,5 +352,65 @@ describe("#1685 AC2: the model boundary fails closed", () => {
     await clock.advance(seconds(5));
 
     expect(await asked).toMatchObject({ kind: "detection-failed" });
+  });
+});
+
+describe("#1685 AC1: a log entry fails by the mask's own signal, never by its text", () => {
+  it("AC1: a payload whose text is exactly the placeholder is logged as it is, apart from the masking", async () => {
+    const clock = new VirtualClock();
+    const mask = observabilityMaskOf(
+      setOf(
+        clock,
+        policyOf("quick-pii-policy", () => []),
+      ),
+      undefined,
+      clock,
+    );
+
+    const logged = await maskedLater(
+      mask,
+      undefined,
+      payloadOf(MASK_FAILED, { note: MASK_FAILED, other: "fine" }),
+    );
+
+    expect(logged).toEqual({
+      message: MASK_FAILED,
+      attributes: { note: MASK_FAILED, other: "fine" },
+    });
+  });
+
+  it("AC1: a detector that hangs fails the whole entry as `maskedError`", async () => {
+    const clock = new VirtualClock();
+    const detector = stuck();
+    const mask = observabilityMaskOf(
+      setOf(clock, policyOf("stuck-pii-policy", detector.findMatches)),
+      undefined,
+      clock,
+    );
+
+    const logged = maskedLater(mask, undefined, payloadOf("text", { note: "x" }));
+    await clock.advance(seconds(5));
+
+    expect(await logged).toEqual({
+      message: MASK_FAILED,
+      attributes: { maskedError: MASK_FAILED },
+    });
+  });
+
+  it("AC1: a detector that throws fails the whole entry as `maskedError`", async () => {
+    const clock = new VirtualClock();
+    const mask = observabilityMaskOf(
+      setOf(
+        clock,
+        policyOf("broken-pii-policy", () => Promise.reject(new Error("boom"))),
+      ),
+      undefined,
+      clock,
+    );
+
+    expect(await maskedLater(mask, undefined, payloadOf("text", { note: "x" }))).toEqual({
+      message: MASK_FAILED,
+      attributes: { maskedError: MASK_FAILED },
+    });
   });
 });
