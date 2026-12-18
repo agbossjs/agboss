@@ -95,9 +95,9 @@ const commit = (dir: string): void => {
   git(dir, "add", "-f", ".");
   git(dir, "commit", "-q", "-m", "base");
 };
-const disk = (root: string) => baseSuiteNodesOf({ root });
-const gitOf = (cwd: string, rootFromTop = "", ref = "main") =>
-  baseSuiteNodesOf({ root: cwd, cwd, ref, rootFromTop });
+const disk = (root: string) => baseSuiteNodesOf({ root, cwd: root });
+const gitOf = (cwd: string, folder = "", ref = "main") =>
+  baseSuiteNodesOf({ root: join(cwd, folder), cwd, ref });
 
 describe("the nodes the suites target, read as text", () => {
   it("maps a suite's policy to the name its target class is declared with: an agent or a router, in another file; nothing else", () => {

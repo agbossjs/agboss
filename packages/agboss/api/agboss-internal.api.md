@@ -1895,7 +1895,7 @@ export interface FailureFacts {
     readonly drift?: DriftClassification | undefined;
     // (undocumented)
     readonly expectation: ExpectationChange;
-    readonly itemId?: string;
+    readonly itemId?: string | undefined;
     // (undocumented)
     readonly judgeUnreliable?: boolean;
     readonly manifestChanged: boolean;
@@ -2483,7 +2483,7 @@ export function intentSurfaceOf(intent: IntentChange): Surface;
 // @public
 export interface IntentTarget {
     readonly cohorts: readonly string[];
-    readonly itemId?: string;
+    readonly itemId?: string | undefined;
     readonly nodes?: readonly string[] | undefined;
     readonly suiteCaseIds?: readonly string[] | undefined;
 }

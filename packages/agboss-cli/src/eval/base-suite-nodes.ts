@@ -19,16 +19,12 @@ const NODE_DECORATORS: ReadonlySet<string | undefined> = new Set(["Agent", "Rout
 /** No source file this big is a suite or a component. */
 const MAX_BYTES = 1_000_000;
 
-/** Where the text is read from: the working tree under a folder, or — with a ref — the tree of that ref in git. */
-export type SuiteSource =
-  | { readonly root: string; readonly ref?: undefined }
-  | {
-      readonly root: string;
-      readonly ref: string;
-      readonly cwd: string;
-      /** The project's folder from the top of the repository (`""` for the top). */
-      readonly rootFromTop: string;
-    };
+/** Where the text is read from: the working tree under `root`, or — with a ref — the tree of that ref in git, under the same folder. */
+export interface SuiteSource {
+  readonly root: string;
+  readonly cwd: string;
+  readonly ref?: string | undefined;
+}
 
 /** What the files say: the name each node class is declared with (`null` when two are alike), and the class each suite targets. */
 interface Found {
@@ -83,7 +79,7 @@ function merged(files: readonly Found[]): Found {
   const all: Found = { names: new Map(), targets: new Map() };
   for (const one of files) {
     for (const [className, name] of one.names)
-      all.names.set(className, all.names.has(className) || name === null ? null : name);
+      all.names.set(className, all.names.has(className) ? null : name);
     for (const [suite, target] of one.targets) all.targets.set(suite, target);
   }
   return all;
@@ -103,22 +99,17 @@ function filesOnDisk(dir: string): readonly string[] {
 
 /** The text of every `.ts` file of the source, by its name; throws when one cannot be read. */
 function textsOf(source: SuiteSource): readonly (readonly [string, string])[] {
-  if (source.ref === undefined)
+  const { ref, cwd } = source;
+  if (ref === undefined)
     return filesOnDisk(source.root).map((file) => [file, readFileSync(file, "utf8")] as const);
-  const prefix = source.rootFromTop === "" ? "" : `${source.rootFromTop}/`;
-  const listed = runTrustedGit(source.cwd, [
-    "ls-tree",
-    "-r",
-    "-z",
-    "--name-only",
-    "--full-tree",
-    source.ref,
-  ]);
+  const top = fromTop(source.cwd, source.root);
+  const prefix = top === "" ? "" : `${top}/`;
+  const listed = runTrustedGit(cwd, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", ref]);
   return listed
     .split("\0")
     .filter((file) => file.endsWith(".ts") && file.startsWith(prefix))
     .filter((file) => !file.split("/").some((part) => SKIPPED.has(part)))
-    .map((file) => [file, runTrustedGit(source.cwd, ["show", `${source.ref}:${file}`])] as const);
+    .map((file) => [file, runTrustedGit(cwd, ["show", `${ref}:${file}`])] as const);
 }
 
 /** `suite-policy:<suite>` → the node its target is, from the text of the source; nothing at all when the text cannot be read. */
@@ -147,9 +138,4 @@ export const baseNodesForGate = (
   context: Pick<CommandContext, "io">,
   ref: string | undefined,
   root: string,
-): ReadonlyMap<string, readonly string[]> =>
-  baseSuiteNodesOf(
-    ref === undefined
-      ? { root }
-      : { root, ref, cwd: context.io.cwd, rootFromTop: fromTop(context.io.cwd, root) },
-  );
+): ReadonlyMap<string, readonly string[]> => baseSuiteNodesOf({ root, cwd: context.io.cwd, ref });
