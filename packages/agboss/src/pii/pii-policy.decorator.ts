@@ -113,8 +113,9 @@ export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly To
   /** What happens to every range `findMatches` gives. */
   readonly action: MaskingPiiAction;
   /**
-   * How long `findMatches` may take for one log entry (#1610): past it the entry is written as
-   * `MASK_FAILED`, never raw. `DEFAULT_PII_DETECTOR_TIMEOUT` (5 s) when left out.
+   * How long `findMatches` may take for one log entry (#1610) or one walk of an observer event, a trace or a
+   * record (#1685): past it the strings still to mask are `MASK_FAILED`, never raw. At the model boundary past
+   * it the call is refused with `PiiError.DetectionFailed`. `DEFAULT_PII_DETECTOR_TIMEOUT` (5 s) when left out.
    */
   readonly timeout?: Milliseconds;
   readonly deps?: D;
