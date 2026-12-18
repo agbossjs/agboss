@@ -61,9 +61,7 @@ export class CompressingCheckpointSaver extends BaseCheckpointSaver {
       values[channel] = await this.#compressed(value);
     const writes = (metadata as { writes?: unknown }).writes;
     const stored =
-      writes === undefined || writes === null
-        ? metadata
-        : { ...metadata, writes: await this.#compressed(writes) };
+      writes === undefined ? metadata : { ...metadata, writes: await this.#compressed(writes) };
     return this.saver.put(config, { ...checkpoint, channel_values: values }, stored, newVersions);
   }
 
@@ -88,7 +86,7 @@ export class CompressingCheckpointSaver extends BaseCheckpointSaver {
     const plain = Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)]);
     const stored = Buffer.from(await this.#codec.encode(plain));
     // not compressed: the very value, as a store without compression keeps it
-    if (stored === plain || stored.equals(plain)) return value;
+    if (stored.equals(plain)) return value;
     return { "$agboss-compressed": 1, d: stored.toString() } satisfies Compressed;
   }
 
@@ -105,7 +103,7 @@ export class CompressingCheckpointSaver extends BaseCheckpointSaver {
       values[channel] = await this.#open(value);
     const writes = (tuple.metadata as { writes?: unknown } | undefined)?.writes;
     const metadata =
-      writes === undefined || writes === null
+      writes === undefined
         ? tuple.metadata
         : Object.assign({}, tuple.metadata, { writes: await this.#open(writes) });
     const pending = tuple.pendingWrites;

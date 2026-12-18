@@ -20,7 +20,7 @@ const BINARY_PREFIX = Buffer.from("agboss:cmp:v1b:");
 const CODEC_ID = /^[a-z0-9-]{1,32}$/u;
 
 function assertCodecId(codecId: string): void {
-  if (!CODEC_ID.test(codecId) || codecId === "none")
+  if (typeof codecId !== "string" || !CODEC_ID.test(codecId) || codecId === "none")
     throw new TypeError(
       `compression codecId "${codecId}" is not 1 to 32 characters of [a-z0-9-] (and "none" is reserved)`,
     );
@@ -102,12 +102,13 @@ function envelopeOf(stored: Uint8Array): Envelope | undefined {
   const body = Buffer.from(stored.subarray((isBinary ? BINARY_PREFIX : PREFIX).length));
   // `<codec>:<size>:` is ASCII; what follows is the data, as text or as bytes
   const first = body.indexOf(58);
-  const second = first < 0 ? -1 : body.indexOf(58, first + 1);
+  const second = body.indexOf(58, first + 1);
+  if (second === -1) throw malformed("unknown");
   return {
     isBinary,
-    codecId: body.subarray(0, Math.max(first, 0)).toString(),
-    declared: second < 0 ? "" : body.subarray(first + 1, second).toString(),
-    data: second < 0 ? Buffer.alloc(0) : body.subarray(second + 1),
+    codecId: body.subarray(0, first).toString(),
+    declared: body.subarray(first + 1, second).toString(),
+    data: body.subarray(second + 1),
   };
 }
 
@@ -117,8 +118,7 @@ async function expanded(codec: PayloadCompressor, envelope: Envelope): Promise<U
   const size = Number(envelope.declared);
   const tooLarge = () =>
     new StoreError.PayloadTooLarge({ codec: codec.codecId, maxDecompressedBytes: max });
-  // the header says how much it expands to: refused before any of it is
-  if (!Number.isSafeInteger(size) || size < 0) throw malformed(codec.codecId);
+  // the header says how much it expands to: refused before any of it is (a size that is no number fails the check below)
   if (size > max) throw tooLarge();
   let plain: Uint8Array;
   try {
@@ -141,5 +141,5 @@ const malformed = (codec: string, cause?: unknown): StoreError.UnreadableRecord 
   new StoreError.UnreadableRecord({
     record: `compressed payload (codec ${codec})`,
     fields: "the compressed bytes or the declared size",
-    ...(cause === undefined ? {} : { cause }),
+    cause,
   });
