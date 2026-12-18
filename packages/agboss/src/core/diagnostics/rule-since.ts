@@ -106,6 +106,8 @@ export const SINCE_TEXT = `
   gate.period-budget-needs-store
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration
+0.1.4:
+  pii.timeout-invalid
 promoted:
   flow.committer-unreachable limits.max-steps-below-worst-case a2a.unpriced-foreign-peer
 `;

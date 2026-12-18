@@ -8,6 +8,7 @@ import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
+import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
 import { Graph } from '@langchain/core/runnables/graph';
 import { inspect } from 'node:util';
@@ -96,6 +97,7 @@ export interface AppDepsOptions {
     // (undocumented)
     readonly container?: ContainerOptions;
     readonly gateway?: ModelGateway;
+    readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly providerFetch?: ProviderFetch;

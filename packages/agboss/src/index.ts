@@ -20,6 +20,7 @@ export * from "./public/pause-targets.js";
 export * from "./public/calendar.js";
 export * from "./public/http.js";
 export * from "./public/app.js";
+export * from "./public/logging.js";
 export * from "./public/retrieval.js";
 export * from "./public/environments.js";
 export * from "./public/infrastructure.js";

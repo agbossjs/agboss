@@ -7,7 +7,6 @@ import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
 import { withEnvOverrides } from "./env-overrides.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
-import { keyedInfrastructureOf } from "./actor-keyring.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
 import { instanceAppOf } from "./compose-app.js";
@@ -33,6 +32,7 @@ import type * as StartWorkflows from "./start-workflows.js";
 import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
 import { buildPartsOf, withBuild } from "./instance-own-build.js";
+import { logSinkOf } from "./log-sink.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -169,12 +169,10 @@ async function builtOn(
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
   const gated = gatedInfrastructure(resolved, seams.leaseGate);
-  const { piiKey, mask, log } = instancePiiOf(assembled, {
-    ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated },
-    container: { ...container, onCreate },
+  const { piiKey, mask, log, logs, infrastructure } = instancePiiOf(assembled, {
+    ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated, build },
+    ...{ otel: await logSinkOf(options), container: { ...container, onCreate } },
   });
-  // #1401: with a `piiSecret` named, a checkpoint reaches its store sealed
-  const infrastructure = keyedInfrastructureOf(gated, assembled, { env: processEnv, piiKey });
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
@@ -199,7 +197,7 @@ async function builtOn(
     { options: { ...options, container }, parts, mask, created },
     workflows,
   );
-  const surface = surfaceOf(common, { observer, log, contexts }, seams);
+  const surface = surfaceOf(common, { observer, log, contexts, logs }, seams);
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   return { ...app, assembled, workflows, rebuild };
