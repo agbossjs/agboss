@@ -295,6 +295,33 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
   });
 
+  test("AC2: a keyed replay of a cancelled root answers its own status, reopens no queued record and deletes the duplicate blobs", async ({
+    app,
+  }) => {
+    EnqueueFiles.reset();
+    const { queue, records } = await stores(app);
+    const first = await enqueue(app, variant, bundleOf("same", 70), { idempotencyKey: "order:cx" });
+    expect(first.status).toBe("queued");
+    expect(await app.cancel(first.threadId)).toEqual({ cancelled: true });
+
+    const again = await enqueue(app, variant, bundleOf("same", 70), { idempotencyKey: "order:cx" });
+
+    expect(again).toMatchObject({
+      deduplicated: true,
+      executionId: first.executionId,
+      threadId: first.threadId,
+      status: "cancelled",
+    });
+    expect((await records.findByTenantIdAndRunId("default", first.executionId))?.status).toBe(
+      "cancelled",
+    );
+    expect(await records.lastTurns("default", first.threadId, 10)).toHaveLength(1);
+    expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
+    const attempt = EnqueueFiles.saved.find((owner) => owner !== first.executionId);
+    expect(attempt).toBeDefined();
+    expect(EnqueueFiles.deleted).toContain(attempt);
+  });
+
   test("AC2: the same key with another input is IdempotencyError.KeyConflict, nothing queued, its blobs deleted", async ({
     app,
   }) => {

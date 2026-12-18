@@ -38,6 +38,7 @@ export interface TestApp extends Pick<
   | "execute"
   | "enqueue"
   | "enqueueResume"
+  | "role"
   | "resume"
   | "setPauseTimeout"
   | "reassignPause"
@@ -205,6 +206,10 @@ export function createTestApp(environment: TestEnvironment): TestApp {
         await built();
       }),
     ...resolvingOf(readyApp),
+    // the instance's role is its build's (an `instances: [{ role }]` entry goes to the i-th instance built): known once built
+    get role() {
+      return readyApp().role;
+    },
     close: async (options) => {
       closed = true;
       if (building !== undefined) await (await building).app.close(options);

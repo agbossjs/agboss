@@ -1,4 +1,3 @@
-import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import { FileRepository } from "../infrastructure/file.repository.js";
 import { businessKeyConflict } from "../infrastructure/idempotency-errors.js";
 import type { EnqueueRootOutcome } from "../infrastructure/root-queue-results.js";
@@ -33,7 +32,7 @@ const answerOf = (row: OpenedRoot["row"], deduplicated: boolean): EnqueuedExecut
   tenantId: row.tenantId,
   workflow: row.workflow,
   start: row.start,
-  status: ExecutionRecordStatus.Queued,
+  status: row.status,
   queuedAt: row.queuedAt,
   deduplicated,
 });

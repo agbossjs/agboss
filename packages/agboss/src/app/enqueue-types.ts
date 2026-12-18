@@ -51,7 +51,8 @@ export interface EnqueuedExecution {
   /** The workflow whose start it is. */
   readonly workflow: string;
   readonly start: string;
-  readonly status: ExecutionRecordStatus.Queued;
+  /** `queued` for a root just queued; on a replay (`deduplicated: true`) the first root's status as it is now (`cancelled`, `running`, `answered`, ...). */
+  readonly status: ExecutionRecordStatus;
   readonly queuedAt: Date;
   /** `true`: the business key's earlier root is answered, nothing was queued. */
   readonly deduplicated: boolean;
