@@ -1,4 +1,8 @@
+import { redactedFilesIn } from "../../a2a/files/a2a-file-scrub.js";
 import { sortedJson } from "../../flow/runtime/json.js";
+import type { FieldMask } from "../../dto/redact.js";
+import { tokenFieldMask } from "../../pii/field-masks.js";
+import { mappedStrings } from "../../pii/strings.js";
 import type { ShadowBoundary } from "./shadow-kinds.js";
 import type { ShadowTripwire } from "./shadow-tripwire.js";
 
@@ -34,9 +38,31 @@ function queueOf(queues: Map<string, ShadowAnswer[]>, key: string): ShadowAnswer
   return queue;
 }
 
+/**
+ * How a boundary's input is read in the masked domain (#1683): its component's own DTO fields, `sensitive` ones through
+ * the field mask. None for a boundary with no DTO (a knowledge base's query, an MCP tool's arguments).
+ */
+export type ShadowInputShape = (input: unknown, mask: FieldMask) => unknown;
+
+/**
+ * The domain both sides of a lookup are compared in (#1683, #1586 Q2): the kept call's input was surrogated on its own
+ * (`syn-author-2`), the candidate's live one on the record's (`syn-author-1`), so the two are compared as the history
+ * stores them — `sensitive` fields through one deterministic field key (`mask()` collapses both to its placeholder,
+ * `mask(part)` leaves the visible part, `tokenize()` gives one token per value, so a wrong entity still differs), then
+ * the observability mask's text, no file's bytes. Only the lookup key is projected; the answer is returned as kept.
+ */
+export interface ShadowProjection {
+  /** The key every field token of this replay is made under. */
+  readonly fieldKey: string;
+  /** The observability masks' text path (no model), applied to every string; set once the replay's workflows exist. */
+  text: (text: string) => string;
+}
+
 export class ShadowCassette {
-  /** Calls kept with their input, by key and canonical input. */
-  readonly #exact = new Map<string, ShadowAnswer[]>();
+  /** Calls kept with their input, by name key. */
+  readonly #kept = new Map<string, ShadowCall[]>();
+  /** Calls kept with their input, by name key and projected input, indexed at the name's first take. */
+  readonly #exact = new Map<string, Map<string, ShadowAnswer[]>>();
   /** Calls kept without one (an action's), by key: any input takes them. */
   readonly #any = new Map<string, ShadowAnswer[]>();
   #served = 0;
@@ -44,14 +70,36 @@ export class ShadowCassette {
   constructor(
     calls: readonly ShadowCall[],
     private readonly tripwire: ShadowTripwire,
+    private readonly projection?: ShadowProjection,
   ) {
     for (const call of calls) {
       const key = keyOf(call.boundary, call.name);
-      const queue = call.hasInput
-        ? queueOf(this.#exact, `${key}\u0000${sortedJson(call.input)}`)
-        : queueOf(this.#any, key);
-      queue.push(call.answer);
+      if (call.hasInput) {
+        const same = this.#kept.get(key) ?? [];
+        same.push(call);
+        this.#kept.set(key, same);
+      } else queueOf(this.#any, key).push(call.answer);
     }
+  }
+
+  /** An input as the lookup reads it: projected when the replay has a projection, else as it is. */
+  #keyOfInput(input: unknown, shape: ShadowInputShape | undefined): string {
+    const { projection } = this;
+    if (projection === undefined) return sortedJson(input);
+    const fields =
+      shape === undefined ? input : shape(input, tokenFieldMask(projection.fieldKey, {}).mask);
+    return sortedJson(mappedStrings(redactedFilesIn(fields), projection.text));
+  }
+
+  /** The kept calls of a name by their projected input: made at the name's first take, its queues shifted from then on. */
+  #indexOf(key: string, shape: ShadowInputShape | undefined): Map<string, ShadowAnswer[]> {
+    const known = this.#exact.get(key);
+    if (known !== undefined) return known;
+    const index = new Map<string, ShadowAnswer[]>();
+    for (const call of this.#kept.get(key) ?? [])
+      queueOf(index, this.#keyOfInput(call.input, shape)).push(call.answer);
+    this.#exact.set(key, index);
+    return index;
   }
 
   /** How many calls were answered from the cassette. */
@@ -60,10 +108,16 @@ export class ShadowCassette {
   }
 
   /** The kept answer of this call; a miss throws (after the tripwire heard it). */
-  take(boundary: ShadowBoundary, name: string, input: unknown): ShadowAnswer {
+  take(
+    boundary: ShadowBoundary,
+    name: string,
+    input: unknown,
+    shape?: ShadowInputShape,
+  ): ShadowAnswer {
     const key = keyOf(boundary, name);
     const answer =
-      this.#exact.get(`${key}\u0000${sortedJson(input)}`)?.shift() ?? this.#any.get(key)?.shift();
+      this.#indexOf(key, shape).get(this.#keyOfInput(input, shape))?.shift() ??
+      this.#any.get(key)?.shift();
     if (answer === undefined) throw this.tripwire.trip({ boundary, name });
     this.#served += 1;
     return answer;
