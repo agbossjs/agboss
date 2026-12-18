@@ -8,6 +8,9 @@ import { InterruptSettlement, remoteInterrupt } from "./cancel-remote.js";
 import { requestChecksOf } from "./request-checks.js";
 import { writeCancelRequest } from "./cancel-requests.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
+import { interruptedQueued, type QueuedSettlement } from "./cancel-queued.js";
+import { markedOnly } from "./cancel-marked.js";
+import { DEFAULT_EXECUTION_ROLE, runsForeground } from "./execution-role.js";
 import { InterruptKind, maskedOperatorReason } from "./interrupt-requests.js";
 import {
   InterruptMode,
@@ -54,6 +57,13 @@ export async function stopThread(
     kind: InterruptKind.Stop,
     mode,
   };
+  // the queue's roots first (#1614): a row nobody claimed is withdrawn and stopped, one a worker claimed is left the request
+  const queued = await interruptedQueued(parts, thread, command);
+  // an ingress holds no lease: it writes the request, a worker ends the tree (#1614)
+  if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE)) {
+    const isMarked = await markedOnly(parts, thread, command);
+    return { state: stateOfQueued(queued, isMarked) };
+  }
   const requestedAt = parts.clock.now().toISOString();
   // a tree moved here: its mark and key first (#909, #1341b), then its holder is told at once
   const trees = live.treesOf(thread);
@@ -69,8 +79,26 @@ export async function stopThread(
   if (await cancelledPaused(parts, thread, undefined, command))
     return { state: StopRequestState.Stopped };
   const settled = await remoteInterrupt(parts, thread, command);
-  return { state: stateOf(settled) };
+  return { state: strongest(stateOf(settled), stateOfQueued(queued, false)) };
 }
+
+/** A stop's state from what became of the queue's roots: one ended here is stopped, one a worker was asked for is stopping. */
+const stateOfQueued = (queued: QueuedSettlement, isMarked: boolean): StopRequestState =>
+  queued.withdrawn > 0
+    ? StopRequestState.Stopped
+    : queued.requested > 0 || isMarked
+      ? StopRequestState.Stopping
+      : StopRequestState.NotRunning;
+
+const RANK: readonly StopRequestState[] = [
+  StopRequestState.NotRunning,
+  StopRequestState.Stopping,
+  StopRequestState.Stopped,
+];
+
+/** The state of the two that says more: ended here over asked of its holder over nothing. */
+const strongest = (left: StopRequestState, right: StopRequestState): StopRequestState =>
+  RANK.indexOf(left) >= RANK.indexOf(right) ? left : right;
 
 const stateOf = (settled: InterruptSettlement): StopRequestState =>
   settled === InterruptSettlement.Ended

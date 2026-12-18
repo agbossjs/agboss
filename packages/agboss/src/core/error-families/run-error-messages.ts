@@ -88,9 +88,11 @@ export const cancelFencedMessageOf = (
 
 /** What `ExecutionError.RoleForbidden` says (#1614): the role and the call that takes the work in instead. */
 export const roleForbiddenMessageOf = (
-  facts: Partial<{ readonly role: string; readonly operation: "execute" | "resume" }>,
+  facts: Partial<{ readonly role: string; readonly operation: "execute" | "resume" | "unpause" }>,
 ): string => {
   const operation = facts.operation ?? "execute";
+  if (operation === "unpause")
+    return `app.unpause() cannot run on an instance with role "${facts.role ?? "ingress"}": lifting a freeze continues the execution, which needs a worker or api instance`;
   const instead = operation === "execute" ? "enqueue" : "enqueueResume";
   return `app.${operation}() cannot run on an instance with role "${facts.role ?? "ingress"}": use app.${instead}() or start a worker/api instance`;
 };

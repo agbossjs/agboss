@@ -12,15 +12,21 @@ import type { LiveRuns } from "./live-runs.js";
 import { cancelledPaused, type CancelCommand } from "./cancel-paused.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import type { ExecutionRequest } from "./run-events.js";
+import type { WorkflowDepsParts } from "./app-deps.js";
 import type { CancelOptions, CancelOutput } from "./types.js";
+import { interruptedQueued, type QueuedInterruptParts } from "./cancel-queued.js";
+import { markedOnly } from "./cancel-marked.js";
+import { DEFAULT_EXECUTION_ROLE, runsForeground, type ExecutionRole } from "./execution-role.js";
 
 /** What `app.cancel` needs from its workflow's app (loaded on the first cancel). */
-export interface CancelThreadParts extends CancelParts {
+export interface CancelThreadParts extends CancelParts, Pick<QueuedInterruptParts, "rootQueue"> {
   readonly live: LiveRuns;
   /** Observes a refused request (`onExecutionRejected`) and rethrows it. */
   readonly admit: <T>(request: ExecutionRequest, checks: () => Promise<T>) => Promise<T>;
   /** Checks the tenant has the thread and the caller may touch it. */
   readonly known: (access: ThreadAccess) => Promise<void>;
+  /** The instance's execution role (#1614); `All` when absent. */
+  readonly role?: ExecutionRole | undefined;
 }
 
 /**
@@ -57,7 +63,11 @@ export async function cancelThread(
     reason,
   });
   const { heldBy } = options;
-  if (!(await markedTrees(parts, thread, transition, heldBy))) return { cancelled: false };
+  // the queue's roots first (#1614), and for an ingress — which holds no lease — the request alone
+  const early = await cancelledWithoutLease(parts, thread, { ...options, reason });
+  if (early.isDone) return { cancelled: early.cancelled };
+  const isQueued = early.cancelled;
+  if (!(await markedTrees(parts, thread, transition, heldBy))) return { cancelled: isQueued };
   const running = live.abort(thread);
   // a running resume completes its own Turn when the abort stops it
   if (running) {
@@ -74,7 +84,9 @@ export async function cancelThread(
   )
     return { cancelled: true };
   const bound = heldBy === undefined ? [] : ([heldBy] as const);
-  return { cancelled: await remoteCancel(parts, thread, caller.audit, reason, ...bound) };
+  return {
+    cancelled: (await remoteCancel(parts, thread, caller.audit, reason, ...bound)) || isQueued,
+  };
 }
 
 /**
@@ -97,3 +109,33 @@ async function markedTrees(
   }
   return true;
 }
+
+/**
+ * What a cancel does before it touches a tree this instance moves (#1614): the thread's queued roots withdrawn or asked
+ * (not for a cancel bound to a hold); and, on an `Ingress` instance — no lease, no undo here — the request written on
+ * its running and paused roots, which a worker ends: `isDone` then. `cancelled`: a root was reached.
+ */
+async function cancelledWithoutLease(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  command: CancelCommand,
+): Promise<{ readonly isDone: boolean; readonly cancelled: boolean }> {
+  const queued =
+    command.heldBy === undefined
+      ? await interruptedQueued(parts, thread, command)
+      : { withdrawn: 0, requested: 0 };
+  const isQueued = queued.withdrawn + queued.requested > 0;
+  if (runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE))
+    return { isDone: false, cancelled: isQueued };
+  return { isDone: true, cancelled: (await markedOnly(parts, thread, command)) || isQueued };
+}
+
+/** What `app.cancel` and its sisters take of a workflow's app: its parts, the durable root queue and the instance's role (#1614). */
+export const cancelPartsOf = (
+  base: Omit<CancelThreadParts, "rootQueue" | "role">,
+  parts: Pick<WorkflowDepsParts, "infrastructure" | "ownBuild">,
+): CancelThreadParts => ({
+  ...base,
+  rootQueue: parts.infrastructure.rootQueue,
+  role: parts.ownBuild?.sources.role,
+});

@@ -1,5 +1,13 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
-import type { CancelFencedFacts, HeldVariant, HoldUndoBlockedVariant } from "./run-error-facts.js";
+import type {
+  CancelFencedFacts,
+  FencedVariant,
+  HeldVariant,
+  HoldUndoBlockedVariant,
+  IncompatibleResumeVariant,
+  InvalidMintedIdVariant,
+  RoleForbiddenVariant,
+} from "./run-error-facts.js";
 import type { KeyTextRule } from "../key-text-rule.js";
 import {
   cancelFencedMessageOf,
@@ -13,8 +21,6 @@ import {
   threadIdsExhaustedMessageOf,
 } from "./run-error-messages.js";
 import type { CompensationRecord } from "../../flow/compensation.js";
-import type { ExecutionRole } from "../../app/execution-role.js";
-import type { ResumeVersions } from "../../run/resume-guard.js";
 
 /** The kinds of `ExecutionError`: `switch (error.kind)` is exhaustive. */
 export enum ExecutionErrorKind {
@@ -77,13 +83,7 @@ export declare namespace ExecutionError {
   export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> &
     CancelFencedFacts;
   /** An external system refused a write of this execution. */
-  export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
-    readonly scopeKey: string;
-    readonly token: number;
-    readonly observedToken?: number | undefined;
-    readonly tenantId: string;
-    readonly leaseExecutionId: string;
-  };
+  export type Fenced = FencedVariant;
   /** The execution is paused from outside. */
   export type ExternallyPaused = ErrorVariant<
     ExecutionErrorKind.ExternallyPaused,
@@ -103,19 +103,7 @@ export declare namespace ExecutionError {
     "execution.already-terminal"
   >;
   /** The execution cannot be resumed by this version. */
-  export type IncompatibleResume = ErrorVariant<
-    ExecutionErrorKind.IncompatibleResume,
-    "execution.incompatible-resume"
-  > & {
-    readonly threadId: string;
-    readonly executionId: string;
-    /** What the paused run was made under. */
-    readonly paused: ResumeVersions;
-    /** What this application runs. */
-    readonly current: ResumeVersions;
-    /** Why the relation between the two builds' snapshots refuses it (#1465): `[resume.…]` lines by node and field, never a value. */
-    readonly problems?: readonly string[];
-  };
+  export type IncompatibleResume = IncompatibleResumeVariant;
   /** No such thread. */
   export type UnknownThread = ErrorVariant<
     ExecutionErrorKind.UnknownThread,
@@ -127,14 +115,7 @@ export declare namespace ExecutionError {
     "execution.invalid-thread-id"
   > & { readonly rule: KeyTextRule };
   /** An id the IdGenerator minted is not a key. */
-  export type InvalidMintedId = ErrorVariant<
-    ExecutionErrorKind.InvalidMintedId,
-    "execution.invalid-minted-id"
-  > & {
-    readonly generator: string;
-    readonly method: "newThreadId" | "newExecutionId";
-    readonly rule: KeyTextRule;
-  };
+  export type InvalidMintedId = InvalidMintedIdVariant;
   /** The IdGenerator minted only ids the tenant already has. */
   export type ThreadIdsExhausted = ErrorVariant<
     ExecutionErrorKind.ThreadIdsExhausted,
@@ -184,13 +165,7 @@ export declare namespace ExecutionError {
     "execution.remote-child-lost"
   >;
   /** The instance's role (#1614) does not run this call: an ingress front runs no execution in its process. */
-  export type RoleForbidden = ErrorVariant<
-    ExecutionErrorKind.RoleForbidden,
-    "execution.role-forbidden"
-  > & {
-    readonly role: ExecutionRole;
-    readonly operation: "execute" | "resume";
-  };
+  export type RoleForbidden = RoleForbiddenVariant;
 }
 
 /** `ExecutionError`: the family's constructor and its variants'. */

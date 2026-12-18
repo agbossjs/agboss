@@ -275,6 +275,26 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     expect(EnqueueFiles.deleted).toEqual([attempt]);
   });
 
+  test("AC4: app.cancel of a queued root with a business key leaves a cancelled row with no payload, and its record cancelled", async ({
+    app,
+  }) => {
+    const { queue, records } = await stores(app);
+    const first = await enqueue(app, variant, bundleOf("keyed"), {
+      idempotencyKey: "order:cancel",
+    });
+
+    expect(await app.cancel(first.threadId)).toEqual({ cancelled: true });
+
+    expect(await queue.findByTenantIdAndExecutionId("default", first.executionId)).toMatchObject({
+      status: "cancelled",
+      payload: null,
+    });
+    expect((await records.findByTenantIdAndRunId("default", first.executionId))?.status).toBe(
+      "cancelled",
+    );
+    expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
+  });
+
   test("AC2: the same key with another input is IdempotencyError.KeyConflict, nothing queued, its blobs deleted", async ({
     app,
   }) => {

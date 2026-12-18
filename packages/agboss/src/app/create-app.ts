@@ -1,4 +1,5 @@
 import { interruptControlsOf } from "./interrupt-controls.js";
+import { cancelPartsOf } from "./cancel-thread.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
 import { newThreadOf } from "./new-thread.js";
@@ -107,7 +108,10 @@ export async function buildApp(
   let released = false;
   const admit = <T>(request: ExecutionRequest, checks: () => Promise<T>) =>
     admitRequest(deps.observer, deps, request, checks);
-  const cancelParts = { deps, live, paused, trees, clock, business, leases, admit, known };
+  const cancelParts = cancelPartsOf(
+    { ...{ deps, live, paused, trees, clock, business }, ...{ leases, admit, known } },
+    parts,
+  );
   // a caller's wait ends when the stop gives the run up (#954)
   const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog }));
   // its trees by id and the ids transports reserve (#807)
