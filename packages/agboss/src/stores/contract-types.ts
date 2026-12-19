@@ -124,6 +124,7 @@ export type {
   LeaseTakeoverRecord,
   LedgerEntry,
   LedgerKey,
+  MediaSentRecord,
   LedgerMark,
   MeshOrigin,
   MeshOriginStep,

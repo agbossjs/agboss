@@ -105,6 +105,7 @@ export const StoredJudgeVerdict: z.ZodType<JudgeVerdictRecord> = z.object({
   passed: z.boolean(),
   reason: text.optional(),
   metrics: z.record(text, z.union([count, text, z.boolean()])).optional(),
+  media: z.array(z.object({ mediaType: text, model: text, caller: text })).optional(),
 });
 
 export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.object({

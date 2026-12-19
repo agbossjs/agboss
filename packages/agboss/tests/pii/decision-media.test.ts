@@ -5,12 +5,16 @@
  * nothing changes.
  */
 import { describe, expect, it, vi } from "vitest";
+import { JudgeVerdict } from "../../src/components/judge-decorators.js";
 import { DecisionError } from "../../src/core/error-families/decision-errors.js";
 import { LiveDecisionModel, type DecisionService } from "../../src/components/decision-model.js";
 import type { FilePiece } from "../../src/files/file-pieces.js";
 import { inToolCallFrame, runInFrame } from "../../src/flow/context/frame.js";
 import { ZERO_USAGE } from "../../src/finops/usage.js";
 import { meteredModel } from "../../src/graph/agent-loop/judge-model.js";
+import { verdictRecordOf } from "../../src/graph/agent-loop/judge-verdict-record.js";
+import type { MediaSentRecord } from "../../src/flow/runtime/step-records.js";
+import { StoredJudgeVerdict } from "../../src/infrastructure/stored-record-parts.js";
 import { JudgeReading } from "../../src/graph/agent-loop/judge-reading.js";
 import { Decision } from "../../src/index.js";
 import { ModelKind } from "../../src/llm/decision-errors.js";
@@ -127,7 +131,7 @@ describe("AC5: a judge's decide under PII policies (meteredModel)", () => {
       pieces,
     );
   const answering = () =>
-    vi.fn(() => Promise.resolve({ answers: {}, usage: usageRecord("decide", 0) }));
+    vi.fn((_request: unknown) => Promise.resolve({ answers: {}, usage: usageRecord("decide", 0) }));
 
   it("a hand-built audio is refused before the model is asked", async () => {
     const decide = answering();
@@ -210,5 +214,79 @@ describe("AC5: a DecisionModel asked inside a tool of an agent with PII policies
     await ask(asked, ["t", VIDEO], undefined);
 
     expect(asked).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AC5 audit: each unmasked media part sent under PII policies is on the step's record", () => {
+  const pieces: readonly FilePiece[] = [
+    { kind: "audio", mediaType: "audio/wav", data: B64 },
+    { kind: "file", mediaType: "application/pdf", data: B64, filename: "secret-name.pdf" },
+    { kind: "image", mediaType: "image/png", data: B64 },
+  ];
+  const decideOk = () =>
+    vi.fn((_request: unknown) => Promise.resolve({ answers: {}, usage: usageRecord("decide", 0) }));
+  const run = async (withMask: ModelReadingMask | undefined, state: unknown, given = pieces) => {
+    const media: MediaSentRecord[] = [];
+    const decide = decideOk();
+    const model = meteredModel(
+      {
+        name: "grounded",
+        binding: { kind: ModelKind.Decisions, model: "gemini", decide } as never,
+      },
+      [],
+      withMask,
+      given,
+      undefined,
+      media,
+    );
+    const outcome = await model.decide({ state: state as never, questions }).then(
+      () => "sent",
+      () => "refused",
+    );
+    return { media, outcome, decide };
+  };
+
+  it("one record per part sent: media type, model and caller; the exempt png is not one", async () => {
+    const { media } = await run(mask, "t");
+
+    expect(media).toEqual([
+      { mediaType: "audio/wav", model: "gemini", caller: "judge:grounded" },
+      { mediaType: "application/pdf", model: "gemini", caller: "judge:grounded" },
+    ]);
+  });
+
+  it("never the bytes or the file name", async () => {
+    const { media } = await run(mask, "t");
+
+    const text = JSON.stringify(media);
+    expect(text).not.toContain(B64);
+    expect(text).not.toContain("secret-name");
+  });
+
+  it("no record without a PII policy", async () => {
+    const { media, outcome } = await run(undefined, "t");
+
+    expect(outcome).toBe("sent");
+    expect(media).toEqual([]);
+  });
+
+  it("no record on a refusal: nothing was sent", async () => {
+    const { media, outcome, decide } = await run(mask, ["t", VIDEO], []);
+
+    expect(outcome).toBe("refused");
+    expect(media).toEqual([]);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("the verdict's record keeps them, and the stored shape reads them back", () => {
+    const media: MediaSentRecord[] = [
+      { mediaType: "audio/wav", model: "gemini", caller: "judge:grounded" },
+    ];
+
+    const record = verdictRecordOf("grounded", 0, JudgeVerdict.passed(), media);
+
+    expect(record.media).toEqual(media);
+    expect(StoredJudgeVerdict.parse(JSON.parse(JSON.stringify(record)))).toEqual(record);
+    expect(verdictRecordOf("grounded", 0, JudgeVerdict.passed())).not.toHaveProperty("media");
   });
 });

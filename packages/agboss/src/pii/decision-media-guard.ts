@@ -76,6 +76,15 @@ function unmaskableIn(value: unknown, allowed: ReadonlySet<string>): string | un
   return undefined;
 }
 
+/** The media types of the parts `allowed` let through unmasked, one per part (the exempt images are not counted). */
+export function sentMediaTypesIn(value: unknown, allowed: ReadonlySet<string>): string[] {
+  if (isImagePart(value)) return [];
+  const media = mediaOf(value);
+  if (media !== undefined) return allowed.has(media.payload) ? [media.mediaType] : [];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap((item) => sentMediaTypesIn(item, allowed));
+}
+
 /**
  * Refuses a decision's request (plain data) that holds a media part PII cannot mask, unless its
  * payload is in `allowed`: `DecisionError.InvalidRequest`, before any model is asked.

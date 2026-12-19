@@ -6122,6 +6122,7 @@ export interface JudgeVerdictRecord {
     readonly attempt: number;
     // (undocumented)
     readonly judge: ComponentRecord;
+    readonly media?: readonly MediaSentRecord[];
     // (undocumented)
     readonly metrics?: JudgeMetrics;
     // (undocumented)
@@ -6608,6 +6609,16 @@ export interface McpServerOverlay {
     readonly maxConcurrentCalls?: number;
     readonly timeout?: Milliseconds;
     readonly url?: string | EnvRef<string>;
+}
+
+// @public
+export interface MediaSentRecord {
+    // (undocumented)
+    readonly caller: string;
+    // (undocumented)
+    readonly mediaType: string;
+    // (undocumented)
+    readonly model: string;
 }
 
 // @public
@@ -12952,6 +12963,9 @@ export interface ZlibCodecOptions {
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "reason".
 // src/flow/runtime/scope.ts - (ae-undocumented) Missing documentation for "value".
 // src/flow/runtime/scope.ts - (ae-undocumented) Missing documentation for "variant".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "mediaType".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "model".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "caller".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "judge".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "passed".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "metrics".

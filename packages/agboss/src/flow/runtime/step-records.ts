@@ -12,6 +12,16 @@ import { bareRecordOf, ComponentKind, type ComponentRecord } from "./records.js"
  * spent and when — `result.record.steps`, masked like the rest of the record.
  */
 
+/**
+ * A media part sent unmasked to a decision model under PII policies (#1703): its media type, the model
+ * and the cost caller. Never its bytes or its file name.
+ */
+export interface MediaSentRecord {
+  readonly mediaType: string;
+  readonly model: string;
+  readonly caller: string;
+}
+
 /** One judge's verdict on one reply of an agent's visit. */
 export interface JudgeVerdictRecord {
   readonly judge: ComponentRecord;
@@ -21,6 +31,8 @@ export interface JudgeVerdictRecord {
   /** Why it failed the reply; `undefined` when it passed. */
   readonly reason?: string;
   readonly metrics?: JudgeMetrics;
+  /** The media parts its decision calls sent unmasked under PII policies (audit); absent when none. */
+  readonly media?: readonly MediaSentRecord[];
 }
 
 /** One guardrail's decision on what a model of the visit read or answered. */

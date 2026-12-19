@@ -19,6 +19,7 @@ import type { AgentJudge, AgentLoopDeps } from "./deps.js";
 import { reportNodeEvent } from "../../flow/observers/execution-event.js";
 import { meteredModel } from "./judge-model.js";
 import { judgeBudgetCheckOf } from "./judge-budget.js";
+import type { MediaSentRecord } from "../../flow/runtime/step-records.js";
 import { verdictRecordOf } from "./judge-verdict-record.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import { modelReadingMaskOf, type ModelReadingMask } from "../../pii/model-boundary.js";
@@ -158,19 +159,21 @@ async function rejectionsOf(
     await reportNodeEvent((base) =>
       deps.observer?.onJudgeStart({ ...base, ...event, input: text }),
     );
+    const media: MediaSentRecord[] = [];
     const model = meteredModel(
       judge,
       spent.usage,
       judgeReadingOf(state, deps),
       seen.pieces,
       judgeBudgetCheckOf(state, deps, spent.usage),
+      media,
     );
     const verdict: JudgeVerdict = await verdictOfJudge(judge, input, model, clock).catch(
       (error: unknown) => {
         throw judgeFailureOf(agent, [...loopUsage(state), ...spent.usage], error);
       },
     );
-    spent.verdicts.push(verdictRecordOf(judge.name, state.retries, verdict));
+    spent.verdicts.push(verdictRecordOf(judge.name, state.retries, verdict, media));
     await reportNodeEvent((base) =>
       deps.observer?.onJudgeEnd({ ...base, ...event, output: verdict }),
     );

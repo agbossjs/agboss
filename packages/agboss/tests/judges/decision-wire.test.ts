@@ -142,7 +142,7 @@ describe("AC3: a router on openai/gpt-6-luna-decisions decides through the Decis
 });
 
 describe("the default gateway's decide", () => {
-  const asked: unknown[] = [];
+  const asked: { readonly questions: Record<string, unknown> }[] = [];
   const gateway = createModelGateway({
     chatModel: () => {
       throw new Error("no chat");

@@ -52,9 +52,14 @@ least 2 options or levels, a valid data URL. An answer that does not fit its que
 
 Under a `@PiiPolicy` PII reads text, never bytes: an audio, a video, a file and an image of a kind other
 than png, jpeg or webp cannot be masked, so a decision's state holding one is refused before the call
-(`DecisionError.InvalidRequest`), fail closed. The pieces of the agent's files that a file view
-already let through (`FileView.Original` where every policy says `AllowOriginal`) are the exception.
-Without a policy nothing changes. `decide` on a chat model or `invoke` on a decision model throws
+(`DecisionError.InvalidRequest`), fail closed. They reach a decision model only through
+`PiiFileAction.AllowOriginal` on the file view: the pieces of the agent's files that a view with
+`FileView.Original` (every applying policy saying `AllowOriginal`) already let through; media your code
+puts in the state is refused. Each media part sent unmasked by a judge's decision call is recorded on the
+judge's verdict in the step's record (`judgeVerdicts[].media`: media type, model, caller; never bytes or
+file names). Known limits: model guardrails and routers are gated by the file view at assembly and keep no
+such record; a tool's `DecisionModel.decide` refuses media only while the agent's reading is active; a
+judge call that fails after sending leaves no record. Without a policy nothing changes. `decide` on a chat model or `invoke` on a decision model throws
 `ConfigError.ModelKind` (`config.model-kind`).
 
 <!-- snippet-context

@@ -1,6 +1,8 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { HumanMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
 import { chatMessagesOf, type ModelMessage } from "../../models/messages.js";
+import { sentMediaTypesIn } from "../../pii/decision-media-guard.js";
+import type { MediaSentRecord } from "../../flow/runtime/step-records.js";
 import { decisionStateWith, mediaPayloadsOf } from "../../files/decision-parts.js";
 import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
 import type { JudgeModelCalls } from "../../components/judge-call.js";
@@ -84,6 +86,7 @@ function decideOf(
   mask: ModelReadingMask | undefined,
   pieces: readonly FilePiece[],
   beforeCall: BeforeCall,
+  sentMedia: MediaSentRecord[],
 ): JudgeModelCalls["decide"] {
   return async <const Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
@@ -101,8 +104,13 @@ function decideOf(
       ...request,
       state: decisionStateWith(request.state, pieces),
     };
-    const sent =
-      reading === undefined ? asked : await reading.request(asked, mediaPayloadsOf(pieces));
+    const allowed = mediaPayloadsOf(pieces);
+    const sent = reading === undefined ? asked : await reading.request(asked, allowed);
+    if (reading !== undefined) {
+      // each unmasked media part that goes to the model is on the record (audit): type, model, caller
+      for (const mediaType of sentMediaTypesIn(sent, allowed))
+        sentMedia.push({ mediaType, model: binding.model, caller: judgeCaller(judge) });
+    }
     spent.push(...(reading?.usage ?? []));
     const outcome = await binding.decide(sent).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
@@ -141,12 +149,13 @@ export function meteredModel(
   mask?: ModelReadingMask,
   pieces: readonly FilePiece[] = [],
   beforeCall: BeforeCall = NO_CHECK,
+  sentMedia: MediaSentRecord[] = [],
 ): JudgeModelCalls {
   const { binding } = judge;
   if (binding === undefined) return noModelOf(judge.name);
   return {
     model: binding.model,
     invoke: invokeOf(judge.name, binding, spent, mask, pieces, beforeCall),
-    decide: decideOf(judge.name, binding, spent, mask, pieces, beforeCall),
+    decide: decideOf(judge.name, binding, spent, mask, pieces, beforeCall, sentMedia),
   };
 }
