@@ -225,6 +225,39 @@ describe("#1700: a step that failed before its holder was told of an Immediate p
     expect((await lastRecord(app))?.status).toBe("failed");
   });
 
+  test("#1700 a continued pass (after an unpause) whose step fails before a second pause lands at its error write: failed once, never parked again", async ({
+    app,
+  }) => {
+    const declined = new Error("declined");
+    // the first pass: the step is interrupted by a pause (it fails only after the abort) and parks
+    behaviour.failAfterAbortWith = new Error("interrupted");
+    const first = settled(execute(app, FenceWaitStart, { text: "order-1" }, { threadId: THREAD }));
+    await until(() => seen.waiting.length === 1, "the step waits for its abort");
+    await app.pause(THREAD, { mode: InterruptMode.Immediate });
+    expect((await first).output).toMatchObject({ status: ExecutionStatus.Paused });
+    await settle();
+
+    // the continued pass: the step fails at once, and a second pause lands at its error write
+    behaviour.failAfterAbortWith = undefined;
+    behaviour.failWith = declined;
+    atErrorWrite(() => app.pause(THREAD, { mode: InterruptMode.Immediate }));
+    const unpaused = await settled(app.unpause(THREAD));
+    await settle();
+
+    expect(causedBy(unpaused.error, declined)).toBe(true);
+    expect(isPause(unpaused.error)).toBe(false);
+    expect(seen.failing.at(-1)).toBe(declined);
+    expect(seen.failing.filter((failure) => failure === declined)).toHaveLength(1);
+    expect(seen.released).toEqual(["reservation-order-1"]);
+    // the first pass's pause only: the failure was never told as one
+    expect(seen.pauses).toEqual([{ isExternallyPaused: true }]);
+    expect((await lastRecord(app))?.status).toBe("failed");
+    await expect(app.unpause(THREAD)).rejects.toThrow();
+    await settle();
+    expect(seen.failing.filter((failure) => failure === declined)).toHaveLength(1);
+    expect(seen.released).toEqual(["reservation-order-1"]);
+  });
+
   pods(
     "#1700 a cancel arriving with the pause at the failure's error write: the cancel outranks the failure — cancelled, undone once, the step never re-run",
     async ({ apps }) => {
