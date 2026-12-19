@@ -127,6 +127,11 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));
     return app.auditLogOf(tree);
   },
+  // an iterable: the tenant is checked when the first event is asked for, as a rejection of that read
+  watchExecution: async function* (rootExecutionId, options) {
+    need(TenantOperation.WatchExecution, tenantIdOf(options));
+    yield* app.watchExecution(rootExecutionId, options);
+  },
   outboundCallsOf: async (tree) => {
     need(TenantOperation.OutboundCallsOf, tenantIdOf(tree));
     return app.outboundCallsOf(tree);

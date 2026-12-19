@@ -39,3 +39,21 @@ export const isDeferredOutput = (output: object): boolean => deferredOutputs.has
 
 /** What ended the run of a pass that deferred its end; `undefined` for any other output. */
 export const deferredEndOf = (output: object): unknown => deferredOutputs.get(output);
+
+/**
+ * #1700: the errors a tree was ended with at its rest (`endedDeferredAtRest`, a fenced holder's
+ * deferred failure, #1694) — its record kept and its keys forgotten there. The pass that throws one
+ * ends nothing again: a second record kept after the keys went would hold no values and overwrite
+ * the first.
+ */
+const endedWith = new WeakSet<Error>();
+
+/** Keeps `error` as one its tree was ended with; `error`. */
+export function treeEndedWith(error: Error): Error {
+  endedWith.add(error);
+  return error;
+}
+
+/** Whether `error` is one its tree was already ended with (`treeEndedWith`). */
+export const isTreeEndedWith = (error: unknown): boolean =>
+  error instanceof Error && endedWith.has(error);

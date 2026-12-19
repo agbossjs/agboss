@@ -133,6 +133,7 @@ two → `[di.ambiguous-implementation]`. A service that needs one injects the co
 | `ExecutionTreeRepository`       | the shared state of one request (`saveIfAbsent`, `findById` inside an execution; removed when the tree ends)                                                                                                                                                                                                                                                                                                                                  | in memory        |
 | `RateLimitRepository`           | concurrency slots as leases (`acquire(key, maxSlots, lease)`, `renew`, `release`) — the model providers' limits (#266)                                                                                                                                                                                                                                                                                                                        | in memory        |
 | `ExecutionHistoryRepository`    | each root execution's history, masked, only with `@Application({ retention: { executionRecords } })` (#401, [Execution history](Execution-history))                                                                                                                                                                                                                                                                                           | in memory        |
+| `ExecutionStreamRepository`     | the stream of events of each execution tree, one gapless sequence per tree, read by `app.watchExecution` from any cursor on any instance (`appendBatch`, `readAfter`, `deleteExpired`, optional `watchTree`, #1613) | in memory        |
 | `ChildExecutionQueueRepository` | the children launched with `ChildPlacement.AnyWorker`, claimed by any instance (#333, [Several instances](Several-instances#children-on-any-instance-333))                                                                                                                                                                                                                                                                                    | in memory        |
 
 **Ids** (#313) are infrastructure too, like the `Clock`: the `IdGenerator` contract —
@@ -443,6 +444,56 @@ the thread must still exist in the tenant (`ExecutionError.UnknownThread`). An `
 another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands (`app.liftHold`, `app.cancelHeld`) take
 the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
 `agboss threads <cancel|stop|pause|unpause> --actor <id> [--org <id>] [--any-owner]` passes them ([CLI](CLI)).
+
+## `app.watchExecution(rootExecutionId, { tenantId, ownerId, afterSequence, view, follow, signal })` (#1613)
+
+An execution tree's events — the text a model streams, its tool calls, steps, pauses, lease takeovers, the end — as an
+`AsyncIterable<SequencedExecutionEvent>`, read from the application's `ExecutionStreamRepository`, so on **any**
+instance: a browser that reconnects to another replica, a tree another pod runs, one a lease takeover moved. Every event
+has a `sequence` (1, 2, 3… gapless within a tree); a reader resumes with `afterSequence` set to the last it saw.
+
+- `view: "operator"` (the default) is the whole timeline. `view: "client"` is the chat-safe one: the text, tool calls
+  (the name only), the start, a pause (that it waits, and for how many answers — never why the framework holds it),
+  the end — no step, retrieval, lease takeover, hand-over or steer, none of the instance ids and hashes they carry. The
+  client view of a thread that has an owner is that owner's: `ownerId` (`ExecutionError.ThreadOwnerMismatch`
+  otherwise, and when none is given). A client view's sequences have gaps where operator events were left out;
+  the cursor stays the stream's.
+- A cursor older than the stream's ring buffer (`firstAvailableSequence` of the store) gets one `cursor-expired`
+  event first — `{ requestedAfterSequence, firstAvailableSequence }` — then the events the buffer still has: a client that
+  kept text a retracted attempt (`discarded`) was trimmed away must drop what it shows.
+- It ends when the tree's stream does (the root's end), or at once with what is buffered when `follow: false`, or when
+  `signal` aborts. Between events it waits on the application's `Clock` (a look every 250 ms, or at once when the store's
+  `watchTree` says the tree moved).
+- A root the tenant has no execution of (unknown, or another tenant's) is `ExecutionError.UnknownExecution`
+  (`execution.unknown-execution`); an application with a `tenantContext` needs `tenantId`
+  (`ValidationError.TenantRequired`). A tree erased before or while it is watched ends the iteration with
+  `ExecutionError.Erased`: the store checks the tree's `erased_at` in every read, and an erasure wakes the readers waiting on it.
+
+What the stream holds is **masked** before it is stored (#1150): the text by the workflow chain's PII policies, whatever
+the split of a value across the model's tokens, and no `actor` is in it. A text held for a blocking check is stored only
+once it passed.
+
+### Server-sent events: `writeExecutionSse`, `executionSseResponse`
+
+`writeExecutionSse(app, rootExecutionId, req, res, options?)` writes the stream to a Node `http` response,
+`await executionSseResponse(app, rootExecutionId, request, options?)` gives it as a Fetch `Response`. `options`:
+`tenantId`, `ownerId`, `view` (**`"client"` by default**, so a browser never sees the operator's topology unless the
+server says so) and `afterSequence` (else the request's `Last-Event-ID`, a whole number). The frames:
+
+```text
+retry: 1000
+
+id: 5
+event: text-delta
+data: {"sequence":5,"at":"…","tenantId":"default","rootExecutionId":"…","event":{"kind":"text-delta",…}}
+
+: keep-alive
+```
+
+A `: keep-alive` comment follows 15 s of idle and a reader that takes nothing for 60 s is cut — both on the
+application's `Clock`, and the run never waits for a reader. Refused before the first byte: `404` an unknown execution,
+`403` another owner's, `400` a missing tenant or a bad cursor, `410` an erased one (`{ "code": "execution.erased" }`); an
+erasure while it streams is an `event: error` frame with the code, then the socket closes.
 
 ## `app.close(options?)`
 

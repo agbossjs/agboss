@@ -1,3 +1,4 @@
+import type { StreamRecording } from "../app/stream-recording.js";
 import type { CompensationEntry } from "../flow/compensation.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
 import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
@@ -46,6 +47,8 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
   readonly ownFileRedactor?: Class | undefined;
   /** Its application's own `FileTranscriber` (#899): part of its `configHash` (#1269). */
   readonly ownFileTranscriber?: Class | undefined;
+  /** What records the run's stream for `app.watchExecution` (#1613): only when the application opted in. */
+  readonly streamRecording?: StreamRecording | undefined;
   /** Its reply interpreters (#267): a model one's rendered instructions are part of its prompt version (#1347c). */
   readonly replyInterpreters?: readonly AssembledReplyInterpreter[] | undefined;
   /** Its model rerankers' prompts, as assembly read them: part of its prompt version (#1347). */

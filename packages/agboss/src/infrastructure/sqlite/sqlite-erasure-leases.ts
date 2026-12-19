@@ -35,7 +35,7 @@ import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
  * and `erased_at`, each one `BEGIN IMMEDIATE` — the base of `SqliteExecutionLeaseRepository`.
  */
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
-  readonly #endedCursor: EndedTreeCursor = { position: undefined };
+  readonly #endedCursor: EndedTreeCursor = {};
 
   override deleteEndedTreeMetadataBefore(
     cutoff: Date,
