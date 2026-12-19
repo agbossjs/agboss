@@ -33,6 +33,8 @@ export interface JudgeVerdictRecord {
   /** Why it failed the reply; `undefined` when it passed. */
   readonly reason?: string;
   readonly metrics?: JudgeMetrics;
+  /** The judge's call failed after its media was sent: no verdict was given, `passed` and `reason` only say so (#1703). */
+  readonly isCallFailure?: true;
   /** The media parts its decision calls sent unmasked under PII policies (audit); absent when none. */
   readonly media?: readonly MediaSentRecord[];
 }
@@ -42,8 +44,10 @@ export interface GuardrailDecisionRecord {
   readonly guardrail: ComponentRecord;
   readonly side: GuardrailSide;
   readonly isBlocked: boolean;
-  /** P(yes) of its question; a code guardrail's is 0 for a pass, 1 for a block. */
-  readonly probability: number;
+  /** P(yes) of its question; a code guardrail's is 0 for a pass, 1 for a block. Absent when the call failed: no answer was given. */
+  readonly probability?: number;
+  /** The guardrail's model call failed after its media was sent (it blocked, closed): no decision was made (#1703). */
+  readonly isCallFailure?: true;
   /** The media parts its decision call sent to a model (audit, #1703); absent when none. */
   readonly media?: readonly MediaSentRecord[];
 }
@@ -65,6 +69,19 @@ export const guardrailDecisionOf = (
   ...(outcome.media === undefined || outcome.media.length === 0
     ? {}
     : { media: [...outcome.media] }),
+});
+
+/** A model guardrail's call that failed after its media was sent: it blocks, fail closed, but gave no answer. */
+export const failedGuardrailCallOf = (
+  name: string,
+  side: GuardrailSide,
+  media: readonly MediaSentRecord[],
+): GuardrailDecisionRecord => ({
+  guardrail: bareRecordOf(name, ComponentKind.Guardrail),
+  side,
+  isBlocked: true,
+  isCallFailure: true,
+  media: [...media],
 });
 
 /** One visit of a node, as the execution record keeps it. */

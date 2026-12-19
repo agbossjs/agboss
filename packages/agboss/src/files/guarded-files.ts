@@ -48,12 +48,11 @@ export async function guardedFilesOf(
 ): Promise<GuardedFiles> {
   const spent: UsageRecord[] = [];
   const files: GuardedFile[] = [];
-  for (const { content, heading } of viewed) {
+  for (const { content, heading, isRedacted } of viewed) {
     const pieces = originalPieces(heading, content, maxResultSize);
-    // the heading names the view: a redacted copy's parts are marked, never counted as unmasked (#1703)
-    const isRedacted = heading.endsWith(", redacted)");
+    // a redacted copy's parts are marked, never counted as unmasked (#1703)
     if (mask === undefined) {
-      files.push({ content, pieces: isRedacted ? markRedacted(pieces) : pieces });
+      files.push({ content, pieces: isRedacted === true ? markRedacted(pieces) : pieces });
       continue;
     }
     const masked: FilePiece[] = [];
@@ -64,7 +63,7 @@ export async function guardedFilesOf(
     files.push({
       isMasked: true,
       content: name === undefined ? content : { ...content, filename: name.text },
-      pieces: isRedacted ? markRedacted(masked) : masked,
+      pieces: isRedacted === true ? markRedacted(masked) : masked,
     });
   }
   return { files, usage: spent };

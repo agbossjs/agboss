@@ -60,8 +60,8 @@ shape (an address, a `file_id`, an extra key). Each media part sent unmasked to 
 policy is recorded, at the send, on the judge's verdict (`judgeVerdicts[].media`) or the model guardrail's
 decision (`guardrailDecisions[].media`) in the step's record: media type, provider, model and caller; never
 bytes or file names. One record per provider and model the request is sent to (a fallback hop is its own),
-a failure after the send keeps it (a judge's call that fails carries a failed verdict record with the
-media), and the retries inside one provider are one send: one record covers them. A redacted copy is not
+a failure after the send keeps it (a judge's or guardrail's call that fails carries a record marked
+`isCallFailure`, with the media: not a verdict, and a guardrail's has no probability), and the retries inside one provider are one send: one record covers them. A redacted copy is not
 counted as unmasked, nor are the png, jpeg and webp images PII exempts. A file's name is masked like any
 text the model reads. Known limits: a model router keeps no such record; a tool's `DecisionModel.decide`
 refuses media only while the agent's reading is active. Without a policy nothing changes. `decide` on a chat model or `invoke` on a decision model throws

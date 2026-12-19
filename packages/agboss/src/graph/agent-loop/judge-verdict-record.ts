@@ -32,7 +32,10 @@ export function carryMediaOnFailure(
   if (media.length === 0) return failure;
   const failed = JudgeVerdict.failed("the judge's call failed after its media was sent");
   carryRecords(failure, {
-    judgeVerdicts: [...verdicts, verdictRecordOf(judge, attempt, failed, media)],
+    judgeVerdicts: [
+      ...verdicts,
+      { ...verdictRecordOf(judge, attempt, failed, media), isCallFailure: true },
+    ],
   });
   return failure;
 }

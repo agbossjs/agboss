@@ -15,7 +15,7 @@ import {
   guardrailOutputHeading,
 } from "../prompts/guardrail.js";
 import { carryRecords } from "../flow/runtime/carried-records.js";
-import { guardrailDecisionOf, type MediaSentRecord } from "../flow/runtime/step-records.js";
+import { failedGuardrailCallOf, type MediaSentRecord } from "../flow/runtime/step-records.js";
 import { isRedactedPiece } from "../files/file-pieces.js";
 import { sentAndRecorded } from "../llm/media-audit.js";
 import { isExemptImageType } from "../pii/decision-media-guard.js";
@@ -92,9 +92,7 @@ export function modelDecisionOf(
       // media already sent stays on the record when the call fails after the send (#1703): it blocked, closed
       if (media.length > 0)
         carryRecords(failure, {
-          guardrailDecisions: [
-            guardrailDecisionOf(name, checked.side, { isBlocked: true, probability: 1, media }),
-          ],
+          guardrailDecisions: [failedGuardrailCallOf(name, checked.side, media)],
         });
       throw failure;
     }

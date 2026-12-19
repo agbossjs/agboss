@@ -110,6 +110,7 @@ export const StoredJudgeVerdict: z.ZodType<JudgeVerdictRecord> = z.object({
   passed: z.boolean(),
   reason: text.optional(),
   metrics: z.record(text, z.union([count, text, z.boolean()])).optional(),
+  isCallFailure: z.literal(true).optional(),
   media: StoredMedia.optional(),
 });
 
@@ -117,7 +118,8 @@ export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.obj
   guardrail: StoredComponent,
   side: z.enum(GuardrailSide),
   isBlocked: z.boolean(),
-  probability: count,
+  probability: count.optional(),
+  isCallFailure: z.literal(true).optional(),
   media: StoredMedia.optional(),
 });
 

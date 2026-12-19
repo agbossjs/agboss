@@ -1575,8 +1575,9 @@ export interface GuardrailDecisionRecord {
     readonly guardrail: ComponentRecord;
     // (undocumented)
     readonly isBlocked: boolean;
+    readonly isCallFailure?: true;
     readonly media?: readonly MediaSentRecord[];
-    readonly probability: number;
+    readonly probability?: number;
     // (undocumented)
     readonly side: GuardrailSide;
 }
@@ -1827,6 +1828,7 @@ export type JudgeMetrics = Readonly<Record<string, number | string | boolean>>;
 // @public
 export interface JudgeVerdictRecord {
     readonly attempt: number;
+    readonly isCallFailure?: true;
     // (undocumented)
     readonly judge: ComponentRecord;
     readonly media?: readonly MediaSentRecord[];

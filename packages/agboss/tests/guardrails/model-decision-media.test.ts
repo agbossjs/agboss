@@ -7,13 +7,17 @@ import { describe, expect, it, vi } from "vitest";
 import { GuardrailSide } from "../../src/components/policy-decorators.js";
 import { carriedRecordsOf } from "../../src/flow/runtime/carried-records.js";
 import { StepError } from "../../src/core/error-families/step-errors.js";
-import { markRedacted, type FilePiece } from "../../src/files/file-pieces.js";
+import { guardedFilesOf } from "../../src/files/guarded-files.js";
+import { isRedactedPiece, markRedacted, type FilePiece } from "../../src/files/file-pieces.js";
 import { bareRecordOf, ComponentKind } from "../../src/flow/runtime/records.js";
 import { modelDecisionOf } from "../../src/guardrails/model-decision.js";
 import type { GuardedFile, GuardedText } from "../../src/guardrails/guarded-text.js";
+import { StoredGuardrailDecision } from "../../src/infrastructure/stored-record-parts.js";
+import { kilobytes } from "../../src/units/index.js";
 import { usageRecord } from "../helpers.js";
 
 const B64 = "QUJD";
+const room = kilobytes(64);
 const audio: FilePiece = { kind: "audio", mediaType: "audio/wav", data: B64 };
 const png: FilePiece = { kind: "image", mediaType: "image/png", data: B64 };
 
@@ -73,8 +77,45 @@ describe("#1703: the media a model guardrail sends is on its decision", () => {
     );
 
     expect(error).toBeInstanceOf(StepError.Guardrail);
-    expect(carriedRecordsOf(error).guardrailDecisions).toMatchObject([
-      { isBlocked: true, media: [{ mediaType: "audio/wav", model: "gem", caller: "guardrail:g" }] },
-    ]);
+    const [record] = carriedRecordsOf(error).guardrailDecisions;
+    // it blocked (fail closed) but gave no answer: a call failure with no invented probability
+    expect(record).toMatchObject({
+      isBlocked: true,
+      isCallFailure: true,
+      media: [{ mediaType: "audio/wav", model: "gem", caller: "guardrail:g" }],
+    });
+    expect(record).not.toHaveProperty("probability");
+    expect(StoredGuardrailDecision.parse(JSON.parse(JSON.stringify(record)))).toEqual(record);
+  });
+});
+
+describe("#1703: a redacted copy is told by the view, never by its heading", () => {
+  const viewedOf = (heading: string, isRedacted?: true) => ({
+    content: {
+      mediaType: "audio/wav",
+      filename: "a.wav",
+      bytes: new Uint8Array([1, 2]),
+      sha256: "x",
+    },
+    heading,
+    ...(isRedacted === undefined ? {} : { isRedacted }),
+  });
+
+  it("an original whose name ends in ', redacted)' is still unmasked; a redacted view's parts are not", async () => {
+    const guarded = await guardedFilesOf(
+      [
+        viewedOf("### doc (from start, file 1: memo, redacted), audio/wav, 2 B, original)"),
+        viewedOf("### doc (from start, file 1: a.wav, audio/wav, 2 B, redacted)", true),
+      ],
+      room,
+    );
+
+    const [original, redactedCopy] = guarded.files;
+    expect(original?.pieces.some((piece) => piece.kind === "audio" && isRedactedPiece(piece))).toBe(
+      false,
+    );
+    expect(
+      redactedCopy?.pieces.some((piece) => piece.kind === "audio" && isRedactedPiece(piece)),
+    ).toBe(true);
   });
 });

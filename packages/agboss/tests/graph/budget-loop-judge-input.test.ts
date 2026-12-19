@@ -393,7 +393,11 @@ describe("#1703: a judge call that fails after its media was sent keeps the reco
 
     expect(error).toBeInstanceOf(StepError.Agent);
     expect(carriedRecordsOf(error).judgeVerdicts).toMatchObject([
-      { passed: false, media: [{ mediaType: "audio/wav", model: "m", caller: "judge:j" }] },
+      {
+        passed: false,
+        isCallFailure: true,
+        media: [{ mediaType: "audio/wav", model: "m", caller: "judge:j" }],
+      },
     ]);
   });
 });
