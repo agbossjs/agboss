@@ -53,5 +53,51 @@ export const OPERATOR_CODES: readonly CliCode[] = [
     ],
     ["execution.held", "the framework holds the execution: agboss holds lift or cancel decides"],
     ["erasure.in-progress", "an erasure blocks the thread, its owner or its tenant"],
+    [
+      "health.unhealthy",
+      "the application is unhealthy (or degraded with --fail-on-degraded): see the components",
+    ],
+    ["doctor.unhealthy", "a check of agboss doctor failed: each finding says what to do"],
+    [
+      "store.unreachable",
+      "the database cannot be reached",
+      "check its settings and that it is up; agboss doctor says which",
+    ],
+    [
+      "store.live-leases",
+      "a step that stops the readers is pending and execution leases are live",
+      "stop the instances, or pass --allow-live-leases",
+    ],
+    [
+      "store.live-instances",
+      "a step that stops the readers is pending and instances are live",
+      "stop the instances, or pass --allow-live-leases",
+    ],
+  ]),
+  ...of("compatibility", [
+    [
+      "db.migration-pending",
+      "the database is behind this build: a migration is pending",
+      "agboss db migrate, or agboss db check --online-only when every pending step may run beside the previous build",
+    ],
+    [
+      "db.stop-required",
+      "a pending migration step needs the instances stopped (--online-only refuses it)",
+      "stop the instances, then agboss db migrate",
+    ],
+    [
+      "db.schema-too-new",
+      "a newer build migrated the database: deploy that build, a migration is not rolled back",
+    ],
+    [
+      "db.schema-incompatible",
+      "the database's schema is not one this build can migrate",
+      "recreate or restore it",
+    ],
+    [
+      "db.migration-incomplete",
+      "a migration stopped half way",
+      "agboss db migrate finishes it where the driver can, else repair it by hand",
+    ],
   ]),
 ];

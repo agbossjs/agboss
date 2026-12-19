@@ -41,6 +41,15 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/operator/operator-surface.ts", "src/operator/local-surface.ts"],
   ),
   ...reviewed(
+    "the reads and probes of the operator surface (#1624): `executions-read.ts` turns the flags of `executions list | get | audit | outbound | pending-outbound | feedback` into the `App` call of its name and prints what it answers (a compact header is `compact-execution.ts`'s mapping of the record's own fields), `health.ts` runs the probe and says exit 4 for an unhealthy answer, `doctor.ts` composes the checks the other commands already make (`environmentProblems`, the state file's mode, `inspectedDatabaseOf`, the readiness) into one report; no spend, lease, fence or cancel decision, nothing is written but a requested `--output` file; pinned by tests/cli/executions-cli.test.ts and tests/cli/health-doctor-cli.test.ts",
+    [
+      "src/executions-read.ts",
+      "src/health.ts",
+      "src/doctor.ts",
+      "src/operator/compact-execution.ts",
+    ],
+  ),
+  ...reviewed(
     "the two ports the supply-chain stage's network calls go through (#1485): a declaration of the registry and the attestation fetch as injected functions, with the real fetch beside it; the stage and the verification are mutated by the shard `supply-chain`, and a test of the stage fakes both ports",
     ["src/supply-chain/network-ports.ts"],
   ),
@@ -109,6 +118,9 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/pauses-change-commands.ts",
       "src/cli/pauses-commands.ts",
       "src/cli/operator-option-specs.ts",
+      "src/cli/executions-commands.ts",
+      "src/cli/health-commands.ts",
+      "src/cli/db-commands.ts",
       "src/cli/threads-commands.ts",
       "src/cli/observability-commands.ts",
       "src/cli/steer.ts",
