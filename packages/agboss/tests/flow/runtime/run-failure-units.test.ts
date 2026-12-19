@@ -9,7 +9,6 @@ import { newRunContext, type RunContext } from "../../../src/core/run-context.js
 import { ApplicationStoppingError, ExecutionCancelledError } from "../../../src/core/errors.js";
 import { ExecutionPausedError } from "../../../src/app/lease-stopped.js";
 import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
-import type { ExecutionStateType } from "../../../src/flow/runtime/state.js";
 import {
   failureBeforePauseOf,
   failureNoted,
@@ -114,7 +113,7 @@ describe("#1700 failureBeforePauseOf: what a run that rejected with `error` ends
 });
 
 describe("#1700 failureNoted: a graph node whose rejection is kept", () => {
-  const state = { runId: RUN_ID } as unknown as ExecutionStateType;
+  const state = { runId: RUN_ID };
 
   it("#1700 a node that returns is passed through, nothing kept", async () => {
     const { config } = runOf();

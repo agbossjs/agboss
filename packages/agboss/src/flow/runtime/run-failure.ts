@@ -5,7 +5,6 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import { isHandedOver } from "../../app/handed-over.js";
 import { holdReasonOf } from "../../app/hold-reason.js";
 import { isPause } from "../../app/lease-stopped.js";
-import type { GraphNode } from "./node-runner.js";
 
 /**
  * #1700 — the failure a run had before an `Immediate` pause aborted it. A step's failure is written
@@ -36,8 +35,10 @@ export function noteNodeFailure(
 
 /** `node`, its rejection kept (`noteNodeFailure`) before it reaches LangGraph. */
 export const failureNoted =
-  (node: GraphNode): GraphNode =>
-  async (state, config) => {
+  <TState extends { readonly runId: string }, TUpdate>(
+    node: (state: TState, config?: RunnableConfig) => Promise<TUpdate>,
+  ) =>
+  async (state: TState, config?: RunnableConfig): Promise<TUpdate> => {
     try {
       return await node(state, config);
     } catch (error) {
