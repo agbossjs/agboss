@@ -11,6 +11,8 @@ import {
   resolvedDryRun,
 } from "../../src/app/dry-run-scope.js";
 import { dryRunStep, type DryStep } from "../../src/app/dry-run-step.js";
+import { Injectable } from "../../src/components/decorators.js";
+import { recordComponent } from "../../src/components/metadata.js";
 import { guarded } from "../../src/app/effect-guard.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
@@ -277,5 +279,32 @@ describe("#1620 a bad answer", () => {
 
     await expect(refused).rejects.toBeInstanceOf(SimulationError.InvalidMock);
     await expect(refused).rejects.toMatchObject({ target: "actions.book" });
+  });
+});
+
+describe("#1620 AC1 a step reaching a service that says nothing of its effect", () => {
+  @Injectable()
+  class Silent {
+    poke(): string {
+      return "poked";
+    }
+  }
+
+  it("AC1: it is refused before anything of it runs: not executed, not simulated, not even a read-only step; a mock still answers", async () => {
+    const reaching = class {
+      readonly label = "reaching";
+    };
+    recordComponent(reaching, { kind: "injectable", meta: { deps: [Silent], effect: "reads" } });
+    const simulate = vi.fn(() => "sim");
+
+    for (const more of [{}, { simulate }, { effect: "read-only" as const }]) {
+      const step = stepOf({ component: reaching, ...more });
+      await expect(run(scope(), step)).rejects.toMatchObject({ seam: "service.undeclared" });
+      expect(step.execute).not.toHaveBeenCalled();
+    }
+    expect(simulate).not.toHaveBeenCalled();
+    expect(
+      await run(scope({ mocks: { actions: { book: "mocked" } } }), stepOf({ component: reaching })),
+    ).toBe("mocked");
   });
 });

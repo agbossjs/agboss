@@ -346,13 +346,24 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
     expect(Object.keys(given).sort()).toEqual(["arrow", "calls", "value"]);
   });
 
-  it("AC1: wrapped once, however many times it is given out", () => {
+  it("AC1: wrapped once, however many times it is given out; Object's own methods are left alone; what is wrapped can be spied on", () => {
     const wide = new Wide();
+    refusedUnderDryRun(wide);
+    const wrapper = Object.getOwnPropertyDescriptor(wide, "poke")?.value;
 
     refusedUnderDryRun(refusedUnderDryRun(wide));
 
+    expect(Object.getOwnPropertyDescriptor(wide, "poke")?.value).toBe(wrapper);
+    expect(Object.hasOwn(wide, "toString")).toBe(false);
+    expect(Object.hasOwn(wide, "hasOwnProperty")).toBe(false);
     expect(wide.poke()).toBe("poked 1");
     expect(wide.calls).toBe(1);
+    const spy = vi.spyOn(wide, "poke");
+    wide.poke();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    Object.defineProperty(wide, "poke", { value: () => "again" });
+    expect(wide.poke()).toBe("again");
   });
 
   it("AC1: a declared service, an unsourced one, an instance of no component and a non-object are given as they are", () => {

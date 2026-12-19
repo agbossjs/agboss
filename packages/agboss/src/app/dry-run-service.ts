@@ -139,9 +139,7 @@ function isUndeclaredService(token: Token): boolean {
   return source !== undefined && !source.startsWith(FRAMEWORK);
 }
 
-/** The first project service `token` reaches through `deps` that says nothing of its effect, by class; none: `undefined`. */
-const undeclaredOf = new WeakMap<object, string | undefined>();
-
+/** The name of the first project service `token` reaches through `deps` that says nothing of its effect; none: `undefined`. */
 function undeclaredReachedBy(token: Token, seen = new Set<Token>()): string | undefined {
   if (seen.has(token)) return undefined;
   seen.add(token);
@@ -158,8 +156,7 @@ function undeclaredReachedBy(token: Token, seen = new Set<Token>()): string | un
  * nothing says it does not write, so `SimulationError.Refused` stops the run before the step does anything.
  */
 export function refuseUndeclaredServices(component: Class): void {
-  if (!undeclaredOf.has(component)) undeclaredOf.set(component, undeclaredReachedBy(component));
-  if (undeclaredOf.get(component) !== undefined) refuseSeam("service.undeclared");
+  if (undeclaredReachedBy(component) !== undefined) refuseSeam("service.undeclared");
 }
 
 /** The services whose methods already refuse a call in a dry run. */
@@ -168,18 +165,17 @@ const refusing = new WeakSet<object>();
 /** The names of the methods of `instance`, own or inherited from a class (not `Object`'s), but its constructor. */
 function methodNamesOf(instance: object): string[] {
   const names = new Set<string>();
-  const chain: object[] = [];
-  for (
-    let at: unknown = instance;
-    typeof at === "object" && at !== null && at !== Object.prototype;
-    at = Object.getPrototypeOf(at)
-  )
-    chain.push(at);
-  for (const level of chain)
+  for (const level of chainOf(instance))
     for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(level)))
       if (name !== "constructor" && typeof descriptor.value === "function") names.add(name);
   return [...names];
 }
+
+/** `level` and its prototypes, down to (not including) `Object`'s. */
+const chainOf = (level: object | null): object[] =>
+  level === null || level === Object.prototype
+    ? []
+    : [level, ...chainOf(Object.getPrototypeOf(level))];
 
 /**
  * The service a project class is given when it says nothing of its effect (#1620, ADR-0046, the backstop of
