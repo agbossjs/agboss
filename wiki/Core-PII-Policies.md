@@ -14,6 +14,13 @@ token map is kept in the execution's checkpoint). A `block` rule fails the execu
 with `PiiError.Refused` (`kind`, `refusal`) when the value comes in or is in an answer, and rejects
 only the call when it is in tool arguments or a tool result.
 
+A model the framework calls on an agent's behalf reads through that agent's policies too (#708):
+its knowledge base's reranker, its judges' and its arbiters' models, and a `DecisionModel` a tool
+of the agent asks (#1707). A tool's decision is read as a judge's: the request serialised, every
+string of its state and its questions masked (a png, jpeg or webp image as it is, any other media
+refused, #1703), and exactly that copy sent; a detector that fails or times out refuses the call
+(`PiiError.DetectionFailed`), never sends it unmasked.
+
 <!-- snippet-context
 import {
   Injectable,
