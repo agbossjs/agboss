@@ -1,5 +1,14 @@
 import type { DataMap } from "./data-map.js";
-import { Payload, None, Delete, Tenant, Owner, Thread, Root, collection } from "./data-map-builders.js";
+import {
+  Payload,
+  None,
+  Delete,
+  Tenant,
+  Owner,
+  Thread,
+  Root,
+  collection,
+} from "./data-map-builders.js";
 
 /**
  * The execution streams (`ExecutionStreamRepository`, #1613): a head per tree and its ring buffer of events. The event is

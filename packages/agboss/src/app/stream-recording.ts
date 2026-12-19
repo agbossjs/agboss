@@ -195,7 +195,7 @@ class RecordingTap implements StreamTap {
   }
 
   attempt(step: StreamStep, isHeld: boolean): AttemptTap {
-    return new AttemptRecording(this, step, isHeld, this.mask);
+    return new AttemptCapture(this, step, isHeld, this.mask);
   }
 
   toolCall(step: StreamStep, tool: string): void {
@@ -206,7 +206,7 @@ class RecordingTap implements StreamTap {
 }
 
 /** One model call's text: masked as it is said, recorded as deltas; a retraction recorded when text was. */
-class AttemptRecording implements AttemptTap {
+class AttemptCapture implements AttemptTap {
   #emitted = false;
   readonly #masker: StreamObservabilityMasker;
 

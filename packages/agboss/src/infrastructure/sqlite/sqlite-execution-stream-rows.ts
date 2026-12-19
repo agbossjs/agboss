@@ -44,9 +44,10 @@ export const eventOf = (row: unknown): SequencedExecutionEvent => {
     tenantId: stored.tenant_id,
     rootExecutionId: stored.root_execution_id,
     executionId: stored.execution_id,
-    ...(stored.parent_execution_id === null ? {} : { parentExecutionId: stored.parent_execution_id }),
+    ...(stored.parent_execution_id === null
+      ? {}
+      : { parentExecutionId: stored.parent_execution_id }),
     workflow: stored.workflow,
     event,
   };
 };
-

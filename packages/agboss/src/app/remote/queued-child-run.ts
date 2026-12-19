@@ -28,6 +28,8 @@ import { drainRun, outcomeError } from "../../run/execute.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
+import { RunStream } from "../../run/stream/run-stream.js";
+import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import type { AppDeps } from "../app-deps.js";
 import { childStreamConfig } from "./queued-child-stream-config.js";
 import type { ChildRegistry } from "./child-registry.js";
@@ -91,6 +93,25 @@ function runContextOf(
     observability: pii?.observability,
     ...piiKeysOf(pii),
     fingerprintKeys,
+    // the text of a child on another instance is recorded in its tree's stream like its parent's (#1613): the tree's root, not its own id
+    ...(deps.streamRecording === undefined
+      ? {}
+      : {
+          stream: new RunStream(
+            () => undefined,
+            deps.log,
+            { executionId: row.executionId, tenantId: row.tenantId },
+            deps.streamRecording.tapOf(
+              {
+                tenantId: row.tenantId,
+                rootExecutionId: row.rootExecutionId,
+                threadId: run.threadId,
+                workflow: row.rootWorkflow,
+              },
+              pii?.observability ?? NO_OBSERVABILITY_MASK,
+            ),
+          ),
+        }),
   };
 }
 

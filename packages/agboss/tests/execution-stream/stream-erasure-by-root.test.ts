@@ -77,8 +77,12 @@ describe.each([
     const report = await streams.eraseData({ scope: owner, keys: KEYS });
 
     expect(report.erased).toEqual({ execution_stream_heads: 1, execution_stream_events: 1 });
-    expect((await streams.readAfter({ tenantId: "t", rootExecutionId: "root-1" }, 0, 10))?.events).toBeUndefined();
-    expect((await streams.readAfter({ tenantId: "t", rootExecutionId: "root-2" }, 0, 10))?.events).toHaveLength(1);
+    expect(
+      (await streams.readAfter({ tenantId: "t", rootExecutionId: "root-1" }, 0, 10))?.events,
+    ).toBeUndefined();
+    expect(
+      (await streams.readAfter({ tenantId: "t", rootExecutionId: "root-2" }, 0, 10))?.events,
+    ).toHaveLength(1);
   });
 
   it("is erased by its thread's erasure, through its root; another thread's stream stays", async () => {
@@ -91,7 +95,9 @@ describe.each([
     const report = await streams.eraseData({ scope: thread, keys: KEYS });
 
     expect(report.erased).toEqual({ execution_stream_heads: 1, execution_stream_events: 1 });
-    expect(await streams.readAfter({ tenantId: "t", rootExecutionId: "root-2" }, 0, 10)).toMatchObject({
+    expect(
+      await streams.readAfter({ tenantId: "t", rootExecutionId: "root-2" }, 0, 10),
+    ).toMatchObject({
       lastSequence: 1,
     });
   });
