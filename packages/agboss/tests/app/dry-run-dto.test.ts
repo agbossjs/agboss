@@ -5,9 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { synthesizedOutput } from "../../src/app/dry-run-dto.js";
-import { validate } from "../../src/dto/schema.js";
-import { Integer, Text } from "../../src/dto/index.js";
-import { listOf, oneOf } from "../../src/flow/dto-wrappers.js";
+import { Bool, Integer, List, Nested, Text, validate } from "../../src/dto/index.js";
+import { FileDto } from "../../src/dto/standard/file.js";
+import { listOf, oneOf, optional } from "../../src/flow/dto-wrappers.js";
 
 class AlphaDto {
   @Text({ prompt: "a name" })
@@ -46,5 +46,141 @@ describe("#1620 AC2 synthesized outputs", () => {
 
     expect(value).toHaveLength(1);
     expect(validate(BetaDto, value[0])).toBeDefined();
+  });
+});
+
+class Leaf {
+  @Text({ prompt: "a name" })
+  name!: string;
+}
+
+class Rich {
+  @Text({ prompt: "p", example: "an example", default: "a default" })
+  both!: string;
+
+  @Text({ prompt: "p", default: "only default" })
+  withDefault!: string;
+
+  @Text({ prompt: "p", example: "only example", optional: true })
+  optionalExample?: string;
+
+  @Text({ prompt: "p", default: "kept", optional: true })
+  optionalDefault?: string;
+
+  @Text({ prompt: "p", optional: true })
+  bare?: string;
+
+  @List(Text, { prompt: "tags", minItems: 3 })
+  tags!: string[];
+
+  @List(Text, { prompt: "one", minItems: 0, optional: false })
+  one!: string[];
+
+  @List(Leaf, { prompt: "leaves", minItems: 2 })
+  leaves!: Leaf[];
+
+  @List(["red", "green"] as const, { prompt: "colours" })
+  colours!: string[];
+
+  @Nested(Leaf)
+  leaf!: Leaf;
+
+  @Bool()
+  flag!: boolean;
+}
+
+class Holder {
+  @Nested(FileDto)
+  file!: FileDto;
+}
+
+describe("#1620 AC2 the shape of a synthesized value", () => {
+  const value = synthesizedOutput(Rich, "s") as Record<string, unknown>;
+
+  it("AC2: an example, else a default, stands in; an optional field without one is left out", () => {
+    expect(value).toMatchObject({
+      both: "an example",
+      withDefault: "only default",
+      optionalExample: "only example",
+      optionalDefault: "kept",
+    });
+    expect(value).not.toHaveProperty("bare");
+  });
+
+  it("AC2: a list holds minItems elements, at least one; a list of DTOs holds DTOs, of an enum its first value", () => {
+    expect(value.tags).toHaveLength(3);
+    expect(value.one).toHaveLength(1);
+    expect(value.leaves).toHaveLength(2);
+    expect((value.leaves as Leaf[]).every((one) => typeof one.name === "string")).toBe(true);
+    expect(value.colours).toEqual(["red"]);
+    expect((value.leaf as Leaf).name).toEqual(expect.any(String));
+    expect(value.flag).toEqual(expect.any(Boolean));
+    expect(validate(Rich, value)).toBeDefined();
+  });
+
+  it("AC2: the elements of a list are made apart, by their place", () => {
+    const tags = value.tags as string[];
+
+    expect(new Set(tags).size).toBe(3);
+  });
+
+  it("AC2: a file is a tiny inline file of a fixed name and type", () => {
+    const file = (synthesizedOutput(Holder, "s") as { file: Record<string, unknown> }).file;
+
+    expect(file).toEqual(
+      FileDto.fromBytes(new Uint8Array([0x64, 0x72, 0x79]), {
+        mediaType: "application/octet-stream",
+        filename: "dry-run.bin",
+      }),
+    );
+    expect(file).toMatchObject({ filename: "dry-run.bin", mediaType: "application/octet-stream" });
+  });
+
+  it("AC2: an optional output is its inner shape; a list of a oneOf holds its first variant", () => {
+    expect(synthesizedOutput(optional(listOf(Leaf)), "s")).toEqual(
+      synthesizedOutput(listOf(Leaf), "s"),
+    );
+    expect(synthesizedOutput(optional(Leaf), "s")).toEqual(synthesizedOutput(Leaf, "s"));
+    const listed = synthesizedOutput(listOf(oneOf(Leaf, Rich)), "s") as unknown[];
+
+    expect(listed).toHaveLength(1);
+    expect(validate(Leaf, listed[0])).toBeDefined();
+    expect(validate(Leaf, synthesizedOutput(oneOf(Leaf, Rich), "s"))).toBeDefined();
+  });
+
+  it("AC2: the value of a place depends on the seed and on the place, not on the call", () => {
+    expect(synthesizedOutput(Leaf, "a")).toEqual(synthesizedOutput(Leaf, "a"));
+    expect((synthesizedOutput(Leaf, "a") as Leaf).name).not.toBe(
+      (synthesizedOutput(Leaf, "b") as Leaf).name,
+    );
+    const listed = synthesizedOutput(listOf(Leaf), "a") as Leaf[];
+    expect(listed[0]).toEqual((synthesizedOutput(listOf(Leaf), "a") as Leaf[])[0]);
+    expect(listed[0]).not.toEqual(synthesizedOutput(Leaf, "a"));
+  });
+
+  it("AC2: a chain of required DTOs deeper than the limit is cut, not followed for ever", () => {
+    class Link0 {
+      @Text({ prompt: "p" })
+      end!: string;
+    }
+    let Last: new () => object = Link0;
+    for (let level = 1; level <= 14; level += 1) {
+      const Inner = Last;
+      class Link {
+        @Nested(Inner as never)
+        next!: object;
+      }
+      Last = Link;
+    }
+
+    let depth = 0;
+    let at: unknown = synthesizedOutput(Last as never, "s");
+    while (typeof at === "object" && at !== null && "next" in at) {
+      at = (at as { next: unknown }).next;
+      depth += 1;
+    }
+
+    expect(depth).toBe(12);
+    expect(at).toEqual({});
   });
 });

@@ -1,4 +1,12 @@
 import { Integer, Text } from "../../../src/dto/index.js";
+import { currentDryRunScope } from "../../../src/app/dry-run-scope.js";
+import { CostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
+import { ExecutionRecordRepository } from "../../../src/infrastructure/execution-record-contract.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { FileRepository, InlineFileRepository } from "../../../src/infrastructure/file.repository.js";
+import { RateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
+import { FileRedactor } from "../../../src/files/file-redactor.js";
+import { FileTranscriber } from "../../../src/files/file-transcriber.js";
 import {
   Action,
   AllowAmbientEffects,
@@ -36,6 +44,8 @@ export const live = {
   ambient: 0,
   simulated: 0,
   plain: 0,
+  /** What the dry run answered for the stores a probe asked about, by contract name. */
+  probe: {} as Record<string, unknown>,
 };
 
 export function resetLive(): void {
@@ -313,6 +323,36 @@ export class UndeclaredAction {
   }
 }
 
+/** Asks the dry run in progress for the overlay of a few store contracts: what the host answers. */
+@Action({
+  name: "probe-action",
+  description: "Reads what a dry run answers for each store",
+  effect: "read-only",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+})
+export class ProbeAction {
+  execute(): ReceiptDto {
+    const run = currentDryRunScope();
+    const stub = {};
+    const asked: readonly [string, Class][] = [
+      ["ledger", CostLedgerRepository],
+      ["rateLimit", RateLimitRepository],
+      ["transcriber", FileTranscriber],
+      ["redactor", FileRedactor],
+      ["fenced", FencedEffectRepository],
+      ["records", ExecutionRecordRepository],
+      ["files", FileRepository],
+    ];
+    // the inline store first: an overlay once made is the run's for the contract
+    live.probe.inlineFiles = run?.overlay(FileRepository, new InlineFileRepository());
+    for (const [name, contract] of asked) live.probe[name] = run?.overlay(contract, stub);
+    live.probe.fencedAgain = run?.overlay(FencedEffectRepository, stub);
+    return { receiptId: "probe", amount: 1 };
+  }
+}
+
 @Action({
   name: "read-action",
   description: "Looks an order up",
@@ -382,6 +422,7 @@ const ACTIONS = {
   badSimulate: BadSimulateAction,
   read: ReadAction,
   undeclared: UndeclaredAction,
+  probe: ProbeAction,
 } as const;
 
 export type DryKind = keyof typeof ACTIONS;

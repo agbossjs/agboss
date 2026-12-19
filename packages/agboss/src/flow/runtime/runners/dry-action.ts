@@ -1,4 +1,3 @@
-import { currentDryRunScope } from "../../../app/dry-run-scope.js";
 import { synthesizedOutput } from "../../../app/dry-run-dto.js";
 import type { DryStep } from "../../../app/dry-run-step.js";
 import { inComponent } from "../../../app/effect-guard.js";
@@ -25,7 +24,6 @@ export function dryActionOf(
     effect,
     ambient: allowancesOf(node.component).some((one) => one.kind === "ambient-effects"),
     input,
-    mocks: currentDryRunScope()?.options.mocks.actions,
     simulate: instance.simulate === undefined ? undefined : (given) => instance.simulate?.(given),
     execute: () => inComponent(name, effect, () => instance.execute(input)),
     check,

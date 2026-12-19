@@ -9,7 +9,6 @@ import {
   unstubbedWrite,
   type DryRunScope,
 } from "./dry-run-scope.js";
-import type { DryRunMockValue } from "./simulate-types.js";
 
 /**
  * A `@Tool` or `@Action` under a dry run (#1620, ADR-0046): the four tiers in their order. A step
@@ -28,7 +27,6 @@ export interface DryStep {
   /** `@AllowAmbientEffects` on its class: its `execute` may write where nothing sees it. */
   readonly ambient: boolean;
   readonly input: unknown;
-  readonly mocks: Readonly<Record<string, DryRunMockValue>> | undefined;
   /** The step's own `simulate`, when it has one. */
   readonly simulate: ((input: never) => unknown) | undefined;
   readonly execute: () => unknown;

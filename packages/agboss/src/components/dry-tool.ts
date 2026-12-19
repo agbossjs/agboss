@@ -1,4 +1,3 @@
-import { currentDryRunScope } from "../app/dry-run-scope.js";
 import { synthesizedOutput } from "../app/dry-run-dto.js";
 import type { DryStep } from "../app/dry-run-step.js";
 import { inComponent } from "../app/effect-guard.js";
@@ -22,7 +21,6 @@ export const dryToolOf = (
   effect: meta.effect,
   ambient: allowancesOf(handler.constructor as Class).some((one) => one.kind === "ambient-effects"),
   input,
-  mocks: currentDryRunScope()?.options.mocks.tools,
   simulate: handler.simulate === undefined ? undefined : (given) => handler.simulate?.(given),
   execute: (): unknown =>
     inComponent(meta.name, meta.effect, (): unknown => handler.execute(input as never)),

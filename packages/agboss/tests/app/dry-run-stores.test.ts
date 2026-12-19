@@ -74,19 +74,77 @@ describe("#1620 AC1 read-through stores", () => {
   });
 });
 
+const file = (fileId: string, ownerId = "o-1", tenantId = "default") => ({
+  tenantId,
+  fileId,
+  ownerId,
+  mediaType: "text/plain",
+  sha256: `sha-${fileId}`,
+  sizeBytes: 1 as never,
+  createdAt: new Date(0),
+  bytes: new Uint8Array([fileId.length]),
+});
+
 describe("#1620 AC1 read-through files", () => {
   it("AC1: a file a dry run saves is read back by the run and is not in production", async () => {
     const production = new ProductionFiles(new InMemoryDatabase());
     const through = new ReadThroughFileRepository(production);
-    const key = { tenantId: "default", fileId: "f-1" } as never;
 
-    await through.save({
-      ...(key as object),
-      bytes: new Uint8Array([1]),
-      mediaType: "text/plain",
-    } as never);
+    await through.save(file("f-1"));
 
-    expect(await through.findBytes(key)).toEqual(new Uint8Array([1]));
-    expect(await production.findBytes(key)).toBeUndefined();
+    expect(await through.findBytes({ tenantId: "default", fileId: "f-1" })).toEqual(
+      new Uint8Array([3]),
+    );
+    expect(await production.findBytes({ tenantId: "default", fileId: "f-1" })).toBeUndefined();
+  });
+
+  it("AC1: a production file is read through, its metadata too; the run's own wins", async () => {
+    const production = new ProductionFiles(new InMemoryDatabase());
+    await production.save(file("real"));
+    const through = new ReadThroughFileRepository(production);
+    await through.save(file("own"));
+    const key = (fileId: string) => ({ tenantId: "default", fileId });
+
+    expect(await through.findBytes(key("real"))).toEqual(new Uint8Array([4]));
+    expect((await through.findMetadata(key("real")))?.fileId).toBe("real");
+    expect((await through.findMetadata(key("own")))?.sha256).toBe("sha-own");
+    expect(await through.findMetadata(key("own"))).not.toHaveProperty("bytes");
+    expect(await through.findMetadata(key("none"))).toBeUndefined();
+    expect(await through.findBytes(key("none"))).toBeUndefined();
+    expect(await production.findMetadata(key("own"))).toBeUndefined();
+  });
+
+  it("AC1: ping, the completion mark and the sweeps touch nothing of production's", async () => {
+    const production = new ProductionFiles(new InMemoryDatabase());
+    await production.save(file("real"));
+    const through = new ReadThroughFileRepository(production);
+
+    await expect(through.ping()).resolves.toBeUndefined();
+    await expect(
+      through.markOwnerCompleted({ tenantId: "default", ownerId: "o-1" } as never),
+    ).resolves.toBeUndefined();
+    expect(await through.deleteExpired({} as never)).toBe(0);
+    expect(await through.deleteOrphans({} as never)).toBe(0);
+    expect((await production.findMetadata({ tenantId: "default", fileId: "real" }))?.fileId).toBe(
+      "real",
+    );
+  });
+
+  it("AC1: deleting an owner's files removes the run's own of that owner and tenant, never production's or another's", async () => {
+    const production = new ProductionFiles(new InMemoryDatabase());
+    await production.save(file("real"));
+    const through = new ReadThroughFileRepository(production);
+    await through.save(file("mine"));
+    await through.save(file("theirs", "o-2"));
+    await through.save(file("elsewhere", "o-1", "other"));
+
+    await through.deleteByOwner({ tenantId: "default", ownerId: "o-1" });
+
+    const has = async (fileId: string, tenantId = "default") =>
+      (await through.findMetadata({ tenantId, fileId })) !== undefined;
+    expect(await has("mine")).toBe(false);
+    expect(await has("theirs")).toBe(true);
+    expect(await has("elsewhere", "other")).toBe(true);
+    expect(await has("real")).toBe(true);
   });
 });
