@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { AuthModel } from "./openapi-auth.js";
 import { dtoClassSource, dtoFileStem } from "./openapi-dto.js";
 import type { ApiNames, OperationEffect } from "./openapi-effect.js";
@@ -91,7 +93,7 @@ export async function planOpenApi(
   const dir = srcDirOf(graph);
   const agentPath = agentOf(graph, need(options.agent, "--agent <full name>", "openapi")).path;
   const agent = read(root, agentPath);
-  const model = await modelOf(root, name, url, options);
+  const model = await modelOf(root, name, url, options, existsSync(join(root, dir, "config/app.env.ts")));
   const { api, operations, auth, settings, kinds } = model;
   const servicePath = `${dir}/services/${api.module}.service.ts`;
   const project = projectChanges(root, {

@@ -134,7 +134,7 @@ export async function planOpenApiSync(
   const { dir, path: servicePath, provenance: before } = found;
   const source = options.url ?? before.source;
   const made = madeWith(options, before);
-  const model = await modelOf(root, name, source, made);
+  const model = await modelOf(root, name, source, made, existsSync(join(root, dir, "config/app.env.ts")));
   const diff = diffOf(
     before,
     provenanceFor(source, model.document, model.operations, made.operations, made),

@@ -82,7 +82,7 @@ function callsOf(text: string): string[] {
 const generated = async (text: string) => {
   const root = freshRoot("inject");
   writeFiles(root, { "evil.json": text });
-  const model = await modelOf(root, "pets", "evil.json", {});
+  const model = await modelOf(root, "pets", "evil.json", {}, true);
   return [
     ...clientFiles("src/services/pets-api.service.ts", model.api, {
       settings: model.settings,

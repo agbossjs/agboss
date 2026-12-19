@@ -13,7 +13,7 @@ export interface EnvKey {
 export function envKeysOf(
   auth: readonly AuthModel[],
   storage: Names | undefined,
-  baseUrl: ProjectNeeds["baseUrl"],
+  baseUrl: ProjectNeeds["baseUrl"] | undefined,
 ): EnvKey[] {
   const secrets: EnvKey[] = secretsOf(auth).flatMap((a) => [
     { key: a.key, source: `secret(${JSON.stringify(a.variable)})`, import: "secret" as const },
@@ -32,12 +32,17 @@ export function envKeysOf(
           },
         ]),
   ]);
-  const url = {
-    key: baseUrl.key,
-    source: `env(${JSON.stringify(baseUrl.variable)}, { default: ${JSON.stringify(baseUrl.default)} })`,
-    import: "env" as const,
-  };
-  if (storage === undefined) return [url, ...secrets];
+  const url: EnvKey[] =
+    baseUrl === undefined
+      ? []
+      : [
+          {
+            key: baseUrl.key,
+            source: `env(${JSON.stringify(baseUrl.variable)}, { default: ${JSON.stringify(baseUrl.default)} })`,
+            import: "env",
+          },
+        ];
+  if (storage === undefined) return [...url, ...secrets];
   const source = `env("AGBOSS_SQLITE_PATH", { default: ".agboss/${storage.kebab}.sqlite" })`;
-  return [url, ...secrets, { key: "sqlitePath", source, import: "env" as const }];
+  return [...url, ...secrets, { key: "sqlitePath", source, import: "env" as const }];
 }

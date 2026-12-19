@@ -83,8 +83,8 @@ export interface OpenApiModel {
   readonly auth: readonly AuthModel[];
   readonly settings: ApiSettings;
   readonly kinds: ReadonlySet<OperationEffect>;
-  /** The `<NAME>_BASE_URL` variable of the client and its default. */
-  readonly baseUrl: { readonly variable: string; readonly key: string; readonly default: string };
+  /** The `<NAME>_BASE_URL` variable of the client and its default; undefined in a project without `app.env.ts`. */
+  readonly baseUrl: { readonly variable: string; readonly key: string; readonly default: string } | undefined;
 }
 
 /** The model of the document at `source` for the client `name`. */
@@ -93,6 +93,7 @@ export async function modelOf(
   name: string,
   source: string,
   options: OpenApiOptions,
+  withEnv: boolean,
 ): Promise<OpenApiModel> {
   const document = await loadDocument(root, source);
   const chosen = selected(operationsOf(document, options.idempotencyHeader), options.operations);
@@ -118,7 +119,7 @@ export async function modelOf(
     ),
     settings: {
       baseUrl,
-      baseUrlKey: key,
+      baseUrlKey: withEnv ? key : undefined,
       timeoutMs: timeoutOf(options.timeout),
       perOperation: operations.some((op) => op.security !== undefined),
       provenance: provenanceLine(
@@ -126,6 +127,6 @@ export async function modelOf(
       ),
     },
     kinds: new Set(operations.map(effectOf)),
-    baseUrl: { variable: `${base}_BASE_URL`, key, default: baseUrl },
+    baseUrl: withEnv ? { variable: `${base}_BASE_URL`, key, default: baseUrl } : undefined,
   };
 }

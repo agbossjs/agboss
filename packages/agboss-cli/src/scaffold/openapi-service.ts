@@ -1,4 +1,4 @@
-import { camelOfVariable, type AuthModel } from "./openapi-auth.js";
+import { camelOfVariable, secretsOf, type AuthModel } from "./openapi-auth.js";
 import { access, call, comment, entry, importLine } from "./openapi-format.js";
 import {
   PORT_OF,
@@ -57,7 +57,7 @@ function authLine(auth: AuthModel): string {
 function decoratorOf(writes: boolean, names: readonly string[], deps: readonly string[]): string {
   const options: (readonly [string, string])[] = [
     ["effect", writes ? '"writes-external"' : '"reads"'],
-    ["deps", `[${deps.join(", ")}]`],
+    ...(deps.length === 0 ? [] : [["deps", `[${deps.join(", ")}]`] as const]),
     ["injectAs", `[${names.join(", ")}]`],
   ];
   const oneLine = call(0, "@Injectable", [], options);
@@ -68,10 +68,13 @@ function decoratorOf(writes: boolean, names: readonly string[], deps: readonly s
   return ["@Injectable({", ...lines, "})"].join("\n");
 }
 
-const importsOf = (): string =>
+const importsOf = (needsConfig: boolean): string =>
   [
-    importLine(["AllowAmbientEffects", "type InferEnv", "Injectable", "Port"], "@agboss/core"),
-    'import { appEnv } from "../config/app.env.js";',
+    importLine(
+      ["AllowAmbientEffects", ...(needsConfig ? ["type InferEnv"] : []), "Injectable", "Port"],
+      "@agboss/core",
+    ),
+    ...(needsConfig ? ['import { appEnv } from "../config/app.env.js";'] : []),
   ].join("\n");
 
 /** `export class X implements A, B {` — on three lines when it does not fit, as prettier writes it. */
@@ -128,12 +131,30 @@ function oauthMember(auth: AuthModel): string {
 `;
 }
 
+/** The member that says where the API lives: the environment's, or (a project without `app.env.ts`) the document's server. */
+function baseUrlMember(settings: ApiSettings): string {
+  if (settings.baseUrlKey !== undefined)
+    return `  private get baseUrl(): string {\n    return this.config.${settings.baseUrlKey};\n  }`;
+  const line = `  readonly baseUrl = ${JSON.stringify(settings.baseUrl)};`;
+  return line.length <= WIDTH ? line : `  readonly baseUrl =\n    ${JSON.stringify(settings.baseUrl)};`;
+}
+
+/** The constructor: one parameter on a line, more one per line (as prettier writes it). */
+function constructorOf(params: readonly (readonly [string, string])[]): string {
+  const props = params.map(([name, type]) => `private readonly ${name}: ${type}`);
+  if (props.length === 0) return "";
+  return props.length === 1
+    ? `\n  constructor(${props.join("")}) {}\n`
+    : `\n  constructor(\n${props.map((one) => `    ${one},`).join("\n")}\n  ) {}\n`;
+}
+
 /** What the client reads from the project's environment and from the document, besides its credentials. */
 export interface ApiSettings {
   /** The document's server URL: the default of `<NAME>_BASE_URL`. */
   readonly baseUrl: string;
   /** The key in `appEnv`: `petsBaseUrl`. */
-  readonly baseUrlKey: string;
+  /** The key in `appEnv` the base URL is read from; undefined when the project has no `app.env.ts`: the URL is then written in the client. */
+  readonly baseUrlKey: string | undefined;
   /** The longest a call may take, in milliseconds (`--timeout`). */
   readonly timeoutMs: number;
   /** Some operation names its own `security`: a request says which schemes apply. */
@@ -162,22 +183,25 @@ export function serviceSource(
   const writes = ports.some((port) => port.suffix !== "ReadPort");
   const hasTokens = auth.some((one) => one.kind === "oidc");
   const tokenPort = `${api.port}TokenPort`;
+  const needsConfig = settings.baseUrlKey !== undefined || secretsOf(auth).length > 0;
+  const params: (readonly [string, string])[] = [
+    ...(needsConfig ? [["config", "InferEnv<typeof appEnv>"] as const] : []),
+    ...(hasTokens ? [["tokens", tokenPort] as const] : []),
+  ];
   return render("openapi/service.ts.tmpl", {
     provenance: settings.provenance,
     title: api.title,
     source: comment(source),
-    imports: importsOf(),
+    imports: importsOf(needsConfig),
     ports: [
       ...ports.map((port) => `\n${portSource(api, port)}\n`),
       ...(hasTokens ? [`\n${tokenPortSource(api)}\n`] : []),
     ].join(""),
     allowance: JSON.stringify(`Generated OpenAPI HTTP client for ${api.title}`),
-    decorator: decoratorOf(writes, names, hasTokens ? ["appEnv", tokenPort] : ["appEnv"]),
+    decorator: decoratorOf(writes, names, [...(needsConfig ? ["appEnv"] : []), ...(hasTokens ? [tokenPort] : [])]),
     header: headerOf(api.className, names),
-    baseUrl: `  private get baseUrl(): string {\n    return this.config.${settings.baseUrlKey};\n  }`,
-    constructor: hasTokens
-      ? `\n  constructor(\n    private readonly config: InferEnv<typeof appEnv>,\n    private readonly tokens: ${tokenPort},\n  ) {}\n${auth.map(oauthMember).join("")}`
-      : `\n  constructor(private readonly config: InferEnv<typeof appEnv>) {}\n${auth.map(oauthMember).join("")}`,
+    baseUrl: baseUrlMember(settings),
+    constructor: `${constructorOf(params)}${auth.map(oauthMember).join("")}`,
     schemesField: settings.perOperation
       ? "  /** The security schemes that apply to this call; none listed: the document's own. */\n  readonly auth?: readonly string[];\n"
       : "",
