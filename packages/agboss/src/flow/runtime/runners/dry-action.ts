@@ -20,6 +20,7 @@ export function dryActionOf(
   return {
     kind: "action",
     name,
+    component: node.component,
     effect,
     ambient: allowancesOf(node.component).some((one) => one.kind === "ambient-effects"),
     input,

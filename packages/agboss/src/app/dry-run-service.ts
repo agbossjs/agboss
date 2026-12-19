@@ -1,5 +1,6 @@
-import type { Class, Token } from "../components/injection.js";
+import { tokenName, type Class, type Token } from "../components/injection.js";
 import { componentOf } from "../components/metadata.js";
+import { depsOf } from "../a2a/a2a-effect-reach.js";
 import { isWriting, type ServiceEffectClass } from "../components/service-effect.js";
 import {
   currentDryRunScope,
@@ -138,21 +139,25 @@ function isUndeclaredService(token: Token): boolean {
   return source !== undefined && !source.startsWith(FRAMEWORK);
 }
 
+/** The first project service `token` reaches through `deps` that says nothing of its effect, by class; none: `undefined`. */
+const undeclaredOf = new WeakMap<object, string | undefined>();
+
+function undeclaredReachedBy(token: Token, seen: Set<Token> = new Set()): string | undefined {
+  if (seen.has(token)) return undefined;
+  seen.add(token);
+  if (isUndeclaredService(token)) return tokenName(token);
+  for (const dep of depsOf(token)) {
+    const found = undeclaredReachedBy(dep, seen);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /**
- * The service a project class is given when it says nothing of its effect (#1620): in a dry run no call on it is
- * made — `SimulationError.Refused` — since nothing says it does not write. Outside a dry run it is the instance itself.
+ * A dry run never runs a step that reaches a project service saying nothing of its effect (#1620):
+ * nothing says it does not write, so `SimulationError.Refused` stops the run before the step does anything.
  */
-export function refusedUnderDryRun<T>(instance: T, token: Token): T {
-  if (typeof instance !== "object" || instance === null || !isUndeclaredService(token))
-    return instance;
-  return new Proxy(instance, {
-    get(target, property) {
-      const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== "function") return value;
-      return (...args: unknown[]): unknown => {
-        liveSeam("service.undeclared");
-        return (value as (...a: unknown[]) => unknown).apply(target, args);
-      };
-    },
-  });
+export function refuseUndeclaredServices(component: Class): void {
+  if (!undeclaredOf.has(component)) undeclaredOf.set(component, undeclaredReachedBy(component));
+  if (undeclaredOf.get(component) !== undefined) refuseSeam("service.undeclared");
 }

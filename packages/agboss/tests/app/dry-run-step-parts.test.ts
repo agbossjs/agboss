@@ -49,6 +49,7 @@ describe("#1620 a tool as a dry-run step", () => {
       ambient: false,
       input: { id: 1 },
     });
+    expect(step.component).toBe(Stateful);
     expect(step.simulate).toBeUndefined();
     expect(await inStep(() => step.execute())).toBe("ran");
     expect(handler.execute).toHaveBeenCalledWith({ id: 1 });
@@ -123,6 +124,7 @@ describe("#1620 an action as a dry-run step", () => {
       ambient: false,
       input: { id: 1 },
     });
+    expect(step.component).toBe(Stateful);
     expect(step.simulate).toBeUndefined();
     expect(await inStep(() => step.execute())).toBe("ran");
     expect(instance.execute).toHaveBeenCalledWith({ id: 1 });

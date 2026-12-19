@@ -16,11 +16,11 @@ import {
 import {
   dryRunMcp,
   dryRunWrite,
-  refusedUnderDryRun,
+  refuseUndeclaredServices,
   refuseWritingPeer,
 } from "../../src/app/dry-run-service.js";
 import { McpServer, Injectable } from "../../src/components/decorators.js";
-import { InjectionToken } from "../../src/components/injection.js";
+import { InjectionToken, type Class } from "../../src/components/injection.js";
 import { recordComponent } from "../../src/components/metadata.js";
 import { McpServerClient } from "../../src/components/mcp-client.js";
 import { McpTransport } from "../../src/config/mcp-server-config.js";
@@ -227,58 +227,68 @@ describe("#1620 an MCP facade, a peer's wire and an undeclared service", () => {
       "dry run: service.write is not answered by a dry run yet — the run is refused, nothing was called or written",
     );
   });
-
-  it("AC1: an undeclared project service is refused at every call in a dry run, and works outside one", () => {
-    const given = refusedUnderDryRun(new Undeclared(), Undeclared);
-    const poke = vi.spyOn(Undeclared.prototype, "poke");
-
-    expect(given.poke()).toBe("poked");
-    expect(() => inDryRun(scope(), () => given.poke())).toThrow(SimulationError.Refused);
-    expect(poke).toHaveBeenCalledTimes(1);
-    poke.mockRestore();
-  });
-
-  it("AC1: a declared service, a framework service, a value and an instance of no component are as they are", () => {
-    const declared = new Declared();
-    const plain = { look: () => 1 };
-
-    expect(refusedUnderDryRun(declared, Declared)).toBe(declared);
-    expect(refusedUnderDryRun(plain, Object)).toBe(plain);
-    expect(refusedUnderDryRun(plain, "token" as never)).toBe(plain);
-    expect(refusedUnderDryRun(5, Undeclared)).toBe(5);
-    expect(refusedUnderDryRun(null, Undeclared)).toBeNull();
-    const own = refusedUnderDryRun(Object.assign(new Undeclared(), { flag: 7 }), Undeclared);
-    expect(inDryRun(scope(), () => own.flag)).toBe(7);
-  });
 });
 
 describe("#1620 refusals name their seam, and what is no project service goes by", () => {
-  it("AC1: the peer's refusal and the undeclared service's refusal each name their own seam", () => {
+  it("AC1: the peer's refusal names its seam", () => {
     expect(() => {
       inDryRun(scope(), () => {
         refuseWritingPeer(new PeerAgent());
       });
     }).toThrow(expect.objectContaining({ seam: "service.write" }));
-    expect(() =>
-      inDryRun(scope(), () => refusedUnderDryRun(new Undeclared(), Undeclared).poke()),
-    ).toThrow(expect.objectContaining({ seam: "service.undeclared" }));
+  });
+});
+
+class Step {
+  readonly label = "step";
+}
+
+describe("#1620 AC1 a step that reaches a service saying nothing of its effect", () => {
+  /** A class that lists `deps`, as a decorator records them. */
+  const listing = (...deps: unknown[]): Class => {
+    const made = class {
+      readonly label = "listing";
+    };
+    recordComponent(made, { kind: "injectable", meta: { deps: deps as never, effect: "reads" } });
+    return made;
+  };
+
+  it("AC1: it is refused, naming the seam, whether the service is a dep or a dep of a dep", () => {
+    for (const component of [listing(Undeclared), listing(listing(listing(Undeclared)))])
+      expect(() => {
+        refuseUndeclaredServices(component);
+      }).toThrow(expect.objectContaining({ seam: "service.undeclared" }));
   });
 
-  it("AC1: a token that is no class is no service of the project", () => {
-    const instance = { poke: () => "p" };
-
-    expect(refusedUnderDryRun(instance, new InjectionToken<object>("t"))).toBe(instance);
-  });
-
-  it("AC1: an @Injectable that no source is known for is the framework's, not refused", () => {
+  it("AC1: a declared service, an unsourced one, a token and no deps pass; so does a loop of deps", () => {
     class Unsourced {
-      poke(): string {
-        return "p";
-      }
+      readonly label = "unsourced";
     }
     recordComponent(Unsourced, { kind: "injectable", meta: { deps: [] } });
-    const given = new Unsourced();
+    const a = listing();
+    const b = listing(a);
+    recordComponent(a, { kind: "injectable", meta: { deps: [b], effect: "reads" } });
 
-    expect(refusedUnderDryRun(given, Unsourced)).toBe(given);
+    for (const component of [
+      listing(Declared),
+      listing(Unsourced),
+      listing(new InjectionToken<object>("t")),
+      listing(),
+      a,
+      Step,
+    ])
+      expect(() => {
+        refuseUndeclaredServices(component);
+      }).not.toThrow();
+  });
+
+  it("AC1: the answer is the same the second time, and a dep seen twice is one dep", () => {
+    const shared = listing(Declared);
+    const component = listing(shared, shared, Undeclared);
+
+    for (let again = 0; again < 2; again += 1)
+      expect(() => {
+        refuseUndeclaredServices(component);
+      }).toThrow(SimulationError.Refused);
   });
 });

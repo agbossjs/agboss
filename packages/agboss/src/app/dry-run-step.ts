@@ -1,5 +1,7 @@
 import { SimulationError } from "../core/error-families/simulation-errors.js";
 import type { StepEffectClass } from "../components/step-effect.js";
+import type { Class } from "../components/injection.js";
+import { refuseUndeclaredServices } from "./dry-run-service.js";
 import { inComponent } from "./effect-guard.js";
 import {
   currentDryRunScope,
@@ -24,6 +26,8 @@ export interface DryStep {
   /** The step's name: its mock's key and what the report calls it. */
   readonly name: string;
   readonly effect: StepEffectClass | undefined;
+  /** The step's class: what it reaches through `deps` is checked before it runs. */
+  readonly component: Class;
   /** `@AllowAmbientEffects` on its class: its `execute` may write where nothing sees it. */
   readonly ambient: boolean;
   readonly input: unknown;
@@ -96,6 +100,7 @@ export async function dryRunStep(step: DryStep): Promise<unknown> {
     recorded(run, step, "mock", value);
     return value;
   }
+  refuseUndeclaredServices(step.component);
   if (step.effect === "read-only") {
     if (step.ambient)
       run.warn(

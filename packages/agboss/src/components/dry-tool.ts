@@ -18,6 +18,7 @@ export const dryToolOf = (
 ): DryStep => ({
   kind: "tool",
   name: meta.name,
+  component: handler.constructor as Class,
   effect: meta.effect,
   ambient: allowancesOf(handler.constructor as Class).some((one) => one.kind === "ambient-effects"),
   input,

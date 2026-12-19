@@ -19,6 +19,10 @@ import { inStep } from "../helpers/in-step.js";
 const scope = (options: Parameters<typeof resolvedDryRun>[0] = {}) =>
   new DryRunScope({}, resolvedDryRun(options), undefined, () => new Date(0));
 
+class Step {
+  readonly label = "step";
+}
+
 /** A step whose every tier is a spy; `more` changes what a test is about. */
 function stepOf(
   more: Partial<DryStep> = {},
@@ -27,6 +31,7 @@ function stepOf(
   return {
     kind: "action",
     name: "book",
+    component: Step,
     effect: "at-least-once",
     ambient: false,
     input: { id: 1 },
