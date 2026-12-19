@@ -100,7 +100,7 @@ function runContextOf(
           stream: new RunStream(
             () => undefined,
             deps.log,
-            { executionId: row.executionId, tenantId: row.tenantId },
+            {},
             deps.streamRecording.tapOf(
               {
                 tenantId: row.tenantId,
