@@ -21,6 +21,9 @@ import {
 import { LiveDecisionModel, type DecisionService } from "../../src/components/decision-model.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
+import { DecisionError } from "../../src/core/error-families/decision-errors.js";
+import type { DecisionQuestion } from "../../src/llm/decisions.js";
+import { assertMaskable } from "../../src/pii/decision-media-guard.js";
 import { inToolCallFrame, runInFrame } from "../../src/flow/context/frame.js";
 import { ZERO_USAGE } from "../../src/finops/usage.js";
 import type { DecideSpec } from "../../src/llm/gateway.js";
@@ -237,6 +240,95 @@ describe("#1707 AC3: a detector that fails refuses the call; nothing is sent unm
     await expect(askInTool(service, revealing(), refusing)).rejects.toBeInstanceOf(
       PiiError.Refused,
     );
+    expect(service).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1707 review 1: a key is never masked — one the policies would change refuses the call", () => {
+  it("review 1: a PII key two levels deep refuses with PiiError.Refused, nothing sent, the key in no message", async () => {
+    const service = answering();
+    const nested = {
+      state: { customers: { vip: { [EMAIL]: true }, regular: { "bob-id": true } } },
+      questions: { vip: Decision.boolean("Any VIP?") },
+    };
+
+    const error = await askInTool(service, nested, readingOf(emailFinder)).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(PiiError.Refused);
+    expect(JSON.stringify(error)).not.toContain(EMAIL);
+    expect((error as Error).message).not.toContain(EMAIL);
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it("review 1: a choice's option key or a question id that holds a value refuses the same way", async () => {
+    const asked: Readonly<Record<string, DecisionQuestion>>[] = [
+      { vip: Decision.choice("Which?", { [EMAIL]: "this customer", other: "anyone else" }) },
+      { [EMAIL]: Decision.boolean("VIP?") },
+    ];
+    for (const questions of asked) {
+      const service = answering();
+
+      await expect(
+        askInTool(service, { state: "s", questions }, readingOf(emailFinder)),
+      ).rejects.toBeInstanceOf(PiiError.Refused);
+      expect(service).not.toHaveBeenCalled();
+    }
+  });
+
+  it("review 1: keys the policies leave alone go as they are, each distinct key searched once", async () => {
+    const service = answering();
+    const searched: string[] = [];
+    const counting: Finder = (text) => {
+      searched.push(text);
+      return emailFinder(text);
+    };
+
+    await askInTool(
+      service,
+      {
+        state: { rows: [{ id: 1 }, { id: 2 }, { id: 3 }] },
+        questions: { vip: Decision.boolean("VIP?") },
+      },
+      readingOf(counting),
+    );
+
+    expect(service.mock.calls[0]?.[0].request.state).toEqual({
+      rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    });
+    expect(searched.filter((text) => text === "id")).toHaveLength(1);
+  });
+});
+
+describe("#1707 review 2: an image's detail is auto, low or high — any other is no shape the guard knows", () => {
+  const imageWith = (detail: unknown) => ({
+    type: "image_url",
+    image_url: { url: `data:image/png;base64,${B64}`, detail },
+  });
+
+  it("review 2: auto, low and high pass as exempt images; any other detail is refused", () => {
+    for (const detail of ["auto", "low", "high"])
+      expect(() => {
+        assertMaskable([imageWith(detail)]);
+      }, detail).not.toThrow();
+    for (const detail of ["ultra", "", "LOW", 1, null, { level: "low" }])
+      expect(() => {
+        assertMaskable([imageWith(detail)]);
+      }, JSON.stringify(detail)).toThrow(DecisionError.InvalidRequest);
+  });
+
+  it("review 2: a tool's decision with an image of an unknown detail is refused before the service is asked", async () => {
+    const service = answering();
+
+    await expect(
+      askInTool(
+        service,
+        { state: [imageWith("ultra")] as never, questions: { vip: Decision.boolean("VIP?") } },
+        readingOf(emailFinder),
+      ),
+    ).rejects.toBeInstanceOf(DecisionError.InvalidRequest);
     expect(service).not.toHaveBeenCalled();
   });
 });

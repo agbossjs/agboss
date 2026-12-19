@@ -27,7 +27,14 @@ type Plain = Readonly<Record<string, unknown>>;
 const isRecord = (value: unknown): value is Plain =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A decision's image part (`{ type: "image_url", image_url: { url } }`) holding only png, jpeg or webp data. */
+/** The values an image part's `detail` may have (the providers' own): any other is no shape the guard knows (#1707). */
+const IMAGE_DETAILS: ReadonlySet<unknown> = new Set(["auto", "low", "high"]);
+
+/** Whether an image body's `detail` is absent or one of the providers' values. */
+const isKnownDetail = (body: Plain): boolean =>
+  !("detail" in body) || IMAGE_DETAILS.has(body.detail);
+
+/** A decision's image part (`{ type: "image_url", image_url: { url, detail? } }`) holding only png, jpeg or webp data. */
 export function isImagePart(value: unknown): boolean {
   if (!isRecord(value) || value.type !== "image_url" || !isRecord(value.image_url)) return false;
   const { url, ...rest } = value.image_url;
@@ -36,6 +43,7 @@ export function isImagePart(value: unknown): boolean {
     typeof url === "string" &&
     IMAGE_DATA_URL.test(url) &&
     isOnlyDetail &&
+    isKnownDetail(value.image_url) &&
     Object.keys(value).length === 2
   );
 }
@@ -74,7 +82,7 @@ function hasWireValues(type: string, body: Plain, bytes: unknown): boolean {
   if (type === "input_audio") return typeof bytes === "string" && typeof body.format === "string";
   if (!isDataUrl(bytes)) return false;
   if (type === "file") return typeof body.filename === "string";
-  return type !== "image_url" || body.detail === undefined || typeof body.detail === "string";
+  return type !== "image_url" || isKnownDetail(body);
 }
 
 /** The wire shape of a part typed `type`, when its keys and its body's keys are exactly the framework's. */
