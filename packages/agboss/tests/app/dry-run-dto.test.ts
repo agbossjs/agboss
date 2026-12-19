@@ -99,9 +99,12 @@ class Holder {
 }
 
 describe("#1620 AC2 the shape of a synthesized value", () => {
-  const value = synthesizedOutput(Rich, "s") as Record<string, unknown>;
+  /** The value of `Rich`, made in the test that reads it: a mutant that throws is a failed test. */
+  const made = (): Record<string, unknown> =>
+    synthesizedOutput(Rich, "s") as Record<string, unknown>;
 
   it("AC2: an example, else a default, stands in; an optional field without one is left out", () => {
+    const value = made();
     expect(value).toMatchObject({
       both: "an example",
       withDefault: "only default",
@@ -112,6 +115,7 @@ describe("#1620 AC2 the shape of a synthesized value", () => {
   });
 
   it("AC2: a list holds minItems elements, at least one; a list of DTOs holds DTOs, of an enum its first value", () => {
+    const value = made();
     expect(value.tags).toHaveLength(3);
     expect(value.one).toHaveLength(1);
     expect(value.leaves).toHaveLength(2);
@@ -123,6 +127,7 @@ describe("#1620 AC2 the shape of a synthesized value", () => {
   });
 
   it("AC2: the elements of a list are made apart, by their place", () => {
+    const value = made();
     const tags = value.tags as string[];
 
     expect(new Set(tags).size).toBe(3);
