@@ -59,12 +59,9 @@ export function instancePiiOf(
     fallback: seams.piiTestKey,
     isInstanceKeyAllowed: seams.piiInstanceKeys === true,
   });
-  const piiParts = {
-    processEnv: sources.processEnv,
-    fieldKey: piiKey.key,
-    previousFieldKey: piiKey.previousKey,
-    contexts: sources.contexts,
-  };
+  const { processEnv, contexts, clock } = sources;
+  const { key: fieldKey, previousKey: previousFieldKey } = piiKey;
+  const piiParts = { processEnv, fieldKey, previousFieldKey, contexts, clock };
   const mask = applicationPiiMaskOf(assembled, shared, sources.container, piiParts);
   const text = (message: string): string => mask.text(message);
   const logs = new LogPipeline();

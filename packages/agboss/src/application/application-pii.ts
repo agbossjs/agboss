@@ -1,3 +1,4 @@
+import type { Clock } from "../infrastructure/clock.js";
 import type { ApplicationContainer, ContainerOptions } from "../components/container/container.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { observabilityMaskOf, type ObservabilityMask } from "../pii/observability-mask.js";
@@ -110,6 +111,7 @@ export function applicationPiiMaskOf(
     readonly fieldKey: string;
     readonly previousFieldKey?: string | undefined;
     readonly contexts: RuntimeContexts;
+    readonly clock?: Clock | undefined;
   },
 ): ApplicationPiiMask {
   const classes = assembled.piiPolicies;
@@ -127,11 +129,13 @@ export function applicationPiiMaskOf(
     contexts: parts.contexts,
     fieldKey: parts.fieldKey,
     previousFieldKey: parts.previousFieldKey,
+    ...(parts.clock === undefined ? {} : { clock: parts.clock }),
   });
   const sets: PiiPolicySet[] = [own.observed];
   let mask = own.observability;
   return {
     value: (data) => mask.value(data),
+    valueOrThrow: (data) => (mask.valueOrThrow ?? mask.value)(data),
     text: (line) => mask.text(line),
     get isSyncOnly() {
       return mask.isSyncOnly;
@@ -145,7 +149,7 @@ export function applicationPiiMaskOf(
       if (workflow === undefined) return;
       // its observability set: never less for a workflow's excludes (#1150)
       sets.push(workflow.observed);
-      mask = observabilityMaskOf(unionOf(sets), parts.contexts);
+      mask = observabilityMaskOf(unionOf(sets), parts.contexts, parts.clock);
     },
   };
 }
