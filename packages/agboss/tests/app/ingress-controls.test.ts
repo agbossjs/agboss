@@ -107,6 +107,26 @@ describe("#1614 an Ingress instance's controls", () => {
     ).rejects.toBeInstanceOf(ExecutionError.RoleForbidden);
   });
 
+  test("AC1: steer without unpause on an Ingress is not refused for its role, with unpause false too", async ({
+    apps,
+    mockModel,
+  }) => {
+    const { api, ingress } = instancesOf(apps);
+    mockModel(Searcher).thenReturn(callTool(Apply, { text: "job 1" }));
+    const paused = await execute(api, SearchStart, { text: "apply", limit: 7 });
+    const actor = { id: "operator" };
+
+    const plain = await ingress.steer(paused.threadId, { actor, instruction: "go on" });
+    const kept = await ingress.steer(paused.threadId, {
+      actor,
+      instruction: "and on",
+      unpause: false,
+    });
+
+    expect(plain.steerId).toBeDefined();
+    expect(kept.steerId).toBeDefined();
+  });
+
   test("AC4: eraseData on an Ingress opens the job and answers running; a worker's sweep finishes it", async ({
     apps,
     clock,

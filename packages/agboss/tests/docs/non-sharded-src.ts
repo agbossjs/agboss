@@ -996,6 +996,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("default store implementations per contract and the Infrastructure type; DI wiring", [
     "src/infrastructure/contracts.ts",
+    "src/infrastructure/reusable-infrastructure.ts",
   ]),
   ...reviewed("audit event record types, enums and an in-memory audit log repository", [
     "src/infrastructure/execution-audit-log.repository.ts",
