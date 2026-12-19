@@ -111,6 +111,7 @@ export const TIMEOUTS_MS = {
   "cli-eval-shadow": 120_000,
   "cli-eval-gates": 120_000,
   "cli-eval-triage": 120_000,
+  "cli-operator": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
   "cli-raw-console": 120_000,

@@ -9,6 +9,7 @@ import { ApplicationStoppingError, ExecutionCancelledError } from "../../../src/
 import { CheckpointUnsealError, UnsealReason } from "../../../src/app/sealed-checkpointer.js";
 import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
 import { outcomeError, recordFailure } from "../../../src/run/execute.js";
+import { ExecutionPausedError } from "../../../src/app/lease-stopped.js";
 
 const stopping = () => new ApplicationStoppingError({ message: "stopping" });
 
@@ -82,6 +83,19 @@ describe("#1366: the record of a run that failed", () => {
     expect(ended).toBe(undone);
     expect(write).toHaveBeenCalledExactlyOnceWith(undone);
     expect(order).toEqual(["unwind boom", "write"]);
+  });
+
+  it("#1694 a fenced holder's unwind that parks it writes no record: the pause it ends with is the end", async () => {
+    const write = vi.fn(() => Promise.resolve());
+    const parked = new ExecutionPausedError({ message: "parked" });
+    const unwind = vi.fn(() => Promise.resolve(parked));
+    const cancel = new ExecutionCancelledError({ message: "cancelled" });
+
+    const ended = await recordFailure(cancel, write, unwind);
+
+    expect(ended).toBe(parked);
+    expect(unwind).toHaveBeenCalledExactlyOnceWith(cancel);
+    expect(write).not.toHaveBeenCalled();
   });
 
   it("a run handed over writes nothing and undoes nothing: the record stays `running` for the instance that owns it", async () => {
