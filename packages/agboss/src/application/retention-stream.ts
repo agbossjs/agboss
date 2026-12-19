@@ -24,6 +24,9 @@ export const DEFAULT_STREAM_EVENTS = 10_000;
 /** `retention.executionStream` as the options give it. */
 export type ExecutionStreamRetention = Milliseconds | StreamRetention;
 
+/** Whether `value` is a whole number (never a text or a fraction). */
+const isWhole = (value: unknown): value is number => Number.isInteger(value);
+
 /** What is wrong with `retention.executionStream` or `.maxStreamEventsPerTree` (a duration is checked by the caller's own rule), or `undefined`. */
 export function streamRetentionProblem(
   field: "executionStream" | "maxStreamEventsPerTree",
@@ -34,8 +37,7 @@ export function streamRetentionProblem(
   if (field === "executionStream")
     return value === StreamRetention.WhenTreeEnds ? undefined : durationProblem(value);
   const { least, most } = STREAM_EVENTS_RANGE;
-  if (typeof value === "number" && Number.isInteger(value) && value >= least && value <= most)
-    return undefined;
+  if (isWhole(value) && value >= least && value <= most) return undefined;
   return `is ${shownValueOf(value)}, not a whole number from ${String(least)} to ${String(most)}`;
 }
 

@@ -184,7 +184,6 @@ export async function* watchedExecution(
   let identity = await accessChecked(parts, request);
   const wakeUps = await wakeUpsOf(parts, tree);
   let cursor = request.afterSequence;
-  let isFirst = true;
   try {
     while (request.signal?.aborted !== true) {
       const moved = wakeUps.next();
@@ -195,8 +194,7 @@ export async function* watchedExecution(
         await waited(parts, request, moved);
         continue;
       }
-      if (isFirst && isExpired(cursor, slice)) yield expiredAt(request, slice, parts.clock.now());
-      isFirst = false;
+      if (isExpired(cursor, slice)) yield expiredAt(request, slice, parts.clock.now());
       const page = pageOf(slice, cursor, view);
       yield* page.shown;
       cursor = page.cursor;

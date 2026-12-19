@@ -7,7 +7,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ExecutionTimelineEvent } from "@agboss/core";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+  type ExecutionTimelineEvent,
+} from "@agboss/core";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { openExecutionStream, type OpenedExecutionStream } from "@agboss/core/internal";
 import { SqliteStreamApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/stream.application.js";
 import { startInspector, type Inspector } from "../../src/live/inspector.js";
@@ -16,6 +21,7 @@ const CWD = mkdtempSync(join(tmpdir(), "agboss-inspector-"));
 const TREE = { tenantId: "acme", rootExecutionId: "e1", threadId: "thread-1" };
 let opened: OpenedExecutionStream;
 let inspector: Inspector;
+const asked: unknown[] = [];
 
 const eventOf = (event: ExecutionTimelineEvent, at: number) => ({
   at: new Date(Date.UTC(2026, 11, 1, 9, 0, at)).toISOString(),
@@ -46,7 +52,27 @@ beforeAll(async () => {
     ],
     { maxEventsPerTree: 1000, isTerminal: true },
   );
-  inspector = await startInspector(opened, { port: 0 });
+  inspector = await startInspector(opened, {
+    port: 0,
+    list: (query) => {
+      asked.push(query);
+      return Promise.resolve({
+        items: [
+          asFixture<ExecutionHistoryRecord>({
+            executionId: "e1",
+            threadId: "th",
+            tenantId: "acme",
+            workflow: { name: "wf", version: "1" },
+            start: { name: "s" },
+            status: ExecutionHistoryStatus.Finished,
+            startedAt: "2026-12-01T09:00:00.000Z",
+            feedback: [],
+            anomalies: [],
+          }),
+        ],
+      });
+    },
+  });
 });
 
 afterAll(async () => {
@@ -82,6 +108,26 @@ describe("the live inspector (#1613 AC4)", () => {
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     expect(text).toContain("id: 1\nevent: execution-started");
     expect(text).toContain("event: execution-ended");
+  });
+
+  it("AC4: the picker lists the kept executions of a tenant, compact, behind the token", async () => {
+    const refused = await at("/api/executions?tenantId=acme");
+    const listed = await at("/api/executions?tenantId=acme&status=finished", {
+      headers: { authorization: `Bearer ${inspector.token}` },
+    });
+    const bad = await at("/api/executions?status=nonsense", {
+      headers: { authorization: `Bearer ${inspector.token}` },
+    });
+
+    expect(refused.status).toBe(401);
+    expect(listed.status).toBe(200);
+    expect(
+      ((await listed.json()) as { items: { executionId: string }[] }).items.map(
+        (item) => item.executionId,
+      ),
+    ).toEqual(["e1"]);
+    expect(asked).toEqual([{ tenantId: "acme", status: "finished", limit: 100 }]);
+    expect(bad.status).toBe(400);
   });
 
   it("AC4: it only reads, and an unknown execution is 404", async () => {

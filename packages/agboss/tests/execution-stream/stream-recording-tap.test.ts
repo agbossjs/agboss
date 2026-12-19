@@ -104,6 +104,24 @@ describe("the recording of a tree: when it keeps and lets go (#1613)", () => {
     expect(await long.store.deleteExpired(long.clock.now(), () => Promise.resolve(true))).toBe(0);
   });
 
+  it("a stream kept until the tree ends is due at the instant it ended, not before and not never", async () => {
+    const { recording, store, clock } = world({ retention: StreamRetention.WhenTreeEnds });
+    const recorder = await recording.recorderOf(TREE);
+    recorder.record({
+      at: "x",
+      tenantId: "t",
+      rootExecutionId: "root-1",
+      executionId: "root-1",
+      workflow: "w",
+      event: { kind: "execution-ended", status: "finished" },
+    });
+    await recorder.flush();
+
+    expect(await store.deleteExpired(clock.now(), () => Promise.resolve(true))).toBe(0);
+    await clock.advance(ms(1));
+    expect(await store.deleteExpired(clock.now(), () => Promise.resolve(true))).toBe(1);
+  });
+
   it("the thread the tree's own event names is the stream's; the records' answer is asked only when it names none", async () => {
     const { recording, store, asked } = world();
 

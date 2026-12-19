@@ -96,26 +96,34 @@ export interface InMemoryStream {
 
 /** A tree's stream with `events` after its own: sequenced from where it was, trimmed to the cap, its end and expiry as the batch says. */
 function grownStream(
-  previous: InMemoryStream | undefined,
+  found: InMemoryStream | undefined,
   tree: ExecutionStreamTreeKey,
   events: readonly Omit<SequencedExecutionEvent, "sequence">[],
   options: ExecutionStreamAppendOptions,
   max: number,
 ): InMemoryStream {
-  let last = previous?.lastSequence ?? 0;
-  const kept = [...(previous?.events ?? [])];
+  const previous = found ?? {
+    key: tree,
+    firstSequence: 1,
+    lastSequence: 0,
+    isTerminal: false,
+    expiresAt: undefined,
+    events: [],
+  };
+  let last = previous.lastSequence;
+  const kept = [...previous.events];
   for (const event of events) {
     last += 1;
     kept.push(structuredClone({ ...event, sequence: last }));
   }
   const trimmed = Math.max(0, last - max);
   return {
-    key: previous?.key ?? tree,
-    firstSequence: Math.max(previous?.firstSequence ?? 1, trimmed + 1),
+    key: previous.key,
+    firstSequence: Math.max(previous.firstSequence, trimmed + 1),
     lastSequence: last,
     isTerminal: options.isTerminal === true,
-    expiresAt: options.expiresAt?.getTime() ?? previous?.expiresAt,
-    events: kept.filter((event) => event.sequence > trimmed),
+    expiresAt: options.expiresAt?.getTime() ?? previous.expiresAt,
+    events: kept.slice(-max),
   };
 }
 
@@ -142,7 +150,13 @@ export class InMemoryExecutionStreamRepository extends ExecutionStreamRepository
       const max = checkedMaxEvents(options.maxEventsPerTree);
       refusedIfErasedInMemory(this.database, tree, "appendExecutionStream");
       const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-      const grown = grownStream(this.database.executionStreams.get(key), tree, events, options, max);
+      const grown = grownStream(
+        this.database.executionStreams.get(key),
+        tree,
+        events,
+        options,
+        max,
+      );
       this.database.executionStreams.set(key, grown);
       for (const wake of this.database.executionStreamWatchers.get(key) ?? []) wake();
       return grown.lastSequence;

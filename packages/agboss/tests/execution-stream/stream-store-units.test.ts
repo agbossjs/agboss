@@ -149,6 +149,14 @@ describe("the SQLite execution stream store (#1613)", () => {
     expect(rows("SELECT count(*) AS n FROM execution_stream_events")).toEqual([{ n: 3 }]);
   });
 
+  it("an event row with a column of the wrong type is unreadable, naming what it was", async () => {
+    const { store, connection } = sqlite();
+    await store.appendBatch(TREE, deltas(TREE, 1), capped(10));
+    connection.database.prepare("UPDATE execution_stream_events SET workflow = x'00'").run();
+
+    await expect(store.readAfter(KEY, 0, 10)).rejects.toThrow(/execution stream event/u);
+  });
+
   it("an event row whose JSON names no kind is unreadable, naming what it was", async () => {
     const { store, connection } = sqlite();
     await store.appendBatch(TREE, deltas(TREE, 1), capped(10));

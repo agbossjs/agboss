@@ -11,19 +11,17 @@ import type {
  * that it waits and how many answers it waits for, never why the framework holds it.
  */
 function isClientKind(kind: ExecutionTimelineEvent["kind"]): boolean {
-  switch (kind) {
-    case "cursor-expired":
-    case "execution-started":
-    case "text-delta":
-    case "discarded":
-    case "tool-call":
-    case "execution-paused":
-    case "execution-resumed":
-    case "execution-ended":
-      return true;
-    default:
-      return false;
-  }
+  const kinds: readonly ExecutionTimelineEvent["kind"][] = [
+    "cursor-expired",
+    "execution-started",
+    "text-delta",
+    "discarded",
+    "tool-call",
+    "execution-paused",
+    "execution-resumed",
+    "execution-ended",
+  ];
+  return kinds.includes(kind);
 }
 
 /** The event as a client sees it, or `undefined` when a client does not see it. */

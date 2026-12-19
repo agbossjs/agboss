@@ -127,7 +127,11 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
       positionals: "<executionId>",
       options: [
         TENANT,
-        text("after", "<seq>", "yield the events after this sequence (default 0: the whole buffer)"),
+        text(
+          "after",
+          "<seq>",
+          "yield the events after this sequence (default 0: the whole buffer)",
+        ),
         flag("no-follow", "print what is buffered and return, without waiting for the end"),
         ...OPERATOR_BASE,
       ],

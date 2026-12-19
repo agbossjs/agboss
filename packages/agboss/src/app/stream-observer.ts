@@ -153,15 +153,18 @@ export class ExecutionStreamObserver implements ExecutionObserver {
     return `${event.executionId}\u0000${event.step.idempotencyKey}`;
   }
 
-  async #stepEnded(event: NodeEvent, decision?: string): Promise<void> {
+  async #stepEnded(
+    event: NodeEvent & { readonly costUsd?: number },
+    decision?: string,
+  ): Promise<void> {
     const began = this.#started.get(this.#key(event));
     this.#started.delete(this.#key(event));
     await this.#record(event, {
       kind: "step-ended",
       step: stepOf(event),
       ...(decision === undefined ? {} : { decision }),
-      // a node's end event carries no spend: the ledger and the record have it, the stream tells when and how long
-      costUsd: 0,
+      // its spend when the event says it — never 0 for a step whose spend is not known (#1613)
+      ...(event.costUsd === undefined ? {} : { costUsd: event.costUsd }),
       durationMs:
         began === undefined ? 0 : Math.max(0, this.recording.clock.now().getTime() - began),
     });

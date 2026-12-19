@@ -235,6 +235,21 @@ describe("watchExecution (#1613)", () => {
     );
   });
 
+  it("AC3: a reader that falls behind the buffer while it follows is told too, not left with a silent gap", async () => {
+    const { streams, watch, clock } = world();
+    await streams.appendBatch(TREE, writes(3), capped(50));
+    const reading = drained(watch({ afterSequence: 1 }));
+    await tick();
+    await clock.advance(WATCH_POLL);
+
+    await streams.appendBatch(TREE, writes(100, 4), capped(50, { isTerminal: true }));
+    await tick();
+    await clock.advance(WATCH_POLL);
+
+    const kinds = (await reading).map((event) => event.event.kind);
+    expect(kinds.filter((kind) => kind === "cursor-expired")).toHaveLength(1);
+  });
+
   it("AC3: a cursor right before the buffer, or at 0, is no expiry: nothing was missed that the cursor held", async () => {
     const { streams, watch } = world();
     await streams.appendBatch(TREE, writes(100), capped(50, { isTerminal: true }));

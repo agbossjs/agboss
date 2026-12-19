@@ -49,7 +49,8 @@ export type ExecutionTimelineEvent =
       readonly kind: "step-ended";
       readonly step: StepRecord;
       readonly decision?: string;
-      readonly costUsd: number;
+      /** The step's own spend, when it is known; absent otherwise, never 0 (#1613). */
+      readonly costUsd?: number;
       readonly durationMs: number;
       readonly errorCode?: string;
     }

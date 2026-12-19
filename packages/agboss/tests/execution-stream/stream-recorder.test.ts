@@ -61,6 +61,27 @@ describe("StreamRecorder (#1613)", () => {
     expect((await stored()).map(textOf)).toEqual(["Hello"]);
   });
 
+  it("a window cut short by another event does not cut the next window short", async () => {
+    const { recorder, clock, stored } = world();
+
+    recorder.record(delta(TREE, "a"));
+    recorder.record(ended("child-1"));
+    recorder.record(delta(TREE, "b"));
+    await settled();
+
+    expect((await stored()).map((event) => event.event.kind)).toEqual([
+      "text-delta",
+      "execution-ended",
+    ]);
+    await clock.advance(COALESCE_WINDOW);
+    await settled();
+    expect((await stored()).map((event) => event.event.kind)).toEqual([
+      "text-delta",
+      "execution-ended",
+      "text-delta",
+    ]);
+  });
+
   it("a delta of another step starts another event", async () => {
     const { recorder, stored } = world();
     const other = delta(TREE, "b");
@@ -116,6 +137,16 @@ describe("StreamRecorder (#1613)", () => {
       [1, "text-delta"],
       [2, "tool-call"],
     ]);
+  });
+
+  it("the root's end closes the stream when it is written in one batch with the text before it", async () => {
+    const { recorder, store } = world();
+
+    recorder.record(delta(TREE, "last words"));
+    recorder.record(ended());
+    await recorder.flush();
+
+    expect((await store.readAfter(KEY, 0, 10))?.isTerminal).toBe(true);
   });
 
   it("the root's end closes the stream and sets its expiry from the retention; a child's end does not", async () => {

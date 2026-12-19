@@ -17,15 +17,39 @@ ul{padding:0;margin:0}
 <h1>Live timeline</h1>
 <form id="f"><input id="id" placeholder="execution id" required>
 <input id="tenant" placeholder="tenant (default)"><button>Follow</button></form>
-<p id="state" class="muted">Name an execution to follow.</p>
+<p><button id="list" type="button">List the kept executions of the tenant</button></p>
+<ul id="picker"></ul>
+<p id="state" class="muted">Name an execution to follow, or list the kept ones.</p>
 <div id="text" class="text"></div>
 <ul id="events"></ul>
 <script>
-const token = ${JSON.stringify(token)};
+${pageScript(token)}</script></body></html>`;
+
+/** The page's script: the picker of the kept executions, and the follow of one execution's stream. */
+const pageScript = (token: string): string => `const token = ${JSON.stringify(token)};
 const events = document.getElementById("events");
 const text = document.getElementById("text");
 const state = document.getElementById("state");
 let source;
+document.getElementById("list").addEventListener("click",async()=>{
+  const tenant=document.getElementById("tenant").value.trim();
+  const query=new URLSearchParams({token});
+  if(tenant)query.set("tenantId",tenant);
+  const answer=await fetch("/api/executions?"+query);
+  const picker=document.getElementById("picker");
+  picker.replaceChildren();
+  if(!answer.ok){state.textContent="The executions could not be listed.";return;}
+  const {items}=await answer.json();
+  if(items.length===0)state.textContent="No kept execution: the application keeps none (retention.executionRecords), or the tenant has none.";
+  for(const item of items){
+    const li=document.createElement("li");
+    const pick=document.createElement("button");
+    pick.type="button";
+    pick.textContent=item.executionId+"  "+item.status+"  "+item.workflow;
+    pick.addEventListener("click",()=>{document.getElementById("id").value=item.executionId;});
+    li.append(pick);picker.append(li);
+  }
+});
 function add(line){const li=document.createElement("li");li.textContent=line;events.append(li);}
 document.getElementById("f").addEventListener("submit",(submit)=>{
   submit.preventDefault();
@@ -47,4 +71,4 @@ document.getElementById("f").addEventListener("submit",(submit)=>{
   });
   source.addEventListener("error",()=>{state.textContent="Disconnected or refused; the page reconnects from the last event.";});
 });
-</script></body></html>`;
+`;

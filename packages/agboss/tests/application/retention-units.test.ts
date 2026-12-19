@@ -142,7 +142,7 @@ describe("#1613: the execution stream's retentions", () => {
     expect(assembledRetentionsOf(retentionOf(undefined)).maxStreamEventsPerTree).toBe(10_000);
     for (const ok of [100, 100_000, 5000])
       expect(retentionViolations("app", { maxStreamEventsPerTree: ok })).toEqual([]);
-    for (const bad of [99, 100_001, 1.5, "many", -5, Number.NaN])
+    for (const bad of [99, 100_001, 1.5, 100.5, "many", "500", -5, Number.NaN])
       expect(messagesOf("app", { maxStreamEventsPerTree: bad })).toEqual([
         expect.stringContaining("its retention.maxStreamEventsPerTree is "),
       ]);

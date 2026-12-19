@@ -5,7 +5,7 @@
 import { describe, expect } from "vitest";
 import { ExecutionStreamRepository } from "../../src/infrastructure/execution-stream.repository.js";
 import { streamWith, testWith } from "../../src/testing/index.js";
-import { ms } from "../../src/units/index.js";
+import { ms, usd } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import {
   RecordedAgent,
@@ -87,6 +87,31 @@ describe("an application that records its streams (#1613)", () => {
 
       expect(client.map((event) => event.event.kind)).not.toContain("step-started");
       expect(later).toEqual(client.slice(1).map((event) => event.sequence));
+    },
+  );
+});
+
+describe("a step's spend in the stream (#1613)", () => {
+  recorded(
+    "the operator view says what an agent's step spent, from its own usage; the client view never says it",
+    async ({ app, mockModel }) => {
+      mockModel(RecordedAgent).thenReturn(streamWith(SAID, { cost: usd(0.002) }));
+
+      const result = await execute(app, RecordedStart, { text: "Q" });
+      const operator = [];
+      for await (const event of app.watchExecution(result.executionId, { follow: false }))
+        operator.push(event);
+      const client = [];
+      for await (const event of app.watchExecution(result.executionId, {
+        follow: false,
+        view: "client",
+      }))
+        client.push(event);
+
+      const ended = operator.filter((event) => event.event.kind === "step-ended");
+      expect(ended).toHaveLength(1);
+      expect(ended[0]?.event).toHaveProperty("costUsd", 0.002);
+      expect(JSON.stringify(client)).not.toContain("costUsd");
     },
   );
 });

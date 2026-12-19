@@ -97,7 +97,7 @@ describe("the execution stream's observer (#1613)", () => {
     await observer.onExecutionPause(ev(base({ pending: [{}] })));
 
     const events = (await read()).map((entry) => entry.event);
-    expect(events).toEqual([
+    expect(events).toStrictEqual([
       {
         kind: "execution-paused",
         isHeld: true,
@@ -172,7 +172,7 @@ describe("the execution stream's observer (#1613)", () => {
     await observer.onRouterStart(ev({ ...base(), step: step("k2") }));
     await observer.onActionStart(ev({ ...base(), step: step("k3") }));
     await clock.advance(ms(250));
-    await observer.onAgentEnd(ev({ ...base(), step: step("k1") }));
+    await observer.onAgentEnd(ev({ ...base(), step: step("k1"), costUsd: 0.0042 }));
     await observer.onRouterEnd(
       ev({ ...base(), step: step("k2"), output: { route: "support-agent", reason: "r" } }),
     );
@@ -189,21 +189,19 @@ describe("the execution stream's observer (#1613)", () => {
     expect(events[3]).toStrictEqual({
       kind: "step-ended",
       step: step("k1"),
-      costUsd: 0,
+      costUsd: 0.0042,
       durationMs: 250,
     });
     expect(events[4]).toStrictEqual({
       kind: "step-ended",
       step: step("k2"),
       decision: "support-agent",
-      costUsd: 0,
       durationMs: 250,
     });
     expect(events[5]).toMatchObject({ kind: "step-ended", durationMs: 250 });
     expect(events[6]).toStrictEqual({
       kind: "step-ended",
       step: step("never-started"),
-      costUsd: 0,
       durationMs: 0,
     });
   });
@@ -223,6 +221,21 @@ describe("the execution stream's observer (#1613)", () => {
     expect(ended.map((entry) => (entry.event as { durationMs: number }).durationMs)).toEqual([
       50, 150, 0,
     ]);
+  });
+
+  it("a step's spend is told when its end says it, a known zero too, and left out when it does not — never 0 for not known", async () => {
+    const { observer, read } = world();
+
+    await observer.onAgentEnd(ev({ ...base(), step: step("a"), costUsd: 0.5 }));
+    await observer.onRouterEnd(
+      ev({ ...base(), step: step("b"), output: { route: "r", reason: "" }, costUsd: 0 }),
+    );
+    await observer.onActionEnd(ev({ ...base(), step: step("c"), output: {} }));
+
+    const ended = (await read()).map((entry) => entry.event as { costUsd?: number });
+    expect(ended[0]).toHaveProperty("costUsd", 0.5);
+    expect(ended[1]).toHaveProperty("costUsd", 0);
+    expect(ended[2]).not.toHaveProperty("costUsd");
   });
 
   it("a tool's end tells whether its result was cut", async () => {
@@ -245,7 +258,7 @@ describe("the execution stream's observer (#1613)", () => {
     );
     await observer.onExecutionSteered(ev(base({ steerId: "s2", outcome: SteerOutcome.Consumed })));
 
-    expect((await read()).map((entry) => entry.event)).toEqual([
+    expect((await read()).map((entry) => entry.event)).toStrictEqual([
       {
         kind: "execution-steered",
         steerId: "s1",

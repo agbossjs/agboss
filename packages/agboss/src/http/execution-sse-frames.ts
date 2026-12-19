@@ -111,17 +111,16 @@ export async function openedSse(
   clock: Clock,
 ): Promise<OpenedSse> {
   const first = events.next();
+  // `undefined`: the stream is open (it read, or it only waits); an object: the first read failed
   const settled = first.then(
-    () => ({ isFailed: false as const }),
-    (error: unknown) => ({ isFailed: true as const, error }),
+    () => undefined,
+    (error: unknown) => ({ error }),
   );
   const stop = new AbortController();
-  const waited = clock
-    .sleep(SSE_OPEN_GRACE, stop.signal)
-    .then(() => ({ isFailed: false as const }));
+  const waited = clock.sleep(SSE_OPEN_GRACE, stop.signal).then(() => undefined);
   const winner = await Promise.race([settled, waited]);
   stop.abort();
-  if (!winner.isFailed) return { events, first };
+  if (winner === undefined) return { events, first };
   const refusal = refusalOf(winner.error);
   if (refusal === undefined) throw winner.error;
   return { refusal };

@@ -2,6 +2,7 @@ import { openExecutionStream } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { textOption, type CommandContext } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
+import { openLocalOperatorSurface } from "../operator/local-surface.js";
 import { startInspector, type Inspector } from "./inspector.js";
 
 /** The inspector's default port. */
@@ -36,7 +37,12 @@ export async function startedInspector(
     context.warn(
       `${opened.application} does not record execution streams: set @Application({ retention: { executionStream } }) for the inspector to have anything to follow`,
     );
-  const inspector = await startInspector(opened, { port });
+  // the picker lists the kept executions as `agboss executions list` does: read-only, no build registered
+  const surface = await openLocalOperatorSurface(context, { registersBuild: false });
+  const inspector = await startInspector(opened, {
+    port,
+    list: (query) => surface.listExecutions(query),
+  });
   context.io.stderr.write(
     `inspector: ${inspector.url}   (the token is in the URL; Ctrl+C to stop)\n`,
   );
@@ -44,6 +50,7 @@ export async function startedInspector(
     ...inspector,
     close: async () => {
       await inspector.close();
+      await surface.close();
       await opened.close();
     },
   };

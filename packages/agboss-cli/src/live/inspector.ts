@@ -2,6 +2,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { serveExecutionSse, type OpenedExecutionStream } from "@agboss/core/internal";
+import { ExecutionHistoryStatus, type ExecutionHistoryRecord, type Page } from "@agboss/core";
+import { compactExecutionOf } from "../operator/compact-execution.js";
 import { inspectorPage } from "./inspector-page.js";
 
 /**
@@ -10,6 +12,13 @@ import { inspectorPage } from "./inspector-page.js";
  * streams of the application as server-sent events and a page that follows one. Nothing is served without the token (`401`),
  * nothing for a `Host` that is not its own (`403`), no CORS header is ever sent, and it only reads: it answers GET.
  */
+
+/** The kept executions the picker lists (#1613): the records `agboss executions list` reads. */
+export type ExecutionLister = (query: {
+  readonly tenantId?: string;
+  readonly status?: ExecutionHistoryStatus;
+  readonly limit: number;
+}) => Promise<Page<ExecutionHistoryRecord>>;
 
 /** The running inspector. */
 export interface Inspector {
@@ -68,10 +77,39 @@ function page(response: ServerResponse, token: string): void {
   response.end(inspectorPage(token));
 }
 
+/** The picker's list: the kept executions of a tenant, compact, newest page first; with no records kept, none. */
+async function listed(
+  list: ExecutionLister | undefined,
+  url: URL,
+  response: ServerResponse,
+): Promise<void> {
+  const tenantId = url.searchParams.get("tenantId") ?? undefined;
+  const given = url.searchParams.get("status") ?? undefined;
+  const status = Object.values(ExecutionHistoryStatus).find((one) => one === given);
+  if (given !== undefined && status === undefined) {
+    response.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+    response.end('{"error":"status is one of the history statuses"}');
+    return;
+  }
+  try {
+    const page = await (list?.({
+      ...(tenantId === undefined ? {} : { tenantId }),
+      ...(status === undefined ? {} : { status }),
+      limit: 100,
+    }) ?? Promise.resolve({ items: [] }));
+    response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ items: page.items.map(compactExecutionOf) }));
+  } catch {
+    // the page names no cause: a store's message is not a thing to show a browser
+    response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+    response.end('{"error":"the executions could not be listed"}');
+  }
+}
+
 /** The answer to one request. */
 function answer(
   opened: OpenedExecutionStream,
-  settings: { readonly port: number; readonly token: string },
+  settings: { readonly port: number; readonly token: string; readonly list?: ExecutionLister },
   request: IncomingMessage,
   response: ServerResponse,
 ): void {
@@ -83,6 +121,10 @@ function answer(
   }
   if (url.pathname === "/") {
     page(response, settings.token);
+    return;
+  }
+  if (url.pathname === "/api/executions") {
+    void listed(settings.list, url, response);
     return;
   }
   const found = STREAM.exec(url.pathname);
@@ -101,9 +143,13 @@ function answer(
 /** The server of `opened`'s streams on `port` (0: a free one). */
 export async function startInspector(
   opened: OpenedExecutionStream,
-  options: { readonly port: number },
+  options: { readonly port: number; readonly list?: ExecutionLister },
 ): Promise<Inspector> {
-  const settings = { port: options.port, token: randomBytes(32).toString("hex") };
+  const settings = {
+    port: options.port,
+    list: options.list,
+    token: randomBytes(32).toString("hex"),
+  };
   const server: Server = createServer((request, response) => {
     answer(opened, settings, request, response);
   });

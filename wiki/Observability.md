@@ -537,7 +537,7 @@ order, under the one deadline of a walk: a detector that fails or is late leaves
 sentence, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
 nothing until the checks passed, and then the answer once; a retracted attempt leaves a `discarded` event if any of its text
 was written. No actor is ever in a stream row, so an actor's anonymisation never rewrites one. The other events are what an
-observer hears (already masked) — a step's end carries its duration, not its spend.
+observer hears (already masked) — a step's end carries its duration and, when its own usage records say it (an agent, a model router), its spend `costUsd`: absent when it is not known, never `0`, and only in the operator view.
 
 **Erasure reaches it.** `execution_stream_heads` and `execution_stream_events` are in the data map (deleted by tenant,
 owner, thread and root), every write and every read looks at the tree's `erased_at` inside its own transaction, so a late
@@ -545,8 +545,7 @@ writer of an erased tree is refused (`ExecutionError.Erased`) and nothing of it 
 woken and told. See [Erasure](Erasure#the-execution-stream-1613).
 
 The inspector (`agboss dev --inspect`, `agboss hub ui --live`) is a server on 127.0.0.1 only behind a random token, read-only
-and with no CORS header. It follows an execution you name: listing the executions that run needs a store call the contract
-does not have (a spec question), so the page asks for an id.
+and with no CORS header. It follows an execution you name, or one picked from the kept executions of a tenant (`/api/executions`, read like `agboss executions list`: it needs `retention.executionRecords`).
 
 ## Registering an observer
 
