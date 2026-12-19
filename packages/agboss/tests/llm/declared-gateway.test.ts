@@ -4,7 +4,10 @@
  * not affected.
  */
 import { describe, expect, it, vi } from "vitest";
+import { CostSource, ZERO_USAGE } from "../../src/finops/usage.js";
+import type { DecisionOutcome } from "../../src/llm/decision-response.js";
 import { Decision } from "../../src/llm/decisions.js";
+import { usd } from "../../src/units/index.js";
 import { declaredFeaturesGateway } from "../../src/llm/features/declared-gateway.js";
 import { questionsOf } from "../../src/llm/features/feature-request.js";
 import { defineFeatures, joinFeatures } from "../../src/llm/features/feature-set.js";
@@ -16,12 +19,22 @@ const tone = defineFeatures({
 });
 const other = defineFeatures({ features: { c: Decision.boolean("c?") } });
 
+const outcome: DecisionOutcome = {
+  answers: {},
+  usage: {
+    caller: "judge:j",
+    model: "m",
+    provider: "p",
+    ...ZERO_USAGE,
+    costUsd: usd(0),
+    costSource: CostSource.Api,
+  },
+};
+
 const gatewayOf = () => {
-  const decide = vi.fn((_spec: DecideSpec) => Promise.resolve({ answers: {}, usage: {} as never }));
-  return {
-    decide,
-    gateway: { decide, chatModel: vi.fn(), routeTo: vi.fn() } as unknown as ModelGateway,
-  };
+  const decide = vi.fn((_spec: DecideSpec) => Promise.resolve(outcome));
+  const gateway: ModelGateway = { decide, chatModel: vi.fn(), routeTo: vi.fn() };
+  return { decide, gateway };
 };
 const specOf = (features: Parameters<typeof questionsOf>[0]): DecideSpec => ({
   caller: "judge:j",
@@ -68,7 +81,7 @@ describe("#1703: declaredFeaturesGateway", () => {
   });
 
   it("a gateway that decides nothing is left as it is", () => {
-    const bare = { chatModel: vi.fn(), routeTo: vi.fn() } as unknown as ModelGateway;
+    const bare: ModelGateway = { chatModel: vi.fn(), routeTo: vi.fn() };
     expect(declaredFeaturesGateway(bare, [tone])).toBe(bare);
   });
 });
