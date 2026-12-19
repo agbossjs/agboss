@@ -8,19 +8,37 @@ describe("printable (#1613 AC4)", () => {
   });
 
   it.each([
-    ["\u0000", "\\x00"],
-    ["\u0008", "\\x08"],
-    ["\u000b", "\\x0b"],
-    ["\r", "\\x0d"],
-    ["\u001b", "\\x1b"],
-    ["\u001f", "\\x1f"],
-    ["\u007f", "\\x7f"],
-    ["\u0080", "\\x80"],
-    ["\u009b", "\\x9b"],
-    ["\u009f", "\\x9f"],
+    ["\u0000", "\\u{0}"],
+    ["\u0008", "\\u{8}"],
+    ["\u000b", "\\u{b}"],
+    ["\r", "\\u{d}"],
+    ["\u001b", "\\u{1b}"],
+    ["\u001f", "\\u{1f}"],
+    ["\u007f", "\\u{7f}"],
+    ["\u0080", "\\u{80}"],
+    ["\u009b", "\\u{9b}"],
+    ["\u009f", "\\u{9f}"],
   ])("writes the control %j as %s, at both ends of every range", (control, shown) => {
     expect(printable(`a${control}b`)).toBe(`a${shown}b`);
   });
+
+  it.each([
+    ["\u202e", "\\u{202e}"],
+    ["\u202a", "\\u{202a}"],
+    ["\u2066", "\\u{2066}"],
+    ["\u2069", "\\u{2069}"],
+    ["\u200b", "\\u{200b}"],
+    ["\u200d", "\\u{200d}"],
+    ["\ufeff", "\\u{feff}"],
+    ["\u00ad", "\\u{ad}"],
+    ["\u2028", "\\u{2028}"],
+    ["\u2029", "\\u{2029}"],
+  ])(
+    "writes the format or separator character %j as %s: bidi overrides, zero-width, BOM, soft hyphen, line and paragraph separators",
+    (found, shown) => {
+      expect(printable(`a${found}b`)).toBe(`a${shown}b`);
+    },
+  );
 
   it("leaves the characters next to the ranges: U+0009, U+000a, U+0020, U+00a0", () => {
     expect(printable("\t\n \u00a0")).toBe("\t\n \u00a0");
@@ -29,6 +47,8 @@ describe("printable (#1613 AC4)", () => {
   it("makes every string of a value printable, keys too, and leaves the rest as it is", () => {
     const value = { "k\u001b": ["a\u0007", { n: 1, ok: true, none: null }] };
 
-    expect(printableDeep(value)).toEqual({ "k\\x1b": ["a\\x07", { n: 1, ok: true, none: null }] });
+    expect(printableDeep(value)).toEqual({
+      "k\\u{1b}": ["a\\u{7}", { n: 1, ok: true, none: null }],
+    });
   });
 });

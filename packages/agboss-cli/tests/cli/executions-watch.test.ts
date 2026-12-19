@@ -77,6 +77,21 @@ beforeAll(async () => {
     ],
     { maxEventsPerTree: 1000, isTerminal: true },
   );
+  // bidi, zero-width and separators: they reorder or hide what an operator reads
+  await opened.streams.appendBatch(
+    { ...TREE, rootExecutionId: "e3" },
+    [
+      {
+        ...eventOf({ kind: "text-delta", step, delta: "pay\u202egnp.exe \u200bok\u2028done" }, 1),
+        rootExecutionId: "e3",
+      },
+      {
+        ...eventOf({ kind: "tool-call", step, tool: "a\u202eb\u200bc\u2029d" }, 2),
+        rootExecutionId: "e3",
+      },
+    ],
+    { maxEventsPerTree: 1000, isTerminal: true },
+  );
   await opened.close();
 });
 
@@ -138,9 +153,32 @@ describe("agboss executions watch (#1613 AC4)", () => {
       expect(call.stdout).not.toContain(control);
       expect(call.stderr).not.toContain(control);
     }
-    expect(call.stdout).toContain("ok\\x1b[2J\\x1b]52;c;Zm9v\\x07 \\x0d\\x9b31m end\n");
-    expect(call.stdout).toContain("tool evil\\x1b]8;;http://x\\x07tool");
-    expect(call.stdout).toContain("(x\\x1b[31m)");
+    expect(call.stdout).toContain("ok\\u{1b}[2J\\u{1b}]52;c;Zm9v\\u{7} \\u{d}\\u{9b}31m end\n");
+    expect(call.stdout).toContain("tool evil\\u{1b}]8;;http://x\\u{7}tool");
+    expect(call.stdout).toContain("(x\\u{1b}[31m)");
+  });
+
+  it("AC4: text mode writes no bidi override, zero-width character or line separator a stranger said, in a delta or in an event field", async () => {
+    const call = await agboss(
+      [
+        "executions",
+        "watch",
+        "e3",
+        "--tenant",
+        "acme",
+        "--application",
+        APPLICATION,
+        "--no-follow",
+      ],
+      CWD,
+      ENV,
+    );
+
+    expect(call.code).toBe(0);
+    for (const found of ["\u202e", "\u200b", "\u2028", "\u2029", "\u2066", "\ufeff"])
+      expect(call.stdout).not.toContain(found);
+    expect(call.stdout).toContain("pay\\u{202e}gnp.exe \\u{200b}ok\\u{2028}done");
+    expect(call.stdout).toContain("tool a\\u{202e}b\\u{200b}c\\u{2029}d");
   });
 
   it("AC4: --json is JSON, in which the controls are escapes already", async () => {
