@@ -1,6 +1,6 @@
 import { tokenName, type Class, type Token } from "../components/injection.js";
 import { componentOf } from "../components/metadata.js";
-import { depsOf } from "../a2a/a2a-effect-reach.js";
+import { declarationOf } from "../flow/decorators/declaration.js";
 import { isWriting, type ServiceEffectClass } from "../components/service-effect.js";
 import {
   currentDryRunScope,
@@ -139,6 +139,13 @@ function isUndeclaredService(token: Token): boolean {
   return source !== undefined && !source.startsWith(FRAMEWORK);
 }
 
+/** The tokens a class lists in `deps`: a component's, a node's. (Not `a2a-effect-reach`'s: that module needs this one loaded first.) */
+function depsOf(token: Token): readonly Token[] {
+  const declared = declarationOf(token)?.options ?? componentOf(token)?.meta;
+  const deps: unknown = declared !== undefined && "deps" in declared ? declared.deps : undefined;
+  return Array.isArray(deps) ? (deps as readonly Token[]) : [];
+}
+
 /** The name of the first project service `token` reaches through `deps` that says nothing of its effect; none: `undefined`. */
 function undeclaredReachedBy(token: Token, seen = new Set<Token>()): string | undefined {
   if (seen.has(token)) return undefined;
@@ -189,6 +196,8 @@ export function refusedUnderDryRun<T>(instance: T): T {
   wrapped.add(instance);
   for (const name of methodNamesOf(instance)) {
     const original = Reflect.get(instance, name) as (...args: unknown[]) => unknown;
+    // a test double (`mockService`, `vi.fn`) is the test's own: it keeps its state, which a wrapper would hide
+    if (Reflect.get(original, "_isMockFunction") === true) continue;
     // a proxy of the function: whatever it carries (a test's mock state, a spy) is still there
     const refusing = new Proxy(original, {
       apply(target, thisArg: unknown, args: unknown[]): unknown {

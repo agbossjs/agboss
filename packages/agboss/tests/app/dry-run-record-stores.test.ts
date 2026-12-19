@@ -444,9 +444,9 @@ describe("#1620 AC1 pruning a thread's turns", () => {
     const prune = vi.spyOn(overlay, "pruneThreadTurns");
     const kept = vi.spyOn(production, "pruneThreadTurns");
 
-    const removed = await through.pruneThreadTurns(TENANT, "t-1", 1, ["m"]);
+    const removed = await through.pruneThreadTurns(TENANT, "t-1", 1);
 
-    expect(prune).toHaveBeenCalledWith(TENANT, "t-1", 1, ["m"], undefined);
+    expect(prune).toHaveBeenCalledWith(TENANT, "t-1", 1, undefined, undefined);
     expect(kept).not.toHaveBeenCalled();
     expect(removed).toBe(2);
     expect(await production.lastTurns(TENANT, "t-1", 10)).toHaveLength(2);

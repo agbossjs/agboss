@@ -27,7 +27,7 @@ import {
 } from "../../../src/index.js";
 import type { Class } from "../../../src/components/injection.js";
 import { Application } from "../../../src/application/application.js";
-import { hours, minutes } from "../../../src/units/index.js";
+import { days, hours, minutes } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -429,6 +429,7 @@ function workflowOf(
     name: `${label}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
+    runTtl: days(7),
     flow: [path],
     defaults: { actions: { timeout: hours(1) } },
     providers: [OrderLookup, Mailer, PlainService, provide(PLAIN_TOKEN, PlainService)],
