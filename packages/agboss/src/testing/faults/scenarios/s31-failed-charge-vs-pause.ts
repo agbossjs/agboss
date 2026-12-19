@@ -44,14 +44,19 @@ async function threadCall(
   return answered(cluster, tag, op === "pause" ? "paused" : "unpaused", `${op}-failed`);
 }
 
+/** The events of `type` at the charge of `orderId`, in order. */
+const atCharge = (cluster: FaultCluster, orderId: string, type: string): PodEventFact[] =>
+  eventsOf(cluster, type).filter(
+    (event) => event.orderId === orderId && event.point === FaultStepPoint.ChargeBefore,
+  );
+
+/** The arrivals at the charge of `orderId`, each with the token it ran under. */
+const chargeArrivals = (cluster: FaultCluster, orderId: string): PodEventFact[] =>
+  atCharge(cluster, orderId, "step");
+
 /** How many times the charge of `orderId` ran on to its decline: arrivals the pause did not stop. */
-function declinesOf(cluster: FaultCluster, orderId: string): number {
-  const atCharge = (type: string) =>
-    eventsOf(cluster, type).filter(
-      (event) => event.orderId === orderId && event.point === FaultStepPoint.ChargeBefore,
-    ).length;
-  return atCharge("step") - atCharge("step-stopped");
-}
+const declinesOf = (cluster: FaultCluster, orderId: string): number =>
+  chargeArrivals(cluster, orderId).length - atCharge(cluster, orderId, "step-stopped").length;
 
 /** What must hold once the tree ended: failed, undone once above the fence, declined once, nothing paid. */
 async function expectFailedOnce(
@@ -99,7 +104,8 @@ export const s31FailedChargeVsPause: RunnableFaultScenario = {
     await holdStep(a, FaultStepPoint.ChargeBefore, order.orderId);
     const resumed = await answerOn(a, order.pauseId);
     const held = await heldStep(cluster, a, FaultStepPoint.ChargeBefore, order.orderId);
-    const fenced = Number(held.token);
+    // the token the pause fences: the charge's own, at its arrival (the hold's event names none)
+    const fenced = Number(chargeArrivals(cluster, order.orderId)[0]?.token);
     const paused = await threadCall(cluster, b, order, "pause", "pause-31");
     expectThat(cluster, paused.type === "paused", `the pause failed: ${JSON.stringify(paused)}`);
 

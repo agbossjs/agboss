@@ -12,7 +12,11 @@
  * clock runs no background renewal.
  */
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
-import { ExecutionLeaseRepository, ExecutionRecordRepository } from "../../src/index.js";
+import {
+  ExecutionHistoryRepository,
+  ExecutionLeaseRepository,
+  ExecutionRecordRepository,
+} from "../../src/index.js";
 import { LeasedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { isPause } from "../../src/app/lease-stopped.js";
@@ -122,7 +126,20 @@ async function expectFailedOnce(app: TestApp, declined: Error): Promise<void> {
   expect(seen.failing).toEqual([declined]);
   expect(seen.reserved).toEqual(["order-1"]);
   expect(seen.released).toEqual(["reservation-order-1"]);
-  expect((await lastRecord(app))?.status).toBe("failed");
+  const record = await lastRecord(app);
+  expect(record?.status).toBe("failed");
+  // its kept record holds the run's values: never a header kept again once the tree's keys went
+  const [kept] = await app
+    .resolve(ExecutionHistoryRepository)
+    .findAllByExecutionId(record?.runId ?? "");
+  expect(kept).toMatchObject({
+    status: "failed",
+    start: { name: "fence-wait-start-workflow-start" },
+    input: { text: "order-1" },
+  });
+  expect(kept?.compensations.map((undo) => undo.compensator.name)).toEqual([
+    "release-reservation-action",
+  ]);
 }
 
 /** The caller got the step's failure — never the pause — and no pause was told. */

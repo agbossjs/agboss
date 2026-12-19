@@ -14,5 +14,7 @@ workflows declare), writes no record, and is not announced as a pause. At its re
 above the fence: undone once, the record `failed`, the caller rejected with the failure. The failed step never runs again. A
 tree the framework holds is parked held with the mark, and the take after the lift (or the recovery sweep after a crash) ends
 it the same way. A cancel or a stop found with the pause still outranks the failure. A step that fails only after its run was
-aborted by the pause was interrupted, not failed: the tree parks and `app.unpause` runs it again, as before. No API or store
-contract change, no migration.
+aborted by the pause was interrupted, not failed: the tree parks and `app.unpause` runs it again, as before. The kept
+execution record (`retention.executionRecords`) of a tree ended at rest this way (also a #1694 deferred end) now holds the
+run's values. Before, the record was kept a second time after the tree's keys were gone, and that header-only copy
+overwrote the first. No API or store contract change, no migration.

@@ -457,5 +457,7 @@ export class FenceFarWorkflow {}
   observers: [CancelFenceObserver],
   budgets: TEST_BUDGETS,
   providers: [InMemoryFencedEffectRepository],
+  // #1700: the kept record of a tree ended at rest holds its values (never a header written after its keys went)
+  retention: { executionRecords: hours(24) },
 })
 export class CancelFenceApplication {}
