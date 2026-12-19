@@ -626,10 +626,10 @@ describe("#1366: one claimed child's pass on its worker", () => {
   });
 
   it("a child of an application that records streams records into its tree's stream: the root's id and workflow, its own thread, its chain's mask", async () => {
-    const tapOf = vi.fn(() => ({ marker: "tap" }));
+    const tapOf = vi.fn((..._args: unknown[]) => ({ marker: "tap" }));
 
     const { graphs } = await claimed({ tapOf, pii: { observability: "mask", fieldKey: "key" } });
-    const noPii = vi.fn(() => ({ marker: "tap" }));
+    const noPii = vi.fn((..._args: unknown[]) => ({ marker: "tap" }));
     await claimed({ tapOf: noPii, pii: undefined });
 
     expect(tapOf.mock.calls.length).toBeGreaterThan(0);
