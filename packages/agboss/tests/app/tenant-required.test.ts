@@ -118,6 +118,20 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
     }
   });
 
+  it("#1614: enqueue called with no options is refused for its tenant, never a TypeError", async () => {
+    const app = await open(HistoryDeskApplication);
+    try {
+      const error = await rejection(
+        Reflect.apply(Reflect.get(app, "enqueue"), app, [DeskWorkflowStart, { text: "hi" }]),
+      );
+
+      expect(error).toBeInstanceOf(ValidationError.TenantRequired);
+      expect(error).toMatchObject({ operation: "enqueue" });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("#1620: simulate is refused exactly like execute, whatever tenant the call names or leaves out", async () => {
     const app = await open(HistoryDeskApplication);
     try {
