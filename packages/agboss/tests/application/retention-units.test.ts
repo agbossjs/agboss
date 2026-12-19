@@ -329,6 +329,7 @@ describe("#1661: runTtl and sweepBudgetPerTick", () => {
     expect(messagesOf("app", { auditLog: hours(2) })).toEqual([]);
     expect(messagesOf("app", { auditLog: -5 as never })[0]).not.toContain("outside");
     expect(messagesOf("app", { sweepBudgetPerTick: ms(99) })[0]).toContain("outside");
+    expect(messagesOf("app", { sweepBudgetPerTick: "soon" as never })[0]).not.toContain("outside");
   });
 
   it("a runTtl given reaches the assembled retentions, and none given leaves no key", () => {
