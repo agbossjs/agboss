@@ -31,7 +31,7 @@ import type { RateLimitRepository } from "../../../src/index.js";
 import { InMemoryRateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
 import { SqliteRateLimitRepository } from "../../../src/infrastructure/sqlite/sqlite-rate-limit.repository.js";
 import type { VirtualClock } from "../../../src/testing/clock.js";
-import { minutes, seconds } from "../../../src/units/index.js";
+import { minutes, seconds, days } from "../../../src/units/index.js";
 import { storeTargets } from "../../infrastructure/contracts/store-kinds.js";
 import { withTarget } from "../../../src/testing/contracts/instance-context.js";
 
@@ -183,6 +183,7 @@ class OuterWorkflowStart {}
 @Workflow({
   name: "outer-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(OuterWorkflowStart)

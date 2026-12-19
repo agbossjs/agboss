@@ -266,6 +266,7 @@ export function buildOffer(options: OfferOptions = {}): OfferBuild {
     defaults: { models: { maxTokens: 1000 } },
     name: "offer-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

@@ -12,7 +12,7 @@ import { ProfileError, ProfileErrorReason } from "../../src/config/profile-error
 import { slotsOf } from "../../src/config/workflow-overlay.js";
 import { withChildWorkflows } from "../../src/flow/analyse/child-workflow.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
-import { Ttl, usd } from "../../src/units/index.js";
+import { Ttl, usd, days } from "../../src/units/index.js";
 
 vi.mock("../../src/config/workflow-overlay.js", () => ({ slotsOf: vi.fn(() => ({})) }));
 vi.mock("../../src/flow/analyse/child-workflow.js", () => ({
@@ -46,7 +46,7 @@ class CodedBudget {
 class SlottedBudget {}
 
 const workflowOf = (name: string): Class => {
-  @Workflow({ name, version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+  @Workflow({ name, version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever, flow: [] })
   class Declared {}
   return Declared;
 };

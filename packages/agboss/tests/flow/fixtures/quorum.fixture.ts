@@ -13,7 +13,7 @@ import { Arbiter, Arbitrate } from "../../../src/flow/decorators/arbiter.js";
 import { inline } from "../../../src/components/prompt-source.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { optional } from "../../../src/flow/dto-wrappers.js";
-import { minutes, seconds, Ttl } from "../../../src/units/index.js";
+import { minutes, seconds, Ttl, days } from "../../../src/units/index.js";
 import { CompanyCheckDto } from "./launch-dtos.js";
 import {
   AuditorAgent,
@@ -104,7 +104,7 @@ export class ValidScoreArbiter {}
   name: "candidate-review-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CandidateReviewWorkflowStart)
       .inParallel([toAgent(ScoreAAgent), toAgent(ScoreBAgent), toAgent(ScoreCAgent)])
@@ -121,7 +121,7 @@ export class CandidateReviewWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "fit-review-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FitReviewWorkflowStart)
       .inParallel([toAgent(SkillsScoreAgent), toAgent(CultureScoreAgent), toAgent(SalaryFitAgent)])
@@ -157,7 +157,7 @@ export class ConvincingReasonArbiter {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "company-search-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 60 }, // a launch of up to 50 items
   flow: [
     onStart(CompanySearchWorkflowStart)
@@ -189,7 +189,7 @@ export class DueDiligenceArbiter {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "due-diligence-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DealWorkflowStart)
       .inParallel(

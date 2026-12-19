@@ -7,6 +7,7 @@ import { interruptibleWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
 import { idleThreadMethods, type ServedStatements } from "./idle-threads.js";
 import { memoryMethods } from "./summaries.js";
+import { pruneMethods } from "./prune-turns.js";
 import { threadMethods, type ThreadIds } from "./threads.js";
 import type { Turn, TurnStore } from "./types.js";
 
@@ -113,6 +114,7 @@ function turnStoreOn(
     ...memoryMethods(db, now),
     ...buildMethods(db, now),
     ...idleThreadMethods(db, log, served),
+    ...pruneMethods(db, served),
     onDatabase: (work) => work(db),
     statusHistory: (thread) => Promise.resolve(log.historyOf(thread)),
     forgetStatusHistory: (tenantId, threadId) => {

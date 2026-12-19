@@ -19,7 +19,7 @@ import {
   type BudgetLimit,
   type BudgetUsage,
 } from "../../../src/infrastructure/cost-ledger.repository.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, days } from "../../../src/units/index.js";
 import type { UsageRecord } from "../../../src/finops/usage.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { testDefaults } from "../../helpers.js";
@@ -114,6 +114,7 @@ export class OrdersAgent {}
 @Workflow({
   name: "orders-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(OrdersWorkflowStart).toAgent(OrdersAgent).toFinish(OrdersWorkflowFinish)],
@@ -146,6 +147,7 @@ export class RefundsAgent {}
 @Workflow({
   name: "refunds-workflow",
   version: "2.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(RefundsWorkflowStart).toAgent(RefundsAgent).toFinish(RefundsWorkflowFinish)],
@@ -167,6 +169,7 @@ export class DesksApplication {}
 @Workflow({
   name: "orders-copy-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(OrdersWorkflowStart).toAgent(RefundsAgent).toFinish(RefundsWorkflowFinish)],

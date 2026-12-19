@@ -148,6 +148,7 @@ export class IsolatedItemWorkflowFinish {}
   defaults: { actions: { timeout: hours(1) } },
   name: "isolated-run-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   placement: ChildPlacement.IsolatedWorker,
   flow: [
@@ -169,6 +170,7 @@ export class IsolatedRunRootWorkflowStart {}
   defaults: { actions: { timeout: hours(1) } },
   name: "isolated-run-root-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(IsolatedRunRootWorkflowStart)
@@ -186,6 +188,7 @@ export class IsolatedAskWorkflowStart {}
   defaults: { actions: { timeout: hours(1) } },
   name: "isolated-ask-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   placement: ChildPlacement.IsolatedWorker,
   flow: [
@@ -209,6 +212,7 @@ export class IsolatedAskRootWorkflowStart {}
   defaults: { actions: { timeout: hours(1) } },
   name: "isolated-ask-root-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(IsolatedAskRootWorkflowStart)

@@ -41,6 +41,7 @@ function check(
   @Workflow({
     name: `timed-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: days(90),
     flow: [
       onStart(SecondKitWorkflowStart)

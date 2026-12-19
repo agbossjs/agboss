@@ -20,6 +20,7 @@ import {
   CountdownWorkflowStart,
 } from "../runtime/fixtures/recursion.workflow.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 type Flow = WorkflowOptions["flow"];
 
@@ -127,13 +128,20 @@ describe("#1366: the exit of a recursive branch", () => {
 
 describe("#1366: a workflow that launches itself through another", () => {
   it("finds nothing in a workflow whose flow names its own class: that is a recursion", () => {
-    @Workflow({ name: "own-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+    @Workflow({
+      name: "own-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [],
+    })
     class OwnWorkflow {
       readonly fixture = true;
     }
     Workflow({
       name: "own-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(OwnWorkflow),
     })(OwnWorkflow);
@@ -144,13 +152,20 @@ describe("#1366: a workflow that launches itself through another", () => {
   });
 
   it("names the chain of two, three, and a child that is no workflow", () => {
-    @Workflow({ name: "c-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+    @Workflow({
+      name: "c-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [],
+    })
     class CWorkflow {
       readonly fixture = true;
     }
     @Workflow({
       name: "b-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(CWorkflow),
     })
@@ -160,6 +175,7 @@ describe("#1366: a workflow that launches itself through another", () => {
     @Workflow({
       name: "a-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(BWorkflow),
     })
@@ -169,6 +185,7 @@ describe("#1366: a workflow that launches itself through another", () => {
     Workflow({
       name: "c-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(AWorkflow),
     })(CWorkflow);
@@ -184,13 +201,20 @@ describe("#1366: a workflow that launches itself through another", () => {
   });
 
   it("finds nothing in a child that never comes back, even when two children share a grandchild", () => {
-    @Workflow({ name: "leaf-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+    @Workflow({
+      name: "leaf-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [],
+    })
     class LeafWorkflow {
       readonly fixture = true;
     }
     @Workflow({
       name: "mid-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(LeafWorkflow),
     })
@@ -200,6 +224,7 @@ describe("#1366: a workflow that launches itself through another", () => {
     @Workflow({
       name: "top-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(MidWorkflow),
     })
@@ -212,13 +237,20 @@ describe("#1366: a workflow that launches itself through another", () => {
   });
 
   it("ends on a cycle among the descendants that never comes back to the workflow", () => {
-    @Workflow({ name: "ping-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+    @Workflow({
+      name: "ping-workflow",
+      version: "1.0.0",
+      runTtl: days(7),
+      historyTtl: Ttl.Forever,
+      flow: [],
+    })
     class PingWorkflow {
       readonly fixture = true;
     }
     @Workflow({
       name: "pong-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(PingWorkflow),
     })
@@ -228,12 +260,14 @@ describe("#1366: a workflow that launches itself through another", () => {
     Workflow({
       name: "ping-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(PongWorkflow),
     })(PingWorkflow);
     @Workflow({
       name: "root-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(PingWorkflow),
     })
@@ -274,6 +308,7 @@ describe("#1366: the tree's concurrency cap", () => {
     @Workflow({
       name: "capped-child-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [],
       ...(childCap === undefined ? {} : { executionLimits: { maxConcurrency: childCap } }),
@@ -284,6 +319,7 @@ describe("#1366: the tree's concurrency cap", () => {
     @Workflow({
       name: "capped-parent-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: launching(ChildWorkflow),
       ...(cap === undefined ? {} : { executionLimits: { maxConcurrency: cap } }),

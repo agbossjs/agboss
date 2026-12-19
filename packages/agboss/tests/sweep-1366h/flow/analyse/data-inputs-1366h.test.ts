@@ -7,7 +7,7 @@
  */
 import { StepError } from "../../../../src/core/error-families/step-errors.js";
 import { describe, expect, it } from "vitest";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 import { checkWorkflow } from "../../../../src/flow/analyse/analyse.js";
 import { Agent } from "../../../../src/flow/decorators/agent.js";
 import { Workflow, type WorkflowOptions } from "../../../../src/flow/decorators/workflow.js";
@@ -49,6 +49,7 @@ const workflowWith = (flow: Flow): abstract new () => unknown => {
     defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
     name: `inputs-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

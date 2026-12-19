@@ -20,7 +20,7 @@ import {
 } from "../../src/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 const depsEnv = defineEnv({
   upstream: env("DEPS_UPSTREAM_URL"),
@@ -58,6 +58,7 @@ class DepsAction {
 @Workflow({
   name: "deps-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DepsStart).toAction(DepsAction).toFinish(DepsFinish)],
 })

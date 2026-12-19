@@ -14,7 +14,7 @@ import {
   retentionViolations,
   StreamRetention,
 } from "../../src/application/retention.js";
-import { hours, minutes, seconds, Ttl } from "../../src/units/index.js";
+import { hours, minutes, ms, seconds, Ttl } from "../../src/units/index.js";
 
 const CODE = "application.retention-invalid";
 const DEFAULT_HINT =
@@ -40,7 +40,11 @@ describe("#1366: the retentions with their defaults", () => {
       costLedgerEntries: hours(4),
     };
 
-    expect(retentionOf(given)).toEqual({ ...given, maxStreamEventsPerTree: 10_000 });
+    expect(retentionOf(given)).toEqual({
+      ...given,
+      sweepBudgetPerTick: DEFAULT_RETENTION.sweepBudgetPerTick,
+      maxStreamEventsPerTree: 10_000,
+    });
   });
 
   it("idleThreadTtl (#1030) is kept only as a duration: Ttl.Forever, its default, leaves it unset", () => {
@@ -99,6 +103,7 @@ describe("#1366: the retentions with their defaults", () => {
       executionRecordRetention: hours(2),
       auditLogRetention: DEFAULT_RETENTION.auditLog,
       ledgerEntryRetention: DEFAULT_RETENTION.costLedgerEntries,
+      sweepBudgetPerTick: DEFAULT_RETENTION.sweepBudgetPerTick,
       maxStreamEventsPerTree: 10_000,
     });
     expect(Object.keys(none)).not.toContain("executionRecordRetention");
@@ -223,7 +228,7 @@ describe("#1366: what a retention may not be", () => {
         pauseRecords: -1,
       }),
     ).toEqual([
-      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, executionStream, maxStreamEventsPerTree) — ${DEFAULT_HINT}`,
+      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree) — ${DEFAULT_HINT}`,
       `its retention.leaseEvents is renamed: the audit log's rows are kept for retention.auditLog — ${DEFAULT_HINT}`,
       `its retention.meshAnswers is renamed: how long a trusted request's answer is kept is @Mesh({ deduplicationTtl }) — ${DEFAULT_HINT}`,
       `its retention.pauseRecords is -1, not a positive duration — ${hint("pauseRecords")}`,
@@ -286,5 +291,27 @@ describe("#1366: an option of before #834", () => {
     expect(movedRetentionViolations("desk", { pauseRecords: null, costLedgerEntries: 4 })).toEqual(
       [],
     );
+  });
+});
+
+describe("#1661: runTtl and sweepBudgetPerTick", () => {
+  it("runTtl is a duration, Ttl.None or Ttl.Forever; idleThreadTtl, its older name, answers where it is not set", () => {
+    expect(retentionOf({ runTtl: Ttl.None }).runTtl).toBe(Ttl.None);
+    expect(retentionOf({ runTtl: hours(1), idleThreadTtl: hours(2) }).runTtl).toBe(hours(1));
+    expect(retentionOf({ idleThreadTtl: hours(2) }).runTtl).toBe(hours(2));
+    expect(Object.keys(retentionOf({}))).not.toContain("runTtl");
+    for (const runTtl of [hours(1), Ttl.None, Ttl.Forever])
+      expect(retentionViolations("app", { runTtl })).toEqual([]);
+  });
+
+  it("sweepBudgetPerTick is from 100 ms to 10 s, and nothing else", () => {
+    for (const ok of [ms(100), seconds(2), seconds(10)])
+      expect(retentionViolations("app", { sweepBudgetPerTick: ok })).toEqual([]);
+    for (const bad of [ms(99), ms(10_001), Number.NaN, 0, -5])
+      expect(
+        retentionViolations("app", { sweepBudgetPerTick: bad as never }).map(
+          ({ message }) => message,
+        )[0],
+      ).toContain("retention.sweepBudgetPerTick");
   });
 });

@@ -21,7 +21,7 @@ import { InMemoryFileRepository } from "../../../src/infrastructure/in-memory-fi
 import type { StoreDescriptor } from "../../../src/infrastructure/execution-lease.repository.js";
 import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-file.repository.js";
 import { Ttl } from "../../../src/index.js";
-import { hours, kilobytes, minutes } from "../../../src/units/index.js";
+import { hours, kilobytes, minutes, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { PostgresLeases } from "../../application/fixtures/store-backends.fixture.js";
 import { PostgresA2ATasks } from "../fixtures/a2a-task-stores.fixture.js";
@@ -49,6 +49,7 @@ const appWith = (
   @Workflow({
     name: "rules-file-review-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: fileReviewFlow,
     filePolicy: RulesFilePolicy,

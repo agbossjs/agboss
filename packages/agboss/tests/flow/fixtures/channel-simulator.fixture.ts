@@ -16,11 +16,7 @@ import { Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { days, minutes, seconds, workHours } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
-import {
-  ExpiryDecisionDto,
-  ExpiryDoneDto,
-  ExpiryOrderDto,
-} from "./expiry.fixture.js";
+import { ExpiryDecisionDto, ExpiryDoneDto, ExpiryOrderDto } from "./expiry.fixture.js";
 import { onStart } from "./paths.js";
 import { TEL_AVIV } from "../../calendar/helpers.js";
 
@@ -181,6 +177,7 @@ export class RecordDeskAction {
   defaults: { actions: { timeout: seconds(30) } },
   name: "desk-order-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   flow: [
     onStart(DeskOrderStart)

@@ -1,4 +1,5 @@
 import { Workflow, onStart, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { DeskA2AAgent } from "../../a2a/desk.a2a-agent.js";
 import { HelplineAgent } from "../../agents/helpline/helpline.agent.js";
 import { HelplineAnswerWorkflowFinish } from "./helpline-answer.workflow-finish.js";
@@ -11,7 +12,7 @@ import { HelplineWorkflowStart } from "./helpline.workflow-start.js";
 @Workflow({
   name: "helpline-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HelplineWorkflowStart)
       .toAgent(HelplineAgent)

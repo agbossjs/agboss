@@ -15,7 +15,7 @@ import { TestModelProvider } from "../../../../src/testing/test-model-provider.j
 import { onStart, toFinish } from "../../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { A2ATaskEnd } from "../../../../src/a2a/client/a2a-task-errors.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /** What the action throws: an error of a family that is none of the step's own (#1325b). */
 export class ThrowDto {
@@ -79,7 +79,7 @@ export class FamilyCaughtFinish {}
 @Workflow({
   name: "step-catch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(StepCatchStart)
       .toAction(RemoteCallAction)
@@ -93,7 +93,7 @@ export class StepCatchWorkflow {}
 @Workflow({
   name: "remote-catch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteCatchStart)
       .toAction(RemoteCallAction)
@@ -107,7 +107,7 @@ export class RemoteCatchWorkflow {}
 @Workflow({
   name: "uncaught-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(UncaughtStart)
     .toAction(RemoteCallAction)
     .toFinish(FamilyDoneFinish)],

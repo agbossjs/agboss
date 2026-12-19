@@ -26,6 +26,7 @@ import { requestText, tokensIn } from "../pii/boundary.helpers.js";
 import { ContactPiiPolicy } from "../pii/pii.fixture.js";
 import { DEFAULTS, MODEL_PROVIDERS } from "./fixtures/judged.workflow.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { days } from "../../src/units/index.js";
 
 const EMAIL = "alice@example.com";
 const seen: string[] = [];
@@ -75,6 +76,7 @@ class ContactFinish {}
 @Workflow({
   name: "contact-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ContactStart).toAgent(ContactWriter).toFinish(ContactFinish)],
   defaults: DEFAULTS,

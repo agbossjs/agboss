@@ -40,6 +40,8 @@ export { childExecutionQueueContract } from "./child-execution-queue.contract.js
 export { costLedgerContract } from "./cost-ledger.contract.js";
 export { executionHistoryContract } from "./execution-history.contract.js";
 export { executionLeaseContract } from "./execution-lease.contract.js";
+export { threadPruningContract } from "./execution-record-pruning.cases.js";
+export { endedTreeMetadataContract } from "./execution-lease-ended-trees.cases.js";
 export {
   executionLeaseClusterContract,
   type ClusterLeaseSet,

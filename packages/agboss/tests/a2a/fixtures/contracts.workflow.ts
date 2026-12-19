@@ -16,7 +16,7 @@ import {
 import { McpEndpoint } from "../../../src/mcp/index.js";
 import { defineEnv, secret } from "../../../src/environments/index.js";
 import { DatabaseStorage, SqliteDriver } from "../../../src/storage/index.js";
-import { hours, minutes, usd } from "../../../src/units/index.js";
+import { hours, minutes, usd, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { HttpAuthResult, HttpAuthenticator } from "../../../src/index.js";
@@ -178,7 +178,7 @@ export class OpenAuthenticator {
 @Workflow({
   name: "quote-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(QuoteWorkflowStart)
     .toAgent(QuoteDeskAgent)
     .toFinish(QuoteWorkflowFinish)],
@@ -195,7 +195,7 @@ export class QuoteWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "refund-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(RefundWorkflowStart)
     .toFinish(RefundWorkflowFinish)],
 })
@@ -204,7 +204,7 @@ export class RefundWorkflow {}
 @Workflow({
   name: "kb-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(KbWorkflowStart)
     .toAgent(KbDeskAgent)
     .toFinish(KbWorkflowFinish)],

@@ -209,6 +209,7 @@ DTO), or a function of the request with `.respondWith(...)` ([Testing](Testing))
 <!--
 ```ts file=support.workflow.ts
 import { inline, Agent, Tool, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Integer, Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 class RefundRequest { @Integer({ prompt: "the amount, USD" }) amount!: number; }
 class RefundDone { @Text() status!: string; }
@@ -223,7 +224,7 @@ export class SupportAgent {}
 @Workflow({
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatStart)
       .toAgent(SupportAgent)

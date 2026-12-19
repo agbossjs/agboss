@@ -22,7 +22,7 @@ import {
   WorkflowFinishTextDto,
   WorkflowStartTextDto,
 } from "../../../src/dto/index.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, days } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { seconds } from "../../../src/units/index.js";
@@ -100,6 +100,7 @@ export class ReviewerAgent {}
 @Workflow({
   name: "brief-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(BriefStart).toAgent(DrafterAgent).toAgent(ReviewerAgent).toFinish(BriefFinish)],
   defaults,

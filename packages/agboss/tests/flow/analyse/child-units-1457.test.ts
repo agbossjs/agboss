@@ -26,6 +26,7 @@ import {
   withChildWorkflows,
 } from "../../../src/flow/analyse/child-workflow.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #1457 (shard `flow-launch`): which children a flow names and where they run, and what a child workflow is to its parent —
@@ -83,6 +84,7 @@ const workflowOf = (flow: Flow, placement?: ChildPlacement): abstract new () => 
   @Workflow({
     name: `unit-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
     ...(placement === undefined ? {} : { placement }),

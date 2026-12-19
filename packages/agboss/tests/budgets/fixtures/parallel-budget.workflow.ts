@@ -21,7 +21,7 @@ import { Application } from "../../../src/application/application.js";
 import { Injectable } from "../../../src/components/decorators.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
-import { usd, type Usd, seconds } from "../../../src/units/index.js";
+import { usd, type Usd, seconds, days } from "../../../src/units/index.js";
 import {
   TestApplicationDailyBudget,
   TestExecutionBudget,
@@ -215,7 +215,7 @@ const onBudget = toAction(NoteBudgetStopAction)
   defaults: { models: { maxTokens: 1000 } },
   name: "parallel-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ParallelBudgetWorkflowStart)
       .inParallel([toAgent(SpenderAgent), toAgent(WaiterAgent)])
@@ -232,7 +232,7 @@ export class ParallelBudgetWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "unhandled-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ParallelBudgetWorkflowStart)
       .inParallel([toAgent(SpenderAgent), toAgent(WaiterAgent)])
@@ -248,7 +248,7 @@ export class UnhandledBudgetWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "quorum-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ParallelBudgetWorkflowStart)
       .inParallel([toAgent(SpenderAgent), toAgent(WaiterAgent)])
@@ -283,7 +283,7 @@ export class TaskDoneWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "task-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskWorkflowStart)
     .toAgent(TaskAgent)
     .toFinish(TaskDoneWorkflowFinish)],
@@ -302,7 +302,7 @@ export class TasksWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "tasks-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TasksWorkflowStart)
       .forEachItem(toWorkflow(TaskWorkflow), { takeFirst: 4 })
@@ -357,7 +357,7 @@ export class TaskAction {
   defaults: { models: { maxTokens: 1000 } },
   name: "task-actions-budget-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TasksWorkflowStart)
       .forEachItem(toAction(TaskAction), { takeFirst: 4 })

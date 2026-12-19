@@ -27,7 +27,7 @@ import type { DtoClass } from "../../../src/dto/types.js";
 import { Text } from "../../../src/dto/index.js";
 import { DiamondDto, PingDto, SelfDto, TreeDto } from "../../dto/fixtures-cycles.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 const workflowDefaults = {
   defaults: {
@@ -106,6 +106,7 @@ describe("#1080: an agent's output that holds itself", () => {
       name: "diamond-workflow",
       modelProvider: TestModelProvider,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(DiamondStart).toAgent(DiamondAgent).toFinish(DiamondFinish)],
       ...workflowDefaults,
@@ -147,6 +148,7 @@ describe("#1080: an input that holds itself", () => {
     @Workflow({
       name: "keep-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(KeepStart).toAction(Keep).toFinish(KeepFinish)],
       ...workflowDefaults,

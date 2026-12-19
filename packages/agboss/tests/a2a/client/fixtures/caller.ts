@@ -15,7 +15,7 @@ import type { ToolClass } from "../../../../src/testing/index.js";
 import type { Class } from "../../../../src/components/injection.js";
 import { callTool, replyWith } from "../../../../src/testing/index.js";
 import { ScriptBook } from "../../../../src/testing/script-book.js";
-import { usd, type Milliseconds, type Usd } from "../../../../src/units/index.js";
+import { usd, type Milliseconds, type Usd, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { execute, onStart } from "../../../helpers/flow.js";
 import { meshEnvOf, meshOf, type MeshKeyPair } from "../../fixtures/mesh-keys.js";
@@ -144,6 +144,7 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(Desk).toFinish(Answer)],
     defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },

@@ -19,7 +19,7 @@ import {
 } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
-import { seconds, usd } from "../../../src/units/index.js";
+import { seconds, usd, days } from "../../../src/units/index.js";
 import { OrderDto } from "./paid-steps.dto.js";
 
 /**
@@ -147,7 +147,7 @@ export class LostAnswerWorkflowFinish {}
 @Workflow({
   name: "lost-answer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(LostAnswerWorkflowStart)
       .inParallel([toAction(PayThriceAction), toAction(WorkAction)])

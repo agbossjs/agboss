@@ -30,7 +30,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, days } from "../../../src/units/index.js";
 import { seconds } from "../../../src/units/index.js";
 
 /** Scripted models and in-memory stores: nothing external. */
@@ -95,7 +95,7 @@ export function workflowWith(
   @Workflow({
     name,
     modelProvider: TestModelProvider,
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [onStart(Chat)
       .toAgent(agent)
       .toFinish(Done)],
@@ -128,7 +128,7 @@ export function applicationWith(
 /** Every kind that takes `deps`, all wired: tool, guardrail, judge, RAG, action, PII, channel, A2A. */
 @Workflow({
   name: "vault-workflow",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(Chat)
     .toAgent(Keeper)
     .toAction(StampAction)

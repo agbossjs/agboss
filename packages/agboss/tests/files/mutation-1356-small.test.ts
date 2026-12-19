@@ -14,7 +14,7 @@ import { declaredFilePolicyOf, workflowOfStart } from "../../src/files/workflow-
 import { sha256Of } from "../../src/files/file-bytes.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { Workflow, WorkflowStart, WorkflowFinish } from "../../src/index.js";
-import { Ttl } from "../../src/units/index.js";
+import { Ttl, days } from "../../src/units/index.js";
 import { DTO_PROTOTYPE } from "../../src/dto/metadata.js";
 import { pickingMapper } from "../../src/files/answer-files.js";
 import { PNG_BYTES } from "./reader.factory.js";
@@ -126,6 +126,7 @@ describe("#1356: where a workflow's policy and start are read", () => {
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "pol-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(PolStart).toFinish(PolFinish)],
     filePolicy: Declared,

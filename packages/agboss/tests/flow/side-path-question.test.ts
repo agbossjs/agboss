@@ -37,6 +37,7 @@ import {
   SideQuestionWorkflowStart,
 } from "./fixtures/side-question.fixture.js";
 import { Ttl } from "../../src/index.js";
+import { days } from "../../src/units/index.js";
 
 const test = testWith(SideQuestionApplication);
 const asking = { threadId: "side-1", ownerId: "alice" };
@@ -93,6 +94,7 @@ describe("#933 AC1: assembly", () => {
     @Workflow({
       name: `side-question-case-${String(count)}-workflow`,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(SideQuestionWorkflowStart)
@@ -206,6 +208,7 @@ describe("#933 edge: the same role on the main path and on the side path", () =>
     @Workflow({
       name: `edge-case-${String(count)}-workflow`,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow,
     })
@@ -229,6 +232,7 @@ describe("#933: a concrete channel class as the question", () => {
     @Workflow({
       name: "channel-class-question-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(SideQuestionWorkflowStart)

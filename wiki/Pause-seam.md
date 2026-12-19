@@ -19,6 +19,7 @@ needs none) or a
 import { inline, Agent, ExecutionStatus, PauseRespondent, Tool, ToolApproval, Workflow, WorkflowFinish, WorkflowStart, onStart, Ttl } from "@agboss/core";
 import { hours } from "@agboss/core/units";
 import { Email, Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days } from "@agboss/core/units";
 class EmailDraft { @Email() to!: string; @Text() body!: string; }
 class EmailSent { @Text() id!: string; }
 @WorkflowStart({ name: "task-workflow-start", description: "A task", input: WorkflowStartTextDto })
@@ -56,7 +57,7 @@ export class Assistant {}
 @Workflow({
   name: "errands-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TaskStart)
       .toAgent(Assistant)

@@ -30,6 +30,7 @@ export type {
   NewThread,
   NewTurn,
   PauseAnswerRecord,
+  PinnedRun,
   ScopeRecords,
   Summary,
   Turn,

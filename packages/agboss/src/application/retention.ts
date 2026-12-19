@@ -1,6 +1,13 @@
 import { EXECUTION_LEASE } from "../app/lease-fence.js";
+import {
+  DEFAULT_STREAM_EVENTS,
+  isStreamField,
+  streamRetentionProblem,
+  type ExecutionStreamRetention,
+} from "./retention-stream.js";
+export { StreamRetention } from "./retention-stream.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
-import { hours, Ttl, type Milliseconds } from "../units/index.js";
+import { hours, ms, Ttl, type Milliseconds } from "../units/index.js";
 import { shownValueOf } from "../core/shown-value.js";
 
 /**
@@ -61,26 +68,30 @@ export interface RetentionOptions {
    */
   readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
   /**
+   * The `runTtl` of every workflow with no `@Memory` that sets none of its own (#1661): how long a finished run
+   * and the rows of its tree that nothing else keeps (its lease, fence, execution ids, build identity) stay
+   * after it ended — a positive duration, `Ttl.None` (the run's record goes with its tree's end) or `Ttl.Forever`.
+   * Without it and without the workflow's own `runTtl` a workflow with no `@Memory` is `[limits.run-ttl-required]`:
+   * no default, since a default nobody chose is disk that grows by itself. `idleThreadTtl` is the older name of
+   * the duration form and is read when this is not set.
+   */
+  readonly runTtl?: Milliseconds | Ttl;
+  /**
+   * How long one look of the retention sweep (every 30 s) may keep draining rows past their retention, in batches
+   * of 250 and yielding the event loop between them, until a batch comes back short (all caught up) or the budget is
+   * spent (#1661). From 100 ms to 10 s; default 2 s. Five looks in a row that spend all of it without catching up
+   * log `retention.sweep-budget-saturated`.
+   */
+  readonly sweepBudgetPerTick?: Milliseconds;
+  /**
    * How long the stream of an ended execution tree stays readable (`app.watchExecution`, #1613): a duration, or
    * `StreamRetention.WhenTreeEnds`. **Setting it turns the recording on** — unset (the default), or with no
    * `ExecutionStreamRepository` of the application's own listed, nothing is recorded and the model calls are made as before.
    */
-  readonly executionStream?: Milliseconds | StreamRetention;
+  readonly executionStream?: ExecutionStreamRetention;
   /** The ring buffer of one tree's stream: a whole number from 100 to 100,000, default 10,000. */
   readonly maxStreamEventsPerTree?: number;
 }
-
-/**
- * What `retention.executionStream` says besides a duration (#1613): the stream of a tree is removed as the tree ends
- * (after the readers that follow it drained its end), never kept. Not `0` and not `Ttl.None`: every other retention is a positive duration.
- */
-export enum StreamRetention {
-  /** The stream is removed when its tree ends. */
-  WhenTreeEnds = "when-tree-ends",
-}
-
-/** The most events one tree's stream keeps, and the fewest it may be asked to (`retention.maxStreamEventsPerTree`). */
-export const STREAM_EVENTS_RANGE = { least: 100, most: 100_000 } as const;
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
 export interface ApplicationRetention {
@@ -93,10 +104,19 @@ export interface ApplicationRetention {
   readonly idleThreadTtl?: Milliseconds;
   /** Unset: execution payloads are kept uncompacted (`Ttl.Forever`). */
   readonly fullPayloadGraceWindow?: Milliseconds;
+  /** `runTtl` (#1661): the duration, `Ttl.None` or `Ttl.Forever`; unset = not set (a stateless workflow must set its own). */
+  readonly runTtl?: Milliseconds | Ttl;
+  /** The retention sweep's budget per look (#1661); default `DEFAULT_SWEEP_BUDGET`. */
+  readonly sweepBudgetPerTick: Milliseconds;
   /** Unset: the stream is not recorded (unless a stream store is listed). */
-  readonly executionStream?: Milliseconds | StreamRetention;
+  readonly executionStream?: ExecutionStreamRetention;
   readonly maxStreamEventsPerTree: number;
 }
+
+/** One look of the retention sweep drains for this long at most (#1661). */
+export const DEFAULT_SWEEP_BUDGET: Milliseconds = ms(2_000);
+/** The bounds of `sweepBudgetPerTick`: below the floor a batch hardly fits, above the ceiling the sweep holds the loop. */
+export const SWEEP_BUDGET_BOUNDS = { min: ms(100), max: ms(10_000) } as const;
 
 /** The defaults of every retention but `executionRecords` (unset = nothing kept). */
 export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRecords">> =
@@ -106,7 +126,8 @@ export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRe
     // a pass retries a lost write at its next read of the counters, seconds later: only a pass
     // asleep for a day meets the refusal
     costLedgerEntries: hours(24),
-    maxStreamEventsPerTree: 10_000,
+    sweepBudgetPerTick: DEFAULT_SWEEP_BUDGET,
+    maxStreamEventsPerTree: DEFAULT_STREAM_EVENTS,
   });
 
 /** Every field of `RetentionOptions`: a key outside them is a typo, never a silent default. */
@@ -117,15 +138,16 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "costLedgerEntries",
   "idleThreadTtl",
   "fullPayloadGraceWindow",
+  "runTtl",
+  "sweepBudgetPerTick",
   "executionStream",
   "maxStreamEventsPerTree",
 ];
 
-/** The values besides a duration a retention may take: `Ttl.Forever` (kept), `StreamRetention.WhenTreeEnds` (#1613). */
-const OTHER_VALUES: ReadonlyMap<keyof RetentionOptions, readonly unknown[]> = new Map([
-  ["idleThreadTtl", [Ttl.Forever]],
-  ["fullPayloadGraceWindow", [Ttl.Forever]],
-  ["executionStream", [StreamRetention.WhenTreeEnds]],
+const FOREVER_ALLOWED: ReadonlySet<keyof RetentionOptions> = new Set([
+  "idleThreadTtl",
+  "fullPayloadGraceWindow",
+  "runTtl",
 ]);
 
 /**
@@ -147,10 +169,26 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...(typeof given.fullPayloadGraceWindow === "number"
       ? { fullPayloadGraceWindow: given.fullPayloadGraceWindow }
       : {}),
+    ...runTtlOf(given),
+    sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_RETENTION.sweepBudgetPerTick,
     ...(given.executionStream === undefined ? {} : { executionStream: given.executionStream }),
     maxStreamEventsPerTree:
       given.maxStreamEventsPerTree ?? DEFAULT_RETENTION.maxStreamEventsPerTree,
   };
+}
+
+/** `runTtl`; `idleThreadTtl`, the duration form's older name, answers where it is not set. */
+const runTtlOf = (given: RetentionOptions): Pick<ApplicationRetention, "runTtl"> => {
+  const runTtl = given.runTtl ?? given.idleThreadTtl;
+  return runTtl === undefined ? {} : { runTtl };
+};
+
+/** What is wrong with a `sweepBudgetPerTick` that is a number, or `undefined`. */
+function sweepBudgetProblem(value: number): string | undefined {
+  const { min, max } = SWEEP_BUDGET_BOUNDS;
+  return !(value >= min && value <= max)
+    ? `is ${String(value)} ms, outside ${String(min)} ms to ${String(max)} ms`
+    : undefined;
 }
 
 /**
@@ -159,18 +197,8 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
  */
 const MAX_RETENTION = hours(24 * 365 * 100);
 
-/** What is wrong with `maxStreamEventsPerTree` (#1613), or `undefined`. */
-function streamEventsProblem(value: unknown): string | undefined {
-  const { least, most } = STREAM_EVENTS_RANGE;
-  if (value === undefined) return undefined;
-  if (typeof value === "number" && Number.isInteger(value) && value >= least && value <= most)
-    return undefined;
-  return `is ${shownValueOf(value)}, not a whole number from ${String(least)} to ${String(most)}`;
-}
-
-/** What is wrong with one retention, or `undefined`. */
-function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
-  if (value === undefined || OTHER_VALUES.get(field)?.includes(value) === true) return undefined;
+/** What is wrong with a duration retention that is not `Ttl.Forever` or `Ttl.None`, or `undefined`. */
+function durationProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_RETENTION)
@@ -178,6 +206,15 @@ function retentionProblem(field: keyof RetentionOptions, value: unknown): string
   if (ABOVE_THE_LEASE.has(field) && value <= EXECUTION_LEASE)
     return `is ${String(value)} ms, not above the lease's ${String(EXECUTION_LEASE)} ms`;
   return undefined;
+}
+
+/** What is wrong with one retention, or `undefined`. */
+function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
+  if (value === undefined || (FOREVER_ALLOWED.has(field) && value === Ttl.Forever))
+    return undefined;
+  if (field === "runTtl" && value === Ttl.None) return undefined;
+  if (field === "sweepBudgetPerTick" && typeof value === "number") return sweepBudgetProblem(value);
+  return durationProblem(field, value);
 }
 
 /** The fix: the fields named set (#904: a field's problem names that field, nothing unrelated). */
@@ -215,10 +252,9 @@ export function retentionViolations(application: string, options: unknown): Rule
       .filter((field) => !known.has(field))
       .map((field) => fail(unknownFieldProblem(field))),
     ...RETENTION_FIELDS.flatMap((field) => {
-      const problem =
-        field === "maxStreamEventsPerTree"
-          ? streamEventsProblem(given[field])
-          : retentionProblem(field, given[field]);
+      const problem = isStreamField(field)
+        ? streamRetentionProblem(field, given[field], (value) => durationProblem(field, value))
+        : retentionProblem(field, given[field]);
       return problem === undefined ? [] : [fail(`.${field} ${problem}`, hintOf(field))];
     }),
   ];
@@ -272,7 +308,9 @@ export interface AssembledRetentions {
   readonly ledgerEntryRetention: Milliseconds;
   readonly idleThreadTtl?: Milliseconds;
   readonly fullPayloadGraceWindow?: Milliseconds;
-  readonly executionStreamRetention?: Milliseconds | StreamRetention;
+  readonly runTtl?: Milliseconds | Ttl;
+  readonly sweepBudgetPerTick: Milliseconds;
+  readonly executionStreamRetention?: ExecutionStreamRetention;
   readonly maxStreamEventsPerTree: number;
 }
 
@@ -287,6 +325,8 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
   ...(retention.fullPayloadGraceWindow === undefined
     ? {}
     : { fullPayloadGraceWindow: retention.fullPayloadGraceWindow }),
+  ...(retention.runTtl === undefined ? {} : { runTtl: retention.runTtl }),
+  sweepBudgetPerTick: retention.sweepBudgetPerTick,
   ...(retention.executionStream === undefined
     ? {}
     : { executionStreamRetention: retention.executionStream }),

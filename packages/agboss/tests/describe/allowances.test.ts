@@ -6,7 +6,7 @@ import { describeAssembledApplication } from "../../src/describe/describe-applic
 import { runtimeConfigHashOf } from "../../src/manifest/manifest-profile.js";
 import { AllowAmbientEffects, AllowInProcessState } from "../../src/components/allowances.js";
 import { Budget, BudgetPeriod, BudgetScope, Observer, Workflow } from "../../src/index.js";
-import { Ttl, usd, type Usd } from "../../src/units/index.js";
+import { Ttl, usd, type Usd, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
   BookTripAction,
@@ -44,6 +44,7 @@ class CeilingBudget {
 @Workflow({
   name: "allowances-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TripWorkflowStart)

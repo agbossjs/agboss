@@ -157,7 +157,7 @@ const parties = [toExternalTask(AuditorExternalTask), toExternalTask(CounselExte
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-hours-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(AuditHoursWorkflowStart)
@@ -177,7 +177,7 @@ export class AuditHoursWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-days-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(AuditDaysWorkflowStart)
@@ -197,7 +197,7 @@ export class AuditDaysWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-groups-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(AuditGroupsWorkflowStart)
@@ -220,7 +220,7 @@ export class AuditGroupsWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-broken-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(AuditBrokenWorkflowStart)
@@ -240,7 +240,7 @@ export class AuditBrokenWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-unhandled-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(AuditUnhandledWorkflowStart)
