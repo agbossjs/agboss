@@ -51,8 +51,7 @@ export const SHARDS = {
     mutate: [
       "src/executions/watch.ts",
       "src/cli/printable.ts",
-      "src/live/inspector.ts",
-      "src/live/inspector-start.ts",
+      ...["inspector", "inspector-start"].map((name) => `src/live/${name}.ts`),
     ],
   },
   "supply-chain": checkShards.supplyChainShard(),
