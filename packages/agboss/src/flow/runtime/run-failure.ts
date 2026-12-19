@@ -58,9 +58,17 @@ export function failureBeforePauseOf(
   runId: string,
   error: unknown,
 ): unknown {
-  if (!isPause(error)) return undefined;
   // a config without a run context reads a new one, which kept nothing
-  const failure = failures.get(extractRunContext(config, runId).run);
+  return failureBeforePauseIn(extractRunContext(config, runId).run, isPause(error));
+}
+
+/**
+ * The failure `run` had before a pause aborted it, when `isPaused` (its caller found the pause: the
+ * error it ended with, or the abort of its signal — a queued child's worker, #1700); else `undefined`.
+ */
+export function failureBeforePauseIn(run: object, isPaused: boolean): unknown {
+  if (!isPaused) return undefined;
+  const failure = failures.get(run);
   const isPlain =
     !isExecutionCancelled(failure) && !isHandedOver(failure) && holdReasonOf(failure) === undefined;
   return isPlain ? failure : undefined;
