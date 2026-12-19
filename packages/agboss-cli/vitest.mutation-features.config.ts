@@ -19,6 +19,7 @@ export default defineConfig({
   test: {
     include: [
       "tests/analysis/feature-literals.test.ts",
+      "tests/analysis/feature-declarations.test.ts",
       "tests/cli/check-features.test.ts",
       "tests/cli/features-diff.test.ts",
     ],

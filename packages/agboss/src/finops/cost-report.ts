@@ -3,6 +3,7 @@ import { usd, type Usd } from "../units/index.js";
 import { CostCategory, costCategoryOf, NO_COST_BY_CATEGORY } from "./cost-category.js";
 import { CostSource } from "./cost-source.js";
 import { NO_PROVIDER } from "./no-provider.js";
+import { withoutDecision } from "./feature-answer.js";
 import { withoutLedgerMarks } from "./ledger-mark.js";
 import { setSpendReport } from "../core/error-families/spend-report.js";
 import type { CostLine, TokenUsage, UsageRecord } from "./usage.js";
@@ -77,7 +78,7 @@ const tokenSum = (lines: readonly CostLine[], field: keyof TokenUsage): number =
 /** The report of `records`: every call in its trace, the lost passes (#853) counted apart. */
 const reportOf = (records: readonly UsageRecord[]): CostReport => {
   const trace = records.map((record): CostLine => ({
-    ...withoutLedgerMarks(record),
+    ...withoutDecision(withoutLedgerMarks(record)),
     category: costCategoryOf(record.caller),
   }));
   const byCategory: Record<CostCategory, number> = { ...NO_COST_BY_CATEGORY };
@@ -119,7 +120,6 @@ const recordOfLine = (line: CostLine): UsageRecord => ({
   costUsd: line.costUsd,
   costSource: line.costSource,
   ...(line.servedBy === undefined ? {} : { servedBy: line.servedBy }),
-  ...(line.features === undefined ? {} : { features: line.features }),
   provider: line.provider,
 });
 

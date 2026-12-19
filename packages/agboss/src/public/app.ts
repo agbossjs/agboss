@@ -166,7 +166,7 @@ export type {
 export { loadWorkflowClass } from "../loader/load-workflow.js";
 export type { AgentExecutionOutput } from "../run/types.js";
 export type { UsageRecord } from "../finops/usage.js";
-export type { FeatureAnswerRecord, FeaturesAnswered } from "../finops/feature-answer.js";
+export type { Decided, DecisionRecord, FeatureAnswerRecord } from "../finops/feature-answer.js";
 
 export type { AgentsConfig, AgentsConfigOf, CompactionSettings } from "../config/types.js";
 export {

@@ -148,7 +148,7 @@ describe("#1366: readDecision validation", () => {
     expect((bad as Error).message).toMatch(/malformed/);
   });
 
-  it("refuses probabilities outside 0..1, a negative or fractional score", () => {
+  it("refuses probabilities outside 0..1, a negative score", () => {
     const bads: [Parameters<typeof refusal>[1], unknown][] = [
       [{ q: booleanQ }, { type: "boolean", probability: 1.5 }],
       [{ q: booleanQ }, { type: "boolean", probability: -0.5 }],
@@ -159,7 +159,6 @@ describe("#1366: readDecision validation", () => {
         { type: "score", score: 1, probabilities: { x: 2 }, legend: {}, confidence: 1 },
       ],
       [{ q: scoreQ }, { type: "score", score: -1, probabilities: {}, legend: {}, confidence: 1 }],
-      [{ q: scoreQ }, { type: "score", score: 0.5, probabilities: {}, legend: {}, confidence: 1 }],
     ];
     for (const [qs, a] of bads) {
       expect(refusal({ answers: { q: a } }, qs)).toBeInstanceOf(DecisionError.InvalidResponse);

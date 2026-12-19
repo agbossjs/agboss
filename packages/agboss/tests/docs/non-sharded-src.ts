@@ -1286,6 +1286,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "a type: the answer a decision over a feature set gave, with the version of its feature (#1703) — an interface, no code; the line that fills it is `withFeatureAnswers` of the shard `features`",
     ["src/finops/feature-answer.ts"],
   ),
+  ...reviewed(
+    "wiring moved out of `createWorkflowDeps` for the line limit: a workflow's components at start and the budgets the container makes lazily; no decision of its own; covered by tests/llm/feature-record.test.ts",
+    ["src/app/components-and-budgets.ts"],
+  ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [

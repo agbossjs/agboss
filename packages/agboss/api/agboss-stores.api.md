@@ -891,7 +891,7 @@ export abstract class CostLedgerRepository {
 }
 
 // @public
-export interface CostLine extends TokenUsage, FeaturesAnswered {
+export interface CostLine extends TokenUsage {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -1476,6 +1476,7 @@ export enum ExecutionStatus {
 // @public
 export interface ExecutionStepRecord {
     readonly decision?: string;
+    readonly decisions?: readonly DecisionRecord[];
     // (undocumented)
     readonly endedAt: string;
     readonly error?: ErrorRecord;
@@ -3770,7 +3771,7 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
 export const unrecordedEntriesOf: (entries: readonly LedgerEntry[], isNew: (ledgerId: string, madeAt: Date) => boolean) => readonly LedgerEntry[];
 
 // @public
-export interface UsageRecord extends TokenUsage, FeaturesAnswered {
+export interface UsageRecord extends TokenUsage, Decided {
     // (undocumented)
     readonly caller: string;
     // (undocumented)

@@ -4,6 +4,7 @@ import { profileCheckOf } from "./check-profiles.js";
 import { assembleApplication, loadCliApplication, type CliApplication } from "./cli-application.js";
 import { componentProblems } from "./check-environment.js";
 import { effectProblems } from "./check-effects.js";
+import { featureDeclarationProblems } from "./check-feature-declarations.js";
 import { featureProblems } from "./check-features.js";
 import { rawConsoleWarnings } from "./check-raw-console.js";
 import { stateProblems } from "./check-state.js";
@@ -70,6 +71,7 @@ function assembledFindings(
       ...effectProblems(source),
       // a feature set is literal data (#1703): its versions hold only then
       ...featureProblems(source),
+      ...featureDeclarationProblems(source),
     ],
     // the assembly's own warnings (#261): its budgets on an in-memory cost ledger, its pauses in memory
     warnings: [

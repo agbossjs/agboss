@@ -9,6 +9,8 @@ export type FeatureQuestions = Readonly<Record<string, DecisionQuestion | undefi
 export interface FeatureSetOptions<F extends DecisionQuestions> {
   /** The group of every feature of this set (a catalog of hundreds is read by group). */
   readonly group?: string;
+  /** What a step's record calls the set (not part of any version). */
+  readonly name?: string;
   /** The tags of every feature of this set. */
   readonly tags?: readonly string[];
   /** The features by id: `Decision.boolean(…)`, `Decision.choice(…)`, `Decision.score(…)` — literal data only. */
@@ -44,13 +46,23 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
   readonly hashes: FeatureHashes;
   /** The set's version: the hash of its members; it is part of the workflow's prompt version. */
   readonly hash: string;
+  /** Its name (`defineFeatures({ name })`): how a step's record calls it; a pick keeps its set's. */
+  readonly name: string | undefined;
+  /** The version of the whole set a pick was made from (its own `hash` for one that is no pick): what a workflow declares. */
+  readonly origin: string;
   readonly #placed: ReadonlyMap<string, FeaturePlacement>;
 
   /** Use `defineFeatures` or `joinFeatures`. */
-  constructor(questions: F, placed: ReadonlyMap<string, FeaturePlacement>) {
+  constructor(
+    questions: F,
+    placed: ReadonlyMap<string, FeaturePlacement>,
+    from: { readonly name?: string | undefined; readonly origin?: string } = {},
+  ) {
     this.questions = Object.freeze({ ...questions });
     this.hashes = Object.freeze(featureHashesOf(questions));
     this.hash = setHashOf(this.hashes);
+    this.name = from.name;
+    this.origin = from.origin ?? this.hash;
     this.#placed = placed;
     Object.freeze(this);
   }
@@ -90,6 +102,7 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
           return placement === undefined ? [] : [[id, placement]];
         }),
       ),
+      { name: this.name, origin: this.origin },
     );
   }
 }
@@ -106,7 +119,9 @@ export function defineFeatures<const F extends DecisionQuestions>(
       `feature ids are letters, digits, "_" and "-": ${bad.map((id) => JSON.stringify(id)).join(", ")}`,
     );
   const placement: FeaturePlacement = { group: options.group, tags: [...(options.tags ?? [])] };
-  return new FeatureSet(options.features, new Map(ids.map((id) => [id, placement])));
+  return new FeatureSet(options.features, new Map(ids.map((id) => [id, placement])), {
+    name: options.name,
+  });
 }
 
 /** The features of several sets together, by id. */

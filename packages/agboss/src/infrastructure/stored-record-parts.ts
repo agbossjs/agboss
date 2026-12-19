@@ -17,7 +17,7 @@ import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
 import { CostCategory, CostSource, type CostReport } from "../finops/usage.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
-import { AnswerSchema } from "../llm/decision-response.js";
+import { StoredAnswerSchema } from "../llm/decision-response.js";
 import { StoredComponent } from "./stored-step.js";
 
 /**
@@ -80,7 +80,6 @@ const StoredCostLine = z.object({
   costSource: z.enum(CostSource),
   servedBy: text.optional(),
   provider: text,
-  features: z.record(text, z.object({ hash: text, answer: AnswerSchema })).optional(),
   ...tokens,
 });
 
@@ -116,11 +115,20 @@ export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.obj
   probability: count,
 });
 
+/** One `decide` call over a feature set (#1703): its answers with the versions of their features. */
+const StoredDecisionRecord = z.object({
+  set: text,
+  setHash: text,
+  model: text,
+  answers: z.record(text, z.object({ hash: text, answer: StoredAnswerSchema })),
+});
+
 /** One visit of a node (#395 C3). */
 export const StoredExecutionStep: z.ZodType<ExecutionStepRecord> = z.object({
   step: StoredStepRecord,
   inputHash: text,
   decision: text.optional(),
+  decisions: z.array(StoredDecisionRecord).optional(),
   judgeVerdicts: z.array(StoredJudgeVerdict),
   guardrailDecisions: z.array(StoredGuardrailDecision),
   spend: StoredCostReport,

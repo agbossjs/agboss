@@ -11,7 +11,7 @@ import { CostSource } from "./cost-source.js";
 import { servedByOf } from "./served-by.js";
 import { tellUsage } from "./usage-listener.js";
 import type { LedgerKey, LedgerMark } from "./ledger-mark.js";
-import type { FeaturesAnswered } from "./feature-answer.js";
+import type { Decided } from "./feature-answer.js";
 
 /** Anything a chat model returns that may carry token usage (AIMessage, AIMessageChunk). */
 export interface UsageCarrier {
@@ -42,7 +42,7 @@ export interface TokenUsage {
 }
 
 /** One model call: who made it, on which model, what it cost. */
-export interface UsageRecord extends TokenUsage, FeaturesAnswered {
+export interface UsageRecord extends TokenUsage, Decided {
   readonly caller: string;
   readonly model: string;
   readonly costUsd: Usd;
@@ -79,7 +79,7 @@ export { NO_PROVIDER } from "./no-provider.js";
 export { CostReport, tokensOf, totalCost, totalTokens } from "./cost-report.js";
 
 /** One call of the turn, in order. */
-export interface CostLine extends TokenUsage, FeaturesAnswered {
+export interface CostLine extends TokenUsage {
   readonly caller: string;
   readonly category: CostCategory;
   readonly model: string;

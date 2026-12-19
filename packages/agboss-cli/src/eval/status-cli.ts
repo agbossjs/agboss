@@ -87,6 +87,7 @@ async function suitesOf(
       },
       reasons: selection?.isAffected === true ? selection.reasons : [],
       drafts: drafts.find((listing) => listing.suite === one.name)?.drafts ?? 0,
+      ...(selection?.isFeaturesUnknown === true ? { isFeaturesUnknown: true as const } : {}),
     };
   });
 }
@@ -118,6 +119,11 @@ function printStatus(
   for (const one of state.judges)
     context.say(
       `judge ${one.judge}  ledger ${one.ledger}  fixtures ${String(one.fixtures.mustPass)}/${String(one.fixtures.mustFail)}/${String(one.fixtures.adversarial)} (+${String(one.fixtures.drafts)} drafts)  gate ${one.gate.status}  labels ${String(one.labels)}  baseline ${one.baseline}`,
+    );
+  const unknown = state.suites.filter((one) => one.isFeaturesUnknown === true);
+  if (unknown.length > 0)
+    context.say(
+      `feature staleness unknown for ${unknown.map((one) => one.suite).join(", ")}: the baseline was made before decision feature versions were recorded (save it anew to track them); nothing fails for it`,
     );
   context.say(
     `${String(state.waiting)} item(s) wait for a signature; ${String(state.drafts)} draft(s); cache ${String(state.cache.files)} file(s), ${String(state.cache.bytes)} bytes`,

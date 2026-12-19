@@ -55,8 +55,8 @@ export const SHARDS = {
   features: {
     configFile: "vitest.mutation-features.config.ts",
     mutate: [
-      "src/analysis/feature-literals.ts",
-      "src/cli/check-features.ts",
+      "src/analysis/feature-{declarations,literals}.ts",
+      "src/cli/check-feature{-declarations,s}.ts",
       "src/features{,/*}.ts",
     ],
   },
@@ -87,7 +87,7 @@ export const SHARDS = {
     configFile: "vitest.mutation-trust-baseline.config.ts",
     mutate: [
       "src/eval/affected-baseline.ts",
-      "src/eval/affected-cli.ts",
+      "src/eval/{affected-cli,suite-selection}.ts",
       "src/eval/affected.ts",
       "src/eval/baseline-advisory.ts",
       "src/eval/baseline-compact.ts",

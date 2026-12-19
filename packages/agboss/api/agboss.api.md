@@ -2468,7 +2468,7 @@ export abstract class CostLedgerRepository {
 }
 
 // @public
-export interface CostLine extends TokenUsage, FeaturesAnswered {
+export interface CostLine extends TokenUsage {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -2627,6 +2627,12 @@ export interface DataMapCollection {
 }
 
 // @public
+export interface Decided {
+    // (undocumented)
+    readonly decision?: DecisionRecord;
+}
+
+// @public
 export enum DecidedBy {
     Code = "code",
     Model = "model"
@@ -2716,9 +2722,26 @@ export type DecisionQuestion = ChoiceQuestion | BooleanQuestion | ScoreQuestion;
 export type DecisionQuestions = Readonly<Record<string, DecisionQuestion>>;
 
 // @public
+export interface DecisionRecord {
+    // (undocumented)
+    readonly answers: Readonly<Record<string, FeatureAnswerRecord>>;
+    // (undocumented)
+    readonly model: string;
+    // (undocumented)
+    readonly set: string;
+    // (undocumented)
+    readonly setHash: string;
+}
+
+// @public
 export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions> {
     readonly featureHashes?: FeatureHashes;
     readonly features?: undefined;
+    readonly featureSet?: {
+        readonly name: string | undefined;
+        readonly hash: string;
+        readonly origin: string;
+    };
     // (undocumented)
     readonly questions: Q;
     // (undocumented)
@@ -4123,6 +4146,7 @@ export enum ExecutionSteerStatus {
 // @public
 export interface ExecutionStepRecord {
     readonly decision?: string;
+    readonly decisions?: readonly DecisionRecord[];
     // (undocumented)
     readonly endedAt: string;
     readonly error?: ErrorRecord;
@@ -4384,17 +4408,16 @@ export interface FeatureRequest<S extends FeatureSet = FeatureSet> {
 }
 
 // @public
-export interface FeaturesAnswered {
-    // (undocumented)
-    readonly features?: Readonly<Record<string, FeatureAnswerRecord>>;
-}
-
-// @public
 export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
-    constructor(questions: F, placed: ReadonlyMap<string, FeaturePlacement>);
+    constructor(questions: F, placed: ReadonlyMap<string, FeaturePlacement>, from?: {
+        readonly name?: string | undefined;
+        readonly origin?: string;
+    });
     readonly hash: string;
     readonly hashes: FeatureHashes;
     get ids(): readonly string[];
+    readonly name: string | undefined;
+    readonly origin: string;
     pick<const I extends keyof F & string>(selection: FeaturePick<I> & {
         readonly ids: readonly I[];
     }): FeatureSet<Pick<F, I>>;
@@ -4409,6 +4432,7 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
 export interface FeatureSetOptions<F extends DecisionQuestions> {
     readonly features: F;
     readonly group?: string;
+    readonly name?: string;
     readonly tags?: readonly string[];
 }
 
@@ -6351,6 +6375,9 @@ export enum LedgerState {
     RecordedElsewhere = "recorded-elsewhere",
     Written = "written"
 }
+
+// @public
+export type LevelBy = "probabilities" | "rounded";
 
 // @public
 export interface LimitDefaulted {
@@ -9640,6 +9667,8 @@ export interface ScoreAnswer {
     // (undocumented)
     readonly confidence: number;
     readonly legend: Readonly<Record<string, string>>;
+    readonly level: number;
+    readonly levelBy: LevelBy;
     readonly probabilities: Readonly<Record<string, number>>;
     readonly score: number;
     // (undocumented)
@@ -11639,7 +11668,7 @@ type UntrackedLeaf = Date | Uint8Array | RegExp | ((...args: never[]) => unknown
 type UnwrapTarget<TRef> = TRef extends abstract new (...args: never[]) => unknown ? TRef : TRef extends () => infer TClass ? TClass : TRef;
 
 // @public
-export interface UsageRecord extends TokenUsage, FeaturesAnswered {
+export interface UsageRecord extends TokenUsage, Decided {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -12742,7 +12771,11 @@ export interface ZlibCodecOptions {
 // src/finops/cost-report.ts - (ae-undocumented) Missing documentation for "byModel".
 // src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "hash".
 // src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "answer".
-// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "features".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "set".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "setHash".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "model".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "answers".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "decision".
 // src/finops/ledger-mark.ts - (ae-undocumented) Missing documentation for "state".
 // src/finops/ledger-mark.ts - (ae-undocumented) Missing documentation for "state".
 // src/finops/usage.ts - (ae-undocumented) Missing documentation for "caller".

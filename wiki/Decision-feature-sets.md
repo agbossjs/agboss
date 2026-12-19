@@ -68,13 +68,26 @@ feature is a changed build.
   score's levels, a boolean's two meanings). Its group and tags are not in it: moving a feature to another
   group changes no answer. Renaming an id is a removed feature and an added one.
 - A set's version (`set.hash`) is the hash of its members' versions, whatever order they were declared in.
-- **The execution record** keeps each answer with the version of the feature it answered: the cost line of the
-  decision's call (`result.record.spend.trace[i].features`, and the same in a step's `spend`) is
-  `{ [id]: { hash, answer } }`.
+- **The execution record** keeps every decision over a set in its step: `result.record.steps[i].decisions` is a list, one
+  entry per `decide` call in call order — `{ set, setHash, model, answers: { [id]: { hash, answer } } }`, `set` being the
+  set's `name` (`defineFeatures({ name })`, no part of a version) — so a step that asks the same feature twice keeps both
+  answers. It lives in the step's blob, covered by compaction and erasure; cost lines stay money only.
+- **A workflow declares its sets**: every workflow, a child too, lists the sets its components ask in
+  `@Workflow({ features })`; a parent's list is not inherited and a shared judge or router needs the set in every workflow
+  that uses it. A set picked from a declared one is declared. A `decide({ features })` over any other set fails before any
+  request with `[feature-set.not-declared]`, and `agboss check` reports it (exit 3) where the source shows the set's constant.
+  Ad hoc `questions` are not affected.
 - **VCR cassettes** keep the versions of a recorded decision. A replay of a call whose feature changed since is
   a `StaleCassetteError` (`changes: ["feature"]`, `features: [ids]`); a call over other features still replays,
   and `AGBOSS_VCR_MODE=record-stale` records only the stale ones anew. `agboss gate check` finds the same without
   a test ([Testing](Testing#stale-cassettes-395)).
+- **Eval baselines** record the version of each feature the project defined; a changed or removed feature makes the
+  suite affected, naming it (`eval run --affected`, `eval status`). A baseline made before feature versions says
+  "feature staleness unknown" once and fails nothing.
+- **Scores**: a `Decision.score` answer's `score` is the provider's fractional expected level in `[0, levels - 1]`
+  (`1.73`); `level` is the integer it lands on — the argmax of the provider's level probabilities (`levelBy:
+  "probabilities"`), else the rounded score clamped to the range (`"rounded"`), a tie to the lower level. Read `level` where
+  you want a level.
 - **`agboss features diff <ref> [--json]`** lists the features added, removed and changed against a git ref,
   read from the source as data ([CLI](CLI#run-inspect-evaluate)):
 

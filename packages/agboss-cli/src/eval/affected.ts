@@ -31,10 +31,11 @@ export type AffectedReason =
   | { readonly code: "closure-incomplete"; readonly classes: readonly string[] }
   | { readonly code: "closure-missing"; readonly classes: readonly string[] }
   | { readonly code: "runtime-unrecorded" }
+  | { readonly code: "feature-changed"; readonly features: readonly string[] }
   | { readonly code: "target-unpinned"; readonly parts: readonly string[] }
   | {
       readonly code: "runtime-changed";
-      readonly part: keyof BaselineRuntime;
+      readonly part: Exclude<keyof BaselineRuntime, "features">;
       readonly recorded: string | undefined;
       readonly current: string | undefined;
     };
@@ -65,7 +66,7 @@ export const isAffectedIgnoredBy = (trigger: JudgeGateTrigger): boolean =>
   trigger === JudgeGateTrigger.Release ||
   trigger === JudgeGateTrigger.Schedule;
 
-const RUNTIME_PARTS: readonly (keyof BaselineRuntime)[] = [
+const RUNTIME_PARTS: readonly Exclude<keyof BaselineRuntime, "features">[] = [
   "coreVersion",
   "lockfileDigest",
   "projectPolicy",
@@ -78,13 +79,39 @@ function runtimeReasonsOf(
   current: BaselineRuntime,
 ): readonly AffectedReason[] {
   if (recorded === undefined) return [{ code: "runtime-unrecorded" }];
-  return RUNTIME_PARTS.filter((part) => recorded[part] !== current[part]).map((part) => ({
-    code: "runtime-changed",
-    part,
-    recorded: recorded[part],
-    current: current[part],
-  }));
+  const parts = RUNTIME_PARTS.filter((part) => recorded[part] !== current[part]).map(
+    (part): AffectedReason => ({
+      code: "runtime-changed",
+      part,
+      recorded: recorded[part],
+      current: current[part],
+    }),
+  );
+  return [...parts, ...featureReasonsOf(recorded.features, current.features)];
 }
+
+/** The features the baseline knew whose version moved or that are gone; a feature added since changes nothing it measured. */
+function featureReasonsOf(
+  recorded: BaselineRuntime["features"],
+  current: BaselineRuntime["features"],
+): readonly AffectedReason[] {
+  const changed = Object.entries(recorded ?? {})
+    .filter(([id, hash]) => current?.[id] !== hash)
+    .map(([id]) => id)
+    .sort();
+  return changed.length === 0 ? [] : [{ code: "feature-changed", features: changed }];
+}
+
+/**
+ * Whether the staleness of the suite's baseline for decision features is unknown (#1703): it was made before feature
+ * versions were recorded, and the project defines some now. It is said once and fails nothing; saving the baseline anew
+ * records them.
+ */
+export const featuresUnknownOf = (now: SuiteStanding, baseline: BaselineStanding): boolean =>
+  baseline.kind === "found" &&
+  baseline.section.runtime !== undefined &&
+  baseline.section.runtime.features === undefined &&
+  Object.keys(now.runtime.features ?? {}).length > 0;
 
 /** What the suite is now says by itself: a surface that cannot be hashed, code the analyzer cannot vouch for, a target that cannot be pinned. */
 function standingReasonsOf(now: SuiteStanding): readonly AffectedReason[] {
@@ -135,6 +162,8 @@ const SENTENCES: Sentences = {
   "target-unpinned": (reason) =>
     `the target of the suite cannot be pinned (${reason.parts.join(", ")})`,
   "runtime-unrecorded": () => "its baseline records no core version or lockfile digest",
+  "feature-changed": (reason) =>
+    `the decision features ${reason.features.join(", ")} changed since it was measured`,
   "runtime-changed": (reason) => `${reason.part} changed`,
 };
 

@@ -135,6 +135,7 @@ export {
   type DecisionRequest,
   type DecisionState,
   ImageDetail,
+  type LevelBy,
   type ScoreAnswer,
   type ScoreQuestion,
 } from "../llm/decisions.js";

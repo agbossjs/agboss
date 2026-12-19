@@ -10,6 +10,13 @@ export const FEATURE_CODES: readonly CliCode[] = [
     fix: 'write the group, tags, instructions, criteria and levels as literals in defineFeatures({ features: { id: Decision.boolean("…") } })',
   },
   {
+    code: "feature-set.not-declared",
+    kind: "language",
+    means:
+      "a decide({ features }) asks a feature set that the workflow reaching it does not list in @Workflow({ features }): the run would refuse it ([feature-set.not-declared], before any request). Every workflow, a child too, declares its own sets; a parent's list is not inherited",
+    fix: "add the set to @Workflow({ features: [set] }) of every workflow that reaches the component asking it",
+  },
+  {
     code: "features.unknown-ref",
     kind: "usage",
     means:

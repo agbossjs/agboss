@@ -27,6 +27,16 @@ const features = defineFeatures({
   },
 });
 
+/** A set of 150 features: one call, nothing chunked. */
+const many = defineFeatures({
+  features: Object.fromEntries(
+    Array.from({ length: 150 }, (_, at) => [
+      `f${String(at)}`,
+      Decision.boolean(`Is ${String(at)} true?`),
+    ]),
+  ),
+});
+
 const answerFor = (question: { readonly type: string }): DecisionAnswer =>
   question.type === "boolean"
     ? { type: "boolean", probability: 0.75 }
@@ -89,7 +99,7 @@ class FeatureTool {
 
 const call: Reply = [{ tool: "feature-tool", args: { query: "q" } }];
 
-async function runTool(run: (model: DecisionModel) => Promise<unknown>) {
+async function runTool(run: (model: DecisionModel) => Promise<unknown>, declared = true) {
   asked.length = 0;
   got = undefined;
   ask.run = run;
@@ -97,7 +107,11 @@ async function runTool(run: (model: DecisionModel) => Promise<unknown>) {
   const deps = await fakeDeps(
     {},
     {
-      workflow: toolWorkflowOf({ tools: [FeatureTool], maxToolCalls: 3 }),
+      workflow: toolWorkflowOf({
+        tools: [FeatureTool],
+        maxToolCalls: 3,
+        features: declared ? [features, many] : [],
+      }),
       jevClient: decisionsApi,
       chatModel: (settings) =>
         settings.model === "test/alpha" ? model : new FakeListChatModel({ responses: [] }),
@@ -149,40 +163,24 @@ describe("#1703 AC6: a component with a decision model asks a feature set", () =
     expect(asked).toHaveLength(0);
   });
 
-  it("AC2: each answer is kept with its feature's version in the execution record's spend", async () => {
-    const result = await runTool((model) => model.decide({ state: "hello", features }));
+  it("AC6/AC2: a tool asks a set its workflow does not declare: [feature-set.not-declared], no request made", async () => {
+    await runTool(
+      (model) => model.decide({ state: "x", features }).catch((error: unknown) => error),
+      false,
+    );
 
-    const line = result.cost.trace.find((one) => one.features !== undefined);
-    expect(line?.features).toEqual({
-      angry: { hash: features.hashes.angry, answer: { type: "boolean", probability: 0.75 } },
-      topic: {
-        hash: features.hashes.topic,
-        answer: {
-          type: "choice",
-          choice: "billing",
-          probabilities: { billing: 0.9, tech: 0.1 },
-          confidence: 0.9,
-        },
-      },
-    });
+    expect(String(got)).toMatch(/\[feature-set\.not-declared\]/u);
+    expect(asked).toHaveLength(0);
   });
 
   it("AC2: ad hoc questions record no feature versions", async () => {
     const result = await runTool((model) =>
       model.decide({ state: "x", questions: { q: Decision.boolean("?") } }),
     );
-    expect(result.cost.trace.some((one) => one.features !== undefined)).toBe(false);
+    expect(result.cost.trace.some((one) => "decision" in one)).toBe(false);
   });
 
   it("AC3/AC6: a set of 150 features goes in one call, not chunked", async () => {
-    const many = defineFeatures({
-      features: Object.fromEntries(
-        Array.from({ length: 150 }, (_, at) => [
-          `f${String(at)}`,
-          Decision.boolean(`Is ${String(at)} true?`),
-        ]),
-      ),
-    });
     await runTool((model) => model.decide({ state: "x", features: many }));
 
     expect(asked).toHaveLength(1);
@@ -233,10 +231,19 @@ describe("#1703 AC6: a judge's decision model asks a feature set", () => {
 
     expect(answers.angry.probability).toBe(0.1);
     expect(seen).toEqual([
-      { state: "hi", questions: features.questions, featureHashes: features.hashes },
+      {
+        state: "hi",
+        questions: features.questions,
+        featureHashes: features.hashes,
+        featureSet: { name: undefined, hash: features.hash, origin: features.origin },
+      },
     ]);
-    expect(spent[0]?.features?.topic?.hash).toBe(features.hashes.topic);
-    expect(spent[0]?.features?.angry?.answer).toEqual({ type: "boolean", probability: 0.1 });
+    expect(spent[0]?.decision?.answers.topic?.hash).toBe(features.hashes.topic);
+    expect(spent[0]?.decision?.answers.angry?.answer).toEqual({
+      type: "boolean",
+      probability: 0.1,
+    });
+    expect(spent[0]?.decision?.setHash).toBe(features.hash);
   });
 
   it("AC1: both or neither is a validation error before any call", async () => {

@@ -56,22 +56,35 @@ export function questionsOf(request: AskedDecision): DecisionRequest {
       message: "[feature-set.not-a-set] features is a FeatureSet: defineFeatures({ features })",
     });
   }
-  return { state, questions: features.questions, featureHashes: features.hashes };
+  return {
+    state,
+    questions: features.questions,
+    featureHashes: features.hashes,
+    featureSet: { name: features.name, hash: features.hash, origin: features.origin },
+  };
 }
 
 /** What the model read of a request, with the versions of the features it asks put back (the masking never saw them). */
 export const featuresKept = (read: DecisionRequest, resolved: DecisionRequest): DecisionRequest =>
-  resolved.featureHashes === undefined ? read : { ...read, featureHashes: resolved.featureHashes };
+  resolved.featureHashes === undefined || resolved.featureSet === undefined
+    ? read
+    : { ...read, featureHashes: resolved.featureHashes, featureSet: resolved.featureSet };
 
-/** The outcome with each answered feature's version beside its answer, in the call's usage record (what the execution record keeps). */
+/** The outcome with the call's `decision` (what the step's record keeps, #1703): each answered feature's version beside its answer. */
 export function withFeatureAnswers(
   outcome: DecisionOutcome,
   request: DecisionRequest,
 ): DecisionOutcome {
-  const hashes = request.featureHashes;
-  if (hashes === undefined) return outcome;
-  const features = Object.fromEntries(
+  const { featureHashes: hashes, featureSet } = request;
+  if (hashes === undefined || featureSet === undefined) return outcome;
+  const answers = Object.fromEntries(
     Object.entries(outcome.answers).map(([id, answer]) => [id, { hash: hashes[id] ?? "", answer }]),
   );
-  return { ...outcome, usage: { ...outcome.usage, features } };
+  const decision = {
+    set: featureSet.name ?? `set:${featureSet.hash.slice(0, 12)}`,
+    setHash: featureSet.hash,
+    model: outcome.usage.model,
+    answers,
+  };
+  return { ...outcome, usage: { ...outcome.usage, decision } };
 }

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { featureVersionsOf, treeSources } from "../features/feature-versions.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { skillsSourceOf } from "../skills/source.js";
@@ -46,6 +47,14 @@ function lockfilesDigestOf(root: string, paths: readonly string[]): string {
   return createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
+/** The version of every decision feature the project's sources define, read as data (#1703); none where it defines none. */
+function featuresPartOf(root: string): Pick<BaselineRuntime, "features"> {
+  const hashes = Object.fromEntries(
+    [...featureVersionsOf(treeSources(root)).versions].map(([id, one]) => [id, one.hash]),
+  );
+  return Object.keys(hashes).length === 0 ? {} : { features: hashes };
+}
+
 /** The runtime identity of the project at `root`; a part it cannot read is left out, never guessed. */
 export function runtimeIdentityOf(root: string): BaselineRuntime {
   const coreVersion = skillsSourceOf(root)?.version;
@@ -53,5 +62,6 @@ export function runtimeIdentityOf(root: string): BaselineRuntime {
   return {
     ...(coreVersion === undefined ? {} : { coreVersion }),
     ...(lockfiles.length === 0 ? {} : { lockfileDigest: lockfilesDigestOf(root, lockfiles) }),
+    ...featuresPartOf(root),
   };
 }

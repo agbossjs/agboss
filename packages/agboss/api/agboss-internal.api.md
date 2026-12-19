@@ -838,7 +838,7 @@ export enum CostCategory {
 }
 
 // @public
-export interface CostLine extends TokenUsage, FeaturesAnswered {
+export interface CostLine extends TokenUsage {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -4003,7 +4003,7 @@ export type ReplayMiss = {
 };
 
 // @public
-export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided;
+export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided_2;
 
 // @public
 export function replayReportOf(replay: EvalReplay, suite: string): EvalReplayReport;
