@@ -625,7 +625,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp>, SimulateCommands {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -7541,7 +7541,7 @@ export interface OnStop {
 export function onWorkflow<const TRef extends TargetRef>(source: TRef & KindCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SourceHead>;
 
 // @public
-export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp>;
+export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp> & SimulateCommands;
 
 // @public (undocumented)
 export function optional<const TInner extends OptionalInnerShape>(inner: TInner): OptionalWrapper<TInner>;

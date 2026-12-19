@@ -2,6 +2,7 @@ import type {
   ExecutionStreamView,
   SequencedExecutionEvent,
 } from "../infrastructure/execution-stream.repository.js";
+import type { SimulateCommands } from "./simulate-types.js";
 import type { SteerCommands } from "./steer-types.js";
 import type { TenantPointArgs } from "./tenant-args.js";
 
@@ -36,5 +37,5 @@ export interface WatchCommands<TApp> {
   ): AsyncIterable<SequencedExecutionEvent>;
 }
 
-/** What an operator does to an execution tree by its id: steer it (#1529), watch its stream (#1613). */
-export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp>;
+/** What an operator does to an execution tree by its id: steer it (#1529), watch its stream (#1613), simulate it. */
+export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp> & SimulateCommands;

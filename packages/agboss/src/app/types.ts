@@ -38,7 +38,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
-import type { DryRunOptions, SimulateCommands } from "./simulate-types.js";
+import type { DryRunOptions } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -234,12 +234,7 @@ export interface CancelOutput {
  * `close` runs `onStop` hooks and closes MCP connections.
  */
 export interface App<TApp = unknown>
-  extends
-    HoldCommands<TApp>,
-    EraseCommands,
-    BuildCommands,
-    OperatorCommands<TApp>,
-    SimulateCommands {
+  extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
