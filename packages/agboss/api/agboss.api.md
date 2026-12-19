@@ -9,6 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
 import type { MeterProvider } from '@opentelemetry/api';
+import type { ServerResponse } from 'node:http';
 import type { TracerProvider } from '@opentelemetry/api';
 
 // @public
@@ -570,6 +571,9 @@ export interface AllowanceOptions {
 // @public
 export function AllowInProcessState(options: AllowanceOptions): <C extends Class>(value: C) => C;
 
+// @public (undocumented)
+export type AlreadyTerminalVariant = ErrorVariant<ExecutionErrorKind.AlreadyTerminal, "execution.already-terminal">;
+
 // @public
 export interface AnonymisableStore {
     // (undocumented)
@@ -621,7 +625,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -2409,6 +2413,9 @@ export class ConsoleLogger extends Logger {
 // @public
 export type ContextRuleCode = "context.reserved-field";
 
+// @public (undocumented)
+export type ContextUnavailableVariant = ErrorVariant<ExecutionErrorKind.ContextUnavailable, "execution.context-unavailable">;
+
 // @public
 export type ContextValues<T> = T extends ExecutionContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof ExecutionContext>>> : T extends TenantContext ? Readonly<Pick<T, Exclude<DataKeysOf<T>, keyof TenantContext>>> & TenantValues : never;
 
@@ -2903,6 +2910,7 @@ export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 
 // @public
 export interface EndEvent<U> extends NodeEvent {
+    readonly costUsd?: number;
     // (undocumented)
     readonly name: string;
     // (undocumented)
@@ -3445,21 +3453,21 @@ export interface ExecutionEndEvent extends ExecutionEvent {
 }
 
 // @public
-export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.Held | ExecutionError.HoldUndoBlocked | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
+export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.Held | ExecutionError.HoldUndoBlocked | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.UnknownExecution | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
 
 // @public
 export namespace ExecutionError {
-    export type AlreadyTerminal = ErrorVariant<ExecutionErrorKind.AlreadyTerminal, "execution.already-terminal">;
+    export type AlreadyTerminal = AlreadyTerminalVariant;
     export type CancelFenced = ErrorVariant<ExecutionErrorKind.CancelFenced, "execution.cancelled.fenced"> & CancelFencedFacts;
     export type CompensationFailed = ErrorVariant<ExecutionErrorKind.CompensationFailed, "execution.compensation-failed"> & {
         readonly failures: readonly CompensationRecord[];
     };
-    export type ContextUnavailable = ErrorVariant<ExecutionErrorKind.ContextUnavailable, "execution.context-unavailable">;
+    export type ContextUnavailable = ContextUnavailableVariant;
     export type DuplicateExecutionId = ErrorVariant<ExecutionErrorKind.DuplicateExecutionId, "execution.duplicate-execution-id"> & {
         readonly generator: string;
     };
     export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> & CancelFencedFacts;
-    export type ExternallyPaused = ErrorVariant<ExecutionErrorKind.ExternallyPaused, "execution.externally-paused">;
+    export type ExternallyPaused = ExternallyPausedVariant;
     export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
         readonly scopeKey: string;
         readonly token: number;
@@ -3481,9 +3489,7 @@ export namespace ExecutionError {
         readonly method: "newThreadId" | "newExecutionId";
         readonly rule: KeyTextRule;
     };
-    export type InvalidThreadId = ErrorVariant<ExecutionErrorKind.InvalidThreadId, "execution.invalid-thread-id"> & {
-        readonly rule: KeyTextRule;
-    };
+    export type InvalidThreadId = InvalidThreadIdVariant;
     export type NothingToRecover = ErrorVariant<ExecutionErrorKind.NothingToRecover, "execution.nothing-to-recover">;
     export type OutputInvalid = ErrorVariant<ExecutionErrorKind.OutputInvalid, "execution.output-invalid">;
     export type RemoteChildLost = ErrorVariant<ExecutionErrorKind.RemoteChildLost, "execution.remote-child-lost">;
@@ -3492,8 +3498,9 @@ export namespace ExecutionError {
         readonly generator: string;
         readonly tries: number;
     };
-    export type ThreadOwnerMismatch = ErrorVariant<ExecutionErrorKind.ThreadOwnerMismatch, "execution.thread-owner-mismatch">;
-    export type UnknownThread = ErrorVariant<ExecutionErrorKind.UnknownThread, "execution.unknown-thread">;
+    export type ThreadOwnerMismatch = ThreadOwnerMismatchVariant;
+    export type UnknownExecution = UnknownExecutionVariant;
+    export type UnknownThread = UnknownThreadVariant;
 }
 
 // @public
@@ -3507,6 +3514,7 @@ export const ExecutionError: FamilyConstructor<ExecutionError, {
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
     IncompatibleResume: ExecutionError.IncompatibleResume;
     UnknownThread: ExecutionError.UnknownThread;
+    UnknownExecution: ExecutionError.UnknownExecution;
     InvalidThreadId: ExecutionError.InvalidThreadId;
     InvalidMintedId: ExecutionError.InvalidMintedId;
     ThreadIdsExhausted: ExecutionError.ThreadIdsExhausted;
@@ -3567,6 +3575,8 @@ export enum ExecutionErrorKind {
     ThreadIdsExhausted = "thread-ids-exhausted",
     // (undocumented)
     ThreadOwnerMismatch = "thread-owner-mismatch",
+    // (undocumented)
+    UnknownExecution = "unknown-execution",
     // (undocumented)
     UnknownThread = "unknown-thread"
 }
@@ -4082,6 +4092,19 @@ export interface ExecutionsQuery extends PageQuery {
 }
 
 // @public
+export interface ExecutionSseOptions {
+    readonly afterSequence?: number | undefined;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly tenantId?: string | undefined;
+    readonly view?: ExecutionStreamView | undefined;
+}
+
+// @public
+export function executionSseResponse(app: AnyTenantApp, rootExecutionId: string, request: Request, options?: ExecutionSseOptions): Promise<Response>;
+
+// @public
 export type ExecutionStartEvent = ExecutionEvent;
 
 // @public
@@ -4153,6 +4176,13 @@ export interface ExecutionStopEvent extends ExecutionEvent {
 }
 
 // @public
+export interface ExecutionStreamAppendOptions {
+    readonly expiresAt?: Date | undefined;
+    readonly isTerminal?: boolean | undefined;
+    readonly maxEventsPerTree: number;
+}
+
+// @public
 export type ExecutionStreamEvent = {
     readonly kind: StreamEventKind.TextDelta;
     readonly delta: string;
@@ -4172,6 +4202,123 @@ export type ExecutionStreamEvent = {
     readonly kind: StreamEventKind.ToolCall;
     readonly tool: string;
     readonly step: StreamStep;
+};
+
+// @public
+export abstract class ExecutionStreamRepository {
+    abstract appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
+    abstract deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
+    abstract ping(): Promise<void>;
+    abstract readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
+    watchTree?(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch>;
+}
+
+// @public
+export type ExecutionStreamRetention = Milliseconds | StreamRetention;
+
+// @public
+export interface ExecutionStreamSlice {
+    readonly events: readonly SequencedExecutionEvent[];
+    readonly firstAvailableSequence: number;
+    readonly isTerminal: boolean;
+    readonly lastSequence: number;
+}
+
+// @public
+export interface ExecutionStreamTreeKey {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
+export type ExecutionStreamView = "client" | "operator";
+
+// @public
+export interface ExecutionStreamWatch {
+    // (undocumented)
+    close(): Promise<void>;
+}
+
+// @public
+export type ExecutionTimelineEvent = {
+    readonly kind: "cursor-expired";
+    readonly requestedAfterSequence: number;
+    readonly firstAvailableSequence: number;
+} | {
+    readonly kind: "execution-started";
+    readonly start: string;
+    readonly threadId: string;
+} | {
+    readonly kind: "text-delta";
+    readonly step: StreamStep;
+    readonly delta: string;
+} | {
+    readonly kind: "discarded";
+    readonly step: StreamStep;
+    readonly reason: StreamDiscardReason;
+} | {
+    readonly kind: "tool-call";
+    readonly step: StreamStep;
+    readonly tool: string;
+} | {
+    readonly kind: "execution-paused";
+    readonly isHeld?: boolean;
+    readonly holdReason?: HoldReason;
+    readonly pendingCount: number;
+} | {
+    readonly kind: "execution-resumed";
+    readonly reason: ResumeReason;
+} | {
+    readonly kind: "execution-ended";
+    readonly status: "finished" | "stopped" | "cancelled" | "failed";
+    readonly finish?: string;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "step-started";
+    readonly step: StepRecord;
+} | {
+    readonly kind: "step-ended";
+    readonly step: StepRecord;
+    readonly decision?: string;
+    readonly costUsd?: number;
+    readonly durationMs: number;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "tool-ended";
+    readonly step: StepRecord;
+    readonly status: ToolCallStatus;
+    readonly isResultTruncated: boolean;
+} | {
+    readonly kind: "rag-retrieved";
+    readonly step: StepRecord;
+    readonly rag: string;
+    readonly mode: "lexical" | "dense" | "hybrid";
+    readonly resultsCount: number;
+} | {
+    readonly kind: "lease-takeover";
+    readonly leaseExecutionId: string;
+    readonly token: number;
+    readonly previousToken?: number;
+    readonly holderInstanceId: string;
+    readonly reason: LeaseTakeoverReason;
+} | {
+    readonly kind: "step-handed-over";
+    readonly step: AuditEventStep;
+    readonly token: number;
+    readonly holderInstanceId: string;
+    readonly reason: HandOverReason;
+    readonly site: HandOverSite;
+} | {
+    readonly kind: "execution-steered";
+    readonly steerId: string;
+    readonly outcome: SteerOutcome;
+    readonly targetAgent?: string;
 };
 
 // @public
@@ -4281,6 +4428,9 @@ export type ExternalEffectOptions = {
     readonly effect: "writes-idempotent";
     readonly reason: string;
 };
+
+// @public
+export type ExternallyPausedVariant = ErrorVariant<ExecutionErrorKind.ExternallyPaused, "execution.externally-paused">;
 
 // @public
 export function ExternalTask<const TDeps extends readonly Token[] = []>(options: ExternalTaskOptions<TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => object & PauseTargetHooks>(value: TClass) => TClass;
@@ -5906,6 +6056,11 @@ export enum InterruptReason {
 }
 
 // @public
+export type InvalidThreadIdVariant = ErrorVariant<ExecutionErrorKind.InvalidThreadId, "execution.invalid-thread-id"> & {
+    readonly rule: KeyTextRule;
+};
+
+// @public
 export const isActorKeyBound: (store: unknown) => store is ActorKeyBound;
 
 // @public
@@ -7384,6 +7539,9 @@ export interface OnStop {
 
 // @public
 export function onWorkflow<const TRef extends TargetRef>(source: TRef & KindCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SourceHead>;
+
+// @public
+export type OperatorCommands<TApp> = SteerCommands<TApp> & WatchCommands<TApp> & SimulateCommands;
 
 // @public (undocumented)
 export function optional<const TInner extends OptionalInnerShape>(inner: TInner): OptionalWrapper<TInner>;
@@ -9373,8 +9531,10 @@ export interface RetentionOptions {
     readonly auditLog?: Milliseconds;
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
+    readonly executionStream?: ExecutionStreamRetention;
     readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
     readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
+    readonly maxStreamEventsPerTree?: number;
     readonly pauseRecords?: Milliseconds;
     readonly runTtl?: Milliseconds | Ttl;
     readonly sweepBudgetPerTick?: Milliseconds;
@@ -9615,6 +9775,24 @@ export interface SecretRef {
     readonly [secretRefBrand]: true;
     // (undocumented)
     readonly variable: string;
+}
+
+// @public
+export interface SequencedExecutionEvent {
+    readonly at: string;
+    // (undocumented)
+    readonly event: ExecutionTimelineEvent;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly parentExecutionId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    readonly sequence: number;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
 }
 
 // @public
@@ -10089,6 +10267,22 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
     // (undocumented)
     uncovered(tenantId: string, threadId: string, compaction: string): Promise<Turn[]>;
+}
+
+// @public
+export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
+    constructor(connection: SqliteConnection);
+    // (undocumented)
+    appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
 }
 
 // @public
@@ -10897,6 +11091,11 @@ export enum StreamEventKind {
 }
 
 // @public
+export enum StreamRetention {
+    WhenTreeEnds = "when-tree-ends"
+}
+
+// @public
 export interface StreamStep {
     readonly agent: string;
     readonly attempt: number;
@@ -11058,6 +11257,9 @@ type Thinking = "none" | {
 } | {
     kind: "off";
 };
+
+// @public
+export type ThreadOwnerMismatchVariant = ErrorVariant<ExecutionErrorKind.ThreadOwnerMismatch, "execution.thread-owner-mismatch">;
 
 // @public
 export enum ThreadStatus {
@@ -11625,6 +11827,9 @@ export interface UnderstoodChannelInterpretation<out TOutput> {
 // @public
 export type UnionToIntersection<TUnion> = (TUnion extends unknown ? (value: TUnion) => void : never) extends (value: infer TIntersection) => void ? TIntersection : never;
 
+// @public (undocumented)
+export type UnknownExecutionVariant = ErrorVariant<ExecutionErrorKind.UnknownExecution, "execution.unknown-execution">;
+
 // @public
 export interface UnknownReconciliation {
     // (undocumented)
@@ -11633,6 +11838,9 @@ export interface UnknownReconciliation {
     // (undocumented)
     readonly verdict: ReconciliationVerdict.Unknown;
 }
+
+// @public
+export type UnknownThreadVariant = ErrorVariant<ExecutionErrorKind.UnknownThread, "execution.unknown-thread">;
 
 // @public
 export interface UnpauseExecutionOptions extends CallOptions {
@@ -11786,6 +11994,21 @@ type VariantOptions<TVariant extends AGBossError> = VariantFacts<TVariant> & Pai
 export type WaitingPause = PendingPause & {
     readonly pauseId: string;
 };
+
+// @public
+export interface WatchCommands<TApp> {
+    watchExecution(rootExecutionId: string, ...options: TenantPointArgs<TApp, WatchExecutionOptions>): AsyncIterable<SequencedExecutionEvent>;
+}
+
+// @public
+export interface WatchExecutionOptions {
+    readonly afterSequence?: number | undefined;
+    readonly follow?: boolean | undefined;
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly signal?: AbortSignal | undefined;
+    readonly view?: ExecutionStreamView | undefined;
+}
 
 // @public
 export enum Weekday {
@@ -12062,6 +12285,9 @@ export enum Wrapper {
 }
 
 // @public
+export function writeExecutionSse(app: AnyTenantApp, rootExecutionId: string, req: IncomingMessage, res: ServerResponse, options?: ExecutionSseOptions): Promise<void>;
+
+// @public
 export interface WrittenLedgerMark {
     readonly ledgerId: string;
     readonly madeAt: Date;
@@ -12223,6 +12449,7 @@ export interface ZlibCodecOptions {
 // src/app/types.ts - (ae-undocumented) Missing documentation for "closedAt".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/app/watch-types.ts - (ae-undocumented) Missing documentation for "signal".
 // src/application/application.ts - (ae-undocumented) Missing documentation for "Application".
 // src/application/hold-policy.ts - (ae-undocumented) Missing documentation for "ttl".
 // src/application/types.ts - (ae-undocumented) Missing documentation for "__error".
@@ -12590,6 +12817,9 @@ export interface ZlibCodecOptions {
 // src/core/error-families/remote-errors.ts - (ae-undocumented) Missing documentation for "Unavailable".
 // src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "token".
+// src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "UnknownExecutionVariant".
+// src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "AlreadyTerminalVariant".
+// src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "ContextUnavailableVariant".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "CancelFenced".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Erased".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Fenced".
@@ -12599,6 +12829,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "AlreadyTerminal".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "IncompatibleResume".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "UnknownThread".
+// src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "UnknownExecution".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "InvalidThreadId".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "InvalidMintedId".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "ThreadIdsExhausted".
@@ -13129,6 +13360,8 @@ export interface ZlibCodecOptions {
 // src/health/health-check.ts - (ae-undocumented) Missing documentation for "status".
 // src/health/health-check.ts - (ae-undocumented) Missing documentation for "reason".
 // src/health/health-check.ts - (ae-undocumented) Missing documentation for "description".
+// src/http/execution-sse.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/http/execution-sse.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/http/http-auth.ts - (ae-undocumented) Missing documentation for "kind".
 // src/http/http-auth.ts - (ae-undocumented) Missing documentation for "kind".
 // src/http/http-authenticator.ts - (ae-undocumented) Missing documentation for "description".
@@ -13273,6 +13506,17 @@ export interface ZlibCodecOptions {
 // src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "superseded".
 // src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "steer".
 // src/infrastructure/execution-steer.ts - (ae-undocumented) Missing documentation for "isFirst".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "parentExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "event".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "close".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "result".
 // src/infrastructure/file.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -13407,6 +13651,10 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "savePauseAnswer".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "markPauseAnswerNotTaken".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findPauseAnswersByTenantIdAndRootExecutionId".
+// src/infrastructure/sqlite/sqlite-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/infrastructure/sqlite/sqlite-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "appendBatch".
+// src/infrastructure/sqlite/sqlite-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "readAfter".
+// src/infrastructure/sqlite/sqlite-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/sqlite/sqlite-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsentInTree".
 // src/infrastructure/sqlite/sqlite-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "findByIdInTree".

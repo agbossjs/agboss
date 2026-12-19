@@ -18,6 +18,7 @@ import type { PauseActor, PauseToolCallSummary } from "../channels/pause-context
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
 import type { ExecutionStreamEvent } from "../run/types.js";
+import type { OperatorCommands } from "./watch-types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
@@ -27,7 +28,6 @@ import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
 import type { BuildCommands } from "./build-types.js";
 import type { HoldCommands } from "./hold-types.js";
-import type { SteerCommands } from "./steer-types.js";
 import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
@@ -38,7 +38,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
-import type { DryRunOptions, SimulateCommands } from "./simulate-types.js";
+import type { DryRunOptions } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -234,7 +234,7 @@ export interface CancelOutput {
  * `close` runs `onStop` hooks and closes MCP connections.
  */
 export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
+  extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */

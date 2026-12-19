@@ -26,6 +26,7 @@ import {
   runsOf,
   slicesOf,
 } from "./test-app-parts.js";
+import { watchOf } from "./test-app-watch.js";
 
 /**
  * The app of a test: the same `run` / `resume` as in production, built on first use (so `mockService`
@@ -51,6 +52,7 @@ export interface TestApp extends Pick<
   | "checkReadiness"
   | "executionExpectations"
   | "auditLogOf"
+  | "watchExecution"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
@@ -197,6 +199,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     ...simulatesOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
+    watchExecution: watchOf(probed),
     ...expectationsProbeOf(environment, probed),
     ...erasureProbesOf((work) => checked(environment, work), probed),
     ready: () =>

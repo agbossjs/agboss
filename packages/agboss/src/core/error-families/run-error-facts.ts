@@ -1,4 +1,5 @@
 import type { ErrorVariant } from "./family.js";
+import type { KeyTextRule } from "../key-text-rule.js";
 import type { ExecutionErrorKind } from "./run-errors.js";
 /** The facts of `ExecutionError.CancelFenced` and `ExecutionError.Erased`: the write its tree's cancel or erasure refused. */
 export interface CancelFencedFacts {
@@ -21,4 +22,40 @@ export type HeldVariant = ErrorVariant<ExecutionErrorKind.Held, "execution.held"
 export type HoldUndoBlockedVariant = ErrorVariant<
   ExecutionErrorKind.HoldUndoBlocked,
   "execution.hold-undo-blocked"
+>;
+
+/** No such thread (`ExecutionError.UnknownThread`), and no such execution (#1613, `ExecutionError.UnknownExecution`). */
+export type UnknownThreadVariant = ErrorVariant<
+  ExecutionErrorKind.UnknownThread,
+  "execution.unknown-thread"
+>;
+export type UnknownExecutionVariant = ErrorVariant<
+  ExecutionErrorKind.UnknownExecution,
+  "execution.unknown-execution"
+>;
+
+/** The execution is paused from outside, or already ended (`ExecutionError.ExternallyPaused`, `.AlreadyTerminal`). */
+export type ExternallyPausedVariant = ErrorVariant<
+  ExecutionErrorKind.ExternallyPaused,
+  "execution.externally-paused"
+>;
+export type AlreadyTerminalVariant = ErrorVariant<
+  ExecutionErrorKind.AlreadyTerminal,
+  "execution.already-terminal"
+>;
+
+/** The thread id is not a key (`ExecutionError.InvalidThreadId`): the rule it breaks. */
+export type InvalidThreadIdVariant = ErrorVariant<
+  ExecutionErrorKind.InvalidThreadId,
+  "execution.invalid-thread-id"
+> & { readonly rule: KeyTextRule };
+
+/** Another owner's thread, and no execution to read (`ExecutionError.ThreadOwnerMismatch`, `.ContextUnavailable`). */
+export type ThreadOwnerMismatchVariant = ErrorVariant<
+  ExecutionErrorKind.ThreadOwnerMismatch,
+  "execution.thread-owner-mismatch"
+>;
+export type ContextUnavailableVariant = ErrorVariant<
+  ExecutionErrorKind.ContextUnavailable,
+  "execution.context-unavailable"
 >;

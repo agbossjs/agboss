@@ -24,6 +24,7 @@ implementations
   FencedEffectRepository → SqliteFencedEffectRepository (provided by the storage's driver)
   ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository (provided by the storage's driver)
   OutboundCallRepository → SqliteOutboundCallRepository (provided by the storage's driver)
+  ExecutionStreamRepository → SqliteExecutionStreamRepository (provided by the storage's driver)
   FileTranscriber → ModelFileTranscriber (built-in default: none listed)
   FileRedactor → ModelImageRedactor (built-in default: none listed)
 data map
@@ -85,6 +86,9 @@ data map
     execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, root=root_execution_id
   OutboundCallRepository → SqliteOutboundCallRepository
     outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
+  ExecutionStreamRepository → SqliteExecutionStreamRepository
+    execution_stream_heads: holds none; erasure delete; keys tenant=tenant_id, root=root_execution_id, thread=thread_id, owner=owner_id
+    execution_stream_events: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id, thread=thread_id, owner=owner_id
   RagSource → ShippingPolicyRag
     shipping-policy-rag: holds none; erasure keep; keys none
 model providers
