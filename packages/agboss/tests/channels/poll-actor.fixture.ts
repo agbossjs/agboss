@@ -167,6 +167,7 @@ export class PolledFinish {}
 @Workflow({
   name: "polled-refund-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PolledStart).toAgent(PolledClerkAgent).toFinish(PolledFinish)],
   defaults: {

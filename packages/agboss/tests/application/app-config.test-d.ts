@@ -42,11 +42,13 @@ describe("#834 AC1: one retention group", () => {
       | "costLedgerEntries"
       | "idleThreadTtl"
       | "fullPayloadGraceWindow"
+      | "runTtl"
+      | "sweepBudgetPerTick"
     >();
     expectTypeOf<
       Required<RetentionOptions>[Exclude<
         keyof RetentionOptions,
-        "idleThreadTtl" | "fullPayloadGraceWindow"
+        "idleThreadTtl" | "fullPayloadGraceWindow" | "runTtl"
       >]
     >().toEqualTypeOf<Units.Milliseconds>();
     // #1030, #865: the idle-thread fallback and payload grace window are a duration or Ttl.Forever
@@ -56,13 +58,22 @@ describe("#834 AC1: one retention group", () => {
     expectTypeOf<RetentionOptions["fullPayloadGraceWindow"]>().toEqualTypeOf<
       Units.Milliseconds | Units.Ttl.Forever | undefined
     >();
+    // #1661: the run TTL is a duration, Ttl.None or Ttl.Forever
+    expectTypeOf<RetentionOptions["runTtl"]>().toEqualTypeOf<
+      Units.Milliseconds | Units.Ttl | undefined
+    >();
   });
 });
 
 describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, handleSignals and processEnv only", () => {
-  it("its options are those five", () => {
+  it("its options are those six", () => {
     expectTypeOf<keyof CreateAppOptions>().toEqualTypeOf<
-      "profile" | "meterProvider" | "tracerProvider" | "handleSignals" | "processEnv"
+      | "profile"
+      | "meterProvider"
+      | "tracerProvider"
+      | "loggerProvider"
+      | "handleSignals"
+      | "processEnv"
     >();
     expectTypeOf<CreateAppOptions["handleSignals"]>().toEqualTypeOf<boolean | undefined>();
     expectTypeOf<CreateAppOptions["processEnv"]>().toEqualTypeOf<NodeJS.ProcessEnv | undefined>();

@@ -21,7 +21,7 @@ import { WorkflowStartTextDto } from "../fixtures/dtos.js";
 import { dtoOf } from "./pool.js";
 import { runState } from "./run-state.js";
 import type { ActionSpec, Path, Program, Slot } from "./program.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #1456: turns a `Program` into decorated classes — what the analyser reads and the runtime runs. */
 
@@ -171,6 +171,7 @@ export function buildProgram(program: Program): Built {
   @Workflow({
     name: `${program.name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     defaults: { actions: { timeout: seconds(30) } },
     flow: [main],

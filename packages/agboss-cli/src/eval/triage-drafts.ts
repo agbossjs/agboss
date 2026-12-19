@@ -89,7 +89,28 @@ export interface TriageDraftInput {
   readonly today: string;
   readonly existing: ReadonlyMap<string, ExistingIntent>;
   readonly scopeNodes: readonly string[];
+  /** `--cohort-wide` (#1589): the draft covers every case of its cohorts and nodes, not only the answered clusters' cases. */
+  readonly cohortWide?: boolean;
 }
+
+/** The cases the answered clusters name, sorted: the exact cases a drafted intent change covers unless it is cohort-wide. */
+export const casesOf = (candidate: Candidate): readonly string[] =>
+  [...new Set(candidate.clusters.flatMap((one) => one.caseIds))].sort();
+
+/** The nodes a draft names: the one a suite of one node ran, which is every cluster's node there; none for a suite of a workflow, whose cases run many (#1589). */
+export const nodesOf = (input: TriageDraftInput): readonly string[] =>
+  [...new Set(input.scopeNodes)].sort();
+
+/** The scope a draft has: its cohorts, and the nodes and cases it is narrowed to, when any (#1589). */
+const scopeOf = (
+  cohorts: readonly string[],
+  nodes: readonly string[],
+  cases: readonly string[],
+): IntentChange["scope"] => ({
+  cohorts,
+  ...(nodes.length === 0 ? {} : { nodes }),
+  ...(cases.length === 0 ? {} : { cases }),
+});
 
 /** The intent change a candidate drafts: a draft completed, or a new file. */
 export function draftOf(
@@ -98,6 +119,8 @@ export function draftOf(
   used: Set<string>,
 ): { readonly intent: IntentChange; readonly completes?: string } {
   const evidence = evidenceOf(input.plan, candidate);
+  const cases = input.cohortWide === true ? [] : casesOf(candidate);
+  const nodes = nodesOf(input);
   const completing = completedBy(candidate, input.existing, used, input.plan.runId);
   if (completing !== undefined) {
     const [completes, base] = completing;
@@ -111,7 +134,7 @@ export function draftOf(
       intent: {
         ...base,
         statement: candidate.statement,
-        scope: { ...base.scope, cohorts: candidate.cohorts },
+        scope: scopeOf(candidate.cohorts, base.scope.nodes ?? nodes, cases),
         evidence: [...kept, ...evidence],
       },
     };
@@ -126,10 +149,7 @@ export function draftOf(
       id,
       workflow: candidate.workflow,
       statement: candidate.statement,
-      scope: {
-        cohorts: candidate.cohorts,
-        ...(input.scopeNodes.length === 0 ? {} : { nodes: input.scopeNodes }),
-      },
+      scope: scopeOf(candidate.cohorts, nodes, cases),
       evidence,
     },
   };

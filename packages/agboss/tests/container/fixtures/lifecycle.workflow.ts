@@ -17,6 +17,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /** What the hooks and the tool did, in order (`Pool.onInit`, `search started`, …). */
 export const events: string[] = [];
@@ -130,7 +131,7 @@ export class SearchWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "lifecycle-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SearchWorkflowStart)
     .toAgent(ScoutAgent)
     .toFinish(SearchWorkflowFinish)],
@@ -184,7 +185,7 @@ export class BrokenScoutAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "broken-lifecycle-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SearchWorkflowStart)
     .toAgent(BrokenScoutAgent)
     .toFinish(SearchWorkflowFinish)],

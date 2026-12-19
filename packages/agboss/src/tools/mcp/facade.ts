@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dryRunMcp } from "../../app/dry-run-service.js";
 import { defineTool } from "../define-tool.js";
 import type { Tool } from "../types.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -121,6 +122,9 @@ export function mcpServer<TServer extends string>(
         timeout: definition.timeout ?? options.timeout,
         run: async (input, ctx) => {
           if (caller === undefined) throw new McpError.Unavailable();
+          // #1620: a facade carries no effect class, so a dry run answers it from a mock or refuses it
+          const dry = await dryRunMcp(`${name}__${definition.tool}`, input);
+          if (dry !== undefined) return dry.value as never;
           const raw = await caller(definition.tool, input, ctx.signal);
           const parsed = definition.output.safeParse(mcpResultValue(raw, definition.output));
           if (!parsed.success) throw new McpError.Contract();

@@ -544,13 +544,14 @@ export class MainRouter {}
 
 ```ts
 import { Workflow, provide, onStart } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { ShortlistServer } from "./mcp/shortlist.server.js";
 import { OrdersService } from "./services/orders.service.js";
 
 @Workflow({
   name: "shop-workflow",
-  version: "2.0.0", historyTtl: Ttl.Forever,
+  version: "2.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toRouter(MainRouter)

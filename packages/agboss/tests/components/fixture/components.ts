@@ -17,6 +17,7 @@ import { testConfig, testDefaults } from "../../helpers.js";
 import { starOf } from "../../fixtures/test-flow/star.js";
 import { Reasoning, ReasoningEffort } from "../../../src/models/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 export const GREETING = new InjectionToken<string>("GREETING");
 
@@ -109,6 +110,7 @@ export class GreeterAgent {}
   name: "greetings-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: starOf(GreeterAgent),

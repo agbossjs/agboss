@@ -19,6 +19,7 @@ import {
 import { onStart } from "../fixtures/paths.js";
 import { ResearchDto } from "../fixtures/review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #299 S56 (AC4, analysis): `historyOf(XDto)` needs a current `XDto` on every path into its node;
@@ -44,6 +45,7 @@ class DraftHistoryAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "no-draft-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(HistoryOfferWorkflowStart)
@@ -89,6 +91,7 @@ class ResearchAgainAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "stale-draft-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(HistoryOfferWorkflowStart)
@@ -116,6 +119,7 @@ class LimitlessAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "bad-limit-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(HistoryOfferWorkflowStart)

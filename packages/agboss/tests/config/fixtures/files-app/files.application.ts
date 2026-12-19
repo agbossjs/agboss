@@ -7,7 +7,7 @@ import { A2AEndpoint } from "../../../../src/a2a/a2a-endpoint.decorator.js";
 import { Application } from "../../../../src/application/application.js";
 import { FilePolicy } from "../../../../src/files/file-policy.js";
 import { Workflow } from "../../../../src/flow/decorators/workflow.js";
-import { hours, kilobytes, minutes } from "../../../../src/units/index.js";
+import { hours, kilobytes, minutes, days } from "../../../../src/units/index.js";
 import {
   FileCallerChannel,
   FileReviewWorkflow,
@@ -64,6 +64,7 @@ class FilesReaderFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "files-reader-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   filePolicy: FilesAgentPolicy,
   flow: [onStart(FilesReaderStart).toAgent(FilesReaderAgent).toFinish(FilesReaderFinish)],
@@ -96,6 +97,7 @@ export class FilesConfigApplication {}
   defaults: { models: { maxTokens: 1000 } },
   name: "files-bare-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: fileReviewFlow,
 })

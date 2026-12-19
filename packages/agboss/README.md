@@ -245,12 +245,13 @@ export class JobFitJudge {}
 ```ts file=src/job-scout.workflow.ts
 // src/job-scout.workflow.ts — the paths, defaults and providers; money is the application's budgets
 import { Workflow, onStart, toRouter, toFinish, toAgent, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 
 @Workflow({
   name: "job-scout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toRouter(MainRouter) // picks one of its @Router({ routes })

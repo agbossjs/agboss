@@ -166,4 +166,11 @@ export interface BuildStore {
    * serialised against a start. The number removed.
    */
   readonly sweepSnapshots: (application: string, since: number) => Promise<number>;
+  /**
+   * Removes the build identity each of the ended trees rested under (#1661, `agboss_execution_builds`): the caller
+   * (the retention sweep) has decided the trees are over and past their horizon. The number of rows removed.
+   */
+  readonly forgetExecutionBuilds: (
+    trees: readonly { readonly tenantId: string; readonly rootExecutionId: string }[],
+  ) => Promise<number>;
 }

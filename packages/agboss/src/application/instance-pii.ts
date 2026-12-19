@@ -4,7 +4,11 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { frameworkLogOf, type FrameworkLog } from "../infrastructure/logger.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
-import { maskedLoggerOf } from "../pii/masked-logger.js";
+import { maskedLoggerOf, viewOfLogger } from "../pii/masked-logger.js";
+import { LogPipeline } from "../logging/log-pipeline.js";
+import { keyedInfrastructureOf } from "./actor-keyring.js";
+import type { OtelLogSink } from "../logging/otel-logs.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import {
   applicationPiiKeyOf,
   applicationPiiMaskOf,
@@ -23,12 +27,19 @@ export interface InstancePiiSources {
   readonly contexts: RuntimeContexts;
   readonly clock: Clock;
   readonly infrastructure: Infrastructure;
+  /** The instance's build: the entries of an attested one carry its id. */
+  readonly build?: StartedBuild | undefined;
+  /** The OpenTelemetry sink of `createApp({ loggerProvider })`. */
+  readonly otel?: OtelLogSink | undefined;
 }
 
 /**
  * An instance's PII (#120, #1301): its key (a test's instances share a fixed one when the application
  * sets none, #334; a token with no key fails the start), the mask of what it logs, and its log — and
  * the `Logger` its own components inject, masked as that log is, so none writes past the policies.
+ * Every entry — the framework's, a component's `Logger`, a `StepLogger` — goes through the instance's
+ * `LogPipeline` (#1610): stamped with the instance, the build and the step it is written in, and teed
+ * to the `loggerProvider`.
  */
 export function instancePiiOf(
   assembled: AssembledApplication,
@@ -37,6 +48,10 @@ export function instancePiiOf(
   readonly piiKey: ApplicationPiiKey;
   readonly mask: ApplicationPiiMask;
   readonly log: FrameworkLog;
+  /** The instance's log pipeline (#1610): its entries written and its provider flushed with the instance. */
+  readonly logs: LogPipeline;
+  /** What the instance's stores run on: its logger writes through the pipeline, its checkpoints sealed with a `piiSecret` (#1401). */
+  readonly infrastructure: Infrastructure;
 } {
   const { shared, infrastructure, seams } = sources;
   const piiKey = applicationPiiKeyOf(assembled, {
@@ -44,18 +59,35 @@ export function instancePiiOf(
     fallback: seams.piiTestKey,
     isInstanceKeyAllowed: seams.piiInstanceKeys === true,
   });
-  const piiParts = {
-    processEnv: sources.processEnv,
-    fieldKey: piiKey.key,
-    previousFieldKey: piiKey.previousKey,
-    contexts: sources.contexts,
-  };
+  const { processEnv, contexts, clock } = sources;
+  const { key: fieldKey, previousKey: previousFieldKey } = piiKey;
+  const piiParts = { processEnv, fieldKey, previousFieldKey, contexts, clock };
   const mask = applicationPiiMaskOf(assembled, shared, sources.container, piiParts);
   const text = (message: string): string => mask.text(message);
-  const log = frameworkLogOf(infrastructure.logger, sources.clock, text);
+  const logs = new LogPipeline();
+  // what a component's `StepLogger` writes through; the container resolves it as it does the instance's `Logger`
+  shared.instances.set(LogPipeline, logs);
+  logs.bind({
+    logger: infrastructure.logger,
+    clock: sources.clock,
+    application: sources.contexts.application,
+    build: sources.build,
+    mask,
+    contexts: sources.contexts,
+    fieldKey: piiKey.key,
+    otel: sources.otel,
+  });
+  const logger = viewOfLogger(infrastructure.logger, (entry) => {
+    logs.writeFramework(entry);
+  });
+  const log = frameworkLogOf(logger, sources.clock, text);
   shared.instances.set(
     infrastructure.logger.constructor as Class,
-    maskedLoggerOf(infrastructure.logger, text),
+    maskedLoggerOf(infrastructure.logger, text, logs),
   );
-  return { piiKey, mask, log };
+  const keyed = keyedInfrastructureOf({ ...infrastructure, logger }, assembled, {
+    env: sources.processEnv,
+    piiKey,
+  });
+  return { piiKey, mask, log, logs, infrastructure: keyed };
 }

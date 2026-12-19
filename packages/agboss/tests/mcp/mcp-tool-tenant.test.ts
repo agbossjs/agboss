@@ -25,6 +25,7 @@ import { plainApp } from "../helpers/mcp-plain-app.js";
 import { onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { ChatStart, OrderBook, OrderQuery, Reply } from "../testing/fixtures/desk.workflow.js";
+import { days } from "../../src/units/index.js";
 
 function offline(book: ScriptBook): BuildApplicationOptions {
   return {
@@ -76,6 +77,7 @@ class EchoAgent {}
 @Workflow({
   name: "echo-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(EchoAgent).toFinish(Reply)],
   defaults: {

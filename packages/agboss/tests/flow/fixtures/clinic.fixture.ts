@@ -17,7 +17,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onStart } from "./paths.js";
 import { Observer, inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #261 PR 3 — a clinic: the project's tenant level (its units) and execution level (the clinician
@@ -213,7 +213,7 @@ export class BedsWorkflowFinish {}
 @Workflow({
   name: "bed-request-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
   providers: [UnitDirectoryService],
   flow: [

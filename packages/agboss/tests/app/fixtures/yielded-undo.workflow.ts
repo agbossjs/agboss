@@ -22,7 +22,7 @@ import {
 } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { BookingDto, ConfirmBookingAction } from "./finished-undo.workflow.js";
 import { GatedItemAction, YieldLog } from "./remote-child-yield.workflow.js";
-import { hours } from "../../../src/units/index.js";
+import { hours, days } from "../../../src/units/index.js";
 
 /**
  * #484 s07 (CI run 48747700027) — the undo of a failed `AnyWorker` child runs in its parent's pass
@@ -91,7 +91,7 @@ export class YieldedUndoChildWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "yielded-undo-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldedUndoChildWorkflowStart)
       .toAction(FencedBookItemAction)
@@ -112,7 +112,7 @@ export class YieldedUndoWorkflowStart {}
 @Workflow({
   name: "yielded-undo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldedUndoWorkflowStart)
       .forEachItem(toWorkflow(YieldedUndoChildWorkflow), { takeFirst: 2, maxConcurrency: 2 })

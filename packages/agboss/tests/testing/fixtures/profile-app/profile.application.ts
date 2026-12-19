@@ -12,6 +12,7 @@ import {} from "../../../../src/models/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { LocalModelProvider, TestDecisionsProvider } from "../../../models/providers.fixture.js";
 import { onStart } from "../../../helpers/flow.js";
+import { days } from "../../../../src/units/index.js";
 
 /** The child's agent: `config/*.config.yaml` change its settings (`workflows.profile-kid-workflow.agents`). */
 @Agent({
@@ -41,6 +42,7 @@ class KidFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "profile-kid-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KidStart).toAgent(Kid).toFinish(KidFinish)],
 })
@@ -61,6 +63,7 @@ class BossFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "profile-boss-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(BossStart).toWorkflow(KidWorkflow).toFinish(BossFinish)],
 })

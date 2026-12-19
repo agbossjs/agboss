@@ -117,7 +117,7 @@ export class LedgerWorkflowFinish {}
 @Workflow({
   name: "ledger-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(LedgerWorkflowStart)
     .toAgent(LedgerAgent)
     .toFinish(LedgerWorkflowFinish)],

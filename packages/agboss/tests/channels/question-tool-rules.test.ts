@@ -59,6 +59,7 @@ function buyingApplication(
     defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(BuyerWorkflowStart).toAgent(BuyingAgent).toFinish(BuyerWorkflowFinish)],
   })

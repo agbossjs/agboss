@@ -31,7 +31,7 @@ import {
   BudgetScope,
   type BudgetHandler,
 } from "../../../src/budgets/budget.js";
-import { usd, type Usd, seconds } from "../../../src/units/index.js";
+import { usd, type Usd, seconds, days } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
 
@@ -245,7 +245,7 @@ export class MainRouter {}
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 12 },
   flow: [
     onStart(ChatStart)

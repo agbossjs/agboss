@@ -240,6 +240,7 @@ export function everyKindWorkflows(
     name: "desk-workflow",
     modelProvider: providers.defaults,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     filePolicy: DeskFilePolicy,
     flow: [

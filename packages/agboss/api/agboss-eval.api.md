@@ -561,7 +561,7 @@ export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends Eva
     readonly modelCassette?: {
         readonly name?: string;
         readonly dir?: string;
-        readonly mode?: "record" | "replay" | "auto" | "record-stale";
+        readonly mode?: "record" | "replay" | "auto" | "record-stale" | "update-missing";
     };
     readonly sandbox?: readonly ServiceEntry[];
     // (undocumented)

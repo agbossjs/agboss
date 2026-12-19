@@ -36,7 +36,7 @@ export interface RuleStatement {
   /** Absent for a code another layer reports: its layer decides. */
   readonly severity?: "error" | "warning";
   /** The first release whose source holds the code. */
-  readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3";
+  readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3" | "0.1.4";
   /** A warning that became an error in this release, because a guarantee rests on it. */
   readonly promotedIn?: "0.1.2";
 }
@@ -78,7 +78,7 @@ const PROMOTED: ReadonlySet<string> = new Set(SINCE.get("promoted"));
 const OTHER_WARNINGS: ReadonlySet<string> = new Set(["federation.version-not-bumped"]);
 
 /** The releases with a block of their own, oldest first; a code in none is new in 0.1.2. */
-const RELEASES = ["0.1.0", "0.1.1", "0.1.3"] as const;
+const RELEASES = ["0.1.0", "0.1.1", "0.1.3", "0.1.4"] as const;
 
 const sinceOf = (code: string): RuleStatement["since"] =>
   RELEASES.find((release) => SINCE.get(release)?.includes(code) === true) ?? "0.1.2";

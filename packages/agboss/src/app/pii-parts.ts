@@ -73,6 +73,7 @@ export function piiFor(
     fieldKey: key.key,
     previousFieldKey: key.previousKey,
     isInstanceKey: key.isInstanceKey,
+    clock: instance.infrastructure.clock,
     detectionOf: (policy, model) => {
       const settings = detectionSettingsOf(bundle, config, parts.pricing, { policy, model });
       const user = { kind: "pii-policy", policy } as const;

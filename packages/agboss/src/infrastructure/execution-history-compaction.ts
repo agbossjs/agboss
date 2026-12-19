@@ -46,6 +46,10 @@ export const compactedRecordOf = (record: ExecutionHistoryRecord): ExecutionHist
   delete kept.output;
   delete kept.auditLog;
   delete kept.outboundCalls;
+  // what #1586 added (a record 0.1.3 kept has none): a compacted record keeps the minimal shape
+  delete kept.actionCalls;
+  delete kept.a2aCalls;
+  delete kept.fileTranscripts;
   return {
     ...kept,
     input: null,

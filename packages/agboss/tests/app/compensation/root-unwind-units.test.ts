@@ -9,7 +9,11 @@ import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../../src/app/app-deps.js";
-import { markTreeUnwinding, unwoundTree } from "../../../src/app/compensation/root-unwind.js";
+import {
+  markDeferredEnd,
+  markTreeUnwinding,
+  unwoundTree,
+} from "../../../src/app/compensation/root-unwind.js";
 import type { ApplicationBudgets } from "../../../src/budgets/budget-check.js";
 import { CompensationRegistry } from "../../../src/flow/runtime/compensation/registry.js";
 import type { RuntimeGraph, RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
@@ -171,6 +175,17 @@ describe("#633: a tree with nothing to undo", () => {
     expect(ended.compensations).toEqual([]);
     expect(mocks.unwound).not.toHaveBeenCalled();
     expect(await unwindingOf(trees, TREE, UNWINDING_KEY)).toBeUndefined();
+  });
+
+  it("#1694 a fenced holder's deferred end is marked whatever the workflows declare: the trace its rest, or a take, ends it from", async () => {
+    const { deps, trees } = depsOf({ nodes: [plain, childNode], child: [plain] });
+
+    await markDeferredEnd(deps, STATE, new Error("declined"));
+
+    expect(await unwindingOf(trees, TREE, UNWINDING_KEY)).toMatchObject({
+      reason: CompensationReason.ExecutionFailed,
+      cause: { message: "declined" },
+    });
   });
 
   it("a child's workflow that declares an undo makes the tree undoable", async () => {

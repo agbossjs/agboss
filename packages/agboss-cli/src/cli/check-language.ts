@@ -4,6 +4,7 @@ import { profileCheckOf } from "./check-profiles.js";
 import { assembleApplication, loadCliApplication, type CliApplication } from "./cli-application.js";
 import { componentProblems } from "./check-environment.js";
 import { effectProblems } from "./check-effects.js";
+import { rawConsoleWarnings } from "./check-raw-console.js";
 import { stateProblems } from "./check-state.js";
 import { componentSourceOf } from "./component-source.js";
 import { evalSuiteProblems } from "./check-eval-suites.js";
@@ -68,7 +69,11 @@ function assembledFindings(
       ...effectProblems(source),
     ],
     // the assembly's own warnings (#261): its budgets on an in-memory cost ledger, its pauses in memory
-    warnings: applicationWarningsOf(assembled).map((warning) => ({ file, ...warning })),
+    warnings: [
+      ...applicationWarningsOf(assembled).map((warning) => ({ file, ...warning })),
+      // a component that writes to the global `console` (#1610): past the policies, off its trace
+      ...rawConsoleWarnings(source),
+    ],
   };
 }
 

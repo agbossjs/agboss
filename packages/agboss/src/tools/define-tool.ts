@@ -11,6 +11,7 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { timeoutOn } from "../infrastructure/clock.js";
 import { kilobytes, seconds, type Bytes, type Milliseconds } from "../units/index.js";
 import { inCurrentStepEntry } from "../flow/runtime/step-entries.js";
+import { SimulationError } from "../core/error-families/simulation-errors.js";
 import { isToolRefusal, takenGuideOf, type ToolRefusal } from "./tool-trust.js";
 
 /** How long a tool call may run when its tool sets no `timeout`. */
@@ -129,6 +130,8 @@ const isPause = (error: unknown): boolean =>
  */
 function failedRun(error: unknown, signal: AbortSignal | undefined): ToolOutput<never> {
   if (isToolRefusal(error)) return refusedOf(error);
+  // a dry run (#1620) that cannot answer or refuses ends the run: nothing goes back to the model
+  if (error instanceof SimulationError) throw error;
   const handedOver = handedOverOf(error, signal);
   if (handedOver !== undefined) throw recordedHandOver(handedOver, HandOverSite.Tool);
   return failure(errorMessage(error), error);

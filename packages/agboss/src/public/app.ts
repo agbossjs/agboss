@@ -116,6 +116,7 @@ export type {
 } from "../app/tenant-args.js";
 export type { Page, PageQuery } from "../app/page.js";
 export type * from "../app/execution-output.js";
+export type * from "../app/simulate-types.js";
 export {
   ExecutionStatus,
   type App,
@@ -196,6 +197,8 @@ export {
   type TypedToolCall,
   type UncheckedToolCall,
 } from "../flow/runtime/tool-calls.js";
+export { ActionCallStatus, type ActionCallRecord } from "../flow/runtime/action-calls.js";
+export { A2ACallOperation, A2ACallStatus, type A2ACallRecord } from "../flow/runtime/a2a-calls.js";
 export type {
   ExecutionStepRecord,
   GuardrailDecisionRecord,

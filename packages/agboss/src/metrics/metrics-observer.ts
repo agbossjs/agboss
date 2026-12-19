@@ -15,6 +15,9 @@ import type {
   ExecutionLeaseTakeoverEvent,
   StepHandedOverEvent,
 } from "../flow/observers/audit-log.js";
+import type { CircuitStateChangeEvent } from "../flow/observers/circuit-state.js";
+import type { ModelFallbackEvent } from "../flow/observers/model-fallback.js";
+import type { ModelMeters } from "./call-meters.js";
 import { ExecutionOutcome, METRICS, type MetricSpec } from "./metric-catalog.js";
 
 /**
@@ -33,13 +36,14 @@ const outcomeOf = (error: Error): ExecutionOutcome =>
   isExecutionCancelled(error) ? ExecutionOutcome.Cancelled : ExecutionOutcome.Failed;
 
 /** The counting observer on `meter`. */
-export function metricsObserverOf(meter: Meter): ExecutionObserver {
+export function metricsObserverOf(meter: Meter, models?: ModelMeters): ExecutionObserver {
   const takeovers = counterOf(meter, METRICS.takeovers);
   const handedOver = counterOf(meter, METRICS.handedOver);
   const ended = counterOf(meter, METRICS.executionsEnded);
   const compensations = counterOf(meter, METRICS.compensations);
   const held = counterOf(meter, METRICS.executionsHeld);
   return {
+    ...(models === undefined ? {} : modelHooksOf(models)),
     onExecutionPause: (event: ExecutionPauseEvent) => {
       if (event.isHeld === true && event.holdReason !== undefined)
         held.add(1, { workflow: event.workflow.name, reason: event.holdReason });
@@ -94,3 +98,19 @@ export function unknownCostTallyOf(meter: Meter, log: FrameworkLog): UnknownCost
     },
   };
 }
+
+/** The hooks of the provider metrics (#1612): a breaker's change of state, a call's move down its chain. */
+const modelHooksOf = (models: ModelMeters): ExecutionObserver => ({
+  onCircuitStateChange: (event: CircuitStateChangeEvent) => {
+    models.transition(event.provider, event.from, event.to);
+  },
+  onModelFallback: (event: ModelFallbackEvent) => {
+    models.fallback({
+      fromProvider: event.primaryProvider,
+      toProvider: event.fallbackProvider,
+      fromModel: event.primaryModel,
+      toModel: event.fallbackModel,
+      reason: event.reason,
+    });
+  },
+});

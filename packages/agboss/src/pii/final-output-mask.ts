@@ -1,5 +1,5 @@
 import { ComponentKind } from "../flow/runtime/records.js";
-import { displayMask, maskedDtoValue, type FieldMask } from "../dto/redact.js";
+import { displayMask, hasSensitiveFields, maskedDtoValue, type FieldMask } from "../dto/redact.js";
 import { FileDto } from "../dto/standard/file.js";
 import { strictMatchOf } from "../dto/schema.js";
 import type { DtoClass } from "../dto/types.js";
@@ -154,4 +154,38 @@ export async function storedStartLine(
       ? stored
       : await throughKeepingFiles(stored, (rest) => pii.observability.value(rest)),
   );
+}
+
+/** The classes of a graph with a `sensitive` field, once per graph's index. */
+const sensitiveClasses = new WeakMap<object, readonly DtoClass[]>();
+
+function sensitiveClassesOf(dtos: ReadonlyMap<string, DtoClass>): readonly DtoClass[] {
+  const known = sensitiveClasses.get(dtos);
+  if (known !== undefined) return known;
+  const found = [...dtos.values()].filter((dto) => hasSensitiveFields(dto));
+  sensitiveClasses.set(dtos, found);
+  return found;
+}
+
+/**
+ * A value a record keeps of a run's data (#1586: a child's scope, an action's input and output, an A2A call's
+ * input and output) as it is stored: every part of it that is, strictly, a value of a DTO of `dtos` with a `sensitive`
+ * field — at any depth, in a list or a field map, a `oneOf` element too — with those fields through `mask`. What no
+ * such class accepts stays as it is: the observability policies read it next, as they read the rest of the record.
+ */
+export function maskedSensitiveValue(
+  dtos: ReadonlyMap<string, DtoClass>,
+  value: unknown,
+  mask: FieldMask,
+): unknown {
+  const classes = sensitiveClassesOf(dtos);
+  if (classes.length === 0) return value;
+  const walk = (part: unknown): unknown => {
+    if (Array.isArray(part)) return (part as readonly unknown[]).map(walk);
+    if (typeof part !== "object" || part === null) return part;
+    const dto = strictMatchOf(classes, part);
+    if (dto !== undefined) return maskedDtoValue(dto, part, mask, FileDto);
+    return Object.fromEntries(Object.entries(part).map(([key, item]) => [key, walk(item)]));
+  };
+  return walk(value);
 }

@@ -25,7 +25,7 @@ import {
 } from "../../src/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { Application } from "../../src/application/application.js";
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent, toFinish } from "../helpers/flow.js";
 import { ContactPiiPolicy } from "./pii.fixture.js";
@@ -147,6 +147,7 @@ export class ChainChildStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChainChildStart)
@@ -177,6 +178,7 @@ export class ChainPeekFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-peek-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChainPeekStart).toAgent(ChainPeekAgent).toFinish(ChainPeekFinish)],
   piiPolicies: [ChildSecretPiiPolicy],
@@ -202,6 +204,7 @@ export class ChainOpenFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-open-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChainOpenStart).toAgent(ChainOpenAgent).toFinish(ChainOpenFinish)],
   piiPolicies: [ChildSecretPiiPolicy],
@@ -237,6 +240,7 @@ export class ChainFarAgent {}
   placement: ChildPlacement.AnyWorker,
   name: "chain-far-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChainFarStart).toAgent(ChainFarAgent).toFinish(ChainFarFinish)],
   piiPolicies: [ChildSecretPiiPolicy],
@@ -274,6 +278,7 @@ export class ChainRootDirectFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-root-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChainRootStart)
@@ -292,6 +297,7 @@ export class ChainRootWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-plain-root-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChainPlainRootStart).toWorkflow(ChainPeekWorkflow).toFinish(ChainRootFinish)],
 })

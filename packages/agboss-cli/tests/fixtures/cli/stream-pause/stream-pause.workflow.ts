@@ -95,7 +95,7 @@ export class PauseClerk {}
 @Workflow({
   name: "pause-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(PauseAskStart)
     .toAgent(PauseClerk)
     .toFinish(PauseAnswerFinish)],

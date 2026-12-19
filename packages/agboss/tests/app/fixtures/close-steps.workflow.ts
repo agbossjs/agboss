@@ -19,7 +19,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
@@ -176,7 +176,7 @@ export class ToolWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "slow-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SlowWorkflowStart)
     .toAction(SlowAction)
     .toFinish(SlowWorkflowFinish)],
@@ -188,7 +188,7 @@ export class SlowWorkflow {}
   name: "tool-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 } },
   flow: [onStart(ToolWorkflowStart)
     .toAgent(WorkerAgent)

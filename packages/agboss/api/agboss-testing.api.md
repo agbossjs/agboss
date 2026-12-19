@@ -9,6 +9,7 @@ import { Graph } from '@langchain/core/runnables/graph';
 import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
 import { KeyObject } from 'node:crypto';
+import { MessageContent } from '@langchain/core/messages';
 import type { MeterProvider } from '@opentelemetry/api';
 import { Mocked } from 'vitest';
 import { RunnableConfig } from '@langchain/core/runnables';
@@ -236,6 +237,9 @@ export function callToolWithInvalidArguments<TTool extends ToolClass<never>>(too
 export function callToolWithTruncatedArguments<TTool extends ToolClass<never>>(tool: TTool, args: NoInfer<DeepPartial<CalledToolArguments<InstanceType<TTool>>>>): TruncatedToolCallTurn<ToolNameOf<InstanceType<TTool>>>;
 
 // @public
+export type CardRef<TTarget extends Class> = TTarget | SimulatedCard<InstanceType<TTarget>>;
+
+// @public
 export enum CassetteChange {
     Prompt = "prompt",
     Removed = "removed",
@@ -243,14 +247,76 @@ export enum CassetteChange {
 }
 
 // @public
+export interface CassetteDiff {
+    readonly closestMatchIndex?: number;
+    readonly differences: readonly CassetteFieldDiff[];
+    // (undocumented)
+    readonly file: string;
+    readonly key: string;
+    // (undocumented)
+    readonly kind: "chat" | "decision" | "decide" | "embed";
+    readonly recordedForKey: number;
+    readonly staleChanges?: readonly CassetteChange[];
+}
+
+// @public
+export interface CassetteFieldDiff {
+    // (undocumented)
+    readonly actual: unknown;
+    readonly path: string;
+    // (undocumented)
+    readonly recorded: unknown;
+}
+
+// @public
 export class CassetteMissingError extends TestFailure {
-    constructor(options: PlainErrorOptions);
+    constructor(options: PlainErrorOptions & {
+        readonly cassetteDiff?: CassetteDiff;
+    });
+    readonly cassetteDiff?: CassetteDiff;
     // (undocumented)
     static readonly code: "test.cassette-missing";
     // (undocumented)
     readonly code: typeof CassetteMissingError.code;
     // (undocumented)
     name: string;
+}
+
+// @public
+export class ChannelSimulator {
+    constructor(clock: VirtualClock);
+    advancePastDeadline<const TTarget extends Class>(target: CardRef<TTarget>): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    advanceToReminder<const TTarget extends Class>(target: CardRef<TTarget>): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    bind(app: () => TestApp): void;
+    get cards(): readonly SimulatedCard[];
+    cardsFor<const TTarget extends Class>(target: TTarget): readonly SimulatedCard<InstanceType<TTarget>>[];
+    decide<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    decide<TTarget>(card: SimulatedCard<TTarget>, decision: PauseOutputOf<TTarget>, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    enqueuePoll<const TTarget extends Class>(target: TTarget, outcome: ChannelPollOutcome<InstanceType<TTarget>>): void;
+    static for(target: Class, options?: ChannelSimulatorForOptions): Class;
+    static isSimulated(cls: unknown): boolean;
+    openCardFor<const TTarget extends Class>(target: TTarget): SimulatedCard<InstanceType<TTarget>>;
+    get openCards(): readonly SimulatedCard[];
+    reassign<const TTarget extends Class>(target: CardRef<TTarget>, request: Omit<ReassignPauseRequest, "pauseId"> & {
+        readonly actor?: PauseActor | undefined;
+    }): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    reply<const TTarget extends Class>(target: CardRef<TTarget>, text: string, options?: EvalPauseOptions): Promise<ExecutionOutput>;
+    setTimeout<const TTarget extends Class>(target: CardRef<TTarget>, ttl: Milliseconds | WorkingDuration | null, options?: {
+        readonly actor?: PauseActor | undefined;
+    }): Promise<SimulatedCard<InstanceType<TTarget>>>;
+    simulate(channel: Class): Class;
+}
+
+// @public
+export interface ChannelSimulatorForOptions {
+    // (undocumented)
+    readonly name?: string;
+    // (undocumented)
+    readonly pollInterval?: Milliseconds;
+    // (undocumented)
+    readonly timeout?: Milliseconds;
+    // (undocumented)
+    readonly ttl?: Milliseconds;
 }
 
 // @public
@@ -938,6 +1004,45 @@ export interface RagUnitOptions<TExecution extends ExecutionContext = ExecutionC
 export type RecordedInputOf<TSelf> = IsKnown<TSelf> extends true ? InputOf<TSelf> : Readonly<Record<string, unknown>>;
 
 // @public
+export interface RecordedMessageSummary {
+    // (undocumented)
+    readonly content: MessageContent;
+    // (undocumented)
+    readonly role: string;
+    // (undocumented)
+    readonly toolCalls?: readonly {
+        readonly name: string;
+        readonly args: unknown;
+    }[];
+}
+
+// @public
+export type RecordedRequestSummary = {
+    readonly kind: "chat";
+    readonly model: string;
+    readonly tools: readonly string[];
+    readonly messages: readonly RecordedMessageSummary[];
+} | {
+    readonly kind: "decision";
+    readonly model: string;
+    readonly instructions: string;
+    readonly input: unknown;
+    readonly options: unknown;
+} | {
+    readonly kind: "decide";
+    readonly model: string;
+    readonly state: unknown;
+    readonly questions: unknown;
+} | {
+    readonly kind: "embed";
+    readonly model: string;
+    readonly count: number;
+    readonly textsPreview: readonly string[];
+    readonly dimensions?: number;
+    readonly taskType?: string;
+};
+
+// @public
 export interface RenderedPrompt {
     readonly instructions: string;
     readonly message: string;
@@ -1113,6 +1218,51 @@ export interface SignedMeshEnvelopeOptions {
 }
 
 // @public
+export interface SimulatedCard<TTarget = unknown> {
+    // (undocumented)
+    readonly askedAt: Date;
+    // (undocumented)
+    readonly assignees?: readonly string[];
+    readonly buttonsEnabled: boolean;
+    readonly cardId: string;
+    // (undocumented)
+    readonly channel: string;
+    // (undocumented)
+    readonly expiresAt?: Date;
+    readonly externalRef: string;
+    // (undocumented)
+    readonly input: PauseInputOf<TTarget>;
+    // (undocumented)
+    readonly notices: readonly SimulatedNotice[];
+    readonly open: boolean;
+    // (undocumented)
+    readonly pauseId: string;
+    readonly replacesPauseId?: string;
+    readonly status?: string;
+    // (undocumented)
+    readonly target: string;
+    // (undocumented)
+    readonly toolCall?: PauseToolCallSummary;
+    // (undocumented)
+    readonly trail: readonly PauseTrailEntry[];
+}
+
+// @public
+export interface SimulatedNotice {
+    // (undocumented)
+    readonly at: Date;
+    // (undocumented)
+    readonly deliveryId: string;
+    // (undocumented)
+    readonly event: unknown;
+    // (undocumented)
+    readonly kind: SimulatedNoticeKind;
+}
+
+// @public
+export type SimulatedNoticeKind = "closed" | "answerNotTaken" | "timeoutChanged" | "expiring" | "reassigned" | "joinFailed";
+
+// @public
 export class SkewedClock extends Clock {
     constructor(base: Clock, skew: ClockSkew);
     // (undocumented)
@@ -1125,6 +1275,7 @@ export class SkewedClock extends Clock {
 // @public
 export class StaleCassetteError extends TestFailure {
     constructor(options: StaleCassetteErrorOptions);
+    readonly cassetteDiff?: CassetteDiff;
     // (undocumented)
     readonly changes: readonly CassetteChange[];
     // (undocumented)
@@ -1139,6 +1290,7 @@ export class StaleCassetteError extends TestFailure {
 
 // @public
 export interface StaleCassetteErrorOptions {
+    readonly cassetteDiff?: CassetteDiff;
     // (undocumented)
     readonly cause?: unknown;
     // (undocumented)
@@ -1207,7 +1359,7 @@ export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> 
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
@@ -1296,7 +1448,7 @@ export class TestFailure extends Error {
 }
 
 // @public
-export type TestFailureCode = "test.live-call-blocked" | "test.script-exhausted" | "test.not-a-route" | "test.wrong-script" | "test.app-closed" | "test.app-not-ready" | "test.no-open-pause" | "test.cassette-missing" | "vcr.stale-cassette" | "test.no-matching-script" | "test.unused-script" | "test.unreachable-step" | "test.close-timeout" | "test.unsettled-work";
+export type TestFailureCode = "test.live-call-blocked" | "test.script-exhausted" | "test.not-a-route" | "test.wrong-script" | "test.app-closed" | "test.app-not-ready" | "test.no-open-pause" | "test.simulated-card-closed" | "test.channel-simulator-not-enabled" | "test.simulated-notice-timeout" | "test.simulated-no-deadline" | "test.cassette-missing" | "vcr.stale-cassette" | "test.no-matching-script" | "test.unused-script" | "test.unreachable-step" | "test.close-timeout" | "test.unsettled-work";
 
 // @public
 export interface TestFailureOptions {
@@ -1445,6 +1597,7 @@ export interface TestWithOptions extends TestWithSeams {
     readonly profile?: ProfileSelection | undefined;
     readonly real?: readonly Class[];
     readonly services?: readonly ServiceEntry[];
+    readonly simulateChannels?: boolean | readonly Class[];
     readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
     readonly vcr?: VcrConfig;
 }
@@ -1646,10 +1799,14 @@ export interface UnsettledWorkErrorOptions {
 type ValuePartial<TField> = DeepPartial<WithoutTrack<TField>>;
 
 // @public
+export const VCR_TARGETS_VARIABLE = "AGBOSS_VCR_TARGETS";
+
+// @public
 export interface VcrConfig {
     readonly cassetteName: string;
     readonly dir?: string;
     readonly mode?: VcrMode;
+    readonly targets?: readonly (Class | string)[];
 }
 
 // @public
@@ -1657,7 +1814,8 @@ export enum VcrMode {
     Auto = "auto",
     Record = "record",
     RecordStale = "record-stale",
-    Replay = "replay"
+    Replay = "replay",
+    UpdateMissing = "update-missing"
 }
 
 // @public
@@ -1699,6 +1857,7 @@ export interface WorkflowFixtures {
     readonly answerPause: <const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions) => Promise<ExecutionOutput>;
     readonly app: TestApp;
     readonly apps: readonly TestApp[];
+    readonly channelSimulator: ChannelSimulator;
     readonly clock: VirtualClock;
     readonly leases: TestLeases;
     readonly mcpServer: McpServerFixture;
@@ -1745,6 +1904,24 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "input".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "reply".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "replyWith".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "kind".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "deliveryId".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "at".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "event".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "pauseId".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "channel".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "target".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "input".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "toolCall".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "assignees".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "askedAt".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "expiresAt".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "trail".
+// src/testing/channel-simulator-cards.ts - (ae-undocumented) Missing documentation for "notices".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "name".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "ttl".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "timeout".
+// src/testing/channel-simulator-class.ts - (ae-undocumented) Missing documentation for "pollInterval".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "now".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "monotonicNow".
 // src/testing/compensation-matchers.ts - (ae-undocumented) Missing documentation for "reason".
@@ -1937,6 +2114,13 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "url".
 // src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/testing/units/unit-types.ts - (ae-undocumented) Missing documentation for "output".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "recorded".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "actual".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "file".
+// src/testing/vcr-diff.ts - (ae-undocumented) Missing documentation for "kind".
+// src/testing/vcr-summary.ts - (ae-undocumented) Missing documentation for "role".
+// src/testing/vcr-summary.ts - (ae-undocumented) Missing documentation for "content".
+// src/testing/vcr-summary.ts - (ae-undocumented) Missing documentation for "toolCalls".
 
 // (No @packageDocumentation comment for this package)
 

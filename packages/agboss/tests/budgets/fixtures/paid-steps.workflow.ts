@@ -19,7 +19,7 @@ import {
 } from "./paid-steps.actions.js";
 import { OrderDeclinedError, OrderDto, OrderNoteDto } from "./paid-steps.dto.js";
 import { toFinish } from "../../helpers/flow.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #634 — after an overspend, the next step of each kind on a path: an action (behind an undoable
@@ -43,7 +43,7 @@ export class PaidActionWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-action-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidActionWorkflowStart)
       .toAction(BookOrderAction)
@@ -76,7 +76,7 @@ export class PaidRouterWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-router-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidRouterWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -106,7 +106,7 @@ export class PaidAgentWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-agent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidAgentWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -127,7 +127,7 @@ export class PaidOrderWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-finish-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidFinishWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -148,7 +148,7 @@ export class DeclinedNotedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-declined-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidDeclinedWorkflowStart)
       .toAction(DeclineOrderAction)
@@ -175,7 +175,7 @@ export class OverBudgetWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "paid-limit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidLimitWorkflowStart)
       .toAction(OverspendOrderAction)

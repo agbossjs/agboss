@@ -29,7 +29,7 @@ import { CompanyReviewWorkflow } from "../../../flow/fixtures/children.fixture.j
 import { onStart as pathStart } from "../../../helpers/flow.js";
 import { graphOf, edge, node } from "../../../flow/analyse/graph-fixture.js";
 import { Ttl } from "../../../../src/index.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 const Desk = Object;
 
@@ -47,6 +47,7 @@ class OneLastStart {}
   defaults: { actions: { timeout: seconds(30) } },
   name: "mixed-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     pathStart(OneFirstStart),
@@ -372,6 +373,7 @@ describe("#1366: a workflow that launches itself inside a loop of workflows", ()
       defaults: { actions: { timeout: seconds(30) } },
       name: "pong-case-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [],
       executionLimits: { maxDepth: 4 },
@@ -381,6 +383,7 @@ describe("#1366: a workflow that launches itself inside a loop of workflows", ()
       defaults: { actions: { timeout: seconds(30) } },
       name: "ping-case-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: throughBoth(() => PingCase, PongCase),
       executionLimits: { maxDepth: 4 },
@@ -389,6 +392,7 @@ describe("#1366: a workflow that launches itself inside a loop of workflows", ()
     Workflow({
       name: "pong-case-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: throughBoth(() => PongCase, PingCase),
       executionLimits: { maxDepth: 4 },

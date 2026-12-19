@@ -149,6 +149,9 @@ export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & 
 }, changes?: Partial<EffectKeyFields>) => EffectKey;
 
 // @public
+export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseRepository>): void;
+
+// @public
 export function erasureContract(target: ErasureContractTarget): void;
 
 // @public
@@ -435,6 +438,9 @@ export interface StoreSet {
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
 }
+
+// @public
+export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void;
 
 // @public
 export const TRANSPORT_PAUSE = "0123456789abcdef0123456789abcdef";

@@ -16,6 +16,8 @@ export default defineConfig({
     // #1242: the in-memory explorer one step less deep than the regular suite's 10 (see the test)
     env: { AGBOSS_MUTATION_EXPLORER_DEPTH: "9" },
     include: [
+      // #1620: a dry run answers the Idempotency calls itself
+      "tests/app/dry-run-isolation.test.ts",
       // #1166: a stored text that is no JSON is the coded unreadable refusal, at every site
       "tests/infrastructure/sqlite/stored-not-json-sites.test.ts",
       "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",

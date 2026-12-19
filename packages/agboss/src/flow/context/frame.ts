@@ -1,18 +1,15 @@
-import { ExecutionError } from "../../core/error-families/run-errors.js";
-import type { StoreOutcomeUnknown } from "../../infrastructure/store-call-timeout.js";
 import type { HandledErrorRecord } from "../runtime/child-records.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
 import type { LimitError } from "../../core/error-families/limit-errors.js";
 import { interruptCleanups, type InterruptCleanups } from "./interrupt-cleanup.js";
 import { interruptedOf, withReport } from "./frame-interrupt.js";
-import type { InterruptFenced } from "../../app/lease-stopped.js";
 import type { FingerprintKeys } from "../../infrastructure/fenced-effect-key.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
 import { spanFramesOf } from "./frame-span-trace.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import type { RagSearchReport } from "../runtime/rag-calls.js";
-import type { Milliseconds } from "../../units/index.js";
+import type { CallRecorders } from "../runtime/a2a-calls.js";
 import { idempotencyKeyOf } from "./idempotency.js";
 import type { StepDescriptor, WorkflowDescriptor } from "./execution-context.js";
 import type { ContextFields } from "./context-values.js";
@@ -24,16 +21,12 @@ import type { InboundMesh } from "../../mesh/inbound-mesh.js";
 import type { MeshCallServices } from "../../mesh/mesh-call.js";
 import type { ExecutionOrigin } from "../../mesh/mesh-envelope.js";
 import type { ExecutionDeadline } from "../../budgets/execution-deadline.js";
-import type {
-  IdempotencyRunReport,
-  HandOverReport,
-  OutboundCallReport,
-} from "../../app/audit-log.js";
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
+import type { FrameLease } from "./frame-lease.js";
 import type { FrameTrace } from "./frame-trace.js";
 
-export type { FrameTrace };
+export type { FrameLease, FrameTrace };
 
 /**
  * The frame of a step (#280 S18): what the injected `ExecutionContext` reads. The node runner
@@ -97,64 +90,6 @@ export interface ExecutionFacts {
   readonly fingerprintKeys?: FingerprintKeys | undefined;
 }
 
-/**
- * The held lease as a step's `executionContext.fence` reads it (#471, internal): the live token and
- * confirmation of the one lease, the checks against it, its running steps.
- */
-export interface FrameLease {
-  readonly tenantId: string;
-  readonly leaseExecutionId: string;
-  readonly scopeKey: string;
-  /** The lease's `token`; `undefined` while it is yielded (no lease held). */
-  readonly token: number | undefined;
-  /** Until when (wall ms, for reading) the holder trusts it (#533); `POSITIVE_INFINITY` while yielded. */
-  readonly trustedUntil: number;
-  /** Yielded while remote children run (#333 PR 4): nothing held, nothing to fence with. */
-  readonly isYielded: boolean;
-  /** Throws the lease's `ExecutionLeaseLostError` when lost or past `trustedUntil` (expiring it first). */
-  assertHeld(): void;
-  /** Renews in the store now: confirmed → the after-renewal checks; anything else → lost, rejected. */
-  renewNow(): Promise<void>;
-  /**
-   * A step of the tree runs (#471): the lease is not yielded under it — taken back first when it
-   * was — and the function leaves. An undo (#484 s07) is entered so too, `{ isUndo: true }`: a
-   * clean-up, which an `AfterStep` stop does not refuse.
-   */
-  enterStep(options?: { readonly isUndo?: boolean }): Promise<() => void>;
-  /**
-   * A step under it was handed over (#501): its row of the audit log and `onStepHandedOver`,
-   * recorded before the lease is released; absent where no audit log is kept (a unit runner).
-   */
-  recordHandOver?(report: HandOverReport): void;
-  /** A step under it called a fenced effect (#501): its row and `onIdempotencyRun`, in order. */
-  recordIdempotencyRun?(report: IdempotencyRunReport): void;
-  /** A step under it moved a call that leaves the system (#505): its row and `onOutboundCall`. */
-  recordOutboundCall?(report: OutboundCallReport): void;
-  /**
-   * A fenced write or a call of a step under it was refused because its tree's cancel is durable
-   * (#909, `ExecutionError.CancelFenced`): the holder stops the tree as cancelled — its signal
-   * aborts, the open undos run under this very lease — at once, not at its next renewal.
-   */
-  cancelFound?(cause: ExecutionError.CancelFenced | InterruptFenced): void;
-  /**
-   * The lease is not released before `attempt` settles (#508): an outbound call's attempt in flight
-   * keeps it open — renewed on — so no other instance takes its pending intent for gone.
-   */
-  keepWhile?(attempt: Promise<unknown>, maxWait: Milliseconds): void;
-  /**
-   * How long (ms) the holder still trusts the lease (#928): what a store call under it is bounded
-   * by; absent where no holder trusts one (a unit runner).
-   */
-  readonly left?: number;
-  /** Aborted when the lease is lost (#928): a call hanging under it ends then, not at its bound. */
-  readonly signal?: AbortSignal;
-  /**
-   * A store call under the lease did not answer, its outcome unknown (#928): the holder stops as if
-   * its lease expired — no release, the lease expires in the store — and the next holder reconciles.
-   */
-  abandon?(cause: StoreOutcomeUnknown): Promise<void>;
-}
-
 /** A child's parent (#263): its execution and the step that launched the child. */
 export interface ParentExecution {
   readonly execution: ExecutionFacts;
@@ -188,7 +123,7 @@ export function depthOf(execution: ExecutionFacts): number {
  * What the framework's own code needs inside a frame (internal, never on the context): where a
  * tool call's model spend goes (a model call a framework service makes for a tool).
  */
-export interface FrameServices {
+export interface FrameServices extends CallRecorders {
   readonly reportUsage?: (usage: UsageRecord) => void;
   /**
    * Where a search of a `@Rag` made inside a tool call is recorded (#887): the agent's loop keeps it
@@ -249,7 +184,7 @@ export interface FrameServices {
 export interface FrameSpec {
   readonly execution: ExecutionFacts;
   readonly step: StepDescriptor;
-  /** The trace context of the step (#1610, #1611): none where the step has no span of the framework's own. */
+  /** The trace context of the step (#1610): none where the step has no span of the framework's own. */
   readonly trace?: FrameTrace | undefined;
   readonly services?: FrameServices;
   /** The failure the `.onError` side path this step runs on took in (#1316f); `undefined` off a side path. */

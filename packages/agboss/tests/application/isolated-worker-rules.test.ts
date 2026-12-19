@@ -17,6 +17,7 @@ import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
 import { ItemDto } from "../flow/runtime/fixtures/fan-out.workflow.js";
 import { onStart } from "../helpers/flow.js";
+import { days } from "../../src/units/index.js";
 
 /** A database the application chose itself. */
 class SqliteDatabaseStub {
@@ -37,6 +38,7 @@ function parentWith(placement: ChildPlacement | undefined): Class {
   @Workflow({
     name: `iso-${id}-child-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     ...(placement === undefined ? {} : { placement }),
     flow: [onStart(Start).toFinish(Finish)],
@@ -47,6 +49,7 @@ function parentWith(placement: ChildPlacement | undefined): Class {
   @Workflow({
     name: `iso-${id}-parent-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ParentStart).toWorkflow(Child).toFinish(Finish)],
   })

@@ -1,3 +1,4 @@
+import type { PauseActor } from "../channels/pause-contexts.js";
 import type { CallOptions } from "./types.js";
 
 /**
@@ -33,6 +34,10 @@ export interface StopOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /**
    * Why the thread is stopped: kept in its status history and given to `onExecutionStop` and the
    * stopped output. Free text, never a key.
@@ -62,6 +67,10 @@ export interface PauseExecutionOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /** Why the thread is paused: kept in its status history and told with its paused output. Free text, never a key. */
   readonly reason?: string | undefined;
   /** How the step in flight is treated; default `InterruptMode.AfterStep`. */
@@ -91,6 +100,10 @@ export interface UnpauseExecutionOptions extends CallOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /** Why the thread is unpaused: kept in its status history and told with `onExecutionResume`. */
   readonly reason?: string | undefined;
 }

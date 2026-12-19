@@ -25,6 +25,7 @@ import {
   SpendTreeLog,
   SpendTreeTenantBudget,
 } from "./spend-tree.actions.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #685 — one level of a planned tree of paid steps: the level pays, launches one child per item on
@@ -44,7 +45,7 @@ export class SpendItemWorkflowFinish {}
 @Workflow({
   name: "spend-item-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SpendItemWorkflowStart)
     .toAction(PayItemAction)
     .toFinish(SpendItemWorkflowFinish)],
@@ -72,7 +73,7 @@ export class SpendRemoteItemWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "spend-remote-item-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SpendRemoteItemWorkflowStart)
       .toAction(PayRemoteItemAction)
@@ -92,7 +93,7 @@ export class SpendTreeWorkflowFinish {}
 @Workflow({
   name: "spend-tree-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SpendTreeWorkflowStart)
       .toAction(PayLevelAction)
@@ -131,7 +132,7 @@ export class RemoteSpendTreeWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "remote-spend-tree-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RemoteSpendTreeWorkflowStart)
       .toAction(PayLevelAction)

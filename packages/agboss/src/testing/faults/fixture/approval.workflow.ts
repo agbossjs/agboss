@@ -117,7 +117,7 @@ export class FaultApprovalWorkflowFinish {}
   defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-approval-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FaultApprovalWorkflowStart)
       .toAction(FaultReserveAction)

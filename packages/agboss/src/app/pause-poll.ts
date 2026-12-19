@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { liveSeam } from "./dry-run-registry.js";
 import { inEffectScope } from "./effect-guard.js";
 import {
   ChannelOutcomeKind,
@@ -16,6 +17,8 @@ import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 import type { PollPause } from "../application/pause-poll-look.js";
 import { unsealErrorOf } from "./hold-reason.js";
 import { callInFrame } from "./pause-notice-call.js";
+import { pauseTallyOf } from "../pause/pause-tally.js";
+import { timedDelivery } from "../metrics/delivery-timing.js";
 import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
 import { channelOf } from "./pause-resend.js";
 import type { PolledAnswer } from "./channel-decision.js";
@@ -71,6 +74,8 @@ async function held(parts: PollParts, claim: Claimed): Promise<void> {
 
 /** The channel's `poll(ask)`, called in the pause's frame under its `timeout`, read-only for effects. */
 async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown> {
+  // Stryker disable next-line StringLiteral: equivalent: a refusal is told as a poll that threw, and the seam it names appears nowhere
+  liveSeam("channel.poll");
   const { deps, clock } = parts;
   const { pause, polling, signal } = claim;
   const { channel } = polling;
@@ -99,7 +104,19 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
 async function polled(parts: PollParts, claim: Claimed): Promise<void> {
   let outcome: unknown;
   try {
-    outcome = await polledOutcome(parts, claim);
+    outcome = await timedDelivery(
+      pauseTallyOf(parts.deps.pause),
+      parts.clock,
+      { channel: claim.polling.channel.name, kind: "poll" },
+      () => polledOutcome(parts, claim),
+      (value) =>
+        !isChannelPollOutcome(value)
+          ? "failed"
+          : value.kind === ChannelOutcomeKind.AwaitReply
+            ? "no-answer"
+            : "decided",
+      claim.signal,
+    );
   } catch (error) {
     // the instance stopped: the claim is given back, the pause is due for the next instance
     if (claim.signal.aborted) return released(parts, claim);
