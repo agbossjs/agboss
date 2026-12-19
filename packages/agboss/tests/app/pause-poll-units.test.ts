@@ -14,6 +14,7 @@ import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { UnsealReason } from "../../src/app/sealed-checkpointer.js";
+import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const frames = vi.hoisted(() => ({ unseal: false }));
@@ -802,5 +803,17 @@ describe("#1612 a poll is a counted call to its channel", () => {
 
     expect(outcomeTold(invalid)).toMatchObject({ outcome: "failed" });
     expect(outcomeTold(thrown)).toMatchObject({ outcome: "failed" });
+  });
+});
+
+describe("#1620: a channel is never polled in a dry run", () => {
+  it("its poll is refused before the channel is asked, and told as a poll that threw", async () => {
+    const unit = setup();
+    const scope = new DryRunScope({}, resolvedDryRun(true), undefined, () => NOW);
+
+    await inDryRun(scope, () => run(unit));
+
+    expect(unit.poll).not.toHaveBeenCalled();
+    expect(unit.pollFailed).toHaveBeenCalledTimes(1);
   });
 });

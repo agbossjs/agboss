@@ -74,6 +74,7 @@ async function held(parts: PollParts, claim: Claimed): Promise<void> {
 
 /** The channel's `poll(ask)`, called in the pause's frame under its `timeout`, read-only for effects. */
 async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown> {
+  // Stryker disable next-line StringLiteral: equivalent: a refusal is told as a poll that threw, and the seam it names appears nowhere
   liveSeam("channel.poll");
   const { deps, clock } = parts;
   const { pause, polling, signal } = claim;
