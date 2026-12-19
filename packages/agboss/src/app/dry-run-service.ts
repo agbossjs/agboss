@@ -13,6 +13,13 @@ import {
   type EffectFacts,
 } from "./dry-run-scope.js";
 import { liveSeam, refuseSeam } from "./dry-run-registry.js";
+import {
+  declareEffectOf,
+  frozenRefusing,
+  methodNamesOf,
+  refusing,
+  WRAPPED,
+} from "./dry-run-refusing.js";
 import type { GuardedCall } from "./effect-guard.js";
 
 /**
@@ -171,48 +178,6 @@ export function refuseUndeclaredServices(component: Class): void {
   if (service !== undefined) refuseSeam("service.undeclared", declareEffectOf(service));
 }
 
-/** What to do about a service that says nothing of its effect: say it. */
-const declareEffectOf = (service: string): string =>
-  `${service} says nothing of its effect: declare it, @Injectable({ effect: "reads" | "writes-db" | "writes-external" | "writes-idempotent" })`;
-
-/** What an instance carries once its methods refuse a call in a dry run (by the instance, whatever copy of this module did it). */
-const WRAPPED = Symbol.for("agboss.dryRun.refusing");
-
-/** The names of the methods of `instance`, own or inherited from a class (not `Object`'s), but its constructor. */
-function methodNamesOf(instance: object): string[] {
-  const names = new Set<string>();
-  for (
-    let level: object | null = instance;
-    level !== null && level !== Object.prototype;
-    level = Object.getPrototypeOf(level) as object | null
-  )
-    for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(level)))
-      if (name !== "constructor" && typeof descriptor.value === "function") names.add(name);
-  return [...names];
-}
-
-/** What each function's refusing stand-in is, so a method read twice is one function. */
-const standIns = new WeakMap<object, object>();
-
-/**
- * `original` behind a refusal in a dry run: a proxy of it, so whatever it carries (a spy's state) is still there.
- * A test double (`mockService`, `vi.fn`) is the test's own and is left as it is.
- */
-function refusing(original: (...args: unknown[]) => unknown, service: string): object {
-  if (Reflect.get(original, "_isMockFunction") === true) return original;
-  const known = standIns.get(original);
-  if (known !== undefined) return known;
-  const made = new Proxy(original, {
-    apply(target, thisArg: unknown, args: unknown[]): unknown {
-      if (currentDryRunScope() !== undefined)
-        refuseSeam("service.undeclared", declareEffectOf(service));
-      return Reflect.apply<unknown, unknown[], unknown>(target, thisArg, args);
-    },
-  });
-  standIns.set(original, made);
-  return made;
-}
-
 /**
  * The service a project class is given when it says nothing of its effect (#1620, ADR-0046, the backstop of
  * `refuseUndeclaredServices`): each of its methods refuses its call in a dry run — `SimulationError.Refused`,
@@ -225,11 +190,13 @@ export function refusedUnderDryRun<T>(instance: T): T {
   const own = instance as object;
   if (
     !isUndeclaredService((Object(instance) as { constructor: Class }).constructor) ||
-    Object.hasOwn(own, WRAPPED)
+    Reflect.get(own, WRAPPED) === true
   )
     return instance;
-  Object.defineProperty(own, WRAPPED, { value: true });
   const service = own.constructor.name;
+  // a frozen or sealed instance cannot take the patch: it is given out behind a proxy that refuses what a dry run reads of it
+  if (!Object.isExtensible(own)) return frozenRefusing(own, service) as T;
+  Object.defineProperty(own, WRAPPED, { value: true });
   for (const name of methodNamesOf(own)) {
     if (Object.hasOwn(own, name)) {
       Object.defineProperty(own, name, {

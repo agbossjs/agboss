@@ -354,6 +354,7 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
     refusedUnderDryRun(refusedUnderDryRun(wide));
 
     expect(Reflect.get(wide, "poke")).toBe(standIn);
+    expect(Reflect.get(wide, Symbol.for("agboss.dryRun.refusing"))).toBe(true);
     expect(Object.hasOwn(wide, "toString")).toBe(false);
     expect(Object.hasOwn(wide, "hasOwnProperty")).toBe(false);
     expect(wide.poke()).toBe("poked 1");
@@ -368,11 +369,41 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
     expect(wide.poke()).toBe("spied");
     spy.mockRestore();
     expect(Reflect.set(wide, "poke", () => "again")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(wide, "poke")).toMatchObject({
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     expect(wide.poke()).toBe("again");
     expect(Reflect.deleteProperty(wide, "poke")).toBe(true);
     expect(Reflect.deleteProperty(wide, "arrow")).toBe(true);
     expect(wide.poke()).toBe("poked 1");
     expect(Object.keys(wide)).not.toContain("poke");
+  });
+
+  it("AC1: a frozen service is refused in a dry run with the typed refusal, never a TypeError, and works outside one", () => {
+    @Injectable()
+    class Still {
+      readonly arrow = (): string => "arrow";
+      readonly #secret = "read";
+
+      read(): string {
+        return this.#secret;
+      }
+    }
+    const given = refusedUnderDryRun(Object.freeze(new Still()));
+
+    expect(given.read()).toBe("read");
+    expect(given.arrow()).toBe("arrow");
+    expect(given.constructor).toBe(Still);
+    expect(() => inDryRun(scope(), () => given.read())).toThrow(
+      expect.objectContaining({ seam: "service.undeclared" }),
+    );
+    expect(() => inDryRun(scope(), () => given.arrow())).toThrow(
+      expect.objectContaining({ seam: "service.undeclared" }),
+    );
+    expect(refusedUnderDryRun(given)).toBe(given);
+    expect(given.read()).toBe("read");
   });
 
   it("AC1: a test double on a service is left as it is: it keeps its state and is not refused", () => {

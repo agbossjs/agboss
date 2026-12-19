@@ -153,6 +153,16 @@ describe("#1620 AC3 agboss run --dry-run flags", () => {
     ).toBeUndefined();
   });
 
+  it("AC3: a mock file with a byte-order mark or trailing newline is read all the same", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dry-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "b.json"), '\uFEFF{"s":1}\n');
+
+    expect(dryRunOptionsOf(ctxOf({ "dry-run": true, "mock-tool": ["a=@b.json"] }, dir))).toEqual({
+      mocks: { tools: { a: { s: 1 } } },
+    });
+  });
+
   it("AC3: a mock file is read as UTF-8 text", () => {
     const dir = mkdtempSync(join(tmpdir(), "dry-"));
     dirs.push(dir);

@@ -15,6 +15,7 @@ export function dryRunShard() {
       "src/app/dry-run-scope.ts",
       "src/app/dry-run-seams.ts",
       "src/app/dry-run-service.ts",
+      "src/app/dry-run-refusing.ts",
       "src/app/dry-run-step.ts",
       "src/app/dry-run-pause.ts",
       "src/app/dry-run-dto.ts",
