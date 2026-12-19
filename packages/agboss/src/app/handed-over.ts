@@ -1,3 +1,4 @@
+import { formatTraceparent } from "../tracing/w3c-trace-context.js";
 import {
   ExecutionPauseFencedError,
   ExecutionStopFencedError,
@@ -163,7 +164,8 @@ export function recordedHandOver<T extends HandedOver>(
   const scopes = recorded.get(handedOver) ?? new Set<string>();
   if (scopes.has(lease.scopeKey)) return handedOver;
   recorded.set(handedOver, scopes.add(lease.scopeKey));
-  lease.recordHandOver({ event: nodeEventOf(frame), error: handedOver, site });
+  const traceparent = frame.trace === undefined ? undefined : formatTraceparent(frame.trace);
+  lease.recordHandOver({ event: nodeEventOf(frame), error: handedOver, site, traceparent });
   return handedOver;
 }
 

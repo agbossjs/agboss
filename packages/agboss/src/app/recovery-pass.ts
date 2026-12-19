@@ -18,6 +18,7 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record.reposi
 import { readingGraphOf } from "../run/run-budgets.js";
 import { waitingInterruptsOf } from "../run/waiting-pauses.js";
 import { callWithLostPasses, treeResumeNow } from "./tree-resume.js";
+import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import { resumeOriginOf } from "../tracing/pause-links.js";
 import { systemClock } from "../infrastructure/clock.js";
 
@@ -36,6 +37,7 @@ export async function recoveryPassOf(
   parts: Pick<TreeMoveParts, "deps" | "paused" | "auditLog">,
   interrupted: InterruptedRun,
   given: TreeCall,
+  takeover?: TakeoverFacts,
 ): Promise<RecoveryPass | undefined> {
   const { deps, paused } = parts;
   if (await recordEndedOf(deps.turns, interrupted.turnId)()) return undefined;
@@ -47,7 +49,8 @@ export async function recoveryPassOf(
     return { resume, pass: resumePassOf(stored, resume, call, nowOf(deps)) };
   }
   return {
-    pass: (moving, signal) => continueAgent(interrupted, moving, runOptionsOf(call, signal)),
+    pass: (moving, signal) =>
+      continueAgent(interrupted, moving, { ...runOptionsOf(call, signal), takeover }),
   };
 }
 

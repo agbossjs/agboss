@@ -1,3 +1,4 @@
+import { withSpan } from "../tracing/internal-spans.js";
 import { Injectable } from "../components/decorators.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
@@ -76,7 +77,16 @@ export class ModelImageRedactor extends FileRedactor {
     options: RedactOptions,
     log?: FrameworkLog,
   ): Promise<RedactionResult> {
-    return (await work()).redacted(binding, agent, file, options, undefined, log);
+    // a span of its own (#1611): the file's media type and size, never its bytes
+    return withSpan(
+      {
+        name: "file-redactor",
+        operation: "file-transform",
+        kind: "client",
+        safeAttributes: { "agboss.file.media_type": file.mediaType, "agboss.file.bytes": file.bytes.length },
+      },
+      async () => (await work()).redacted(binding, agent, file, options, undefined, log),
+    );
   }
 
   override supports(mediaType: string): boolean {

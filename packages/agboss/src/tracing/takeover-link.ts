@@ -9,9 +9,23 @@ import { parseTraceparent } from "./w3c-trace-context.js";
  */
 export function takeoverLinkOf(
   lastPassTraceparent: string | undefined,
+  facts?: TakeoverFacts,
 ): AgbossSpanLink | undefined {
   const parsed = parseTraceparent(lastPassTraceparent);
-  return parsed === undefined
-    ? undefined
-    : { traceparent: parsed.traceparent, kind: "lease-takeover" };
+  if (parsed === undefined) return undefined;
+  const attributes = {
+    ...(facts === undefined ? {} : { "agboss.lease.reason": facts.reason }),
+    ...(facts?.token === undefined ? {} : { "agboss.lease.token": facts.token }),
+    ...(facts?.previousToken === undefined
+      ? {}
+      : { "agboss.lease.previous_token": facts.previousToken }),
+  };
+  return { traceparent: parsed.traceparent, kind: "lease-takeover", attributes };
+}
+
+/** What the take that gave the pass the execution says: why, the new lease's token and the one before it (#1611). */
+export interface TakeoverFacts {
+  readonly reason: string;
+  readonly token?: number | undefined;
+  readonly previousToken?: number | undefined;
 }

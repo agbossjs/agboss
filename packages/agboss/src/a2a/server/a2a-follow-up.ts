@@ -88,6 +88,8 @@ async function resumed(
         tenantId: caller.tenantId,
         ownerId: caller.ownerId,
         onStream,
+        // the previous turn's last span is linked to (#1611)
+        isNextTurn: true,
       });
     } catch (error) {
       failure = { error };

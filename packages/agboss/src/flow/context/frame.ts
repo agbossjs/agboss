@@ -25,6 +25,7 @@ import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
 import type { FrameLease } from "./frame-lease.js";
 import type { FrameTrace } from "./frame-trace.js";
+import type { SpanEmitter } from "../../tracing/internal-spans.js";
 
 export type { FrameLease, FrameTrace };
 
@@ -77,6 +78,8 @@ export interface ExecutionFacts {
    * step tells its hooks through (`reportFrameEvent`); `undefined` where none observes (a unit runner).
    */
   readonly observer?: ExecutionObserverManager | undefined;
+  /** What makes the spans of calls that are no LangChain run, and binds the OpenTelemetry context (#1611); none without a `tracerProvider`. */
+  readonly tracing?: SpanEmitter | undefined;
   /**
    * The key a business key's handle is made with (#508): the execution's PII key — its own (#334),
    * else the application's. None where no key is available: an error then shows no handle.

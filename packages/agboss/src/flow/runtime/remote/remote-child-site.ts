@@ -7,6 +7,7 @@ import type { EndedChild } from "../child-exit.js";
 import type { ChildEntered } from "../child-identity.js";
 import type { RuntimeNode } from "../graph-model.js";
 import { parentRecordOf, type ChildInitialState } from "./remote-child-run.js";
+import type { AgbossSpanLink } from "../../../tracing/trace-origin.js";
 import { formatTraceparent } from "../../../tracing/w3c-trace-context.js";
 import type { RemoteChildSite } from "./remote-child.js";
 
@@ -20,6 +21,12 @@ export interface RemoteEntry {
   readonly isRecursive: boolean;
   readonly checkpointer: BaseCheckpointSaver | undefined;
 }
+
+/** The `pause-resume` links the launching pass was given (#1611): where a continued child's trace links to its pause. */
+const pauseLinksOf = (run: RunContext): { readonly pauseLinks?: readonly AgbossSpanLink[] } => {
+  const links = (run.trace?.origin?.links ?? []).filter((link) => link.kind === "pause-resume");
+  return links.length === 0 ? {} : { pauseLinks: links };
+};
 
 /**
  * The queue site of a child launched with a queued `placement`, when it can run
@@ -62,6 +69,7 @@ export function remoteSiteOf(
       // the chain's policies the child is masked by on any instance (#1150)
       piiPolicies: (deps.pii?.observed.policies ?? []).map((policy) => policy.name),
       // the launching step's span: the worker continues its trace (#1611)
+      ...pauseLinksOf(run),
       ...(frame.trace === undefined
         ? {}
         : {

@@ -57,3 +57,16 @@ export function queuedChildMetadataOf(
     workflowChain: JSON.stringify(names),
   };
 }
+
+interface ChainExecution {
+  readonly workflow: { readonly name: string };
+  readonly parent?: { readonly execution: ChainExecution } | undefined;
+}
+
+/** The workflows of a frame's execution, the root first and its own last (#1611): what masks the spans it makes. */
+export function chainOfFrame(frame: { readonly execution: ChainExecution }): string[] {
+  const names: string[] = [];
+  for (let at: ChainExecution | undefined = frame.execution; at !== undefined; at = at.parent?.execution)
+    names.unshift(at.workflow.name);
+  return names;
+}

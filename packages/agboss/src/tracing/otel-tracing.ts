@@ -1,5 +1,6 @@
 import type { TracerProvider } from "@opentelemetry/api";
 import { AppTrace } from "./app-trace.js";
+import { bindTrace, runInternalSpan } from "./otel-internal-span.js";
 import { OtelCallbackHandler } from "./otel-handler.js";
 import type { ExecutionTracing, TraceMask, TracingAdapter } from "./types.js";
 
@@ -23,6 +24,8 @@ export function otelTracing(
   let isClosed = false;
   return {
     callbacks: (context) => [new OtelCallbackHandler(app, tracer, context)],
+    span: (frame, spec, work) => runInternalSpan(app, tracer, frame, spec, work),
+    bind: bindTrace,
     traceUrl: (ctx) => app.traceUrl(ctx),
     close: async () => {
       if (isClosed) return;

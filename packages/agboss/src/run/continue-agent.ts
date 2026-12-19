@@ -104,7 +104,7 @@ export async function continueAgent<TName extends string>(
     spent,
   };
   // a trace of its own, linked to the span the lost pass got to (#1611)
-  const traceOrigin = withLink(options.traceOrigin, takeoverLinkOf(before.lastPassTraceparent));
+  const traceOrigin = withLink(options.traceOrigin, takeoverLinkOf(before.lastPassTraceparent, options.takeover));
   return continueRun(run, deps, { ...options, traceOrigin }, async (moving, streaming, record) =>
     hasGraphEnded(snapshot)
       ? (before as ExecutionStateType)

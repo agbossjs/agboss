@@ -1,3 +1,4 @@
+import { withSpan } from "../tracing/internal-spans.js";
 import { Injectable } from "../components/decorators.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ModelBinding } from "../llm/registry.js";
@@ -48,7 +49,20 @@ export class ModelFileTranscriber extends FileTranscriber {
     file: FileContent,
     options: TranscribeOptions,
   ): Promise<TranscriptionResult> {
-    return (await work()).transcribed(binding, file, options);
+    // a span of its own (#1611): the file's media type and size, never its bytes or its text
+    return withSpan(
+      {
+        name: "file-transcriber",
+        operation: "file-transform",
+        kind: "client",
+        safeAttributes: { "agboss.file.media_type": file.mediaType, "agboss.file.bytes": file.bytes.length },
+      },
+      async (span) => {
+        const result = await (await work()).transcribed(binding, file, options);
+        if (result.usage !== undefined) span.setUsage(result.usage);
+        return result;
+      },
+    );
   }
 
   /** The built-in has no model of its own: its agent's loop calls `transcribeWith`. */

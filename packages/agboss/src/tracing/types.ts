@@ -1,5 +1,6 @@
 import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { TracerProvider } from "@opentelemetry/api";
+import type { SpanEmitter } from "./internal-spans.js";
 import type { TraceOrigin } from "./trace-origin.js";
 
 /** What a trace is about: the workflow, the conversation thread, the run and its tenant (#261). */
@@ -52,7 +53,7 @@ export interface TracingAdapter {
  * Optional tracing of runs (LangChain callbacks that emit OpenTelemetry spans). Off unless a
  * `tracerProvider` is given — the core runs the same either way; spend and Turns never depend on it.
  */
-export interface ExecutionTracing {
+export interface ExecutionTracing extends SpanEmitter {
   readonly callbacks: (context: TraceContext) => BaseCallbackHandler[];
   /** Link to the execution in the tracing UI, when the backend knows how to build one. */
   readonly traceUrl: (ctx: TraceLinkContext) => string | undefined;

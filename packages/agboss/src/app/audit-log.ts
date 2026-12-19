@@ -64,6 +64,7 @@ const takeoverRowOf = (event: ExecutionLeaseTakeoverEvent, at: Date): LeaseTakeo
     previousHolderInstanceId: event.previousHolderInstanceId,
     previousToken: event.previousToken,
     checkpointId: event.checkpointId,
+    traceparent: event.traceparent,
   });
 
 /** A takeover: its row first, then `onExecutionLeaseTakeover`; never throws. */
@@ -98,6 +99,8 @@ export interface HandOverReport {
   readonly event: NodeEvent;
   readonly error: HandedOver;
   readonly site: HandOverSite;
+  /** The `traceparent` of the step that stopped (#1611). */
+  readonly traceparent?: string | undefined;
 }
 
 /** Why the step was handed over, and the scope and tokens its event names. */
@@ -120,6 +123,7 @@ export const handOverEventOf = (
   lease: HandedOverLease,
 ): StepHandedOverEvent => ({
   ...report.event,
+  ...(report.traceparent === undefined ? {} : { traceparent: report.traceparent }),
   ...causeOf(report.error, lease),
   site: report.site,
   holderInstanceId: lease.holderInstanceId,
@@ -144,6 +148,7 @@ const handOverRowOf = (event: StepHandedOverEvent, at: Date): StepHandedOverReco
       idempotencyKey: event.step.idempotencyKey,
     },
     observedToken: event.observedToken,
+    traceparent: event.traceparent,
   });
 
 /** A hand-over: its row first, then `onStepHandedOver`; never throws. */

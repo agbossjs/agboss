@@ -24,6 +24,8 @@ import type { ContractCase, ContractGroup } from "./define.js";
  */
 
 const NINE = "2026-01-05T09:00:00.000Z";
+/** The hex `traceparent` a takeover or hand-over row may carry (#1611): never a `tracestate`. */
+const TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 const base = (token: number): Omit<ExecutionAuditEventBase, "kind"> => ({
   occurredAt: NINE,
@@ -45,7 +47,7 @@ const TAKEOVERS: readonly ExecutionAuditEventRecord[] = Object.values(LeaseTakeo
     kind: ExecutionAuditEventKind.Takeover,
     reason,
     ...(index === 0
-      ? { previousHolderInstanceId: "instance-1", previousToken: 1, checkpointId: "checkpoint-7" }
+      ? { previousHolderInstanceId: "instance-1", previousToken: 1, checkpointId: "checkpoint-7", traceparent: TRACEPARENT }
       : {}),
   }),
 );
@@ -59,7 +61,7 @@ const HAND_OVERS: readonly ExecutionAuditEventRecord[] = Object.values(HandOverR
       reason,
       site,
       step: STEP,
-      ...(index % 2 === 1 ? { observedToken: 2 } : {}),
+      ...(index % 2 === 1 ? { observedToken: 2, traceparent: TRACEPARENT } : {}),
     })),
 );
 

@@ -31,13 +31,15 @@ const runContextOf = (
     log,
     streamRecording,
     config,
+    tracing,
   }: Pick<
     AgentExecutionDeps<string>,
-    "lease" | "pii" | "fingerprintKeys" | "log" | "streamRecording" | "config"
+    "lease" | "pii" | "fingerprintKeys" | "log" | "streamRecording" | "config" | "tracing"
   >,
 ): RunContext => ({
   // the trace its steps' frames carry (#1611): its remote parent's, else derived from the run
   trace: passTraceOf(identity.runId, options.traceOrigin),
+  ...(tracing === undefined ? {} : { tracing }),
   ...newRunContext({
     lease,
     runId: identity.runId,

@@ -1,3 +1,4 @@
+import { withSpan } from "../tracing/internal-spans.js";
 import { randomBytes } from "node:crypto";
 import { liveSeam } from "./dry-run-registry.js";
 import { inEffectScope } from "./effect-guard.js";
@@ -84,6 +85,14 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
   return callInFrame({ frame, timeout, clock, interruption: signal }, () =>
     inEffectScope("poll", channel.name, () =>
+      withSpan(
+        {
+          name: `channel.${channel.name}.poll`,
+          operation: "channel",
+          kind: "client",
+          safeAttributes: { "agboss.channel": channel.name },
+        },
+        () =>
       polling.poll({
         pauseId: pause.pauseId,
         input: pause.input,
@@ -96,6 +105,7 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
         // the frame's own signal: it aborts at the timeout and at the instance's stop
         signal: currentFrame()?.execution.signal ?? signal,
       }),
+        ),
     ),
   );
 }

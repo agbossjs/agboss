@@ -31,6 +31,13 @@ export interface OutboundCall<TRequest> {
   readonly operation: string;
   /** The step's signal (`executionContext.signal`): pass it to the client. */
   readonly signal: AbortSignal;
+  /**
+   * The W3C `traceparent` of this attempt's `outbound.<target>.<operation>` span (#1611): send it, or
+   * `traceHeaders`, with the request, and the other system's trace joins this one.
+   */
+  readonly traceparent: string;
+  /** `{ traceparent, tracestate? }` as the HTTP headers to send with the request (#1611). */
+  readonly traceHeaders: Readonly<Record<string, string>>;
 }
 
 /**

@@ -4,7 +4,7 @@ import type { InterruptReason } from "../../app/interrupt-types.js";
 import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";
 import { formatTraceparent } from "../../tracing/w3c-trace-context.js";
-import { runInFrame, type FrameServices } from "../context/frame.js";
+import { runInFrame, type FrameServices, type FrameSpec } from "../context/frame.js";
 import { withTaken } from "./compensation/held-entries.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
@@ -111,6 +111,14 @@ async function succeeded(
   return { update, write, launched, stopped: dispatch?.failure };
 }
 
+/** Runs the step in its frame, with its span the active OpenTelemetry one when a `tracerProvider` traces (#1611). */
+const boundInFrame = <T>(frame: FrameSpec, work: () => Promise<T>): Promise<T> =>
+  runInFrame(frame, () =>
+    frame.trace === undefined || frame.execution.tracing === undefined
+      ? work()
+      : frame.execution.tracing.bind(frame.trace, work),
+  );
+
 /** The step's frame with the services its code reports through (#280 S43) and its interruption's (#1341b). */
 function visitFrameOf(
   site: {
@@ -179,7 +187,7 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
         limitsChecked.isDone = true;
         // a required field without a value: the step does not run, no model is called (#1458)
         assertInputPresent(deps.graph, node, state);
-        return runInFrame(frame, () => runner(state, config));
+        return boundInFrame(frame, () => runner(state, config));
       });
       const spent = spentOf(outcome, reported);
       const at = { executionId: frame.execution.executionId, now: clock.now(), frame, startedAt };

@@ -1,3 +1,4 @@
+import { withSpan } from "../tracing/internal-spans.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
@@ -100,11 +101,21 @@ export async function sendNow<TRequest, TResult>(
   const attemptEnd = new AbortController();
   const stepSignal = run.frame.execution.signal;
   const timedOut = attemptTimeoutOf(run, attemptEnd);
-  const call = callOf(run, attempt, AbortSignal.any([stepSignal, attemptEnd.signal]));
+  const signal = AbortSignal.any([stepSignal, attemptEnd.signal]);
   // nothing leaves after the holder's fence (#533): checked on its monotonic clock right before
   lease.assertHeld();
   let answer: TResult;
-  const sending = (async () => run.options.send(call))();
+  // a span of its own, a client one (#1611): the call carries its `traceparent` to the other system
+  const sending = withSpan(
+    {
+      name: `outbound.${run.options.target}.${run.options.operation}`,
+      operation: "outbound",
+      kind: "client",
+      safeAttributes: { "agboss.outbound.attempt": attempt },
+      input: run.options.request,
+    },
+    async (span) => run.options.send(callOf(run, attempt, signal, span)),
+  );
   try {
     answer = await Promise.race([sending, timedOut.promise]);
   } catch (error) {
@@ -121,7 +132,7 @@ export async function sendNow<TRequest, TResult>(
       throw error;
     }
     // aborted (a lost lease, a cancel): nobody knows what arrived — the intent stays pending
-    const superseded = call.signal.aborted
+    const superseded = signal.aborted
       ? undefined
       : await failedOrPending(run, attempt, owner, error);
     throw superseded ?? error;

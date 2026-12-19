@@ -3,6 +3,7 @@
  * model, in the call's frame, the answer validated by the call — the reader of a tree's pauses
  * (`replyReaderOf`) and `testReplyInterpreter`'s one reading (`readReplyBy`).
  */
+import { withSpan } from "../tracing/internal-spans.js";
 import { PauseError } from "../core/error-families/pause-errors.js";
 import { replyAskOf } from "../infrastructure/pause-record.js";
 import { runInFrame } from "../flow/context/frame.js";
@@ -80,9 +81,20 @@ async function readOnce(
   const input = { ask: call.ask, reply: call.reply };
   const { model } = interpreter;
   const interpreted = await runInFrame(call.frame, () =>
-    model === undefined
-      ? readByCode(interpreter, input, parts.instanceOf(interpreter.interpreter))
-      : byModel(interpreter, model, input, call, parts),
+    // a span of its own (#1611): the reply and the question masked by the workflow chain's policies
+    withSpan(
+      {
+        name: `channel-interpreter:${interpreter.name}`,
+        operation: "channel-interpreter",
+        kind: "internal",
+        safeAttributes: { "agboss.interpreter": interpreter.name },
+        input,
+      },
+      () =>
+        model === undefined
+          ? readByCode(interpreter, input, parts.instanceOf(interpreter.interpreter))
+          : byModel(interpreter, model, input, call, parts),
+    ),
   );
   const unreadable = (declined: Declined): ReplyReading => {
     const message = `${call.label}: ${interpreter.name} could not read the reply — ${declined.reason}`;

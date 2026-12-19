@@ -1,3 +1,4 @@
+import type { SpanHandle } from "../tracing/internal-spans.js";
 import { errorRecordOf } from "../core/error-record.js";
 import { shortKeyOrThrow } from "./outbound-call-keys.js";
 import type { FrameSpec } from "../flow/context/frame.js";
@@ -205,6 +206,7 @@ export const callOf = <TRequest, TResult>(
   run: CallRun<TRequest, TResult>,
   attempt: number,
   signal: AbortSignal,
+  span: Pick<SpanHandle, "traceparent" | "traceHeaders">,
 ): OutboundCall<TRequest> => ({
   idempotencyKey: run.idempotencyKey,
   shortKey: (length) => shortKeyOrThrow(run.idempotencyKey, length),
@@ -213,6 +215,8 @@ export const callOf = <TRequest, TResult>(
   target: run.options.target,
   operation: run.options.operation,
   signal,
+  traceparent: span.traceparent,
+  traceHeaders: span.traceHeaders,
 });
 
 /**

@@ -6,6 +6,7 @@ import type { TenantContext } from "../../context/tenant-context.js";
 import type { ContextFields } from "../../context/context-values.js";
 import type { ExecutionStateType } from "../state.js";
 import type { ChildIdentityRecord } from "../child-records.js";
+import type { AgbossSpanLink } from "../../../tracing/trace-origin.js";
 import type { W3CTraceContext } from "../../../tracing/w3c-trace-context.js";
 import { parsedStoredJson } from "../../../infrastructure/stored-step.js";
 
@@ -69,6 +70,11 @@ export interface RemoteChildRun {
    * child spans continue the parent's trace. Absent on a run queued before #1611 or outside a traced step.
    */
   readonly traceContext?: W3CTraceContext | undefined;
+  /**
+   * The `pause-resume` links of the pass that queued it (#1611): when a paused child is continued, the
+   * pauses that pass took the answers of — its own pause among them. Only `traceparent`, kind and numbers.
+   */
+  readonly pauseLinks?: readonly AgbossSpanLink[] | undefined;
 }
 
 /** The checkpointer's serializer: what the child's checkpoints are written with. */

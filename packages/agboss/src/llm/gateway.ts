@@ -1,3 +1,4 @@
+import { withSpan } from "../tracing/internal-spans.js";
 import { servedDecisionOf } from "./decisions-failover.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
@@ -177,13 +178,38 @@ async function decisionOf(
   }
 }
 
+/** What a call spent, as a span says it (#1611). */
+const spendOf = (usage: Pick<UsageRecord, "inputTokens" | "outputTokens" | "costUsd">) => ({
+  inputTokens: usage.inputTokens,
+  outputTokens: usage.outputTokens,
+  costUsd: usage.costUsd,
+});
+
 /** The gateway's embeddings (#1519), when its clients embed: the call loaded on its first use. */
 const embeddingsOf = (clients: ModelClients): Pick<ModelGateway, "embed" | "embeddingBatchSize"> =>
   clients.embedClient === undefined
     ? {}
     : {
-        embed: async (spec) =>
-          (await lazyLoad(import("./embedding-call.js"))).embeddingOf(clients, spec),
+        embed: (spec) =>
+          withSpan(
+            {
+              name: `embeddings:${spec.caller}`,
+              operation: "embeddings",
+              kind: "client",
+              // counts and names only: the texts are never on the span
+              safeAttributes: {
+                "gen_ai.request.model": spec.model,
+                "agboss.embeddings.texts": spec.texts.length,
+              },
+            },
+            async (span) => {
+              const outcome = await (
+                await lazyLoad(import("./embedding-call.js"))
+              ).embeddingOf(clients, spec);
+              span.setUsage(spendOf(outcome.usage));
+              return outcome;
+            },
+          ),
         ...(clients.embeddingBatchSize === undefined
           ? {}
           : { embeddingBatchSize: clients.embeddingBatchSize }),
@@ -213,10 +239,38 @@ export function createModelGateway(clients: ModelClients): DecidingGateway {
           model: chatModel({ user: { kind: "router", router }, settings: model.settings }),
           settings: model.settings,
         });
-  const decide = (spec: DecideSpec): Promise<DecisionOutcome> => decisionOf(clients, spec);
+  const decide = (spec: DecideSpec): Promise<DecisionOutcome> =>
+    withSpan(
+      {
+        name: `decide:${spec.caller}`,
+        operation: "decision",
+        kind: "client",
+        safeAttributes: { "gen_ai.request.model": spec.model },
+        input: spec.request.state,
+      },
+      async (span) => {
+        const outcome = await decisionOf(clients, spec);
+        span.setUsage(spendOf(outcome.usage));
+        return outcome;
+      },
+    );
   return {
     chatModel,
-    routeTo: (spec) => strategyOf(spec).route(spec.request),
+    routeTo: (spec) =>
+      withSpan(
+        {
+          name: `route:${spec.router}`,
+          operation: "decision",
+          kind: "client",
+          safeAttributes: { "agboss.router": spec.router },
+          input: spec.request,
+        },
+        async (span) => {
+          const routed = await strategyOf(spec).route(spec.request);
+          if (routed.usage !== undefined) span.setUsage(spendOf(routed.usage));
+          return routed;
+        },
+      ),
     decide,
     ...(clients.kindOf === undefined ? {} : { kindOf: clients.kindOf }),
     ...embeddingsOf(clients),

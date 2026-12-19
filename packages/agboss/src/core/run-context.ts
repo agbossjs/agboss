@@ -6,6 +6,7 @@ import { Clock, systemClock } from "../infrastructure/clock.js";
 import type { FrameLease, ParentExecution } from "../flow/context/frame.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { RunStream } from "../run/stream/run-stream.js";
+import type { SpanEmitter } from "../tracing/internal-spans.js";
 import type { PassTrace } from "../tracing/frame-trace-of.js";
 
 /** The id of one run (one `execute`, kept by its resumes) — not the conversation thread. */
@@ -57,6 +58,8 @@ export interface RunContext {
    * span of the framework's own exists. Absent in a unit runner: its frames carry none.
    */
   readonly trace?: PassTrace | undefined;
+  /** The application's tracing (#1611): what its steps' frames make spans with; none without a `tracerProvider`. */
+  readonly tracing?: SpanEmitter | undefined;
 }
 
 /** Where a child execution stands (#263): the execution and step that launched it, its item. */

@@ -27,7 +27,7 @@ import type { TraceContext } from "./types.js";
  * nothing here relies on mutating a finished span. A mask that throws leaves `MASK_FAILED`.
  */
 
-const OPERATION = "agboss.operation";
+export const OPERATION = "agboss.operation";
 /** The workflow the span's step belongs to (a child's own, not its root's). */
 export const WORKFLOW_ATTRIBUTE = "agboss.workflow.name";
 /** The workflows its masks come from: the root's name, every ancestor's and its own, as a JSON array (#1150). */

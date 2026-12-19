@@ -1,3 +1,4 @@
+import { withSpan } from "../../tracing/internal-spans.js";
 import { keyTextRuleOf } from "../../core/key-text-rule.js";
 import { currentDryRunScope } from "../../app/dry-run-scope.js";
 import { dryRunSent } from "../../app/dry-run-pause.js";
@@ -68,7 +69,17 @@ export async function sendOnce(
   if (dry !== undefined) return dryRunSent(dry, channel, pause);
   // an owner's pause with no channel asks nobody: it waits for the owner's resume (#1307c)
   if (channel === undefined) return {};
-  const send = (): Promise<unknown> => sentBy(channel, askOfPause(pause), signal);
+  // a client span of its own (#1611), its masked question beside it; the timeout is the span's too
+  const send = (): Promise<unknown> =>
+    withSpan(
+      {
+        name: `channel.${channel.name}.send`,
+        operation: "channel",
+        kind: "client",
+        safeAttributes: { "agboss.channel": channel.name },
+      },
+      () => sentBy(channel, askOfPause(pause), signal),
+    );
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
   const outcome = await (within === undefined
     ? send()

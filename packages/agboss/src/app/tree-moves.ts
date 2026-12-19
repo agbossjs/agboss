@@ -116,15 +116,22 @@ class TreeMover implements TreeMoves {
     const { runId, threadId, tenantId, startedVersion } = interrupted;
     const state = { runId, threadId, tenantId, startedVersion };
     const { Recovered } = LeaseTakeoverReason;
+    const taken: { at?: { readonly token: number; readonly previousToken?: number } } = {};
     const take = {
       ...rootTakeOf(this.parts.deps.pause, state, Recovered, true),
       isOver: recordEndedOf(this.parts.deps.turns, interrupted.turnId),
+      onTaken: (at: { readonly token: number; readonly previousToken?: number }) => {
+        taken.at = at;
+      },
     };
     const lease = await this.parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return undefined;
     if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
     let held: ExecutionOutput | undefined;
-    const recovery = await recoveryPassOf(this.parts, interrupted, call).catch(
+    const recovery = await recoveryPassOf(this.parts, interrupted, call, {
+      reason: Recovered,
+      ...taken.at,
+    }).catch(
       async (error: unknown) => {
         held = await heldAtPlan(this.parts, state, lease, error);
         if (held !== undefined) return undefined;

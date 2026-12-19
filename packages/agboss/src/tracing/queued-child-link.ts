@@ -3,7 +3,7 @@ import type { RemoteChildRun } from "../flow/runtime/remote/remote-child-run.js"
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { QueuedChildExecution } from "../infrastructure/child-execution-queue.repository.js";
 import { passTraceOf, type PassTrace } from "./frame-trace-of.js";
-import type { TraceOrigin } from "./trace-origin.js";
+import type { AgbossSpanLink, TraceOrigin } from "./trace-origin.js";
 import { parseTraceparent, sanitizeTracestate } from "./w3c-trace-context.js";
 
 /** What a queued child needs of its launch to continue its parent's trace on any worker (#1611). */
@@ -18,17 +18,23 @@ export interface QueuedChildTrace {
  * Where the trace of a claimed queued child begins (#1611): the launching step's span is its remote
  * parent (one waterfall with a `CurrentProcess` child) and a `queued-child` link to it says how long it
  * waited in the queue, on the application's clock. A child continued after a pause (`isResumed`) follows
- * the pause rule instead: a trace of its own. A run queued before #1611 (or outside a traced step) has none.
+ * the pause rule instead: the resumed parent's span is its parent, and it is linked to its own pause (`pause-resume`), not to the queue. A run queued before #1611 (or outside a traced step) has none.
  */
 export function queuedChildOriginOf(
   launch: QueuedChildTrace | undefined,
   queued: { readonly placement?: ChildPlacement | undefined; readonly queuedAt: Date },
   now: Date,
   isResumed: boolean,
+  pauseLinks: readonly AgbossSpanLink[] = [],
 ): TraceOrigin | undefined {
   const parsed = parseTraceparent(launch?.traceparent);
-  if (parsed === undefined || isResumed) return undefined;
+  if (parsed === undefined) return undefined;
   const tracestate = sanitizeTracestate(launch?.tracestate);
+  // a child continued after a pause: the resumed parent's span is its parent, linked to its pause, not to the queue
+  if (isResumed) {
+    const links = pauseLinks.filter((link) => parseTraceparent(link.traceparent) !== undefined);
+    return { parent: { traceparent: parsed.traceparent, tracestate }, ...(links.length === 0 ? {} : { links }) };
+  }
   return {
     parent: { traceparent: parsed.traceparent, tracestate },
     links: [
@@ -52,6 +58,6 @@ export function claimedPassTraceOf(
   clock: Clock | undefined,
 ): PassTrace {
   const now = (clock ?? systemClock).now();
-  const origin = queuedChildOriginOf(run.traceContext, row, now, run.resume !== undefined);
+  const origin = queuedChildOriginOf(run.traceContext, row, now, run.resume !== undefined, run.pauseLinks);
   return passTraceOf(run.initial.child.rootExecutionId, origin);
 }

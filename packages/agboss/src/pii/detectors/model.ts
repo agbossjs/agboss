@@ -1,3 +1,4 @@
+import { withSpan } from "../../tracing/internal-spans.js";
 import { PiiError } from "../../core/error-families/limit-errors.js";
 import { HumanMessage, SystemMessage } from "../../langchain-adapter/messages.js";
 import { z } from "zod";
@@ -83,22 +84,40 @@ export function modelDetectionOf(
       `PII policy ${policy}: the detection model named the kind ${shownKind(raw)}, which is no PiiKind — its value is masked as <pii>`,
     );
   };
-  return async (text, kinds) => {
-    const messages = [
-      new SystemMessage(piiDetectionInstructions(kinds.map((kind) => kind.id))),
-      new HumanMessage({ content: text }),
-    ];
-    const spec = { caller, settings: binding.settings, sent: messages, sink: reportToFrame };
-    const response = await chargedCall(spec, (callbacks) =>
-      binding.model.invoke(messages, { callbacks }),
+  return async (text, kinds) =>
+    // a span of its own (#1611): never the text — its length, the policy and the kinds searched
+    withSpan(
+      {
+        name: `pii-detector:${policy}`,
+        operation: "pii-detector",
+        kind: "client",
+        safeAttributes: {
+          "agboss.pii.policy": policy,
+          "agboss.pii.kinds": kinds.map((kind) => kind.id).join(","),
+          "agboss.pii.chars": text.length,
+        },
+      },
+      async (span) => {
+        const messages = [
+          new SystemMessage(piiDetectionInstructions(kinds.map((kind) => kind.id))),
+          new HumanMessage({ content: text }),
+        ];
+        const spec = { caller, settings: binding.settings, sent: messages, sink: reportToFrame };
+        const response = await chargedCall(spec, (callbacks) =>
+          binding.model.invoke(messages, { callbacks }),
+        );
+        const usage: UsageRecord[] = [recordUsage(caller, binding.settings, response)];
+        const answer = parsedAnswer(response.content);
+        if (answer === undefined)
+          throw new PiiError.DetectionFailed({
+            message: `${policy}: the PII detection model did not answer the JSON asked for`,
+            usage,
+          });
+        const ranges = rangesOf(text, answer, warnUnknown);
+        // counts only: what was found is the text's, and never goes on a span
+        span.setOutput({ matchedCount: ranges.length });
+        span.setUsage(usage[0] ?? {});
+        return { ranges, usage };
+      },
     );
-    const usage: UsageRecord[] = [recordUsage(caller, binding.settings, response)];
-    const answer = parsedAnswer(response.content);
-    if (answer === undefined)
-      throw new PiiError.DetectionFailed({
-        message: `${policy}: the PII detection model did not answer the JSON asked for`,
-        usage,
-      });
-    return { ranges: rangesOf(text, answer, warnUnknown), usage };
-  };
 }

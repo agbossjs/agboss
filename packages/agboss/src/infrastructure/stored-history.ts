@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseTraceparent } from "../tracing/w3c-trace-context.js";
 import type { ChildExecutionRecord } from "../flow/runtime/child-records.js";
 import {
   ExecutionHistoryStatus,
@@ -74,6 +75,12 @@ const eventBase = {
   token: count,
   holderInstanceId: text,
 };
+// #1611: the hex `traceparent` only; a value that is none is read as absent, never a refusal of the row
+const traceparent = z
+  .string()
+  .optional()
+  .transform((value) => parseTraceparent(value)?.traceparent)
+  .pipe(z.string().optional());
 const auditStep = z.object({ nodeId: text, visitNumber: count, idempotencyKey: text });
 const origin = z.object({ executionId: text, nodeId: text, visitNumber: count });
 
@@ -86,6 +93,7 @@ const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discriminatedUn
     previousHolderInstanceId: text.optional(),
     previousToken: count.optional(),
     checkpointId: text.optional(),
+    traceparent: traceparent,
   }),
   z.object({
     ...eventBase,
@@ -94,6 +102,7 @@ const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discriminatedUn
     site: z.enum(HandOverSite),
     step: auditStep,
     observedToken: count.optional(),
+    traceparent: traceparent,
   }),
   z.object({
     ...eventBase,
@@ -226,3 +235,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
 /** A kept record from the parsed JSON a store holds: read whole, or unreadable (ids, field). */
 export const executionHistoryRecordOfJson = (value: unknown): ExecutionHistoryRecord =>
   readStored(StoredHistoryRecord, value, "execution history record", ["executionId", "threadId"]);
+
+/** One audit-log row as a store kept it (parsed JSON), read as the history reads it (#1611: its `traceparent` is the hex or none). */
+export const auditEventRecordOfJson = (value: unknown): ExecutionAuditEventRecord =>
+  StoredAuditEvent.parse(value);
