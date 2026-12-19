@@ -3,6 +3,7 @@ import type { RouteOutcome } from "../routers/index.js";
 import { versionOf } from "../turns/index.js";
 import type { FeatureHashes } from "../llm/features/feature-hash.js";
 import { CassetteChange, StaleCassetteError } from "./errors.js";
+import { changedFeaturesOf } from "./vcr-feature-check.js";
 import fs from "node:fs";
 import { cassetteDiffOf } from "./vcr-diff.js";
 import { missingOf } from "./vcr-miss.js";
@@ -195,24 +196,16 @@ export class Cassette {
    */
   assertFeaturesCurrent(key: string, request: string, features: FeatureHashes | undefined): void {
     if (features === undefined || this.mode === CassetteMode.RecordStale) return;
-    const recorded = this.interactions.filter((i) => i.kind === "decide" && i.key === key);
-    if (recorded.some((i) => i.request === request)) return;
-    const changed = new Set(
-      recorded.flatMap((i) =>
-        Object.entries(i.features ?? {})
-          .filter(([id, hash]) => Object.hasOwn(features, id) && features[id] !== hash)
-          .map(([id]) => id),
-      ),
-    );
-    if (changed.size === 0) return;
-    throw this.report(
-      new StaleCassetteError({
-        file: this.file,
-        component: componentOfKey(key),
-        changes: [CassetteChange.Feature],
-        features: [...changed].sort(),
-      }),
-    );
+    const changed = changedFeaturesOf(this.interactions, key, request, features);
+    if (changed.length === 0) return;
+    const component = componentOfKey(key);
+    const stale = {
+      file: this.file,
+      component,
+      changes: [CassetteChange.Feature],
+      features: changed,
+    };
+    throw this.report(new StaleCassetteError(stale));
   }
 
   /** An embeddings batch (#1519): its vectors and the spend recorded with it, replayed with no network. */

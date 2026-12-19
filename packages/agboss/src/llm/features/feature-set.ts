@@ -3,7 +3,7 @@ import type { DecisionQuestion, DecisionQuestions } from "../decisions.js";
 import { featureHashesOf, setHashOf, type FeatureHashes } from "./feature-hash.js";
 
 /** The features of a set by id; a pick by groups or tags leaves some of them out. */
-export type FeatureQuestions = { readonly [id: string]: DecisionQuestion | undefined };
+export type FeatureQuestions = Readonly<Record<string, DecisionQuestion | undefined>>;
 
 /** What `defineFeatures` takes: a catalog of features, with the group and tags they share. */
 export interface FeatureSetOptions<F extends DecisionQuestions> {
@@ -23,7 +23,7 @@ export interface FeaturePick<I extends string = string> {
 }
 
 /** Where a feature sits in the catalog; it is not part of its version. */
-interface Placement {
+export interface FeaturePlacement {
   readonly group: string | undefined;
   readonly tags: readonly string[];
 }
@@ -44,10 +44,10 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
   readonly hashes: FeatureHashes;
   /** The set's version: the hash of its members; it is part of the workflow's prompt version. */
   readonly hash: string;
-  readonly #placed: ReadonlyMap<string, Placement>;
+  readonly #placed: ReadonlyMap<string, FeaturePlacement>;
 
   /** Use `defineFeatures` or `joinFeatures`. */
-  constructor(questions: F, placed: ReadonlyMap<string, Placement>) {
+  constructor(questions: F, placed: ReadonlyMap<string, FeaturePlacement>) {
     this.questions = Object.freeze({ ...questions });
     this.hashes = Object.freeze(featureHashesOf(questions));
     this.hash = setHashOf(this.hashes);
@@ -61,7 +61,7 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
   }
 
   /** The group and tags of a feature. */
-  placementOf(id: string): Placement | undefined {
+  placementOf(id: string): FeaturePlacement | undefined {
     return this.#placed.get(id);
   }
 
@@ -105,7 +105,7 @@ export function defineFeatures<const F extends DecisionQuestions>(
     throw invalid(
       `feature ids are letters, digits, "_" and "-": ${bad.map((id) => JSON.stringify(id)).join(", ")}`,
     );
-  const placement: Placement = { group: options.group, tags: [...(options.tags ?? [])] };
+  const placement: FeaturePlacement = { group: options.group, tags: [...(options.tags ?? [])] };
   return new FeatureSet(options.features, new Map(ids.map((id) => [id, placement])));
 }
 
@@ -115,7 +115,7 @@ export type JoinedFeatures<S extends readonly FeatureSet[]> = S extends readonly
   ...infer Tail extends readonly FeatureSet[],
 ]
   ? Head["questions"] & JoinedFeatures<Tail>
-  : Record<never, never>;
+  : unknown;
 
 /** Several sets as one (a catalog split across files); an id in two of them is an error. */
 export function joinFeatures<const S extends readonly FeatureSet[]>(

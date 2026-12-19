@@ -891,7 +891,7 @@ export abstract class CostLedgerRepository {
 }
 
 // @public
-export interface CostLine extends TokenUsage {
+export interface CostLine extends TokenUsage, FeaturesAnswered {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -3770,7 +3770,7 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
 export const unrecordedEntriesOf: (entries: readonly LedgerEntry[], isNew: (ledgerId: string, madeAt: Date) => boolean) => readonly LedgerEntry[];
 
 // @public
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, FeaturesAnswered {
     // (undocumented)
     readonly caller: string;
     // (undocumented)

@@ -1,6 +1,7 @@
 import type { FeatureSet } from "../llm/features/feature-set.js";
 import { componentOfKey } from "./vcr-hashes.js";
 import type { Interaction } from "./vcr-file.js";
+import type { FeatureHashes } from "../llm/features/feature-hash.js";
 
 /**
  * The static check of a cassette's decisions over feature sets (#1703): which features changed since
@@ -10,7 +11,9 @@ import type { Interaction } from "./vcr-file.js";
  */
 
 /** What a workflow's feature sets hold: the current version of each feature by id. */
-export type FeatureSource = { readonly featureSets?: readonly FeatureSet[] | undefined };
+export interface FeatureSource {
+  readonly featureSets?: readonly FeatureSet[] | undefined;
+}
 
 /** The component of a decision and the features of it that changed since it was recorded. */
 export interface StaleFeatures {
@@ -38,4 +41,25 @@ export function staleFeaturesOf(
     }
   }
   return [...stale].map(([component, ids]) => ({ component, features: [...ids].sort() }));
+}
+
+/**
+ * The features a decision over `features` asked that a recorded decision of the same caller asked in
+ * another version, when no recording answers this very request: a call over other features, or over
+ * unchanged ones, finds none (it is only missing).
+ */
+export function changedFeaturesOf(
+  interactions: readonly Interaction[],
+  key: string,
+  request: string,
+  features: FeatureHashes,
+): string[] {
+  const recorded = interactions.filter((one) => one.kind === "decide" && one.key === key);
+  if (recorded.some((one) => one.request === request)) return [];
+  const changed = recorded.flatMap((one) =>
+    Object.entries(one.features ?? {})
+      .filter(([id, hash]) => Object.hasOwn(features, id) && features[id] !== hash)
+      .map(([id]) => id),
+  );
+  return [...new Set(changed)].sort();
 }

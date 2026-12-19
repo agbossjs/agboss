@@ -177,15 +177,11 @@ export const SHARDS = {
     ],
   },
   // #1703: decision feature sets — what a feature's version is made of, the set's, a pick, the xor of questions and features,
-  // the answers kept with their versions, a cassette stale per feature: a mutant no test kills is a changed feature that keeps
-  // its version (a stale recording replayed) or a version that moves with a group (a cassette stale for nothing)
+  // the answers kept with their versions, a workflow's sets checked: a mutant no test kills is a changed feature that keeps
+  // its version (a stale build or recording taken as current) or a version that moves with a group
   features: {
     configFile: "vitest.mutation-features.config.ts",
-    mutate: [
-      "src/llm/features/*.ts",
-      "src/components/feature-sets.ts",
-      "src/testing/vcr-feature-check.ts",
-    ],
+    mutate: ["src/llm/features/*.ts", "src/components/feature-sets.ts"],
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),

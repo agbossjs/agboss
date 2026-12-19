@@ -139,21 +139,6 @@ export {
   type ScoreQuestion,
 } from "../llm/decisions.js";
 export type { ModelMessage, ShownContent, ShownModelMessage } from "../models/messages.js";
-export { diffFeatures, type FeatureChanges } from "../llm/features/feature-hash.js";
-export {
-  defineFeatures,
-  FeatureSet,
-  joinFeatures,
-  type FeaturePick,
-  type FeatureSetOptions,
-  type JoinedFeatures,
-} from "../llm/features/feature-set.js";
-export type {
-  AnswersOfRequest,
-  AnswersOfSet,
-  AskedDecision,
-  FeatureRequest,
-} from "../llm/features/feature-request.js";
 export { DecisionModel, type DecisionModelOptions } from "../components/decision-model.js";
 export { SpendRecorder, type ServiceSpend } from "../components/spend-recorder.js";
 export {

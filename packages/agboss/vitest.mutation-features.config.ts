@@ -15,7 +15,6 @@ export default defineConfig({
     include: [
       "tests/llm/feature-sets.test.ts",
       "tests/llm/feature-decide.test.ts",
-      "tests/testing/vcr-features.test.ts",
       "tests/components/feature-sets-assembly.test.ts",
     ],
   },

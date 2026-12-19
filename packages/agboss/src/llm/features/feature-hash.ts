@@ -1,4 +1,4 @@
-import { versionOf } from "../../turns/versions.js";
+import { versionOf } from "../../turns/index.js";
 import type { DecisionQuestion } from "../decisions.js";
 
 /**

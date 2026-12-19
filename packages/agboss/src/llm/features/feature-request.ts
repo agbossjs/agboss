@@ -30,9 +30,17 @@ export type AnswersOfRequest<R> = R extends { readonly features: infer S extends
 /** What `decide` takes: ad hoc `questions`, or `features` of a set — never both, never neither. */
 export type AskedDecision = DecisionRequest | FeatureRequest;
 
+/** What a request may hold, whichever of the two forms its type says. */
+interface AskedParts {
+  readonly state: DecisionState;
+  readonly questions?: DecisionQuestions | undefined;
+  readonly features?: FeatureSet | undefined;
+}
+
 /** The request as the Decisions API gets it: a feature request's questions are its set's, with their versions kept aside. */
 export function questionsOf(request: AskedDecision): DecisionRequest {
-  const { state, questions, features } = request;
+  // a typed request holds one of the two; an untyped caller may pass both or neither
+  const { state, questions, features }: AskedParts = request;
   const xor = (): DecisionError.InvalidRequest =>
     new DecisionError.InvalidRequest({
       message:

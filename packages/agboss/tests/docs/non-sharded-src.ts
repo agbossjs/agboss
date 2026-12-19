@@ -1282,6 +1282,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/tokenize-use.ts",
     ],
   ),
+  ...reviewed(
+    "a type: the answer a decision over a feature set gave, with the version of its feature (#1703) — an interface, no code; the line that fills it is `withFeatureAnswers` of the shard `features`",
+    ["src/finops/feature-answer.ts"],
+  ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
@@ -1291,6 +1295,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/components.ts",
     "src/public/dsl-types.ts",
     "src/public/error-types.ts",
+    "src/public/features.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
     "src/public/flow-types.ts",

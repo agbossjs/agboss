@@ -14,7 +14,7 @@ export function featureProblems(source: ComponentSource | undefined): CheckProbl
     .filter((file) => reached.has(file))
     .flatMap((file) => {
       const found = project.sourceFile(file);
-      if (found === undefined || !found.text.includes("defineFeatures")) return [];
+      if (!found?.text.includes("defineFeatures")) return [];
       return featuresDefinedIn(found).flatMap((defined) =>
         defined.problems.map((problem) => ({
           file: shown(file),

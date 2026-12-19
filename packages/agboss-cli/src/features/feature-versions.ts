@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { featuresDefinedInText } from "../analysis/feature-literals.js";
+import { CliError } from "../cli/errors.js";
 import { runTrustedGit } from "../eval/policy-git.js";
 
 /**
@@ -85,7 +86,11 @@ export function refSources(cwd: string, ref: string): SourceText[] {
   try {
     runTrustedGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   } catch {
-    throw new Error(`${ref} is not a commit, branch or tag of this repository`);
+    throw new CliError(
+      "usage",
+      "features.unknown-ref",
+      `${ref} is not a commit, branch or tag of this repository`,
+    );
   }
   return filesMentioning(cwd, [], [ref])
     .map((name) => name.slice(ref.length + 1))

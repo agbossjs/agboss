@@ -46,6 +46,7 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 // @public
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
     readonly budgets?: ApplicationBudgets | undefined;
+    readonly featureSets?: readonly FeatureSet[] | undefined;
     readonly isRunPinned?: PinnedRun | undefined;
     readonly log?: FrameworkLog | undefined;
     readonly modelProviders?: readonly ModelProviderType[] | undefined;
@@ -265,6 +266,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly config: AgentsConfigOf<TName>;
     readonly decisionTargetOf?: DecisionTargetOf;
     readonly embeddings?: readonly RagEmbeddingUse[];
+    readonly featureSets?: readonly FeatureSet[];
     readonly graph: RuntimeGraph;
     readonly guardrails?: AssembledGuardrails;
     readonly hasFileStore?: boolean;
@@ -836,7 +838,7 @@ export enum CostCategory {
 }
 
 // @public
-export interface CostLine extends TokenUsage {
+export interface CostLine extends TokenUsage, FeaturesAnswered {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -4648,6 +4650,7 @@ export interface StaleCassette {
     readonly changes: readonly CassetteChange[];
     // (undocumented)
     readonly component: string;
+    readonly features?: readonly string[];
     // (undocumented)
     readonly file: string;
     readonly message: string;
