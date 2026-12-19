@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { OpenAPIV3 } from "openapi-types";
 import { ScaffoldError, ScaffoldUsageError } from "./errors.js";
 import { camelOf, namesOf } from "./names.js";
@@ -84,7 +86,8 @@ export interface OpenApiModel {
   readonly settings: ApiSettings;
   readonly kinds: ReadonlySet<OperationEffect>;
   /** The `<NAME>_BASE_URL` variable of the client and its default; undefined in a project without `app.env.ts`. */
-  readonly baseUrl: { readonly variable: string; readonly key: string; readonly default: string } | undefined;
+  readonly baseUrl:
+    { readonly variable: string; readonly key: string; readonly default: string } | undefined;
 }
 
 /** The model of the document at `source` for the client `name`. */
@@ -93,8 +96,9 @@ export async function modelOf(
   name: string,
   source: string,
   options: OpenApiOptions,
-  withEnv: boolean,
+  dir: string,
 ): Promise<OpenApiModel> {
+  const withEnv = existsSync(join(root, dir, "config/app.env.ts"));
   const document = await loadDocument(root, source);
   const chosen = selected(operationsOf(document, options.idempotencyHeader), options.operations);
   // when some operation says its own `security`, every operation names the schemes it uses (the document's, by default)

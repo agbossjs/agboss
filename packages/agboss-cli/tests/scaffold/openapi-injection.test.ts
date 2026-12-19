@@ -79,10 +79,10 @@ function callsOf(text: string): string[] {
   return calls;
 }
 
-const generated = async (text: string) => {
+const generated = async (text: string, withEnv = true) => {
   const root = freshRoot("inject");
-  writeFiles(root, { "evil.json": text });
-  const model = await modelOf(root, "pets", "evil.json", {}, true);
+  writeFiles(root, { "evil.json": text, ...(withEnv ? { "src/config/app.env.ts": "" } : {}) });
+  const model = await modelOf(root, "pets", "evil.json", {}, "src");
   return [
     ...clientFiles("src/services/pets-api.service.ts", model.api, {
       settings: model.settings,
@@ -122,19 +122,22 @@ describe("AC4: a security scheme name is a plain name or the generation is refus
 });
 
 describe("AC4: every other value of the document is data in what is generated", () => {
-  it("AC4: operation ids, parameter names, descriptions, enums, server URLs and the title never become code", async () => {
-    const files = await generated(document());
+  it.each([true, false])(
+    "AC4: operation ids, parameter names, descriptions, enums, server URLs and the title never become code (app.env.ts: %s)",
+    async (withEnv) => {
+      const files = await generated(document(), withEnv);
 
-    expect(files.length).toBeGreaterThan(3);
-    for (const file of files) {
-      const syntax =
-        ts.transpileModule(file.content, { reportDiagnostics: true, fileName: file.path })
-          .diagnostics ?? [];
-      expect(
-        syntax.map((one) => ts.flattenDiagnosticMessageText(one.messageText, "\n")),
-        file.path,
-      ).toEqual([]);
-      expect(callsOf(file.content), file.path).not.toContain("INJECTED");
-    }
-  });
+      expect(files.length).toBeGreaterThan(3);
+      for (const file of files) {
+        const syntax =
+          ts.transpileModule(file.content, { reportDiagnostics: true, fileName: file.path })
+            .diagnostics ?? [];
+        expect(
+          syntax.map((one) => ts.flattenDiagnosticMessageText(one.messageText, "\n")),
+          file.path,
+        ).toEqual([]);
+        expect(callsOf(file.content), file.path).not.toContain("INJECTED");
+      }
+    },
+  );
 });

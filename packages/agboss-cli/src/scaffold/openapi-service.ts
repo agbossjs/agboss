@@ -136,7 +136,9 @@ function baseUrlMember(settings: ApiSettings): string {
   if (settings.baseUrlKey !== undefined)
     return `  private get baseUrl(): string {\n    return this.config.${settings.baseUrlKey};\n  }`;
   const line = `  readonly baseUrl = ${JSON.stringify(settings.baseUrl)};`;
-  return line.length <= WIDTH ? line : `  readonly baseUrl =\n    ${JSON.stringify(settings.baseUrl)};`;
+  return line.length <= WIDTH
+    ? line
+    : `  readonly baseUrl =\n    ${JSON.stringify(settings.baseUrl)};`;
 }
 
 /** The constructor: one parameter on a line, more one per line (as prettier writes it). */
@@ -198,7 +200,10 @@ export function serviceSource(
       ...(hasTokens ? [`\n${tokenPortSource(api)}\n`] : []),
     ].join(""),
     allowance: JSON.stringify(`Generated OpenAPI HTTP client for ${api.title}`),
-    decorator: decoratorOf(writes, names, [...(needsConfig ? ["appEnv"] : []), ...(hasTokens ? [tokenPort] : [])]),
+    decorator: decoratorOf(writes, names, [
+      ...(needsConfig ? ["appEnv"] : []),
+      ...(hasTokens ? [tokenPort] : []),
+    ]),
     header: headerOf(api.className, names),
     baseUrl: baseUrlMember(settings),
     constructor: `${constructorOf(params)}${auth.map(oauthMember).join("")}`,

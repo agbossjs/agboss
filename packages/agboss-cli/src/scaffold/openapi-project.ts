@@ -176,7 +176,8 @@ function storageChanges(
 /** What the project's other files need for the generated client: its storage, its secrets, its tests' secrets. */
 export interface ProjectNeeds {
   /** The `<NAME>_BASE_URL` variable, its key in `appEnv` and the document's server URL it defaults to. */
-  readonly baseUrl: { readonly variable: string; readonly key: string; readonly default: string } | undefined;
+  readonly baseUrl:
+    { readonly variable: string; readonly key: string; readonly default: string } | undefined;
   readonly dir: string;
   readonly application: string | undefined;
   readonly auth: readonly AuthModel[];
