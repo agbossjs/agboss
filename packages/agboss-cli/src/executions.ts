@@ -89,13 +89,15 @@ async function writeRecords(
 }
 
 export const handle: CommandHandler = async (context) => {
+  if (context.positionals[0] === "watch")
+    return (await import("./executions/watch.js")).executionWatch(context);
   if (context.positionals[0] === "stats" && context.positionals.length === 1)
     return executionStats(context, tenantOf(context));
   if (context.positionals[0] !== "export" || context.positionals.length > 1)
     throw usageError(
       "executions",
       "usage.missing-argument",
-      'expected "agboss executions export …" or "agboss executions stats …"',
+      'expected "agboss executions export …", "agboss executions stats …" or "agboss executions watch <executionId>"',
     );
   const query = queryOf(context);
   const out = requiredText(context.values, "out");

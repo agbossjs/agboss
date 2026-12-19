@@ -60,7 +60,27 @@ export interface RetentionOptions {
    * Counted on the business clock.
    */
   readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
+  /**
+   * How long the stream of an ended execution tree stays readable (`app.watchExecution`, #1613): a duration, or
+   * `StreamRetention.WhenTreeEnds`. **Setting it turns the recording on** — unset (the default), or with no
+   * `ExecutionStreamRepository` of the application's own listed, nothing is recorded and the model calls are made as before.
+   */
+  readonly executionStream?: Milliseconds | StreamRetention;
+  /** The ring buffer of one tree's stream: a whole number from 100 to 100,000, default 10,000. */
+  readonly maxStreamEventsPerTree?: number;
 }
+
+/**
+ * What `retention.executionStream` says besides a duration (#1613): the stream of a tree is removed as the tree ends
+ * (after the readers that follow it drained its end), never kept. Not `0` and not `Ttl.None`: every other retention is a positive duration.
+ */
+export enum StreamRetention {
+  /** The stream is removed when its tree ends. */
+  WhenTreeEnds = "when-tree-ends",
+}
+
+/** The most events one tree's stream keeps, and the fewest it may be asked to (`retention.maxStreamEventsPerTree`). */
+export const STREAM_EVENTS_RANGE = { least: 100, most: 100_000 } as const;
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
 export interface ApplicationRetention {
@@ -73,6 +93,9 @@ export interface ApplicationRetention {
   readonly idleThreadTtl?: Milliseconds;
   /** Unset: execution payloads are kept uncompacted (`Ttl.Forever`). */
   readonly fullPayloadGraceWindow?: Milliseconds;
+  /** Unset: the stream is not recorded (unless a stream store is listed). */
+  readonly executionStream?: Milliseconds | StreamRetention;
+  readonly maxStreamEventsPerTree: number;
 }
 
 /** The defaults of every retention but `executionRecords` (unset = nothing kept). */
@@ -83,6 +106,7 @@ export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRe
     // a pass retries a lost write at its next read of the counters, seconds later: only a pass
     // asleep for a day meets the refusal
     costLedgerEntries: hours(24),
+    maxStreamEventsPerTree: 10_000,
   });
 
 /** Every field of `RetentionOptions`: a key outside them is a typo, never a silent default. */
@@ -93,11 +117,15 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "costLedgerEntries",
   "idleThreadTtl",
   "fullPayloadGraceWindow",
+  "executionStream",
+  "maxStreamEventsPerTree",
 ];
 
-const FOREVER_ALLOWED: ReadonlySet<keyof RetentionOptions> = new Set([
-  "idleThreadTtl",
-  "fullPayloadGraceWindow",
+/** The values besides a duration a retention may take: `Ttl.Forever` (kept), `StreamRetention.WhenTreeEnds` (#1613). */
+const OTHER_VALUES: ReadonlyMap<keyof RetentionOptions, readonly unknown[]> = new Map([
+  ["idleThreadTtl", [Ttl.Forever]],
+  ["fullPayloadGraceWindow", [Ttl.Forever]],
+  ["executionStream", [StreamRetention.WhenTreeEnds]],
 ]);
 
 /**
@@ -119,6 +147,9 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
     ...(typeof given.fullPayloadGraceWindow === "number"
       ? { fullPayloadGraceWindow: given.fullPayloadGraceWindow }
       : {}),
+    ...(given.executionStream === undefined ? {} : { executionStream: given.executionStream }),
+    maxStreamEventsPerTree:
+      given.maxStreamEventsPerTree ?? DEFAULT_RETENTION.maxStreamEventsPerTree,
   };
 }
 
@@ -128,10 +159,18 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
  */
 const MAX_RETENTION = hours(24 * 365 * 100);
 
+/** What is wrong with `maxStreamEventsPerTree` (#1613), or `undefined`. */
+function streamEventsProblem(value: unknown): string | undefined {
+  const { least, most } = STREAM_EVENTS_RANGE;
+  if (value === undefined) return undefined;
+  if (typeof value === "number" && Number.isInteger(value) && value >= least && value <= most)
+    return undefined;
+  return `is ${shownValueOf(value)}, not a whole number from ${String(least)} to ${String(most)}`;
+}
+
 /** What is wrong with one retention, or `undefined`. */
 function retentionProblem(field: keyof RetentionOptions, value: unknown): string | undefined {
-  if (value === undefined || (FOREVER_ALLOWED.has(field) && value === Ttl.Forever))
-    return undefined;
+  if (value === undefined || OTHER_VALUES.get(field)?.includes(value) === true) return undefined;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_RETENTION)
@@ -176,7 +215,10 @@ export function retentionViolations(application: string, options: unknown): Rule
       .filter((field) => !known.has(field))
       .map((field) => fail(unknownFieldProblem(field))),
     ...RETENTION_FIELDS.flatMap((field) => {
-      const problem = retentionProblem(field, given[field]);
+      const problem =
+        field === "maxStreamEventsPerTree"
+          ? streamEventsProblem(given[field])
+          : retentionProblem(field, given[field]);
       return problem === undefined ? [] : [fail(`.${field} ${problem}`, hintOf(field))];
     }),
   ];
@@ -230,6 +272,8 @@ export interface AssembledRetentions {
   readonly ledgerEntryRetention: Milliseconds;
   readonly idleThreadTtl?: Milliseconds;
   readonly fullPayloadGraceWindow?: Milliseconds;
+  readonly executionStreamRetention?: Milliseconds | StreamRetention;
+  readonly maxStreamEventsPerTree: number;
 }
 
 export const assembledRetentionsOf = (retention: ApplicationRetention): AssembledRetentions => ({
@@ -243,4 +287,8 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
   ...(retention.fullPayloadGraceWindow === undefined
     ? {}
     : { fullPayloadGraceWindow: retention.fullPayloadGraceWindow }),
+  ...(retention.executionStream === undefined
+    ? {}
+    : { executionStreamRetention: retention.executionStream }),
+  maxStreamEventsPerTree: retention.maxStreamEventsPerTree,
 });

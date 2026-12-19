@@ -19,7 +19,7 @@ import { carrierRuleViolations } from "./carrier-rules.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
-import { assembledRetentionsOf, retentionOf } from "./retention.js";
+import { assembledRetentionsOf, retentionOf, type StreamRetention } from "./retention.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
@@ -82,6 +82,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly idleThreadTtl?: Milliseconds | undefined;
   /** How long an ended execution record keeps its uncompacted payloads (`retention.fullPayloadGraceWindow`, #865); unset = kept. */
   readonly fullPayloadGraceWindow?: Milliseconds | undefined;
+  /** How long an ended tree's execution stream stays readable (`retention.executionStream`, #1613); unset = not recorded. */
+  readonly executionStreamRetention?: Milliseconds | StreamRetention | undefined;
+  /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
+  readonly maxStreamEventsPerTree: number;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */

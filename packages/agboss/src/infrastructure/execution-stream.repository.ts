@@ -176,7 +176,7 @@ export class InMemoryExecutionStreamRepository extends ExecutionStreamRepository
     return removed;
   }
 
-  watchTree(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch> {
+  override watchTree(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch> {
     const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
     const watchers = this.database.executionStreamWatchers.get(key) ?? new Set<() => void>();
     watchers.add(onChanged);

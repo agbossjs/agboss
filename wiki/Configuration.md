@@ -330,11 +330,14 @@ export class ClaimsWorkflow {} // a @Workflow of its own
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))
     idleThreadTtl: hours(24 * 90), // a memory thread idle this long, where its workflow has no @Memory of its own (default Ttl.Forever)
     fullPayloadGraceWindow: hours(72), // strip unflagged heavy payloads of ended execution records after 72 h (opt-in; default Ttl.Forever, #865)
+    executionStream: hours(1), // record each tree's stream for app.watchExecution, kept this long once it ended (opt-in; unset: nothing recorded, #1613)
   },
 })
 export class ClaimsApplication {}
 ```
 
+`executionStream` also takes `StreamRetention.WhenTreeEnds` (removed as the tree ends) and turns the recording on, with
+`maxStreamEventsPerTree` (a whole number from 100 to 100,000, default 10,000) its ring buffer ([Observability](Observability#the-execution-stream-1613)).
 Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
 `@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are
 above the lease's 30 s (a mark, an intent or an entry removed sooner would let a zombie's late or

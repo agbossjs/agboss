@@ -8,6 +8,7 @@ import { HOLDS_COMMAND } from "./holds-commands.js";
 import { STEER_COMMAND } from "./steer.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
+import { EXECUTIONS_COMMAND } from "./executions-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
 import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
@@ -66,12 +67,28 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary: "watch mode: the types regenerated and the problems printed on every change",
     description:
       "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. Requires a terminal unless --headless is given. Stops on SIGINT.",
-    usage: "agboss dev [--headless] [--profile <list>] [--application <path>]",
-    options: [APPLICATION, HEADLESS, ...PROFILE_OPTIONS],
-    examples: [{ command: "agboss dev --application src/desk.application.ts" }],
+    usage:
+      "agboss dev [--inspect [--port N]] [--headless] [--profile <list>] [--application <path>]",
+    options: [
+      APPLICATION,
+      HEADLESS,
+      flag(
+        "inspect",
+        "also serve the live timeline inspector on 127.0.0.1 behind a token printed once (opens a port; without it dev opens none)",
+      ),
+      text("port", "N", "inspect: the inspector's port (default 4318, 0 for a free one)"),
+      ...PROFILE_OPTIONS,
+    ],
+    examples: [
+      { command: "agboss dev --application src/desk.application.ts" },
+      {
+        command: "agboss dev --inspect --port 4318",
+        description: "follow the executions' streams live in the browser",
+      },
+    ],
     layer: "language",
     cost: "free",
-    network: "offline",
+    network: "optional",
     mutates: "writes-repo",
     interactive: "tty-optional",
     exitCodes: [EXIT.ok, EXIT.usage],
@@ -116,63 +133,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss describe"],
   },
-  executions: {
-    category: "Runtime & Operations",
-    summary:
-      "export the application's kept execution records as JSON Lines (masked), or their expected cost and latency",
-    description:
-      "export writes the kept execution records of a tenant (or of every tenant) to a JSON Lines file, one record per line, masked; the file is the output: the command prints how many records and where, never the records. stats (#1550) reads the Finished root executions' tree summaries and writes the expected p50, p95 and p99 of each start's active time, output tokens and spend (a percentile below 10, 20 and 100 samples is null, never extrapolated), partitioned by build and profile, with no tenant id, no execution id and no value of an execution.",
-    usage:
-      "agboss executions <export|stats> (--tenant <id> | --all-tenants) [--out <file.jsonl> (export, required)] [--since <date>] [--until <date>] [--include-running] [--window <7d>] [--max-samples <1000>] [--build current|<id>|all] [--output <file>] [--profile <list>] [--application <path>]",
-    positionals: "export | stats",
-    options: [
-      APPLICATION,
-      text("tenant", "<id>", "the tenant whose records to export"),
-      flag("all-tenants", "every tenant's records (instead of --tenant)"),
-      text(
-        "out",
-        "<file.jsonl>",
-        "export: where to write the records, one per line (required for export)",
-      ),
-      text("window", "<duration>", "stats: how far back the executions ended (default 7d)"),
-      text(
-        "max-samples",
-        "<n>",
-        "stats: the latest n finished executions per start (default 1000)",
-      ),
-      text(
-        "build",
-        "<current|id|all>",
-        "stats: this source's build (default), a build id, or every build (the figures say mixedBuilds)",
-      ),
-      text("output", "<file>", "stats: write the stats file here (JSON) and print only where"),
-      text("since", "<date>", "records started at or after this ISO 8601 date or time"),
-      text("until", "<date>", "records started before this ISO 8601 date or time"),
-      flag(
-        "include-running",
-        "also the header rows of executions still running (left out by default)",
-      ),
-      ...PROFILE_OPTIONS,
-    ],
-    examples: [
-      { command: "agboss executions export --all-tenants --out exports/all.jsonl --json" },
-      {
-        command:
-          "agboss executions export --tenant acme --since 2026-12-01 --out exports/acme.jsonl",
-      },
-      {
-        command: "agboss executions stats --all-tenants --output .agboss/stats.json",
-        description: "the expected p50 / p95 / p99 of each start, for check --stats",
-      },
-    ],
-    layer: "operations",
-    cost: "free",
-    network: "optional",
-    mutates: "writes-repo",
-    interactive: "headless",
-    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
-    seeAlso: ["agboss eval mine-traces", "agboss hub show <path…>", "agboss check --stats <path>"],
-  },
+  executions: EXECUTIONS_COMMAND,
   hub: HUB_COMMAND,
   signers: SIGNERS_COMMAND,
   holdout: HOLDOUT_COMMAND,

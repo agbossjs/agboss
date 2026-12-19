@@ -12,6 +12,7 @@ import {
   movedRetentionViolations,
   retentionOf,
   retentionViolations,
+  StreamRetention,
 } from "../../src/application/retention.js";
 import { hours, minutes, seconds, Ttl } from "../../src/units/index.js";
 
@@ -39,7 +40,7 @@ describe("#1366: the retentions with their defaults", () => {
       costLedgerEntries: hours(4),
     };
 
-    expect(retentionOf(given)).toEqual(given);
+    expect(retentionOf(given)).toEqual({ ...given, maxStreamEventsPerTree: 10_000 });
   });
 
   it("idleThreadTtl (#1030) is kept only as a duration: Ttl.Forever, its default, leaves it unset", () => {
@@ -98,8 +99,51 @@ describe("#1366: the retentions with their defaults", () => {
       executionRecordRetention: hours(2),
       auditLogRetention: DEFAULT_RETENTION.auditLog,
       ledgerEntryRetention: DEFAULT_RETENTION.costLedgerEntries,
+      maxStreamEventsPerTree: 10_000,
     });
     expect(Object.keys(none)).not.toContain("executionRecordRetention");
+  });
+});
+
+describe("#1613: the execution stream's retentions", () => {
+  it("executionStream is opt-in: unset records nothing; a duration or WhenTreeEnds is kept and read by the sweep's names", () => {
+    expect(Object.keys(retentionOf(undefined))).not.toContain("executionStream");
+    expect(retentionOf({ executionStream: hours(1) }).executionStream).toBe(hours(1));
+    expect(retentionOf({ executionStream: StreamRetention.WhenTreeEnds }).executionStream).toBe(
+      StreamRetention.WhenTreeEnds,
+    );
+    expect(
+      assembledRetentionsOf(retentionOf({ executionStream: hours(1) })).executionStreamRetention,
+    ).toBe(hours(1));
+    expect(Object.keys(assembledRetentionsOf(retentionOf(undefined)))).not.toContain(
+      "executionStreamRetention",
+    );
+    expect(retentionViolations("app", { executionStream: StreamRetention.WhenTreeEnds })).toEqual(
+      [],
+    );
+    expect(retentionViolations("app", { executionStream: hours(1) })).toEqual([]);
+  });
+
+  it("executionStream is no zero, no Ttl.None and no Ttl.Forever: a positive duration or WhenTreeEnds", () => {
+    for (const value of [0, Ttl.None, Ttl.Forever, "never"])
+      expect(messagesOf("app", { executionStream: value })).toHaveLength(1);
+    expect(messagesOf("app", { executionStream: 0 })).toEqual([
+      `its retention.executionStream is 0, not a positive duration — ${hint("executionStream")}`,
+    ]);
+  });
+
+  it("maxStreamEventsPerTree is a whole number from 100 to 100,000, 10,000 when not given", () => {
+    expect(retentionOf({ maxStreamEventsPerTree: 250 }).maxStreamEventsPerTree).toBe(250);
+    expect(assembledRetentionsOf(retentionOf(undefined)).maxStreamEventsPerTree).toBe(10_000);
+    for (const ok of [100, 100_000, 5000])
+      expect(retentionViolations("app", { maxStreamEventsPerTree: ok })).toEqual([]);
+    for (const bad of [99, 100_001, 1.5, "many", -5, Number.NaN])
+      expect(messagesOf("app", { maxStreamEventsPerTree: bad })).toEqual([
+        expect.stringContaining("its retention.maxStreamEventsPerTree is "),
+      ]);
+    expect(messagesOf("app", { maxStreamEventsPerTree: 99 })).toEqual([
+      `its retention.maxStreamEventsPerTree is 99, not a whole number from 100 to 100000 — ${hint("maxStreamEventsPerTree")}`,
+    ]);
   });
 });
 
@@ -179,7 +223,7 @@ describe("#1366: what a retention may not be", () => {
         pauseRecords: -1,
       }),
     ).toEqual([
-      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow) — ${DEFAULT_HINT}`,
+      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, executionStream, maxStreamEventsPerTree) — ${DEFAULT_HINT}`,
       `its retention.leaseEvents is renamed: the audit log's rows are kept for retention.auditLog — ${DEFAULT_HINT}`,
       `its retention.meshAnswers is renamed: how long a trusted request's answer is kept is @Mesh({ deduplicationTtl }) — ${DEFAULT_HINT}`,
       `its retention.pauseRecords is -1, not a positive duration — ${hint("pauseRecords")}`,

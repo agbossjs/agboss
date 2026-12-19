@@ -375,6 +375,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/tree-origin.ts",
       "src/app/tree-resume.ts",
       "src/app/types.ts",
+      "src/app/watch-types.ts",
       "src/app/workflow-lifecycle.ts",
     ],
   ),
@@ -1278,6 +1279,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/components.ts",
     "src/public/dsl-types.ts",
     "src/public/error-types.ts",
+    "src/public/execution-stream.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
     "src/public/flow-types.ts",
@@ -1998,5 +2000,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/langchain-adapter/testing.ts",
       "src/stores/checkpoint-saver.ts",
     ],
+  ),
+  ...reviewed(
+    "the execution stream's declarations (#1613): the events' types and the server-sent events' entry that loads its server on first use; the stream's store, its reader, its masker, its recorder and the serving of it are mutated by the shard `execution-stream`; no spend, lease or deadline of a step is decided here; covered by tests/execution-stream/watch-execution.test.ts and tests/execution-stream/execution-sse.test.ts",
+    ["src/infrastructure/execution-stream-types.ts", "src/http/execution-sse.ts"],
+  ),
+  ...reviewed(
+    "the opening of an application's execution streams for reading (#1613): it assembles the application and creates its stores as `openExecutionHistory` does and hands the CLI the reader `watchExecutionOf` (mutated by the shard `execution-stream`) over them; nothing runs, no step, spend, lease or deadline; covered by tests/execution-stream/open-execution-stream.test.ts and, through the CLI, the executions-watch test of its package",
+    ["src/application/execution-stream-open.ts"],
   ),
 ]);

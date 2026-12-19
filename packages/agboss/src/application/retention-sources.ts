@@ -35,6 +35,7 @@ export const retentionSourcesOf = (
   fullPayloadGraceWindow: assembled.fullPayloadGraceWindow,
   fencedEffects: infrastructure.fencedEffects,
   auditLog: infrastructure.auditLog,
+  executionStreams: infrastructure.executionStreams,
   treeRecords: infrastructure.records,
   auditLogRetention: assembled.auditLogRetention,
   threadRecords: infrastructure.records,

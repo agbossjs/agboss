@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { relative } from "node:path";
 import { applicationPathOf } from "./cli/application-path.js";
-import { textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
+import { flagOption, textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
+import { startedInspector } from "./live/inspector-start.js";
 import { checkCommandOf, watchedFolderOf, type PassOptions } from "./cli/dev.js";
 import type { CommandLine } from "./cli/studio.js";
 import { stopSignal } from "./cli/stop-signal.js";
@@ -46,6 +47,10 @@ export const handle: CommandHandler = async (context) => {
   const watched = relative(context.io.cwd, folder) || ".";
   context.say(`dev: watching ${watched} — Ctrl+C to stop`);
   const { signal, release } = stopSignal();
+  // opt-in: `agboss dev` opens no port unless `--inspect` is given (#1613)
+  const inspector = flagOption(context.values, "inspect")
+    ? await startedInspector(context, "dev")
+    : undefined;
   try {
     await watchSources({
       folder,
@@ -58,6 +63,7 @@ export const handle: CommandHandler = async (context) => {
     });
   } finally {
     release();
+    await inspector?.close();
   }
-  return { result: { application: path.shown, watched } };
+  return { result: { application: path.shown, watched, inspector: inspector?.port ?? null } };
 };

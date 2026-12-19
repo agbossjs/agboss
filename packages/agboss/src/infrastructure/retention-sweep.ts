@@ -7,6 +7,8 @@ import { removeClosedPauses } from "./pause-log-repair.js";
 import type { MeshRequestRepository } from "./mesh-request.repository.js";
 import type { FencedEffectRepository } from "./fenced-effect.repository.js";
 import type { ExecutionAuditLogRepository } from "./execution-audit-log.repository.js";
+import type { ExecutionStreamRepository } from "./execution-stream.repository.js";
+import { streamsExpiry } from "./retention-streams.js";
 import type { OutboundCallRepository } from "./outbound-call.repository.js";
 import type { ExecutionHistoryRepository } from "./execution-history.repository.js";
 import type { CostLedgerRepository } from "./cost-ledger.repository.js";
@@ -58,6 +60,8 @@ export interface RetentionSources {
   /** The root records the sweep reads to tell whether a tree ended: none, no audit row is removed. */
   readonly treeRecords?: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId"> | undefined;
   readonly auditLogRetention?: Milliseconds | undefined;
+  /** The executions' streams (#1613): each removed once its own `expiresAt` has passed and its tree ended. */
+  readonly executionStreams?: ExecutionStreamRepository | undefined;
   /**
    * The idle threads of the workflows whose `@Memory` has a `ttl` (#1303), by workflow name: the
    * records remove the ones idle for longer, never a thread of a live or paused tree. A workflow with
@@ -218,6 +222,7 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
       retention: DUE_NOW,
     },
     auditLogExpiry(sources),
+    streamsExpiry(sources),
     idleThreadsExpiry(sources),
     {
       what: "the expired outbound calls",

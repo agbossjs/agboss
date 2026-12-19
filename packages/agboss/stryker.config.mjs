@@ -103,6 +103,19 @@ export const SHARDS = {
       "src/pii/detector-timeout.ts",
     ],
   },
+  // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
+  "execution-stream": {
+    configFile: "vitest.mutation-execution-stream.config.ts",
+    mutate: [
+      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository}.ts",
+      "src/app/{watch-execution,execution-stream-view,stream-recorder,stream-recording,stream-observer}.ts",
+      "src/infrastructure/retention-streams.ts",
+      "src/application/stream-recording-setup.ts",
+      "src/application/instance-watch.ts",
+      "src/run/stream/{stream-observability-masker,stream-mask-window}.ts",
+      "src/http/{execution-sse-frames,execution-sse-serve}.ts",
+    ],
+  },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
   "hold-policy": ranges.holdPolicyShard(),
   "cancel-x-runs": ranges.cancelRunsShard(),

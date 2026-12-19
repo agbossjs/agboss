@@ -17,6 +17,7 @@ export type WorkflowApp = Omit<
   | "checkReadiness"
   | "executionExpectations"
   | "auditLogOf"
+  | "watchExecution"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"

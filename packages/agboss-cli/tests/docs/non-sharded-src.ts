@@ -318,4 +318,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the tool-spin detector the eval commands print advice from (#1525): a pure reading of a kept trajectory — repeated calls by a digest of their arguments, failure streaks — pinned case by case by tests/cli/spin-detector.test.ts; a finding is advice that names `loopPolicy`, it changes no exit code and decides no signature, approval, spend, lease or fence (the runtime's `loopPolicy` is the core's, mutated by the core's shards)",
     ["src/eval/spin-detector.ts", "src/eval/spin-findings.ts", "src/eval/spin-scoring.ts"],
   ),
+  ...reviewed(
+    "the live inspector's page (#1613): the HTML and the script a browser runs, a template; the server that serves it behind a token is mutated by the shard `executions-watch`; and the specification of `agboss executions` (a `CommandSpec`: its words, options and examples, held against the parser by tests/cli/command-completeness.test.ts); no spend, lease, fence or cancel is decided here",
+    ["src/live/inspector-page.ts", "src/cli/executions-commands.ts"],
+  ),
 ]);

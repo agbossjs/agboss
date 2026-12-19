@@ -42,6 +42,12 @@ export const SHARDS = {
       functionOf("src/cli.ts", "function streamTo("),
     ],
   },
+  // #1613: `agboss executions watch` and the live timeline inspector (`dev --inspect`, `hub ui --live`): what is printed of an
+  // execution's stream, what a refusal is called, and a server that answers nothing without its token
+  "executions-watch": {
+    configFile: "vitest.mutation-executions-watch.config.ts",
+    mutate: ["src/executions/watch.ts", "src/live/inspector.ts", "src/live/inspector-start.ts"],
+  },
   "supply-chain": checkShards.supplyChainShard(),
   // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
   // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):

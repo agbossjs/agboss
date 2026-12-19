@@ -1,0 +1,127 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { serveExecutionSse, type OpenedExecutionStream } from "@agboss/core/internal";
+import { inspectorPage } from "./inspector-page.js";
+
+/**
+ * The live timeline inspector (#1613, `agboss dev --inspect`, `agboss hub ui --live`): a server on 127.0.0.1 only, behind a random
+ * 256-bit bearer token (`Authorization: Bearer …`, or `?token=` for the page the browser opens), that serves the execution
+ * streams of the application as server-sent events and a page that follows one. Nothing is served without the token (`401`),
+ * nothing for a `Host` that is not its own (`403`), no CORS header is ever sent, and it only reads: it answers GET.
+ */
+
+/** The running inspector. */
+export interface Inspector {
+  readonly url: string;
+  readonly port: number;
+  /** Printed once, by the command that started it. */
+  readonly token: string;
+  close(): Promise<void>;
+}
+
+const sameToken = (given: string | null | undefined, token: string): boolean => {
+  if (given === null || given === undefined) return false;
+  const left = Buffer.from(given);
+  const right = Buffer.from(token);
+  return left.length === right.length && timingSafeEqual(left, right);
+};
+
+/** The token a request carries: the bearer header, else the query's `token`. */
+const tokenOf = (request: IncomingMessage, url: URL): string | null => {
+  const header = request.headers.authorization;
+  if (header?.startsWith("Bearer ") === true) return header.slice("Bearer ".length);
+  return url.searchParams.get("token");
+};
+
+const STREAM = /^\/api\/executions\/([^/]+)\/stream$/u;
+
+function refuse(response: ServerResponse, status: number, text: string): void {
+  response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  response.end(text);
+}
+
+/** What a request is refused for before anything is read of it: a wrong `Host`, no token, a write. */
+function refusalOf(
+  request: IncomingMessage,
+  url: URL,
+  port: number,
+  token: string,
+): [number, string] | undefined {
+  const host = request.headers.host ?? "";
+  if (host !== `127.0.0.1:${String(port)}` && host !== `localhost:${String(port)}`)
+    return [403, "the inspector answers only on 127.0.0.1 and its own port"];
+  if (!sameToken(tokenOf(request, url), token))
+    return [401, "the inspector needs the token it printed"];
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return [405, "the inspector only reads: GET"];
+  return undefined;
+}
+
+/** The page. */
+function page(response: ServerResponse, token: string): void {
+  response.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy":
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
+  });
+  response.end(inspectorPage(token));
+}
+
+/** The answer to one request. */
+function answer(
+  opened: OpenedExecutionStream,
+  settings: { readonly port: number; readonly token: string },
+  request: IncomingMessage,
+  response: ServerResponse,
+): void {
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  const refusal = refusalOf(request, url, settings.port, settings.token);
+  if (refusal !== undefined) {
+    refuse(response, refusal[0], refusal[1]);
+    return;
+  }
+  if (url.pathname === "/") {
+    page(response, settings.token);
+    return;
+  }
+  const found = STREAM.exec(url.pathname);
+  if (found?.[1] === undefined) {
+    refuse(response, 404, `nothing at ${url.pathname}`);
+    return;
+  }
+  const tenantId = url.searchParams.get("tenantId") ?? undefined;
+  // the operator's view: this is the developer's own machine, behind the token
+  void serveExecutionSse(opened, opened.clock, decodeURIComponent(found[1]), request, response, {
+    view: "operator",
+    ...(tenantId === undefined ? {} : { tenantId }),
+  });
+}
+
+/** The server of `opened`'s streams on `port` (0: a free one). */
+export async function startInspector(
+  opened: OpenedExecutionStream,
+  options: { readonly port: number },
+): Promise<Inspector> {
+  const settings = { port: options.port, token: randomBytes(32).toString("hex") };
+  const server: Server = createServer((request, response) => {
+    answer(opened, settings, request, response);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port, "127.0.0.1", resolve);
+  });
+  settings.port = (server.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${String(settings.port)}/?token=${settings.token}`,
+    port: settings.port,
+    token: settings.token,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => {
+          resolve();
+        });
+      }),
+  };
+}

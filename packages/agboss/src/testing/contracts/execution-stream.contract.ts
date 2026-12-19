@@ -32,7 +32,11 @@ const APPEND_CASES: readonly ContractCase<ExecutionStreamRepository>[] = [
         [3, "d3"],
       ]);
       expect(slice?.events[0]).toEqual({ ...deltas(TREE, 1)[0], sequence: 1 });
-      expect(slice).toMatchObject({ firstAvailableSequence: 1, lastSequence: 3, isTerminal: false });
+      expect(slice).toMatchObject({
+        firstAvailableSequence: 1,
+        lastSequence: 3,
+        isTerminal: false,
+      });
     },
   },
   {
@@ -67,7 +71,9 @@ const APPEND_CASES: readonly ContractCase<ExecutionStreamRepository>[] = [
       const slice = await first.readAfter(keyOf(TREE), 0, 100);
       const sequences = slice?.events.map((event) => event.sequence);
       expect(sequences).toEqual(Array.from({ length: 36 }, (_, at) => at + 1));
-      expect([...lasts].sort((a, b) => a - b)).toEqual(Array.from({ length: 12 }, (_, at) => 3 * (at + 1)));
+      expect([...lasts].sort((a, b) => a - b)).toEqual(
+        Array.from({ length: 12 }, (_, at) => 3 * (at + 1)),
+      );
       // a batch is one step: its three events are next to each other
       const texts = slice?.events.map(textOf) ?? [];
       for (let at = 0; at < texts.length; at += 3)
@@ -114,14 +120,19 @@ const APPEND_CASES: readonly ContractCase<ExecutionStreamRepository>[] = [
   {
     name: "an event comes back as it was written: its parent execution when it has one and not when it has none, any text a model says",
     run: async ({ first, second }) => {
-      const child = { ...delta(TREE, NUL_TEXT), executionId: "child-1", parentExecutionId: "root-1" };
+      const child = {
+        ...delta(TREE, NUL_TEXT),
+        executionId: "child-1",
+        parentExecutionId: "root-1",
+      };
       await first.appendBatch(TREE, [child, delta(TREE, "plain")], ROOMY);
 
       const slice = await second.readAfter(keyOf(TREE), 0, 10);
 
       expect(slice?.events[0]).toEqual({ ...child, sequence: 1 });
       expect(slice?.events[1]).not.toHaveProperty("parentExecutionId");
-      expect(textOf(slice?.events[0] ?? ({} as never))).toBe(NUL_TEXT);
+      const [head] = slice?.events ?? [];
+      expect(head === undefined ? undefined : textOf(head)).toBe(NUL_TEXT);
     },
   },
   {

@@ -174,6 +174,8 @@ export interface ErasureStores {
     // (undocumented)
     readonly executionHistory?: ExecutionHistoryRepository;
     // (undocumented)
+    readonly executionStreams?: ExecutionStreamRepository;
+    // (undocumented)
     readonly executionTrees?: ExecutionTreeRepository;
     // (undocumented)
     readonly fencedEffects?: FencedEffectRepository;
@@ -211,6 +213,9 @@ export function executionLeaseContract(target: ContractTarget<ExecutionLeaseRepo
 
 // @public
 export function executionRecordContract(target: ContractTarget<ExecutionRecordRepository>): void;
+
+// @public
+export function executionStreamContract(target: ContractTarget<ExecutionStreamRepository>): void;
 
 // @public
 export function executionTreeContract(target: ContractTarget<ExecutionTreeRepository>): void;
@@ -423,6 +428,8 @@ export interface StoreSet {
     // (undocumented)
     readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
     // (undocumented)
+    readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
+    // (undocumented)
     readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
     // (undocumented)
     readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
@@ -546,6 +553,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "a2aDirectMessages".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionHistory".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "collection".
@@ -569,6 +577,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionLease".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionAuditLog".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionRecord".
+// src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionStream".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "executionTree".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "fencedEffect".
 // src/testing/contracts/store-conformance.ts - (ae-undocumented) Missing documentation for "meshRequest".
