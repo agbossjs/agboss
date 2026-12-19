@@ -5,6 +5,7 @@ import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
 import * as checkShards from "../../scripts/stryker-ranges-cli-checks.mjs";
 import * as digestShards from "../../scripts/stryker-ranges-cli-source-digest.mjs";
 import * as operatorShards from "../../scripts/stryker-ranges-cli-operator.mjs";
+import * as day2Shards from "../../scripts/stryker-ranges-cli-day2.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -239,6 +240,8 @@ export const SHARDS = {
   },
   // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
   operator: operatorShards.operatorShard(),
+  // #1625: the MCP server, rename / remove, `agboss test` and `generate openapi --sync` — scripts/stryker-ranges-cli-day2.mjs
+  day2: day2Shards.day2Shard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
   "eval-gates": evalShards.evalGatesShard(),
   "eval-triage": evalShards.evalTriageShard(),

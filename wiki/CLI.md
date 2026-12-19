@@ -140,8 +140,16 @@ the port its HTTP method needs with `timeout: seconds(30)` — `GET` / `HEAD` / 
 `--idempotency-header <Name>`) `effect: "idempotent"` inside `Idempotency.sendOnce` with
 `OutboundRecovery.replayWithin(hours(24))`, and any other write `effect: "at-least-once"` with a
 `reason` (never called idempotent). The document's global `security` (`http` bearer or basic, `apiKey`
-in a header or the query) becomes a `secret("<NAME>_API_KEY")` key of `src/config/app.env.ts`; a test per
-tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)). `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
+in a header or the query, OAuth 2 client credentials, OpenID Connect) becomes a `secret("<NAME>_API_KEY")` key of `src/config/app.env.ts`; a test per
+tool and one for the client (`tests/services/<name>-api.service.test.ts`) come with it ([Tools → Effect](Tools#effect)).
+Since #1625 the client's base URL is `<NAME>_BASE_URL` of `app.env.ts` (the document's server URL is its default), a call ends after
+`--timeout <ms>` (default 30000), an operation's own `security` is honoured (`security: []` sends no credential), `--auth
+<auto|none|bearer|basic|api-key|oauth2-client-credentials|oidc-port>` overrides what the document says, and
+`agboss generate openapi <name> --sync [--url <spec>] [--dry-run]` brings the client up to date with its document: the line
+`// @agboss-openapi {…}` at the top of the service says what it was made from, the operations the document added get their files and
+are wired into the agent that has the others, the changed ones are written again with the options a person put on a `@Tool`
+(`approval`, `maxResultSize`, `preferInstead`, `parameterPrompts`) kept, and the dropped ones are unwired and deleted
+(`result: { synced, addedOperations, updatedOperations, removedOperations }`). AWS SigV4 comes with #1618. `agboss g eval-case <name> --from-execution <executionId>` adds a case drafted from a
 kept execution to an eval suite ([Eval suites](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)).
 
 ## Project skills for coding agents (#305)
@@ -327,6 +335,55 @@ Why: [ADR-0021 — Project skills shipped with the framework](ADR-0021-Project-s
 | Cursor, GitHub Copilot | yes | yes |
 | Gemini CLI, Antigravity, Windsurf / Devin | yes | no |
 | Cline | no | yes (through the link) |
+
+## Day 2: inspect, rename, remove, test and the MCP server (#1625)
+
+The commands a coding agent reaches for once the project exists. Each prints one envelope under `--json`.
+
+**`agboss inspect <target> [--workflow <name>] [--profile <list>] [--application <path>] [--json]`** reads one
+workflow or component of the application (a kebab-case name, a class name or a source file) and prints its slice, 1 to 3 KB
+instead of `describe --json`'s 50 to 300: for a component its placements (the incoming and outgoing flow edges, the
+`.onError` handler, the Path scope slots it reads with their status `current | maybe | outdated`, their producers and what they
+were `builtFrom`, the slots it writes), the prompt and schema hashes, the input and output shapes, the effect, the bounds, the tests
+that cover it, the eval suites and intent files that name it and the VCR cassettes that hold it, stale or not; for a tool the agents
+that list it; for a workflow its flow, starts, finishes, nodes and limits. An unknown target is exit 2 (`inspect.not-found`)
+with the closest name.
+
+**`agboss rename <target> <newName> (--dry-run | --yes)`** and **`agboss remove <target> [--keep-files] (--dry-run | --yes)`**
+change the project in memory first. Neither flag is exit 2 (`usage.confirmation-required`): a command that edits source never
+guesses. `rename` moves the class and every reference to it (the TypeScript language service), the decorator `name`, the
+sibling prompt and test files with the imports that name them, the wiring, the `component` of every VCR cassette interaction (a
+recorded reply is never edited: a cassette that holds the old name in a reply is listed in `staleCassettes`) and the
+`scope.nodes` of the **unsigned** draft intent files. `remove` unwires the class from the arrays of `@Application`, `@Workflow`,
+`@Agent` and the other component decorators and from `.onRoute(toAgent(X)…)` side branches, drops the import and deletes the
+component's files and the tests that name no other component. Then the project as it would be is written to a throw-away copy
+and `agboss check` runs there: a project that fails is exit 3 (`refactor.breaks-graph`) with the problems and **nothing** is
+written. Only then the files are written, all or nothing: every new text lands under a temporary name first and a failure at any
+step puts every file back. `eval/approvals.jsonl` and a signed `.intent.yaml` are never edited (ADR-0038): the signed items the
+change leaves stale are in `result.staleApprovals` with `nextCommand: agboss eval review --list --json`.
+
+**`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>]`** runs the project's vitest and reports one
+envelope (`schema: 1`, nothing of the runner on stdout): per-file counts and, per failure, the file, the test, the message and,
+for a cassette that no longer matches, the `cassetteDiff` lines of #1622. A target is a file or glob, or a component or workflow
+name resolved to the tests that cover it; a component with none is exit 7 (`test.missing`, with `agboss generate test <file>`),
+a name that is nothing is exit 2 (`test.target-not-found`). `--vcr` is the `AGBOSS_VCR_MODE` of the run (replay, record, auto,
+record-stale, update-missing) and `--vcr-node` the `AGBOSS_VCR_TARGETS`. Everything but replay can call live models and writes
+cassettes: the command is labelled `writes-repo` and `llm`. Exit 0 when all pass, 7 (`tests.failed`) otherwise.
+
+**`agboss mcp-cli [--cwd <dir>] [--read-only]`** serves the commands as MCP tools on stdio (JSON-RPC 2.0, one message per line,
+protocol 2025-06-18 and older). `tools/list` is built from `COMMANDS`: one `agboss_<command>` tool per command and
+`agboss_<group>_<subcommand>` per subcommand, the input schema read 1:1 from the options, `readOnlyHint`, `destructiveHint` and
+`openWorldHint` from the command's labels; `chat`, `dev`, `studio`, `eval ui`, `hub ui`, `mcp-cli` and the commands that need a
+hardware-key touch are not tools. `tools/call` runs the command in the same process (no shell, nothing to escape) and returns the
+envelope as `structuredContent`; stdout carries only protocol (a dependency's `console.log` goes to stderr). The server has no
+shell and no file tool of its own: a call's `cwd`, every path option and every positional are confined to the folder the
+server started in (`..`, absolute paths, `~` and symlinks out are `-32602`); a call gets a fresh copy of the environment taken at
+startup, so one call's `.env` is in no other call. With `--read-only` only the commands that change nothing are tools and
+`agboss_test` runs replay only. A project's `.mcp.json`:
+
+```json
+{ "mcpServers": { "agboss": { "command": "npx", "args": ["agboss", "mcp-cli", "--read-only"] } } }
+```
 
 ## The application and its starts (#268)
 
