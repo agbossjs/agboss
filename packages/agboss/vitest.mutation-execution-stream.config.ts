@@ -16,6 +16,7 @@ export default defineConfig({
     include: [
       "tests/infrastructure/store-conformance.{in-memory,sqlite}.test.ts",
       "tests/execution-stream/*.test.ts",
+      "tests/application/retention-units.test.ts",
     ],
   },
 });

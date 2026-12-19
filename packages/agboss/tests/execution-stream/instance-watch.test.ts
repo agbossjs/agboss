@@ -1,5 +1,6 @@
 /** #1613: what `app.watchExecution` refuses before it reads a store. */
 import { describe, expect, it } from "vitest";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { ValidationError } from "../../src/core/error-families/effect-errors.js";
 import { watchExecutionOf } from "../../src/application/instance-watch.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
@@ -12,6 +13,7 @@ import { asFixture } from "../helpers/as-fixture.js";
 const world = () => {
   const streams = new InMemoryExecutionStreamRepository(new InMemoryDatabase());
   const asked: unknown[][] = [];
+  const state: { owner: string | undefined } = { owner: "owner-1" };
   const records = asFixture<Parameters<typeof watchExecutionOf>[0]["records"]>({
     findByTenantIdAndRunId: (...args: unknown[]) => {
       asked.push(args);
@@ -19,11 +21,18 @@ const world = () => {
     },
     threadOwner: (...args: unknown[]) => {
       asked.push(args);
-      return Promise.resolve({ owner: "owner-1" });
+      return Promise.resolve(state.owner === "thread-unknown" ? undefined : { owner: state.owner });
     },
   });
   const watch = watchExecutionOf({ executionStreams: streams, records, clock: new VirtualClock() });
-  return { streams, watch, asked };
+  return {
+    streams,
+    watch,
+    asked,
+    setOwner: (owner: string | undefined) => {
+      state.owner = owner;
+    },
+  };
 };
 
 const issuesOf = async (read: () => Promise<unknown>) => {
@@ -108,5 +117,82 @@ describe("app.watchExecution's arguments (#1613)", () => {
     await streams.appendBatch(TREE, [delta(TREE, "x")], capped(10, { isTerminal: true }));
 
     expect(await drain(watch(TREE.rootExecutionId))).toBe(1);
+  });
+});
+
+describe("what app.watchExecution reads and says (#1613)", () => {
+  const dtoOf = async (read: () => Promise<unknown>) => {
+    const error = await read().then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    return error as ValidationError.DtoInvalid;
+  };
+
+  it("a refusal names the options' DTO, the field and what it must be", async () => {
+    const { watch } = world();
+
+    const cursor = await dtoOf(() => drain(watch("root-1", { afterSequence: -1 })));
+    const view = await dtoOf(() =>
+      drain(watch("root-1", asFixture<WatchExecutionOptions>({ view: "root" }))),
+    );
+    const follow = await dtoOf(() =>
+      drain(watch("root-1", asFixture<WatchExecutionOptions>({ follow: "yes" }))),
+    );
+
+    expect(cursor.dto).toBe("WatchExecutionOptions");
+    expect(cursor.issues).toEqual([
+      { path: "afterSequence", reason: "a cursor is a whole number of 0 or more" },
+    ]);
+    expect(view.issues).toEqual([{ path: "view", reason: "a view is one of client, operator" }]);
+    expect(follow.issues).toEqual([{ path: "follow", reason: "follow is true or false" }]);
+  });
+
+  it("a cursor of 0 is a cursor", async () => {
+    const { watch, streams } = world();
+    await streams.appendBatch(TREE, [delta(TREE, "x")], capped(10, { isTerminal: true }));
+
+    expect(await drain(watch(TREE.rootExecutionId, { afterSequence: 0 }))).toBe(1);
+  });
+
+  it("the owner of the thread is the client's to be: another, or none, is refused; a thread with no owner needs none; an unknown thread is no owner's", async () => {
+    const owned = world();
+    const open = world();
+    open.setOwner(undefined);
+    const missing = world();
+    missing.setOwner("thread-unknown");
+    for (const one of [owned, open, missing])
+      await one.streams.appendBatch(TREE, [delta(TREE, "x")], capped(10, { isTerminal: true }));
+
+    await expect(
+      drain(owned.watch(TREE.rootExecutionId, { view: "client", ownerId: "other" })),
+    ).rejects.toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
+    await expect(
+      drain(owned.watch(TREE.rootExecutionId, { view: "client" })),
+    ).rejects.toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
+    expect(
+      await drain(owned.watch(TREE.rootExecutionId, { view: "client", ownerId: "owner-1" })),
+    ).toBe(1);
+    expect(await drain(open.watch(TREE.rootExecutionId, { view: "client" }))).toBe(1);
+    expect(await drain(missing.watch(TREE.rootExecutionId, { view: "client" }))).toBe(1);
+  });
+
+  it("it follows by default; follow: false drains and returns", async () => {
+    const { watch, streams } = world();
+    await streams.appendBatch(TREE, [delta(TREE, "x")], capped(10));
+
+    expect(await drain(watch(TREE.rootExecutionId, { follow: false }))).toBe(1);
+    const stop = new AbortController();
+    const following = drain(watch(TREE.rootExecutionId, { signal: stop.signal }));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    let isDone = false;
+    void following.then(() => {
+      isDone = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(isDone).toBe(false);
+    stop.abort();
+
+    expect(await following).toBe(1);
   });
 });

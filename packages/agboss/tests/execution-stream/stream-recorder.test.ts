@@ -206,3 +206,147 @@ describe("StreamRecorder (#1613)", () => {
     expect((await stored()).map(textOf)).toEqual(["a"]);
   });
 });
+
+/** A clock that counts the waits it was asked for. */
+class CountingClock extends VirtualClock {
+  sleeps = 0;
+  override sleep(delay: Parameters<VirtualClock["sleep"]>[0], signal?: AbortSignal): Promise<void> {
+    this.sleeps += 1;
+    return super.sleep(delay, signal);
+  }
+}
+
+/** A store that counts the writes it was given. */
+class CountingStore extends InMemoryExecutionStreamRepository {
+  batches = 0;
+  override appendBatch(
+    ...args: Parameters<InMemoryExecutionStreamRepository["appendBatch"]>
+  ): Promise<number> {
+    this.batches += 1;
+    return super.appendBatch(...args);
+  }
+}
+
+function counted(log?: FrameworkLog) {
+  const database = new InMemoryDatabase();
+  const store = new CountingStore(database);
+  const clock = new CountingClock();
+  const recorder = new StreamRecorder({
+    streams: store,
+    clock,
+    tree: TREE,
+    maxEventsPerTree: 1000,
+    retention: hours(1),
+    log,
+  });
+  return { database, store, clock, recorder };
+}
+
+describe("the recorder's windows, ends and failures (#1613)", () => {
+  it("one window has one timer, however many events of other steps open and close it", async () => {
+    const { recorder, clock } = counted();
+    const other = (text: string) => ({
+      ...delta(TREE, text),
+      event: {
+        kind: "text-delta" as const,
+        step: { agent: "b", visit: 1, branch: "b", attempt: 1 },
+        delta: text,
+      },
+    });
+
+    recorder.record(delta(TREE, "a"));
+    recorder.record(other("b"));
+    recorder.record(delta(TREE, "c"));
+
+    expect(clock.sleeps).toBe(1);
+  });
+
+  it("a window flushed by hand does not flush the next one early: the old timer is gone with its write", async () => {
+    const { recorder, clock, store } = counted();
+    recorder.record(delta(TREE, "first"));
+    await recorder.flush();
+
+    recorder.record(delta(TREE, "second"));
+    await settled();
+
+    expect((await store.readAfter(KEY, 0, 10))?.events.map(textOf)).toEqual(["first"]);
+    await clock.advance(COALESCE_WINDOW);
+    await settled();
+    expect((await store.readAfter(KEY, 0, 10))?.events.map(textOf)).toEqual(["first", "second"]);
+  });
+
+  it("only a batch that holds the root's end closes the stream; a text-only batch and a child's end do not", async () => {
+    const { recorder, store } = counted();
+    const tool = {
+      ...delta(TREE, ""),
+      event: {
+        kind: "tool-call" as const,
+        step: { agent: "a", visit: 1, branch: "b", attempt: 1 },
+        tool: "t",
+      },
+    };
+
+    recorder.record(delta(TREE, "text"));
+    await recorder.flush();
+    expect((await store.readAfter(KEY, 0, 10))?.isTerminal).toBe(false);
+    recorder.record(tool);
+    recorder.record(ended());
+    await recorder.flush();
+
+    expect((await store.readAfter(KEY, 0, 10))?.isTerminal).toBe(true);
+  });
+
+  it("an erased tree is written to no more: nothing is asked of the store after the first refusal", async () => {
+    const { recorder, store, database } = counted();
+    database.treeFences.set(
+      treeKeyOf(TREE.tenantId, TREE.rootExecutionId),
+      asFixture({ erasedAt: 1 }),
+    );
+
+    recorder.record(ended("child-1"));
+    await recorder.flush();
+    recorder.record(ended("child-2"));
+    recorder.record(delta(TREE, "late"));
+    await recorder.flush();
+
+    expect(store.batches).toBe(1);
+  });
+
+  it("a failed write is told by its error's name, with the run's ids; a recorder with no log still goes on", async () => {
+    const told: { code: string; message: string; subject: unknown }[] = [];
+    const log: FrameworkLog = {
+      info: () => undefined,
+      warn: (code, message, subject) => told.push({ code, message, subject }),
+      error: () => undefined,
+    };
+    const failing = asFixture<ExecutionStreamRepository>({
+      appendBatch: () => Promise.reject(new TypeError("full")),
+    });
+    const speaking = new StreamRecorder({
+      streams: failing,
+      clock: new VirtualClock(),
+      tree: TREE,
+      maxEventsPerTree: 10,
+      retention: hours(1),
+      log,
+    });
+    const silent = new StreamRecorder({
+      streams: failing,
+      clock: new VirtualClock(),
+      tree: TREE,
+      maxEventsPerTree: 10,
+      retention: hours(1),
+    });
+
+    speaking.record(ended("child-1"));
+    await speaking.flush();
+    silent.record(ended("child-1"));
+    await silent.flush();
+
+    expect(told).toHaveLength(1);
+    expect(told[0]?.code).toBe("stream.persist-failed");
+    expect(told[0]?.message).toContain("TypeError");
+    expect(told[0]?.message).toContain("said once per run");
+    expect(told[0]?.subject).toEqual({ executionId: "root-1", tenantId: "default" });
+  });
+});

@@ -13,7 +13,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
   workflows: [ChainRootWorkflow],
   piiPolicies: [ContactPiiPolicy],
   observers: [ChainObserver],
-  retention: { executionRecords: hours(24), executionStream: hours(1) },
+  retention: { executionRecords: hours(24), executionStream: hours(1), runTtl: hours(1) },
   budgets: TEST_BUDGETS,
 })
 export class StreamedChainApplication {}

@@ -229,7 +229,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     // (undocumented)
     readonly executionContext: ExecutionContextClass;
     readonly executionRecordRetention?: Milliseconds;
-    readonly executionStreamRetention?: Milliseconds | StreamRetention | undefined;
+    readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
     readonly fullPayloadGraceWindow?: Milliseconds | undefined;
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];

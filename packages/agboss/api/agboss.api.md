@@ -4179,6 +4179,9 @@ export abstract class ExecutionStreamRepository {
 }
 
 // @public
+export type ExecutionStreamRetention = Milliseconds | StreamRetention;
+
+// @public
 export interface ExecutionStreamSlice {
     readonly events: readonly SequencedExecutionEvent[];
     readonly firstAvailableSequence: number;
@@ -9489,7 +9492,7 @@ export interface RetentionOptions {
     readonly auditLog?: Milliseconds;
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
-    readonly executionStream?: Milliseconds | StreamRetention;
+    readonly executionStream?: ExecutionStreamRetention;
     readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
     readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly maxStreamEventsPerTree?: number;

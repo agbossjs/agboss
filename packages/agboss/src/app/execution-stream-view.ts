@@ -10,21 +10,26 @@ import type {
  * lease takeover, hand-over or steer, none of the instance ids, hashes and pause ids they carry — and of a pause only
  * that it waits and how many answers it waits for, never why the framework holds it.
  */
-const CLIENT_KINDS: ReadonlySet<ExecutionTimelineEvent["kind"]> = new Set([
-  "cursor-expired",
-  "execution-started",
-  "text-delta",
-  "discarded",
-  "tool-call",
-  "execution-paused",
-  "execution-resumed",
-  "execution-ended",
-]);
+function isClientKind(kind: ExecutionTimelineEvent["kind"]): boolean {
+  switch (kind) {
+    case "cursor-expired":
+    case "execution-started":
+    case "text-delta":
+    case "discarded":
+    case "tool-call":
+    case "execution-paused":
+    case "execution-resumed":
+    case "execution-ended":
+      return true;
+    default:
+      return false;
+  }
+}
 
 /** The event as a client sees it, or `undefined` when a client does not see it. */
 export function clientEventOf(event: SequencedExecutionEvent): SequencedExecutionEvent | undefined {
   const { event: timeline } = event;
-  if (!CLIENT_KINDS.has(timeline.kind)) return undefined;
+  if (!isClientKind(timeline.kind)) return undefined;
   if (timeline.kind !== "execution-paused") return event;
   const shown = {
     kind: timeline.kind,

@@ -64,7 +64,7 @@ class RecordedWorkflow {}
   workflows: [RecordedWorkflow],
   providers: MODEL_PROVIDERS,
   piiPolicies: [StreamContactPolicy],
-  retention: { executionStream: minutes(10) },
+  retention: { executionStream: minutes(10), runTtl: minutes(10) },
   budgets: TEST_BUDGETS,
 })
 export class RecordedApplication {}
@@ -76,7 +76,7 @@ export class RecordedApplication {}
   version: "1.0.0",
   workflows: [RecordedWorkflow],
   providers: MODEL_PROVIDERS,
-  retention: { executionStream: StreamRetention.WhenTreeEnds },
+  retention: { executionStream: StreamRetention.WhenTreeEnds, runTtl: minutes(10) },
   budgets: TEST_BUDGETS,
 })
 export class RecordedShortApplication {}
@@ -89,6 +89,7 @@ export class RecordedShortApplication {}
   workflows: [RecordedWorkflow],
   providers: MODEL_PROVIDERS,
   piiPolicies: [StreamContactPolicy],
+  retention: { runTtl: minutes(10) },
   budgets: TEST_BUDGETS,
 })
 export class UnrecordedApplication {}

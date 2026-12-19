@@ -19,7 +19,7 @@ import { settledOf } from "./stream-mask-window.js";
 const SENTENCE_END = /[.!?]\s|\n/gu;
 
 /** The most text that waits for a sentence's end: past it, the text up to the last whitespace is masked. */
-const SEGMENT_CAP = 4096;
+export const SEGMENT_CAP = 4096;
 
 export class StreamObservabilityMasker {
   #text = "";
@@ -52,16 +52,15 @@ export class StreamObservabilityMasker {
 
   /** The model call ended: what waited is masked and emitted. Resolves when everything pushed was emitted, in order. */
   async end(): Promise<void> {
-    if (!this.isHeld && !this.#isEmpty && !this.#isDropped) {
-      if (this.#mask.isSyncOnly === true) this.#settle(true);
-      else this.#segment(true);
-    }
+    // nothing waits in a held attempt or behind a mask that masks nothing: what is asked then is no text
+    if (this.#mask.isSyncOnly === true) this.#settle(true);
+    else this.#segment(true);
     await this.#chain;
   }
 
   /** The held answer, now that the checks passed: masked once and emitted whole. */
   async release(finalText: string): Promise<void> {
-    if (!this.isHeld || this.#isDropped) return;
+    if (!this.isHeld) return;
     this.#queue(finalText);
     await this.#chain;
   }
@@ -69,7 +68,6 @@ export class StreamObservabilityMasker {
   /** The attempt is retracted: what waited and what is still being masked is dropped, never emitted. */
   discard(): void {
     this.#isDropped = true;
-    this.#text = "";
   }
 
   #settle(isEnd: boolean): void {

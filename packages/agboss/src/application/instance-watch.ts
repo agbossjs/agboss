@@ -10,7 +10,6 @@ import { watchedExecution, type WatchedIdentity } from "../app/watch-execution.j
 import type { InstanceSurface } from "./compose-app.js";
 
 /** The options `app.watchExecution` knows: a field outside them is a typo, never ignored. */
-const WATCH_OPTIONS = "WatchExecutionOptions";
 const WATCH_FIELDS: ReadonlySet<string> = new Set([
   "tenantId",
   "ownerId",
@@ -19,20 +18,21 @@ const WATCH_FIELDS: ReadonlySet<string> = new Set([
   "follow",
   "signal",
 ]);
-const VIEWS: readonly ExecutionStreamView[] = ["client", "operator"];
 
 /** What is wrong with the options, as `validation.dto-invalid` naming the field — never its value. */
 function checkedWatchOptions(options: WatchExecutionOptions): void {
-  const issue = (path: string, reason: string) =>
-    invalidDto({ dto: WATCH_OPTIONS, issues: [{ path, reason }] });
+  const dto = "WatchExecutionOptions";
+  const views: readonly ExecutionStreamView[] = ["client", "operator"];
+  refuseUnknownFields(dto, options, WATCH_FIELDS);
+  const issue = (path: string, reason: string) => invalidDto({ dto, issues: [{ path, reason }] });
   const { afterSequence, view, follow } = options;
   if (afterSequence !== undefined && !(Number.isSafeInteger(afterSequence) && afterSequence >= 0))
     throw issue("afterSequence", "a cursor is a whole number of 0 or more");
-  if (view !== undefined && !VIEWS.includes(view))
-    throw issue("view", `a view is one of ${VIEWS.join(", ")}`);
+  if (view !== undefined && !views.includes(view))
+    throw issue("view", `a view is one of ${views.join(", ")}`);
   if (follow !== undefined && typeof follow !== "boolean")
     throw issue("follow", "follow is true or false");
-  checkedCallerId(WATCH_OPTIONS, "ownerId", options.ownerId);
+  checkedCallerId(dto, "ownerId", options.ownerId);
 }
 
 /**
@@ -49,20 +49,19 @@ export const watchExecutionOf = ({
   "executionStreams" | "records" | "clock"
 >): AnyTenantApp["watchExecution"] =>
   async function* watchExecution(rootExecutionId, options = {}) {
-    refuseUnknownFields(WATCH_OPTIONS, options, WATCH_FIELDS);
     checkedWatchOptions(options);
     const tree = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, rootExecutionId };
-    await treeRead(tree, () => Promise.resolve());
+    const checked = await treeRead(tree, () => Promise.resolve(tree));
     const identityOf = async (): Promise<WatchedIdentity | undefined> => {
-      const turn = await records.findByTenantIdAndRunId(tree.tenantId, rootExecutionId);
+      const turn = await records.findByTenantIdAndRunId(checked.tenantId, checked.rootExecutionId);
       if (turn === undefined) return undefined;
-      const thread = await records.threadOwner(turn.workflow, tree.tenantId, turn.threadId);
+      const thread = await records.threadOwner(turn.workflow, checked.tenantId, turn.threadId);
       return thread?.owner === undefined ? {} : { ownerId: thread.owner };
     };
     yield* watchedExecution(
       { streams, clock, identityOf },
       {
-        tree,
+        tree: checked,
         ownerId: options.ownerId,
         afterSequence: options.afterSequence ?? 0,
         view: options.view ?? "operator",

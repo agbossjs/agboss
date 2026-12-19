@@ -214,6 +214,7 @@ export {
   type NewFile,
 } from "../infrastructure/file.repository.js";
 export { StreamRetention, type RetentionOptions } from "../application/retention.js";
+export type { ExecutionStreamRetention } from "../application/retention-stream.js";
 
 // budgets limit dollars and tokens (#1318)
 export { BudgetUnit, type DeclaredLimits } from "../budgets/budget.js";

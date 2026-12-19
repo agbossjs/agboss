@@ -19,12 +19,12 @@ import type { ExecutionSseOptions } from "./execution-sse.js";
 export const SSE_OPEN_GRACE = seconds(1);
 
 /** The headers of a stream that opened. */
-export const SSE_HEADERS: Readonly<Record<string, string>> = {
+export const sseHeaders = (): Readonly<Record<string, string>> => ({
   "content-type": "text/event-stream; charset=utf-8",
   "cache-control": "no-cache, no-transform",
   connection: "keep-alive",
   "x-accel-buffering": "no",
-};
+});
 
 /** The first frame: a client that lost the connection reconnects after a second. */
 const RETRY_FRAME = "retry: 1000\n\n";
@@ -112,14 +112,16 @@ export async function openedSse(
 ): Promise<OpenedSse> {
   const first = events.next();
   const settled = first.then(
-    () => undefined,
-    (error: unknown) => ({ error }),
+    () => ({ isFailed: false as const }),
+    (error: unknown) => ({ isFailed: true as const, error }),
   );
   const stop = new AbortController();
-  const waited = clock.sleep(SSE_OPEN_GRACE, stop.signal).then(() => "open" as const);
+  const waited = clock
+    .sleep(SSE_OPEN_GRACE, stop.signal)
+    .then(() => ({ isFailed: false as const }));
   const winner = await Promise.race([settled, waited]);
   stop.abort();
-  if (winner === "open" || winner === undefined) return { events, first };
+  if (!winner.isFailed) return { events, first };
   const refusal = refusalOf(winner.error);
   if (refusal === undefined) throw winner.error;
   return { refusal };

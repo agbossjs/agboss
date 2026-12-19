@@ -40,5 +40,19 @@ export function streamRetentionProblem(
 }
 
 /** Whether `field` is one of the stream's two. */
-export const isStreamField = (field: string): field is "executionStream" | "maxStreamEventsPerTree" =>
+export const isStreamField = (
+  field: string,
+): field is "executionStream" | "maxStreamEventsPerTree" =>
   field === "executionStream" || field === "maxStreamEventsPerTree";
+
+/** `retention.executionStream` and `.maxStreamEventsPerTree` of the options, with the default of the ring buffer filled in. */
+export const streamRetentionOf = (given: {
+  readonly executionStream?: ExecutionStreamRetention | undefined;
+  readonly maxStreamEventsPerTree?: number | undefined;
+}): {
+  readonly executionStream?: ExecutionStreamRetention;
+  readonly maxStreamEventsPerTree: number;
+} => ({
+  ...(given.executionStream === undefined ? {} : { executionStream: given.executionStream }),
+  maxStreamEventsPerTree: given.maxStreamEventsPerTree ?? DEFAULT_STREAM_EVENTS,
+});

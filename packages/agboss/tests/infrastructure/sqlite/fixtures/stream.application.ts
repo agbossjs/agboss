@@ -23,6 +23,6 @@ import { TestModelProvider } from "../../../../src/testing/test-model-provider.j
   tenantContext: DeskTenantContext,
   executionContext: DeskExecutionContext,
   budgets: TEST_BUDGETS,
-  retention: { executionStream: hours(1) },
+  retention: { executionStream: hours(1), runTtl: hours(1) },
 })
 export class SqliteStreamApplication {}

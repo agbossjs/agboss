@@ -64,14 +64,15 @@ function expiredAt(
   slice: ExecutionStreamSlice,
   at: Date,
 ): SequencedExecutionEvent {
-  const first = slice.events[0];
+  const [first] = slice.events;
+  if (first === undefined) throw new Error("a stream whose cursor expired has an event after it");
   return {
     sequence: slice.firstAvailableSequence - 1,
     at: at.toISOString(),
     tenantId: request.tree.tenantId,
     rootExecutionId: request.tree.rootExecutionId,
     executionId: request.tree.rootExecutionId,
-    workflow: first?.workflow ?? "",
+    workflow: first.workflow,
     event: {
       kind: "cursor-expired",
       requestedAfterSequence: request.afterSequence,
@@ -125,7 +126,8 @@ async function wakeUpsOf(
     wake();
   });
   return {
-    next: () => (watch === undefined ? new Promise<void>(() => undefined) : moved),
+    // a store with no `watchTree` never calls `wake`: its promise stays pending and the poll is the floor
+    next: () => moved,
     close: async () => watch?.close(),
   };
 }

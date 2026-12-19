@@ -9,7 +9,7 @@ import {
   framesOf,
   openedSse,
   refusalOf,
-  SSE_HEADERS,
+  sseHeaders,
   type OpenedSse,
   type SseRefusal,
 } from "./execution-sse-frames.js";
@@ -73,7 +73,7 @@ export async function writeExecutionSse(
       refuse(res, stream.refusal);
       return;
     }
-    res.writeHead(200, SSE_HEADERS);
+    res.writeHead(200, sseHeaders());
     for await (const frame of framesOf(stream, clock)) {
       // a reader that is gone or takes nothing for the drain timeout is cut: the loop ends, the watch closes
       if (!(await writeSse(res, frame, clock))) break;
@@ -120,6 +120,6 @@ export async function executionSseResponse(
         await frames.return(undefined);
       },
     }),
-    { status: 200, headers: SSE_HEADERS },
+    { status: 200, headers: sseHeaders() },
   );
 }

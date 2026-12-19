@@ -2,6 +2,7 @@ import { EXECUTION_LEASE } from "../app/lease-fence.js";
 import {
   DEFAULT_STREAM_EVENTS,
   isStreamField,
+  streamRetentionOf,
   streamRetentionProblem,
   type ExecutionStreamRetention,
 } from "./retention-stream.js";
@@ -171,9 +172,7 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
       : {}),
     ...runTtlOf(given),
     sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_RETENTION.sweepBudgetPerTick,
-    ...(given.executionStream === undefined ? {} : { executionStream: given.executionStream }),
-    maxStreamEventsPerTree:
-      given.maxStreamEventsPerTree ?? DEFAULT_RETENTION.maxStreamEventsPerTree,
+    ...streamRetentionOf(given),
   };
 }
 
