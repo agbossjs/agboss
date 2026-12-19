@@ -9,6 +9,7 @@ import {
   StorageRole,
   type StorageSchemaReport,
 } from "../../../../../agboss/src/stores/index.js";
+import { asFixture } from "../../../../../agboss/tests/helpers/as-fixture.js";
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 import { TestWorkflow } from "../../../../../agboss/tests/fixtures/test-workflow/test.workflow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
@@ -27,7 +28,7 @@ export interface DbFixture {
 }
 
 const FIXTURE = Symbol.for("agboss.cli.db-fixture");
-const holder = globalThis as unknown as Record<symbol, DbFixture | undefined>;
+const holder = asFixture<Record<symbol, DbFixture | undefined>>(globalThis);
 export const dbFixture: DbFixture = (holder[FIXTURE] ??= {
   report: undefined,
   failWith: undefined,

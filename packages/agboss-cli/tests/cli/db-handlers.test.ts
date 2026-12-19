@@ -7,11 +7,12 @@ import { AGBossError } from "@agboss/core";
 import { StoreError, StoreErrorKind } from "@agboss/core/stores";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const state: {
   report: unknown;
   run: unknown;
-  failure: unknown;
+  failure: Error | undefined;
   migrateOptions: unknown[];
   profiles: unknown[];
 } = {
@@ -45,7 +46,7 @@ const { MigrationRefusal, MigrationRefusedError } = await import("@agboss/core/i
 const said: string[] = [];
 const warned: string[] = [];
 const contextOf = (positionals: readonly string[], values: OptionValues = {}): CommandContext =>
-  ({
+  asFixture<CommandContext>({
     command: "db",
     values,
     positionals,
@@ -53,7 +54,7 @@ const contextOf = (positionals: readonly string[], values: OptionValues = {}): C
     io: { env: {} },
     say: (line: string) => said.push(line),
     warn: (line: string) => warned.push(line),
-  }) as unknown as CommandContext;
+  });
 
 const report = (over: Record<string, unknown> = {}) => ({
   backend: "fixture-sql",

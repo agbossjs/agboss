@@ -17,8 +17,7 @@ const APPLICATION = new URL(
   "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.ts",
   import.meta.url,
 ).pathname;
-const NOT_KEPT = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url)
-  .pathname;
+const NOT_KEPT = new URL("../fixtures/cli/health/health.application.ts", import.meta.url).pathname;
 
 const CWD = mkdtempSync(join(tmpdir(), "agboss-1624-executions-"));
 const ENV = {
@@ -194,9 +193,20 @@ describe("AC3: executions list", () => {
     expect(limit.body.error).toMatchObject({ code: "usage.option-value" });
   });
 
-  it("AC3: an application that keeps no records is records.not-kept, exit 3, with a hint", async () => {
+  it("AC3: feedback on an application that keeps no records is records.not-kept, exit 3", async () => {
     const call = await agboss(
-      ["executions", "list", "--all-tenants", "--application", NOT_KEPT, "--json"],
+      [
+        "executions",
+        "feedback",
+        "e1",
+        "--score",
+        "1",
+        "--kind",
+        "thumbs",
+        "--application",
+        NOT_KEPT,
+        "--json",
+      ],
       CWD,
       ENV,
     );
@@ -244,7 +254,7 @@ describe("AC3: executions get", () => {
 
   it("AC3: another tenant's execution, or none, is records.not-found, exit 3", async () => {
     const other = await run(["executions", "get", "e1", "--tenant", "globex"]);
-    const none = await run(["executions", "get", "no-such"]);
+    const none = await run(["executions", "get", "no-such", "--tenant", "acme"]);
     const missing = await run(["executions", "get"]);
 
     expect([other.code, none.code]).toEqual([3, 3]);
@@ -315,6 +325,8 @@ describe("AC3: executions feedback", () => {
       "executions",
       "feedback",
       "no-such",
+      "--tenant",
+      "acme",
       "--score",
       "0",
       "--kind",

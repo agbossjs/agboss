@@ -3,7 +3,6 @@ import {
   ThreadStatus,
   type AnyTenantApp,
   type CancelOptions,
-  type ExecutionsQuery,
   type ListedPause,
   type PauseCallerOptions,
   type PausesQuery,
@@ -146,8 +145,7 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     pauseThread: (threadId, options) => app.pause(threadId, options),
     unpauseThread: (threadId, options) => app.unpause(threadId, options),
     getThreadHistory: (threadId, options) => app.getStatusHistory(threadId, options),
-    listExecutions: (query) =>
-      app.listExecutions({ ...query, ...scopeOf(query) } as ExecutionsQuery),
+    listExecutions: (query) => app.listExecutions({ ...query, ...scopeOf(query) }),
     getExecution: (executionId, options) => app.getExecution(executionId, options),
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),

@@ -1,7 +1,6 @@
 /** `agboss executions list | get | audit | outbound | pending-outbound | feedback | export | stats` (#1624): the kept executions, one command of subcommands. */
 import { ExecutionHistoryStatus } from "@agboss/core";
-import type { CommandSpec, ExitCodeDoc, LeafCommandSpec } from "./command-spec.js";
-import { EXIT } from "./command-spec.js";
+import type { CommandSpec, LeafCommandSpec } from "./command-spec.js";
 import { flag, text } from "./options.js";
 import { ALL_TENANTS, OPERATOR_BASE, TENANT } from "./operator-options.js";
 import { EXECUTIONS_WRITE_COMMANDS, READ_EXITS } from "./executions-write-commands.js";

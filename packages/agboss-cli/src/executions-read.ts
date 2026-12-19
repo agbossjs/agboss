@@ -11,8 +11,8 @@ import { compactExecutionOf } from "./operator/compact-execution.js";
 /**
  * `agboss executions list | get | audit | outbound | pending-outbound | feedback` (#1624): the operator surface's
  * reads of the kept executions. A list is compact unless `--full` (a coding agent's context window is not a place
- * for steps and messages), `get --output` writes the whole record to a file, and an application that keeps no
- * execution records is `records.not-kept` (exit 3) whatever the read.
+ * for steps and messages), `get --output` writes the whole record to a file, and `feedback` on an application that
+ * keeps no execution records is `records.not-kept` (exit 3): the other reads find the history empty.
  */
 
 function listed(context: CommandContext): Plan {
