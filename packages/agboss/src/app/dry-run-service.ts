@@ -165,17 +165,15 @@ const refusing = new WeakSet<object>();
 /** The names of the methods of `instance`, own or inherited from a class (not `Object`'s), but its constructor. */
 function methodNamesOf(instance: object): string[] {
   const names = new Set<string>();
-  for (const level of chainOf(instance))
+  for (
+    let level: object | null = instance;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  )
     for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(level)))
       if (name !== "constructor" && typeof descriptor.value === "function") names.add(name);
   return [...names];
 }
-
-/** `level` and its prototypes, down to (not including) `Object`'s. */
-const chainOf = (level: object | null): object[] =>
-  level === null || level === Object.prototype
-    ? []
-    : [level, ...chainOf(Object.getPrototypeOf(level))];
 
 /**
  * The service a project class is given when it says nothing of its effect (#1620, ADR-0046, the backstop of
@@ -184,6 +182,7 @@ const chainOf = (level: object | null): object[] =>
  * returned, its methods wrapped once in place, so outside a dry run nothing is different.
  */
 export function refusedUnderDryRun<T>(instance: T): T {
+  // Stryker disable next-line ConditionalExpression: equivalent: the class of a primitive is no project service, and is given as it is below
   if (typeof instance !== "object" || instance === null || refusing.has(instance)) return instance;
   // by the instance's own class: a value or a factory is provided under a token that says nothing
   if (!isUndeclaredService(instance.constructor)) return instance;

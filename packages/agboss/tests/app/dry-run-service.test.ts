@@ -362,8 +362,26 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
     wide.poke();
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
-    Object.defineProperty(wide, "poke", { value: () => "again" });
+    expect(Reflect.set(wide, "poke", () => "again")).toBe(true);
     expect(wide.poke()).toBe("again");
+    expect(Reflect.deleteProperty(wide, "arrow")).toBe(true);
+    expect(Reflect.deleteProperty(wide, "poke")).toBe(true);
+    expect(wide.poke()).toBe("poked 3");
+  });
+
+  it("AC1: a service whose prototypes end in no Object is wrapped as any other", () => {
+    @Injectable()
+    class Orphan {
+      poke(): string {
+        return "orphan";
+      }
+    }
+    Object.setPrototypeOf(Orphan.prototype, null);
+    const orphan = new Orphan();
+
+    expect(refusedUnderDryRun(orphan)).toBe(orphan);
+    expect(() => inRun(() => orphan.poke())).toThrow(SimulationError.Refused);
+    expect(orphan.poke()).toBe("orphan");
   });
 
   it("AC1: a declared service, an unsourced one, an instance of no component and a non-object are given as they are", () => {
