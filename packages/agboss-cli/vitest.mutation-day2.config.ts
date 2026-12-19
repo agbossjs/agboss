@@ -26,6 +26,8 @@ export default defineConfig({
       "tests/refactor/confirm.test.ts",
       "tests/test/test-units.test.ts",
       "tests/scaffold/openapi-provenance.test.ts",
+      "tests/scaffold/openapi-injection.test.ts",
+      "tests/scaffold/openapi-removed.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

@@ -36,6 +36,11 @@ export const DAY2_CODES: readonly CliCode[] = [
       "run mcp-cli on the project's own machine, without --remote",
     ],
     [
+      "refactor.path-outside",
+      "a file the change would write or delete is outside the project (absolute, climbing out with .., or through a symlink)",
+      "nothing was written; check what named the path",
+    ],
+    [
       "target.ambiguous",
       "more than one component of the project answers to this name",
       "name the source file instead: the error lists them",

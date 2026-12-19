@@ -91,7 +91,9 @@ describe("AC4: the generated client", () => {
     expect(env).toContain(
       'vaultClientCredentialsClientSecret: secret("VAULT_CLIENT_CREDENTIALS_CLIENT_SECRET")',
     );
-    expect(env).toContain('vaultClientCredentialsClientId: env("VAULT_CLIENT_CREDENTIALS_CLIENT_ID")');
+    expect(env).toContain(
+      'vaultClientCredentialsClientId: env("VAULT_CLIENT_CREDENTIALS_CLIENT_ID")',
+    );
     expect(env).toContain('"https://auth.example.com/oauth/token"');
     await expectGreen();
   }, 600_000);
@@ -122,10 +124,12 @@ describe("AC4: the generated client", () => {
 
 describe("AC4: agboss generate openapi --sync", () => {
   it("AC4: adds the operations the document added, updates the changed, unwires and deletes the dropped, keeps @Tool options, and a second sync changes nothing", async () => {
-    const tool = file("src/tools/delete-pet.tool.ts").replace(
-      "  timeout: seconds(30),",
-      "  timeout: seconds(30),\n  maxResultSize: 4096,",
-    );
+    const tool = file("src/tools/delete-pet.tool.ts")
+      .replace("  timeout: seconds(30),", "  timeout: seconds(30),\n  maxResultSize: kilobytes(4),")
+      .replace(
+        'import { seconds } from "@agboss/core/units";',
+        'import { kilobytes, seconds } from "@agboss/core/units";',
+      );
     writeFileSync(join(project, "src/tools/delete-pet.tool.ts"), tool);
     const doc = readFileSync(join(project, "pets.yaml"), "utf8")
       .replace("summary: Remove a pet\n", "summary: Remove a pet for good\n")
@@ -161,7 +165,7 @@ describe("AC4: agboss generate openapi --sync", () => {
     const agent = file("src/agents/keeper/keeper.agent.ts");
     expect(agent).toContain("ListOwnersTool");
     expect(agent).not.toContain("CreatePetTool");
-    expect(file("src/tools/delete-pet.tool.ts")).toContain("maxResultSize: 4096");
+    expect(file("src/tools/delete-pet.tool.ts")).toContain("maxResultSize: kilobytes(4)");
     expect(file("src/tools/delete-pet.tool.ts")).toContain("Remove a pet for good");
     await expectGreen();
     const before = file("src/services/pets-api.service.ts");
@@ -174,7 +178,7 @@ describe("AC4: agboss generate openapi --sync", () => {
       removedOperations: [],
     });
     expect(file("src/services/pets-api.service.ts")).toBe(before);
-    expect(file("src/tools/delete-pet.tool.ts")).toContain("maxResultSize: 4096");
+    expect(file("src/tools/delete-pet.tool.ts")).toContain("maxResultSize: kilobytes(4)");
   }, 900_000);
 
   it("AC4: --sync of a name with no generated client is exit 2", async () => {

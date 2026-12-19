@@ -2,7 +2,7 @@
  * #1625 AC2 / AC3 — a refactor never leaves a half-edited tree: the workspace's edits reach the disk all or nothing,
  * and a failure at any step puts every file back.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { applyWorkspace, REAL_OPS, type FileOps } from "../../src/refactor/transaction.js";
@@ -100,4 +100,44 @@ describe("AC2/AC3: applyWorkspace is all or nothing", () => {
       expect(existsSync(join(root, "d.ts"))).toBe(false);
     },
   );
+});
+
+describe("AC2/AC3: no path leaves the project", () => {
+  it("AC3: a write or a delete outside the root, by .., an absolute path or a symlink, is refused and nothing is written", () => {
+    const root = freshRoot("ws-out");
+    const outside = freshRoot("ws-outside");
+    writeFiles(root, FILES);
+    writeFiles(outside, { "victim.ts": "V" });
+    symlinkSync(outside, join(root, "link"));
+    const workspace = new VirtualWorkspace(root);
+
+    for (const path of [
+      "../x.ts",
+      "sub/../../x.ts",
+      join(outside, "victim.ts"),
+      "link/victim.ts",
+      "link/new.ts",
+    ]) {
+      expect(() => {
+        workspace.delete(path);
+      }, path).toThrowError(expect.objectContaining({ code: "refactor.path-outside" }));
+      expect(() => {
+        workspace.write(path, "x");
+      }, path).toThrowError(expect.objectContaining({ code: "refactor.path-outside" }));
+    }
+
+    expect(workspace.entries()).toEqual([]);
+    expect(treeOf(outside)).toEqual({ "victim.ts": "V" });
+  });
+
+  it("AC3: a path inside the root, new or old, is accepted", () => {
+    const root = freshRoot("ws-in");
+    writeFiles(root, FILES);
+    const workspace = new VirtualWorkspace(root);
+
+    workspace.write("sub/deeper/new.ts", "x");
+    workspace.delete("a.ts");
+
+    expect(workspace.entries()).toHaveLength(2);
+  });
 });

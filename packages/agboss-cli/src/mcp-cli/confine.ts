@@ -35,6 +35,10 @@ const isPathOption = (value: string | undefined): boolean => /path|dir|file/i.te
 const reachesOut = (text: string): boolean =>
   isAbsolute(text) || text.startsWith("~") || text.split(/[\\/]/).includes("..");
 
+/** A positional that names a file that exists, or is written as a path: it is resolved, symlinks too, and must stay inside. */
+const looksLikePath = (text: string, cwd: string): boolean =>
+  text.includes("/") || existsSync(resolve(cwd, text));
+
 /** The cwd of a call, or `undefined` when it is outside the root. */
 export function confinedCwd(root: string, base: string, given: unknown): string | undefined {
   const cwd = typeof given === "string" ? resolve(base, given) : base;
@@ -60,7 +64,9 @@ export function escapes(
         .map((value) => `${option.name}: ${value} is outside the server's folder`),
     );
   const positionals = valuesOf(args.args)
-    .filter(reachesOut)
+    .filter(
+      (one) => reachesOut(one) || (looksLikePath(one, cwd) && !isInside(root, resolve(cwd, one))),
+    )
     .map((one) => `args: ${one} is a path outside the server's folder`);
   return [...options, ...positionals];
 }

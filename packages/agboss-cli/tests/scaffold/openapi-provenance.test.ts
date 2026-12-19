@@ -1,5 +1,6 @@
 /** #1625 AC4 — what a generated client remembers of its document, and the tool options `--sync` keeps. */
 import { describe, expect, it } from "vitest";
+import { ScaffoldUsageError } from "../../src/scaffold/errors.js";
 import { keptToolOptions, withToolOptions } from "../../src/openapi-sync/keep.js";
 import { diffOf, provenanceLine, provenanceOf } from "../../src/openapi-sync/provenance.js";
 import { operationSecurity } from "../../src/scaffold/openapi-security.js";
@@ -73,12 +74,54 @@ describe("AC4: the options a person put on a tool", () => {
     ]);
     expect(next).toContain("  approval: ManagerApproval,\n  maxResultSize: 4096,\n})");
     expect(next).toContain('import { ManagerApproval } from "../approvals.js";');
+    expect(kept[0]?.imports).toEqual([{ module: "../approvals.js", name: "ManagerApproval" }]);
     expect(next).not.toContain("mine");
     expect(withToolOptions(next, kept).match(/approval: ManagerApproval/gu)).toHaveLength(1);
+  });
+
+  it("AC4: a name a kept option uses from a module the tool already imports joins that import", () => {
+    const old = written("  maxResultSize: kilobytes(4),\n").replace(
+      'import { Tool } from "@agboss/core";',
+      'import { Tool } from "@agboss/core";\nimport { kilobytes, seconds } from "@agboss/core/units";',
+    );
+    const fresh = written("").replace(
+      'import { Tool } from "@agboss/core";',
+      'import { Tool } from "@agboss/core";\nimport { seconds } from "@agboss/core/units";',
+    );
+
+    const next = withToolOptions(fresh, keptToolOptions(old));
+
+    expect(next).toContain('import { seconds, kilobytes } from "@agboss/core/units";');
+    expect(next).toContain("maxResultSize: kilobytes(4),");
   });
 
   it("AC4: no kept option leaves the generated tool as it is", () => {
     expect(withToolOptions(written(""), [])).toBe(written(""));
     expect(keptToolOptions(written(""))).toEqual([]);
+  });
+});
+
+describe("AC4: the names of a provenance line are tool names", () => {
+  const line = (name: string): string =>
+    `// @agboss-openapi ${JSON.stringify({ version: 1, source: "p.yaml", specSha256: "a", operations: [{ name, sha256: "1" }] })}\n`;
+
+  it.each([
+    "../../x-tool",
+    "a/b-tool",
+    "get-pet",
+    "Get-tool",
+    "x tool",
+    "-tool",
+    "a--b-tool",
+    "..-tool",
+    "a-tool\n",
+  ])("AC4: %j names no tool: a typed error, nothing is synced", (name) => {
+    expect(() => provenanceOf(line(name))).toThrowError(ScaffoldUsageError);
+    expect(() => provenanceOf(line(name))).toThrowError(/no tool name/);
+  });
+
+  it("AC4: get-pet-tool and a-1-tool are tool names", () => {
+    expect(provenanceOf(line("get-pet-tool"))?.operations[0]?.name).toBe("get-pet-tool");
+    expect(provenanceOf(line("a-1-tool"))?.operations[0]?.name).toBe("a-1-tool");
   });
 });

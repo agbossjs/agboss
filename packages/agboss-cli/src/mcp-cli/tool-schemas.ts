@@ -28,6 +28,9 @@ const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["test"]);
 /** The options that make a restricted command record, whatever their value. */
 const RECORDING_OPTIONS: ReadonlySet<string> = new Set(["vcr-node"]);
 
+/** The only cassette mode a read-only server runs a restricted command in. */
+export const READ_ONLY_VCR = "replay";
+
 export interface McpTool {
   readonly name: string;
   readonly description: string;
@@ -61,7 +64,7 @@ function propertyOf(option: OptionSpec, restricted: boolean): Record<string, unk
     type: "string",
     ...(option.choices === undefined
       ? {}
-      : { enum: restricted && option.name === "vcr" ? ["replay"] : option.choices }),
+      : { enum: restricted && option.name === "vcr" ? [READ_ONLY_VCR] : option.choices }),
   };
   return option.multiple === true
     ? { type: "array", items: item, description }
@@ -202,7 +205,7 @@ function restrictedProblems(entry: ToolEntry, args: Readonly<Record<string, unkn
   const recording = [...RECORDING_OPTIONS]
     .filter((name) => args[name] !== undefined)
     .map((name) => `${name}: records, and the server is --read-only`);
-  return args.vcr !== undefined && args.vcr !== "replay"
+  return args.vcr !== undefined && args.vcr !== READ_ONLY_VCR
     ? [...recording, "vcr: only replay is allowed, the server is --read-only"]
     : recording;
 }
@@ -232,9 +235,13 @@ function optionArgv(option: OptionSpec, value: unknown): string[] {
  * `--name=value` (a value that starts with `-` stays a value), the positionals after `--`, then `--json --quiet`.
  */
 export function argvOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>): string[] {
-  const options = entry.spec.options.flatMap((option) =>
-    args[option.name] === undefined ? [] : optionArgv(option, args[option.name]),
-  );
+  // a read-only server never lets a call decide the mode: replay, whatever (or nothing) was asked
+  const forced = entry.restricted ? [`--vcr=${READ_ONLY_VCR}`] : [];
+  const options = entry.spec.options
+    .filter((option) => !(entry.restricted && option.name === "vcr"))
+    .flatMap((option) =>
+      args[option.name] === undefined ? [] : optionArgv(option, args[option.name]),
+    );
   const positionals = isStrings(args.args) && args.args.length > 0 ? ["--", ...args.args] : [];
-  return [...entry.words, ...options, "--json", "--quiet", ...positionals];
+  return [...entry.words, ...options, ...forced, "--json", "--quiet", ...positionals];
 }

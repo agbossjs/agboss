@@ -3,7 +3,7 @@
  * server's root (cwd, path options, positionals), its environment is a fresh copy per call, and a tool's labels
  * tell the truth for every argument combination (`agboss_test --vcr record` writes cassettes and spends money).
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -247,5 +247,62 @@ describe("AC6: the labels of agboss_test tell the truth for every argument", () 
     expect(readOnly.replies.map((one) => one.error)).toEqual([undefined, undefined]);
     expect(open.replies[0]?.error).toBeUndefined();
     expect(seen).toHaveLength(3);
+  });
+});
+
+describe("AC6: a read-only server never lets a call decide the cassette mode", () => {
+  it("AC6: a call with no vcr runs replay: --vcr=replay, AGBOSS_VCR_MODE=replay and no AGBOSS_VCR_TARGETS", async () => {
+    const seen: { argv: string[]; io: CliIo }[] = [];
+    const trusted = { AGBOSS_VCR_MODE: "record", AGBOSS_VCR_TARGETS: "refund-agent", HOME: "/h" };
+
+    await talk(
+      [call(1, "agboss_test", {}), call(2, "agboss_test", { vcr: "replay" })],
+      { cwd: root, readOnly: true, run: recordingRun(seen) },
+      [],
+      trusted,
+    );
+
+    expect(seen).toHaveLength(2);
+    for (const one of seen) {
+      expect(one.argv.filter((word) => word.startsWith("--vcr"))).toEqual(["--vcr=replay"]);
+      expect(one.io.env).toMatchObject({ AGBOSS_VCR_MODE: "replay", HOME: "/h" });
+      expect(one.io.env).not.toHaveProperty("AGBOSS_VCR_TARGETS");
+      expect(one.io.trustedEnv).not.toHaveProperty("AGBOSS_VCR_TARGETS");
+    }
+    expect(trusted.AGBOSS_VCR_TARGETS).toBe("refund-agent");
+  });
+
+  it("AC6: a server that is not read-only passes what the call says and sets nothing", async () => {
+    const seen: { argv: string[]; io: CliIo }[] = [];
+
+    await talk([call(1, "agboss_test", {}), call(2, "agboss_test", { vcr: "record" })], {
+      cwd: root,
+      run: recordingRun(seen),
+    });
+
+    expect(seen[0]?.argv.some((word) => word.startsWith("--vcr"))).toBe(false);
+    expect(seen[1]?.argv).toContain("--vcr=record");
+    expect(seen[0]?.io.env).not.toHaveProperty("AGBOSS_VCR_MODE");
+  });
+});
+
+describe("AC6: a positional that is a symlink out of the root is refused", () => {
+  it("AC6: a path that exists, or is written as one, is resolved with its symlinks and must be inside", async () => {
+    const seen: { argv: string[]; io: CliIo }[] = [];
+    writeFileSync(join(outside, "secret.txt"), "x");
+    writeFileSync(join(root, "sub", "ok.txt"), "x");
+
+    const { replies } = await talk(
+      [
+        call(1, "agboss_inspect", { args: ["link"] }),
+        call(2, "agboss_inspect", { args: ["link/secret.txt"] }),
+        call(3, "agboss_inspect", { args: ["sub/ok.txt"] }),
+        call(4, "agboss_inspect", { args: ["refund-tool"] }),
+      ],
+      { cwd: root, run: recordingRun(seen) },
+    );
+
+    expect(replies.map((one) => one.error?.code)).toEqual([-32602, -32602, undefined, undefined]);
+    expect(seen).toHaveLength(2);
   });
 });

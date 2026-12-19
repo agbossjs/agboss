@@ -15,7 +15,7 @@ export function day2Shard() {
       "src/refactor/{confirm,edits,moves,names,specifiers,transaction,unwire,verify-virtual,virtual-workspace}.ts",
       "src/targets/component-targets.ts",
       "src/test/{targets,vitest-json}.ts",
-      "src/openapi-sync/{keep,provenance,sync}.ts",
+      "src/openapi-sync/{files,keep,provenance,removed,sync}.ts",
     ],
   };
 }

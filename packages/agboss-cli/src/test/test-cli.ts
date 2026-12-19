@@ -99,6 +99,8 @@ export const handle: CommandHandler = async (context) => {
     ...(vcr === undefined ? {} : { AGBOSS_VCR_MODE: vcr }),
     ...(node === undefined ? {} : { AGBOSS_VCR_TARGETS: node }),
   };
+  // replay answers every call from the cassettes: no component is recorded anew, whatever the environment says
+  if (vcr === "replay") delete env.AGBOSS_VCR_TARGETS;
   const ran = await runVitest(root, filters, env, timeout, (text) => context.io.stderr.write(text));
   if (ran.timedOut)
     throw new CliError(

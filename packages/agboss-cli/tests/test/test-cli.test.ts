@@ -91,6 +91,20 @@ describe("AC5: agboss test runs the project's vitest as one envelope", () => {
     expect(bad.code).toBe(2);
   }, 180_000);
 
+  it("AC5: --vcr replay runs with no AGBOSS_VCR_TARGETS, whatever the environment says", async () => {
+    const root = freshRoot("test-replay");
+    writeFiles(root, {
+      "package.json": '{"name":"p","type":"module"}',
+      "tests/replay.test.ts": SEES_ENV('"replay"', "undefined"),
+    });
+
+    const run = await agboss(["test", "--vcr", "replay", "--json"], root, {
+      AGBOSS_VCR_TARGETS: "refund-agent",
+    });
+
+    expect(run.code, run.stdout).toBe(0);
+  }, 120_000);
+
   it("AC5: a run that does not end within --timeout is tests.failed", async () => {
     const root = freshRoot("test-timeout");
     writeFiles(root, {

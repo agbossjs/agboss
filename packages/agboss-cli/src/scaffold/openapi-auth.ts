@@ -32,6 +32,18 @@ export interface AuthModel {
   readonly oauth?: OAuthVariables;
 }
 
+/** A scheme name the generated code may carry: letters, digits, `-` and `_`, starting with a letter. Nothing else is escaped, it is refused. */
+const SCHEME_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
+
+/** The scheme names the document gave that are not plain names: `ScaffoldUsageError` naming the first. */
+function assertPlain(names: readonly string[]): void {
+  const bad = names.find((name) => !SCHEME_NAME.test(name));
+  if (bad !== undefined)
+    throw new ScaffoldUsageError(
+      `the security scheme ${JSON.stringify(bad)} of the document is not a plain name (letters, digits, - and _, starting with a letter): it would be written into generated code, so it is refused`,
+    );
+}
+
 /** The kinds `--auth` names, besides `auto`. */
 export const AUTH_CHOICES = [
   "none",
@@ -137,6 +149,7 @@ function forcedAuth(
   if (make === undefined) throw new ScaffoldUsageError(`--auth: no such kind ${forced}`);
   const own = supported.find(([, found]) => (KIND_OF[forced] ?? []).includes(found.kind));
   const chosen = make(own?.[1]);
+  assertPlain(own === undefined ? [] : [own[0]]);
   return chosen === undefined ? [] : [schemeModel(own?.[0] ?? "default", chosen, base, false)];
 }
 
@@ -163,6 +176,7 @@ export function authOf(
   const required = Object.keys(document.security?.find((r) => Object.keys(r).length > 0) ?? {});
   const chosen = supported.filter(([scheme]) => [...required, ...named].includes(scheme));
   const used = chosen.length > 0 ? chosen : supported.slice(0, 1);
+  assertPlain([...used.map(([scheme]) => scheme), ...required, ...named]);
   return used.map(([scheme, found]) => schemeModel(scheme, found, base, used.length > 1));
 }
 

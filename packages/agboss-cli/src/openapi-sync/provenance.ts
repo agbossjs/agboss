@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ScaffoldUsageError } from "../scaffold/errors.js";
 import type { OperationModel } from "../scaffold/openapi-spec.js";
 
 /**
@@ -21,6 +22,9 @@ export interface Provenance {
   readonly operations: readonly { readonly name: string; readonly sha256: string }[];
 }
 
+/** What a tool's name is (`get-pet-tool`): it becomes a file name, so nothing but this is read from the line. */
+export const TOOL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*-tool$/u;
+
 const LINE = /^\/\/ @agboss-openapi (\{.*\})\s*$/m;
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
@@ -34,10 +38,8 @@ export const specDigest = (document: unknown): string => sha256(JSON.stringify(d
 export const provenanceLine = (provenance: Provenance): string =>
   `// @agboss-openapi ${JSON.stringify(provenance)}`;
 
-/** The provenance a service file holds; `undefined` when it holds none (or one that does not read). */
-export function provenanceOf(text: string): Provenance | undefined {
-  const found = LINE.exec(text)?.[1];
-  if (found === undefined) return undefined;
+/** The line's JSON, when it reads as a version 1 provenance (names not yet checked). */
+function readLine(found: string): Provenance | undefined {
   try {
     const parsed = JSON.parse(found) as { version?: unknown; operations?: unknown };
     return parsed.version === 1 && Array.isArray(parsed.operations)
@@ -46,6 +48,23 @@ export function provenanceOf(text: string): Provenance | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The provenance a service file holds; `undefined` when it holds none (or one that does not read). A tool name that is
+ * no tool name is a typed error: the names become the paths `--sync` deletes, so nothing is synced on a doubtful one.
+ */
+export function provenanceOf(text: string): Provenance | undefined {
+  const found = LINE.exec(text)?.[1];
+  const provenance = found === undefined ? undefined : readLine(found);
+  const bad = provenance?.operations.find(
+    (one) => typeof (one as { name?: unknown }).name !== "string" || !TOOL_NAME.test(one.name),
+  );
+  if (bad !== undefined)
+    throw new ScaffoldUsageError(
+      `the @agboss-openapi line names an operation ${JSON.stringify(bad.name)}, which is no tool name (like get-pet-tool): it would name a file to delete, so nothing is synced`,
+    );
+  return provenance;
 }
 
 /** The provenance of a generation: its source, document and operations. */

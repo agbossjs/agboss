@@ -5,25 +5,9 @@ import { secretsOf, type AuthModel } from "./openapi-auth.js";
 import { effectOf, type ApiNames } from "./openapi-effect.js";
 import { inputTypeOf } from "./openapi-request.js";
 import { render } from "./plan.js";
+import { authHeaders, SECRET, TOKEN, usedBy } from "./openapi-test-auth.js";
 
 const WIDTH = 100;
-
-/** What the generated tests set the API's secrets to. */
-const SECRET = "test-secret-value";
-
-/** The bearer token the stubbed token endpoint, or the stubbed token port, gives. */
-const TOKEN = "test-token";
-
-/** The credential headers the client sends for `auth`, as a test expects them (lower-case names). */
-function authHeaders(auth: readonly AuthModel[]): [string, string][] {
-  return auth.flatMap((a): [string, string][] => {
-    if (a.kind === "bearer") return [["authorization", `Bearer ${SECRET}`]];
-    if (a.kind === "oauth2" || a.kind === "oidc") return [["authorization", `Bearer ${TOKEN}`]];
-    if (a.kind === "basic")
-      return [["authorization", `Basic ${Buffer.from(SECRET).toString("base64")}`]];
-    return a.kind === "header" ? [[(a.parameter ?? "").toLowerCase(), SECRET]] : [];
-  });
-}
 
 /** `vi.stubEnv` of each secret, before every test. */
 const stubEnvs = (auth: readonly AuthModel[]): string => {
@@ -173,7 +157,7 @@ export function testSource(
   auth: readonly AuthModel[],
 ): string {
   const input = op.input === undefined ? {} : sampleOf(op.input);
-  const url = JSON.stringify(expectedUrl(op, baseUrl, input, auth));
+  const url = JSON.stringify(expectedUrl(op, baseUrl, input, usedBy(op, auth)));
   const urlCheck = `    expect(calls[0]?.url).toBe(${url});`;
   const body = op.body;
   const effect = effectOf(op);
@@ -204,7 +188,7 @@ export function testSource(
       body === undefined || body.optional
         ? ""
         : `    expect(calls[0]?.init.body).toBe(JSON.stringify(${access("input", body.name)}));\n`,
-    headerCheck: headerCheckOf(auth),
+    headerCheck: headerCheckOf(usedBy(op, auth)),
     keyCheck:
       effect === "keyed"
         ? `    expect(calls[0]?.init.headers).toHaveProperty([${JSON.stringify(op.idempotencyHeader)}]);\n`

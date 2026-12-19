@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, posix } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { unwireEdits, withoutUnusedImport } from "../refactor/unwire.js";
 import { applyEdits } from "../refactor/edits.js";
 import { ScaffoldUsageError } from "../scaffold/errors.js";
@@ -10,6 +10,8 @@ import {
   type OpenApiModel,
   type OpenApiOptions,
 } from "../scaffold/openapi-model.js";
+import { filesUnder, textOf } from "./files.js";
+import { removedFiles } from "./removed.js";
 import { diffOf, provenanceFor, provenanceOf, type Provenance } from "./provenance.js";
 import { projectChanges } from "../scaffold/openapi-project.js";
 import { clientFiles, operationFiles, wireTools } from "../scaffold/openapi.js";
@@ -25,25 +27,6 @@ import type { Changes, FileToWrite } from "../scaffold/write.js";
  * function: the plan is the usual `Changes`, with `delete` and the `{ addedOperations, updatedOperations, removedOperations }`
  * report.
  */
-
-const SKIPPED: ReadonlySet<string> = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  ".agboss",
-  ".scaffold-tmp",
-]);
-
-const filesUnder = (root: string, dir: string): string[] =>
-  !existsSync(join(root, dir))
-    ? []
-    : readdirSync(join(root, dir)).flatMap((name) => {
-        const path = posix.join(dir, name);
-        if (SKIPPED.has(name)) return [];
-        return statSync(join(root, path)).isDirectory() ? filesUnder(root, path) : [path];
-      });
-
-const textOf = (root: string, path: string): string => readFileSync(join(root, path), "utf8");
 
 /** The generated service of `module` with its provenance: where it is and what it says. */
 function serviceOf(
@@ -126,39 +109,6 @@ function agentChanges(
         texts.set(holder, withoutUnusedImport(holder, applyEdits(text, edits), toolClassOf(tool)));
     }
   return texts;
-}
-
-/** The DTO files (stems) the tool files import, and those they import in turn. */
-function dtoStemsOf(root: string, dir: string, tools: readonly string[]): ReadonlySet<string> {
-  const found = new Set<string>();
-  const queue = tools.flatMap((path) =>
-    existsSync(join(root, path))
-      ? [...textOf(root, path).matchAll(/\.\.\/dto\/([\w-]+)\.dto\.js/gu)].map((one) => one[1] ?? "")
-      : [],
-  );
-  for (const stem of queue) {
-    if (found.has(stem)) continue;
-    found.add(stem);
-    const file = `${dir}/dto/${stem}.dto.ts`;
-    if (existsSync(join(root, file)))
-      queue.push(...[...textOf(root, file).matchAll(/\.\/([\w-]+)\.dto\.js/gu)].map((one) => one[1] ?? ""));
-  }
-  return found;
-}
-
-/** The files the removed operations leave: their tools, the tests of those and the DTO files no other tool reaches. */
-function removedFiles(root: string, dir: string, diff: Diff): string[] {
-  const tools = diff.removed.map((tool) => `${dir}/tools/${tool.replace(/-tool$/u, "")}.tool.ts`);
-  const kept = dtoStemsOf(
-    root,
-    dir,
-    filesUnder(root, `${dir}/tools`).filter((path) => path.endsWith(".tool.ts") && !tools.includes(path)),
-  );
-  const orphans = [...dtoStemsOf(root, dir, tools)].filter((stem) => !kept.has(stem));
-  const tests = tools.map((path) => placeTests(root, [{ path: path.replace(/\.ts$/u, ".test.ts"), content: "" }])[0]?.path ?? "");
-  return [...tools, ...tests, ...orphans.map((stem) => `${dir}/dto/${stem}.dto.ts`)].filter(
-    (path) => path !== "" && existsSync(join(root, path)),
-  );
 }
 
 /** The agent that has the tools generated for the client: the file that imports one of them. */

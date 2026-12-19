@@ -10,7 +10,13 @@ import {
   type JsonRpcHandler,
 } from "./stdio-jsonrpc.js";
 import { confinedCwd, escapes, realRoot } from "./confine.js";
-import { argvOf, problemsOf, toolEntriesOf, type ToolEntry } from "./tool-schemas.js";
+import {
+  argvOf,
+  problemsOf,
+  READ_ONLY_VCR,
+  toolEntriesOf,
+  type ToolEntry,
+} from "./tool-schemas.js";
 
 /**
  * The MCP server of `agboss mcp-cli` (#1625): initialize, ping, `tools/list` and `tools/call` over the tools
@@ -102,6 +108,15 @@ async function callTool(
   };
 }
 
+/** A fresh copy of the trusted environment; for a restricted command (a read-only server) the cassette mode is replay and no target is set. */
+function callEnv(trusted: NodeJS.ProcessEnv, entry: ToolEntry): NodeJS.ProcessEnv {
+  const env = { ...trusted };
+  if (!entry.restricted) return env;
+  env.AGBOSS_VCR_MODE = READ_ONLY_VCR;
+  delete env.AGBOSS_VCR_TARGETS;
+  return env;
+}
+
 async function runIn(
   options: McpServerOptions,
   trusted: NodeJS.ProcessEnv,
@@ -116,8 +131,8 @@ async function runIn(
       stdout: { write: (text: string) => (stdout += text) },
       stderr: { write: (text: string) => stderr.write(text) },
       // a fresh copy per call: the project's .env a call loads is in no other call and never in the trusted env
-      env: { ...trusted },
-      trustedEnv: { ...trusted },
+      env: callEnv(trusted, entry),
+      trustedEnv: callEnv(trusted, entry),
       cwd,
       stdinIsTTY: false,
       ...(options.io.registerTypeScript === undefined
