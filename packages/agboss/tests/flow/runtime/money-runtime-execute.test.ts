@@ -52,6 +52,26 @@ describe("#1366: the error a stopped run ends with", () => {
 
     expect(outcomeError(handedOver, undefined)).toBe(handedOver);
   });
+
+  it("#1700 a run a pause aborted after it failed ends with that failure, never as cancelled or paused", () => {
+    const controller = new AbortController();
+    const pause = new ExecutionPausedError();
+    controller.abort(pause);
+    const declined = new Error("declined");
+
+    expect(outcomeError(pause, controller.signal, declined)).toBe(declined);
+    expect(outcomeError(pause, controller.signal)).toBe(pause);
+  });
+
+  it("#1700 a hand-over still wins over a failure before the pause", () => {
+    const controller = new AbortController();
+    const reason = stopping();
+    controller.abort(reason);
+
+    expect(outcomeError(new Error("AbortError"), controller.signal, new Error("declined"))).toBe(
+      reason,
+    );
+  });
 });
 
 describe("#1366: the record of a run that failed", () => {

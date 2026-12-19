@@ -64,6 +64,21 @@ function paused(app: AnyTenantApp, tag: string, threadId: string): void {
   );
 }
 
+/** `app.unpause` of a thread in the background (#1700): its end is an event under the call's tag. */
+function unpaused(app: AnyTenantApp, tag: string, threadId: string): void {
+  app.unpause(threadId).then(
+    () => {
+      sendToTest({ kind: "event", event: { type: "unpaused", tag } });
+    },
+    (error: unknown) => {
+      sendToTest({
+        kind: "event",
+        event: { type: "unpause-failed", tag, error: error instanceof Error ? error.name : "" },
+      });
+    },
+  );
+}
+
 /** `app.reassignPause` in the background (#946): its end is an event under the call's tag. */
 function reassigned(app: AnyTenantApp, tag: string, pauseId: string, assignee: string): void {
   app.reassignPause({ pauseId, assignees: [assignee], channel: FaultPauseDeputyChannel }).then(
@@ -77,13 +92,17 @@ function reassigned(app: AnyTenantApp, tag: string, pauseId: string, assignee: s
   );
 }
 
-/** A resume (#959), a cancel (#941) or a reassignment (#946) of a pause or a thread, started in the background; its tag. */
+/** A resume (#959), a cancel (#941), a pause (#1694), an unpause (#1700) or a reassignment (#946), started in the background; its tag. */
 function calledInBackground(
   app: AnyTenantApp,
-  command: Extract<PodCommand, { readonly op: "resume" | "cancel" | "pause" | "reassign" }>,
+  command: Extract<
+    PodCommand,
+    { readonly op: "resume" | "cancel" | "pause" | "unpause" | "reassign" }
+  >,
 ): string {
   if (command.op === "cancel") cancelled(app, command.tag, command.threadId);
   else if (command.op === "pause") paused(app, command.tag, command.threadId);
+  else if (command.op === "unpause") unpaused(app, command.tag, command.threadId);
   else if (command.op === "reassign")
     reassigned(app, command.tag, command.pauseId, command.assignee);
   else
@@ -101,6 +120,7 @@ export function calledDone(app: AnyTenantApp, command: PodCommand): string | und
     case "resume":
     case "cancel":
     case "pause":
+    case "unpause":
     case "reassign":
       return calledInBackground(app, command);
     default:
