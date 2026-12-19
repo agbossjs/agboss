@@ -5,7 +5,8 @@ import { historyEndOf, historyRestOf, keepExecutionRecord } from "./execution-hi
 import { cancelCauseOf } from "./cancelled-output.js";
 import { isHandedOver } from "./handed-over.js";
 import { leaseScope } from "./lease-scope.js";
-import { forgetTree, isTreeEndedWith, passEnded } from "./tree-ends.js";
+import { forgetTree, passEnded } from "./tree-ends.js";
+import { isTreeEndedWith } from "./deferred-end.js";
 import { withPauseAnswers } from "./result.js";
 import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";

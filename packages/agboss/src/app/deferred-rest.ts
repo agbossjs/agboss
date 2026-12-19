@@ -2,7 +2,8 @@ import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repos
 import { isCheckpointUnreadable } from "./checkpoint-readable.js";
 import { endedWithoutPass } from "./ended-tree.js";
 import { rootTakeOf } from "./execution-leases.js";
-import { treeEndedWith, treeOf } from "./tree-ends.js";
+import { treeOf } from "./tree-ends.js";
+import { treeEndedWith } from "./deferred-end.js";
 import type { HeldPass, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { ExecutionOutput } from "./types.js";
 
