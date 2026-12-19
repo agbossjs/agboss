@@ -409,6 +409,7 @@ named: it needs an `actor`, excludes `ownerId` (`ValidationError.DtoInvalid` oth
 the thread must still exist in the tenant (`ExecutionError.UnknownThread`). An `actor` without `anyOwner` is no key to
 another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands (`app.liftHold`, `app.cancelHeld`) take
 the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
+`agboss threads <cancel|stop|pause|unpause> --actor <id> [--org <id>] [--any-owner]` passes them ([CLI](CLI)).
 
 ## `app.close(options?)`
 
