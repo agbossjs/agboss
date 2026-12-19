@@ -19,6 +19,7 @@ export default defineConfig({
       "tests/app/dry-run-dto.test.ts",
       "tests/app/dry-run-stores.test.ts",
       "tests/app/dry-run-tier.test.ts",
+      "tests/app/dry-run-guard.test.ts",
       "tests/app/dry-run-scope.test.ts",
       "tests/app/dry-run-service.test.ts",
       "tests/app/dry-run-step.test.ts",
