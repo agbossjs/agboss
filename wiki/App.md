@@ -280,8 +280,14 @@ worst case of each start with how each number is made up — the [check report](
 
 ## `app.simulate(Start, input, options?)` — a dry run (#1620)
 
-```ts no-check: the Start class and its generated input types belong to the reader's own workflow
-const result = await app.simulate(RefundStart, { orderId: "7" }, { mocks: { tools: { refund: { id: "r-1" } } } });
+<!-- snippet-context
+import type { App } from "@agboss/core";
+import { ChatWorkflowStart } from "./job-scout.workflow.js";
+declare const app: App;
+-->
+
+```ts
+const result = await app.simulate(ChatWorkflowStart, { text: "save the first job" }, { mocks: { tools: { "save-job": { id: "j-1" } } } });
 result.simulation.effects; // every write that was intercepted, with the key, the request and the answer (PII-masked)
 ```
 
