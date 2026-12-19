@@ -1,4 +1,8 @@
 import type { ChildPlacement } from "../flow/child-placement.js";
+import type { RemoteChildRun } from "../flow/runtime/remote/remote-child-run.js";
+import { systemClock, type Clock } from "../infrastructure/clock.js";
+import type { QueuedChildExecution } from "../infrastructure/child-execution-queue.repository.js";
+import { passTraceOf, type PassTrace } from "./frame-trace-of.js";
 import type { TraceOrigin } from "./trace-origin.js";
 import { parseTraceparent, sanitizeTracestate } from "./w3c-trace-context.js";
 
@@ -39,4 +43,15 @@ export function queuedChildOriginOf(
       },
     ],
   };
+}
+
+/** The trace a claimed queued child's steps run in: its launching step's (the worker's clock gives the wait), else its tree's. */
+export function claimedPassTraceOf(
+  run: RemoteChildRun,
+  row: QueuedChildExecution,
+  clock: Clock | undefined,
+): PassTrace {
+  const now = (clock ?? systemClock).now();
+  const origin = queuedChildOriginOf(run.traceContext, row, now, run.resume !== undefined);
+  return passTraceOf(run.initial.child.rootExecutionId, origin);
 }

@@ -31,10 +31,7 @@ import { piiKeysOf } from "../../run/stream-config.js";
 import { RunStream } from "../../run/stream/run-stream.js";
 import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import type { AppDeps } from "../app-deps.js";
-import { passTraceOf } from "../../tracing/frame-trace-of.js";
-import { queuedChildOriginOf } from "../../tracing/queued-child-link.js";
-import type { TraceOrigin } from "../../tracing/trace-origin.js";
-import { systemClock } from "../../infrastructure/clock.js";
+import { claimedPassTraceOf } from "../../tracing/queued-child-link.js";
 import { childStreamConfig } from "./queued-child-stream-config.js";
 import type { ChildRegistry } from "./child-registry.js";
 import { interruptIdsOf, resumedSpendOf } from "./queued-child-spend.js";
@@ -74,7 +71,6 @@ function runContextOf(
   registry: ChildRegistry,
   deps: AppDeps,
   { signal, lease, pii, fingerprintKeys }: ChildRunSite,
-  origin: TraceOrigin | undefined,
 ): RunContext {
   const contexts = deps.contexts ?? contextsOutsideExecution(deps.config);
   const values = run.initial.contexts;
@@ -99,7 +95,7 @@ function runContextOf(
     ...piiKeysOf(pii),
     fingerprintKeys,
     // the trace its steps carry: its launching step's, else derived from its tree (#1611)
-    trace: passTraceOf(run.initial.child.rootExecutionId, origin),
+    trace: claimedPassTraceOf(run, row, deps.clock),
     // the text of a child on another instance is recorded in its tree's stream like its parent's (#1613): the tree's root, not its own id
     ...(deps.streamRecording === undefined
       ? {}
@@ -121,19 +117,6 @@ function runContextOf(
         }),
   };
 }
-
-/** Where a claimed child's trace begins (#1611): the launching step's span as parent, linked as queued. */
-const originOfClaim = (
-  run: RemoteChildRun,
-  row: QueuedChildExecution,
-  deps: AppDeps,
-): TraceOrigin | undefined =>
-  queuedChildOriginOf(
-    run.traceContext,
-    row,
-    (deps.clock ?? systemClock).now(),
-    run.resume !== undefined,
-  );
 
 /** How a pass left the child: resting at a pause, or ended with its last state. */
 interface StreamedPass {
@@ -171,10 +154,9 @@ export async function streamed(
   row: QueuedChildExecution,
   run: RemoteChildRun,
   context: RunContext,
-  origin?: TraceOrigin,
 ): Promise<StreamedPass> {
   const { initial, resume } = run;
-  const config = childStreamConfig(childDeps, rootDeps, run, context, origin);
+  const config = childStreamConfig(childDeps, rootDeps, run, context);
   const reading = executionGraphOf(childDeps, {
     budgets: (await continuedExecutionBudgets(rootDeps, initial.budgets, initial.usage)).meter,
   });
@@ -241,9 +223,8 @@ export async function runQueuedChild(
     claimed = { deps: childDeps, row, run };
     // its steps store what they store masked by the child's chain of policies (#505, #1150)
     const site = { signal, lease, pii: chained.pii, fingerprintKeys: chained.fingerprintKeys };
-    const origin = originOfClaim(run, row, rootDeps);
-    const context = runContextOf(run, row, parts.registry, rootDeps, site, origin);
-    const { rests, last } = await streamed(childDeps, rootDeps, row, run, context, origin);
+    const context = runContextOf(run, row, parts.registry, rootDeps, site);
+    const { rests, last } = await streamed(childDeps, rootDeps, row, run, context);
     if (rests) return { end: { status: ExecutionRecordStatus.Paused } };
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };

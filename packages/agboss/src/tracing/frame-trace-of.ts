@@ -16,14 +16,17 @@ export interface PassTrace {
   readonly traceId: string;
   readonly traceFlags: number;
   readonly tracestate?: string | undefined;
+  /** Where the pass's trace began: what its root span is started with (a caller's span, its links). */
+  readonly origin?: TraceOrigin | undefined;
 }
 
 /** The trace a pass runs in: its remote parent's, else one derived from its tree's root. */
 export function passTraceOf(rootExecutionId: string, origin: TraceOrigin | undefined): PassTrace {
   const parsed = parseTraceparent(origin?.parent?.traceparent);
-  if (parsed === undefined) return { traceId: traceIdOfRoot(rootExecutionId), traceFlags: 1 };
+  if (parsed === undefined)
+    return { traceId: traceIdOfRoot(rootExecutionId), traceFlags: 1, origin };
   const tracestate = sanitizeTracestate(origin?.parent?.tracestate);
-  return { traceId: parsed.traceId, traceFlags: parsed.traceFlags, tracestate };
+  return { traceId: parsed.traceId, traceFlags: parsed.traceFlags, tracestate, origin };
 }
 
 /** What a span's context gives a frame (OpenTelemetry's `SpanContext`, read without loading it). */
