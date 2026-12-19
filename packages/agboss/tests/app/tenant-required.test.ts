@@ -97,7 +97,11 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
       const error = await rejection(call(app));
 
       expect(error).toBeInstanceOf(ValidationError.TenantRequired);
-      expect(error).toMatchObject({ code: "validation.tenant-required", operation });
+      // a dry run is an execution as far as the tenant gate goes
+      expect(error).toMatchObject({
+        code: "validation.tenant-required",
+        operation: operation === "simulate" ? "execute" : operation,
+      });
     } finally {
       await app.close();
     }

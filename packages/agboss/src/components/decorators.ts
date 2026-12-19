@@ -1,4 +1,5 @@
 import { recordOptionKeys } from "./option-keys.js";
+import { declaringFile } from "./call-site.js";
 import {
   CHANNEL_KEYS,
   INJECTABLE_KEYS,
@@ -181,7 +182,7 @@ export function Injectable<
   const D extends readonly Token[] = [],
   const TPorts extends InjectAs = readonly [],
 >(options: InjectableOptions<D, TPorts> = {}) {
-  const source = callerFile();
+  const source = declaringFile();
   return <C extends new (...args: ResolvedAll<D>) => PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "Injectable", options, INJECTABLE_KEYS);
     recordComponent(value, {
