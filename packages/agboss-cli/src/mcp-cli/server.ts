@@ -51,12 +51,15 @@ const failure = (command: string, code: string, message: string): Envelope => ({
   error: { code, exitCode: 1, message },
 });
 
+/** Whether a value is an envelope: schema 1 and a verdict. */
+const isEnvelope = (value: unknown): value is Envelope =>
+  isRecord(value) && value.schema === 1 && typeof value.ok === "boolean";
+
 /** The envelope a command wrote: stdout is one JSON object under `--json`. */
 function envelopeIn(command: string, stdout: string): Envelope {
   try {
     const parsed: unknown = JSON.parse(stdout);
-    if (isRecord(parsed) && parsed.schema === 1 && typeof parsed.ok === "boolean")
-      return parsed as Envelope;
+    if (isEnvelope(parsed)) return parsed;
   } catch {
     // falls through to the failure below
   }
