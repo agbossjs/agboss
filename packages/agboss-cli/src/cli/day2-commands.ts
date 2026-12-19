@@ -36,10 +36,9 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary: "rename a component or workflow in the source, its files, its flow and its cassettes",
     description:
       "Renames one component (agent, tool, action, router, ...) or workflow across the project in memory first: the class and every reference to it, the decorator name, the sibling prompt and test files and the relative imports, the wiring in @Application, @Workflow, @Agent and @Router, the component keys of the VCR cassettes, and the draft intent files that are not yet signed. The edited project is checked (agboss check) before a byte is written; a rename that breaks it is exit 3 and writes nothing. eval/approvals.jsonl and a signed intent file are never edited: the approvals the rename leaves stale are listed with the command that re-reviews them. Needs --dry-run (what would change) or --yes.",
-    usage:
-      "agboss rename <target> <newName> [--workflow <name>] (--dry-run | --yes) [--application <path>] [--json]",
+    usage: "agboss rename <target> <newName> (--dry-run | --yes) [--application <path>] [--json]",
     positionals: "<target> <newName> (the current and the new kebab-case name)",
-    options: [WORKFLOW, DRY_RUN, flag("yes", "apply the rename"), APPLICATION],
+    options: [DRY_RUN, flag("yes", "apply the rename"), APPLICATION],
     examples: [
       { command: "agboss rename triage-agent intake-agent --dry-run --json" },
       { command: "agboss rename triage-agent intake-agent --yes --json" },
@@ -58,10 +57,9 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     description:
       "Removes one component: unwires it from @Application, @Workflow, @Agent, @Router and the flow's side routes, and deletes its source, its prompt and a test of its own (a test that names other components stays) unless --keep-files. The edited project is checked (agboss check) before a byte is written: a removal that breaks a Path scope slot, leaves a route dangling or orphans a compensation is exit 3 (refactor.breaks-graph) with the exact problems, and nothing is written or deleted. eval/approvals.jsonl is never edited. Needs --dry-run or --yes.",
     usage:
-      "agboss remove <target> [--workflow <name>] [--keep-files] (--dry-run | --yes) [--application <path>] [--json]",
+      "agboss remove <target> [--keep-files] (--dry-run | --yes) [--application <path>] [--json]",
     positionals: "<target> (a component name, a class name, or a source file)",
     options: [
-      WORKFLOW,
       flag("keep-files", "unwire only: keep the component's source, prompt and test files"),
       DRY_RUN,
       flag("yes", "apply the removal"),
@@ -83,21 +81,22 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Testing & Eval",
     summary: "run the project's tests; one JSON envelope instead of the runner's output",
     description:
-      "Runs the project's vitest tests and reports them as an agboss envelope: per-file counts and, for each failure, the file, the test, the message and a cassette diff when a VCR cassette no longer matches. A target is a file or a glob, or a component or workflow name resolved to the tests that cover it. A component with no test is exit 7 (test.missing) and a target that is neither is exit 2. --vcr record, update and update-missing call live models; --fuzz and --chaos pass the seed and the passes to the project's tests. Exit 0 when everything passes, 7 (tests.failed) when anything fails.",
+      "Runs the project's vitest tests and reports them as an agboss envelope: per-file counts and, for each failure, the file, the test, the message and a cassette diff when a VCR cassette no longer matches. A target is a file or a glob, or a component or workflow name resolved to the tests that cover it. A component with no test is exit 7 (test.missing) and a target that is neither is exit 2. --vcr sets AGBOSS_VCR_MODE for the run: replay answers from the cassettes; record, auto, record-stale and update-missing can call live models and write cassettes into the repository. --vcr-node records only that component anew (AGBOSS_VCR_TARGETS). Exit 0 when everything passes, 7 (tests.failed) when anything fails.",
     usage:
-      "agboss test [<target…>] [--vcr <replay|record|update|update-missing>] [--vcr-node <name>] [--chaos] [--fuzz] [--seed <n>] [--timeout <ms>] [--profile <list>] [--application <path>] [--json]",
+      "agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>] [--profile <list>] [--application <path>] [--json]",
     positionals: "[<target…>] (a test file, a glob, or a component or workflow name)",
     options: [
       text(
         "vcr",
         "<mode>",
-        "the cassette mode of the run: replay (the default), record, update or update-missing",
-        { choices: ["replay", "record", "update", "update-missing"] },
+        "the cassette mode of the run: replay, record, auto, record-stale or update-missing (default: the tests' own)",
+        { choices: ["replay", "record", "auto", "record-stale", "update-missing"] },
       ),
-      text("vcr-node", "<name>", "with --vcr: re-record only this node's interactions"),
-      flag("chaos", "also run the crash-recovery passes of the tests that ask for them"),
-      flag("fuzz", "also run the compiled-graph path fuzzer of the tests that ask for it"),
-      text("seed", "<n>", "the seed of --fuzz (the run is reproducible with it)"),
+      text(
+        "vcr-node",
+        "<name>",
+        "re-record only this component's interactions (AGBOSS_VCR_TARGETS)",
+      ),
       text("timeout", "<ms>", "end the run after this many milliseconds (exit 7, tests.failed)"),
       PROFILE,
       APPLICATION,
@@ -105,20 +104,20 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     examples: [
       { command: "agboss test --json" },
       { command: "agboss test intake-agent --vcr replay --json" },
-      { command: "agboss test desk-workflow --fuzz --seed 7 --json" },
+      { command: "agboss test intake-agent --vcr update-missing --vcr-node intake-agent --json" },
     ],
     layer: "project-gate",
-    cost: "free",
+    cost: "llm",
     network: "optional",
-    mutates: "read-only",
+    mutates: "writes-repo",
     interactive: "headless",
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.gate],
     environmentVariables: [
       { name: "AGBOSS_VCR_MODE", description: "set by --vcr: the cassette mode the tests read" },
-      { name: "AGBOSS_VCR_NODE", description: "set by --vcr-node: the one node to re-record" },
-      { name: "AGBOSS_TEST_CHAOS", description: "set to 1 by --chaos" },
-      { name: "AGBOSS_TEST_FUZZ", description: "set to 1 by --fuzz" },
-      { name: "AGBOSS_TEST_SEED", description: "set by --seed: the seed of --fuzz" },
+      {
+        name: "AGBOSS_VCR_TARGETS",
+        description: "set by --vcr-node: the component to record anew",
+      },
     ],
     seeAlso: ["agboss generate test", "agboss gate run"],
   },
@@ -126,14 +125,17 @@ export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Runtime & Operations",
     summary: "every headless command of agboss as an MCP tool server on stdio",
     description:
-      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command in this process and returns its envelope. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. Runs until stdin closes.",
+      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command in this process and returns its envelope. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. Runs until stdin closes; stdout is protocol whatever --json says.",
     usage: "agboss mcp-cli [--cwd <dir>] [--remote <url>] [--read-only]",
     options: [
       text("cwd", "<dir>", "the project the tools work in (default: the current directory)"),
       text("remote", "<url>", "serve the tools of a remote control plane (not available yet)"),
       flag("read-only", "list and run only the commands that change nothing"),
     ],
-    examples: [{ command: "agboss mcp-cli --read-only" }, { command: "agboss mcp-cli --cwd ." }],
+    examples: [
+      { command: "agboss mcp-cli --read-only --json" },
+      { command: "agboss mcp-cli --cwd ." },
+    ],
     layer: "operations",
     cost: "free",
     network: "optional",

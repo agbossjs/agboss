@@ -35,6 +35,11 @@ export const DAY2_CODES: readonly CliCode[] = [
       "mcp-cli --remote needs the authenticated control plane, which this build does not have",
       "run mcp-cli on the project's own machine, without --remote",
     ],
+    [
+      "target.ambiguous",
+      "more than one component of the project answers to this name",
+      "name the source file instead: the error lists them",
+    ],
     ["mcp-cli.no-stdin", "mcp-cli has no stdin to read the client's requests from"],
   ]),
   ...of("language", [
@@ -45,7 +50,10 @@ export const DAY2_CODES: readonly CliCode[] = [
     ],
   ]),
   ...of("gate", [
-    ["tests.failed", "agboss test: a test, a cassette check or a fuzz or chaos pass failed"],
+    [
+      "tests.failed",
+      "agboss test: a test failed, a cassette no longer matches, or the run outlasted --timeout",
+    ],
     [
       "test.missing",
       "agboss test: the component has no test",

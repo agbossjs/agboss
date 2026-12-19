@@ -53,8 +53,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isId = (value: unknown): value is string | number =>
   typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
 
-/** The response to one line, or `undefined` for a notification. */
-async function respond(line: string, handle: JsonRpcHandler): Promise<Response | undefined> {
+/** The request a line says: its id (`undefined` for a notification), method and params; or the error response it is. */
+function requestOf(
+  line: string,
+):
+  | { readonly id: JsonRpcId | undefined; readonly method: string; readonly params: unknown }
+  | Response {
   let message: unknown;
   try {
     message = JSON.parse(line);
@@ -63,22 +67,33 @@ async function respond(line: string, handle: JsonRpcHandler): Promise<Response |
   }
   if (!isRecord(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string")
     return errorResponse(null, INVALID_REQUEST, "invalid request: not a JSON-RPC 2.0 request");
-  const isNotification = !("id" in message);
-  if (!isNotification && !isId(message.id))
+  if (!("id" in message)) return { id: undefined, method: message.method, params: message.params };
+  if (!isId(message.id))
     return errorResponse(null, INVALID_REQUEST, "invalid request: id is a string or a number");
-  const id = isNotification ? null : (message.id as JsonRpcId);
+  return { id: message.id, method: message.method, params: message.params };
+}
+
+/** The error response for what a handler threw. */
+function failureResponse(id: JsonRpcId, error: unknown): Response {
+  if (error instanceof JsonRpcError)
+    return errorResponse(id, error.code, error.message, error.data);
+  return errorResponse(
+    id,
+    INTERNAL_ERROR,
+    error instanceof Error ? error.message : "internal error",
+  );
+}
+
+/** The response to one line, or `undefined` for a notification. */
+async function respond(line: string, handle: JsonRpcHandler): Promise<Response | undefined> {
+  const request = requestOf(line);
+  if ("jsonrpc" in request) return request;
+  const { id, method, params } = request;
   try {
-    const result = await handle(message.method, message.params, isNotification);
-    return isNotification ? undefined : { jsonrpc: "2.0", id, result };
+    const result = await handle(method, params, id === undefined);
+    return id === undefined ? undefined : { jsonrpc: "2.0", id, result };
   } catch (error) {
-    if (isNotification) return undefined;
-    if (error instanceof JsonRpcError)
-      return errorResponse(id, error.code, error.message, error.data);
-    return errorResponse(
-      id,
-      INTERNAL_ERROR,
-      error instanceof Error ? error.message : "internal error",
-    );
+    return id === undefined ? undefined : failureResponse(id, error);
   }
 }
 
