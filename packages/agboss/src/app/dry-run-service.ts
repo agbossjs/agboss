@@ -175,8 +175,8 @@ export function refuseUndeclaredServices(component: Class): void {
 const declareEffectOf = (service: string): string =>
   `${service} says nothing of its effect: declare it, @Injectable({ effect: "reads" | "writes-db" | "writes-external" | "writes-idempotent" })`;
 
-/** The services whose methods already refuse a call in a dry run. */
-const wrapped = new WeakSet<object>();
+/** What an instance carries once its methods refuse a call in a dry run (by the instance, whatever copy of this module did it). */
+const WRAPPED = Symbol.for("agboss.dryRun.refusing");
 
 /** The names of the methods of `instance`, own or inherited from a class (not `Object`'s), but its constructor. */
 function methodNamesOf(instance: object): string[] {
@@ -225,10 +225,10 @@ export function refusedUnderDryRun<T>(instance: T): T {
   const own = instance as object;
   if (
     !isUndeclaredService((Object(instance) as { constructor: Class }).constructor) ||
-    wrapped.has(own)
+    Object.hasOwn(own, WRAPPED)
   )
     return instance;
-  wrapped.add(own);
+  Object.defineProperty(own, WRAPPED, { value: true });
   const service = own.constructor.name;
   for (const name of methodNamesOf(own)) {
     if (Object.hasOwn(own, name)) {

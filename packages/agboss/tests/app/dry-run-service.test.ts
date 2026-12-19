@@ -349,11 +349,11 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
   it("AC1: given out twice it is the same service: one stand-in per method; Object's own methods are left alone", () => {
     const wide = new Wide();
     refusedUnderDryRun(wide);
-    const standIn = wide.poke;
+    const standIn = Reflect.get(wide, "poke");
 
     refusedUnderDryRun(refusedUnderDryRun(wide));
 
-    expect(wide.poke).toBe(standIn);
+    expect(Reflect.get(wide, "poke")).toBe(standIn);
     expect(Object.hasOwn(wide, "toString")).toBe(false);
     expect(Object.hasOwn(wide, "hasOwnProperty")).toBe(false);
     expect(wide.poke()).toBe("poked 1");
