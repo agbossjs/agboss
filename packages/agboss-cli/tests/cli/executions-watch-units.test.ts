@@ -9,6 +9,7 @@ import { styleText } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExecutionTimelineEvent, SequencedExecutionEvent } from "@agboss/core";
 import {
+  ComponentKind,
   HandOverReason,
   HandOverSite,
   LeaseTakeoverReason,
@@ -54,14 +55,15 @@ const CWD = mkdtempSync(join(tmpdir(), "agboss-watch-units-"));
 const ENV = { AGBOSS_SQLITE_TEST_PATH: join(CWD, "app.db") };
 const WATCH = ["executions", "watch", "e4", "--application", APPLICATION] as const;
 const STEP = { agent: "desk-agent", visit: 1, branch: "e4", attempt: 1 };
-const RECORD = {
-  component: { name: "desk-agent", kind: "agent" },
+type StepRecord = Extract<ExecutionTimelineEvent, { kind: "step-started" }>["step"];
+const RECORD = asFixture<StepRecord>({
+  component: { name: "desk-agent", kind: ComponentKind.Agent },
   nodeId: "desk-agent",
   visitNumber: 2,
   copyNumber: 1,
   idempotencyKey: "k1",
   validationAttempts: 0,
-} as const;
+});
 
 const view = (event: ExecutionTimelineEvent, second = 7): SequencedExecutionEvent => ({
   sequence: 1,
@@ -230,6 +232,14 @@ describe("a refusal is told by its code (#1613)", () => {
 beforeAll(async () => {
   const opened = await openExecutionStream(SqliteStreamApplication, { processEnv: ENV });
   const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 9, 0, second)).toISOString();
+  const eventAt = (index: number) => ({
+    at: at(index),
+    tenantId: "acme",
+    rootExecutionId: "e4",
+    executionId: "e4",
+    workflow: "w",
+    event: { kind: "text-delta" as const, step: STEP, delta: `${String(index)} ` },
+  });
   const rows = (kinds: readonly ExecutionTimelineEvent[]) =>
     kinds.map((event, index) => ({
       at: at(index),
@@ -252,7 +262,7 @@ beforeAll(async () => {
   await opened.streams.appendBatch(
     { ...tree, rootExecutionId: "e5" },
     Array.from({ length: 130 }, (_, index) => ({
-      ...rows([{ kind: "text-delta", step: STEP, delta: `${String(index)} ` }])[0]!,
+      ...eventAt(index),
       rootExecutionId: "e5",
       executionId: "e5",
     })),
@@ -269,7 +279,10 @@ afterAll(() => {
 const interruptOf = async (before: readonly NodeJS.SignalsListener[]): Promise<() => void> => {
   for (let wait = 0; wait < 200; wait += 1) {
     const found = process.listeners("SIGINT").find((one) => !before.includes(one));
-    if (found !== undefined) return () => found("SIGINT");
+    if (found !== undefined)
+      return () => {
+        found("SIGINT");
+      };
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error("the command listened for no Ctrl+C");

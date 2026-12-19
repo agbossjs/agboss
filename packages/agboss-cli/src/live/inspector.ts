@@ -114,7 +114,7 @@ function answer(
   request: IncomingMessage,
   response: ServerResponse,
 ): void {
-  const url = new URL(`${request.url}`, "http://127.0.0.1");
+  const url = new URL(String(request.url), "http://127.0.0.1");
   const refusal = refusalOf(request, url, settings.port, settings.token);
   if (refusal !== undefined) {
     refuse(response, refusal[0], refusal[1]);

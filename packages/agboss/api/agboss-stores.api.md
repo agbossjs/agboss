@@ -1571,7 +1571,7 @@ export type ExecutionTimelineEvent = {
     readonly kind: "step-ended";
     readonly step: StepRecord;
     readonly decision?: string;
-    readonly costUsd: number;
+    readonly costUsd?: number;
     readonly durationMs: number;
     readonly errorCode?: string;
 } | {

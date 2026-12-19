@@ -32,8 +32,7 @@ export function settledOf(text: string, mask: (text: string) => string, isEnd: b
   if (isEnd) return { masked: mask(text), rest: "" };
   const limit = text.length - LOOKAHEAD;
   const isForced = text.length > WINDOW_CAP;
-  // Stryker disable next-line EqualityOperator: a cut at 0 settles nothing, as no cut does
-  for (let at = limit; at > 0; at -= 1) {
+  for (let at = limit; at >= 1; at -= 1) {
     const before = text.charAt(at - 1);
     // only after a whitespace, unless the window outgrew its cap: then any safe cut will do
     if (!isForced && !/\s/u.test(before)) continue;

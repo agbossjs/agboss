@@ -2879,6 +2879,7 @@ export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 
 // @public
 export interface EndEvent<U> extends NodeEvent {
+    readonly costUsd?: number;
     // (undocumented)
     readonly name: string;
     // (undocumented)
@@ -4251,7 +4252,7 @@ export type ExecutionTimelineEvent = {
     readonly kind: "step-ended";
     readonly step: StepRecord;
     readonly decision?: string;
-    readonly costUsd: number;
+    readonly costUsd?: number;
     readonly durationMs: number;
     readonly errorCode?: string;
 } | {

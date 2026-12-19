@@ -175,6 +175,15 @@ describe("the cap of what waits for a sentence's end (#1613 AC2)", () => {
 });
 
 describe("the window of the text mask (#1613 AC2)", () => {
+  it("a whitespace at the very start is a cut: one character settles when the window just allows it", () => {
+    const text = ` ${"x".repeat(LOOKAHEAD)}`;
+
+    expect(settledOf(text, (found) => found, false)).toEqual({
+      masked: " ",
+      rest: "x".repeat(LOOKAHEAD),
+    });
+  });
+
   it("a text that is done is all settled and nothing waits", () => {
     expect(settledOf("hello world", (text) => text, true)).toEqual({
       masked: "hello world",

@@ -121,8 +121,12 @@ const withHost = (
       },
       (response) => {
         let body = "";
-        response.on("data", (chunk: Buffer) => (body += chunk.toString()));
-        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+        response.on("data", (chunk: Buffer) => {
+          body += chunk.toString();
+        });
+        response.on("end", () => {
+          resolve({ status: response.statusCode ?? 0, body });
+        });
       },
     );
     call.on("error", reject);
@@ -387,14 +391,20 @@ describe("starting and stopping (#1613)", () => {
       headers: { authorization: `Bearer ${inspector.token}` },
     });
     const reading = following.text().catch(() => "closed");
-    await vi.waitFor(() => expect(passed.length).toBeGreaterThan(0));
+    await vi.waitFor(() => {
+      expect(passed.length).toBeGreaterThan(0);
+    });
 
     const closing = inspector.close();
 
     await expect(
       Promise.race([
         closing.then(() => "closed"),
-        new Promise((r) => setTimeout(() => r("hung"), 5000)),
+        new Promise((r) => {
+          setTimeout(() => {
+            r("hung");
+          }, 5000);
+        }),
       ]),
     ).resolves.toBe("closed");
     await reading;
