@@ -13,7 +13,6 @@ import { THREADS_COMMAND } from "./threads-commands.js";
 import { STEER_COMMAND } from "./steer.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
-import { EXECUTIONS_COMMAND } from "./executions-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
 import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
