@@ -12,6 +12,7 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
+import type { PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 
@@ -130,6 +131,7 @@ export abstract class ExecutionRecordRepository {
     threadId: string,
     keepLatest: number,
     compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ): Promise<number>;
   /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank

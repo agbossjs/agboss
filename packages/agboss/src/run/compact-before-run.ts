@@ -66,6 +66,7 @@ export async function memoryBeforeRun<TName extends string>(
       run.threadId,
       kept,
       plan.compactions.map(({ name }) => name),
+      deps.isRunPinned,
     );
   return { ...(await threadMemoryOf(deps, thread)), ...compacted };
 }

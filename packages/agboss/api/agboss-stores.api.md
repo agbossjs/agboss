@@ -1429,7 +1429,7 @@ export abstract class ExecutionRecordRepository {
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract ping(): Promise<void>;
-    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[]): Promise<number>;
+    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -2825,6 +2825,12 @@ export enum PiiKeyPurpose {
     Pseudonym = "agboss/pii/pseudonym/v2",
     SteerSeal = "agboss/pii/steer-seal/v1"
 }
+
+// @public
+export type PinnedRun = (tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+}) => Promise<boolean>;
 
 // @public
 export interface PlannedNotice {

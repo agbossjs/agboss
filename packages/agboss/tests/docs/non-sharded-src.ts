@@ -310,6 +310,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/storage/standalone-storage.ts"],
   ),
   ...reviewed(
+    "the clocks and the pin of an unsettled A2A task's Turn a workflow's deps keep (#1661): a spread of two existing parts into the deps; the pin itself is in the sharded a2a-task-pin and covered by tests/a2a/server/a2a-payment-grade.test.ts",
+    ["src/app/run-parts.ts"],
+  ),
+  ...reviewed(
     "the application's rules read off its assembled workflows (#1661): only lists the three families — the `runTtl` rules (run-ttl, assembly-rules), the idempotency-key rule and the carrier rules — each decided in its own file; covered by tests/flow/analyse/run-ttl-rules.test.ts and the assembly tests of the other two",
     ["src/application/assembled-rules.ts"],
   ),

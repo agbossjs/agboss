@@ -14,7 +14,7 @@ import type { OutdatedValueRecord, ScopeRecords } from "../flow/runtime/records.
 import type { GraphDeps } from "../graph/deps.js";
 import type { Compacted } from "./compaction.js";
 import type { WaitingPause } from "../pause/index.js";
-import type { TurnRecords } from "../turns/index.js";
+import type { PinnedRun, TurnRecords } from "../turns/index.js";
 import type { ExecutionTracing } from "../tracing/index.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import type { ModelProviderType } from "../models/model-provider.decorator.js";
@@ -31,6 +31,11 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
    */
   readonly budgets?: ApplicationBudgets | undefined;
   readonly turns: TurnRecords;
+  /**
+   * Whether something besides the Turn still reads a run's outcome from it (an A2A task not settled, #1661): the sliding
+   * window of an active thread keeps that Turn. Absent = nothing does.
+   */
+  readonly isRunPinned?: PinnedRun | undefined;
   /** The application's log: what reports a failed `onStream` listener (#1008); none for a workflow on its own. */
   readonly log?: FrameworkLog | undefined;
   /** Optional tracing (e.g. local Langfuse); runs are identical without it. */

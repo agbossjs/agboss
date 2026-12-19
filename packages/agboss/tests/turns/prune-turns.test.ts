@@ -128,3 +128,73 @@ describe("#1661 AC3: pruneThreadTurns", () => {
     );
   });
 });
+
+describe("#1661 AC3: a run something else still reads its outcome from is pinned", () => {
+  const isIn = (pinned: readonly string[], asked: string[] = []) => {
+    return (tree: { tenantId: string; rootExecutionId: string }): Promise<boolean> => {
+      expect(tree.tenantId).toBe("default");
+      asked.push(tree.rootExecutionId);
+      return Promise.resolve(pinned.includes(tree.rootExecutionId));
+    };
+  };
+
+  it("AC3: a pinned Turn stays, the others go, and only the Turns due are asked about", async () => {
+    const { store, thread } = await threadOf([
+      "answered",
+      "failed",
+      "answered",
+      "answered",
+      "answered",
+    ]);
+    const asked: string[] = [];
+
+    const removed = await store.pruneThreadTurns("default", thread, 2, [], isIn(["run-t2"], asked));
+
+    expect(removed).toBe(2);
+    expect(await tasksOf(store, thread)).toEqual(["t2", "t4", "t5"]);
+    expect(asked.toSorted()).toEqual(["run-t1", "run-t2", "run-t3"]);
+  });
+
+  it("AC3: a Turn that was pinned goes at the next prune once it is not", async () => {
+    const { store, thread } = await threadOf(["answered", "answered", "answered", "answered"]);
+    const pinned = ["run-t1"];
+
+    await store.pruneThreadTurns("default", thread, 1, [], isIn(pinned));
+    expect(await tasksOf(store, thread)).toEqual(["t1", "t4"]);
+    pinned.length = 0;
+    const removed = await store.pruneThreadTurns("default", thread, 1, [], isIn(pinned));
+
+    expect(removed).toBe(1);
+    expect(await tasksOf(store, thread)).toEqual(["t4"]);
+  });
+
+  it("AC3: nobody is asked when the window removes nothing, and a Turn of no run is removed unasked", async () => {
+    const store = createSqliteTurnStore(":memory:", () => new Date());
+    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
+    await store.append({ ...turn(thread, "t1"), runId: null });
+    await store.append(turn(thread, "t2"));
+    const asked: string[] = [];
+
+    expect(await store.pruneThreadTurns("default", thread, 2, [], isIn([], asked))).toBe(0);
+    const removed = await store.pruneThreadTurns("default", thread, 1, [], isIn([], asked));
+
+    expect(removed).toBe(1);
+    expect(asked).toEqual([]);
+    expect(await tasksOf(store, thread)).toEqual(["t2"]);
+  });
+
+  it("AC3: a backlog of a thousand Turns is pruned, the pinned ones of it kept", async () => {
+    const store = createSqliteTurnStore(":memory:", () => new Date());
+    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
+    for (let index = 1; index <= 1_103; index += 1)
+      await store.append(turn(thread, `t${String(index)}`));
+    const pinned = ["run-t3", "run-t500", "run-t501", "run-t1000", "run-t1100"];
+
+    const removed = await store.pruneThreadTurns("default", thread, 2, [], isIn(pinned));
+
+    expect(removed).toBe(1_101 - pinned.length);
+    expect((await tasksOf(store, thread)).toSorted()).toEqual(
+      ["t1000", "t1100", "t1102", "t1103", "t3", "t500", "t501"].toSorted(),
+    );
+  });
+});

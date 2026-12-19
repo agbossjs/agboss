@@ -35,6 +35,7 @@ import {
   type TurnTree,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
+import type { PinnedRun } from "../turns/index.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
@@ -136,8 +137,9 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
     threadId: string,
     keepLatest: number,
     compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ): Promise<number> {
-    return this.store.pruneThreadTurns(tenantId, threadId, keepLatest, compactions);
+    return this.store.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
   }
   get builds(): BuildStore {
     return this.store;

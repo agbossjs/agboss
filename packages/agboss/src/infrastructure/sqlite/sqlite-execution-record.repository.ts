@@ -21,6 +21,7 @@ import {
   type TurnOutcome,
 } from "../../turns/index.js";
 import type { BuildStore } from "../../turns/index.js";
+import type { PinnedRun } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
@@ -175,8 +176,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     threadId: string,
     keepLatest: number,
     compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ): Promise<number> {
-    return this.#records.pruneThreadTurns(tenantId, threadId, keepLatest, compactions);
+    return this.#records.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
   }
 
   summaryCount(tenantId: string, threadId: string, compaction: string): Promise<number> {

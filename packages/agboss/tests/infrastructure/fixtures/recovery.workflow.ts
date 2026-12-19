@@ -1,3 +1,4 @@
+import { Window1Memory } from "../../helpers/window-memory.js";
 import type { Page } from "../../../src/app/page.js";
 import { until } from "../../helpers/until.js";
 import { OwnerToolApproval } from "../../flow/fixtures/owner-approval.fixture.js";
@@ -20,7 +21,6 @@ import {
   type ExecutionLease,
   type ExecutionResumeEvent,
   inline,
-  Memory,
   Ttl,
 } from "../../../src/index.js";
 import { ApplicationContext, Clock } from "../../../src/index.js";
@@ -318,16 +318,6 @@ export class OrderWorkflowStart {}
 @WorkflowFinish({ name: "receipt-workflow-finish", description: "The receipt", output: ReceiptDto })
 export class ReceiptWorkflowFinish {}
 
-/** A window of one turn that keeps every turn of the thread (a task's failure is read from its turn however many follow). */
-@Memory({
-  name: "recovery-memory",
-  description: "Remembers one turn in full, keeps every turn",
-  ttl: days(3650),
-  maxKeptTurns: Ttl.Forever,
-  uncompactedTurns: 1,
-})
-export class RecoveryMemory {}
-
 @Workflow({
   name: "recovery-workflow",
   version: "1.0.0",
@@ -337,7 +327,7 @@ export class RecoveryMemory {}
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 8 },
   },
-  memory: RecoveryMemory,
+  memory: Window1Memory,
   flow: [onStart(OrderWorkflowStart)
     .toAgent(Clerk)
     .toFinish(ReceiptWorkflowFinish)],

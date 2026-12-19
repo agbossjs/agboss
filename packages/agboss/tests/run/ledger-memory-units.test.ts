@@ -5,7 +5,7 @@ import { usd } from "../../src/units/index.js";
  * of a compaction.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { memoryPlanOf } from "../../src/memory/plan.js";
+import { keptTurnsOf, memoryPlanOf } from "../../src/memory/plan.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import { compactDue } from "../../src/run/compaction.js";
 import { memoryBeforeRun } from "../../src/run/compact-before-run.js";
@@ -124,5 +124,55 @@ describe("#1366: memory before a new execution", () => {
       usage: [record(0.5)],
       compacted: [{ memory: "c1" }],
     });
+  });
+});
+
+describe("#1661: the window of an active thread, pruned before a new execution", () => {
+  const run = {
+    tenantId: "tenant-1",
+    threadId: "thread-1",
+    isNewThread: false,
+    budgetUsd: 2,
+    budgetTokensLeft: Number.POSITIVE_INFINITY,
+    callbacks: [],
+    record: vi.fn(),
+    inFrame: vi.fn(),
+  } as never;
+
+  it("prunes to the kept turns, past the compactions' summaries and what a task pins; a workflow that keeps all prunes nothing", async () => {
+    const pruneThreadTurns = vi.fn(() => Promise.resolve(0));
+    const isRunPinned = vi.fn(() => Promise.resolve(true));
+    const deps = {
+      config: { name: "c" },
+      memories: { name: "k" },
+      turns: { pruneThreadTurns },
+      isRunPinned,
+    } as never;
+    vi.mocked(memoryPlanOf).mockReturnValue({
+      compactions: [{ name: "c1" }, { name: "c2" }],
+    } as never);
+    vi.mocked(threadMemoryOf).mockResolvedValue({ history: [], memory: {} });
+    vi.mocked(compactDue).mockResolvedValue({ usage: [], compacted: [] });
+    vi.mocked(keptTurnsOf).mockReturnValue(7);
+
+    await memoryBeforeRun(deps, run);
+
+    expect(pruneThreadTurns).toHaveBeenCalledWith(
+      "tenant-1",
+      "thread-1",
+      7,
+      ["c1", "c2"],
+      isRunPinned,
+    );
+    expect(keptTurnsOf).toHaveBeenCalledWith(
+      { compactions: [{ name: "c1" }, { name: "c2" }] },
+      { name: "k" },
+    );
+    vi.mocked(keptTurnsOf).mockReturnValue(undefined);
+    pruneThreadTurns.mockClear();
+
+    await memoryBeforeRun(deps, run);
+
+    expect(pruneThreadTurns).not.toHaveBeenCalled();
   });
 });

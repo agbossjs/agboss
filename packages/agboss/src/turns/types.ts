@@ -158,6 +158,12 @@ export type EndedRun = (tree: {
   readonly rootExecutionId: string;
 }) => Promise<boolean>;
 
+/** Whether something other than the Turn still reads the outcome of a run from it (`true`): the Turn is then kept. */
+export type PinnedRun = (tree: {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+}) => Promise<boolean>;
+
 /** The execution tree a root's Turn is the record of: its tenant and its run (the root's id). */
 export interface TurnTree {
   readonly tenantId: string;
@@ -236,13 +242,16 @@ export interface TurnStore extends MemoryStore, BuildStore {
   /**
    * Removes the ended Turns (`answered`, `failed`, `cancelled`, `stopped`, `guarded`) older than the newest
    * `keepLatest` of an active thread (#1661), never one that is `running`, `paused` or `queued`, and never one
-   * a compaction of `compactions` (memory names) has not summarised yet. The number removed.
+   * a compaction of `compactions` (memory names) has not summarised yet, and never one of a run `isPinned` answers
+   * `true` for (asked before the removal; a Turn that ended is final, so the answer cannot go stale the other way).
+   * The number removed.
    */
   readonly pruneThreadTurns: (
     tenantId: string,
     threadId: string,
     keepLatest: number,
     compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ) => Promise<number>;
   /** The thread's status history (#1341d), oldest first: written in the transaction of each status change. */
   readonly statusHistory: (thread: {

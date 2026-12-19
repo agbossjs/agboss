@@ -114,7 +114,7 @@ function turnStoreOn(
     ...memoryMethods(db, now),
     ...buildMethods(db, now),
     ...idleThreadMethods(db, log, served),
-    ...pruneMethods(db),
+    ...pruneMethods(db, served),
     onDatabase: (work) => work(db),
     statusHistory: (thread) => Promise.resolve(log.historyOf(thread)),
     forgetStatusHistory: (tenantId, threadId) => {

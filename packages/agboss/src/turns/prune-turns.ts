@@ -1,6 +1,8 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import { placeholders } from "./schema.js";
+import type { ServedStatements } from "./idle-threads.js";
+import { AT_ONCE } from "./idle-threads.js";
 import type { TurnStore } from "./types.js";
 
 /**
@@ -39,24 +41,53 @@ function olderThanNewest(
   return row === undefined ? 0 : Position.parse(row).seq;
 }
 
-export function pruneMethods(db: DatabaseSync): Pick<TurnStore, "pruneThreadTurns"> {
+const Due = z.object({ seq: z.number(), run_id: z.string().nullable() });
+
+/** The ended Turns of the thread at or below `limit`, oldest first: what a prune may remove. */
+const dueOf = (db: DatabaseSync, tenantId: string, threadId: string, limit: number) =>
+  db
+    .prepare(
+      `SELECT rowid AS seq, run_id FROM terns WHERE tenant_id = ? AND thread_id = ? AND rowid <= ?
+       AND status IN (${placeholders(ENDED_STATUSES.length)}) ORDER BY rowid`,
+    )
+    .all(tenantId, threadId, limit, ...ENDED_STATUSES)
+    .map((row) => Due.parse(row));
+
+/** Removes the Turn at `seq` if it is still ended (one that moved since is left); how many went, 0 or 1. */
+function removed(db: DatabaseSync, tenantId: string, threadId: string, seq: number): number {
+  const args: SQLInputValue[] = [tenantId, threadId, seq, ...ENDED_STATUSES];
+  const { changes } = db
+    .prepare(
+      `DELETE FROM terns WHERE tenant_id = ? AND thread_id = ? AND rowid = ?
+       AND status IN (${placeholders(ENDED_STATUSES.length)})`,
+    )
+    .run(...args);
+  return Number(changes);
+}
+
+export function pruneMethods(
+  db: DatabaseSync,
+  served: ServedStatements = AT_ONCE,
+): Pick<TurnStore, "pruneThreadTurns"> {
   return {
-    pruneThreadTurns: (tenantId, threadId, keepLatest, compactions = []) => {
+    pruneThreadTurns: async (tenantId, threadId, keepLatest, compactions = [], isPinned) => {
       if (!Number.isInteger(keepLatest) || keepLatest < 1)
-        return Promise.reject(new RangeError("keepLatest is a whole number from 1"));
+        throw new RangeError("keepLatest is a whole number from 1");
       // a Turn a compaction has not summarised yet is still to be read by it: never removed
-      const limit = Math.min(
-        olderThanNewest(db, tenantId, threadId, keepLatest),
-        ...compactions.map((memory) => coveredBy(db, tenantId, threadId, memory)),
+      const limit = await served(() =>
+        Math.min(
+          olderThanNewest(db, tenantId, threadId, keepLatest),
+          ...compactions.map((memory) => coveredBy(db, tenantId, threadId, memory)),
+        ),
       );
-      const args: SQLInputValue[] = [tenantId, threadId, limit, ...ENDED_STATUSES];
-      const { changes } = db
-        .prepare(
-          `DELETE FROM terns WHERE tenant_id = ? AND thread_id = ? AND rowid <= ?
-           AND status IN (${placeholders(ENDED_STATUSES.length)})`,
-        )
-        .run(...args);
-      return Promise.resolve(Number(changes));
+      const due = await served(() => dueOf(db, tenantId, threadId, limit));
+      let total = 0;
+      for (const { seq, run_id: runId } of due) {
+        // a Turn something else still reads its outcome from (an A2A task not settled) is kept
+        if (runId !== null && (await isPinned?.({ tenantId, rootExecutionId: runId }))) continue;
+        total += await served(() => removed(db, tenantId, threadId, seq));
+      }
+      return total;
     },
   };
 }

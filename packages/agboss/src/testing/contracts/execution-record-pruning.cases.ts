@@ -98,6 +98,28 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
       expect(await first.pruneThreadTurns("default", thread, 1, ["never-ran-memory"])).toBe(0);
     },
   },
+  {
+    name: "a record of a run the caller pins stays, and only the due ones are asked about; unpinned, it goes at the next look",
+    run: async ({ first, second }) => {
+      const { thread } = await threadOf(first, [ANSWERED, ANSWERED, ANSWERED, ANSWERED, ANSWERED]);
+      const pinned = new Set(["t1"]); // a run is named by its task here
+      const asked: string[] = [];
+      const isPinned = (tree: { tenantId: string; rootExecutionId: string }) => {
+        expect(tree.tenantId).toBe("default");
+        asked.push(tree.rootExecutionId);
+        return Promise.resolve(pinned.has(tree.rootExecutionId));
+      };
+
+      const removed = await second.pruneThreadTurns("default", thread, 2, [], isPinned);
+
+      expect(removed).toBe(2);
+      expect(await tasks(first, thread)).toEqual(["t1", "t4", "t5"]);
+      expect(asked.toSorted()).toEqual(["t1", "t2", "t3"]);
+      pinned.clear();
+      expect(await second.pruneThreadTurns("default", thread, 2, [], isPinned)).toBe(1);
+      expect(await tasks(first, thread)).toEqual(["t4", "t5"]);
+    },
+  },
 ];
 
 /** The contract of `pruneThreadTurns` for a record store of the core's own or your own. */

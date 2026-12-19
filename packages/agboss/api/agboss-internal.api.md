@@ -46,6 +46,7 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 // @public
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
     readonly budgets?: ApplicationBudgets | undefined;
+    readonly isRunPinned?: PinnedRun | undefined;
     readonly log?: FrameworkLog | undefined;
     readonly modelProviders?: readonly ModelProviderType[] | undefined;
     readonly ownFileRedactor?: Class | undefined;
