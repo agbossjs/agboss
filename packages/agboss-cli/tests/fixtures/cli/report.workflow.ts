@@ -21,8 +21,7 @@ import { Text } from "../../../../agboss/src/dto/index.js";
 import type { Usd } from "../../../../agboss/src/units/index.js";
 import { onStart, toWorkflow } from "../../../../agboss/tests/flow/fixtures/paths.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
-import { seconds } from "@agboss/core/units";
-
+import { days, seconds } from "@agboss/core/units";
 /** One item of the batch. */
 export class ReportItemDto {
   @Text({ prompt: "the item" })
@@ -69,7 +68,7 @@ export class ItemReportWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "item-report-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ItemReportWorkflowStart)
       .toAgent(ItemReporterAgent)
@@ -120,7 +119,7 @@ export class BatchReportWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "batch-report-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(BatchReportWorkflowStart)
       .toAction(PickItemsAction)

@@ -25,7 +25,7 @@ import {
 } from "../../flow/fixtures/replies.fixture.js";
 import { Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 const applicationOver = async (...workflows: Class[]) => {
   @Application({
@@ -58,6 +58,7 @@ const perItemWorkflow = (name: string, options: { takeFirst: number; maxConcurre
     defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "2.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(Start)
@@ -123,6 +124,7 @@ describe("#1366: the launch of a child in the tree", () => {
       defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
       name: "grand-workflow",
       version: "3.1.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(GrandStart).toWorkflow(TreasuryDeskWorkflow).toFinish(GrandFinish)],
     })

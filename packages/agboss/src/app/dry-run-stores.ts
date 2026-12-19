@@ -6,6 +6,7 @@ import type { EndedTree } from "../infrastructure/execution-audit-log.repository
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type {
   BuildStore,
+  PinnedRun,
   NewSummary,
   NewThread,
   NewTurn,
@@ -148,6 +149,17 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
       (await this.overlay.findByTenantIdAndRunId(tenantId, runId)) ??
       (await this.production.findByTenantIdAndRunId(tenantId, runId))
     );
+  }
+
+  pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+    isPinned?: PinnedRun,
+  ): Promise<number> {
+    // the overlay's own turns only: production's are never removed by a dry run
+    return this.overlay.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
   }
 
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {

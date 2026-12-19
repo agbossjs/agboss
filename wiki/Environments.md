@@ -59,6 +59,7 @@ stands for, a secret a `Secret`. Components read it through the constructor, nev
 
 <!-- snippet-context
 import { Application, Budget, BudgetScope, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart, type BudgetHandler } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { usd, type Usd } from "@agboss/core/units";
 @WorkflowStart({ name: "audit-workflow-start", description: "A request", input: WorkflowStartTextDto })
@@ -68,7 +69,7 @@ export class AuditWorkflowFinish {}
 @Workflow({
   name: "audit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AuditWorkflowStart)
       .toFinish(AuditWorkflowFinish),

@@ -14,6 +14,7 @@ import { Agent, Workflow, WorkflowFinish, WorkflowStart, inline, Ttl } from "../
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 @Agent({
   name: "greeter-agent",
@@ -37,6 +38,7 @@ class GreetWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "greet-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(GreetWorkflowStart).toAgent(GreeterAgent).toFinish(GreetWorkflowFinish)],
 })
@@ -46,6 +48,7 @@ class GreetWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "other-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(GreetWorkflowStart).toAgent(GreeterAgent).toFinish(GreetWorkflowFinish)],
 })

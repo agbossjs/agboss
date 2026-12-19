@@ -6,6 +6,7 @@ import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { profileEnv } from "./app.env.js";
 import { built, PingFinish, PingStart } from "./profile-env.application.js";
+import { days } from "../../../../src/units/index.js";
 
 /** A tool that needs a real address to be built: on a placeholder its constructor throws. */
 @Tool({
@@ -40,6 +41,7 @@ export class FussyAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "fussy-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PingStart).toAgent(FussyAgent).toFinish(PingFinish)],
 })

@@ -20,7 +20,7 @@ import {
   RerankFailurePolicy,
   type RagRetrieval,
 } from "../../../src/rag/index.js";
-import { seconds, usd, minutes } from "../../../src/units/index.js";
+import { seconds, usd, minutes, days } from "../../../src/units/index.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "../../flow/fixtures/budgets.js";
 import { Budget, BudgetScope, type BudgetHandler } from "../../../src/budgets/budget.js";
 import type { Usd } from "../../../src/units/index.js";
@@ -172,7 +172,7 @@ export function routerApplication(
     defaults: { models: { maxTokens: 1000 } },
     name: "router-prices-workflow",
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [
       onStart(RouterStart)
         .toRouter(PricedRouter)
@@ -274,7 +274,7 @@ export function rerankerApplication(
     defaults: { models: { maxTokens: 1000 } },
     name: "rerank-prices-workflow",
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [onStart(RerankStart)
       .toAgent(ReadingAgent)
       .toFinish(RerankFinish)],

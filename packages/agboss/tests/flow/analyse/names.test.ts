@@ -9,6 +9,7 @@ import { KitWorkflowStart } from "../fixtures/kit.fixture.js";
 import { onStart } from "../fixtures/paths.js";
 import { analyseWorkflow } from "../../../src/flow/analyse/analyse.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** Names (#272 AC13; #270 AC14, S5): kind suffixes, the `Dto` suffix, unique DTO names. */
 
@@ -40,6 +41,7 @@ class CritiqueWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "offer",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAgent(ScoreSummaryAgent).toFinish(CritiqueWorkflowFinish)],
 })
@@ -69,6 +71,7 @@ class ShortlistWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "renamed-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAgent(RenamedLaterAgent).toFinish(ShortlistWorkflowFinish)],
 })
@@ -114,6 +117,7 @@ class ResultWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "clashing-dtos-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KitWorkflowStart).toAgent(SearchAgent).toFinish(ResultWorkflowFinish)],
 })

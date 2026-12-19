@@ -80,6 +80,13 @@ export interface MemoryBaseOptions {
   readonly uncompactedTurns?: UncompactedTurns;
   /** How many turns older than the window gather before they are summarised (from 1; default 1). */
   readonly turnsBetweenCompactions?: number;
+  /**
+   * The most finished `Turn` rows an active thread keeps (#1661): a whole number from 1, or `Ttl.Forever`. A turn
+   * past it that no compaction still has to read is deleted when a compaction commits and by the retention
+   * sweep, while the thread never goes idle (a symbol's thread that ticks every minute). Left out: twice the
+   * window `uncompactedTurns × 2`; a memory whose window is `TurnLimit.All` keeps every turn (`Ttl.Forever`).
+   */
+  readonly maxKeptTurns?: number | Ttl.Forever;
 }
 
 /** The options of a `@Memory` that summarises with the framework's model. */
@@ -127,6 +134,7 @@ export interface MemoryMeta {
   readonly ttl: Milliseconds | Ttl.Forever;
   readonly uncompactedTurns?: UncompactedTurns;
   readonly turnsBetweenCompactions?: number;
+  readonly maxKeptTurns?: number | Ttl.Forever;
   readonly compaction?: MemoryCompaction;
   readonly deps: readonly Token[];
   readonly source?: string;

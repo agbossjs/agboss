@@ -13,7 +13,7 @@ import {
   onStart,
 } from "../../src/index.js";
 import { Text } from "../../src/dto/index.js";
-import { Ttl } from "../../src/units/index.js";
+import { Ttl, days } from "../../src/units/index.js";
 import { testAgent, type AgentRunner } from "../../src/testing/index.js";
 
 class DraftDto {
@@ -49,6 +49,7 @@ class HistoryFinish {}
 @Workflow({
   name: "history-workflow",
   version: "0.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   // the builder's types follow a project's generated tables; this graph stands alone
   flow: [

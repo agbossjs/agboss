@@ -26,7 +26,7 @@ import { LocalModelProvider, TestDecisionsProvider } from "../../models/provider
 import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** What the judge asks its model (a provider value: the judge gets it through its `deps`). */
 export const RUBRIC = new InjectionToken<string>("RUBRIC");
@@ -89,7 +89,7 @@ export const MODEL_PROVIDERS = [TestDecisionsProvider, LocalModelProvider];
 @Workflow({
   name: "judged-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(Writer)
     .toFinish(Reply)],
@@ -135,7 +135,7 @@ export class Careless {}
 @Workflow({
   name: "modelless-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(Careless)
     .toFinish(Reply)],

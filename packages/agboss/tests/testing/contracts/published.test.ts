@@ -111,6 +111,8 @@ describe("#481 AC1: the published entry", () => {
         ...named,
         ...kit,
         "ragSourceContract",
+        "endedTreeMetadataContract",
+        "threadPruningContract",
         "effectKeyForTesting",
         "channelTransportContract",
         "FakeTransportApp",

@@ -21,7 +21,7 @@ import {
   type Tracked,
   inline,
 } from "../../../src/index.js";
-import { hours, minutes } from "../../../src/units/index.js";
+import { hours, minutes, days } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
@@ -238,7 +238,7 @@ export class CashierFinish {}
 @Workflow({
   name: "cashier-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(CashierStart)
     .toAgent(CashierAgent)
     .toFinish(CashierFinish)],
@@ -265,7 +265,7 @@ export class OrderChargedFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "charge-order-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChargeOrderStart)
     .toAction(ChargeOrderAction)
     .toFinish(OrderChargedFinish)],
@@ -290,7 +290,7 @@ export class ChargeSentFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "send-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SendChargeStart)
     .toAction(SendChargeAction)
     .toFinish(ChargeSentFinish)],
@@ -341,7 +341,7 @@ export class ChargesSentFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "send-charges-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SendChargesStart)
       .forEachItem(toAction(SendChargeAction), { takeFirst: 4 })

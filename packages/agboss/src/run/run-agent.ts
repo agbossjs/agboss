@@ -3,7 +3,7 @@ import { usd } from "../units/index.js";
 import { systemClock } from "../infrastructure/clock.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf } from "../flow/runtime/build.js";
-import { storedStartLine } from "../pii/final-output-mask.js";
+import { turnTaskOf } from "./stateless-task.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import { RunInputSchema } from "../input.js";
 import {
@@ -134,7 +134,7 @@ async function runOnce<TName extends string>(
   const spent: UsageRecord[] = [];
   const base = turnBaseOf(
     deps,
-    { runId, threadId, tenantId, task: await storedStartLine(deps, start, input) },
+    { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
     options,
   );
   let turnId: string | undefined;

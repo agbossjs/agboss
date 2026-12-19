@@ -258,6 +258,7 @@ A tool error or a denied call reaches the model as the call's result; the loop c
 <!--
 ```ts file=data.workflow.ts
 import { inline, Agent, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { RoleService } from "./roles.service.js";
 import { SecureDataTool } from "./secure-data.tool.js";
@@ -270,7 +271,7 @@ export class DataAgent {}
 @Workflow({
   name: "data-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   providers: [RoleService],
   flow: [
     onStart(DataWorkflowStart)

@@ -22,7 +22,7 @@ import { Action } from "../../src/flow/decorators/action.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
-import { Ttl, seconds } from "../../src/units/index.js";
+import { Ttl, seconds, days } from "../../src/units/index.js";
 import { onStart } from "../helpers/flow.js";
 
 @WorkflowFinish({
@@ -49,6 +49,7 @@ function problemsOf(nodes: readonly Class[], more: object = {}): string[] {
   @Workflow({
     name: `${id}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [path.toFinish(Finish)],
   })

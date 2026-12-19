@@ -15,7 +15,7 @@ import {
 } from "../../src/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { Application } from "../../src/application/application.js";
-import { kilobytes } from "../../src/units/index.js";
+import { kilobytes, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import {
@@ -61,6 +61,7 @@ export class ScoutAgent {}
 @Workflow({
   name: "scout-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ScoutStart).toAgent(ScoutAgent).toFinish(ScoutAnswer)],
   toolInterceptors: [TenantScopeToolInterceptor],
@@ -93,6 +94,7 @@ export class QuietAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "quiet-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(QuietStart).toAgent(QuietAgent).toFinish(QuietAnswer)],
 })

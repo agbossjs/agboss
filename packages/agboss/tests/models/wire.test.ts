@@ -39,6 +39,7 @@ import { handlerOf } from "./driver-handler.js";
 import { completion, providerStub } from "./stub.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 @WorkflowStart({ name: "task-workflow-start", description: "A task", input: WorkflowStartTextDto })
 class Start {}
@@ -177,6 +178,7 @@ describe("AC6: prompts are normalised at load and sent normalised", () => {
       name: "normalised-workflow",
       modelProvider: TestModelProvider,
       version: "1",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(Start).toAgent(Writer).toFinish(Finish)],
       defaults: {

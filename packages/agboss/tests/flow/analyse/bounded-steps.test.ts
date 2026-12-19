@@ -24,6 +24,7 @@ import {
 import { onAgent, onStart, toAction, toAgent } from "../fixtures/paths.js";
 import type { ComponentName } from "../../../src/flow/registry.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 const OFFER_START = "offer-workflow-start" as ComponentName;
 
@@ -65,6 +66,7 @@ function reviewWith(maxSteps: number, handled?: abstract new (...args: never[]) 
     defaults: { models: { maxTokens: 1000 } },
     name: "review-steps-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     executionLimits: { maxSteps },
     flow: reviewPaths(handled),
@@ -78,6 +80,7 @@ function offerWith(maxSteps: number) {
     defaults: { models: { maxTokens: 1000 } },
     name: "offer-steps-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     executionLimits: { maxSteps },
     flow: offerPaths,
@@ -133,6 +136,7 @@ describe("#643 AC2: what is not warned", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "review-default-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: reviewPaths(),
     })

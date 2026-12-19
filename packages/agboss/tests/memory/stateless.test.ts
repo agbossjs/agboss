@@ -21,6 +21,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
 import { Window2Memory } from "../helpers/window-memory.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 const entries: LogEntry[] = [];
 
@@ -57,6 +58,7 @@ class ChatAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "stateless-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(ChatAgent).toFinish(ChatFinish)],
 })
@@ -66,6 +68,7 @@ class StatelessWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "remembering-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(ChatAgent).toFinish(ChatFinish)],
   memory: Window2Memory,

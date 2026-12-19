@@ -191,6 +191,7 @@ all (`@ToolApproval({ respondent: PauseRespondent.Owner })`, answered by `app.re
 
 <!-- snippet-context
 import { Agent, Application, Tool, Workflow, WorkflowFinish, WorkflowStart, onStart, inline, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { DeleteUserInputDto, SlackClient, SlackUserDeletionApprovalChannel, UserDeletionToolApproval } from "./channels.js";
 export class UserDeletedDto {
@@ -206,7 +207,7 @@ export class ChatFinish {}
 @Workflow({
   name: "admin-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(AdminAgent).toFinish(ChatFinish)],
   providers: [SlackClient],
 })

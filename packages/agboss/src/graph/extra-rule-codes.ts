@@ -55,6 +55,18 @@ export type DecoratorRuleCode = "decorator.unknown-option";
  */
 export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
 
+/**
+ * `@Workflow({ runTtl })` (#1661): a workflow with no `@Memory` sets none and its application sets none
+ * (`limits.run-ttl-required`), a value that is no duration above 0, `Ttl.Forever` or `Ttl.None`
+ * (`limits.run-ttl-invalid`), `Ttl.None` beside a `@Memory` (`limits.run-ttl-conflicts-with-memory`); and the warning
+ * `retention.unbounded-storage` of a workflow whose run rows grow for ever.
+ */
+export type RunTtlRuleCode =
+  | "limits.run-ttl-required"
+  | "limits.run-ttl-invalid"
+  | "limits.run-ttl-conflicts-with-memory"
+  | "retention.unbounded-storage";
+
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
@@ -86,4 +98,5 @@ export type ExtraRuleCode =
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode
   | PiiRuleCode
+  | RunTtlRuleCode
   | StorageRuleCode;

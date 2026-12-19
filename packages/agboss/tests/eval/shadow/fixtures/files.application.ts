@@ -24,7 +24,7 @@ import {
 } from "../../../../src/models/index.js";
 import type { Class } from "../../../../src/components/injection.js";
 import { FilePolicy } from "../../../../src/files/file-policy.js";
-import { hours, minutes, seconds } from "../../../../src/units/index.js";
+import { days, hours, minutes, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { sqliteTestStorage } from "../../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
@@ -109,6 +109,7 @@ export function filesApplicationOf(transcriptionModel = "local/vision"): {
     name: "scan-reader-workflow",
     filePolicy: ScanReaderFilePolicy,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(FilesStart).toAgent(ScanReaderAgent).toFinish(FilesFinish)],
     defaults: { models: { maxTokens: 1000, temperature: 0 }, files: { transcriptionModel } },

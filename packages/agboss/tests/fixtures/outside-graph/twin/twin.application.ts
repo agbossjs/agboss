@@ -4,6 +4,7 @@ import { Ttl } from "../../../../src/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { ProbeWorkflowFinish, ProbeWorkflowStart } from "../parts.js";
+import { days } from "../../../../src/units/index.js";
 
 /**
  * #497: what a second module graph gives — the application lists a `TwinProbeWorkflow`, but another
@@ -12,6 +13,7 @@ import { ProbeWorkflowFinish, ProbeWorkflowStart } from "../parts.js";
 @Workflow({
   name: "twin-probe-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ProbeWorkflowStart).toFinish(ProbeWorkflowFinish)],
 })

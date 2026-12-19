@@ -27,7 +27,7 @@ import {
 } from "../../src/index.js";
 import { ItemDto } from "../flow/runtime/fixtures/fan-out.workflow.js";
 import { onStart } from "../helpers/flow.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 /** A value no message may carry. */
 const SECRET = "sk-live-do-not-print";
@@ -307,6 +307,7 @@ describe("[decorator.unknown-option]: @Application", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "u-asm-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(Start).toFinish(Finish)],
     })

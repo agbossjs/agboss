@@ -20,7 +20,7 @@ import { VirtualClock } from "../../src/testing/clock.js";
 import { FilePolicy } from "../../src/files/file-policy.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
 import { runInFrame } from "../../src/flow/context/frame.js";
-import { hours, kilobytes, Ttl } from "../../src/units/index.js";
+import { hours, kilobytes, Ttl, days } from "../../src/units/index.js";
 import { fileReviewFlow } from "../a2a/fixtures/files.application.js";
 import { testFrame } from "../helpers/frame.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
@@ -87,6 +87,7 @@ describe("#1316c: offloading", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "roomy-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: fileReviewFlow,
       filePolicy: Roomy,

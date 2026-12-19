@@ -149,6 +149,7 @@ const store = (): BuildStore => ({
     return Promise.resolve(pages[index] ?? { items: [] });
   },
   restingCounts: () => Promise.resolve([]),
+  forgetExecutionBuilds: () => Promise.resolve(0),
   sweepSnapshots: (application, since) => {
     calls.swept.push([application, since]);
     return Promise.resolve(0);

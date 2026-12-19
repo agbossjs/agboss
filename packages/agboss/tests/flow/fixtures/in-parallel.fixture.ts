@@ -13,7 +13,7 @@ import { ArticleDraftDto } from "./launch-dtos.js";
 import { CritiqueDto, PlanDto, ResearchDto } from "./review-dtos.js";
 import { CriticAgent, PlannerAgent, PlanResearcherAgent } from "./launch.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #1279 — `.inParallel([…])`: branches of any kind in one tuple, a branch's `.onError(E, skip())`
@@ -52,7 +52,7 @@ export class ParallelPanelWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "parallel-panel-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ParallelPanelWorkflowStart)
       .toAgent(PlannerAgent)
@@ -100,7 +100,7 @@ export class ChosenPanelWriterAgent {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "chosen-panel-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ParallelPanelWorkflowStart)
       .toAgent(PlannerAgent)

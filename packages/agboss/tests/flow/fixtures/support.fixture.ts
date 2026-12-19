@@ -16,7 +16,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onAction, onAgent, onStart, toAgent } from "./paths.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #270 — the support desk: a router, an optional loyalty offer, a finish reading `fast` or `expert`. */
 
@@ -138,7 +138,7 @@ export const supportPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "support-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: supportPaths,
 })
 export class SupportWorkflow {}

@@ -19,7 +19,7 @@ import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { BookItemAction, ConfirmBookingAction } from "./finished-undo.workflow.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /**
  * #598 — a parent's side path on its child's own error class, taken the same way on every holder:
@@ -94,7 +94,7 @@ function declineCheckOf(where: string, placement: ChildPlacement): Class {
   @Workflow({
     name: `decline-check-${where}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     placement,
     flow: [onStart(Start)
       .toAction(DeclinableChargeAction)
@@ -121,7 +121,7 @@ function declineBookingOf(where: string, placement: ChildPlacement): Class {
   @Workflow({
     name: `decline-booking-${where}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     placement,
     flow: [
       onStart(Start)
@@ -156,7 +156,7 @@ function parentOf(name: string, child: Class) {
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [
       onStart(ParentStart)
         .toWorkflow(child)

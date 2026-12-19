@@ -433,3 +433,22 @@ describe("#1620 AC1 the takeover of a thread, and the order of what is read", ()
     expect(kept).not.toHaveBeenCalled();
   });
 });
+
+describe("#1620 AC1 pruning a thread's turns", () => {
+  it("AC1: it prunes the overlay's turns only: production's keep every turn", async () => {
+    await seeded();
+    for (const run of ["run-3", "run-4", "run-5"]) {
+      await through.append(turn(run));
+      await tick();
+    }
+    const prune = vi.spyOn(overlay, "pruneThreadTurns");
+    const kept = vi.spyOn(production, "pruneThreadTurns");
+
+    const removed = await through.pruneThreadTurns(TENANT, "t-1", 1, ["m"]);
+
+    expect(prune).toHaveBeenCalledWith(TENANT, "t-1", 1, ["m"], undefined);
+    expect(kept).not.toHaveBeenCalled();
+    expect(removed).toBe(2);
+    expect(await production.lastTurns(TENANT, "t-1", 10)).toHaveLength(2);
+  });
+});

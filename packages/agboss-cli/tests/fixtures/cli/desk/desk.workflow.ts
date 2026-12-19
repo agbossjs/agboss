@@ -21,8 +21,7 @@ import {
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
-import { seconds } from "@agboss/core/units";
-
+import { days, seconds } from "@agboss/core/units";
 @WorkflowStart({
   name: "inbox-workflow-start",
   description: "A message to the inbox",
@@ -129,7 +128,7 @@ export class ScoreWorkflowFinish {}
 @Workflow({
   name: "inbox-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(InboxWorkflowStart)
     .toAction(EchoAction)
     .toFinish(EchoWorkflowFinish)],
@@ -139,7 +138,7 @@ export class InboxWorkflow {}
 @Workflow({
   name: "screening-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ScreeningWorkflowStart)
       .toAction(ScreenAction)

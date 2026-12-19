@@ -441,6 +441,7 @@ export class RejectedWorkflowFinish {}
 
 ```ts file=src/screening/workflows/screening/screening.workflow.ts
 import { Workflow, onStart, toAgent, toAction, toRouter, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { HireRouter } from "../../routers/hire/hire.router.js";
 import { SaveHireAction } from "../../actions/save-hire.action.js";
 import { CultureAgent } from "../../agents/culture/culture.agent.js";
@@ -463,7 +464,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "screening-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ScreeningWorkflowStart)
       .inParallel([toAgent(SkillsAgent), toAgent(CultureAgent)])
@@ -1022,6 +1023,7 @@ export class RentalDeclinedWorkflowFinish {}
 
 ```ts file=src/rental/workflows/rental/rental.workflow.ts
 import { Workflow, onStart, toAction, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { CancelCarAction } from "../../actions/cancel-car.action.js";
 import { ChargeDepositAction } from "../../actions/charge-deposit.action.js";
 import { ReserveCarAction } from "../../actions/reserve-car.action.js";
@@ -1039,7 +1041,7 @@ import { seconds } from "@agboss/core/units";
   defaults: { actions: { timeout: seconds(30) } },
   name: "rental-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RentalWorkflowStart)
       .toAction(ReserveCarAction)

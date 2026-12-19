@@ -9,6 +9,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { side, onStart, toAction, toFinish } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** `.onError(E, …)` right after the step that throws, one handler per class (#272 AC7). */
 
@@ -19,6 +20,7 @@ class MailError extends Error {}
   defaults: { models: { maxTokens: 1000 } },
   name: "two-handlers-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SecondKitWorkflowStart)
@@ -34,6 +36,7 @@ class TwoHandlersWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "duplicate-handler-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SecondKitWorkflowStart)
@@ -49,6 +52,7 @@ class DuplicateHandlerWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "empty-handler-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SecondKitWorkflowStart)

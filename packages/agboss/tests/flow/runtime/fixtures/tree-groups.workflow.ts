@@ -16,7 +16,7 @@ import {
   TaskWorkflow,
   treeLog,
 } from "./tree-task.workflow.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #264 PR 2 — groups of tasks, three levels deep: a group closes once its tasks are done (a parent
@@ -70,7 +70,7 @@ const groupPath = (from: typeof GroupWorkflowStart) =>
 @Workflow({
   name: "group-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [groupPath(GroupWorkflowStart)],
 })
 export class GroupWorkflow {}
@@ -82,7 +82,7 @@ export class NarrowGroupWorkflowStart {}
 @Workflow({
   name: "narrow-group-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [groupPath(NarrowGroupWorkflowStart)],
   executionLimits: { maxConcurrency: 1 },
 })
@@ -121,7 +121,7 @@ export class GroupsDoneWorkflowFinish {}
 @Workflow({
   name: "groups-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(GroupsWorkflowStart)
       .forEachItem(toWorkflow(GroupWorkflow), { takeFirst: 10, maxConcurrency: 5 })
@@ -144,7 +144,7 @@ export class NarrowGroupsWorkflowStart {}
 @Workflow({
   name: "narrow-groups-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NarrowGroupsWorkflowStart)
       .forEachItem(toWorkflow(NarrowGroupWorkflow), { takeFirst: 10, maxConcurrency: 5 })

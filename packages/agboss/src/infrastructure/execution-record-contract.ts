@@ -12,6 +12,7 @@ import type {
   TurnOutcome,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
+import type { PinnedRun } from "../turns/index.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
 import type { ExecutionRecordStatus } from "./execution-record-status.js";
 
@@ -118,6 +119,19 @@ export abstract class ExecutionRecordRepository {
   abstract deleteIdleThreads(
     cutoffs: ReadonlyMap<string, Date>,
     isEnded: EndedTree,
+  ): Promise<number>;
+  /**
+   * The sliding window of an active thread (#1661): removes the ended records (`answered`, `failed`, `cancelled`,
+   * `stopped`, `guarded`) older than the newest `keepLatest` of the thread — whether or not it ever goes idle —,
+   * never a `running`, `paused` or `queued` one, and never one a compaction in `compactions` (memory names) has not
+   * summarised yet. How many went.
+   */
+  abstract pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+    isPinned?: PinnedRun,
   ): Promise<number>;
   /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank

@@ -29,7 +29,7 @@ import { ExecutionStatus } from "../../src/app/types.js";
 import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 const offline = () => ({
   gateway: createScriptedGateway(new ScriptBook()),
@@ -56,6 +56,7 @@ class TicketWriter {}
 @Workflow({
   name: "tickets-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(TicketStart).toAgent(TicketWriter).toFinish(Reply)],
   defaults: {

@@ -1,3 +1,4 @@
+import { forgetting } from "./builds-forget.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { BuildDrift, BuildRegistration, BuildStore, LiveBuild } from "./build-types.js";
@@ -184,5 +185,6 @@ export function buildMethods(db: DatabaseSync, now: () => Date): BuildStore {
     ...ranks(db),
     ...liveness(db),
     ...buildExecutionMethods(db),
+    ...forgetting(db),
   };
 }

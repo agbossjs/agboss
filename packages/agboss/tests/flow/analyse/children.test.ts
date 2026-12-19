@@ -56,7 +56,7 @@ import {
 import { inline, Ttl } from "../../../src/index.js";
 import { PtLimitExternalTask } from "../fixtures/pause-targets.fixture.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #263 PR 1 — child workflows in the analyser: the start per edge, outputs, scope, warnings. */
 
@@ -70,6 +70,7 @@ function workflowWith(flow: Flow): abstract new () => unknown {
     defaults: { models: { maxTokens: 1000 } },
     name: `child-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })
@@ -106,6 +107,7 @@ class SoloGraderAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "solo-grade-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SoloGradeWorkflowStart).toAgent(SoloGraderAgent).toFinish(CompanyGradedWorkflowFinish),
@@ -142,6 +144,7 @@ class FallbackGradeWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "twice-grade-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TwiceGradeWorkflowStart)
@@ -167,6 +170,7 @@ class PlainCheckWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "narrowed-check-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ScopedCheckWorkflowStart).toAgent(CompanyCheckAgent),
@@ -399,6 +403,7 @@ describe("#263 AC7: the child's scope is its start input", () => {
     defaults: { models: { maxTokens: 1000 } },
     name: "isolated-grade-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(SoloGradeWorkflowStart)
@@ -464,6 +469,7 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "joined-grade-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(TwiceGradeWorkflowStart)
@@ -484,6 +490,7 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "open-side-grade-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(TwiceGradeWorkflowStart)
@@ -665,6 +672,7 @@ describe("#1271: a workflow's finishes do not mix a list with another shape", ()
     defaults: { models: { maxTokens: 1000 } },
     name: "mixed-outputs-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(MixedOutputsWorkflowStart).toFinish(MixedListWorkflowFinish),

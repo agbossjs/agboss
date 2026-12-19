@@ -16,7 +16,7 @@ import {
   UnrelatedDto,
 } from "./dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** #272 example 2a — a review loop: a node reached from two places has its own path. */
 
@@ -149,7 +149,7 @@ export const offerPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: offerPaths,
 })
 export class OfferWorkflow {}

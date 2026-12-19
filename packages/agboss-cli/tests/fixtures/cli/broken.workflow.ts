@@ -1,6 +1,7 @@
 import { Agent, Application, inline, Ttl } from "../../../../agboss/src/index.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";
 import { Workflow } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { TestAnswer, TestChat } from "../../../../agboss/tests/fixtures/test-flow/test.flow.js";
 import { onAgent, onStart } from "../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
@@ -29,7 +30,7 @@ export class Coder {}
 @Workflow({
   name: "broken-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 1000, temperature: 0, cache: true },
     router: { model: "typesafe/jev-1.13" },

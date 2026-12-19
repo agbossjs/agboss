@@ -160,7 +160,7 @@ export function refuseUndeclaredServices(component: Class): void {
 }
 
 /** The services whose methods already refuse a call in a dry run. */
-const refusing = new WeakSet<object>();
+const wrapped = new WeakSet<object>();
 
 /** The names of the methods of `instance`, own or inherited from a class (not `Object`'s), but its constructor. */
 function methodNamesOf(instance: object): string[] {
@@ -183,20 +183,24 @@ function methodNamesOf(instance: object): string[] {
  */
 export function refusedUnderDryRun<T>(instance: T): T {
   // Stryker disable next-line ConditionalExpression: equivalent: the class of a primitive is no project service, and is given as it is below
-  if (typeof instance !== "object" || instance === null || refusing.has(instance)) return instance;
+  if (typeof instance !== "object" || instance === null || wrapped.has(instance)) return instance;
   // by the instance's own class: a value or a factory is provided under a token that says nothing
-  if (!isUndeclaredService(instance.constructor)) return instance;
-  refusing.add(instance);
+  if (!isUndeclaredService(instance.constructor as Class)) return instance;
+  wrapped.add(instance);
   for (const name of methodNamesOf(instance)) {
     const original = Reflect.get(instance, name) as (...args: unknown[]) => unknown;
+    // a proxy of the function: whatever it carries (a test's mock state, a spy) is still there
+    const refusing = new Proxy(original, {
+      apply(target, thisArg: unknown, args: unknown[]): unknown {
+        if (currentDryRunScope() !== undefined) refuseSeam("service.undeclared");
+        return Reflect.apply(target, thisArg, args) as unknown;
+      },
+    });
     Object.defineProperty(instance, name, {
       configurable: true,
       enumerable: Object.hasOwn(instance, name),
       writable: true,
-      value(this: unknown, ...args: unknown[]): unknown {
-        if (currentDryRunScope() !== undefined) refuseSeam("service.undeclared");
-        return original.apply(this, args);
-      },
+      value: refusing,
     });
   }
   return instance;

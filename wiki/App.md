@@ -11,6 +11,7 @@ same `app`.
 <!--
 ```ts file=job-scout.workflow.ts
 import { inline, Agent, Workflow, WorkflowFinish, WorkflowStart, onStart, toAgent, toFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 @WorkflowStart({ name: "chat-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class ChatWorkflowStart {}
@@ -21,7 +22,7 @@ export class ShortlistAgent {}
 @Workflow({
   name: "job-scout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toAgent(ShortlistAgent)
@@ -431,6 +432,7 @@ named: it needs an `actor`, excludes `ownerId` (`ValidationError.DtoInvalid` oth
 the thread must still exist in the tenant (`ExecutionError.UnknownThread`). An `actor` without `anyOwner` is no key to
 another owner's thread (`ExecutionError.ThreadOwnerMismatch`). The held commands (`app.liftHold`, `app.cancelHeld`) take
 the `actor` too; a cancel of a held thread is then the operator's, whatever its owner.
+`agboss threads <cancel|stop|pause|unpause> --actor <id> [--org <id>] [--any-owner]` passes them ([CLI](CLI)).
 
 ## `app.close(options?)`
 

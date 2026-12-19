@@ -157,6 +157,7 @@ export const WORKFLOW_KEYS = optionKeys<WorkflowOptions>()(
     "version",
     "flow",
     "historyTtl",
+    "runTtl",
     "executionLimits",
     "defaults",
     "placement",
