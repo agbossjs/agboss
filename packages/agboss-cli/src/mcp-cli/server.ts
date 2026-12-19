@@ -56,7 +56,7 @@ function envelopeIn(command: string, stdout: string): Envelope {
   try {
     const parsed: unknown = JSON.parse(stdout);
     if (isRecord(parsed) && parsed.schema === 1 && typeof parsed.ok === "boolean")
-      return parsed as unknown as Envelope;
+      return parsed as Envelope;
   } catch {
     // falls through to the failure below
   }
