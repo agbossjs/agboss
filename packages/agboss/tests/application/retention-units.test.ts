@@ -314,4 +314,23 @@ describe("#1661: runTtl and sweepBudgetPerTick", () => {
         )[0],
       ).toContain("retention.sweepBudgetPerTick");
   });
+
+  it("the words of a sweep budget out of range say its figure and the range", () => {
+    expect(messagesOf("app", { sweepBudgetPerTick: ms(99) })).toEqual([
+      `its retention.sweepBudgetPerTick is 99 ms, outside 100 ms to 10000 ms — ${hint("sweepBudgetPerTick")}`,
+    ]);
+  });
+
+  it("Ttl.None is for runTtl alone, and a number is checked by its own field's rule, not the sweep's", () => {
+    expect(retentionViolations("app", { runTtl: Ttl.None })).toEqual([]);
+    expect(messagesOf("app", { auditLog: Ttl.None as never })).toHaveLength(1);
+    expect(messagesOf("app", { runTtl: "soon" as never })).toHaveLength(1);
+    expect(messagesOf("app", { auditLog: -5 as never })).toHaveLength(1);
+    expect(messagesOf("app", { auditLog: hours(2) })).toEqual([]);
+  });
+
+  it("a runTtl given reaches the assembled retentions, and none given leaves no key", () => {
+    expect(assembledRetentionsOf(retentionOf({ runTtl: hours(3) })).runTtl).toBe(hours(3));
+    expect(Object.keys(assembledRetentionsOf(retentionOf({})))).not.toContain("runTtl");
+  });
 });
