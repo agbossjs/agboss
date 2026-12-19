@@ -18,7 +18,6 @@ import type { PauseActor, PauseToolCallSummary } from "../channels/pause-context
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
 import type { ExecutionStreamEvent } from "../run/types.js";
-import type { OperatorCommands } from "./watch-types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";

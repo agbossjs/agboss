@@ -178,11 +178,10 @@ const each = <TStore>(
  */
 export function storeConformance(options: StoreConformanceOptions): void {
   const set = options;
-  const { stores } = set;
+  const { stores, without = [] } = set;
   const claimed = Object.entries(stores).flatMap(([key, store]) =>
     store === undefined ? [] : [key],
   );
-  const without = set.without ?? [];
   checkStoreSet({ name: set.name, claimed, without, interleavings: set.interleavings });
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);

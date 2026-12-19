@@ -15,7 +15,6 @@ import type {
   UnknownExecutionVariant,
   UnknownThreadVariant,
 } from "./run-error-facts.js";
-import type { KeyTextRule } from "../key-text-rule.js";
 import {
   cancelFencedMessageOf,
   compensationFailedMessageOf,

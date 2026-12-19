@@ -154,14 +154,13 @@ export function composeApp(
   surface: InstanceSurface,
   processEnv: NodeJS.ProcessEnv = process.env,
 ): AnyTenantApp {
-  const { stop, warnings } = surface;
+  const { stop, warnings, role = ExecutionRole.All } = surface;
   const settled = logsSettled(surface.logs);
   const [first] = workflows;
   // the assembly rejects an application without workflows
   if (first === undefined) throw new Error(`${assembled.name} has no workflows`);
   const starts = startsOf(workflows);
   const { ofThread, ofPause } = routesOf(workflows, first);
-  const role = surface.role ?? ExecutionRole.All;
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
     version: assembled.version,

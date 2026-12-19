@@ -188,9 +188,8 @@ async function builtOn(
   const observed = await observersOf(seen, { ...container, onCreate }, options);
   const { observer, auditLog } = observed;
   const own = await buildPartsOf(assembled, observed, {
-    ...{ build, infrastructure, log, contexts, clock },
+    ...{ build, infrastructure, log, contexts, clock, role: options.role },
     registers: seams.registersBuild,
-    role: options.role,
   });
   const common = withBuild(
     {

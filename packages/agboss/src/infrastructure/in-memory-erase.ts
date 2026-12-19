@@ -78,15 +78,10 @@ export function inScopeOf(database: InMemoryDatabase, scope: ErasureScope): InSc
   };
 }
 
-export const none = (): StoreErasure => ({
-  erased: {},
-  tombstoned: {},
-  cleared: {},
-  notSelected: [],
-});
+const none = (): StoreErasure => ({ erased: {}, tombstoned: {}, cleared: {}, notSelected: [] });
 
 /** Deletes the entries of `map` whose row `isGone` says goes; how many. */
-export function deletedWhere<K, V>(map: Map<K, V>, isGone: (key: K, row: V) => boolean): number {
+function deletedWhere<K, V>(map: Map<K, V>, isGone: (key: K, row: V) => boolean): number {
   let count = 0;
   for (const [key, row] of [...map])
     if (isGone(key, row)) {

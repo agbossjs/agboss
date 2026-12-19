@@ -97,11 +97,10 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   }
 
   async appendIfRunAbsent(
-    turn: NewTurn,
-    context?: StatusContext,
-  ): Promise<{ readonly turn: Turn; readonly isNew: boolean }> {
-    await this.#claim(turn.workflow, turn.tenantId, turn.threadId);
-    return this.overlay.appendIfRunAbsent(turn, context);
+    ...call: Parameters<ExecutionRecordRepository["appendIfRunAbsent"]>
+  ): ReturnType<ExecutionRecordRepository["appendIfRunAbsent"]> {
+    await this.#claim(call[0].workflow, call[0].tenantId, call[0].threadId);
+    return this.overlay.appendIfRunAbsent(...call);
   }
 
   complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
@@ -222,19 +221,15 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   }
 
   savePauseAnswer(
-    tenantId: string,
-    rootExecutionId: string,
-    answer: PauseAnswerRecord,
+    ...call: Parameters<ExecutionRecordRepository["savePauseAnswer"]>
   ): Promise<void> {
-    return this.overlay.savePauseAnswer(tenantId, rootExecutionId, answer);
+    return this.overlay.savePauseAnswer(...call);
   }
 
   markPauseAnswerNotTaken(
-    tenantId: string,
-    rootExecutionId: string,
-    answer: PauseAnswerRecord,
+    ...call: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>
   ): Promise<void> {
-    return this.overlay.markPauseAnswerNotTaken(tenantId, rootExecutionId, answer);
+    return this.overlay.markPauseAnswerNotTaken(...call);
   }
 
   async findPauseAnswersByTenantIdAndRootExecutionId(

@@ -32,6 +32,17 @@ function runChild(context: CommandContext, line: CommandLine): Promise<void> {
   });
 }
 
+/** What runs beside the watch: the instance of the role asked for (#1614) and, opt-in, the inspector (#1613). */
+async function startedBeside(context: CommandContext, role: ReturnType<typeof roleOption>) {
+  const instance = role === undefined ? undefined : await startedInstance(context, role);
+  if (role !== undefined) context.say(`dev: running an instance with the role ${role}`);
+  // opt-in: `agboss dev` opens no port unless `--inspect` is given
+  const inspector = flagOption(context.values, "inspect")
+    ? await startedInspector(context, "dev")
+    : undefined;
+  return { instance, inspector };
+}
+
 /**
  * `agboss dev [--role <role>] [--profile <list>] [--application <path>]` (#268 AC6) — watch mode: the types
  * regenerated and the assembly problems printed on every change of the application's sources,
@@ -51,12 +62,7 @@ export const handle: CommandHandler = async (context) => {
   const watched = relative(context.io.cwd, folder) || ".";
   context.say(`dev: watching ${watched} — Ctrl+C to stop`);
   const { signal, release } = stopSignal();
-  const instance = role === undefined ? undefined : await startedInstance(context, role);
-  if (role !== undefined) context.say(`dev: running an instance with the role ${role}`);
-  // opt-in: `agboss dev` opens no port unless `--inspect` is given (#1613)
-  const inspector = flagOption(context.values, "inspect")
-    ? await startedInspector(context, "dev")
-    : undefined;
+  const { instance, inspector } = await startedBeside(context, role);
   try {
     await watchSources({
       folder,

@@ -17,14 +17,7 @@ import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
 import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
-import {
-  APPLICATION,
-  flag,
-  HEADLESS,
-  PROFILE_OPTIONS,
-  RAG_INDEX_OPTIONS,
-  text,
-} from "./options.js";
+import { APPLICATION, HEADLESS, PROFILE_OPTIONS, RAG_INDEX_OPTIONS, text } from "./options.js";
 
 export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   describe: {
