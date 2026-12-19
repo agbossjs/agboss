@@ -13,7 +13,7 @@ import { viewOf } from "./file-views.js";
 import type { ResolvedModelFiles } from "./file-settings.js";
 import type { RedactionPlan, RedactionResult } from "./file-redactor.js";
 import type { TranscriptionResult } from "./file-transcriber.js";
-import { ModelFileLimit } from "./model-files.js";
+import { FileView, ModelFileLimit } from "./model-files.js";
 
 /**
  * What a visit's files become in a model message (#899 §2, §3): each source file read once — through
@@ -74,6 +74,8 @@ export interface ViewedFile {
   readonly content: FileContent;
   /** The heading it had in the message: field, producer, number, view. */
   readonly heading: string;
+  /** The redactor's copy (a mask was there to hide kinds): its parts are never counted as unmasked (#1703). */
+  readonly isRedacted?: true;
 }
 
 /** What building the pieces of some files gave. */
@@ -189,7 +191,12 @@ async function gatherViews(
         allowed: settings.maxTotalFileSize,
       });
     gathered.pieces.push(...shown.pieces);
-    gathered.viewed.push({ content: shown.viewed, heading });
+    const isRedacted = view === FileView.Redacted && batch.mask !== undefined;
+    gathered.viewed.push({
+      content: shown.viewed,
+      heading,
+      ...(isRedacted ? { isRedacted: true as const } : {}),
+    });
     gathered.usage.push(...shown.usage);
     Object.assign(gathered.tokens, shown.tokens);
     if (shown.made !== undefined) gathered.transcripts[shown.made.key] = shown.made.entry;

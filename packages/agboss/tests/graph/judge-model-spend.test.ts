@@ -60,7 +60,10 @@ describe("#1366: the spend of a judge's model", () => {
       questions: {},
     });
 
+    // each key is searched once too (#1707: a key the policies would mask refuses the call): "state", "s", "questions"
     expect(spent.map((each) => [each.caller, each.costUsd])).toEqual([
+      ["mask", 0.125],
+      ["mask", 0.125],
       ["mask", 0.125],
       ["decide", 0.5],
     ]);

@@ -63,7 +63,8 @@ const StepSchema = z.looseObject({
       guardrail: z.string(),
       side: z.enum(GuardrailSide),
       isBlocked: z.boolean(),
-      probability: z.number(),
+      probability: z.number().optional(),
+      isCallFailure: z.literal(true).optional(),
     }),
   ),
   judgeVerdicts: z.array(
@@ -73,6 +74,7 @@ const StepSchema = z.looseObject({
       passed: z.boolean(),
       reason: z.string().optional(),
       metrics: metrics.optional(),
+      isCallFailure: z.literal(true).optional(),
     }),
   ),
   spentUsd: storedUsd,

@@ -121,7 +121,6 @@ export {
 } from "../components/judge-decorators.js";
 export {
   Decision,
-  MAX_DECISION_QUESTIONS,
   type AnswerOf,
   type AnswersOf,
   type BooleanAnswer,
@@ -130,6 +129,7 @@ export {
   type ChoiceQuestion,
   type DecisionAnswer,
   type DecisionImage,
+  type DecisionPart,
   type DecisionQuestion,
   type DecisionQuestions,
   type DecisionRequest,
@@ -138,6 +138,7 @@ export {
   type ScoreAnswer,
   type ScoreQuestion,
 } from "../llm/decisions.js";
+export type { DecisionAudio, DecisionFile, DecisionVideo } from "../llm/decision-media.js";
 export type { ModelMessage, ShownContent, ShownModelMessage } from "../models/messages.js";
 export { DecisionModel, type DecisionModelOptions } from "../components/decision-model.js";
 export { SpendRecorder, type ServiceSpend } from "../components/spend-recorder.js";
@@ -170,11 +171,7 @@ export {
 } from "../components/prompt-source.js";
 export type { PromptVariables } from "../components/prompt-variables.js";
 export { PauseKind, pauseInputOf, type PendingPauseBase } from "../pause/index.js";
-export {
-  type ChannelAsk,
-  type ChannelHandler,
-  type ChannelPollAsk,
-} from "../channels/channel-handler.js";
+export type { ChannelAsk, ChannelHandler, ChannelPollAsk } from "../channels/channel-handler.js";
 export {
   PauseExpiration,
   PauseExpirationKind,

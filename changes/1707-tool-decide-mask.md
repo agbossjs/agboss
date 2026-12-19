@@ -1,0 +1,6 @@
+---
+section: Security
+issue: 1707
+---
+
+**A tool's `DecisionModel` reads through its agent's PII policies** (#1707): `decide({ state, questions })` asked inside a tool of an agent with PII policies sent the state and the questions as they were, so a value the agent's model only saw as a token reached the decision model in clear. The request is now read as a judge's decision is: serialised, every string of the state and of the questions masked under the agent's policies (a png, jpeg or webp image as it is), and exactly that copy sent; the masking's cost is the tool call's spend. A detector that fails or times out refuses the call (a timeout as `PiiError.DetectionFailed`), a block rule with `PiiError.Refused`; nothing is sent unmasked. Keys are never masked: a key of the request (at any depth, a question id or a choice's option too) that the policies would change refuses the call with `PiiError.Refused` — for a judge's and an arbiter's decision as well, each distinct key searched once (a model detector bills those searches). An image part's `detail` must be `auto`, `low` or `high`; any other is an unrecognised shape, refused under PII policies. Without PII policies nothing changes. No migration.
