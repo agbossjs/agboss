@@ -17,6 +17,7 @@ import {
 } from "./cli/context.js";
 import { tenantOptionOf, CliError, usageError } from "./cli/errors.js";
 import { executionStats } from "./executions-stats.js";
+import { executionsRead, isRead } from "./executions-read.js";
 
 /**
  * `agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>]
@@ -89,6 +90,8 @@ async function writeRecords(
 }
 
 export const handle: CommandHandler = async (context) => {
+  // list, get, audit, outbound, pending-outbound, feedback: the operator surface's reads (#1624)
+  if (isRead(context.positionals[0])) return executionsRead(context);
   if (context.positionals[0] === "watch")
     return (await import("./executions/watch.js")).executionWatch(context);
   if (context.positionals[0] === "stats" && context.positionals.length === 1)
@@ -97,7 +100,7 @@ export const handle: CommandHandler = async (context) => {
     throw usageError(
       "executions",
       "usage.missing-argument",
-      'expected "agboss executions export …", "agboss executions stats …" or "agboss executions watch <executionId>"',
+      'expected "agboss executions <list|get|audit|outbound|pending-outbound|feedback|watch|export|stats> …"',
     );
   const query = queryOf(context);
   const out = requiredText(context.values, "out");

@@ -1,5 +1,5 @@
 /**
- * The `operator` shard of the CLI (#1624): `agboss pauses` and `agboss threads` — what each says it will not do without
+ * The `operator` shard of the CLI (#1624): `agboss pauses`, `agboss threads` and `agboss db` — what each says it will not do without
  * a confirmation, the actor and the override of an owner, the id of a pause that is not shown unless asked, the verbs'
  * flags and what they hand to the operator surface, the duration flag, the `--limit` of a listing, and what a refusal of
  * the application is as the CLI tells it (a usage error or a conflict, never an internal one). `operator-surface.ts`
@@ -11,6 +11,8 @@ export function operatorShard() {
     mutate: [
       "src/cli/duration-option.ts",
       "src/cli/operator-options.ts",
+      "src/db.ts",
+      "src/operator/redact.ts",
       "src/operator/refusals.ts",
       "src/operator/plan.ts",
       "src/pauses-answer.ts",
