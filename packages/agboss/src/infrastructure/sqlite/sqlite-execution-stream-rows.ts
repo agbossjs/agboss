@@ -21,7 +21,7 @@ const EventRow = z.object({
   event: z.string(),
 });
 /** What a row's event has at least: an object that says what happened. */
-const EventRecord = z.looseObject({ kind: z.string() });
+const eventRecord = (): z.ZodType => z.looseObject({ kind: z.string() });
 export const TreeRow = z.object({
   tenant_id: z.string(),
   root_execution_id: z.string(),
@@ -36,7 +36,7 @@ export const eventOf = (row: unknown): SequencedExecutionEvent => {
   const event = parsedStoredJson({
     what: "execution stream event",
     text: stored.event,
-    schema: EventRecord,
+    schema: eventRecord(),
   }) as SequencedExecutionEvent["event"];
   return {
     sequence: stored.seq,

@@ -102,3 +102,36 @@ describe.each([
     });
   });
 });
+
+describe("the in-memory stream's erasure (#1613 AC2)", () => {
+  it("counts every head and every event it erased, and wakes the readers waiting on a tree it erased — not on another", async () => {
+    const database = new InMemoryDatabase();
+    const streams = new InMemoryExecutionStreamRepository(database);
+    const woken: string[] = [];
+    await streams.appendBatch(
+      tree("r1"),
+      [event("r1", "a"), event("r1", "b"), event("r1", "c")],
+      capped(100),
+    );
+    await streams.appendBatch(tree("r2"), [event("r2", "d")], capped(100));
+    await streams.appendBatch(
+      { ...tree("r3"), tenantId: "other" },
+      [event("r3", "e")],
+      capped(100),
+    );
+    for (const root of ["r1", "r2", "r3"])
+      await streams.watchTree(
+        { tenantId: root === "r3" ? "other" : "t", rootExecutionId: root },
+        () => {
+          woken.push(root);
+        },
+      );
+    const tenant: ErasureScope = { kind: ErasureKind.Tenant, tenantId: "t" };
+
+    const report = await streams.eraseData({ scope: tenant, keys: KEYS });
+
+    expect(report.erased).toEqual({ execution_stream_heads: 2, execution_stream_events: 4 });
+    expect(woken.sort()).toEqual(["r1", "r2"]);
+    expect(database.executionStreams.size).toBe(1);
+  });
+});

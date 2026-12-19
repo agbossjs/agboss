@@ -20,13 +20,14 @@ import { printableDeep } from "../cli/printable.js";
  * `execution.unknown-execution`.
  */
 
-const COMMAND = "executions watch";
+/** The command, as its usage errors and its refusals name it (a function: a module-level constant is not mutated by a run that keeps the module loaded). */
+const commandOf = (): string => "executions watch";
 
 type Kind = ExecutionTimelineEvent["kind"];
 type Of<K extends Kind> = Extract<ExecutionTimelineEvent, { readonly kind: K }>;
 
 /** How the events a person reads are worded; the events not here (text, retractions) are told another way. */
-const LINES: { readonly [K in Kind]?: (event: Of<K>) => string } = {
+const linesOf = (): { readonly [K in Kind]?: (event: Of<K>) => string } => ({
   "execution-started": (event) => `started ${event.start}`,
   "step-started": (event) =>
     `step ${event.step.component.name} (visit ${String(event.step.visitNumber)})`,
@@ -40,10 +41,10 @@ const LINES: { readonly [K in Kind]?: (event: Of<K>) => string } = {
   "execution-steered": (event) => `steered (${event.outcome})`,
   "execution-ended": (event) =>
     `ended: ${event.status}${event.errorCode === undefined ? "" : ` (${event.errorCode})`}`,
-};
+});
 
 /** One event as the lines and text a person reads; nothing for a kind a person has no use for. */
-function shownOf(event: SequencedExecutionEvent): {
+export function shownOf(event: SequencedExecutionEvent): {
   readonly text?: string;
   readonly line?: string;
 } {
@@ -57,33 +58,34 @@ function shownOf(event: SequencedExecutionEvent): {
         `[trimmed: the stream begins at ${String(timeline.firstAvailableSequence)}]`,
       ),
     };
-  const word = (LINES[timeline.kind] as ((one: ExecutionTimelineEvent) => string) | undefined)?.(
-    timeline,
-  );
+  const word = (
+    linesOf()[timeline.kind] as ((one: ExecutionTimelineEvent) => string) | undefined
+  )?.(timeline);
   return word === undefined ? {} : { line: `${event.at.slice(11, 23)} ${word}` };
 }
 
 /** `--after <seq>`: a whole number from 0. */
-function afterOf(given: string | undefined): number | undefined {
+export function afterOf(given: string | undefined): number | undefined {
   if (given === undefined) return undefined;
   if (/^\d{1,15}$/u.test(given)) return Number(given);
   throw usageError(
-    COMMAND,
+    commandOf(),
     "usage.option-value",
     `option --after needs a whole number from 0, got "${given}"`,
   );
 }
 
+/** The refusals of the stream a script reads by code. */
+const refusalCodes = (): readonly string[] => ["execution.erased", "execution.unknown-execution"];
+
 /** A refusal of the stream, told by its code so that a script reads it. */
-function refusedAs(error: unknown): Error {
+export function refusedAs(error: unknown): Error {
   const code =
     typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-  const isRefusal = code === "execution.erased" || code === "execution.unknown-execution";
-  return isRefusal && typeof code === "string"
-    ? new CliError("language", code, error instanceof Error ? error.message : code)
-    : error instanceof Error
-      ? error
-      : new Error(String(error));
+  const refusal = refusalCodes().find((one) => one === code);
+  if (refusal !== undefined)
+    return new CliError("language", refusal, error instanceof Error ? error.message : refusal);
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 /** One event to the output: a JSON line under `--json`, else what a person reads. */
@@ -102,11 +104,11 @@ export async function executionWatch(context: CommandContext): Promise<CommandOu
   const [, executionId, ...rest] = context.positionals;
   if (executionId === undefined || rest.length > 0)
     throw usageError(
-      COMMAND,
+      commandOf(),
       "usage.missing-argument",
       'expected "agboss executions watch <executionId>"',
     );
-  const tenantId = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
+  const tenantId = tenantOptionOf(commandOf(), textOption(context.values, "tenant"));
   const afterSequence = afterOf(textOption(context.values, "after"));
   const { application } = await loadCliApplication(context);
   const opened = await openExecutionStream(application, {

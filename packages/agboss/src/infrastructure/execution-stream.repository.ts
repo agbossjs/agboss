@@ -96,7 +96,7 @@ export interface InMemoryStream {
 
 /** A tree's stream with `events` after its own: sequenced from where it was, trimmed to the cap, its end and expiry as the batch says. */
 function grownStream(
-  found: InMemoryStream | undefined,
+  found: Omit<InMemoryStream, "isTerminal"> | undefined,
   tree: ExecutionStreamTreeKey,
   events: readonly Omit<SequencedExecutionEvent, "sequence">[],
   options: ExecutionStreamAppendOptions,
@@ -106,7 +106,6 @@ function grownStream(
     key: tree,
     firstSequence: 1,
     lastSequence: 0,
-    isTerminal: false,
     expiresAt: undefined,
     events: [],
   };

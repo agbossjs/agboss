@@ -154,7 +154,7 @@ class RecordingTap implements StreamTap {
 
   /** Asks for the tree's recorder; one that could not be made is asked for again at the next event. */
   #connect(): void {
-    if (this.#isConnecting || this.#recorder !== undefined) return;
+    if (this.#isConnecting) return;
     this.#isConnecting = true;
     void this.recording
       .recorderOf(this.tree)

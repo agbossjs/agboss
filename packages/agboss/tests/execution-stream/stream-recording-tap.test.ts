@@ -1,5 +1,5 @@
 /** #1613: the tap that gives a run's text and tool calls to the recording of its tree, in order, masked, and never without the tree's identity. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BUFFER_LIMIT,
   StreamRecording,
@@ -236,11 +236,13 @@ describe("the tap of a run (#1613)", () => {
         });
       },
     });
+    const recorderOf = vi.spyOn(recording, "recorderOf");
     const tap = recording.tapOf(TREE, NO_OBSERVABILITY_MASK);
 
     for (const tool of ["a", "b", "c"]) tap.toolCall(STEP, tool);
     await settle();
     expect(asked).toBe(1);
+    expect(recorderOf).toHaveBeenCalledTimes(1);
     expect(await read()).toEqual([]);
     release({ threadId: "th1" });
     await settle();

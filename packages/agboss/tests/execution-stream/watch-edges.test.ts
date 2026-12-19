@@ -298,7 +298,10 @@ describe("what each view shows (#1613)", () => {
       isHeld: true,
       pendingCount: 2,
     });
-    expect(clientEventOf(plain)?.event).toEqual({ kind: "execution-paused", pendingCount: 1 });
+    expect(clientEventOf(plain)?.event).toStrictEqual({
+      kind: "execution-paused",
+      pendingCount: 1,
+    });
     expect(clientEventOf(unheld)?.event).toEqual({
       kind: "execution-paused",
       isHeld: false,

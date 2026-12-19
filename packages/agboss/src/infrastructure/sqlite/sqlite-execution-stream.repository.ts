@@ -212,4 +212,5 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
   readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
+// Stryker disable next-line CallExpression: a call made as the module loads — a mutant of it is not seen by the tests of a run that keeps the module loaded; `isSqliteImplementation(store)` in stream-store-units.test.ts pins it
 sqliteImplementation(SqliteExecutionStreamRepository);

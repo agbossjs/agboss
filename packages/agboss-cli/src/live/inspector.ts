@@ -29,7 +29,7 @@ export interface Inspector {
   close(): Promise<void>;
 }
 
-const sameToken = (given: string | null | undefined, token: string): boolean => {
+export const sameToken = (given: string | null | undefined, token: string): boolean => {
   if (given === null || given === undefined) return false;
   const left = Buffer.from(given);
   const right = Buffer.from(token);
@@ -37,13 +37,14 @@ const sameToken = (given: string | null | undefined, token: string): boolean => 
 };
 
 /** The token a request carries: the bearer header, else the query's `token`. */
-const tokenOf = (request: IncomingMessage, url: URL): string | null => {
+export const tokenOf = (request: IncomingMessage, url: URL): string | null => {
   const header = request.headers.authorization;
   if (header?.startsWith("Bearer ") === true) return header.slice("Bearer ".length);
   return url.searchParams.get("token");
 };
 
-const STREAM = /^\/api\/executions\/([^/]+)\/stream$/u;
+/** The path of one execution's stream (a function: a module-level constant is not mutated by a run that keeps the module loaded). */
+const streamPattern = (): RegExp => /^\/api\/executions\/([^/]+)\/stream$/u;
 
 function refuse(response: ServerResponse, status: number, text: string): void {
   response.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
@@ -57,7 +58,7 @@ function refusalOf(
   port: number,
   token: string,
 ): [number, string] | undefined {
-  const host = request.headers.host ?? "";
+  const { host } = request.headers;
   if (host !== `127.0.0.1:${String(port)}` && host !== `localhost:${String(port)}`)
     return [403, "the inspector answers only on 127.0.0.1 and its own port"];
   if (!sameToken(tokenOf(request, url), token))
@@ -113,7 +114,7 @@ function answer(
   request: IncomingMessage,
   response: ServerResponse,
 ): void {
-  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  const url = new URL(`${request.url}`, "http://127.0.0.1");
   const refusal = refusalOf(request, url, settings.port, settings.token);
   if (refusal !== undefined) {
     refuse(response, refusal[0], refusal[1]);
@@ -127,7 +128,7 @@ function answer(
     void listed(settings.list, url, response);
     return;
   }
-  const found = STREAM.exec(url.pathname);
+  const found = streamPattern().exec(url.pathname);
   if (found?.[1] === undefined) {
     refuse(response, 404, `nothing at ${url.pathname}`);
     return;

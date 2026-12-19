@@ -20,8 +20,11 @@ export default defineConfig({
   test: {
     include: [
       "tests/cli/executions-watch.test.ts",
+      "tests/cli/executions-watch-units.test.ts",
       "tests/cli/printable.test.ts",
       "tests/hub/live-inspector.test.ts",
+      "tests/hub/live-inspector-edges.test.ts",
+      "tests/hub/inspector-start.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

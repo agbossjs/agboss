@@ -8,12 +8,11 @@ import { startInspector, type Inspector } from "./inspector.js";
 /** The inspector's default port. */
 const DEFAULT_PORT = 4318;
 
-/** `--port N`: 0 (a free port) to 65535, 4318 when not given. */
-function portOf(context: CommandContext, command: string): number {
+/** `--port N`: a whole number, 0 (a free port) to 65535, 4318 when not given. */
+export function portOf(context: CommandContext, command: string): number {
   const given = textOption(context.values, "port");
   if (given === undefined) return DEFAULT_PORT;
-  const port = Number(given);
-  if (Number.isInteger(port) && port >= 0 && port <= 65_535) return port;
+  if (/^\d{1,5}$/u.test(given) && Number(given) <= 65_535) return Number(given);
   throw usageError(command, "usage.option-value", `--port must be 0–65535, got "${given}"`);
 }
 
