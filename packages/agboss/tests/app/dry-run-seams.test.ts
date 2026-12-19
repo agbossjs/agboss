@@ -41,7 +41,7 @@ describe("#1620 AC1 the seam registry", () => {
     .map((file) => readFileSync(file, "utf8"));
   const used = new Set(
     sources.flatMap((text) =>
-      [...text.matchAll(/(?:liveSeam|refuseSeam)\([^;]*?"([a-z][a-z.-]*)"\)/g)].map(
+      [...text.matchAll(/(?:liveSeam|refuseSeam)\([^;]*?"([a-z][a-z.-]*)"\s*[,)]/g)].map(
         (match) => match[1] ?? "",
       ),
     ),

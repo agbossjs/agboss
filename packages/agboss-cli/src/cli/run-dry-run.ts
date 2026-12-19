@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { DryRunOptions, SimulationReport } from "@agboss/core";
+import type { CostReport, DryRunOptions, SimulationReport } from "@agboss/core";
+import { costTotal } from "./finops.js";
 import { flagOption, listOption, textOption, type CommandContext } from "./context.js";
 import { usageError } from "./errors.js";
 
@@ -83,6 +84,10 @@ export function dryRunOptionsOf(context: CommandContext): DryRunOptions | undefi
   };
 }
 
+/** What a dry run spent: its model calls were real and count against the `@Budget`s. */
+export const spendLine = (spend: CostReport): string =>
+  `dry-run spend: ${costTotal(spend)} — a dry run calls the real models; the spend is metered against the budgets`;
+
 /** The one line of a dry run's summary on stderr. */
 export function simulationLine(simulation: {
   readonly summary: {
@@ -98,10 +103,11 @@ export function simulationLine(simulation: {
 /** The `--json` result of a run with, when it was a dry run, its `simulation` — and its summary line on stderr. */
 export function withSimulation(
   context: CommandContext,
-  result: { readonly simulation?: SimulationReport | undefined },
+  result: { readonly simulation?: SimulationReport | undefined; readonly spend: CostReport },
   output: Record<string, unknown>,
 ): Record<string, unknown> {
   if (result.simulation === undefined) return output;
   context.warn(simulationLine(result.simulation));
+  context.warn(spendLine(result.spend));
   return { ...output, simulation: result.simulation };
 }

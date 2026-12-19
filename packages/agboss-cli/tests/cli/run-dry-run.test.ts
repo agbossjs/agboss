@@ -9,7 +9,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
-import { dryRunOptionsOf, simulationLine } from "../../src/cli/run-dry-run.js";
+import {
+  dryRunOptionsOf,
+  simulationLine,
+  spendLine,
+  withSimulation,
+} from "../../src/cli/run-dry-run.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { COMMANDS } from "../../src/cli/commands.js";
 
 const dirs: string[] = [];
@@ -130,5 +136,38 @@ describe("#1620 AC3 agboss run --dry-run flags", () => {
       "mock-mcp",
     ])
       expect(names).toContain(flag);
+  });
+
+  it("#1620 (6): a dry run prints what its model calls cost: real money, metered against the budgets", () => {
+    const lines: string[] = [];
+    const context = { ...ctxOf({}), warn: (line: string) => lines.push(line) };
+    const spend = asFixture<Parameters<typeof spendLine>[0]>({
+      totalUsd: 0.0123,
+      calls: 3,
+      unknownCalls: 0,
+      trace: [],
+    });
+    const simulation = {
+      summary: { interceptedWrites: 1, synthesizedOutputs: 0, wouldPauseCount: 0 },
+    };
+
+    const out = withSimulation(context, asFixture({ simulation, spend }), { status: "finished" });
+
+    expect(out).toEqual({ status: "finished", simulation });
+    expect(lines).toEqual([
+      "dry-run simulation: 1 write(s) intercepted · 0 synthesized · 0 pause(s)",
+      "dry-run spend: total $0.012300 (3 calls) — a dry run calls the real models; the spend is metered against the budgets",
+    ]);
+    expect(spendLine(spend)).toBe(lines[1]);
+  });
+
+  it("#1620 (6): a live run prints no dry-run line and adds nothing to its result", () => {
+    const lines: string[] = [];
+    const context = { ...ctxOf({}), warn: (line: string) => lines.push(line) };
+
+    expect(withSimulation(context, asFixture({ spend: {} }), { status: "finished" })).toEqual({
+      status: "finished",
+    });
+    expect(lines).toEqual([]);
   });
 });

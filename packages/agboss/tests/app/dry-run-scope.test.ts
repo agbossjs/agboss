@@ -15,6 +15,7 @@ import {
   currentDryRunScope,
   currentStep,
   definedOf,
+  mockHintOf,
 } from "../../src/app/dry-run-scope.js";
 import { dryFenced, dryRunOnce, drySendOnce } from "../../src/app/dry-run-seams.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
@@ -221,8 +222,12 @@ describe("#1620 the signal and the refusals", () => {
         }),
       );
 
-    expect(signal("up").message).toBe("dry run: c reached fenced up — nothing was written");
-    expect(signal().message).toBe("dry run: c reached fenced  — nothing was written");
+    expect(signal("up").message).toBe(
+      'dry run: c reached fenced up — nothing was written; answer it with mocks.idempotency["up"]',
+    );
+    expect(signal().message).toBe(
+      'dry run: c reached fenced  — nothing was written; answer it with mocks.idempotency["c"]',
+    );
     expect(signal().name).toBe("DryRunInterceptedSignal");
     expect(signal()).toBeInstanceOf(Error);
   });
@@ -245,14 +250,14 @@ describe("#1620 the signal and the refusals", () => {
       declaredEffect: "writes-db",
     });
     expect(error.message).toBe(
-      'dry run: c reached a write (run-once "book", writes-db) with no mock and no simulate() — nothing was written; stub it in mocks or run with onUnstubbedWrite: "synthesize"',
+      'dry run: c reached a write (run-once "book", writes-db) with no mock and no simulate() — nothing was written; add mocks.idempotency["book"] to the dry run, or run with onUnstubbedWrite: "synthesize"',
     );
     expect(error.message).not.toContain("secret");
     expect(
       unstubbedWrite({ kind: "tool", component: "c", resolution: "schema-synthesized", input: 1 })
         .message,
     ).toBe(
-      'dry run: c reached a write (tool, undeclared effect) with no mock and no simulate() — nothing was written; stub it in mocks or run with onUnstubbedWrite: "synthesize"',
+      'dry run: c reached a write (tool, undeclared effect) with no mock and no simulate() — nothing was written; add mocks.tools["c"] to the dry run, or run with onUnstubbedWrite: "synthesize"',
     );
   });
 });
@@ -535,5 +540,46 @@ describe("#1620 helpers of the scope", () => {
     expect(plain).not.toHaveProperty("target");
     expect(plain).not.toHaveProperty("operation");
     expect(full).toMatchObject({ businessKey: "k", target: "t", operation: "o" });
+  });
+});
+
+describe("#1620 AC2 what a refusal or an unwind tells a caller to add", () => {
+  it("AC2: the mock that answers each kind of write, by its key", () => {
+    const hint = (kind: Parameters<typeof mockHintOf>[0]["kind"], seamName: string | undefined) =>
+      mockHintOf({ kind, component: "step-1", seamName });
+
+    expect([
+      hint("tool", "refund"),
+      hint("action", "book"),
+      hint("run-once", "ledger"),
+      hint("send-once", "charge"),
+      hint("fenced", "upsert"),
+      hint("mcp", "notes__put"),
+      hint("a2a", "peer.execute"),
+      hint("tool", undefined),
+    ]).toEqual([
+      'mocks.tools["step-1"] / mocks.actions["step-1"] (the step\'s), or a simulate() of the step',
+      'mocks.tools["step-1"] / mocks.actions["step-1"] (the step\'s), or a simulate() of the step',
+      'mocks.idempotency["ledger"]',
+      'mocks.idempotency["charge"]',
+      'mocks.idempotency["upsert"]',
+      'mocks.mcp["notes__put"]',
+      'mocks.a2a["peer.execute"]',
+      'mocks.tools["step-1"]',
+    ]);
+    expect(mockHintOf({ kind: "tool", component: "refund", seamName: "refund" })).toBe(
+      'mocks.tools["refund"]',
+    );
+    expect(mockHintOf({ kind: "action", component: "book", seamName: "book" })).toBe(
+      'mocks.actions["book"]',
+    );
+  });
+
+  it("AC2: a write that unwinds a step names the mock in the message", () => {
+    const unwound = (kind: "mcp" | "a2a", seamName: string) =>
+      new DryRunInterceptedSignal(asFixture({ component: "c", kind, seamName })).message;
+
+    expect(unwound("mcp", "notes__put")).toContain('answer it with mocks.mcp["notes__put"]');
+    expect(unwound("a2a", "peer")).toContain('answer it with mocks.a2a["peer"]');
   });
 });

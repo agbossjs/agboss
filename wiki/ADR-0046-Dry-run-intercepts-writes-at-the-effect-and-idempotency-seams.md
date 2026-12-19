@@ -44,6 +44,10 @@ model against real data and stopped at the first write.
 
 ## Consequences
 
+- A dry run costs real money: its model and embedding calls are live, metered and capped by the `@Budget`s, and
+  `agboss run --dry-run` prints the spend at its end.
+- Every refusal and every unwind names its seam and the mock that answers it (`mocks.mcp["<server>__<tool>"]`,
+  `mocks.a2a["<agent>"]`, `mocks.idempotency["<name>"]`, `mocks.tools["<name>"]`, `mocks.actions["<name>"]`), so a caller fixes it in one step.
 - The guarantee is the effect algebra's: a service that lied about its effect (`"reads"` that writes) is not caught.
 - A step that reaches a write only through a service with no declared effect (`[effect.service-undeclared]` forbids it)
   would run live: declare every service.

@@ -296,6 +296,10 @@ afterwards with the same business key runs for real. `dryRun: true` takes the de
 | `onUnstubbedWrite` | `"synthesize"` | `"fail"`: a write nothing answers is `SimulationError.UnstubbedWrite` |
 | `pausePolicy` | `"pause-ephemeral"` | `"auto-approve"`: a `@ToolApproval` is approved; `{ answers }`: a scripted decision by target |
 
+**A dry run spends model money.** Its reads and its model and embedding calls are real: they are metered in the cost
+ledger and counted against the `@Budget`s like any run's, and `result.spend` says what they cost. `agboss run --dry-run`
+prints that spend at the end (`dry-run spend: total $… (N calls)`).
+
 A write is answered by, in order: the mock, the step's own `simulate(input)` (read-only: `[effect.simulate-writes]`),
 the `simulate` callback of its `Idempotency` call, a value of its output DTO. A `@Channel` is never called: a pause is in
 `simulation.wouldPause`. What a dry run cannot answer yet is refused with `SimulationError.Refused`, never run live.

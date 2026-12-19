@@ -42,10 +42,24 @@ export type DryRunSeam = keyof typeof DRY_RUN_SEAMS;
 /** What a dry run does at a seam. */
 export type DryRunHandling = (typeof DRY_RUN_SEAMS)[DryRunSeam];
 
-/** Stops the run at `seam`: nothing was called or written. */
-export function refuseSeam(seam: DryRunSeam): never {
+/** What a caller does about a refusal at a seam, when the seam itself says no more (a seam's own call says more). */
+const ADVICE: Readonly<Partial<Record<DryRunSeam, string>>> = {
+  "mcp.call": 'answer it with mocks.mcp["<server>__<tool>"]',
+  "service.write":
+    'answer the step with mocks.tools["<step>"] / mocks.actions["<step>"], or give it a simulate()',
+  "service.undeclared":
+    'declare the service\'s effect: @Injectable({ effect: "reads" | "writes-db" | "writes-external" | "writes-idempotent" })',
+  "channel.poll":
+    "nothing to add: a pause of a dry run waits in memory, its channel is never polled",
+  "channel.notice":
+    "nothing to add: a pause of a dry run waits in memory, its channel is never told",
+  "rag.write": "nothing to add: a dry run never writes a knowledge base, index it in a live run",
+};
+
+/** Stops the run at `seam`: nothing was called or written; `advice` says what to add to fix it (the seam's own, else the usual). */
+export function refuseSeam(seam: DryRunSeam, advice: string | undefined = ADVICE[seam]): never {
   throw new SimulationError.Refused({
-    message: `dry run: ${seam} is not answered by a dry run yet — the run is refused, nothing was called or written`,
+    message: `dry run: ${seam} is not answered by a dry run yet — the run is refused, nothing was called or written${advice === undefined ? "" : `; ${advice}`}`,
     seam,
   });
 }
@@ -54,7 +68,7 @@ export function refuseSeam(seam: DryRunSeam): never {
  * The hook of a seam that must never run live, placed where the live call is made: inside a dry
  * run it refuses the run (`SimulationError.Refused`) before anything is called; outside one it does nothing.
  */
-export function liveSeam(seam: DryRunSeam): void {
+export function liveSeam(seam: DryRunSeam, advice?: string): void {
   if (currentDryRunScope() === undefined || DRY_RUN_SEAMS[seam] === "live") return;
-  refuseSeam(seam);
+  refuseSeam(seam, advice);
 }

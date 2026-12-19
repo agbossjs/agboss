@@ -103,7 +103,7 @@ describe("#1620 AC1 the refusal of a seam", () => {
       code: "simulation.refused",
       kind: "refused",
       message:
-        "dry run: rag.write is not answered by a dry run yet — the run is refused, nothing was called or written",
+        "dry run: rag.write is not answered by a dry run yet — the run is refused, nothing was called or written; nothing to add: a dry run never writes a knowledge base, index it in a live run",
     });
   });
 

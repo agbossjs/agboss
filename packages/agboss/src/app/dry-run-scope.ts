@@ -11,6 +11,7 @@ import type {
   DryRunPausePolicy,
   DryRunResolution,
   SimulatedEffectEntry,
+  SimulatedEffectKind,
   SimulatedPauseEntry,
   SimulationReport,
 } from "./simulate-types.js";
@@ -81,7 +82,7 @@ export type EffectFacts = Pick<SimulatedEffectEntry, "kind" | "component" | "res
 export class DryRunInterceptedSignal extends Error {
   constructor(readonly entry: PendingEffect) {
     super(
-      `dry run: ${entry.component} reached ${entry.kind} ${entry.seamName ?? ""} — nothing was written`,
+      `dry run: ${entry.component} reached ${entry.kind} ${entry.seamName ?? ""} — nothing was written; answer it with ${mockHintOf(entry)}`,
     );
     this.name = "DryRunInterceptedSignal";
   }
@@ -188,10 +189,34 @@ export const currentDryRunScope = (): DryRunScope | undefined => runs.getStore()
 /** `work` inside `scope`. */
 export const inDryRun = <T>(scope: DryRunScope, work: () => T): T => runs.run(scope, work);
 
+const MOCK_TABLES: Readonly<Partial<Record<SimulatedEffectKind, string>>> = {
+  tool: "tools",
+  action: "actions",
+  "run-once": "idempotency",
+  "send-once": "idempotency",
+  fenced: "idempotency",
+  mcp: "mcp",
+  a2a: "a2a",
+};
+
+/**
+ * The mock a caller adds to answer a write: `mocks.idempotency["book"]`, `mocks.mcp["notes__put"]`, …; a write of a
+ * service no mock names (it is the step's) is answered by the step's own mock.
+ */
+export function mockHintOf(facts: Pick<EffectFacts, "kind" | "component" | "seamName">): string {
+  const isOfStep =
+    (facts.kind === "tool" || facts.kind === "action") &&
+    facts.seamName !== undefined &&
+    facts.seamName !== facts.component;
+  if (isOfStep)
+    return `mocks.tools["${facts.component}"] / mocks.actions["${facts.component}"] (the step's), or a simulate() of the step`;
+  return `mocks.${MOCK_TABLES[facts.kind] ?? facts.kind}["${facts.seamName ?? facts.component}"]`;
+}
+
 /** The error of a write nothing answered, under `onUnstubbedWrite: "fail"`. */
 export const unstubbedWrite = (facts: EffectFacts): SimulationError.UnstubbedWrite =>
   new SimulationError.UnstubbedWrite({
-    message: `dry run: ${facts.component} reached a write (${facts.kind}${facts.seamName === undefined ? "" : ` "${facts.seamName}"`}, ${facts.declaredEffect ?? "undeclared effect"}) with no mock and no simulate() — nothing was written; stub it in mocks or run with onUnstubbedWrite: "synthesize"`,
+    message: `dry run: ${facts.component} reached a write (${facts.kind}${facts.seamName === undefined ? "" : ` "${facts.seamName}"`}, ${facts.declaredEffect ?? "undeclared effect"}) with no mock and no simulate() — nothing was written; add ${mockHintOf(facts)} to the dry run, or run with onUnstubbedWrite: "synthesize"`,
     component: facts.component,
     seamKind: facts.kind,
     seamName: facts.seamName,

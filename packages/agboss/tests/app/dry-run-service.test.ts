@@ -225,7 +225,7 @@ describe("#1620 an MCP facade, a peer's wire and an undeclared service", () => {
         liveSeam("service.write");
       });
     }).toThrow(
-      "dry run: service.write is not answered by a dry run yet — the run is refused, nothing was called or written",
+      'dry run: service.write is not answered by a dry run yet — the run is refused, nothing was called or written; answer the step with mocks.tools["<step>"] / mocks.actions["<step>"], or give it a simulate()',
     );
   });
 });
@@ -423,5 +423,58 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
     ]).toEqual(before);
     expect(before).toEqual([false, false, false]);
     expect(inRun(() => declared.look())).toBe("seen");
+  });
+});
+
+describe("#1620 AC2 the refusals of the services name what to add", () => {
+  it("AC2: a facade with no mock names the key of its mock", async () => {
+    await expect(inDryRun(scope(), () => dryRunMcp("notes__put", {}))).rejects.toThrow(
+      'the run is refused, nothing was called or written; answer it with mocks.mcp["notes__put"]',
+    );
+  });
+
+  it("AC2: a writing peer on the wire names the mock of its agent", () => {
+    expect(() => {
+      inDryRun(scope(), () => {
+        refuseWritingPeer(new PeerAgent());
+      });
+    }).toThrow('answer it with mocks.a2a["peer"]');
+  });
+
+  it("AC2: an undeclared service is named, with how to declare it, by the step check and by the backstop", () => {
+    const wanted =
+      'Undeclared says nothing of its effect: declare it, @Injectable({ effect: "reads" | "writes-db" | "writes-external" | "writes-idempotent" })';
+    const reaching = class {
+      readonly label = "reaching";
+    };
+    recordComponent(reaching, {
+      kind: "injectable",
+      meta: { deps: [Undeclared], effect: "reads" },
+    });
+    const given = refusedUnderDryRun(new Undeclared());
+
+    expect(() => {
+      refuseUndeclaredServices(reaching);
+    }).toThrow(wanted);
+    expect(() => {
+      inDryRun(scope(), () => given.poke());
+    }).toThrow(wanted);
+  });
+
+  it("AC2: the other seams say what there is to do", () => {
+    for (const [seam, advice] of [
+      [
+        "channel.poll",
+        "nothing to add: a pause of a dry run waits in memory, its channel is never polled",
+      ],
+      [
+        "channel.notice",
+        "nothing to add: a pause of a dry run waits in memory, its channel is never told",
+      ],
+    ] as const)
+      expect(() => inDryRun(scope(), () => liveSeam(seam))).toThrow(advice);
+    expect(() => inDryRun(scope(), () => liveSeam("rag.write", "do this"))).toThrow(
+      "nothing was called or written; do this",
+    );
   });
 });

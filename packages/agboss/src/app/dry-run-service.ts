@@ -103,7 +103,7 @@ export async function dryRunMcp(
   const run = currentDryRunScope();
   if (run === undefined) return undefined;
   const mock = mockOf(run.options.mocks.mcp, key);
-  if (mock === undefined) return refuseSeam("mcp.call");
+  if (mock === undefined) return refuseSeam("mcp.call", `answer it with mocks.mcp["${key}"]`);
   const output = await mockedValue(mock.mock, input);
   run.record({
     kind: "mcp",
@@ -117,15 +117,18 @@ export async function dryRunMcp(
   return { value: output };
 }
 
-/** The effect an A2A agent's class declares: what it says, else `writes-external`. */
-function peerEffectOf(client: object): ServiceEffectClass {
+/** An A2A agent's name and the effect its class declares: what it says, else `writes-external`. */
+function peerOf(client: object): { readonly name: string; readonly effect: ServiceEffectClass } {
   const meta = componentOf(client.constructor);
-  return meta?.kind === "a2a-agent" ? (meta.meta.effect ?? "writes-external") : "writes-external";
+  return meta?.kind === "a2a-agent"
+    ? { name: meta.meta.name, effect: meta.meta.effect ?? "writes-external" }
+    : { name: client.constructor.name, effect: "writes-external" };
 }
 
 /** A call to a peer that can write, reaching the wire in a dry run: refused, nothing is sent. */
 export function refuseWritingPeer(client: object): void {
-  if (isWriting(peerEffectOf(client))) liveSeam("service.write");
+  const { name, effect } = peerOf(client);
+  if (isWriting(effect)) liveSeam("service.write", `answer it with mocks.a2a["${name}"]`);
 }
 
 /** The folder of the framework's own source: a service declared inside it is the framework's. */
@@ -163,8 +166,13 @@ function undeclaredReachedBy(token: Token, seen = new Set<Token>()): string | un
  * nothing says it does not write, so `SimulationError.Refused` stops the run before the step does anything.
  */
 export function refuseUndeclaredServices(component: Class): void {
-  if (undeclaredReachedBy(component) !== undefined) refuseSeam("service.undeclared");
+  const service = undeclaredReachedBy(component);
+  if (service !== undefined) refuseSeam("service.undeclared", declareEffectOf(service));
 }
+
+/** What to do about a service that says nothing of its effect: say it. */
+const declareEffectOf = (service: string): string =>
+  `${service} says nothing of its effect: declare it, @Injectable({ effect: "reads" | "writes-db" | "writes-external" | "writes-idempotent" })`;
 
 /** The services whose methods already refuse a call in a dry run. */
 const wrapped = new WeakSet<object>();
@@ -201,7 +209,8 @@ export function refusedUnderDryRun<T>(instance: T): T {
     // a proxy of the function: whatever it carries (a test's mock state, a spy) is still there
     const refusing = new Proxy(original, {
       apply(target, thisArg: unknown, args: unknown[]): unknown {
-        if (currentDryRunScope() !== undefined) refuseSeam("service.undeclared");
+        if (currentDryRunScope() !== undefined)
+          refuseSeam("service.undeclared", declareEffectOf(instance.constructor.name));
         return Reflect.apply<unknown, unknown[], unknown>(target, thisArg, args);
       },
     });
