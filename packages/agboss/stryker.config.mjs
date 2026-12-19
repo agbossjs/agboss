@@ -2,6 +2,7 @@ import process from "node:process";
 import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
+import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -76,7 +77,7 @@ export const SHARDS = {
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
   // #1620: a dry run answers every write instead of making it; the seam list that fails closed
-  "dry-run": ranges.dryRunShard(),
+  "dry-run": dryRun.dryRunShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
