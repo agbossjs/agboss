@@ -23,6 +23,7 @@ export default defineConfig({
       "tests/cli/duration-option.test.ts",
       "tests/cli/db-cli.test.ts",
       "tests/cli/db-handlers.test.ts",
+      "tests/cli/redact.test.ts",
       "tests/cli/operator-refusals.test.ts",
       "tests/cli/operator-options.test.ts",
       "tests/cli/operator-handlers.test.ts",

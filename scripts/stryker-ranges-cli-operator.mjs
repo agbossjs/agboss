@@ -12,6 +12,7 @@ export function operatorShard() {
       "src/cli/duration-option.ts",
       "src/cli/operator-options.ts",
       "src/db.ts",
+      "src/operator/redact.ts",
       "src/operator/refusals.ts",
       "src/operator/plan.ts",
       "src/pauses-answer.ts",

@@ -41,9 +41,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/operator/operator-surface.ts", "src/operator/local-surface.ts"],
   ),
   ...reviewed(
-    "the reads and probes of the operator surface (#1624): `executions-read.ts` turns the flags of `executions list | get | audit | outbound | pending-outbound | feedback` into the `App` call of its name and prints what it answers (a compact header is `compact-execution.ts`'s mapping of the record's own fields), `health.ts` runs the probe and says exit 4 for an unhealthy answer, `doctor.ts` composes the checks the other commands already make (`environmentProblems`, the state file's mode, `inspectedDatabaseOf`, the readiness) into one report; no spend, lease, fence or cancel decision, nothing is written but a requested `--output` file; pinned by tests/cli/executions-cli.test.ts and tests/cli/health-doctor-cli.test.ts",
+    "the reads and probes of the operator surface (#1624): `executions-read.ts`, `executions-tree.ts` and `executions-shared.ts` (the not-found and not-kept refusals, the `--limit` range) turn the flags of `executions list | get | audit | outbound | pending-outbound | feedback` into the `App` call of its name and prints what it answers (a compact header is `compact-execution.ts`'s mapping of the record's own fields), `health.ts` runs the probe and says exit 4 for an unhealthy answer, `doctor.ts` composes the checks the other commands already make (`environmentProblems`, the state file's mode, `inspectedDatabaseOf`, the readiness) into one report; no spend, lease, fence or cancel decision, nothing is written but a requested `--output` file; pinned by tests/cli/executions-cli.test.ts and tests/cli/health-doctor-cli.test.ts",
     [
       "src/executions-read.ts",
+      "src/executions-shared.ts",
+      "src/executions-tree.ts",
       "src/health.ts",
       "src/doctor.ts",
       "src/operator/compact-execution.ts",
@@ -121,6 +123,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/executions-commands.ts",
       "src/cli/health-commands.ts",
       "src/cli/db-commands.ts",
+      "src/cli/executions-write-commands.ts",
       "src/cli/threads-commands.ts",
       "src/cli/observability-commands.ts",
       "src/cli/steer.ts",
