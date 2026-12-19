@@ -1,4 +1,4 @@
-import type { Class } from "../components/injection.js";
+import type { Class, Token } from "../components/injection.js";
 import { componentOf } from "../components/metadata.js";
 import { isWriting, type ServiceEffectClass } from "../components/service-effect.js";
 import { currentFrame } from "../flow/context/frame.js";
@@ -123,4 +123,34 @@ function peerEffectOf(client: object): ServiceEffectClass {
 export function refuseWritingPeer(client: object): void {
   if (currentDryRunScope() !== undefined && isWriting(peerEffectOf(client)))
     liveSeam("service.write");
+}
+
+/** The folder of the framework's own source: a service declared inside it is the framework's. */
+const FRAMEWORK = new URL("../", import.meta.url).pathname;
+
+/** Whether `token` is a project's `@Injectable` that says nothing of its effect (`[effect.service-undeclared]` forbids it). */
+function isUndeclaredService(token: Token): boolean {
+  const meta = typeof token === "function" ? componentOf(token) : undefined;
+  if (meta?.kind !== "injectable" || meta.meta.effect !== undefined) return false;
+  const source = meta.meta.source;
+  return source !== undefined && !source.startsWith(FRAMEWORK);
+}
+
+/**
+ * The service a project class is given when it says nothing of its effect (#1620): in a dry run no call on it is
+ * made — `SimulationError.Refused` — since nothing says it does not write. Outside a dry run it is the instance itself.
+ */
+export function refusedUnderDryRun<T>(instance: T, token: Token): T {
+  if (typeof instance !== "object" || instance === null || !isUndeclaredService(token))
+    return instance;
+  return new Proxy(instance, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]): unknown => {
+        liveSeam("service.undeclared");
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
 }

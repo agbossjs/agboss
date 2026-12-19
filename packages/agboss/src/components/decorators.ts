@@ -181,12 +181,14 @@ export function Injectable<
   const D extends readonly Token[] = [],
   const TPorts extends InjectAs = readonly [],
 >(options: InjectableOptions<D, TPorts> = {}) {
+  const source = callerFile();
   return <C extends new (...args: ResolvedAll<D>) => PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "Injectable", options, INJECTABLE_KEYS);
     recordComponent(value, {
       kind: "injectable",
       meta: {
         deps: options.deps ?? [],
+        ...(source === undefined ? {} : { source }),
         ...(options.effect === undefined ? {} : { effect: options.effect }),
         ...(options.reason === undefined ? {} : { reason: options.reason }),
       },

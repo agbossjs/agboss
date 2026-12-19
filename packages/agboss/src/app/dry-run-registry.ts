@@ -26,6 +26,8 @@ export const DRY_RUN_SEAMS = {
   /** The `poll` of a channel, a channel's notices (`onPause*`). */
   "channel.poll": "refused",
   "channel.notice": "refused",
+  /** A service of the project that says nothing of its effect: it may write where nothing sees it, so a dry run never calls it. */
+  "service.undeclared": "refused",
   /** `@Rag` writes (`index`, `deleteScope`). */
   "rag.write": "refused",
   /** The application's own stores — in-memory overlays for the run, read-through where it reads. */

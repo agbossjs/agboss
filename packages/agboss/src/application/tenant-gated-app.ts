@@ -31,6 +31,11 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
     need(TenantOperation.Execute, tenantIdOfValues(given?.tenant));
     return app.execute(start, input, ...options);
   },
+  simulate: async (start, input, ...options) => {
+    const given = options[0] as { readonly tenant?: unknown } | undefined;
+    need(TenantOperation.Execute, tenantIdOfValues(given?.tenant));
+    return app.simulate(start, input, ...options);
+  },
   resume: async (request, options) => {
     need(TenantOperation.Resume, tenantIdOf(options));
     return app.resume(request, options);

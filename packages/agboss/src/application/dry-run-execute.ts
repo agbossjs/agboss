@@ -37,27 +37,34 @@ export function dryRunCallsOf(
   routed: (start: Class) => Pick<AnyTenantApp, "execute">,
   settled: <TResult>(call: () => Promise<TResult>) => Promise<TResult>,
 ): Pick<AnyTenantApp, "execute" | "simulate"> {
+  const runOf =
+    (start: Class, input: unknown) =>
+    (call: ExecutionOptions | undefined): Promise<ExecutionOutput> =>
+      (routed(start).execute as RoutedExecute)(start, input, call);
   const execute: AnyTenantApp["execute"] = async (start, input, ...options) =>
     settled(async () => {
-      const run = (call: ExecutionOptions | undefined) =>
-        routed(start).execute(
-          start,
-          input,
-          ...((call === undefined ? [] : [call]) as typeof options),
-        );
+      const run = runOf(start, input);
       const [given] = options as [ExecutionOptions | undefined];
       if (given?.dryRun === undefined || given.dryRun === false) return run(given);
       return executedDry(surface.dryRun, surface.clock, given, run);
     });
-  const simulate: AnyTenantApp["simulate"] = async (start, input, ...options) => {
-    const [given] = options as [(SimulateOptions & ExecutionOptions) | undefined];
-    const { onUnstubbedWrite, pausePolicy, mocks, ...call } = given ?? {};
-    const dryRun = {
-      ...(onUnstubbedWrite === undefined ? {} : { onUnstubbedWrite }),
-      ...(pausePolicy === undefined ? {} : { pausePolicy }),
-      ...(mocks === undefined ? {} : { mocks }),
-    };
-    return (await execute(start, input, { ...call, dryRun } as never)) as never;
-  };
+  const simulate: AnyTenantApp["simulate"] = async (start, input, ...options) =>
+    settled(async () => {
+      const [given] = options as [(SimulateOptions & ExecutionOptions) | undefined];
+      const { onUnstubbedWrite, pausePolicy, mocks, ...call } = given ?? {};
+      const dryRun = {
+        ...(onUnstubbedWrite === undefined ? {} : { onUnstubbedWrite }),
+        ...(pausePolicy === undefined ? {} : { pausePolicy }),
+        ...(mocks === undefined ? {} : { mocks }),
+      };
+      return executedDry(surface.dryRun, surface.clock, { ...call, dryRun }, runOf(start, input));
+    });
   return { execute, simulate };
 }
+
+/** `execute` as the routed workflow's app takes it: its options one optional argument. */
+type RoutedExecute = (
+  start: Class,
+  input: unknown,
+  options: ExecutionOptions | undefined,
+) => Promise<ExecutionOutput>;

@@ -19,6 +19,7 @@ import { hours, minutes } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
+import { sqliteTestStorage } from "../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
 import { MODEL_PROVIDERS } from "../../judges/fixtures/judged.workflow.js";
 
 /**
@@ -34,6 +35,7 @@ export const live = {
   fences: 0,
   ambient: 0,
   simulated: 0,
+  plain: 0,
 };
 
 export function resetLive(): void {
@@ -73,6 +75,14 @@ export class OrderLookup {
   find(orderId: string): number {
     live.lookups += 1;
     return orderId.length;
+  }
+}
+
+/** A project service that says nothing of its effect (`[effect.service-undeclared]` would refuse it). */
+@Injectable()
+export class PlainService {
+  poke(): void {
+    live.plain += 1;
   }
 }
 
@@ -285,6 +295,25 @@ export class BadSimulateAction {
 }
 
 @Action({
+  name: "undeclared-action",
+  description: "Calls a service that says nothing of its effect",
+  effect: "at-least-once",
+  reason: "a repeat is accepted",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [PlainService],
+})
+export class UndeclaredAction {
+  constructor(private readonly plain: PlainService) {}
+
+  execute(): ReceiptDto {
+    this.plain.poke();
+    return { receiptId: "live", amount: 1 };
+  }
+}
+
+@Action({
   name: "read-action",
   description: "Looks an order up",
   effect: "read-only",
@@ -334,7 +363,7 @@ function workflowOf(
     historyTtl: Ttl.Forever,
     flow: [path],
     defaults: { actions: { timeout: hours(1) } },
-    providers: [OrderLookup, Mailer],
+    providers: [OrderLookup, Mailer, PlainService],
   })(workflow);
   return { start, workflow };
 }
@@ -352,6 +381,7 @@ const ACTIONS = {
   ownSimulate: OwnSimulateAction,
   badSimulate: BadSimulateAction,
   read: ReadAction,
+  undeclared: UndeclaredAction,
 } as const;
 
 export type DryKind = keyof typeof ACTIONS;
@@ -378,3 +408,16 @@ export const starts = Object.fromEntries(
   piiPolicies: [EmailPiiPolicy],
 })
 export class DryRunApplication {}
+
+/** The same workflows with every store on SQLite (the test's file, `sqliteFilePerTest`). */
+@Application({
+  name: "dry-run-sqlite-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  storage: sqliteTestStorage(),
+  workflows: Object.values(built).map((one) => one.workflow),
+  providers: [...MODEL_PROVIDERS],
+  budgets: TEST_BUDGETS,
+  piiPolicies: [EmailPiiPolicy],
+})
+export class DryRunSqliteApplication {}
