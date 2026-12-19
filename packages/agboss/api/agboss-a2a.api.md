@@ -461,6 +461,7 @@ export interface A2AHttpListenerOptions {
     readonly maxBodySize?: Bytes;
     readonly onError?: (error: unknown, req: IncomingMessage) => void;
     readonly publicUrl: string | (() => string);
+    readonly trustIncomingTraceContext?: boolean;
 }
 
 // @public

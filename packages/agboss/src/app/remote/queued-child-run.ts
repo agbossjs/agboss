@@ -102,8 +102,17 @@ function runContextOf(
 }
 
 /** Where a claimed child's trace begins (#1611): the launching step's span as parent, linked as queued. */
-const originOfClaim = (run: RemoteChildRun, row: QueuedChildExecution, deps: AppDeps): TraceOrigin | undefined =>
-  queuedChildOriginOf(run.traceContext, row, (deps.clock ?? systemClock).now(), run.resume !== undefined);
+const originOfClaim = (
+  run: RemoteChildRun,
+  row: QueuedChildExecution,
+  deps: AppDeps,
+): TraceOrigin | undefined =>
+  queuedChildOriginOf(
+    run.traceContext,
+    row,
+    (deps.clock ?? systemClock).now(),
+    run.resume !== undefined,
+  );
 
 /** How a pass left the child: resting at a pause, or ended with its last state. */
 interface StreamedPass {

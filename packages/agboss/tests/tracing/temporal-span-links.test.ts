@@ -4,7 +4,11 @@
  * may be days old) linked to it, a pass that takes an execution over links to the span the lost pass
  * got to; no `tracestate` is stored, and a record that is no traceparent is read as none.
  */
-import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../src/index.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
@@ -14,7 +18,12 @@ import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { takeoverLinkOf } from "../../src/tracing/takeover-link.js";
 import { pauseResumeLinkOf, resumeOriginOf } from "../../src/tracing/pause-links.js";
 import { execute } from "../helpers/flow.js";
-import { asked, ListingApplication, managerFlow, resetAsked } from "../flow/fixtures/list-pauses.fixture.js";
+import {
+  asked,
+  ListingApplication,
+  managerFlow,
+  resetAsked,
+} from "../flow/fixtures/list-pauses.fixture.js";
 
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
 const SPAN = "00f067aa0ba902b7";
@@ -115,13 +124,23 @@ describe("AC2: pause and resume, end to end, with a tracerProvider", () => {
   async function pausedThenResumed(resumeWith: object = {}) {
     resetAsked();
     const exporter = new InMemorySpanExporter();
-    const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    const provider = new BasicTracerProvider({
+      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    });
     const app = await createTestAppWith(ListingApplication, { tracerProvider: provider });
-    const paused = await execute(app, managerFlow.start, { orderId: "a", note: "n" }, { threadId: "pt-1" });
+    const paused = await execute(
+      app,
+      managerFlow.start,
+      { orderId: "a", note: "n" },
+      { threadId: "pt-1" },
+    );
     expect(paused.status).toBe(ExecutionStatus.Paused);
     const firstPass = exporter.getFinishedSpans().map((span) => span.spanContext());
     const pauseId = asked.sent[0]?.pauseId ?? "";
-    const done = await app.resume({ pauseId, decision: { status: "ok" } }, { ...manager, ...resumeWith });
+    const done = await app.resume(
+      { pauseId, decision: { approved: true } },
+      { ...manager, ...resumeWith },
+    );
     const spans = exporter.getFinishedSpans();
     await app.close();
     return { firstPass, done, spans, pauseId };
@@ -135,9 +154,9 @@ describe("AC2: pause and resume, end to end, with a tracerProvider", () => {
     const resumed = spans.filter((span) => !first.has(span.spanContext().traceId));
     expect(first.size).toBe(1);
     expect(resumed.length).toBeGreaterThan(0);
-    const linked = resumed.flatMap((span) => span.links).find(
-      (link) => link.attributes?.["agboss.link.kind"] === "pause-resume",
-    );
+    const linked = resumed
+      .flatMap((span) => span.links)
+      .find((link) => link.attributes?.["agboss.link.kind"] === "pause-resume");
     expect(linked).toBeDefined();
     expect(first.has(linked?.context.traceId ?? "")).toBe(true);
     expect(firstPass.map((context) => context.spanId)).toContain(linked?.context.spanId);
@@ -153,9 +172,9 @@ describe("AC2: pause and resume, end to end, with a tracerProvider", () => {
     expect(inWebhook.length).toBeGreaterThan(0);
     expect(inWebhook.some((span) => span.parentSpanContext?.spanId === "d".repeat(16))).toBe(true);
     expect(
-      inWebhook.flatMap((span) => span.links).some(
-        (link) => link.attributes?.["agboss.link.kind"] === "pause-resume",
-      ),
+      inWebhook
+        .flatMap((span) => span.links)
+        .some((link) => link.attributes?.["agboss.link.kind"] === "pause-resume"),
     ).toBe(true);
   });
 

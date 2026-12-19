@@ -19,10 +19,7 @@ export interface PassTrace {
 }
 
 /** The trace a pass runs in: its remote parent's, else one derived from its tree's root. */
-export function passTraceOf(
-  rootExecutionId: string,
-  origin: TraceOrigin | undefined,
-): PassTrace {
+export function passTraceOf(rootExecutionId: string, origin: TraceOrigin | undefined): PassTrace {
   const parsed = parseTraceparent(origin?.parent?.traceparent);
   if (parsed === undefined) return { traceId: traceIdOfRoot(rootExecutionId), traceFlags: 1 };
   const tracestate = sanitizeTracestate(origin?.parent?.tracestate);

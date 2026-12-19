@@ -141,8 +141,16 @@ export const StoredPause = z
     answer: StoredAnswer.optional(),
   })
   .transform((stored, context): PauseRecord => {
-    const { branchKeys, itemIndex, toolCall, assignees, externalRef, channel, traceparent, ...rest } =
-      stored;
+    const {
+      branchKeys,
+      itemIndex,
+      toolCall,
+      assignees,
+      externalRef,
+      channel,
+      traceparent,
+      ...rest
+    } = stored;
     const linked = parseTraceparent(traceparent)?.traceparent;
     // an approval is a tool call's; a question has none: `kind` and `toolCall` agree
     if ((stored.kind === PauseKind.Approval) !== (toolCall !== undefined)) {

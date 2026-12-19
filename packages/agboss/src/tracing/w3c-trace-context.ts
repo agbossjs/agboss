@@ -45,6 +45,16 @@ const TRACESTATE_KEY = /^[a-z0-9][_0-9a-z*/@-]{0,255}$/;
 // printable ASCII 0x20..0x7E without `,` and `=`
 const TRACESTATE_VALUE = /^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{1,256}$/;
 
+/** A trimmed `key=value` member of W3C's grammar: its key and the member; `undefined` for a malformed one. */
+function memberOf(raw: string): { readonly key: string; readonly member: string } | undefined {
+  const member = raw.replace(/^[ \t]+|[ \t]+$/g, "");
+  const at = member.indexOf("=");
+  if (at <= 0) return undefined;
+  const key = member.slice(0, at);
+  const isValid = TRACESTATE_KEY.test(key) && TRACESTATE_VALUE.test(member.slice(at + 1));
+  return isValid ? { key, member } : undefined;
+}
+
 /**
  * A `tracestate` made safe to carry on: members split on `,`, each trimmed and checked as W3C's
  * `key=value` (a malformed or empty member is dropped), the first 32 kept, joined while within 512
@@ -52,24 +62,18 @@ const TRACESTATE_VALUE = /^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{1,256}$/;
  */
 export function sanitizeTracestate(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const kept: string[] = [];
-  const seen = new Set<string>();
+  const kept = new Map<string, string>();
   let length = 0;
   for (const raw of value.split(",")) {
-    if (kept.length >= MAX_TRACESTATE_MEMBERS) break;
-    const member = raw.replace(/^[ \t]+|[ \t]+$/g, "");
-    const at = member.indexOf("=");
-    if (at <= 0) continue;
-    const key = member.slice(0, at);
-    const content = member.slice(at + 1);
-    if (!TRACESTATE_KEY.test(key) || !TRACESTATE_VALUE.test(content) || seen.has(key)) continue;
-    const added = length + member.length + (kept.length === 0 ? 0 : 1);
+    if (kept.size >= MAX_TRACESTATE_MEMBERS) break;
+    const found = memberOf(raw);
+    if (found === undefined || kept.has(found.key)) continue;
+    const added = length + found.member.length + (kept.size === 0 ? 0 : 1);
     if (added > MAX_TRACESTATE_LENGTH) break;
-    seen.add(key);
-    kept.push(member);
+    kept.set(found.key, found.member);
     length = added;
   }
-  return kept.length === 0 ? undefined : kept.join(",");
+  return kept.size === 0 ? undefined : [...kept.values()].join(",");
 }
 
 /** A `traceparent` of its parts (version 00, sampled unless `traceFlags` says another byte). */

@@ -7,6 +7,7 @@ import { NO_RECIPIENTS } from "../../infrastructure/pause-notices.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 import { decideNow, DECIDED_ANSWER, NINE, pausedRunOf, pauseOf } from "./paused-execution-data.js";
+import { TRACEPARENT_CASES } from "./paused-execution-trace.cases.js";
 import { QUESTION_PAUSE_CASES } from "./paused-execution-question.cases.js";
 import { PAUSE_RECORD_CASES } from "./paused-execution-record.cases.js";
 import { PAUSE_TRANSITION_CASES } from "./paused-execution-resolution.cases.js";
@@ -83,23 +84,6 @@ const NUL_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
 
       expect(await second.findByTenantIdAndThreadId("default", "thread-1")).toEqual(paused);
       expect(await second.findByTenantIdAndPauseId("default", "pause-a")).toEqual(asked);
-    },
-  },
-];
-
-/** #1611 AC2: the `traceparent` of the step that paused is kept, on the other instance too: a resume days later links to it. */
-const TRACEPARENT_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
-  {
-    name: "#1611: a pause's traceparent is kept and read back — the resume after a restart links to it",
-    run: async ({ first, second }) => {
-      const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-      const asked = { ...pauseOf("pause-a"), traceparent };
-
-      await first.findOrCreateByStepKey(asked);
-
-      expect((await second.findByTenantIdAndPauseId("default", "pause-a"))?.traceparent).toBe(
-        traceparent,
-      );
     },
   },
 ];

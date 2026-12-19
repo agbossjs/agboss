@@ -17,7 +17,7 @@ import type { TenantValues } from "../flow/context/context-values.js";
 import type { PauseActor, PauseToolCallSummary } from "../channels/pause-contexts.js";
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
-import type { ExecutionStreamEvent } from "../run/types.js";
+import type { ExecutionStreamEvent, TraceCallOptions } from "../run/types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
@@ -28,7 +28,6 @@ import type { ExecutionsQuery } from "./executions-query.js";
 import type { BuildCommands } from "./build-types.js";
 import type { HoldCommands } from "./hold-types.js";
 import type { SteerCommands } from "./steer-types.js";
-import type { W3CTraceContext } from "../tracing/w3c-trace-context.js";
 import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
@@ -62,7 +61,7 @@ export enum ExecutionStatus {
 }
 
 /** What every leg of an execution takes, `execute` and `resume` alike. */
-export interface CallOptions {
+export interface CallOptions extends TraceCallOptions {
   /** Stops the run, like `app.cancel(threadId)`. */
   readonly signal?: AbortSignal | undefined;
   /**
@@ -74,12 +73,6 @@ export interface CallOptions {
   readonly configurable?: Readonly<Record<string, unknown>>;
   /** Also return the full execution record (`result.record`, #270 AC16). */
   readonly includeRecord?: boolean;
-  /**
-   * The caller's W3C trace context (#1611): the remote parent of this pass's root span, so a call made from
-   * a request already traced (an HTTP webhook handler, a queue consumer) continues its trace. Not valid →
-   * ignored. Never stored with the execution: the next pass (a resume, a recovery) is given its own.
-   */
-  readonly traceContext?: W3CTraceContext | undefined;
 }
 
 /**

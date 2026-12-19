@@ -31,5 +31,18 @@ export interface TraceOrigin {
 export const LINK_KIND_ATTRIBUTE = "agboss.link.kind";
 
 /** An origin with `link` added (`undefined` link: as it is). */
-export const withLink = (origin: TraceOrigin | undefined, link: AgbossSpanLink | undefined): TraceOrigin | undefined =>
+export const withLink = (
+  origin: TraceOrigin | undefined,
+  link: AgbossSpanLink | undefined,
+): TraceOrigin | undefined =>
   link === undefined ? origin : { ...origin, links: [...(origin?.links ?? []), link] };
+
+/** What a call may say of the trace it joins (#1611). */
+export interface TraceCallOptions {
+  /**
+   * The caller's W3C trace context: the remote parent of this pass's root span, so a call made from a
+   * request already traced (an HTTP webhook handler, a queue consumer) continues its trace. Not valid →
+   * ignored. Never stored with the execution: the next pass (a resume, a recovery) is given its own.
+   */
+  readonly traceContext?: W3CTraceContext | undefined;
+}

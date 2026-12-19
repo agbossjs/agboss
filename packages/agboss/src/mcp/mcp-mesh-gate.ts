@@ -1,7 +1,12 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { InboundMesh } from "../mesh/inbound-mesh.js";
 import { inboundMeshOfRequest, meshRefusalOf } from "../mesh/mesh-admission.js";
-import { MESH_ERROR_META_KEY, MESH_META_KEY, TRACEPARENT, TRACESTATE } from "../mesh/mesh-envelope.js";
+import {
+  MESH_ERROR_META_KEY,
+  MESH_META_KEY,
+  TRACEPARENT,
+  TRACESTATE,
+} from "../mesh/mesh-envelope.js";
 import { readMeshEnvelope, type ReadEnvelope } from "../mesh/mesh-envelope-codec.js";
 import { meshSettingsOf, type MeshSettings } from "../mesh/mesh-settings.js";
 import {

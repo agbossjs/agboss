@@ -92,12 +92,20 @@ describe("#398 PR 1: the receiver's check of the call chain", () => {
     expect(meshRefusalOf(billing, { ...envelope, callChain: [hop(1), hop(2)] })).toBeUndefined();
   });
 
-  it("a valid traceparent's trace id is continued; an invalid one is not", () => {
+  it("a trusting listener continues a valid traceparent; an unverified caller's is only linked (#1611); an invalid one is none", () => {
     const trace = "0af7651916cd43dd8448eb211c80319c";
+    const traceparent = `00-${trace}-b7ad6b7169203331-01`;
 
-    expect(inboundMeshOfRequest(undefined, `00-${trace}-b7ad6b7169203331-01`)).toEqual({
+    expect(
+      inboundMeshOfRequest(undefined, traceparent, undefined, { trustIncoming: true }),
+    ).toEqual({
       chain: [],
       traceId: trace,
+      traceparent,
+    });
+    expect(inboundMeshOfRequest(undefined, traceparent)).toEqual({
+      chain: [],
+      externalCaller: traceparent,
     });
     expect(inboundMeshOfRequest(envelope, "garbage")).toEqual({ chain: envelope.callChain });
     expect(inboundMeshOfRequest(undefined, undefined)).toBeUndefined();

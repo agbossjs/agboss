@@ -1197,7 +1197,7 @@ type CacheSetting = boolean | {
 };
 
 // @public
-export interface CallOptions {
+export interface CallOptions extends TraceCallOptions {
     readonly configurable?: Readonly<Record<string, unknown>>;
     readonly includeRecord?: boolean;
     readonly onStream?: (event: ExecutionStreamEvent) => void;
@@ -8257,6 +8257,7 @@ export interface PauseRecord extends PauseSite, PausePollFields {
     readonly step: string;
     readonly target: string;
     readonly toolCall?: PauseToolCallSummary;
+    readonly traceparent?: string;
     readonly trail: readonly PauseTrailEntry[];
 }
 
@@ -11444,6 +11445,11 @@ export function totalCost(records: readonly {
 export function toWorkflow<const TRef extends TargetRef>(target: TRef & TargetCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SideHead<SideClaimsOf<InstanceType<ClassOf<TRef>>>, ClassOf<TRef>>>;
 
 // @public
+export interface TraceCallOptions {
+    readonly traceContext?: W3CTraceContext | undefined;
+}
+
+// @public
 export interface TraceLinkContext {
     readonly runId: string;
     readonly tenantId: string;
@@ -11781,6 +11787,12 @@ type VariantFacts<TVariant extends AGBossError> = Omit<TVariant, keyof AGBossErr
 
 // @public
 type VariantOptions<TVariant extends AGBossError> = VariantFacts<TVariant> & PaidFacts<TVariant> & VariantCommon;
+
+// @public
+export interface W3CTraceContext {
+    readonly traceparent: string;
+    readonly tracestate?: string | undefined;
+}
 
 // @public
 export type WaitingPause = PendingPause & {

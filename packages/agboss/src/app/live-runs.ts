@@ -234,7 +234,9 @@ export const runOptionsOf = (call: TreeCall, signal: AbortSignal): AgentExecutio
 });
 
 /** The caller's trace context, validated, as the remote parent of the pass (#1611); an invalid one gives none. */
-function traceOptionsOf(given: W3CTraceContext | undefined): Pick<AgentExecutionOptions, "traceOrigin"> {
+function traceOptionsOf(
+  given: W3CTraceContext | undefined,
+): Pick<AgentExecutionOptions, "traceOrigin"> {
   const parent = given === undefined ? undefined : traceContextOf(given);
   return parent === undefined ? {} : { traceOrigin: { parent } };
 }

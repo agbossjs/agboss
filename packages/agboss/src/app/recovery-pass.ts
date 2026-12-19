@@ -92,8 +92,10 @@ export const resumePassOf =
   };
 
 /** The business time of the application: what a pause's wait is counted on (#1611). */
-const nowOf = (deps: Pick<TreeMoveParts["deps"], "businessClock" | "clock">): (() => Date) => () =>
-  (deps.businessClock ?? deps.clock ?? systemClock).now();
+const nowOf =
+  (deps: Pick<TreeMoveParts["deps"], "businessClock" | "clock">): (() => Date) =>
+  () =>
+    (deps.businessClock ?? deps.clock ?? systemClock).now();
 
 /** How many calls of this instance move each root now (a count: two resumes may wait at once). */
 export class RootCalls {

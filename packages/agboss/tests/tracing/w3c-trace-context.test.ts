@@ -73,12 +73,12 @@ describe("AC1: sanitizeTracestate", () => {
   });
 
   it("keeps at most 32 members", () => {
-    const members = Array.from({ length: 40 }, (_, i) => `k${i}=v`);
+    const members = Array.from({ length: 40 }, (_, i) => `k${String(i)}=v`);
     expect(sanitizeTracestate(members.join(","))?.split(",")).toHaveLength(32);
   });
 
   it("keeps at most 512 characters, whole members only", () => {
-    const members = Array.from({ length: 30 }, (_, i) => `k${i}=${"x".repeat(30)}`);
+    const members = Array.from({ length: 30 }, (_, i) => `k${String(i)}=${"x".repeat(30)}`);
     const kept = sanitizeTracestate(members.join(","));
     expect(kept?.length).toBeLessThanOrEqual(512);
     expect(kept?.split(",").every((member) => /^k\d+=x{30}$/.test(member))).toBe(true);

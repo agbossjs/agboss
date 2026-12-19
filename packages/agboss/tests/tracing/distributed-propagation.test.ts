@@ -4,7 +4,12 @@
  * trace context that is no trace context is ignored, never an error.
  */
 import { SpanKind } from "@opentelemetry/api";
-import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  type ReadableSpan,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { describe, expect, it } from "vitest";
 import { ChildPlacement } from "../../src/flow/child-placement.js";
 import { runInFrame, type FrameSpec } from "../../src/flow/context/frame.js";
@@ -217,12 +222,25 @@ describe("AC1: the spans a tracerProvider exports carry the parent and the links
   const run = { bundle: "root", threadId: "t-1", runId: "run-1", tenantId: "acme" };
   async function exported(origin: TraceOrigin | undefined) {
     const exporter = new InMemorySpanExporter();
-    const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    const provider = new BasicTracerProvider({
+      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    });
     const tracing = await tracingOf(provider, undefined, { workflow: "root", owner: {} });
     const [handler] = tracing?.callbacks({ ...run, origin }) ?? [];
     if (handler === undefined) throw new Error("no tracing");
     const meta = { workflowName: "root", workflowChain: JSON.stringify(["root"]) };
-    call(handler, "handleChainStart", { id: ["Chain"] }, {}, "r1", undefined, [], meta, "chain", "root");
+    call(
+      handler,
+      "handleChainStart",
+      { id: ["Chain"] },
+      {},
+      "r1",
+      undefined,
+      [],
+      meta,
+      "chain",
+      "root",
+    );
     call(handler, "handleChainStart", { id: ["Chain"] }, {}, "r2", "r1", [], meta, "chain", "step");
     call(handler, "handleChainEnd", {}, "r2");
     call(handler, "handleChainEnd", {}, "r1");
@@ -230,31 +248,37 @@ describe("AC1: the spans a tracerProvider exports carry the parent and the links
     return exporter.getFinishedSpans();
   }
 
+  const named = (spans: readonly ReadableSpan[], name: string): ReadableSpan => {
+    const found = spans.find((span) => span.name === name);
+    if (found === undefined) throw new Error(`no span ${name}`);
+    return found;
+  };
+
   it("a remote parent: the root span has the caller's trace id, the caller's span as its parent, and tracestate", async () => {
     const spans = await exported({ parent: { traceparent: PARENT, tracestate: STATE } });
-    const root = spans.find((span) => span.name === "root");
-    const step = spans.find((span) => span.name === "step");
+    const root = named(spans, "root");
+    const step = named(spans, "step");
 
-    expect(root?.spanContext().traceId).toBe(TRACE);
-    expect(root?.parentSpanContext?.spanId).toBe(SPAN);
-    expect(root?.spanContext().traceState?.serialize()).toBe(STATE);
-    expect(step?.spanContext().traceId).toBe(TRACE);
-    expect(step?.parentSpanContext?.spanId).toBe(root?.spanContext().spanId);
-    expect(root?.kind).toBe(SpanKind.INTERNAL);
+    expect(root.spanContext().traceId).toBe(TRACE);
+    expect(root.parentSpanContext?.spanId).toBe(SPAN);
+    expect(root.spanContext().traceState?.serialize()).toBe(STATE);
+    expect(step.spanContext().traceId).toBe(TRACE);
+    expect(step.parentSpanContext?.spanId).toBe(root.spanContext().spanId);
+    expect(root.kind).toBe(SpanKind.INTERNAL);
   });
 
   it("an external caller: a fresh trace id and an external-caller link, only on the root span", async () => {
     const spans = await exported({ links: [{ traceparent: PARENT, kind: "external-caller" }] });
-    const root = spans.find((span) => span.name === "root");
-    const step = spans.find((span) => span.name === "step");
+    const root = named(spans, "root");
+    const step = named(spans, "step");
 
-    expect(root?.spanContext().traceId).not.toBe(TRACE);
-    expect(root?.parentSpanContext).toBeUndefined();
-    expect(root?.links).toHaveLength(1);
-    expect(root?.links[0]?.context.traceId).toBe(TRACE);
-    expect(root?.links[0]?.context.spanId).toBe(SPAN);
-    expect(root?.links[0]?.attributes?.["agboss.link.kind"]).toBe("external-caller");
-    expect(step?.links).toHaveLength(0);
+    expect(root.spanContext().traceId).not.toBe(TRACE);
+    expect(root.parentSpanContext).toBeUndefined();
+    expect(root.links).toHaveLength(1);
+    expect(root.links[0]?.context.traceId).toBe(TRACE);
+    expect(root.links[0]?.context.spanId).toBe(SPAN);
+    expect(root.links[0]?.attributes?.["agboss.link.kind"]).toBe("external-caller");
+    expect(step.links).toHaveLength(0);
   });
 
   it("a queued child: parent and link at once, the link's attributes as given", async () => {
@@ -264,10 +288,10 @@ describe("AC1: the spans a tracerProvider exports carry the parent and the links
       new Date(250),
       false,
     );
-    const [root] = (await exported(origin)).filter((span) => span.name === "root");
+    const root = named(await exported(origin), "root");
 
-    expect(root?.spanContext().traceId).toBe(TRACE);
-    expect(root?.links[0]?.attributes).toMatchObject({
+    expect(root.spanContext().traceId).toBe(TRACE);
+    expect(root.links[0]?.attributes).toMatchObject({
       "agboss.link.kind": "queued-child",
       "agboss.queue.placement": "any-worker",
       "agboss.queue.wait_ms": 250,
@@ -277,6 +301,6 @@ describe("AC1: the spans a tracerProvider exports carry the parent and the links
   it("a link to a malformed traceparent is left out, the span still starts", async () => {
     const spans = await exported({ links: [{ traceparent: "garbage", kind: "external-caller" }] });
 
-    expect(spans.find((span) => span.name === "root")?.links).toHaveLength(0);
+    expect(named(spans, "root").links).toHaveLength(0);
   });
 });

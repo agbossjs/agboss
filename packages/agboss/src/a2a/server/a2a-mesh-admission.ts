@@ -147,7 +147,10 @@ export function requestMeshOf(
   verdict: Admitted,
   peer: string | undefined,
   traceparent: string | undefined,
-  trace?: { readonly tracestate?: string | undefined; readonly trustIncoming?: boolean | undefined },
+  trace?: {
+    readonly tracestate?: string | undefined;
+    readonly trustIncoming?: boolean | undefined;
+  },
 ): A2ARequestMesh {
   const { verified } = verdict;
   const trusted =

@@ -197,7 +197,9 @@ function opened(l: Listening, caller: McpCaller, res: ServerResponse): TrackedSe
   session.transport.onclose = () => {
     l.sessions.remove(id);
   };
-  void mcpServerOf(l.app, l.served, messageIdentity, l.options.trustIncomingTraceContext).connect(session.transport);
+  void mcpServerOf(l.app, l.served, messageIdentity, l.options.trustIncomingTraceContext).connect(
+    session.transport,
+  );
   return session;
 }
 

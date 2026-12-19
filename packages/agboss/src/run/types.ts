@@ -23,6 +23,7 @@ import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
 import type { TraceOrigin } from "../tracing/trace-origin.js";
+export type { TraceCallOptions } from "../tracing/trace-origin.js";
 
 /** Graph dependencies plus the application's budgets and the Turn store. */
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {

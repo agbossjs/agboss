@@ -7,7 +7,9 @@ import { parseTraceparent } from "./w3c-trace-context.js";
  * be days old and its spans never ended. A checkpoint with no (valid) `traceparent` — written before
  * #1611, or outside a traced step — gives none.
  */
-export function takeoverLinkOf(lastPassTraceparent: string | undefined): AgbossSpanLink | undefined {
+export function takeoverLinkOf(
+  lastPassTraceparent: string | undefined,
+): AgbossSpanLink | undefined {
   const parsed = parseTraceparent(lastPassTraceparent);
   return parsed === undefined
     ? undefined
