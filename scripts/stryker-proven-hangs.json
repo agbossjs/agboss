@@ -826,14 +826,5 @@
     "anchor": "Refused: [\"a dry run reached an effect seam",
     "kind": "runtime-error",
     "reason": "a variant declared with no description: defineFamily throws \"SimulationError.Refused is not declared\" while the module loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
-  },
-  {
-    "shard": "dry-run",
-    "file": "src/app/dry-run-dto.ts",
-    "mutator": "AssignmentOperator",
-    "replacement": "index -= 1;",
-    "anchor": "for (let index = 0; index < count; index += 1)",
-    "kind": "wall-clock",
-    "reason": "the index of the loop that makes a list's elements goes down for ever, so the list never ends; Stryker cannot count the iterations of a loop that pushes into an ever-growing array, and the time limit ends the run"
   }
 ]
