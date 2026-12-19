@@ -13,6 +13,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/app/erase-*.test.ts",
+      // #1614: the erasure of queued roots, and of an Ingress instance that only opens the job
+      "tests/app/{enqueue-erasure,ingress-controls}.test.ts",
+      "tests/infrastructure/root-queue-erasure.test.ts",
       "tests/rag/erase-rag*.test.ts",
       "tests/pii/key-hierarchy.test.ts",
       "tests/resume/build-commands.test.ts",

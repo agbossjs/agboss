@@ -26,6 +26,11 @@ export interface EraseSurface {
   /** The stores that hold rows, by the infrastructure's name for them. */
   readonly stores: Readonly<Record<string, object>>;
   readonly control: ExecutionControl | undefined;
+  /**
+   * `false` on an `Ingress` instance (#1614): it opens the request — which blocks new work from that moment on — and answers
+   * `Running`, never taking the runner lease; a worker's recovery sweep takes the job and runs both phases.
+   */
+  readonly runsJobs?: boolean | undefined;
   /** The application's knowledge bases (`@Rag`): erased by their scope (#1471). */
   readonly rags?: readonly RagTarget[] | undefined;
   readonly clock: Pick<Clock, "now" | "sleep">;
@@ -38,6 +43,15 @@ export interface EraseSurface {
 }
 
 export const RUNNER_LEASE: Milliseconds = seconds(60);
+
+/** The job's runner lease, taken by this instance: `undefined` when another holds it — and always on an instance that runs no jobs (an `Ingress`, #1614). */
+export const claimedJob = (
+  surface: EraseSurface,
+  jobId: string,
+): Promise<ErasureJob | undefined> =>
+  surface.runsJobs === false
+    ? Promise.resolve(undefined)
+    : surface.leases.claimErasure(jobId, RUNNER_LEASE);
 export const DEFAULT_DRAIN: Milliseconds = seconds(30);
 export const POLL: Milliseconds = seconds(1);
 export const TERMINAL = new Set<DurableExecutionStatus>([

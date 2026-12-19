@@ -71,6 +71,7 @@ export interface AgentExecutionOptions {
     readonly executionId?: string;
     readonly onStream?: (event: ExecutionStreamEvent) => void;
     readonly ownerId?: string | undefined;
+    readonly queuedTurn?: string | undefined;
     readonly replayOf?: string;
     readonly signal?: AbortSignal | undefined;
 }
@@ -105,6 +106,7 @@ export interface AppDepsOptions {
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly providerFetch?: ProviderFetch;
+    readonly role?: ExecutionRole | undefined;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
     readonly transport?: TransportFactory;
 }
@@ -3125,7 +3127,9 @@ export const METRICS: {
     readonly instanceBuild: MetricSpec;
     readonly childrenQueued: MetricSpec;
     readonly childrenRunning: MetricSpec;
-    readonly oldestQueued: MetricSpec;
+    readonly childrenOldestQueued: MetricSpec;
+    readonly rootsQueued: MetricSpec;
+    readonly rootsOldestQueued: MetricSpec;
     readonly slotLimit: MetricSpec;
     readonly slotsBusy: MetricSpec;
     readonly slotsFree: MetricSpec;

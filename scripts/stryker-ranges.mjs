@@ -305,6 +305,7 @@ export function rateLimitsShard() {
 
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
+export * from "./stryker-ranges-root-queue.mjs";
 export * from "./stryker-ranges-once.mjs";
 export * from "./stryker-ranges-fence.mjs";
 export * from "./stryker-ranges-ledger.mjs";

@@ -77,6 +77,17 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
         ),
     ],
     ["resume", (app) => app.resume({ pauseId: "p", decision: {} })],
+    // #1614: the calls that take work in without running it name their tenant like the ones that run it
+    [
+      "enqueue",
+      (app) =>
+        app.enqueue(
+          DeskWorkflowStart,
+          { text: "hi" },
+          { tenant: { plan: "pro" }, execution: { userId: "u-1" } },
+        ),
+    ],
+    ["enqueueResume", (app) => app.enqueueResume({ pauseId: "p", decision: {} })],
     ["cancel", (app) => app.cancel("thread-1")],
     ["setPauseTimeout", (app) => app.setPauseTimeout({ pauseId: "p", timeout: 1000 as never })],
     ["reassignPause", (app) => app.reassignPause({ pauseId: "p", assignees: ["d"] })],

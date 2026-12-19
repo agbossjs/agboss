@@ -1,10 +1,10 @@
 import { interruptControlsOf } from "./interrupt-controls.js";
+import { cancelPartsOf } from "./cancel-parts.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
 import { newThreadOf } from "./new-thread.js";
 import { threadBoundTo } from "./bound-thread.js";
-import { rememberAppWorkflow } from "./app-workflow.js";
-import { workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
+import { rememberedWorkflowOf } from "./app-workflow.js";
 import {
   checkThreadAccess,
   checkThreadOwner,
@@ -27,11 +27,7 @@ import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { treeMovesOf } from "./tree-moves.js";
-import {
-  contextValuesOf,
-  contextsOutsideExecution,
-  callContextsOf,
-} from "../flow/context/runtime-contexts.js";
+import { contextValuesOf, contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
 import type { ExecutionOptions, ExecutionOutput } from "./types.js";
@@ -39,10 +35,9 @@ import type { WorkflowApp } from "./workflow-app.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
-import { expireRootOf, type ExpireRoot } from "./expire-root.js";
-import { recoverRootOf, type RecoverRoot } from "./recover-root.js";
 import { treeToolsOf, treeQuestionAnswersOf } from "./child-deps.js";
-import { resumeOf } from "./resume.js";
+import { rootMovesOf, type RootMoves } from "./root-moves.js";
+import { intakeCallsOf } from "./intake-calls.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
 import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
@@ -60,16 +55,13 @@ const STOPPING = "the app is stopping: app.close() was called, no new execution 
  * the running ones, `interrupt(reason)` stops what still runs (the application's graceful stop),
  * `recover` continues one of its interrupted roots (the recovery sweep, #265 S30).
  */
-export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks {
+export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, RootMoves {
   readonly app: WorkflowApp;
   readonly deps: AppDeps;
   readonly bundle: AssembledWorkflow;
   readonly refuse: (deadline: AbortSignal) => void;
   readonly settled: () => Promise<void>;
   readonly interrupt: (reason: ApplicationStoppingError) => void;
-  readonly recover: RecoverRoot;
-  /** Expires the due pauses of one of its resting trees (the expiry look, #941). */
-  readonly expire: ExpireRoot;
 }
 
 /** One workflow of an application over already assembled parts (a profile applied). */
@@ -116,7 +108,10 @@ export async function buildApp(
   let released = false;
   const admit = <T>(request: ExecutionRequest, checks: () => Promise<T>) =>
     admitRequest(deps.observer, deps, request, checks);
-  const cancelParts = { deps, live, paused, trees, clock, business, leases, admit, known };
+  const cancelParts = cancelPartsOf(
+    { ...{ deps, live, paused, trees, clock, business }, ...{ leases, admit, known } },
+    parts,
+  );
   // a caller's wait ends when the stop gives the run up (#954)
   const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog }));
   // its trees by id and the ids transports reserve (#807)
@@ -196,8 +191,8 @@ export async function buildApp(
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
+    ...intakeCallsOf({ deps, bundle, contexts, parts, inline, admit, accepting, byId, resuming }),
     ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
-    resume: resumeOf(resuming),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),
     close: async () => {
@@ -209,8 +204,7 @@ export async function buildApp(
     resolve: (token) => deps.container.get(token),
     hasTool: (name) => knows(deps.tools, name),
   };
-  const workflow = workflowIdentityOf(deps);
-  rememberAppWorkflow(app, { workflow, contextsOf: callContextsOf(contexts) });
+  rememberedWorkflowOf(app, deps, contexts);
   return {
     app,
     deps,
@@ -223,9 +217,8 @@ export async function buildApp(
     interrupt: (reason) => {
       live.interrupt(reason);
     },
-    recover: recoverRootOf({ deps, moves, current, policy, ...gate }),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
-    expire: expireRootOf({ deps, moves, current, policy, ...gate }),
+    ...rootMovesOf({ ...gate, deps, moves, current, policy, cancel: cancelParts }),
     ...timerLooksOf(resends, leasing.repository),
     ...byId,
   };
