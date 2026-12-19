@@ -147,7 +147,9 @@ Every `@Tool` says what a repeat of its call does — the one required option `e
 A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. `agboss generate openapi`
 writes tools in exactly these three shapes: one per HTTP method, over a port split by what the method does
 ([CLI](CLI#create-and-generate-angular-like)) — a bare `POST` is `at-least-once` with its reason, never `idempotent`. The
-same option, with the same three values, is on `@Action`.
+same option, with the same three values, is on `@Action`. The client it writes reads its base URL from `<NAME>_BASE_URL`, bounds every call with
+`AbortSignal.timeout`, authenticates per operation (a bearer, basic or `apiKey` secret, an OAuth 2 client-credentials token it fetches and
+caches, or the token a `<Name>ApiTokenPort` the project implements gives) and is kept in step with its document by `--sync` (#1625).
 
 ### What a service says it does
 

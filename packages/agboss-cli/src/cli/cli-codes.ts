@@ -1,3 +1,4 @@
+import { DAY2_CODES } from "./cli-codes-day2.js";
 import { EVOLVE_CODES } from "./cli-codes-evolve.js";
 import { HOLDOUT_CODES } from "./cli-codes-holdout.js";
 import { RUN_CODES } from "./cli-codes-run.js";
@@ -203,4 +204,5 @@ export const CLI_CODES: readonly CliCode[] = [
   ...SUPPLY_CHAIN_CODES,
   ...LOG_CODES,
   ...SOURCE_CODES,
+  ...DAY2_CODES,
 ];

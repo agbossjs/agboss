@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { applyWorkspace } from "../refactor/transaction.js";
+import { VirtualWorkspace } from "../refactor/virtual-workspace.js";
 import { ScaffoldConflictError, ScaffoldError } from "./errors.js";
 import { formatFiles } from "./format.js";
 import { keepWiring } from "./keep-wiring.js";
@@ -19,6 +20,10 @@ export interface FileToWrite {
 export interface Changes {
   readonly create: readonly FileToWrite[];
   readonly modify: readonly FileToWrite[];
+  /** Files to remove, relative to the project root (`generate openapi --sync` drops what its document dropped). */
+  readonly delete?: readonly string[];
+  /** What the command tells besides the files: the `result` of its envelope. */
+  readonly report?: Readonly<Record<string, unknown>>;
 }
 
 export interface ApplyOptions {
@@ -35,6 +40,7 @@ export interface ApplyOptions {
 export interface Applied {
   readonly created: string[];
   readonly modified: string[];
+  readonly deleted: string[];
   readonly skipped: string[];
   readonly kept: string[];
 }
@@ -96,14 +102,16 @@ export async function apply(
   const formatted = await formatFiles(root, [...changes.create, ...changes.modify]);
   const created = formatted.slice(0, changes.create.length);
   const modified = formatted.slice(changes.create.length).filter((f) => !unchanged(root, f));
-  for (const file of [...created, ...modified]) {
-    const target = join(root, file.path);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, file.content);
-  }
+  // all or nothing: every file is written beside its place first and moved in, and a failure puts them all back
+  const workspace = new VirtualWorkspace(root);
+  for (const file of [...created, ...modified]) workspace.write(file.path, file.content);
+  const deleted = (changes.delete ?? []).filter((path) => existsSync(join(root, path)));
+  for (const path of deleted) workspace.delete(path);
+  applyWorkspace(workspace);
   return {
     created: created.map((file) => file.path),
     modified: modified.map((file) => file.path),
+    deleted,
     skipped: skippedOf(changes),
     kept,
   };

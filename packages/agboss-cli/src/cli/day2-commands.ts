@@ -1,0 +1,147 @@
+/** The Day-2 commands of a coding agent (#1625): inspect, rename, remove, test and mcp-cli. */
+import type { CommandSpec } from "./command-spec.js";
+import { EXIT } from "./command-spec.js";
+import { APPLICATION, DRY_RUN, flag, PROFILE, text } from "./options.js";
+
+const WORKFLOW = text(
+  "workflow",
+  "<name>",
+  "the workflow the target is in, when several workflows have a component of that name",
+);
+
+export const DAY2_COMMANDS: Readonly<Record<string, CommandSpec>> = {
+  inspect: {
+    category: "Language & Verification",
+    summary: "one workflow or component: its edges, Path scope, bounds, tests, evals and cassettes",
+    description:
+      "Reads one target of the application and prints a compact slice of it (1 to 3 KB, never the other workflows): for a component its placements with the incoming and outgoing flow edges, the .onError handler, the Path scope slots it reads (current, maybe or outdated, with their producers) and writes, its prompt and schema hashes, input and output shapes, effect, resolved bounds, the tests that cover it, the eval cases and intents that name it and the VCR cassettes that hold it (stale or not); for a workflow its flow, starts, finishes, nodes and worst case. The target is a kebab-case name, a class name or a source file. Needs no key and calls no model; an unknown target is exit 2 with the closest name.",
+    usage:
+      "agboss inspect <target> [--workflow <name>] [--profile <list>] [--application <path>] [--json]",
+    positionals: "<target> (a workflow or component name, a class name, or a source file)",
+    options: [WORKFLOW, PROFILE, APPLICATION],
+    examples: [
+      { command: "agboss inspect refund-tool --json" },
+      { command: "agboss inspect BillingAgent --workflow billing-workflow" },
+    ],
+    layer: "language",
+    cost: "free",
+    network: "offline",
+    mutates: "read-only",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss describe", "agboss rename", "agboss remove"],
+  },
+  rename: {
+    category: "Scaffolding",
+    summary: "rename a component or workflow in the source, its files, its flow and its cassettes",
+    description:
+      "Renames one component (agent, tool, action, router, ...) or workflow across the project in memory first: the class and every reference to it, the decorator name, the sibling prompt and test files and the relative imports, the wiring in @Application, @Workflow, @Agent and @Router, the component keys of the VCR cassettes, and the draft intent files that are not yet signed. The edited project is checked (agboss check) before a byte is written; a rename that breaks it is exit 3 and writes nothing. eval/approvals.jsonl and a signed intent file are never edited: the approvals the rename leaves stale are listed with the command that re-reviews them. Needs --dry-run (what would change) or --yes.",
+    usage: "agboss rename <target> <newName> (--dry-run | --yes) [--application <path>] [--json]",
+    positionals: "<target> <newName> (the current and the new kebab-case name)",
+    options: [DRY_RUN, flag("yes", "apply the rename"), APPLICATION],
+    examples: [
+      { command: "agboss rename triage-agent intake-agent --dry-run --json" },
+      { command: "agboss rename triage-agent intake-agent --yes --json" },
+    ],
+    layer: "scaffold",
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.conflict],
+    seeAlso: ["agboss inspect", "agboss check", "agboss eval review"],
+  },
+  remove: {
+    category: "Scaffolding",
+    summary: "unwire a component from the application and delete its files",
+    description:
+      "Removes one component: unwires it from @Application, @Workflow, @Agent, @Router and the flow's side routes, and deletes its source, its prompt and a test of its own (a test that names other components stays) unless --keep-files. The edited project is checked (agboss check) before a byte is written: a removal that breaks a Path scope slot, leaves a route dangling or orphans a compensation is exit 3 (refactor.breaks-graph) with the exact problems, and nothing is written or deleted. eval/approvals.jsonl is never edited. Needs --dry-run or --yes.",
+    usage:
+      "agboss remove <target> [--keep-files] (--dry-run | --yes) [--application <path>] [--json]",
+    positionals: "<target> (a component name, a class name, or a source file)",
+    options: [
+      flag("keep-files", "unwire only: keep the component's source, prompt and test files"),
+      DRY_RUN,
+      flag("yes", "apply the removal"),
+      APPLICATION,
+    ],
+    examples: [
+      { command: "agboss remove refund-tool --dry-run --json" },
+      { command: "agboss remove refund-tool --yes --json" },
+    ],
+    layer: "scaffold",
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.conflict],
+    seeAlso: ["agboss inspect", "agboss rename", "agboss check"],
+  },
+  test: {
+    category: "Testing & Eval",
+    summary: "run the project's tests; one JSON envelope instead of the runner's output",
+    description:
+      "Runs the project's vitest tests and reports them as an agboss envelope: per-file counts and, for each failure, the file, the test, the message and a cassette diff when a VCR cassette no longer matches. A target is a file or a glob, or a component or workflow name resolved to the tests that cover it. A component with no test is exit 7 (test.missing) and a target that is neither is exit 2. --vcr sets AGBOSS_VCR_MODE for the run: replay answers from the cassettes; record, auto, record-stale and update-missing can call live models and write cassettes into the repository. --vcr-node records only that component anew (AGBOSS_VCR_TARGETS). Exit 0 when everything passes, 7 (tests.failed) when anything fails.",
+    usage:
+      "agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] [--timeout <ms>] [--profile <list>] [--application <path>] [--json]",
+    positionals: "[<target…>] (a test file, a glob, or a component or workflow name)",
+    options: [
+      text(
+        "vcr",
+        "<mode>",
+        "the cassette mode of the run: replay, record, auto, record-stale or update-missing (default: the tests' own)",
+        { choices: ["replay", "record", "auto", "record-stale", "update-missing"] },
+      ),
+      text(
+        "vcr-node",
+        "<name>",
+        "re-record only this component's interactions (AGBOSS_VCR_TARGETS)",
+      ),
+      text("timeout", "<ms>", "end the run after this many milliseconds (exit 7, tests.failed)"),
+      PROFILE,
+      APPLICATION,
+    ],
+    examples: [
+      { command: "agboss test --json" },
+      { command: "agboss test intake-agent --vcr replay --json" },
+      { command: "agboss test intake-agent --vcr update-missing --vcr-node intake-agent --json" },
+    ],
+    layer: "project-gate",
+    cost: "llm",
+    network: "optional",
+    mutates: "writes-repo",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.gate],
+    environmentVariables: [
+      { name: "AGBOSS_VCR_MODE", description: "set by --vcr: the cassette mode the tests read" },
+      {
+        name: "AGBOSS_VCR_TARGETS",
+        description: "set by --vcr-node: the component to record anew",
+      },
+    ],
+    seeAlso: ["agboss generate test", "agboss gate run"],
+  },
+  "mcp-cli": {
+    category: "Runtime & Operations",
+    summary: "every headless command of agboss as an MCP tool server on stdio",
+    description:
+      "Serves the CLI to an agent as typed tool calls over MCP (JSON-RPC 2.0, one message per line on stdin and stdout): tools/list returns one tool per command (agboss_check, agboss_inspect, agboss_pauses_list, ...) with an input schema read from the command's options, and tools/call runs the command in this process and returns its envelope. Nothing but protocol is ever written to stdout. chat, dev, studio, eval ui, hub ui and the commands that need a hardware-key touch are not tools. --read-only lists only the commands that change nothing. Runs until stdin closes; stdout is protocol whatever --json says.",
+    usage: "agboss mcp-cli [--cwd <dir>] [--remote <url>] [--read-only]",
+    options: [
+      text("cwd", "<dir>", "the project the tools work in (default: the current directory)"),
+      text("remote", "<url>", "serve the tools of a remote control plane (not available yet)"),
+      flag("read-only", "list and run only the commands that change nothing"),
+    ],
+    examples: [
+      { command: "agboss mcp-cli --read-only --json" },
+      { command: "agboss mcp-cli --cwd ." },
+    ],
+    layer: "operations",
+    cost: "free",
+    network: "optional",
+    mutates: "read-only",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage],
+    seeAlso: ["agboss help --json"],
+  },
+};

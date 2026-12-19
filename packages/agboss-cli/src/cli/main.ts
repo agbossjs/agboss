@@ -14,12 +14,13 @@ async function dispatch(): Promise<void> {
       env: process.env,
       cwd: process.cwd(),
       stdinIsTTY: process.stdin.isTTY,
+      stdin: process.stdin,
     });
   } finally {
     // `run` and `chat` read stdin themselves; for any other command a module of the project that
     // listened to stdin as it was loaded (`agboss check` loads every module of `src/`) must not keep
     // the process alive once the command is done, whether it returned or threw
-    if (argv[0] !== "run" && argv[0] !== "chat") {
+    if (argv[0] !== "run" && argv[0] !== "chat" && argv[0] !== "mcp-cli") {
       process.stdin.pause();
       // a pipe or a tty is a net.Socket (tty.ReadStream extends it) and has unref; stdin redirected
       // from a file is an fs.ReadStream, which has none

@@ -1,0 +1,63 @@
+openapi: 3.0.3
+info:
+  title: Vault
+  version: 1.0.0
+servers:
+  - url: https://vault.example.com/api/
+security:
+  - bearerAuth: []
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      summary: Is the vault up
+      security: []
+      responses:
+        "200":
+          description: Up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  up:
+                    type: boolean
+  /secrets:
+    get:
+      operationId: listSecrets
+      summary: Every secret's name
+      responses:
+        "200":
+          description: The names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /grants:
+    get:
+      operationId: listGrants
+      summary: Every grant, for a service
+      security:
+        - clientCredentials: []
+      responses:
+        "200":
+          description: The grants
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    clientCredentials:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.example.com/oauth/token
+          scopes: {}

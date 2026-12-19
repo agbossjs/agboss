@@ -1438,6 +1438,16 @@ mockModel(MainRouter).respondWith((request) =>
 3. **The graph is tested by running it**: assembly rules are checked when the test starts; the paths
    a run can take are proven by the runs you script (`toFollowPath`).
 
+## `agboss test` — the project's tests as one envelope (#1625)
+
+`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] --json` runs the project's vitest and prints a single `agboss`
+envelope (`jq .schema` is `1`) instead of the runner's output, which goes to stderr. A target is a file or a glob, or the name of a
+component or workflow (`agboss test billing-agent`) resolved, from the source, to the tests that cover it; a component with no test
+is exit 7 (`test.missing`), an unknown name exit 2. `--vcr replay|record|auto|record-stale|update-missing` sets
+`AGBOSS_VCR_MODE` for the run and `--vcr-node <name>` sets `AGBOSS_VCR_TARGETS` (#1622); each failure carries the file, the test, the
+message and, for a cassette that no longer matches, the lines of its `cassetteDiff`. Exit 0 when everything passes, 7
+(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` and `--chaos` come with #1623.
+
 ## VCR — recorded runs
 
 Instead of scripts, a test can answer from a **cassette**: recorded once with the real models, then
