@@ -19,6 +19,8 @@ import { bareRecordOf, ComponentKind, type ComponentRecord } from "./records.js"
 export interface MediaSentRecord {
   readonly mediaType: string;
   readonly model: string;
+  /** The provider's `name` that was sent it; absent when the call did not go through a provider chain. */
+  readonly provider?: string;
   readonly caller: string;
 }
 
@@ -42,18 +44,27 @@ export interface GuardrailDecisionRecord {
   readonly isBlocked: boolean;
   /** P(yes) of its question; a code guardrail's is 0 for a pass, 1 for a block. */
   readonly probability: number;
+  /** The media parts its decision call sent to a model (audit, #1703); absent when none. */
+  readonly media?: readonly MediaSentRecord[];
 }
 
 /** A guardrail's outcome as the step's record keeps it. */
 export const guardrailDecisionOf = (
   name: string,
   side: GuardrailSide,
-  outcome: { readonly isBlocked: boolean; readonly probability: number },
+  outcome: {
+    readonly isBlocked: boolean;
+    readonly probability: number;
+    readonly media?: readonly MediaSentRecord[];
+  },
 ): GuardrailDecisionRecord => ({
   guardrail: bareRecordOf(name, ComponentKind.Guardrail),
   side,
   isBlocked: outcome.isBlocked,
   probability: outcome.probability,
+  ...(outcome.media === undefined || outcome.media.length === 0
+    ? {}
+    : { media: [...outcome.media] }),
 });
 
 /** One visit of a node, as the execution record keeps it. */

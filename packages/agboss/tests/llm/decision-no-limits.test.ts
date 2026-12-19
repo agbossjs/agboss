@@ -151,3 +151,62 @@ describe("AC5: media parts leave in the exact wire shapes", () => {
     ]);
   });
 });
+
+describe("review 4 and 5: what a provider says is scrubbed for every status", () => {
+  const refusing = (status: number, body: string, headers?: Record<string, string>) => {
+    const fetchImpl = vi.fn<Fetch>(() => Promise.resolve(new Response(body, { status })));
+    return createJevClient(
+      { apiKey: KEY, baseUrl: BASE, headers },
+      fetchImpl,
+    )({
+      model: MODEL,
+      state: "s",
+      questions: { q: Decision.boolean("Is it?") },
+    }).then(
+      () => new Error("not refused"),
+      (caught: unknown) => caught as Error,
+    );
+  };
+  const run = "QUJD".repeat(40);
+
+  it("a 402/500 message and its kept body carry neither the key nor echoed bytes", async () => {
+    for (const status of [402, 500, 503]) {
+      const error = await refusing(status, `bad ${KEY} ${run}`);
+
+      expect(error).toBeInstanceOf(JevApiError);
+      expect(error.message).toBe(`Decisions API ${String(status)}: bad [key] [bytes]`);
+      expect(JSON.stringify(error instanceof JevApiError ? (error.error ?? "") : "")).not.toContain(
+        "QUJD",
+      );
+    }
+  });
+
+  it.each([
+    ["JSON-escaped slashes", "ab\\/cd+".repeat(30)],
+    ["base64url", "ab-cd_ef".repeat(30)],
+    ["MIME lines of 76 characters", `${"QUJDRA==".repeat(9).slice(0, 76)}\r\n`.repeat(3) + "QUJD"],
+    ["JSON-escaped line breaks", `${"QUJD".repeat(19)}\\n`.repeat(3) + "QUJD"],
+  ])("%s are scrubbed", async (_, echoed) => {
+    const error = await refusing(422, `echo ${echoed} end`);
+
+    expect(error.message).toBe("Decisions API 422: echo [bytes] end");
+  });
+
+  it("an ordinary sentence of the provider is left as it is", async () => {
+    const sentence =
+      "the request has too many questions for this model, try fewer questions or another model please";
+
+    const error = await refusing(400, JSON.stringify({ error: { message: sentence } }));
+
+    expect(error.message).toBe(`Decisions API 400: ${sentence}`);
+  });
+
+  it("every header value of the connection is scrubbed, not only the key", async () => {
+    const error = await refusing(500, "denied for tenant-secret-777 and Bearer xyz-1234", {
+      "X-Tenant": "tenant-secret-777",
+      "X-Auth": "xyz-1234",
+    });
+
+    expect(error.message).toBe("Decisions API 500: denied for [key] and Bearer [key]");
+  });
+});

@@ -15,6 +15,14 @@ describe("AC5: Decision.audio", () => {
 
   it.each([
     ["audio/x-wav", "wav"],
+    ["audio/wave", "wav"],
+    ["audio/vnd.wave", "wav"],
+    ["audio/x-wave", "wav"],
+    ["audio/x-m4a", "m4a"],
+    ["audio/aiff", "aiff"],
+    ["audio/x-aiff", "aiff"],
+    ["audio/aac", "aac"],
+    ["audio/flac", "flac"],
     ["audio/mpeg", "mp3"],
     ["audio/mp4", "m4a"],
     ["audio/ogg", "ogg"],

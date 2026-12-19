@@ -1575,6 +1575,7 @@ export interface GuardrailDecisionRecord {
     readonly guardrail: ComponentRecord;
     // (undocumented)
     readonly isBlocked: boolean;
+    readonly media?: readonly MediaSentRecord[];
     readonly probability: number;
     // (undocumented)
     readonly side: GuardrailSide;
@@ -1925,6 +1926,7 @@ export interface MediaSentRecord {
     readonly mediaType: string;
     // (undocumented)
     readonly model: string;
+    readonly provider?: string;
 }
 
 // @public

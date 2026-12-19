@@ -104,19 +104,34 @@ function errorOf(body: string): unknown {
 /** The statuses by which a provider refuses the request itself: bad, too large, not processable. */
 const REFUSAL_STATUSES: readonly number[] = [400, 413, 422];
 
-/** The longest run of base64 an error's message keeps: past it the provider echoed bytes of the state. */
-const ECHOED_BYTES = /[A-Za-z0-9+/=]{128,}/gu;
+/** A base64 or base64url character, or a JSON-escaped `/`. */
+const B64 = String.raw`(?:[A-Za-z0-9+_=-]|\\?/)`;
+/** A line break as text has it: a real one, or JSON-escaped. */
+const BREAK = String.raw`(?:\r?\n|\\r\\n|\\n)`;
 
 /**
- * The provider's own words of a refusal: its JSON `error.message`, else its body. Bytes of the state
- * it echoes and the key it was called with are left out.
+ * Bytes of the state a provider echoes: a long run of base64 or base64url (`\/` escaped by JSON too), or lines
+ * of it wrapped the MIME way (76 characters). Prose has spaces, so it is never a run.
  */
-function providerMessageOf(body: string, key: string | undefined): string {
+const ECHOED_BYTES = new RegExp(`(?:${B64}{32,}${BREAK})+${B64}{4,}|${B64}{128,}`, "gu");
+
+/** The shortest secret a header value may be for it to be scrubbed (a flag like `1` would eat the text). */
+const SHORTEST_SECRET = 4;
+
+/** What a provider's words must not carry on: bytes of the state it echoes, the key and every header value of the connection. */
+function scrubbed(text: string, connection: JevConnection): string {
+  const secrets = [connection.apiKey, ...Object.values(connection.headers ?? {})].filter(
+    (secret): secret is string => secret !== undefined && secret.length >= SHORTEST_SECRET,
+  );
+  const withoutSecrets = secrets.reduce((kept, secret) => kept.replaceAll(secret, "[key]"), text);
+  return withoutSecrets.replace(ECHOED_BYTES, "[bytes]");
+}
+
+/** The provider's own words of a refusal: its JSON `error.message`, else its body, scrubbed. */
+function providerMessageOf(body: string, connection: JevConnection): string {
   const error = errorOf(body);
   const message = isRecord(error) ? error.message : undefined;
-  const text = typeof message === "string" ? message : body;
-  const withoutKey = key === undefined || key === "" ? text : text.replaceAll(key, "[key]");
-  return withoutKey.replace(ECHOED_BYTES, "[bytes]");
+  return scrubbed(typeof message === "string" ? message : body, connection);
 }
 
 export function jevDecisionsUrl(baseUrl: string, path = "/alpha/decisions"): string {
@@ -158,13 +173,14 @@ export function createJevClient(
         // a refusal of the request itself is the provider's limit speaking: its status and words, typed
         if (REFUSAL_STATUSES.includes(response.status)) {
           throw new DecisionError.InvalidRequest({
-            message: `Decisions API ${String(response.status)}: ${providerMessageOf(body, key)}`,
+            message: `Decisions API ${String(response.status)}: ${providerMessageOf(body, connection)}`,
             details: { status: response.status },
           });
         }
-        throw new JevApiError(`Decisions API ${String(response.status)}: ${body}`, {
+        const clean = scrubbed(body, connection);
+        throw new JevApiError(`Decisions API ${String(response.status)}: ${clean}`, {
           status: response.status,
-          body,
+          body: clean,
         });
       }
       const body: unknown = await response.json();

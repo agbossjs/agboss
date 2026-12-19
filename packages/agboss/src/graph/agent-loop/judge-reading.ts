@@ -52,7 +52,8 @@ export class JudgeReading {
   }
 
   async #read(value: unknown): Promise<unknown> {
-    if (isImagePart(value) || isMediaPart(value)) return value;
+    if (isImagePart(value)) return value;
+    if (isMediaPart(value)) return this.#mediaPart(value);
     if (Array.isArray(value)) {
       const items: unknown[] = [];
       for (const item of value) items.push(await this.#read(item));
@@ -64,6 +65,21 @@ export class JudgeReading {
       return Object.fromEntries(entries);
     }
     return mappedStringsAsync(value, this.text);
+  }
+
+  /**
+   * A media part that passed `assertMaskable`: its bytes go as they are (PII never reads bytes), a file's
+   * name is masked like any text the model reads — the way a guardrail's file names are (#899 §8).
+   */
+  async #mediaPart(part: unknown): Promise<unknown> {
+    const file = (
+      part as { readonly file?: { readonly file_data: string; readonly filename: string } }
+    ).file;
+    if (file === undefined) return part;
+    return {
+      type: "file",
+      file: { file_data: file.file_data, filename: await this.text(file.filename) },
+    };
   }
 
   /** The model's reply with the tokens it was shown back to their values. */

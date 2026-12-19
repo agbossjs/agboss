@@ -81,7 +81,8 @@ export class LiveDecisionModel extends DecisionModel {
       throw new TypeError(`${this.consumer}: this application has no model gateway for decisions`);
     }
     // under the agent's PII policies bytes that cannot be masked do not leave (#1703)
-    if (modelReadingNow() !== undefined) assertMaskable(request);
+    // what is checked is what is sent: the serialised form, where a `toJSON` has already spoken
+    const sent = modelReadingNow() === undefined ? request : checkedForSending(request);
     // a tool's `maxModelCalls` (#1462): the call past it is refused before any request
     takeModelCall();
     // an exhausted budget (or a cancel) aborts the execution's signal: no request is made after it
@@ -90,7 +91,7 @@ export class LiveDecisionModel extends DecisionModel {
     const outcome = await this.service({
       caller: decisionCaller(this.consumer),
       options,
-      request,
+      request: sent,
     }).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
       if (billed !== undefined) report(billed); // an answer it billed and could not use (#1399)
@@ -100,6 +101,15 @@ export class LiveDecisionModel extends DecisionModel {
     // validated against these very questions by the gateway: each id answered with its own type
     return outcome.answers as AnswersOf<Q>;
   }
+}
+
+/** The request as it would be serialised, checked for media PII cannot mask; that very copy is what is sent. */
+function checkedForSending<const Q extends DecisionQuestions>(
+  request: DecisionRequest<Q>,
+): DecisionRequest<Q> {
+  const plain = JSON.parse(JSON.stringify(request)) as DecisionRequest<Q>;
+  assertMaskable(plain);
+  return plain;
 }
 
 /** The model and provider (its `name`) a call goes to. */

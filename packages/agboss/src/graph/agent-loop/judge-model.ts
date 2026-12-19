@@ -2,6 +2,7 @@ import { ConfigError } from "../../core/error-families/config-errors.js";
 import { HumanMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
 import { chatMessagesOf, type ModelMessage } from "../../models/messages.js";
 import { sentMediaTypesIn } from "../../pii/decision-media-guard.js";
+import { sentAndRecorded } from "../../llm/media-audit.js";
 import type { MediaSentRecord } from "../../flow/runtime/step-records.js";
 import { decisionStateWith, mediaPayloadsOf } from "../../files/decision-parts.js";
 import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
@@ -106,13 +107,17 @@ function decideOf(
     };
     const allowed = mediaPayloadsOf(pieces);
     const sent = reading === undefined ? asked : await reading.request(asked, allowed);
-    if (reading !== undefined) {
-      // each unmasked media part that goes to the model is on the record (audit): type, model, caller
-      for (const mediaType of sentMediaTypesIn(sent, allowed))
-        sentMedia.push({ mediaType, model: binding.model, caller: judgeCaller(judge) });
-    }
+    // each unmasked media part that goes to a model is on the record, at the send: type, provider, model, caller
+    const mediaTypes =
+      reading === undefined ? [] : sentMediaTypesIn(sent, mediaPayloadsOf(pieces, true));
     spent.push(...(reading?.usage ?? []));
-    const outcome = await binding.decide(sent).catch((error: unknown) => {
+    const outcome = await sentAndRecorded(
+      mediaTypes,
+      binding.model,
+      judgeCaller(judge),
+      sentMedia,
+      () => binding.decide(sent),
+    ).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
       if (billed !== undefined) spent.push(billed); // an answer it billed and could not use (#1399)
       throw error;

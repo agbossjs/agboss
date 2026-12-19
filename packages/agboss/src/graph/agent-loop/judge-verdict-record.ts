@@ -1,4 +1,5 @@
-import type { JudgeVerdict } from "../../components/judge-decorators.js";
+import { JudgeVerdict } from "../../components/judge-decorators.js";
+import { carryRecords } from "../../flow/runtime/carried-records.js";
 import { bareRecordOf, ComponentKind } from "../../flow/runtime/records.js";
 import type { JudgeVerdictRecord, MediaSentRecord } from "../../flow/runtime/step-records.js";
 
@@ -16,3 +17,25 @@ export const verdictRecordOf = (
   ...(verdict.metrics === undefined ? {} : { metrics: verdict.metrics }),
   ...(media.length === 0 ? {} : { media: [...media] }),
 });
+
+/**
+ * A judge's call that fails after its media was sent keeps the record (#1703): the failure carries a failed
+ * verdict record for the attempt, with the media (the call has no verdict of its own).
+ */
+export function carryMediaOnFailure(
+  failure: unknown,
+  judge: string,
+  attempt: number,
+  verdicts: readonly JudgeVerdictRecord[],
+  media: readonly MediaSentRecord[],
+): unknown {
+  if (media.length === 0) return failure;
+  const failed = JudgeVerdict.failed("the judge's call failed after its media was sent");
+  carryRecords(failure, {
+    judgeVerdicts: [...verdicts, verdictRecordOf(judge, attempt, failed, media)],
+  });
+  return failure;
+}
+
+/** The media a judge's calls send, as they are sent. */
+export const newMediaList = (): MediaSentRecord[] => [];

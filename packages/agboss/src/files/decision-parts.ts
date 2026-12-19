@@ -1,5 +1,5 @@
 import { Decision, type DecisionPart, type DecisionState } from "../llm/decisions.js";
-import type { FilePiece } from "./file-pieces.js";
+import { isRedactedPiece, type FilePiece } from "./file-pieces.js";
 
 /**
  * Files in a decision model's state (#899 §8, #1703): a text piece as a text, an image, an audio
@@ -35,14 +35,21 @@ export function decisionStateWith(
   return [...leadOf(state), ...pieces.map(partOf)];
 }
 
+/** The payload of a media piece as its part carries it: an audio's raw base64, any other's data URL. */
+const payloadOf = (piece: Exclude<FilePiece, { kind: "text" }>): string =>
+  piece.kind === "audio" ? piece.data : `data:${piece.mediaType};base64,${piece.data}`;
+
 /**
- * The payloads of the media pieces as the parts carry them (an audio's raw base64, any other's data
- * URL): what a file view already let through, so a reading under PII policies passes exactly these.
+ * The payloads of the media pieces as the parts carry them: what a file view already let through, so a
+ * reading under PII policies passes exactly these. `unmaskedOnly`: not those of a redacted copy, whose
+ * bytes are blacked out where the policies name kinds (the audit counts only what goes unmasked).
  */
-export function mediaPayloadsOf(pieces: readonly FilePiece[]): ReadonlySet<string> {
-  const payloads = pieces.flatMap((piece) => {
-    if (piece.kind === "text") return [];
-    return [piece.kind === "audio" ? piece.data : `data:${piece.mediaType};base64,${piece.data}`];
-  });
+export function mediaPayloadsOf(
+  pieces: readonly FilePiece[],
+  unmaskedOnly = false,
+): ReadonlySet<string> {
+  const payloads = pieces.flatMap((piece) =>
+    piece.kind === "text" || (unmaskedOnly && isRedactedPiece(piece)) ? [] : [payloadOf(piece)],
+  );
   return new Set(payloads);
 }

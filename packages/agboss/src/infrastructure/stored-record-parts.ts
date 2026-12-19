@@ -99,13 +99,18 @@ export const StoredCostReport: z.ZodType<CostReport> = z.object({
   trace: z.array(StoredCostLine),
 });
 
+/** The media parts a decision call sent (#1703). */
+const StoredMedia = z.array(
+  z.object({ mediaType: text, model: text, provider: text.optional(), caller: text }),
+);
+
 export const StoredJudgeVerdict: z.ZodType<JudgeVerdictRecord> = z.object({
   judge: StoredComponent,
   attempt: count,
   passed: z.boolean(),
   reason: text.optional(),
   metrics: z.record(text, z.union([count, text, z.boolean()])).optional(),
-  media: z.array(z.object({ mediaType: text, model: text, caller: text })).optional(),
+  media: StoredMedia.optional(),
 });
 
 export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.object({
@@ -113,6 +118,7 @@ export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.obj
   side: z.enum(GuardrailSide),
   isBlocked: z.boolean(),
   probability: count,
+  media: StoredMedia.optional(),
 });
 
 /** One visit of a node (#395 C3). */

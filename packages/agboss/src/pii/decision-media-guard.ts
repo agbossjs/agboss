@@ -7,6 +7,10 @@ import { DecisionError } from "../core/error-families/decision-errors.js";
  * payloads of the pieces of those files); any other is refused before the call.
  */
 
+/** The image kinds PII exempts since #708: png, jpeg and webp. */
+export const isExemptImageType = (mediaType: string): boolean =>
+  ["image/png", "image/jpeg", "image/webp"].includes(mediaType);
+
 /** A whole base64 image data URL, as `Decision.image` makes it, of the three kinds exempt since #708. */
 const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u;
 
@@ -36,42 +40,86 @@ export function isImagePart(value: unknown): boolean {
   );
 }
 
-/** The body of a media part by its `type`: `{ type: "file", file: { … } }` is `{ … }`. */
-function bodyOf(value: unknown): { readonly type: string; readonly body: Plain } | undefined {
-  if (!isRecord(value) || !MEDIA_TYPES.has(value.type)) return undefined;
-  const type = String(value.type);
+/** What a value is for the guard: no media part, a media part of the one wire shape, or a media-typed part of any other. */
+type Inspected =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "media";
+      readonly payload: string;
+      readonly mediaType: string;
+      readonly type: string;
+    }
+  | { readonly kind: "unrecognised"; readonly mediaType: string };
+
+const NONE: Inspected = { kind: "none" };
+
+/** The keys of `value`, sorted: a shape is exactly these keys, no others. */
+const keysOf = (value: Plain): string => Object.keys(value).sort().join(",");
+
+const isDataUrl = (value: unknown): value is string =>
+  typeof value === "string" && value.startsWith("data:");
+
+/** The exact wire shape of each media part: its body's keys, and the field that holds its bytes. */
+const SHAPES: Readonly<
+  Record<string, { readonly keys: readonly string[]; readonly bytes: string }>
+> = {
+  image_url: { keys: ["detail,url", "url"], bytes: "url" },
+  input_audio: { keys: ["data,format"], bytes: "data" },
+  video_url: { keys: ["url"], bytes: "url" },
+  file: { keys: ["file_data,filename"], bytes: "file_data" },
+};
+
+/** Whether a body holds what its part's wire shape needs besides its keys: the bytes as a data URL (an audio's raw base64), a name, a detail. */
+function hasWireValues(type: string, body: Plain, bytes: unknown): boolean {
+  if (type === "input_audio") return typeof bytes === "string" && typeof body.format === "string";
+  if (!isDataUrl(bytes)) return false;
+  if (type === "file") return typeof body.filename === "string";
+  return type !== "image_url" || body.detail === undefined || typeof body.detail === "string";
+}
+
+/** The wire shape of a part typed `type`, when its keys and its body's keys are exactly the framework's. */
+function wireBodyOf(value: Plain, type: string): Plain | undefined {
+  const shape = SHAPES[type];
   const body = value[type];
-  return isRecord(body) ? { type, body } : undefined;
+  if (shape === undefined || !isRecord(body)) return undefined;
+  const isKeyed =
+    keysOf(value) === [type, "type"].sort().join(",") && shape.keys.includes(keysOf(body));
+  return isKeyed && hasWireValues(type, body, body[shape.bytes]) ? body : undefined;
 }
 
-/** A media part by its wire shape: the bytes it carries as the wire has them, and its media type as far as it says. */
-function mediaOf(
-  value: unknown,
-): { readonly payload: string; readonly mediaType: string } | undefined {
-  const part = bodyOf(value);
-  if (part === undefined) return undefined;
-  const { type, body } = part;
-  if (type === "input_audio")
-    return typeof body.data === "string"
-      ? { payload: body.data, mediaType: `audio/${String(body.format)}` }
-      : undefined;
-  const url = type === "file" ? body.file_data : body.url;
-  if (typeof url !== "string") return undefined;
-  return { payload: url, mediaType: /^data:([^;,]+)/u.exec(url)?.[1] ?? "unknown" };
+/**
+ * A part by its wire shape. A part typed as media whose shape is not exactly the one the framework sends
+ * (an address, a `file_id`, an extra key) is `unrecognised`: the guard cannot say what it carries, so it is
+ * never passed (fail closed).
+ */
+function inspect(value: unknown): Inspected {
+  if (!isRecord(value) || !MEDIA_TYPES.has(value.type)) return NONE;
+  const type = String(value.type);
+  const body = wireBodyOf(value, type);
+  const shape = SHAPES[type];
+  if (body === undefined || shape === undefined)
+    return { kind: "unrecognised", mediaType: `${type} (unrecognised shape)` };
+  const bytes = String(body[shape.bytes]);
+  const mediaType =
+    type === "input_audio"
+      ? `audio/${String(body.format)}`
+      : (/^data:([^;,]+)/u.exec(bytes)?.[1] ?? "unknown");
+  return { kind: "media", payload: bytes, mediaType, type };
 }
 
-/** Whether `value` is a media part by its wire shape: after `assertMaskable` passed, one that goes on as it is. */
-export const isMediaPart = (value: unknown): boolean => mediaOf(value) !== undefined;
+/** Whether `value` is a media part of the wire shape: after `assertMaskable` passed, one that goes on as it is. */
+export const isMediaPart = (value: unknown): boolean => inspect(value).kind === "media";
 
-/** The first media part in `value`, at any depth, that is neither an exempt image nor allowed. */
+/** The first media part in `value`, at any depth, that is neither an exempt image nor allowed (or whose shape is unrecognised). */
 function unmaskableIn(value: unknown, allowed: ReadonlySet<string>): string | undefined {
   if (isImagePart(value)) return undefined;
-  const media = mediaOf(value);
-  if (media !== undefined) return allowed.has(media.payload) ? undefined : media.mediaType;
+  const found = inspect(value);
+  if (found.kind === "unrecognised") return found.mediaType;
+  if (found.kind === "media") return allowed.has(found.payload) ? undefined : found.mediaType;
   if (typeof value !== "object" || value === null) return undefined;
   for (const item of Object.values(value)) {
-    const found = unmaskableIn(item, allowed);
-    if (found !== undefined) return found;
+    const inner = unmaskableIn(item, allowed);
+    if (inner !== undefined) return inner;
   }
   return undefined;
 }
@@ -79,8 +127,8 @@ function unmaskableIn(value: unknown, allowed: ReadonlySet<string>): string | un
 /** The media types of the parts `allowed` let through unmasked, one per part (the exempt images are not counted). */
 export function sentMediaTypesIn(value: unknown, allowed: ReadonlySet<string>): string[] {
   if (isImagePart(value)) return [];
-  const media = mediaOf(value);
-  if (media !== undefined) return allowed.has(media.payload) ? [media.mediaType] : [];
+  const found = inspect(value);
+  if (found.kind === "media") return allowed.has(found.payload) ? [found.mediaType] : [];
   if (typeof value !== "object" || value === null) return [];
   return Object.values(value).flatMap((item) => sentMediaTypesIn(item, allowed));
 }

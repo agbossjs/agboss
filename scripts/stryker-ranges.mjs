@@ -7,8 +7,8 @@ export function filesPiiShard() {
     mutate: [
       "src/files/*.ts",
       "src/pii/{key-hierarchy,tokens}.ts",
-      // #1703: audio, video and files in a decision's state cannot be masked: refused before the call unless a file view let them through
-      "src/pii/decision-media-guard.ts",
+      // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address
+      "src/{llm/decision-media,pii/decision-media-guard}.ts",
       // the hashing, the masking and the spend of the policies' model detectors, taken up by a search and carried by a refusal
       "src/pii/{policy-set,policy-hash}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value

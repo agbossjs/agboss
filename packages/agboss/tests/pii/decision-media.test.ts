@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { JudgeVerdict } from "../../src/components/judge-decorators.js";
 import { DecisionError } from "../../src/core/error-families/decision-errors.js";
 import { LiveDecisionModel, type DecisionService } from "../../src/components/decision-model.js";
-import type { FilePiece } from "../../src/files/file-pieces.js";
+import { markRedacted, type FilePiece } from "../../src/files/file-pieces.js";
 import { inToolCallFrame, runInFrame } from "../../src/flow/context/frame.js";
 import { ZERO_USAGE } from "../../src/finops/usage.js";
 import { meteredModel } from "../../src/graph/agent-loop/judge-model.js";
@@ -70,12 +70,8 @@ describe("AC5: bytes that cannot be masked are refused under PII policies", () =
     expect(maskable({ state: ["t", PNG], questions })).not.toThrow();
   });
 
-  it("text that names a media type, and an object of another shape, is no media part", () => {
-    const state = [
-      "a file of type input_audio",
-      { type: "file", name: "x" },
-      { type: "video_url" },
-    ];
+  it("text that names a media type, and an object that is not typed as media, is no media part", () => {
+    const state = ["a file of type input_audio", { type: "note", name: "x" }, { kind: "file" }];
 
     expect(maskable({ state, questions })).not.toThrow();
   });
@@ -288,5 +284,140 @@ describe("AC5 audit: each unmasked media part sent under PII policies is on the 
     expect(record.media).toEqual(media);
     expect(StoredJudgeVerdict.parse(JSON.parse(JSON.stringify(record)))).toEqual(record);
     expect(verdictRecordOf("grounded", 0, JudgeVerdict.passed())).not.toHaveProperty("media");
+  });
+});
+
+describe("review 1: a media-typed part of any shape the guard does not know is refused, allowed or not", () => {
+  const allowed = new Set(["https://x.test/a.png", "file_1", `data:image/gif;base64,${B64}`]);
+
+  it.each([
+    [
+      "an image_url that is a plain string",
+      { type: "image_url", image_url: "https://x.test/a.png" },
+    ],
+    ["an image by an address", { type: "image_url", image_url: { url: "https://x.test/a.png" } }],
+    ["a file by file_id", { type: "file", file: { file_id: "file_1" } }],
+    ["a file by file_url", { type: "file", file: { file_url: "https://x.test/a.pdf" } }],
+    [
+      "a file with an extra key",
+      {
+        type: "file",
+        file: { file_data: `data:application/pdf;base64,${B64}`, filename: "a", extra: 1 },
+      },
+    ],
+    ["a part with an extra top-level key", { ...GIF, note: "x" }],
+    ["a video by an address", { type: "video_url", video_url: { url: "https://x.test/a.mp4" } }],
+    ["an audio with no format", { type: "input_audio", input_audio: { data: B64 } }],
+  ])("%s", (_, part) => {
+    expect(maskable({ state: ["t", part], questions }, allowed)).toThrow(
+      DecisionError.InvalidRequest,
+    );
+  });
+});
+
+describe("review 2: the tool's decision is checked and sent as serialised", () => {
+  const frameOf = () => {
+    const agent = testExecutionContext({ executionId: "exec-1" });
+    const { executionId, threadId, ownerId, workflow, tenant } = agent;
+    return {
+      execution: {
+        executionId,
+        threadId,
+        ownerId,
+        signal: agent.signal,
+        workflow,
+        tenant,
+        values: {},
+      },
+      step: agent.step,
+    };
+  };
+  const ask = (service: DecisionService, state: unknown) =>
+    withModelReading(mask, () =>
+      runInFrame(frameOf(), () =>
+        inToolCallFrame("call_1", { reportUsage: vi.fn() }, () =>
+          new LiveDecisionModel("tool:x", service).decide({ state: state as never, questions }),
+        ),
+      ),
+    );
+
+  it("a toJSON that turns into an audio part is refused: the serialised form is what is checked", async () => {
+    const asked = vi.fn<DecisionService>();
+    const sneaky = { note: "plain", toJSON: () => ({ smuggled: AUDIO }) };
+
+    await expect(ask(asked, sneaky)).rejects.toBeInstanceOf(DecisionError.InvalidRequest);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("what the service gets is the checked copy: a toJSON that differs between calls cannot change it", async () => {
+    let calls = 0;
+    const flipping = { toJSON: () => ({ n: (calls += 1) }) };
+    const asked = vi.fn<DecisionService>(() =>
+      Promise.resolve({
+        answers: { q: { type: "boolean", probability: 0.9 } },
+        usage: usageRecord("decision:x", 0),
+      }),
+    );
+
+    await ask(asked, flipping);
+
+    expect(asked.mock.calls[0]?.[0].request.state).toEqual({ n: 1 });
+    expect(calls).toBe(1);
+  });
+});
+
+describe("review 3: a file's name is masked like any text the model reads", () => {
+  it("the name of an allowed file goes through the reading; the bytes do not", async () => {
+    const seen: string[] = [];
+    const reading = new JudgeReading(async (texts) => {
+      seen.push(...texts);
+      return {
+        texts: texts.map((text) => text.replaceAll("alice", "<name>")),
+        tokens: {},
+        usage: [],
+      };
+    });
+    const part = Decision.file(`data:application/pdf;base64,${B64}`, "alice-contract.pdf");
+
+    const request = await reading.request(
+      { state: ["t", part], questions },
+      new Set([`data:application/pdf;base64,${B64}`]),
+    );
+
+    expect(request.state).toEqual([
+      "t",
+      {
+        type: "file",
+        file: { file_data: `data:application/pdf;base64,${B64}`, filename: "<name>-contract.pdf" },
+      },
+    ]);
+    expect(seen).toContain("alice-contract.pdf");
+    expect(seen.join()).not.toContain(B64);
+  });
+});
+
+describe("review 7: a redacted copy is not counted as unmasked", () => {
+  it("a redacted piece reaches the model and is on no record; an original is", async () => {
+    const redacted = markRedacted([
+      { kind: "file", mediaType: "application/pdf", data: B64, filename: "r.pdf" } as const,
+    ]);
+    const original: FilePiece = { kind: "audio", mediaType: "audio/wav", data: B64 };
+    const media: MediaSentRecord[] = [];
+    const decide = vi.fn((_request: unknown) =>
+      Promise.resolve({ answers: {}, usage: usageRecord("decide", 0) }),
+    );
+    const model = meteredModel(
+      { name: "g", binding: { kind: ModelKind.Decisions, model: "m", decide } as never },
+      [],
+      mask,
+      [...redacted, original],
+      undefined,
+      media,
+    );
+
+    await model.decide({ state: "t", questions });
+
+    expect(decide).toHaveBeenCalledOnce();
+    expect(media.map((each) => each.mediaType)).toEqual(["audio/wav"]);
   });
 });

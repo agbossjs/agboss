@@ -28,7 +28,14 @@ const DATA_URL =
   /^data:(?<kind>[a-z]+)\/(?<subtype>[^;,\s]+);base64,(?<data>[A-Za-z0-9+/]+={0,2})$/u;
 
 /** The wire's name of a format a media type's subtype names differently. */
-const FORMAT_ALIASES: Readonly<Record<string, string>> = { mpeg: "mp3", mp4: "m4a" };
+const FORMAT_ALIASES: Readonly<Record<string, string>> = {
+  mpeg: "mp3",
+  mpeg3: "mp3",
+  "mpeg-3": "mp3",
+  mp4: "m4a",
+  wave: "wav",
+  "vnd.wave": "wav",
+};
 
 const refuse = (builder: string, expected: string): never => {
   throw new DecisionError.InvalidRequest({

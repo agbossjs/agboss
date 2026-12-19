@@ -55,11 +55,16 @@ than png, jpeg or webp cannot be masked, so a decision's state holding one is re
 (`DecisionError.InvalidRequest`), fail closed. They reach a decision model only through
 `PiiFileAction.AllowOriginal` on the file view: the pieces of the agent's files that a view with
 `FileView.Original` (every applying policy saying `AllowOriginal`) already let through; media your code
-puts in the state is refused. Each media part sent unmasked by a judge's decision call is recorded on the
-judge's verdict in the step's record (`judgeVerdicts[].media`: media type, model, caller; never bytes or
-file names). Known limits: model guardrails and routers are gated by the file view at assembly and keep no
-such record; a tool's `DecisionModel.decide` refuses media only while the agent's reading is active; a
-judge call that fails after sending leaves no record. Without a policy nothing changes. `decide` on a chat model or `invoke` on a decision model throws
+puts in the state is refused, and so is a media-typed part of any shape other than the framework's own wire
+shape (an address, a `file_id`, an extra key). Each media part sent unmasked to a decision model under a
+policy is recorded, at the send, on the judge's verdict (`judgeVerdicts[].media`) or the model guardrail's
+decision (`guardrailDecisions[].media`) in the step's record: media type, provider, model and caller; never
+bytes or file names. One record per provider and model the request is sent to (a fallback hop is its own),
+a failure after the send keeps it (a judge's call that fails carries a failed verdict record with the
+media), and the retries inside one provider are one send: one record covers them. A redacted copy is not
+counted as unmasked, nor are the png, jpeg and webp images PII exempts. A file's name is masked like any
+text the model reads. Known limits: a model router keeps no such record; a tool's `DecisionModel.decide`
+refuses media only while the agent's reading is active. Without a policy nothing changes. `decide` on a chat model or `invoke` on a decision model throws
 `ConfigError.ModelKind` (`config.model-kind`).
 
 <!-- snippet-context

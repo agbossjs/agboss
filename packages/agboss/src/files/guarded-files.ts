@@ -2,7 +2,7 @@ import type { UsageRecord } from "../finops/usage.js";
 import type { GuardedFile } from "../guardrails/guarded-text.js";
 import type { Bytes } from "../units/index.js";
 import type { FileMask } from "./file-mask.js";
-import { originalPieces, type FilePiece } from "./file-pieces.js";
+import { markRedacted, originalPieces, type FilePiece } from "./file-pieces.js";
 import type { ViewedFile } from "./visit-files.js";
 
 /**
@@ -50,8 +50,10 @@ export async function guardedFilesOf(
   const files: GuardedFile[] = [];
   for (const { content, heading } of viewed) {
     const pieces = originalPieces(heading, content, maxResultSize);
+    // the heading names the view: a redacted copy's parts are marked, never counted as unmasked (#1703)
+    const isRedacted = heading.endsWith(", redacted)");
     if (mask === undefined) {
-      files.push({ content, pieces });
+      files.push({ content, pieces: isRedacted ? markRedacted(pieces) : pieces });
       continue;
     }
     const masked: FilePiece[] = [];
@@ -60,8 +62,9 @@ export async function guardedFilesOf(
       content.filename === undefined ? undefined : await mask.mask(content.filename, mask.known);
     spent.push(...(name?.usage ?? []));
     files.push({
+      isMasked: true,
       content: name === undefined ? content : { ...content, filename: name.text },
-      pieces: masked,
+      pieces: isRedacted ? markRedacted(masked) : masked,
     });
   }
   return { files, usage: spent };

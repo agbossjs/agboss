@@ -19,8 +19,7 @@ import type { AgentJudge, AgentLoopDeps } from "./deps.js";
 import { reportNodeEvent } from "../../flow/observers/execution-event.js";
 import { meteredModel } from "./judge-model.js";
 import { judgeBudgetCheckOf } from "./judge-budget.js";
-import type { MediaSentRecord } from "../../flow/runtime/step-records.js";
-import { verdictRecordOf } from "./judge-verdict-record.js";
+import { carryMediaOnFailure, newMediaList, verdictRecordOf } from "./judge-verdict-record.js";
 import { loopPoliciesOf } from "./model-pii.js";
 import { modelReadingMaskOf, type ModelReadingMask } from "../../pii/model-boundary.js";
 import type { JudgeVerdictRecord } from "../../flow/runtime/step-records.js";
@@ -159,7 +158,7 @@ async function rejectionsOf(
     await reportNodeEvent((base) =>
       deps.observer?.onJudgeStart({ ...base, ...event, input: text }),
     );
-    const media: MediaSentRecord[] = [];
+    const media = newMediaList();
     const model = meteredModel(
       judge,
       spent.usage,
@@ -170,7 +169,8 @@ async function rejectionsOf(
     );
     const verdict: JudgeVerdict = await verdictOfJudge(judge, input, model, clock).catch(
       (error: unknown) => {
-        throw judgeFailureOf(agent, [...loopUsage(state), ...spent.usage], error);
+        const failure = judgeFailureOf(agent, [...loopUsage(state), ...spent.usage], error);
+        throw carryMediaOnFailure(failure, judge.name, state.retries, spent.verdicts, media);
       },
     );
     spent.verdicts.push(verdictRecordOf(judge.name, state.retries, verdict, media));
