@@ -126,6 +126,19 @@ export async function markTreeUnwinding(
   if (canUnwind(deps)) await markUnwinding(marksOf(deps, state), unwindingMarkOf(cause));
 }
 
+/**
+ * Marks the end a fenced holder defers (#1694): written whatever the workflows declare — the one
+ * durable trace of a failure its holder could not record, which the end at rest, the recovery sweep
+ * or the next take of the lease finishes, so the failed step is never run again.
+ */
+export async function markDeferredEnd(
+  deps: AppDeps,
+  state: TreeState,
+  cause: unknown,
+): Promise<void> {
+  await markUnwinding(marksOf(deps, state), unwindingMarkOf(cause));
+}
+
 /** Undoes the tree's open entries; what its end raises. */
 export async function unwoundTree<TCause>(
   deps: AppDeps,
