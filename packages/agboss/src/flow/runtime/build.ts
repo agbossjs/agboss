@@ -30,6 +30,7 @@ import { joinNode } from "./launch/join-node.js";
 import { LAUNCH_NEXT } from "./launch/launch-exit.js";
 import { ExecutionState, type ExecutionStateType, type ExecutionStateUpdate } from "./state.js";
 import { visitNode } from "./visit.js";
+import { failureNoted } from "./run-failure.js";
 import { childRunner, type ChildGraph } from "./child.js";
 import { ChildWorkflowUnavailableError } from "./child-errors.js";
 import { nodeDepsOf } from "./node-deps.js";
@@ -208,10 +209,10 @@ function compile(
     const action = isBranch
       ? branchNode(node, runner, launchDeps)
       : visitNode(node, runner, visitDeps);
-    graph.addNode(node.id, action, nodeOptionsOf(parts.children.get(node.id), deps));
+    graph.addNode(node.id, failureNoted(action), nodeOptionsOf(parts.children.get(node.id), deps));
   }
   for (const launch of deps.graph.launches)
-    graph.addNode(launch.joinNodeId, joinNode(launch, launchDeps));
+    graph.addNode(launch.joinNodeId, failureNoted(joinNode(launch, launchDeps)));
   const ids = [...nodes.map((node) => node.id), ...deps.graph.launches.map((l) => l.joinNodeId)];
   graph.addConditionalEdges(START, (state) => state.start, [...deps.graph.starts]);
   for (const id of ids) graph.addConditionalEdges(id, nextOf, [...ids, END]);

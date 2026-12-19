@@ -22,6 +22,7 @@ import { openThread } from "./thread.js";
 import { memoryBeforeRun } from "./compact-before-run.js";
 import type { AgentExecutionOutput, AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 import { executionVersions } from "./versions.js";
+import { failureBeforePauseOf } from "../flow/runtime/run-failure.js";
 import { newPiiKey } from "../pii/tokens.js";
 
 /**
@@ -138,8 +139,9 @@ async function runOnce<TName extends string>(
     options,
   );
   let turnId: string | undefined;
+  let config: ReturnType<typeof streamConfig> | undefined;
   try {
-    const config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
+    config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
     const record = recorder(budgets.meter, spent);
     const { budgetUsd, budgetTokensLeft } = budgetLeftOf(budgets.meter);
     const thread = { tenantId, threadId, isNewThread: known === undefined, record };
@@ -161,7 +163,8 @@ async function runOnce<TName extends string>(
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);
   } catch (error) {
-    throw await failureRecorded(deps, base, outcomeError(error, options.signal), {
+    const failedBefore = failureBeforePauseOf(config, error);
+    throw await failureRecorded(deps, base, outcomeError(error, options.signal, failedBefore), {
       turnId,
       spent,
     });

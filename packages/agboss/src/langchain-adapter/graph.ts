@@ -11,6 +11,7 @@ export {
   GraphInterrupt,
   INTERRUPT,
   interrupt,
+  isGraphBubbleUp,
   isGraphInterrupt,
   Send,
   START,

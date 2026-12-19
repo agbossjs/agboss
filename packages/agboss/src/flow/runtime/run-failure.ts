@@ -1,0 +1,65 @@
+import { isGraphBubbleUp } from "../../langchain-adapter/graph.js";
+import { isExecutionCancelled } from "../../core/execution-cancelled.js";
+import { extractRunContext } from "../../core/run-context.js";
+import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
+import { isHandedOver } from "../../app/handed-over.js";
+import { holdReasonOf } from "../../app/hold-reason.js";
+import { isPause } from "../../app/lease-stopped.js";
+import type { GraphNode } from "./node-runner.js";
+
+/**
+ * #1700 — the failure a run had before an `Immediate` pause aborted it. A step's failure is written
+ * to the checkpoint before the run ends (LangGraph's error write); that write renews the tree's lease
+ * first, and the renewal's look finds the pause and aborts the run with it. The graph's stream races
+ * its signal (`raceWithSignal` of `@langchain/core`): a rejection that comes after the abort is
+ * dropped for the signal's reason, so the run rejects with the pause and its failure is lost — the
+ * tree would park and `app.unpause` run the failed step again. Each graph node's rejection is kept
+ * here, by the run it belongs to (its run context: a child's is its own), while the run's signal is
+ * not aborted yet: the run's failure, which the pause did not cause.
+ */
+
+/** The first rejection of a node of each run, before its signal was aborted. */
+const failures = new WeakMap<object, unknown>();
+
+/** Keeps `error`, a node's rejection in the run `config` names, when it came before any abort. */
+export function noteNodeFailure(
+  config: RunnableConfig | undefined,
+  runId: string,
+  error: unknown,
+): void {
+  // a pause or a hand-over to the parent graph is no failure: LangGraph's own control flow
+  if (isGraphBubbleUp(error)) return;
+  const { run } = extractRunContext(config, runId);
+  if (run.signal.aborted || failures.has(run)) return;
+  failures.set(run, error);
+}
+
+/** `node`, its rejection kept (`noteNodeFailure`) before it reaches LangGraph. */
+export const failureNoted =
+  (node: GraphNode): GraphNode =>
+  async (state, config) => {
+    try {
+      return await node(state, config);
+    } catch (error) {
+      noteNodeFailure(config, state.runId, error);
+      throw error;
+    }
+  };
+
+/**
+ * The failure the run of `config` had before a pause aborted it — what it ends with instead of
+ * `error`, when `error` is that pause. `undefined` when `error` is no pause, or the run had no
+ * failure of its own before it: a cancel, a stop, a hand-over or the framework's hold it met first
+ * (they outrank a failure where they are found, as before #1700).
+ */
+export function failureBeforePauseOf(config: RunnableConfig | undefined, error: unknown): unknown {
+  if (!isPause(error)) return undefined;
+  const conf: Record<string, unknown> = config?.configurable ?? {};
+  const run = conf.run;
+  if (typeof run !== "object" || run === null) return undefined;
+  const failure = failures.get(run);
+  if (failure === undefined) return undefined;
+  const isPlain =
+    !isExecutionCancelled(failure) && !isHandedOver(failure) && holdReasonOf(failure) === undefined;
+  return isPlain ? failure : undefined;
+}
