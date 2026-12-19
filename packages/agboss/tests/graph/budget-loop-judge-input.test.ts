@@ -332,6 +332,7 @@ describe("#1366: a judge's model reads as the agent's model does", () => {
       mask,
       ["p"],
       expect.any(Function),
+      [], // the media this judge sent unmasked (#1703): none
     );
   });
 });
