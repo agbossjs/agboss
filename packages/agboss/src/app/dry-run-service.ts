@@ -214,7 +214,7 @@ export function refusedUnderDryRun<T>(instance: T): T {
     const refusing = new Proxy(original, {
       apply(target, thisArg: unknown, args: unknown[]): unknown {
         if (currentDryRunScope() !== undefined)
-          refuseSeam("service.undeclared", declareEffectOf(instance.constructor.name));
+          refuseSeam("service.undeclared", declareEffectOf(own.constructor.name));
         return Reflect.apply<unknown, unknown[], unknown>(target, thisArg, args);
       },
     });
