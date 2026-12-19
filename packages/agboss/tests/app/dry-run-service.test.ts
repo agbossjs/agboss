@@ -472,9 +472,15 @@ describe("#1620 AC2 the refusals of the services name what to add", () => {
         "nothing to add: a pause of a dry run waits in memory, its channel is never told",
       ],
     ] as const)
-      expect(() => inDryRun(scope(), () => liveSeam(seam))).toThrow(advice);
-    expect(() => inDryRun(scope(), () => liveSeam("rag.write", "do this"))).toThrow(
-      "nothing was called or written; do this",
-    );
+      expect(() => {
+        inDryRun(scope(), () => {
+          liveSeam(seam);
+        });
+      }).toThrow(advice);
+    expect(() => {
+      inDryRun(scope(), () => {
+        liveSeam("rag.write", "do this");
+      });
+    }).toThrow("nothing was called or written; do this");
   });
 });
