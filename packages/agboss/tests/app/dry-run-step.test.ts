@@ -40,6 +40,11 @@ function stepOf(
   };
 }
 
+/** Throws what it is given: a non-Error, as a check may. */
+const throwing = (value: unknown): never => {
+  throw value;
+};
+
 const run = async (scoped: DryRunScope, step: DryStep): Promise<unknown> =>
   inDryRun(scoped, () => inStep(() => dryRunStep(step)));
 
@@ -237,7 +242,7 @@ describe("#1620 a bad answer", () => {
   it("AC2: a check that throws something that is no Error is `invalid`", async () => {
     const step = stepOf({
       check: () => {
-        throw "plain";
+        throwing("plain");
       },
     });
 

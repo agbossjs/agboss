@@ -120,11 +120,9 @@ describe("#1620 AC1 read-through files", () => {
     const through = new ReadThroughFileRepository(production);
 
     await expect(through.ping()).resolves.toBeUndefined();
-    await expect(
-      through.markOwnerCompleted({ tenantId: "default", ownerId: "o-1" } as never),
-    ).resolves.toBeUndefined();
-    expect(await through.deleteExpired({} as never)).toBe(0);
-    expect(await through.deleteOrphans({} as never)).toBe(0);
+    await expect(through.markOwnerCompleted()).resolves.toBeUndefined();
+    expect(await through.deleteExpired()).toBe(0);
+    expect(await through.deleteOrphans()).toBe(0);
     expect((await production.findMetadata({ tenantId: "default", fileId: "real" }))?.fileId).toBe(
       "real",
     );

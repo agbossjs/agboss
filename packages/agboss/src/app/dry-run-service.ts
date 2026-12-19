@@ -132,7 +132,7 @@ const FRAMEWORK = new URL("../", import.meta.url).pathname;
 
 /** Whether `token` is a project's `@Injectable` that says nothing of its effect (`[effect.service-undeclared]` forbids it). */
 function isUndeclaredService(token: Token): boolean {
-  const meta = componentOf(token as Class);
+  const meta = componentOf(token);
   if (meta?.kind !== "injectable" || meta.meta.effect !== undefined) return false;
   const source = meta.meta.source;
   return source !== undefined && !source.startsWith(FRAMEWORK);

@@ -109,11 +109,19 @@ describe("#1620 AC1 the refusal of a seam", () => {
 
   it("AC1: a live seam is no refusal even in a dry run; every other is, outside none", () => {
     expect(DRY_RUN_SEAMS.read).toBe("live");
-    expect(() => inDryRun(scope(), () => liveSeam("read"))).not.toThrow();
-    expect(() => inDryRun(scope(), () => liveSeam("channel.poll"))).toThrow(
-      SimulationError.Refused,
-    );
-    expect(() => liveSeam("channel.poll")).not.toThrow();
+    expect(() => {
+      inDryRun(scope(), () => {
+        liveSeam("read");
+      });
+    }).not.toThrow();
+    expect(() => {
+      inDryRun(scope(), () => {
+        liveSeam("channel.poll");
+      });
+    }).toThrow(SimulationError.Refused);
+    expect(() => {
+      liveSeam("channel.poll");
+    }).not.toThrow();
   });
 
   it("AC1: the family names its variants by code and by kind", () => {

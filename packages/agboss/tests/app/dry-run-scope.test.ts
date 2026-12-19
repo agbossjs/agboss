@@ -347,7 +347,7 @@ describe("#1620 the Idempotency seams", () => {
     const outcome = await inDryRun(run, () =>
       inStep(() => dryRunOnce<{ v: number }>("a", "k", () => made)),
     );
-    outcome?.result && ((outcome.result as { v: number }).v = 99);
+    if (outcome !== undefined) outcome.result.v = 99;
     const replay = await inDryRun(run, () =>
       inStep(() => dryRunOnce<{ v: number }>("a", "k", () => made)),
     );

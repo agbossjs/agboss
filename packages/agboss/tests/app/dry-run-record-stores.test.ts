@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReadThroughRecordRepository } from "../../src/app/dry-run-stores.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record-status.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import type { NewSummary, NewTurn } from "../../src/turns/index.js";
 import { answerOf } from "../../src/testing/contracts/pause-answer-data.js";
@@ -193,8 +194,12 @@ describe("#1620 AC1 turns", () => {
     await through.complete(own.id, outcome);
     expect((await overlay.byIds([own.id]))[0]?.replyWith).toBe("done");
     const second = await through.append({ ...turn("run-4"), status: "running" });
-    expect(await through.completeIfStatus(second.id, "running", outcome)).toBe(true);
-    expect(await through.completeIfStatus(second.id, "running", outcome)).toBe(false);
+    expect(await through.completeIfStatus(second.id, ExecutionRecordStatus.Running, outcome)).toBe(
+      true,
+    );
+    expect(await through.completeIfStatus(second.id, ExecutionRecordStatus.Running, outcome)).toBe(
+      false,
+    );
     const third = await through.append({ ...turn("run-5"), status: "running" });
     expect(await through.completeUnlessInterrupted(third.id, outcome)).toBe(true);
     expect(

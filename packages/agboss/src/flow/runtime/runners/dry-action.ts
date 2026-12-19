@@ -23,15 +23,9 @@ export function dryActionOf(
     effect,
     ambient: allowancesOf(node.component).some((one) => one.kind === "ambient-effects"),
     input,
-    simulate: simulateOf(instance),
+    simulate: instance.simulate?.bind(instance),
     execute: () => inComponent(name, effect, () => instance.execute(input)),
     check,
     synthesize: () => (output === undefined ? undefined : synthesizedOutput(output, name)),
   };
 }
-
-/** The action's own `simulate`, called on it; none → `undefined`. */
-const simulateOf = (instance: ActionInstance): DryStep["simulate"] => {
-  const { simulate } = instance;
-  return simulate === undefined ? undefined : (given) => simulate.call(instance, given);
-};

@@ -9,6 +9,7 @@ import { fieldsOf } from "../../src/dto/metadata.js";
 import { fieldSurrogateOf } from "../../src/pii/surrogate/fields.js";
 import { surrogateStreamOf } from "../../src/pii/surrogate/stream.js";
 import { Bool, Integer, List, Nested, Text, validate } from "../../src/dto/index.js";
+import type { DtoClass } from "../../src/dto/types.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import { listOf, oneOf, optional } from "../../src/flow/dto-wrappers.js";
 
@@ -166,20 +167,20 @@ describe("#1620 AC2 the shape of a synthesized value", () => {
       @Text({ prompt: "p" })
       end!: string;
     }
-    let Last: new () => object = Link0;
+    let Last: DtoClass = Link0;
     for (let level = 1; level <= 14; level += 1) {
       const Inner = Last;
       class Link {
-        @Nested(Inner as never)
+        @Nested(Inner)
         next!: object;
       }
       Last = Link;
     }
 
     let depth = 0;
-    let at: unknown = synthesizedOutput(Last as never, "s");
+    let at: unknown = synthesizedOutput(Last, "s");
     while (typeof at === "object" && at !== null && "next" in at) {
-      at = (at as { next: unknown }).next;
+      at = at.next;
       depth += 1;
     }
 

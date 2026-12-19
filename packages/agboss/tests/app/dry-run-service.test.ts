@@ -198,16 +198,32 @@ describe("#1620 an MCP facade, a peer's wire and an undeclared service", () => {
   });
 
   it("AC1: a writing peer reaching the wire is refused; a reading one, and any call outside a dry run, go on", () => {
-    expect(() => inDryRun(scope(), () => refuseWritingPeer(new PeerAgent()))).toThrow(
-      SimulationError.Refused,
-    );
-    expect(() => inDryRun(scope(), () => refuseWritingPeer({}))).toThrow(SimulationError.Refused);
-    expect(() => inDryRun(scope(), () => refuseWritingPeer(new ReaderPeer()))).not.toThrow();
-    expect(() => refuseWritingPeer(new PeerAgent())).not.toThrow();
+    expect(() => {
+      inDryRun(scope(), () => {
+        refuseWritingPeer(new PeerAgent());
+      });
+    }).toThrow(SimulationError.Refused);
+    expect(() => {
+      inDryRun(scope(), () => {
+        refuseWritingPeer({});
+      });
+    }).toThrow(SimulationError.Refused);
+    expect(() => {
+      inDryRun(scope(), () => {
+        refuseWritingPeer(new ReaderPeer());
+      });
+    }).not.toThrow();
+    expect(() => {
+      refuseWritingPeer(new PeerAgent());
+    }).not.toThrow();
   });
 
   it("AC1: the refusal names the seam", () => {
-    expect(() => inDryRun(scope(), () => liveSeam("service.write"))).toThrow(
+    expect(() => {
+      inDryRun(scope(), () => {
+        liveSeam("service.write");
+      });
+    }).toThrow(
       "dry run: service.write is not answered by a dry run yet — the run is refused, nothing was called or written",
     );
   });
@@ -238,9 +254,11 @@ describe("#1620 an MCP facade, a peer's wire and an undeclared service", () => {
 
 describe("#1620 refusals name their seam, and what is no project service goes by", () => {
   it("AC1: the peer's refusal and the undeclared service's refusal each name their own seam", () => {
-    expect(() => inDryRun(scope(), () => refuseWritingPeer(new PeerAgent()))).toThrow(
-      expect.objectContaining({ seam: "service.write" }),
-    );
+    expect(() => {
+      inDryRun(scope(), () => {
+        refuseWritingPeer(new PeerAgent());
+      });
+    }).toThrow(expect.objectContaining({ seam: "service.write" }));
     expect(() =>
       inDryRun(scope(), () => refusedUnderDryRun(new Undeclared(), Undeclared).poke()),
     ).toThrow(expect.objectContaining({ seam: "service.undeclared" }));

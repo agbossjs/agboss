@@ -431,6 +431,11 @@ const ACTIONS = {
 
 export type DryKind = keyof typeof ACTIONS;
 
+/** The workflows of the built set, in order. */
+const workflowsOf = (set: Record<DryKind, { readonly workflow: Class }>): Class[] =>
+  Object.values(set)
+    .map((one) => one.workflow);
+
 const built = Object.fromEntries(
   Object.entries(ACTIONS)
     .map(([kind, action]) => [kind, workflowOf(`dry-${kebab(kind)}`, action)]),
@@ -460,7 +465,7 @@ export class DryRunApplication {}
   modelProvider: TestModelProvider,
   version: "1.0.0",
   storage: sqliteTestStorage(),
-  workflows: Object.values(built).map((one) => one.workflow),
+  workflows: workflowsOf(built),
   providers: [...MODEL_PROVIDERS],
   budgets: TEST_BUDGETS,
   piiPolicies: [EmailPiiPolicy],

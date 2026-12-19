@@ -1,7 +1,15 @@
 import { definedOf, DryRunScope, inDryRun, resolvedDryRun } from "../app/dry-run-scope.js";
-import type { SimulatedExecutionOutput } from "../app/simulate-types.js";
 import type { AnyTenantApp, ExecutionOptions, ExecutionOutput } from "../app/types.js";
-import type { SimulateOptions } from "../app/simulate-types.js";
+import type {
+  SimulatedExecutionOutput,
+  SimulateOptions,
+  SimulateOptionsArgs,
+} from "../app/simulate-types.js";
+import type {
+  ExecutionInputOf,
+  ExecutionOptionsArgs,
+  ExecutionOutputOf,
+} from "../flow/generated-types.js";
 import type { Class } from "../components/injection.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { DryRunHost } from "./dry-run-host.js";
@@ -38,29 +46,42 @@ export function dryRunCallsOf(
   settled: <TResult>(call: () => Promise<TResult>) => Promise<TResult>,
 ): Pick<AnyTenantApp, "execute" | "simulate"> {
   const runOf =
-    (start: Class, input: unknown) =>
-    (call: ExecutionOptions | undefined): Promise<ExecutionOutput> =>
-      (routed(start).execute as RoutedExecute)(start, input, call);
-  const execute: AnyTenantApp["execute"] = async (start, input, ...options) =>
+    <TOutput>(start: Class, input: unknown) =>
+    (call: ExecutionOptions | undefined): Promise<ExecutionOutput<TOutput>> =>
+      (routed(start).execute as RoutedExecute)<TOutput>(start, input, call);
+  const execute = async <TStart extends Class>(
+    start: TStart,
+    input: ExecutionInputOf<InstanceType<TStart>>,
+    ...options: ExecutionOptionsArgs<InstanceType<TStart>>
+  ): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>> =>
     settled(async () => {
-      const run = runOf(start, input);
+      const run = runOf<ExecutionOutputOf<InstanceType<TStart>>>(start, input);
       const [given] = options as [ExecutionOptions | undefined];
       if (given?.dryRun === undefined || given.dryRun === false) return run(given);
       return executedDry(surface.dryRun, surface.clock, given, run);
     });
-  const simulate: AnyTenantApp["simulate"] = async (start, input, ...options) =>
+  const simulate = async <TStart extends Class>(
+    start: TStart,
+    input: ExecutionInputOf<InstanceType<TStart>>,
+    ...options: SimulateOptionsArgs<InstanceType<TStart>>
+  ): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>> =>
     settled(async () => {
       const [given] = options as [(SimulateOptions & ExecutionOptions) | undefined];
       const { onUnstubbedWrite, pausePolicy, mocks, ...call } = given ?? {};
       const dryRun = definedOf({ onUnstubbedWrite, pausePolicy, mocks });
-      return executedDry(surface.dryRun, surface.clock, { ...call, dryRun }, runOf(start, input));
+      return executedDry(
+        surface.dryRun,
+        surface.clock,
+        { ...call, dryRun },
+        runOf<ExecutionOutputOf<InstanceType<TStart>>>(start, input),
+      );
     });
   return { execute, simulate };
 }
 
 /** `execute` as the routed workflow's app takes it: its options one optional argument. */
-type RoutedExecute = (
+type RoutedExecute = <TOutput>(
   start: Class,
   input: unknown,
   options: ExecutionOptions | undefined,
-) => Promise<ExecutionOutput>;
+) => Promise<ExecutionOutput<TOutput>>;

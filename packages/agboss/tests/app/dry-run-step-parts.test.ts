@@ -77,9 +77,15 @@ describe("#1620 a tool as a dry-run step", () => {
   it("AC2: an answer is checked against the output, a refusal is no answer to check, a guide is taken off first", () => {
     const step = dryToolOf(new Stateful(), meta, 1);
 
-    expect(() => step.check({ answer: "ok" })).not.toThrow();
-    expect(() => step.check({ answer: 1 })).toThrow();
-    expect(() => step.check(ToolRefusal.of({ reason: "no" }))).not.toThrow();
+    expect(() => {
+      step.check({ answer: "ok" });
+    }).not.toThrow();
+    expect(() => {
+      step.check({ answer: 1 });
+    }).toThrow();
+    expect(() => {
+      step.check(ToolRefusal.of({ reason: "no" }));
+    }).not.toThrow();
   });
 
   it("AC2: it is synthesized from its output and seeded by its name", () => {
