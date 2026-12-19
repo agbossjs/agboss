@@ -67,11 +67,8 @@ function traceOf(
 }
 
 /** Whether the caller's span is the remote parent: a verified peer's, or a listener that trusts incoming context (#1611). */
-const isTraceParent = (
-  envelope: MeshEnvelope | undefined,
-  peer: string | undefined,
-  incoming: IncomingTrace | undefined,
-): boolean => (envelope !== undefined && peer !== undefined) || incoming?.trustIncoming === true;
+const isTraceParent = (peer: string | undefined, incoming: IncomingTrace | undefined): boolean =>
+  peer !== undefined || incoming?.trustIncoming === true;
 
 /**
  * What an admitted request hands its execution: the envelope's chain, the caller's trace and —
@@ -84,7 +81,7 @@ export function inboundMeshOfRequest(
   peer?: string,
   incoming?: IncomingTrace,
 ): InboundMesh | undefined {
-  const trace = traceOf(traceparent, isTraceParent(envelope, peer, incoming), incoming);
+  const trace = traceOf(traceparent, isTraceParent(peer, incoming), incoming);
   const hasTrace = Object.keys(trace).length > 0;
   if (envelope === undefined && !hasTrace) return undefined;
   const chain = envelope?.callChain ?? [];

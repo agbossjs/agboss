@@ -1408,7 +1408,20 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "a tool's model-facing links (#1527): the assembly rules [tool.missing-preferred-tool] and [tool.unknown-parameter-prompt], the links resolved to names and the facts configHash, the manifest and describe read — shape rules on declared text, no limit, deadline, spend or money code; pinned by tests/check/tool-coherence.test.ts and tests/manifest/manifest-profile.test.ts",
     ["src/components/tool-link-rules.ts", "src/components/tool-links.ts"],
   ),
-  ...reviewed("tracing: read-only", ["src/tracing/**"]),
+  ...reviewed(
+    "tracing: read-only (the files that decide where a trace begins, #1611, are in the shard `tracing`)",
+    [
+      "src/tracing/app-trace.ts",
+      "src/tracing/index.ts",
+      "src/tracing/otel-handler.ts",
+      "src/tracing/otel-origin.ts",
+      "src/tracing/otel-tracing.ts",
+      "src/tracing/span-values.ts",
+      "src/tracing/trace-url.ts",
+      "src/tracing/types.ts",
+      "src/tracing/workflow-chain.ts",
+    ],
+  ),
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
     [
