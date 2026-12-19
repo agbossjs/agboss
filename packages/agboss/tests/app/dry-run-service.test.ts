@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
-import { liveSeam } from "../../src/app/dry-run-registry.js";
+import { liveSeam, refuseSeam } from "../../src/app/dry-run-registry.js";
 import {
   DryRunInterceptedSignal,
   DryRunScope,
@@ -482,5 +482,33 @@ describe("#1620 AC2 the refusals of the services name what to add", () => {
         liveSeam("rag.write", "do this");
       });
     }).toThrow("nothing was called or written; do this");
+  });
+});
+
+describe("#1620 AC2 a refusal's advice: the seam's own, else the usual, else none", () => {
+  const message = (seam: Parameters<typeof refuseSeam>[0], advice?: string): string => {
+    try {
+      refuseSeam(seam, advice);
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return "";
+  };
+  const REFUSED = "the run is refused, nothing was called or written";
+
+  it("AC2: a seam with no usual advice ends at 'written'; given advice follows a semicolon", () => {
+    expect(message("tool")).toBe(`dry run: tool is not answered by a dry run yet — ${REFUSED}`);
+    expect(message("tool", "do this")).toBe(
+      `dry run: tool is not answered by a dry run yet — ${REFUSED}; do this`,
+    );
+  });
+
+  it("AC2: the usual advice of the seams that have one", () => {
+    expect(message("mcp.call")).toBe(
+      `dry run: mcp.call is not answered by a dry run yet — ${REFUSED}; answer it with mocks.mcp["<server>__<tool>"]`,
+    );
+    expect(message("service.undeclared")).toBe(
+      `dry run: service.undeclared is not answered by a dry run yet — ${REFUSED}; declare the service's effect: @Injectable({ effect: "reads" | "writes-db" | "writes-external" | "writes-idempotent" })`,
+    );
   });
 });

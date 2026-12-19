@@ -146,6 +146,7 @@ function isUndeclaredService(token: Token): boolean {
 function depsOf(token: Token): readonly Token[] {
   const declared = declarationOf(token)?.options ?? componentOf(token)?.meta;
   const deps: unknown = declared !== undefined && "deps" in declared ? declared.deps : undefined;
+  // Stryker disable next-line ArrayDeclaration: equivalent: a token the text names reaches no service either
   return Array.isArray(deps) ? (deps as readonly Token[]) : [];
 }
 
