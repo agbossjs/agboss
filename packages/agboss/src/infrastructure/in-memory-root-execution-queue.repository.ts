@@ -25,6 +25,10 @@ import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
 /** Whether the key of an in-memory row is one of a queued row the claim may take. */
+/** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
+const byBytes = (first: string, second: string): number =>
+  Buffer.compare(Buffer.from(first), Buffer.from(second));
+
 const isClaimable = (root: QueuedRootExecution, eligibility: RootClaimEligibility | undefined) =>
   root.status === ExecutionRecordStatus.Queued &&
   root.erased !== true &&
@@ -168,9 +172,12 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage> {
     const running = [...this.database.rootQueue]
-      .filter(([key, root]) => root.status === ExecutionRecordStatus.Running && key > (after ?? ""))
+      .filter(
+        ([key, root]) =>
+          root.status === ExecutionRecordStatus.Running && byBytes(key, after ?? "") > 0,
+      )
       // by key, as a store compares its text bytes, whatever order the rows were saved in
-      .sort(([first], [second]) => Buffer.compare(Buffer.from(first), Buffer.from(second)));
+      .sort(([first], [second]) => byBytes(first, second));
     const page = running.slice(0, limit);
     const last = page.at(-1)?.[0];
     return Promise.resolve({
