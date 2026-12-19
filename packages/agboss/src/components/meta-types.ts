@@ -9,6 +9,7 @@ import type { AgentToolClass } from "./decorators.js";
 import type { ModelCascade } from "../models/model-cascade.js";
 import type { Class, Provider } from "./injection.js";
 import type { ApplicationStorage } from "../storage/storage-assembly.js";
+import type { FeatureSet } from "../llm/features/feature-set.js";
 
 /**
  * The guardrails an agent or a router adds to what it inherits (`@Application` → `@Workflow`), and
@@ -117,6 +118,8 @@ export interface WorkflowMeta {
   /** `@Workflow({ services })` (#1324): scoped to the workflow's own container. */
   readonly services?: readonly Provider[];
   readonly promptVariables?: PromptVariables;
+  /** `@Workflow({ features })` (#1703): the feature sets its components ask, as listed. */
+  readonly features?: readonly FeatureSet[];
   /** The workflow's and its application's `modelProvider` (#1313), the levels over a component's own. */
   readonly modelCascade?: ModelCascade;
 }

@@ -46,6 +46,7 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 // @public
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
     readonly budgets?: ApplicationBudgets | undefined;
+    readonly featureSets?: readonly FeatureSet[] | undefined;
     readonly isRunPinned?: PinnedRun | undefined;
     readonly log?: FrameworkLog | undefined;
     readonly modelProviders?: readonly ModelProviderType[] | undefined;
@@ -265,6 +266,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly config: AgentsConfigOf<TName>;
     readonly decisionTargetOf?: DecisionTargetOf;
     readonly embeddings?: readonly RagEmbeddingUse[];
+    readonly featureSets?: readonly FeatureSet[];
     readonly graph: RuntimeGraph;
     readonly guardrails?: AssembledGuardrails;
     readonly hasFileStore?: boolean;
@@ -4001,7 +4003,7 @@ export type ReplayMiss = {
 };
 
 // @public
-export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided;
+export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided_2;
 
 // @public
 export function replayReportOf(replay: EvalReplay, suite: string): EvalReplayReport;
@@ -4648,6 +4650,7 @@ export interface StaleCassette {
     readonly changes: readonly CassetteChange[];
     // (undocumented)
     readonly component: string;
+    readonly features?: readonly string[];
     // (undocumented)
     readonly file: string;
     readonly message: string;

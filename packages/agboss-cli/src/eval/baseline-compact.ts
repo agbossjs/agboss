@@ -66,6 +66,11 @@ export interface BaselineRuntime {
   /** A workflow suite only: the identity of the application it runs on (`applicationIdentityOf`); a node suite runs the node alone. */
   readonly applicationDigest?: string;
   /**
+   * The version of every decision feature the project defined (`defineFeatures`, #1703), by id: a feature that changed
+   * since makes the suite affected, naming it. Absent in a baseline made before feature versions: its staleness is unknown.
+   */
+  readonly features?: Readonly<Record<string, string>>;
+  /**
    * A node suite only (decision 145): the identity of the node it runs (`targetIdentityOf`) — its code and its bound
    * tools, judges, guardrails and policies, its knowledge bases, the prompt and model identity of its slots, the
    * application's operational configuration. It is not in the suite's policy surface, which a person signs: a change of

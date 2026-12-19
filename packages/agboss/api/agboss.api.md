@@ -611,6 +611,18 @@ export type AnswersOf<Q extends DecisionQuestions> = {
 };
 
 // @public
+export type AnswersOfRequest<R> = R extends {
+    readonly features: infer S extends FeatureSet;
+} ? AnswersOfSet<S> : R extends {
+    readonly questions: infer Q extends DecisionQuestions;
+} ? AnswersOf<Q> : never;
+
+// @public
+export type AnswersOfSet<S> = S extends FeatureSet<infer F> ? {
+    readonly [K in keyof F]: AnswerOf<NonNullable<F[K]>>;
+} : never;
+
+// @public
 export type AnyPauseExpiration = FailExpiration | DecideExpiration<unknown> | ReassignExpiration;
 
 // @public
@@ -795,7 +807,7 @@ export interface ArbiterCriterion {
 
 // @public
 export abstract class ArbiterDecisionModel {
-    abstract decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>>;
+    abstract decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>>;
     abstract readonly model: string;
 }
 
@@ -850,6 +862,9 @@ export type ArbitratedAnswerOf<TTargets extends readonly Class[]> = {
 export type ArbitrateDecorator<TTargets extends readonly Class[]> = <This>(value: AnswerJudgement<This, TTargets>, context: ClassMethodDecoratorContext<This, AnswerJudgement<This, TTargets>> & {
     readonly static: false;
 }) => void;
+
+// @public
+export type AskedDecision = DecisionRequest | FeatureRequest;
 
 // @public
 export interface AssignContext<TTarget> {
@@ -2612,6 +2627,12 @@ export interface DataMapCollection {
 }
 
 // @public
+export interface Decided {
+    // (undocumented)
+    readonly decision?: DecisionRecord;
+}
+
+// @public
 export enum DecidedBy {
     Code = "code",
     Model = "model"
@@ -2685,7 +2706,7 @@ export interface DecisionImage {
 // @public
 export abstract class DecisionModel {
     // (undocumented)
-    abstract decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>, options?: DecisionModelOptions): Promise<AnswersOf<Q>>;
+    abstract decide<const R extends AskedDecision>(request: R, options?: DecisionModelOptions): Promise<AnswersOfRequest<R>>;
 }
 
 // @public
@@ -2701,7 +2722,26 @@ export type DecisionQuestion = ChoiceQuestion | BooleanQuestion | ScoreQuestion;
 export type DecisionQuestions = Readonly<Record<string, DecisionQuestion>>;
 
 // @public
+export interface DecisionRecord {
+    // (undocumented)
+    readonly answers: Readonly<Record<string, FeatureAnswerRecord>>;
+    // (undocumented)
+    readonly model: string;
+    // (undocumented)
+    readonly set: string;
+    // (undocumented)
+    readonly setHash: string;
+}
+
+// @public
 export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions> {
+    readonly featureHashes?: FeatureHashes;
+    readonly features?: undefined;
+    readonly featureSet?: {
+        readonly name: string | undefined;
+        readonly hash: string;
+        readonly origin: string;
+    };
     // (undocumented)
     readonly questions: Q;
     // (undocumented)
@@ -2776,6 +2816,9 @@ export function defineEnv<const TSpec extends EnvSpec>(spec: {
 }): EnvContract<TSpec>;
 
 // @public
+export function defineFeatures<const F extends DecisionQuestions>(options: FeatureSetOptions<F>): FeatureSet<F>;
+
+// @public
 export interface DelegatePauseOptions {
     readonly actor: PauseActor;
     // (undocumented)
@@ -2787,6 +2830,9 @@ export interface DelegatePauseOptions {
 // @public
 export interface DelegateResumeOptions extends DelegatePauseOptions, CallOptions {
 }
+
+// @public
+export function diffFeatures(before: FeatureHashes, after: FeatureHashes): FeatureChanges;
 
 // @public
 export interface DynamicWorkingCalendarOptions<TDeps extends readonly Token[] = readonly Token[]> extends WorkingCalendarCommon {
@@ -4100,6 +4146,7 @@ export enum ExecutionSteerStatus {
 // @public
 export interface ExecutionStepRecord {
     readonly decision?: string;
+    readonly decisions?: readonly DecisionRecord[];
     // (undocumented)
     readonly endedAt: string;
     readonly error?: ErrorRecord;
@@ -4307,6 +4354,87 @@ export interface FailExpiration {
 type FamilyConstructor<TFamily extends AGBossError, TVariants extends Readonly<Record<string, AGBossError>>, TDefaulted extends Readonly<Partial<Record<keyof TVariants, PropertyKey>>> = Readonly<Partial<Record<keyof TVariants, never>>>> = (abstract new (...args: never[]) => TFamily) & VariantConstructors<TVariants, TDefaulted> & {
     readonly code: string;
 };
+
+// @public
+export interface FeatureAnswerRecord {
+    // (undocumented)
+    readonly answer: DecisionAnswer;
+    // (undocumented)
+    readonly hash: string;
+}
+
+// @public
+export interface FeatureChanges {
+    // (undocumented)
+    readonly added: readonly string[];
+    // (undocumented)
+    readonly changed: readonly string[];
+    // (undocumented)
+    readonly removed: readonly string[];
+}
+
+// @public
+export type FeatureHashes = Readonly<Record<string, string>>;
+
+// @public
+export interface FeaturePick<I extends string = string> {
+    // (undocumented)
+    readonly groups?: readonly string[];
+    // (undocumented)
+    readonly ids?: readonly I[];
+    // (undocumented)
+    readonly tags?: readonly string[];
+}
+
+// @public
+export interface FeaturePlacement {
+    // (undocumented)
+    readonly group: string | undefined;
+    // (undocumented)
+    readonly tags: readonly string[];
+}
+
+// @public
+export type FeatureQuestions = Readonly<Record<string, DecisionQuestion | undefined>>;
+
+// @public
+export interface FeatureRequest<S extends FeatureSet = FeatureSet> {
+    // (undocumented)
+    readonly features: S;
+    // (undocumented)
+    readonly questions?: undefined;
+    // (undocumented)
+    readonly state: DecisionState;
+}
+
+// @public
+export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
+    constructor(questions: F, placed: ReadonlyMap<string, FeaturePlacement>, from?: {
+        readonly name?: string | undefined;
+        readonly origin?: string;
+    });
+    readonly hash: string;
+    readonly hashes: FeatureHashes;
+    get ids(): readonly string[];
+    readonly name: string | undefined;
+    readonly origin: string;
+    pick<const I extends keyof F & string>(selection: FeaturePick<I> & {
+        readonly ids: readonly I[];
+    }): FeatureSet<Pick<F, I>>;
+    pick(selection: FeaturePick): FeatureSet<{
+        readonly [K in keyof F]?: F[K];
+    }>;
+    placementOf(id: string): FeaturePlacement | undefined;
+    readonly questions: F;
+}
+
+// @public
+export interface FeatureSetOptions<F extends DecisionQuestions> {
+    readonly features: F;
+    readonly group?: string;
+    readonly name?: string;
+    readonly tags?: readonly string[];
+}
 
 // @public
 export interface FencedEffectOrigin {
@@ -5910,6 +6038,12 @@ export interface ItemsLaunched<THead extends PathHead> extends PerItemLaunched<T
 export type Joined<THead extends PathHead> = JoinErrorHandling<THead> & Transitions<THead>;
 
 // @public
+export type JoinedFeatures<S extends readonly FeatureSet[]> = S extends readonly [
+infer Head extends FeatureSet,
+...infer Tail extends readonly FeatureSet[]
+] ? Head["questions"] & JoinedFeatures<Tail> : unknown;
+
+// @public
 export interface JoinErrorHandler {
     // (undocumented)
     readonly error: ErrorClass;
@@ -5922,6 +6056,9 @@ export interface JoinErrorHandling<THead extends PathHead> {
     // (undocumented)
     onError(error: ErrorClass, path: SidePath): Joined<THead>;
 }
+
+// @public
+export function joinFeatures<const S extends readonly FeatureSet[]>(...sets: S): FeatureSet<Extract<JoinedFeatures<S>, FeatureQuestions>>;
 
 // @public
 export interface JoinStep {
@@ -5985,7 +6122,7 @@ interface JudgedBase {
 
 // @public
 export abstract class JudgeDecisionModel {
-    abstract decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>>;
+    abstract decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>>;
     abstract readonly model: string;
 }
 
@@ -6238,6 +6375,9 @@ export enum LedgerState {
     RecordedElsewhere = "recorded-elsewhere",
     Written = "written"
 }
+
+// @public
+export type LevelBy = "probabilities" | "rounded";
 
 // @public
 export interface LimitDefaulted {
@@ -9527,6 +9667,8 @@ export interface ScoreAnswer {
     // (undocumented)
     readonly confidence: number;
     readonly legend: Readonly<Record<string, string>>;
+    readonly level: number;
+    readonly levelBy: LevelBy;
     readonly probabilities: Readonly<Record<string, number>>;
     readonly score: number;
     // (undocumented)
@@ -11526,7 +11668,7 @@ type UntrackedLeaf = Date | Uint8Array | RegExp | ((...args: never[]) => unknown
 type UnwrapTarget<TRef> = TRef extends abstract new (...args: never[]) => unknown ? TRef : TRef extends () => infer TClass ? TClass : TRef;
 
 // @public
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, Decided {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -11749,6 +11891,7 @@ export interface WorkflowOptions<TName extends string = string, TFlow extends re
     readonly excludePiiPolicies?: readonly Class[];
     readonly excludeToolInterceptors?: readonly Class[];
     readonly executionLimits?: WorkflowExecutionLimits;
+    readonly features?: readonly FeatureSet[];
     readonly filePolicy?: Class;
     readonly flow: TFlow;
     readonly guardrails?: readonly Class[];
@@ -12626,6 +12769,13 @@ export interface ZlibCodecOptions {
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Pauses".
 // src/finops/cost-report.ts - (ae-undocumented) Missing documentation for "byCaller".
 // src/finops/cost-report.ts - (ae-undocumented) Missing documentation for "byModel".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "hash".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "answer".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "set".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "setHash".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "model".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "answers".
+// src/finops/feature-answer.ts - (ae-undocumented) Missing documentation for "decision".
 // src/finops/ledger-mark.ts - (ae-undocumented) Missing documentation for "state".
 // src/finops/ledger-mark.ts - (ae-undocumented) Missing documentation for "state".
 // src/finops/usage.ts - (ae-undocumented) Missing documentation for "caller".
@@ -13332,6 +13482,17 @@ export interface ZlibCodecOptions {
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "DecisionAnswer".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "state".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "questions".
+// src/llm/features/feature-hash.ts - (ae-undocumented) Missing documentation for "added".
+// src/llm/features/feature-hash.ts - (ae-undocumented) Missing documentation for "removed".
+// src/llm/features/feature-hash.ts - (ae-undocumented) Missing documentation for "changed".
+// src/llm/features/feature-request.ts - (ae-undocumented) Missing documentation for "state".
+// src/llm/features/feature-request.ts - (ae-undocumented) Missing documentation for "features".
+// src/llm/features/feature-request.ts - (ae-undocumented) Missing documentation for "questions".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "groups".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "tags".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "ids".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "group".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "tags".
 // src/logging/json-logger.ts - (ae-undocumented) Missing documentation for "write".
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "timestamp".
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "observedTimestamp".

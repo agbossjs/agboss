@@ -1,4 +1,5 @@
 import { DecisionError } from "../core/error-families/decision-errors.js";
+import type { FeatureHashes } from "./features/feature-hash.js";
 
 /** How closely a decision model looks at an image (`Auto` when omitted, #269). */
 export enum ImageDetail {
@@ -57,10 +58,17 @@ export interface BooleanAnswer {
   readonly probability: number;
 }
 
+/** Which rule gave a score answer's `level`: the argmax of the provider's level probabilities, or the rounded score. */
+export type LevelBy = "probabilities" | "rounded";
+
 export interface ScoreAnswer {
   readonly type: "score";
-  /** The index of the level, 0 = the lowest. */
+  /** The provider's expected level, a finite number in [0, levels - 1]: fractional (1.73) when the model says so. */
   readonly score: number;
+  /** The level the answer lands on, 0 = the lowest: the argmax of `probabilities`, else `score` rounded; a tie is the lower level. */
+  readonly level: number;
+  /** Which rule gave `level`. */
+  readonly levelBy: LevelBy;
   /** By level index (`"0"`, `"1"`, …). */
   readonly probabilities: Readonly<Record<string, number>>;
   /** Each level index's text. */
@@ -87,6 +95,16 @@ export type AnswersOf<Q extends DecisionQuestions> = { readonly [K in keyof Q]: 
 export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions> {
   readonly state: DecisionState;
   readonly questions: Q;
+  /** Not with `questions`: a decision takes one of the two (#1703). */
+  readonly features?: undefined;
+  /** Set when the questions are a feature set's (#1703): each one's version, kept with its answer. */
+  readonly featureHashes?: FeatureHashes;
+  /** Which set they are (#1703): its name, its version and the version of the declared set it was picked from. */
+  readonly featureSet?: {
+    readonly name: string | undefined;
+    readonly hash: string;
+    readonly origin: string;
+  };
 }
 
 /** The Decisions API's limit of questions per call. */

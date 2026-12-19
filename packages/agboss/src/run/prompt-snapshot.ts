@@ -1,5 +1,6 @@
 import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { LoadedModelGuardrail } from "../guardrails/loaded.js";
+import type { FeatureSet } from "../llm/features/feature-set.js";
 import { normalisePromptText } from "../components/prompt-render.js";
 
 /**
@@ -19,6 +20,17 @@ export const interpreterPrompts = (
     .sort((left, right) => left.target.localeCompare(right.target));
   return model.length === 0 ? {} : { replyInterpreters: model };
 };
+
+/**
+ * The versions of the workflow's feature sets (#1703) in its prompt version, only where it has one: a
+ * changed, added or removed feature is a changed build, a workflow without a set keeps its hash.
+ */
+export const featureSetPrompts = (
+  sets: readonly FeatureSet[] | undefined,
+): { readonly featureSets?: readonly string[] } =>
+  sets === undefined || sets.length === 0
+    ? {}
+    : { featureSets: sets.map((set) => set.hash).sort() };
 
 /** The model rerankers' prompts (#1347) in the prompt version, only where one has a prompt. */
 export const rerankerPrompts = (

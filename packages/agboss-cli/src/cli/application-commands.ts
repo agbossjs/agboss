@@ -11,6 +11,7 @@ import { DOCTOR_COMMAND, HEALTH_COMMAND } from "./health-commands.js";
 import { PAUSES_COMMAND } from "./pauses-commands.js";
 import { THREADS_COMMAND } from "./threads-commands.js";
 import { STEER_COMMAND } from "./steer.js";
+import { FEATURES_COMMAND } from "./features-commands.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
@@ -120,6 +121,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   holdout: HOLDOUT_COMMAND,
   holds: HOLDS_COMMAND,
   pauses: PAUSES_COMMAND,
+  features: FEATURES_COMMAND,
   health: HEALTH_COMMAND,
   doctor: DOCTOR_COMMAND,
   db: DB_COMMAND,

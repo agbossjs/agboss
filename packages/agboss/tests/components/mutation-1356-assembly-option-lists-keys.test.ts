@@ -173,6 +173,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "promptVariables",
       "softLimits",
       "holdPolicy",
+      "features",
     ],
     nested: {
       softLimits: {

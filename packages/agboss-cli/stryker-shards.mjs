@@ -50,6 +50,16 @@ export const SHARDS = {
   // a mutant no test kills widens the subset, and code outside it is run by a pull request's gate instead of deferred
   "source-digest-grammar": digestShards.grammarShard(),
   "raw-console": checkShards.rawConsoleShard(),
+  // #1703: the feature sets read as data (`agboss features diff`, `[feature-set.not-literal]`): a mutant no test kills is
+  // a feature that changed and kept its version, or a call that reads the environment and passes
+  features: {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/analysis/feature-{declarations,literals}.ts",
+      "src/cli/check-feature{-declarations,s}.ts",
+      "src/features{,/*}.ts",
+    ],
+  },
   // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
   // way to change what a case reaches and keep its digest
   "source-digest-closure": {
@@ -77,7 +87,7 @@ export const SHARDS = {
     configFile: "vitest.mutation-trust-baseline.config.ts",
     mutate: [
       "src/eval/affected-baseline.ts",
-      "src/eval/affected-cli.ts",
+      "src/eval/{affected-cli,suite-selection}.ts",
       "src/eval/affected.ts",
       "src/eval/baseline-advisory.ts",
       "src/eval/baseline-compact.ts",

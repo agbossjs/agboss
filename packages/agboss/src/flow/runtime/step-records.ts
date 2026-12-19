@@ -3,6 +3,7 @@ import type { GuardrailSide } from "../../components/policy-decorators.js";
 import type { JudgeMetrics } from "../../components/judge-decorators.js";
 import { CostReport, type UsageRecord } from "../../finops/usage.js";
 import { versionOf } from "../../turns/index.js";
+import type { DecisionRecord } from "../../finops/feature-answer.js";
 import type { StepRecord } from "../context/execution-context.js";
 import { bareRecordOf, ComponentKind, type ComponentRecord } from "./records.js";
 
@@ -61,6 +62,12 @@ export interface ExecutionStepRecord {
    * hash, a route and a variant are component and class names. What the Mesh Hub's radar counts.
    */
   readonly decision?: string;
+  /**
+   * Each `decide` call of the visit over a feature set (#1703), in call order: the set, its version, the model and
+   * every feature's answer with the feature's version. Absent when the visit asked none; it lives in the step's blob,
+   * so compaction and erasure cover it. Never a cost: `spend` is money only.
+   */
+  readonly decisions?: readonly DecisionRecord[];
   /** Its agent's judges' verdicts, in the order they judged; empty for any other step. */
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   /** Its guardrails' decisions, in the order they decided. */
@@ -90,6 +97,16 @@ export interface VisitedStep {
   readonly isReplayed?: true | undefined;
 }
 
+/** The visit's `decisions` (#1703): one per `decide` call over a feature set, none for a visit that asked none. */
+const decisionsPartOf = (
+  usage: readonly UsageRecord[],
+): { readonly decisions?: DecisionRecord[] } => {
+  const decisions = usage.flatMap((record) =>
+    record.decision === undefined ? [] : [record.decision],
+  );
+  return decisions.length === 0 ? {} : { decisions };
+};
+
 /** The record of one visit. */
 export const executionStepRecordOf = (visited: VisitedStep): ExecutionStepRecord => ({
   step: visited.step,
@@ -97,6 +114,7 @@ export const executionStepRecordOf = (visited: VisitedStep): ExecutionStepRecord
   ...(visited.decision === undefined ? {} : { decision: visited.decision }),
   judgeVerdicts: [...(visited.judgeVerdicts ?? [])],
   guardrailDecisions: [...(visited.guardrailDecisions ?? [])],
+  ...decisionsPartOf(visited.usage),
   spend: CostReport.fromUsage(visited.usage),
   startedAt: visited.startedAt.toISOString(),
   endedAt: visited.endedAt.toISOString(),

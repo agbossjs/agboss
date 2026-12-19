@@ -4,11 +4,12 @@ import type { Class } from "./injection.js";
 import type { WorkflowMeta } from "./meta-types.js";
 import { containerFor, providerModulesOf } from "./runtime.js";
 import { dependencyTree } from "./container/graph-check.js";
+import { featureSetPartsOf } from "./feature-sets.js";
 
 /** The parts of a workflow whose instances come from its container (per `services`), and the application it is of. */
 export type ContainerParts = Pick<
   AssembledWorkflow,
-  "resolve" | "businessKeyWriter" | "application"
+  "resolve" | "businessKeyWriter" | "application" | "featureSets"
 >;
 
 /** A component of a workflow by its class, created by its container (guardrails, policies, …). */
@@ -19,6 +20,7 @@ export function containerPartsOf(bundle: WorkflowMeta): ContainerParts {
     resolve: (services) => (cls) => get(services, cls),
     ...businessKeyWriterPartOf(bundle),
     application: bundle.application,
+    ...featureSetPartsOf(bundle),
   };
 }
 
