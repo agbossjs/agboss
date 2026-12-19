@@ -6,7 +6,8 @@ import type { DecisionAnswer, DecisionQuestion, DecisionQuestions } from "./deci
 
 const Probabilities = z.record(z.string(), z.number().min(0).max(1));
 
-const AnswerSchema = z.discriminatedUnion("type", [
+/** One answer as the Decisions API gives it and the execution record keeps it. */
+export const AnswerSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("choice"),
     choice: z.string(),

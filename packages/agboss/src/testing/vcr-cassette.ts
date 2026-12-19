@@ -1,7 +1,8 @@
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type { RouteOutcome } from "../routers/index.js";
 import { versionOf } from "../turns/index.js";
-import { StaleCassetteError } from "./errors.js";
+import type { FeatureHashes } from "../llm/features/feature-hash.js";
+import { CassetteChange, StaleCassetteError } from "./errors.js";
 import fs from "node:fs";
 import { cassetteDiffOf } from "./vcr-diff.js";
 import { missingOf } from "./vcr-miss.js";
@@ -185,6 +186,33 @@ export class Cassette {
     const found = this.#take("decide", key, request, summary);
     if (found?.kind !== "decide") throw this.report(missingOf(this.#site("decide", key, summary)));
     return found.outcome;
+  }
+
+  /**
+   * A decision over a feature set (#1703) that no recording answers: when a recorded decision of the same
+   * caller asked a feature whose version has changed since, that call is stale — `StaleCassetteError`
+   * naming the features. A call over other features, or over unchanged ones, is only missing.
+   */
+  assertFeaturesCurrent(key: string, request: string, features: FeatureHashes | undefined): void {
+    if (features === undefined || this.mode === CassetteMode.RecordStale) return;
+    const recorded = this.interactions.filter((i) => i.kind === "decide" && i.key === key);
+    if (recorded.some((i) => i.request === request)) return;
+    const changed = new Set(
+      recorded.flatMap((i) =>
+        Object.entries(i.features ?? {})
+          .filter(([id, hash]) => Object.hasOwn(features, id) && features[id] !== hash)
+          .map(([id]) => id),
+      ),
+    );
+    if (changed.size === 0) return;
+    throw this.report(
+      new StaleCassetteError({
+        file: this.file,
+        component: componentOfKey(key),
+        changes: [CassetteChange.Feature],
+        features: [...changed].sort(),
+      }),
+    );
   }
 
   /** An embeddings batch (#1519): its vectors and the spend recorded with it, replayed with no network. */

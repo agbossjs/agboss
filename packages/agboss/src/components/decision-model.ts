@@ -1,7 +1,13 @@
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
+import type { DecisionRequest } from "../llm/decisions.js";
+import {
+  questionsOf,
+  withFeatureAnswers,
+  type AnswersOfRequest,
+  type AskedDecision,
+} from "../llm/features/feature-request.js";
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type { Class } from "./injection.js";
 import { takeModelCall } from "./model-call-bound.js";
@@ -30,10 +36,10 @@ export interface DecisionModelOptions {
  * used (a billed but invalid answer is still spent).
  */
 export abstract class DecisionModel {
-  abstract decide<const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
+  abstract decide<const R extends AskedDecision>(
+    request: R,
     options?: DecisionModelOptions,
-  ): Promise<AnswersOf<Q>>;
+  ): Promise<AnswersOfRequest<R>>;
 }
 
 /** One call as the application's decision service takes it: who asks and what, under which cost caller. */
@@ -59,10 +65,11 @@ export class LiveDecisionModel extends DecisionModel {
     Object.freeze(this);
   }
 
-  async decide<const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
+  async decide<const R extends AskedDecision>(
+    request: R,
     options: DecisionModelOptions = {},
-  ): Promise<AnswersOf<Q>> {
+  ): Promise<AnswersOfRequest<R>> {
+    const asked = questionsOf(request); // a feature set's questions (#1703), or the ad hoc ones
     // a store may run a `runOnce`'s `execute` again: a decision paid in it would be paid twice
     assertOutsideRunOnce(`DecisionModel.decide of ${this.consumer}`);
     const frame = currentFrame();
@@ -86,15 +93,16 @@ export class LiveDecisionModel extends DecisionModel {
     const outcome = await this.service({
       caller: decisionCaller(this.consumer),
       options,
-      request,
+      request: asked,
     }).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
       if (billed !== undefined) report(billed); // an answer it billed and could not use (#1399)
       throw error;
     });
-    report(outcome.usage);
+    const decided = withFeatureAnswers(outcome, asked);
+    report(decided.usage);
     // validated against these very questions by the gateway: each id answered with its own type
-    return outcome.answers as AnswersOf<Q>;
+    return decided.answers as AnswersOfRequest<R>;
   }
 }
 

@@ -1,4 +1,5 @@
 import { DecisionError } from "../core/error-families/decision-errors.js";
+import type { FeatureHashes } from "./features/feature-hash.js";
 
 /** How closely a decision model looks at an image (`Auto` when omitted, #269). */
 export enum ImageDetail {
@@ -87,6 +88,10 @@ export type AnswersOf<Q extends DecisionQuestions> = { readonly [K in keyof Q]: 
 export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions> {
   readonly state: DecisionState;
   readonly questions: Q;
+  /** Not with `questions`: a decision takes one of the two (#1703). */
+  readonly features?: undefined;
+  /** Set when the questions are a feature set's (#1703): each one's version, kept with its answer. */
+  readonly featureHashes?: FeatureHashes;
 }
 
 /** The Decisions API's limit of questions per call. */

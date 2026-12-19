@@ -49,15 +49,25 @@ export async function decideOf(
   const { model, request } = spec;
   const hash = requestHashOf({ model, state: request.state, questions: request.questions });
   const requestSummary = decideSummaryOf(model, request.state, request.questions);
-  if (!cassette.records(spec.caller, hash))
+  const { featureHashes: features } = request;
+  if (!cassette.records(spec.caller, hash)) {
+    cassette.assertFeaturesCurrent(spec.caller, hash, features);
     return cassette.decide(spec.caller, hash, requestSummary);
+  }
   const decide = real().decide;
   if (decide === undefined)
     throw new DecisionError.InvalidRequest({
       message: `the recording gateway cannot decide (${model})`,
     });
   const outcome = await decide(spec);
-  cassette.record({ kind: "decide", key: spec.caller, request: hash, requestSummary, outcome });
+  cassette.record({
+    kind: "decide",
+    key: spec.caller,
+    request: hash,
+    requestSummary,
+    outcome,
+    ...(features === undefined ? {} : { features }),
+  });
   return outcome;
 }
 

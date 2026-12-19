@@ -24,6 +24,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   hub: async () => (await import("../hub/hub-cli.js")).handle,
   holds: async () => (await import("../holds.js")).handle,
   pauses: async () => (await import("../pauses.js")).handle,
+  features: async () => (await import("../features.js")).handle,
   health: async () => (await import("../health.js")).handle,
   doctor: async () => (await import("../doctor.js")).handle,
   db: async () => (await import("../db.js")).handle,

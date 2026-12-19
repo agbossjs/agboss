@@ -77,6 +77,8 @@ export enum CassetteChange {
   Schema = "schema",
   /** The application no longer has it. */
   Removed = "removed",
+  /** A feature the decision asked changed since (#1703): its version is not the recorded one. */
+  Feature = "feature",
 }
 
 /** How a stale cassette is brought up to date: its stale interactions re-recorded, then the evals. */
@@ -99,6 +101,8 @@ export interface StaleCassetteErrorOptions {
   readonly cause?: unknown;
   /** The request against the component's closest recording (#1622). */
   readonly cassetteDiff?: CassetteDiff;
+  /** The decision features (#1703) whose versions changed since the recording: `CassetteChange.Feature`. */
+  readonly features?: readonly string[];
 }
 
 /**
@@ -118,15 +122,19 @@ export class StaleCassetteError extends TestFailure {
   readonly changes: readonly CassetteChange[];
   /** What differs from the component's closest recording (#1622), as data; absent when there is none to compare. */
   readonly cassetteDiff?: CassetteDiff;
+  /** The features of a decision that changed since it was recorded (#1703); absent for any other change. */
+  readonly features?: readonly string[];
 
   constructor(options: StaleCassetteErrorOptions) {
-    const { file, component, changes, cause, cassetteDiff } = options;
+    const { file, component, changes, cause, cassetteDiff, features } = options;
+    const named = features === undefined ? "" : `: ${features.join(", ")}`;
     super({
       code: StaleCassetteError.code,
-      message: `${file}: ${component} changed since it was recorded (${changes.join(", ")}) — ${RE_RECORD_STALE}${linesOf(cassetteDiff)}`,
+      message: `${file}: ${component} changed since it was recorded (${changes.join(", ")}${named}) — ${RE_RECORD_STALE}${linesOf(cassetteDiff)}`,
       cause,
     });
     if (cassetteDiff !== undefined) this.cassetteDiff = cassetteDiff;
+    if (features !== undefined) this.features = features;
     this.file = file;
     this.component = component;
     this.changes = changes;

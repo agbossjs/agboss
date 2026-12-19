@@ -119,6 +119,7 @@ const recordOfLine = (line: CostLine): UsageRecord => ({
   costUsd: line.costUsd,
   costSource: line.costSource,
   ...(line.servedBy === undefined ? {} : { servedBy: line.servedBy }),
+  ...(line.features === undefined ? {} : { features: line.features }),
   provider: line.provider,
 });
 

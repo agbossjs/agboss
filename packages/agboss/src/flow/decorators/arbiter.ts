@@ -9,7 +9,7 @@ import { ModelKind } from "../../models/model-kind.js";
 import { callerFile } from "../../components/call-site.js";
 import type { Class, ResolvedAll, Token } from "../../components/injection.js";
 import type { PromptSource } from "../../components/prompt-source.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../llm/decisions.js";
+import type { AnswersOfRequest, AskedDecision } from "../../llm/features/feature-request.js";
 import { METADATA_KEY } from "../../polyfills/symbol-metadata.js";
 import { resolvedName } from "../names.js";
 import type { KindCheck } from "../builder-types.js";
@@ -71,7 +71,7 @@ export interface ArbiterModelCalls {
    * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them. On
    * a chat model: `ConfigError.ModelKind`.
    */
-  decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>>;
+  decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>>;
 }
 
 /**
@@ -99,9 +99,7 @@ export abstract class ArbiterDecisionModel {
   /**
    * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them.
    */
-  abstract decide<const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
-  ): Promise<AnswersOf<Q>>;
+  abstract decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>>;
 }
 
 /** The kinds of model an arbiter's `deps` inject: `ArbiterChatModel` is a chat one, `ArbiterDecisionModel` a decision one. */

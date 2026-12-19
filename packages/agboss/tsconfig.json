@@ -9,6 +9,7 @@
     "vitest.mutation-sqlite.config.ts",
     "vitest.mutation-calls.config.ts",
     "vitest.mutation-metrics.config.ts",
+    "vitest.mutation-features.config.ts",
     "vitest.mutation-takeover.config.ts",
     "vitest.mutation-cancel.config.ts",
     "vitest.mutation-undo.config.ts",

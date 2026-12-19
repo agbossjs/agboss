@@ -17,6 +17,7 @@
     "vitest.config.ts",
     "vitest.mutation-source-digest.config.ts",
     "vitest.mutation-raw-console.config.ts",
+    "vitest.mutation-features.config.ts",
     "vitest.mutation-expectations.config.ts",
     "vitest.mutation-stream.config.ts",
     "vitest.mutation-observability.config.ts",

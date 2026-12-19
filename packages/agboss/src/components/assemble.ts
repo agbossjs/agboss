@@ -1,4 +1,5 @@
 import { lazyLoad } from "../infrastructure/clock.js";
+import { featureSetPartsOf } from "./feature-sets.js";
 import { withAgentFiles } from "../files/assemble-files.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import {
@@ -239,5 +240,6 @@ export async function workflowOf(
     ...mcpPartsOf(mcp),
     toolDependencies: toolDependenciesOf(bundle, tools.local, names),
     memories,
+    ...featureSetPartsOf(workflow),
   };
 }

@@ -15,6 +15,7 @@ import type { FlowPath } from "../ast.js";
 import type { ChildPlacement } from "../child-placement.js";
 import { declarationOf, declared, recordDeclaration } from "./declaration.js";
 import type { SoftLimitOptions } from "../../application/soft-limits.js";
+import type { FeatureSet } from "../../llm/features/feature-set.js";
 
 /** Defaults of every chat model (agents, model routers): no `thinking` strings (#269). */
 export interface ModelDefaults {
@@ -233,6 +234,12 @@ export interface WorkflowOptions<
    * a payload compaction — and never failed or stopped. Over `@Application({ defaults: { softLimits } })`, field by field.
    */
   readonly softLimits?: SoftLimitOptions;
+  /**
+   * The `defineFeatures` sets its components ask with `model.decide({ state, features })` (#1703):
+   * assembly checks them (no id in two of them) and their versions are part of its prompt version, so
+   * a changed feature is a changed build. One catalog split across files is listed whole.
+   */
+  readonly features?: readonly FeatureSet[];
   /** What the framework does on its own about this workflow's held trees (#1552), over its application's `holdPolicy`, field by field. */
   readonly holdPolicy?: HoldPolicy;
 }

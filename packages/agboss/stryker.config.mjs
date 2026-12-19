@@ -176,6 +176,17 @@ export const SHARDS = {
       "src/rag/metered-retrieval.ts",
     ],
   },
+  // #1703: decision feature sets — what a feature's version is made of, the set's, a pick, the xor of questions and features,
+  // the answers kept with their versions, a cassette stale per feature: a mutant no test kills is a changed feature that keeps
+  // its version (a stale recording replayed) or a version that moves with a group (a cassette stale for nothing)
+  features: {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/llm/features/*.ts",
+      "src/components/feature-sets.ts",
+      "src/testing/vcr-feature-check.ts",
+    ],
+  },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
   // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks

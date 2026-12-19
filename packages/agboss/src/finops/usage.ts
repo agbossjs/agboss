@@ -12,6 +12,13 @@ import { CostSource } from "./cost-source.js";
 import { servedByOf } from "./served-by.js";
 import { tellUsage } from "./usage-listener.js";
 import type { LedgerKey, LedgerMark } from "./ledger-mark.js";
+import type { DecisionAnswer } from "../llm/decisions.js";
+
+/** One feature's answer with the version of the feature it answered (#1703). */
+export interface FeatureAnswerRecord {
+  readonly hash: string;
+  readonly answer: DecisionAnswer;
+}
 
 /** Anything a chat model returns that may carry token usage (AIMessage, AIMessageChunk). */
 export interface UsageCarrier {
@@ -71,6 +78,8 @@ export interface UsageRecord extends TokenUsage {
    * whichever pass writes it first. Absent: its entry gets an id of the pass that made it.
    */
   readonly ledgerKey?: LedgerKey;
+  /** What a decision over a feature set answered (#1703): each feature's version and answer, by id. */
+  readonly features?: Readonly<Record<string, FeatureAnswerRecord>>;
 }
 
 export { CostCategory, costCategoryOf } from "./cost-category.js";
@@ -89,6 +98,8 @@ export interface CostLine extends TokenUsage {
   readonly servedBy?: string;
   /** The provider that served the call (`UsageRecord.provider`, #1313). */
   readonly provider: string;
+  /** The features a decision answered, with their versions (`UsageRecord.features`, #1703). */
+  readonly features?: Readonly<Record<string, FeatureAnswerRecord>>;
 }
 
 export const ZERO_USAGE: TokenUsage = {

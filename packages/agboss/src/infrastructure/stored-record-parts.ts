@@ -17,6 +17,7 @@ import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
 import { CostCategory, CostSource, type CostReport } from "../finops/usage.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
+import { AnswerSchema } from "../llm/decision-response.js";
 import { StoredComponent } from "./stored-step.js";
 
 /**
@@ -79,6 +80,7 @@ const StoredCostLine = z.object({
   costSource: z.enum(CostSource),
   servedBy: text.optional(),
   provider: text,
+  features: z.record(text, z.object({ hash: text, answer: AnswerSchema })).optional(),
   ...tokens,
 });
 
