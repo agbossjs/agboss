@@ -23,6 +23,8 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   executions: async () => (await import("../executions.js")).handle,
   hub: async () => (await import("../hub/hub-cli.js")).handle,
   holds: async () => (await import("../holds.js")).handle,
+  pauses: async () => (await import("../pauses.js")).handle,
+  threads: async () => (await import("../threads.js")).handle,
   observability: async () => (await import("../observability.js")).handle,
   steer: async () => (await import("../steer.js")).handle,
   snapshots: async () => (await import("../snapshots.js")).handle,

@@ -26,6 +26,7 @@
     "vitest.mutation-eval-matrix.config.ts",
     "vitest.mutation-eval-shadow.config.ts",
     "vitest.mutation-eval-gates.config.ts",
+    "vitest.mutation-operator.config.ts",
     "vitest.mutation-eval-triage.config.ts",
     "vitest.mutation-trust-gate-run.config.ts",
     "vitest.mutation-trust-policy.config.ts",

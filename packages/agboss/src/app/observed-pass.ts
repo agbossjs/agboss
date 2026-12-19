@@ -14,6 +14,8 @@ import { parkedOutputOf } from "./parked-output.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
+import { isFencedHolder } from "./fenced-holder.js";
+import { deferredCauseOf, deferredOutput, isDeferredOutput } from "./deferred-end.js";
 
 /**
  * One pass of a tree (`tree-moves.ts`), observed and settled while its lease is held; a cancel
@@ -34,7 +36,10 @@ export function observedPass(
   const { undo } = held;
   const signal = AbortSignal.any([held.lease.signal, live.interruption]);
   const interrupted = interruptedOf(parts, state);
-  const at = { signal, lease: held.lease, undo, interrupted };
+  // #1694: read only when the pass would undo — whether its token is under the tree's fence; a fence
+  // that cannot be read is none (fail open): parking ends nothing, a fenced store refuses the undo itself
+  const isFenced = () => isFencedHolder(parts.leases, treeOf(state), held.lease.token, false);
+  const at = { signal, lease: held.lease, undo, interrupted, isFenced };
   const moving = unwindingDeps(leasedDeps(deps, held.lease), state, at);
   const leg = async (): Promise<ExecutionOutput> => {
     try {
@@ -54,7 +59,12 @@ export function observedPass(
       if (!isExecutionCancelled(error)) throw error;
       // an operator's pause parks the tree (#1341c): nothing undone, no record ended — the pass
       // returns the paused output and the drain writes the rest (`passesOf`)
-      if (isPause(error)) return parkedOutputOf(deps, state, error);
+      if (isPause(error)) {
+        const parked = await parkedOutputOf(deps, state, error);
+        // #1694: a fenced holder's failure or cancel, deferred to its rest: never announced as a pause
+        const cause = deferredCauseOf(error);
+        return cause === undefined ? parked : deferredOutput(parked, cause);
+      }
       // a cancel is an outcome, not a failure (#1341): its undo ran before this error, and the
       // call resolves cancelled — an undo that failed is `ExecutionError.CompensationFailed`, thrown on
       return cancelledOutputOf(deps, state, { cause: error, compensations: undo.compensations });
@@ -69,6 +79,8 @@ export function observedPass(
     (pending) => maskedPendingOf(deps, pending),
     // the end event, and the A2A task written from it, hold the finish DTO's sensitive fields masked (#1301)
     (result) => maskedResultOutputOf(deps, result),
+    // #1694: a deferred end is announced at rest, as the end it is — or as a pause, if the tree parks
+    (result) => !isDeferredOutput(result),
   );
 }
 
