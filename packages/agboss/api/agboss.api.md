@@ -127,7 +127,6 @@ export type ActionEndEvent = EndEvent<unknown>;
 export interface ActionHandler<TSelf> {
     // (undocumented)
     readonly execute: (input: InputOf<TSelf>) => ActionResult<OutputOf<TSelf>>;
-    readonly simulate?: (input: InputOf<TSelf>) => ActionResult<OutputOf<TSelf>>;
 }
 
 // @public
@@ -625,11 +624,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-<<<<<<< HEAD
 export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
-=======
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
->>>>>>> origin/main
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -2801,36 +2796,6 @@ export interface DelegateResumeOptions extends DelegatePauseOptions, CallOptions
 }
 
 // @public
-export interface DryRunMocks {
-    readonly a2a?: Readonly<Record<string, DryRunMockValue>>;
-    // (undocumented)
-    readonly actions?: Readonly<Record<string, DryRunMockValue>>;
-    readonly idempotency?: Readonly<Record<string, DryRunMockValue>>;
-    readonly mcp?: Readonly<Record<string, DryRunMockValue>>;
-    // (undocumented)
-    readonly tools?: Readonly<Record<string, DryRunMockValue>>;
-}
-
-// @public
-export type DryRunMockValue<TIn = unknown, TOut = unknown> = TOut | ((input: TIn) => TOut | Promise<TOut>);
-
-// @public
-export interface DryRunOptions {
-    // (undocumented)
-    readonly mocks?: DryRunMocks;
-    readonly onUnstubbedWrite?: "synthesize" | "fail";
-    readonly pausePolicy?: DryRunPausePolicy;
-}
-
-// @public
-export type DryRunPausePolicy = "pause-ephemeral" | "auto-approve" | {
-    readonly answers: Readonly<Record<string, unknown>>;
-};
-
-// @public
-export type DryRunResolution = "mock" | "component-simulate" | "idempotency-simulate" | "idempotency-replayed-in-run" | "schema-synthesized";
-
-// @public
 export interface DynamicWorkingCalendarOptions<TDeps extends readonly Token[] = readonly Token[]> extends WorkingCalendarCommon {
     readonly deps?: TDeps;
     // (undocumented)
@@ -3295,7 +3260,6 @@ export interface EvalCaseIssue {
 interface ExecuteMethod {
     // (undocumented)
     execute(input: never): unknown;
-    simulate?(input: never): unknown;
 }
 
 // @public
@@ -3915,7 +3879,6 @@ type ExecutionOptionOf<TInstance> = [StartExecutionOf<TInstance>] extends [never
 // @public
 export interface ExecutionOptions extends CallOptions {
     readonly deadline?: Milliseconds;
-    readonly dryRun?: boolean | DryRunOptions | undefined;
     readonly execution?: Readonly<Record<string, unknown>>;
     readonly ownerId?: string | undefined;
     readonly tenant?: TenantValues;
@@ -3950,7 +3913,6 @@ export interface ExecutionOutputBase {
     readonly path: readonly string[];
     readonly record?: ExecutionRecord;
     readonly retrievals: readonly RagCallRecord[];
-    readonly simulation?: SimulationReport;
     // (undocumented)
     readonly spend: CostReport;
     readonly tenantId: string;
@@ -4450,7 +4412,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5659,9 +5621,7 @@ Extract<TDeps[number], typeof JudgeChatModel | typeof JudgeDecisionModel>
 
 // @public
 export class Idempotency {
-    fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult, options?: {
-        readonly simulate?: () => Promise<TResult> | TResult;
-    }): Promise<TResult>;
+    fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult): Promise<TResult>;
     runOnce<TResult, TFingerprint = never>(options: IdempotencyRunOptions<TResult, TFingerprint>): Promise<IdempotencyRunOutcome<TResult>>;
     sendOnce<TRequest, TResult>(options: IdempotencySendOptions<TRequest, TResult>): Promise<OutboundCallOutcome<TResult>>;
 }
@@ -5820,7 +5780,6 @@ export type IdempotencyRunOptions<TResult, TFingerprint = never> = IdempotencyKe
     readonly timeout?: Milliseconds;
     readonly maxResultSize?: Bytes;
     readonly execute: () => (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
-    readonly simulate?: () => (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
 };
 
 // @public
@@ -5864,7 +5823,6 @@ export interface IdempotencySendOptions<TRequest, TResult> {
     readonly recovery: OutboundRecovery<NoInfer<TResult>>;
     readonly request: TRequest & JsonValue<TRequest>;
     readonly send: (call: OutboundCall<TRequest>) => Promise<TResult & JsonValue<TResult>> | (TResult & JsonValue<TResult>);
-    readonly simulate?: (request: TRequest) => Promise<TResult & JsonValue<TResult>> | (TResult & JsonValue<TResult>);
     readonly target: string;
     readonly timeout: Milliseconds;
     readonly ttl: Milliseconds | Ttl.Forever;
@@ -9858,121 +9816,6 @@ export interface SideHead<TClaims = unknown, TStart = unknown> {
 export type SidePath = BuiltPath<SideHead>;
 
 // @public
-export interface SimulateCommands {
-    simulate<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: SimulateOptionsArgs<InstanceType<TStart>>): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
-}
-
-// @public
-export interface SimulatedEffectEntry {
-    // (undocumented)
-    readonly businessKey?: string;
-    // (undocumented)
-    readonly component: string;
-    // (undocumented)
-    readonly declaredEffect?: StepEffectClass | ServiceEffectClass;
-    readonly input: unknown;
-    // (undocumented)
-    readonly kind: SimulatedEffectKind;
-    // (undocumented)
-    readonly operation?: string;
-    readonly partialStep?: true;
-    // (undocumented)
-    readonly recordedAt: string;
-    // (undocumented)
-    readonly resolution: DryRunResolution;
-    // (undocumented)
-    readonly seamName?: string;
-    readonly simulatedOutput?: unknown;
-    // (undocumented)
-    readonly step: StepRecord;
-    // (undocumented)
-    readonly target?: string;
-}
-
-// @public
-export type SimulatedEffectKind = "tool" | "action" | "run-once" | "send-once" | "fenced" | "mcp" | "a2a" | "rag-write" | "channel";
-
-// @public
-export type SimulatedExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & {
-    readonly simulation: SimulationReport;
-};
-
-// @public
-export interface SimulatedPauseEntry {
-    // (undocumented)
-    readonly autoApproved: boolean;
-    // (undocumented)
-    readonly channel?: string;
-    // (undocumented)
-    readonly step: StepRecord;
-    // (undocumented)
-    readonly target: string;
-}
-
-// @public
-export type SimulateOptions = Omit<ExecutionOptions, "dryRun"> & DryRunOptions;
-
-// @public
-export type SimulateOptionsArgs<TInstance> = [
-options?: Omit<ExecutionOptionsOf<TInstance>, "dryRun"> & DryRunOptions
-];
-
-// @public
-export type SimulationError = SimulationError.UnstubbedWrite | SimulationError.InvalidMock | SimulationError.Refused;
-
-// @public
-export namespace SimulationError {
-    export type InvalidMock = ErrorVariant<SimulationErrorKind.InvalidMock, "simulation.invalid-mock"> & {
-        readonly target: string;
-        readonly issue: string;
-    };
-    export type Refused = ErrorVariant<SimulationErrorKind.Refused, "simulation.refused"> & {
-        readonly seam: string;
-    };
-    export type UnstubbedWrite = ErrorVariant<SimulationErrorKind.UnstubbedWrite, "simulation.unstubbed-write"> & {
-        readonly component: string;
-        readonly seamKind: string;
-        readonly seamName: string | undefined;
-        readonly declaredEffect: string | undefined;
-    };
-}
-
-// @public
-export const SimulationError: FamilyConstructor<SimulationError, {
-    UnstubbedWrite: SimulationError.UnstubbedWrite;
-    InvalidMock: SimulationError.InvalidMock;
-    Refused: SimulationError.Refused;
-}>;
-
-// @public
-export enum SimulationErrorKind {
-    // (undocumented)
-    InvalidMock = "invalid-mock",
-    // (undocumented)
-    Refused = "refused",
-    // (undocumented)
-    UnstubbedWrite = "unstubbed-write"
-}
-
-// @public
-export interface SimulationReport {
-    // (undocumented)
-    readonly dryRun: true;
-    // (undocumented)
-    readonly effects: readonly SimulatedEffectEntry[];
-    // (undocumented)
-    readonly summary: {
-        readonly interceptedWrites: number;
-        readonly synthesizedOutputs: number;
-        readonly wouldPauseCount: number;
-    };
-    // (undocumented)
-    readonly warnings: readonly string[];
-    // (undocumented)
-    readonly wouldPause: readonly SimulatedPauseEntry[];
-}
-
-// @public
 export interface SingleSummaryCompaction extends SummariserOptions {
     // (undocumented)
     readonly strategy: CompactionStrategy.SingleSummary;
@@ -11524,7 +11367,6 @@ export enum ToolFailureKind {
 export interface ToolHandler<TInput, TOutput> {
     // (undocumented)
     execute: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
-    simulate?: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
 }
 
 // @public
@@ -12404,28 +12246,6 @@ export interface ZlibCodecOptions {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
 // src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "kind".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "step".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "component".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "declaredEffect".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "seamName".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "target".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "operation".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "businessKey".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "resolution".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "recordedAt".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "step".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "target".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "channel".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "autoApproved".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "dryRun".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "effects".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "wouldPause".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "warnings".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "summary".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "tools".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "actions".
-// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "mocks".
 // src/app/steer-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -12845,9 +12665,6 @@ export interface ZlibCodecOptions {
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "OutputInvalid".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "NothingToRecover".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "RemoteChildLost".
-// src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "UnstubbedWrite".
-// src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "InvalidMock".
-// src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Agent".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "AgentAnswerInvalid".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "QualityGate".
