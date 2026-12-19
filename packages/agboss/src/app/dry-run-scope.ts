@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Class } from "../components/injection.js";
 import { currentFrame } from "../flow/context/frame.js";
+import type { StepRecord } from "../flow/context/execution-context.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { SimulationError } from "../core/error-families/simulation-errors.js";
 import type {
@@ -36,6 +37,19 @@ export function resolvedDryRun(dryRun: boolean | DryRunOptions | undefined): Res
     mocks: options.mocks ?? {},
   };
 }
+
+const NOT_IN_A_STEP = "a dry run records a write inside a step";
+
+/** The step the code is in: a write is recorded where a step makes it. */
+export function currentStep(): StepRecord {
+  const frame = currentFrame();
+  if (frame === undefined) throw new TypeError(NOT_IN_A_STEP);
+  return frame.step;
+}
+
+/** `value` without the properties that are `undefined`. */
+export const definedOf = <T extends object>(value: T): Partial<T> =>
+  Object.fromEntries(Object.entries(value).filter(([, one]) => one !== undefined)) as Partial<T>;
 
 /** An entry as it is recorded, before its payloads are masked. */
 export interface PendingEffect extends Omit<
@@ -101,6 +115,7 @@ export class DryRunScope {
     const known = this.#overlays.get(contract);
     if (known !== undefined) return known;
     const made = this.host?.overlayOf(contract, production, this);
+    // Stryker disable next-line ConditionalExpression: equivalent: an undefined overlay stored is read back as unmade, and made again
     if (made !== undefined) this.#overlays.set(contract, made);
     return made;
   }
@@ -108,20 +123,17 @@ export class DryRunScope {
   /** Records an intercepted write; its payloads are masked when the report is made. */
   record(facts: EffectFacts): PendingEffect {
     const frame = currentFrame();
-    if (frame === undefined) throw new TypeError("a dry run records a write inside a step");
+    if (frame === undefined) throw new TypeError(NOT_IN_A_STEP);
+    const { declaredEffect, seamName, target, operation, businessKey } = facts;
     const entry: PendingEffect = {
       kind: facts.kind,
       step: frame.step,
       component: facts.component,
       resolution: facts.resolution,
-      ...(facts.declaredEffect === undefined ? {} : { declaredEffect: facts.declaredEffect }),
-      ...(facts.seamName === undefined ? {} : { seamName: facts.seamName }),
-      ...(facts.target === undefined ? {} : { target: facts.target }),
-      ...(facts.operation === undefined ? {} : { operation: facts.operation }),
-      ...(facts.businessKey === undefined ? {} : { businessKey: facts.businessKey }),
+      ...definedOf({ declaredEffect, seamName, target, operation, businessKey }),
       input: facts.input,
       hasOutput: facts.hasOutput ?? facts.output !== undefined,
-      ...(facts.output === undefined ? {} : { simulatedOutput: facts.output }),
+      simulatedOutput: facts.output,
       recordedAt: this.now().toISOString(),
       mask: frame.execution.observability,
     };
@@ -175,9 +187,6 @@ export const currentDryRunScope = (): DryRunScope | undefined => runs.getStore()
 
 /** `work` inside `scope`. */
 export const inDryRun = <T>(scope: DryRunScope, work: () => T): T => runs.run(scope, work);
-
-/** `work` outside any dry run (the live reads a dry run serves from the application itself need none; internal escape). */
-export const outsideDryRun = <T>(work: () => T): T => runs.exit(work);
 
 /** The error of a write nothing answered, under `onUnstubbedWrite: "fail"`. */
 export const unstubbedWrite = (facts: EffectFacts): SimulationError.UnstubbedWrite =>

@@ -3,7 +3,7 @@
  * rows and its own merged in time order, what it writes is the overlay's alone, and a thread a dry run
  * writes to is taken over from production (its owner and workflow) on the first write.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReadThroughRecordRepository } from "../../src/app/dry-run-stores.js";
 import { RandomIdGenerator } from "../../src/infrastructure/clock.js";
 import { InMemoryExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
@@ -324,5 +324,107 @@ describe("#1620 AC1 status history and pause answers", () => {
 
   it("AC1: the builds are the overlay's", () => {
     expect(through.builds).toBe(overlay.builds);
+  });
+});
+
+describe("#1620 AC1 the takeover of a thread, and the order of what is read", () => {
+  it("AC1: tenant and thread are two parts of a key: ('ab', 'c') and ('a', 'bc') are two threads", async () => {
+    for (const [tenantId, threadId, ownerId] of [
+      ["ab", "c", "u-1"],
+      ["a", "bc", "u-2"],
+    ] as const)
+      await production.createThread({ workflow: WORKFLOW, tenantId, threadId, ownerId });
+
+    await through.append({ ...turn("run-1", "c"), tenantId: "ab" });
+    await through.append({ ...turn("run-2", "bc"), tenantId: "a" });
+
+    expect((await overlay.threadOwner(WORKFLOW, "ab", "c"))?.owner).toBe("u-1");
+    expect((await overlay.threadOwner(WORKFLOW, "a", "bc"))?.owner).toBe("u-2");
+  });
+
+  it("AC1: a thread is looked into once: the second append does not ask again, a created one is never asked", async () => {
+    await seeded();
+    const hasThread = vi.spyOn(overlay, "hasThread");
+    const owner = vi.spyOn(production, "threadOwner");
+
+    await through.append(turn("run-3"));
+    await through.append(turn("run-4"));
+
+    expect(hasThread).toHaveBeenCalledTimes(1);
+    expect(owner).toHaveBeenCalledTimes(1);
+    const id = await through.createThread({ workflow: WORKFLOW, tenantId: TENANT, ownerId: "u-5" });
+    hasThread.mockClear();
+    await through.append(turn("run-5", id));
+    expect(hasThread).not.toHaveBeenCalled();
+  });
+
+  it("AC1: a thread the overlay already has is not taken over again, nor its owner changed", async () => {
+    await seeded();
+    await overlay.createThread({
+      workflow: WORKFLOW,
+      tenantId: TENANT,
+      threadId: "t-1",
+      ownerId: "u-X",
+    });
+
+    await through.append(turn("run-3"));
+
+    expect((await overlay.threadOwner(WORKFLOW, TENANT, "t-1"))?.owner).toBe("u-X");
+  });
+
+  it("AC1: a turn production gets while the dry run goes on is read in its place in time", async () => {
+    await seeded();
+    await through.append(turn("run-3"));
+    await tick();
+    await production.append(turn("run-4"));
+
+    expect((await through.lastTurns(TENANT, "t-1", 10)).map((one) => one.runId)).toEqual([
+      "run-1",
+      "run-2",
+      "run-3",
+      "run-4",
+    ]);
+    expect((await through.lastTurns(TENANT, "t-1", 3)).map((one) => one.runId)).toEqual([
+      "run-2",
+      "run-3",
+      "run-4",
+    ]);
+    expect((await through.uncovered(TENANT, "t-1", "m")).map((one) => one.runId)).toEqual([
+      "run-1",
+      "run-2",
+      "run-3",
+      "run-4",
+    ]);
+  });
+
+  it("AC1: before merges and keeps the nearest `limit`", async () => {
+    await seeded();
+    await through.append(turn("run-3"));
+    await tick();
+    const last = await through.append(turn("run-4"));
+
+    expect((await through.before(TENANT, "t-1", last.id, 2)).map((one) => one.runId)).toEqual([
+      "run-2",
+      "run-3",
+    ]);
+    expect((await through.before(TENANT, "t-1", last.id, 10)).map((one) => one.runId)).toEqual([
+      "run-1",
+      "run-2",
+      "run-3",
+    ]);
+  });
+
+  it("AC1: the answers are written to the overlay, with the call's own arguments", async () => {
+    const save = vi.spyOn(overlay, "savePauseAnswer");
+    const mark = vi.spyOn(overlay, "markPauseAnswerNotTaken");
+    const kept = vi.spyOn(production, "savePauseAnswer");
+    const answer = answerOf("own", true, "k-own");
+
+    await through.savePauseAnswer(TENANT, "root", answer);
+    await through.markPauseAnswerNotTaken(TENANT, "root", answer);
+
+    expect(save).toHaveBeenCalledWith(TENANT, "root", answer);
+    expect(mark).toHaveBeenCalledWith(TENANT, "root", answer);
+    expect(kept).not.toHaveBeenCalled();
   });
 });

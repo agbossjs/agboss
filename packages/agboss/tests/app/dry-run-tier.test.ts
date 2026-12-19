@@ -6,11 +6,12 @@ import { describe, expect, it, vi } from "vitest";
 import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
 import { Integer, Text } from "../../src/dto/index.js";
-import { Tool } from "../../src/index.js";
+import { AllowAmbientEffects, Tool, ToolRefusal } from "../../src/index.js";
 import { guarded, inComponent } from "../../src/app/effect-guard.js";
 import { DryRunInterceptedSignal } from "../../src/app/dry-run-scope.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { asFixture } from "../helpers/as-fixture.js";
+import { Injectable } from "../../src/index.js";
 import { inStep } from "../helpers/in-step.js";
 import { toolOf } from "../../src/components/runtime.js";
 
@@ -148,5 +149,122 @@ describe("#1620 AC2 a tool in a dry run", () => {
       ),
     ).rejects.toBeInstanceOf(IdempotencyError.UnprotectedWrite);
     expect(wrote).not.toHaveBeenCalled();
+  });
+});
+
+@AllowAmbientEffects({ reason: "posts to a webhook" })
+@Tool({
+  name: "ambient-tool",
+  description: "Writes where nothing sees it",
+  effect: "at-least-once",
+  reason: "a repeat is harmless",
+  input: AskDto,
+  output: AnswerDto,
+})
+class AmbientTool {
+  execute(): AnswerDto {
+    calls.executed += 1;
+    return { answer: "live", count: 1 };
+  }
+}
+
+@Tool({
+  name: "refusing-tool",
+  description: "Refuses in a dry run",
+  effect: "at-least-once",
+  reason: "a repeat is harmless",
+  input: AskDto,
+  output: AnswerDto,
+})
+class RefusingTool {
+  readonly label = "refusing";
+
+  execute(): AnswerDto {
+    return { answer: "live", count: 1 };
+  }
+
+  simulate(): ToolRefusal {
+    return ToolRefusal.of({ reason: `no, said ${this.label}` });
+  }
+}
+
+@Injectable({ effect: "writes-external" })
+class Mailbox {
+  send(): string {
+    return "sent";
+  }
+}
+
+@Tool({
+  name: "writing-tool",
+  description: "Writes through a service",
+  effect: "at-least-once",
+  reason: "a repeat is harmless",
+  input: AskDto,
+  output: AnswerDto,
+})
+class WritingTool {
+  execute(): AnswerDto {
+    calls.executed += 1;
+    guarded(new Mailbox(), Mailbox, { effect: "writes-external", label: undefined }).send();
+    return { answer: "live", count: 1 };
+  }
+}
+
+describe("#1620 AC1, AC2 a tool in a dry run, the rest of its tiers", () => {
+  const invoke = (run: DryRunScope, tool: object) =>
+    inDryRun(run, () => inStep(() => toolOf(tool as WriterTool).invoke({ id: "7" })));
+
+  it("AC1: an ambient write tool is never entered: its output is synthesized and listed", async () => {
+    calls.executed = 0;
+    const run = scope();
+
+    const out = await invoke(run, new AmbientTool());
+
+    expect(calls.executed).toBe(0);
+    expect(out).toMatchObject({
+      kind: "ok",
+      value: { answer: expect.any(String), count: expect.any(Number) },
+    });
+    expect((await run.report()).effects[0]).toMatchObject({
+      kind: "tool",
+      component: "ambient-tool",
+      resolution: "schema-synthesized",
+    });
+  });
+
+  it("AC2: a write inside a tool unwinds it: the tool answers with its synthesized output, the entry says partial", async () => {
+    calls.executed = 0;
+    const run = scope();
+
+    const out = await invoke(run, new WritingTool());
+
+    expect(calls.executed).toBe(1);
+    expect(out).toMatchObject({
+      kind: "ok",
+      value: { answer: expect.any(String), count: expect.any(Number) },
+    });
+    expect((await run.report()).effects).toEqual([
+      expect.objectContaining({
+        declaredEffect: "writes-external",
+        partialStep: true,
+        simulatedOutput: expect.any(Object),
+      }),
+    ]);
+  });
+
+  it("AC2: a refusal a simulate() returns is the tool's refusal, not an invalid answer; simulate runs on the tool", async () => {
+    const out = await invoke(scope(), new RefusingTool());
+
+    expect(out).toMatchObject({ kind: "refused", reason: "no, said refusing" });
+  });
+
+  it("AC2: a mock that is a refusal passes too", async () => {
+    const out = await invoke(
+      scope({ mocks: { tools: { "writer-tool": ToolRefusal.of({ reason: "mocked no" }) } } }),
+      new WriterTool(),
+    );
+
+    expect(out).toMatchObject({ kind: "refused", reason: "mocked no" });
   });
 });

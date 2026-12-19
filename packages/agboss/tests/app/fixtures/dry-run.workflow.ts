@@ -4,6 +4,8 @@ import { CostLedgerRepository } from "../../../src/infrastructure/cost-ledger.re
 import { ExecutionRecordRepository } from "../../../src/infrastructure/execution-record-contract.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 import { FileRepository, InlineFileRepository } from "../../../src/infrastructure/file.repository.js";
+import { OutboundCallRepository } from "../../../src/infrastructure/outbound-call.repository.js";
+import { PausedExecutionRepository as PauseRepository } from "../../../src/infrastructure/paused-execution.repository.js";
 import { RateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
 import { FileRedactor } from "../../../src/files/file-redactor.js";
 import { FileTranscriber } from "../../../src/files/file-transcriber.js";
@@ -349,6 +351,8 @@ export class ProbeAction {
     live.probe.inlineFiles = run?.overlay(FileRepository, new InlineFileRepository());
     for (const [name, contract] of asked) live.probe[name] = run?.overlay(contract, stub);
     live.probe.fencedAgain = run?.overlay(FencedEffectRepository, stub);
+    live.probe.outbound = run?.overlay(OutboundCallRepository, stub);
+    live.probe.fencedOverInline = run?.overlay(PauseRepository, new InlineFileRepository());
     return { receiptId: "probe", amount: 1 };
   }
 }

@@ -1,9 +1,9 @@
 import type { Class, Token } from "../components/injection.js";
 import { componentOf } from "../components/metadata.js";
 import { isWriting, type ServiceEffectClass } from "../components/service-effect.js";
-import { currentFrame } from "../flow/context/frame.js";
 import {
   currentDryRunScope,
+  currentStep,
   DryRunInterceptedSignal,
   mockedValue,
   mockOf,
@@ -40,7 +40,7 @@ function mockTargetOf(cls: Class, property: string | symbol, args: readonly unkn
 function factsOf(call: GuardedCall & MockTarget, key: string | undefined, input: unknown) {
   return {
     kind: call.kind ?? ("tool" as const),
-    component: currentFrame()?.step.nodeId ?? call.service,
+    component: currentStep().nodeId,
     seamName: key ?? call.mockKeys[0] ?? call.port ?? call.service,
     declaredEffect: call.effect,
     input,
@@ -60,9 +60,12 @@ function simulatedService(
   input: unknown,
 ): Promise<unknown> {
   const table = call.kind === "mcp" ? run.options.mocks.mcp : run.options.mocks.a2a;
-  const key = call.mockKeys.find((one) => mockOf(table, one) !== undefined);
-  const facts = factsOf(call, key, input);
-  const mock = key === undefined ? undefined : mockOf(table, key);
+  const found = call.mockKeys.flatMap((key) => {
+    const mock = mockOf(table, key);
+    return mock === undefined ? [] : [{ key, mock }];
+  })[0];
+  const facts = factsOf(call, found?.key, input);
+  const mock = found?.mock;
   // an unanswered write throws at the call, not in a promise nobody may read
   if (mock === undefined) return unanswered(run, facts);
   return mockedValue(mock.mock, input).then((output) => {
@@ -103,7 +106,7 @@ export async function dryRunMcp(
   const output = await mockedValue(mock.mock, input);
   run.record({
     kind: "mcp",
-    component: currentFrame()?.step.nodeId ?? key,
+    component: currentStep().nodeId,
     seamName: key,
     input,
     output,

@@ -13,6 +13,8 @@ import {
   resolvedDryRun,
   unstubbedWrite,
   currentDryRunScope,
+  currentStep,
+  definedOf,
 } from "../../src/app/dry-run-scope.js";
 import { dryFenced, dryRunOnce, drySendOnce } from "../../src/app/dry-run-seams.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
@@ -453,5 +455,85 @@ describe("#1620 the Idempotency seams", () => {
       inDryRun(failing, () => inStep(() => dryFenced("g", undefined))),
     ).rejects.toBeInstanceOf(SimulationError.UnstubbedWrite);
     expect(await entriesOf(failing)).toEqual([]);
+  });
+});
+
+describe("#1620 helpers of the scope", () => {
+  it("AC1: definedOf drops what is undefined, keeps null, 0 and empty text", () => {
+    expect(definedOf({ a: 1, b: undefined, c: null, d: 0, e: "" })).toEqual({
+      a: 1,
+      c: null,
+      d: 0,
+      e: "",
+    });
+    expect(Object.keys(definedOf({ a: undefined }))).toEqual([]);
+  });
+
+  it("AC1: currentStep is the step of the frame, and outside one a TypeError", async () => {
+    expect(() => currentStep()).toThrow(new TypeError("a dry run records a write inside a step"));
+    expect((await inStep(() => currentStep(), { step: { nodeId: "n-1" } })).nodeId).toBe("n-1");
+  });
+
+  it("AC2: runOnce and fenced of one name in one step are two calls, never one's answer for the other", async () => {
+    const run = scope();
+
+    await inDryRun(run, () =>
+      inStep(async () => {
+        await dryRunOnce("a", undefined, () => "once");
+        expect(await dryFenced("a", () => "fenced")).toBe("fenced");
+      }),
+    );
+
+    expect((await run.report()).effects.map((one) => one.resolution)).toEqual([
+      "idempotency-simulate",
+      "idempotency-simulate",
+    ]);
+  });
+
+  it("AC2: a void answer is an answer: replayed with its (undefined) output present", async () => {
+    const run = scope();
+
+    await inDryRun(run, () =>
+      inStep(async () => {
+        expect(await dryFenced("v", () => undefined)).toBeUndefined();
+      }),
+    );
+    const [first] = (await run.report()).effects;
+
+    expect(first).toHaveProperty("simulatedOutput", undefined);
+    const again = scope();
+    await inDryRun(again, () =>
+      inStep(async () => {
+        await dryRunOnce("v", "k", () => undefined);
+        await dryRunOnce("v", "k", () => undefined);
+      }),
+    );
+    expect((await again.report()).effects[1]).toHaveProperty("simulatedOutput", undefined);
+  });
+
+  it("AC1: an entry's optional facts are present when given, and only then", async () => {
+    const run = scope();
+
+    await inDryRun(run, () =>
+      inStep(async () => {
+        await dryRunOnce("a", undefined, () => 1);
+        await drySendOnce(
+          asFixture({
+            name: "b",
+            key: "k",
+            target: "t",
+            operation: "o",
+            request: {},
+            simulate: () => 1,
+          }),
+        );
+      }),
+    );
+    const [plain, full] = (await run.report()).effects;
+
+    expect(plain).not.toHaveProperty("businessKey");
+    expect(plain).not.toHaveProperty("target");
+    expect(plain).not.toHaveProperty("operation");
+    expect(full).toMatchObject({ businessKey: "k", target: "t", operation: "o" });
   });
 });

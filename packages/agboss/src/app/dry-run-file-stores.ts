@@ -13,12 +13,8 @@ import {
  */
 
 /** The files a dry run saved, in memory, by key. */
-class InMemoryFileRepository extends FileRepository {
+class InMemoryFileRepository {
   readonly #files = new Map<string, NewFile>();
-
-  ping(): Promise<void> {
-    return Promise.resolve();
-  }
 
   save(file: NewFile): Promise<void> {
     this.#files.set(`${file.tenantId}\u0000${file.fileId}`, file);

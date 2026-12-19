@@ -21,7 +21,7 @@ export const dryToolOf = (
   effect: meta.effect,
   ambient: allowancesOf(handler.constructor as Class).some((one) => one.kind === "ambient-effects"),
   input,
-  simulate: handler.simulate === undefined ? undefined : (given) => handler.simulate?.(given),
+  simulate: simulateOf(handler),
   execute: (): unknown =>
     inComponent(meta.name, meta.effect, (): unknown => handler.execute(input as never)),
   check: (value) => {
@@ -30,3 +30,11 @@ export const dryToolOf = (
   },
   synthesize: () => synthesizedOutput(meta.output, meta.name),
 });
+
+/** The step's own `simulate`, called on the handler; none → `undefined`. */
+const simulateOf = (handler: {
+  readonly simulate?: ((input: never) => unknown) | undefined;
+}): DryStep["simulate"] => {
+  const { simulate } = handler;
+  return simulate === undefined ? undefined : (given) => simulate.call(handler, given);
+};

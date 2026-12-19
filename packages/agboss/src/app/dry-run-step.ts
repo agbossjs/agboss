@@ -58,7 +58,7 @@ function recorded(
     kind: step.kind,
     component: step.name,
     seamName: step.name,
-    ...(step.effect === undefined ? {} : { declaredEffect: step.effect }),
+    declaredEffect: step.effect,
     input: step.input,
     output: value,
     hasOutput: value !== undefined,
@@ -71,7 +71,7 @@ async function synthesized(run: DryRunScope, step: DryStep): Promise<unknown> {
     kind: step.kind,
     component: step.name,
     seamName: step.name,
-    ...(step.effect === undefined ? {} : { declaredEffect: step.effect }),
+    declaredEffect: step.effect,
     input: step.input,
     resolution: "schema-synthesized" as const,
   };

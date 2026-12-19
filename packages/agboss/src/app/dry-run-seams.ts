@@ -1,4 +1,3 @@
-import { currentFrame } from "../flow/context/frame.js";
 import {
   IdempotencyRunStatus,
   type IdempotencyRunOutcome,
@@ -11,6 +10,8 @@ import {
 import { inEffectScope } from "./effect-guard.js";
 import {
   currentDryRunScope,
+  currentStep,
+  definedOf,
   DryRunInterceptedSignal,
   mockedValue,
   mockOf,
@@ -48,8 +49,8 @@ const DECLARED = {
 
 /** What one call is, in a run: its kind, name and business key — or, with none, its step. */
 function replayKeyOf(call: SeamCall): string {
-  const owner = call.businessKey ?? JSON.stringify(currentFrame()?.step.idempotencyKey ?? null);
-  return JSON.stringify([call.kind === "send-once" ? "send" : "run", call.name, owner]);
+  const owner = call.businessKey ?? currentStep().idempotencyKey;
+  return JSON.stringify([call.kind, call.name, owner]);
 }
 
 /** A value as plain JSON: what a real call would have stored and given back. */
@@ -60,12 +61,10 @@ const plain = (value: unknown): unknown =>
 export async function simulatedSeam(run: DryRunScope, call: SeamCall): Promise<unknown> {
   const facts = (extra: Partial<EffectFacts> & Pick<EffectFacts, "resolution">): EffectFacts => ({
     kind: call.kind,
-    component: currentFrame()?.step.nodeId ?? call.name,
+    component: currentStep().nodeId,
     seamName: call.name,
     declaredEffect: DECLARED[call.kind],
-    ...(call.businessKey === undefined ? {} : { businessKey: call.businessKey }),
-    ...(call.target === undefined ? {} : { target: call.target }),
-    ...(call.operation === undefined ? {} : { operation: call.operation }),
+    ...definedOf({ businessKey: call.businessKey, target: call.target, operation: call.operation }),
     input: call.input,
     ...extra,
   });

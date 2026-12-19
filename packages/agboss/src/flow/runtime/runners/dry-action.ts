@@ -4,20 +4,19 @@ import { inComponent } from "../../../app/effect-guard.js";
 import { allowancesOf } from "../../../components/allowances.js";
 import type { OutputShape } from "../../dto-wrappers.js";
 import type { RuntimeNode } from "../graph-model.js";
-import { ComponentKind } from "../records.js";
+import type { StepEffectClass } from "../../../components/step-effect.js";
 import type { ActionInstance } from "./action.js";
 
 /** An action as a dry run (#1620) sees it: live outside one, answered by its tiers inside one. */
 export function dryActionOf(
   node: RuntimeNode,
   name: string,
+  effect: StepEffectClass | undefined,
   instance: ActionInstance,
   input: Readonly<Record<string, unknown>>,
   output: OutputShape | undefined,
   check: (value: unknown) => void,
 ): DryStep {
-  const { declaration } = node;
-  const effect = declaration.kind === ComponentKind.Action ? declaration.options.effect : undefined;
   return {
     kind: "action",
     name,
@@ -30,3 +29,9 @@ export function dryActionOf(
     synthesize: () => (output === undefined ? undefined : synthesizedOutput(output, name)),
   };
 }
+
+/** The action's own `simulate`, called on it; none → `undefined`. */
+const simulateOf = (instance: ActionInstance): DryStep["simulate"] => {
+  const { simulate } = instance;
+  return simulate === undefined ? undefined : (given) => simulate.call(instance, given);
+};

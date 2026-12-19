@@ -1,4 +1,4 @@
-import { DryRunScope, inDryRun, resolvedDryRun } from "../app/dry-run-scope.js";
+import { definedOf, DryRunScope, inDryRun, resolvedDryRun } from "../app/dry-run-scope.js";
 import type { SimulatedExecutionOutput } from "../app/simulate-types.js";
 import type { AnyTenantApp, ExecutionOptions, ExecutionOutput } from "../app/types.js";
 import type { SimulateOptions } from "../app/simulate-types.js";
@@ -52,11 +52,7 @@ export function dryRunCallsOf(
     settled(async () => {
       const [given] = options as [(SimulateOptions & ExecutionOptions) | undefined];
       const { onUnstubbedWrite, pausePolicy, mocks, ...call } = given ?? {};
-      const dryRun = {
-        ...(onUnstubbedWrite === undefined ? {} : { onUnstubbedWrite }),
-        ...(pausePolicy === undefined ? {} : { pausePolicy }),
-        ...(mocks === undefined ? {} : { mocks }),
-      };
+      const dryRun = definedOf({ onUnstubbedWrite, pausePolicy, mocks });
       return executedDry(surface.dryRun, surface.clock, { ...call, dryRun }, runOf(start, input));
     });
   return { execute, simulate };

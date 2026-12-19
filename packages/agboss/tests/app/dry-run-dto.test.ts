@@ -5,6 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { synthesizedOutput } from "../../src/app/dry-run-dto.js";
+import { fieldsOf } from "../../src/dto/metadata.js";
+import { fieldSurrogateOf } from "../../src/pii/surrogate/fields.js";
+import { surrogateStreamOf } from "../../src/pii/surrogate/stream.js";
 import { Bool, Integer, List, Nested, Text, validate } from "../../src/dto/index.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import { listOf, oneOf, optional } from "../../src/flow/dto-wrappers.js";
@@ -182,5 +185,58 @@ describe("#1620 AC2 the shape of a synthesized value", () => {
 
     expect(depth).toBe(12);
     expect(at).toEqual({});
+  });
+});
+
+/** The value the engine makes for the field `name` of `dto` at `path` under `seed`: where each value comes from. */
+function surrogateAt(dto: new () => object, seed: string, path: string, name: string): unknown {
+  const field = fieldsOf(dto as never).find((one) => one.name === name);
+  if (field === undefined) throw new TypeError(`no field ${name}`);
+  return fieldSurrogateOf({
+    dto: dto.name,
+    field,
+    kindId: field.kind,
+    stream: surrogateStreamOf(`dry-run:${seed}`, path),
+  });
+}
+
+describe("#1620 AC2 where a value comes from", () => {
+  it("AC2: a DTO output's fields are made at `$.<field>`", () => {
+    expect(synthesizedOutput(Leaf, "s")).toEqual({
+      name: surrogateAt(Leaf, "s", "$.name", "name"),
+    });
+  });
+
+  it("AC2: the element of a list is made at `$[<index>].<field>`", () => {
+    expect(synthesizedOutput(listOf(Leaf), "s")).toEqual([
+      { name: surrogateAt(Leaf, "s", "$[0].name", "name") },
+    ]);
+  });
+
+  it("AC2: the first variant of a oneOf is made at `$.<field>`, in a list at `$[0].<field>`", () => {
+    expect(synthesizedOutput(oneOf(Leaf, Rich), "s")).toEqual({
+      name: surrogateAt(Leaf, "s", "$.name", "name"),
+    });
+    expect(synthesizedOutput(listOf(oneOf(Leaf, Rich)), "s")).toEqual([
+      { name: surrogateAt(Leaf, "s", "$[0].name", "name") },
+    ]);
+  });
+
+  it("AC2: the elements of a list field are made at `<path>[<index>]`", () => {
+    const value = synthesizedOutput(Rich, "s") as { tags: string[]; leaves: Leaf[] };
+
+    expect(value.leaves[1]).toEqual({ name: surrogateAt(Leaf, "s", "$.leaves[1].name", "name") });
+    const tags = fieldsOf(Rich as never).find((one) => one.name === "tags");
+    const element = tags?.element;
+    if (tags === undefined || element?.kind !== "scalar")
+      throw new TypeError("tags are plain values");
+    expect(value.tags[2]).toBe(
+      fieldSurrogateOf({
+        dto: "Rich",
+        field: { ...tags, kind: element.scalar, element: undefined },
+        kindId: element.scalar,
+        stream: surrogateStreamOf("dry-run:s", "$.tags[2]"),
+      }),
+    );
   });
 });

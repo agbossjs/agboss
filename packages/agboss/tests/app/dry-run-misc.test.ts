@@ -241,6 +241,12 @@ describe("#1620 AC1 which stores a dry run answers with an overlay", () => {
       expect(probe[kept], kept).toBeUndefined();
     expect(probe.fenced).toBeDefined();
     expect(probe.fencedAgain).toBe(probe.fenced);
+    expect(probe.fencedOverInline).toBeDefined();
+    // one run's stores share one database
+    expect(Reflect.get(probe.fenced as object, "database")).toBe(
+      Reflect.get(probe.outbound as object, "database"),
+    );
+    expect(Reflect.get(probe.fenced as object, "database")).toBeDefined();
     expect(probe.records).toBeInstanceOf(ReadThroughRecordRepository);
     expect(probe.files).toBeInstanceOf(ReadThroughFileRepository);
   });

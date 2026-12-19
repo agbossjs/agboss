@@ -20,6 +20,8 @@ import {
   refuseWritingPeer,
 } from "../../src/app/dry-run-service.js";
 import { McpServer, Injectable } from "../../src/components/decorators.js";
+import { InjectionToken } from "../../src/components/injection.js";
+import { recordComponent } from "../../src/components/metadata.js";
 import { McpServerClient } from "../../src/components/mcp-client.js";
 import { McpTransport } from "../../src/config/mcp-server-config.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
@@ -231,5 +233,34 @@ describe("#1620 an MCP facade, a peer's wire and an undeclared service", () => {
     expect(refusedUnderDryRun(null, Undeclared)).toBeNull();
     const own = refusedUnderDryRun(Object.assign(new Undeclared(), { flag: 7 }), Undeclared);
     expect(inDryRun(scope(), () => own.flag)).toBe(7);
+  });
+});
+
+describe("#1620 refusals name their seam, and what is no project service goes by", () => {
+  it("AC1: the peer's refusal and the undeclared service's refusal each name their own seam", () => {
+    expect(() => inDryRun(scope(), () => refuseWritingPeer(new PeerAgent()))).toThrow(
+      expect.objectContaining({ seam: "service.write" }),
+    );
+    expect(() =>
+      inDryRun(scope(), () => refusedUnderDryRun(new Undeclared(), Undeclared).poke()),
+    ).toThrow(expect.objectContaining({ seam: "service.undeclared" }));
+  });
+
+  it("AC1: a token that is no class is no service of the project", () => {
+    const instance = { poke: () => "p" };
+
+    expect(refusedUnderDryRun(instance, new InjectionToken<object>("t"))).toBe(instance);
+  });
+
+  it("AC1: an @Injectable that no source is known for is the framework's, not refused", () => {
+    class Unsourced {
+      poke(): string {
+        return "p";
+      }
+    }
+    recordComponent(Unsourced, { kind: "injectable", meta: { deps: [] } });
+    const given = new Unsourced();
+
+    expect(refusedUnderDryRun(given, Unsourced)).toBe(given);
   });
 });

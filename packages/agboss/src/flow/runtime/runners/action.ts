@@ -207,9 +207,17 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
     const result = await executed(
       () =>
         dryRunStep(
-          dryActionOf(node, name, instance, input.fields, output, (value) => {
-            if (output !== undefined) checkedActionValue(node.id, output, value);
-          }),
+          dryActionOf(
+            node,
+            name,
+            declaration.options.effect,
+            instance,
+            input.fields,
+            output,
+            (value) => {
+              if (output !== undefined) checkedActionValue(node.id, output, value);
+            },
+          ),
         ),
       node.id,
       timeout,

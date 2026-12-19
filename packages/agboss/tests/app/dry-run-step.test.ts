@@ -263,8 +263,9 @@ describe("#1620 a bad answer", () => {
       },
     });
 
-    await expect(inDryRun(scoped, () => inStep(() => dryRunStep(step)))).rejects.toBeInstanceOf(
-      SimulationError.InvalidMock,
-    );
+    const refused = inDryRun(scoped, () => inStep(() => dryRunStep(step)));
+
+    await expect(refused).rejects.toBeInstanceOf(SimulationError.InvalidMock);
+    await expect(refused).rejects.toMatchObject({ target: "actions.book" });
   });
 });
