@@ -336,6 +336,7 @@ export class FenceWaitFinish {}
 @Workflow({
   name: "fence-wait-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(FenceWaitStart)
