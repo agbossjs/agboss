@@ -11,9 +11,9 @@ import { DRY_RUN_SEAMS, liveSeam, type DryRunSeam } from "../../src/app/dry-run-
 import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
 import { dryRunSent } from "../../src/app/dry-run-pause.js";
-import { indexOf } from "../../src/rag/rag-source.js";
+import { deleteScopeOf, indexOf } from "../../src/rag/rag-source.js";
 import { refuseWritingPeer } from "../../src/app/dry-run-service.js";
-import { sendOnce } from "../../src/flow/runtime/pause-send.js";
+import { sendOnce, sentBy } from "../../src/flow/runtime/pause-send.js";
 import { mcpServer } from "../../src/tools/index.js";
 import { z } from "zod";
 import { inStep } from "../helpers/in-step.js";
@@ -105,8 +105,18 @@ describe("#1620 AC1 the seam registry", () => {
 
     await expect(
       inDryRun(scope(), () => indexOf(source, asFixture<Parameters<typeof indexOf>[1]>({}))),
-    ).rejects.toBeInstanceOf(SimulationError.Refused);
+    ).rejects.toMatchObject({ seam: "rag.write" });
     expect(indexed).toBe(0);
+  });
+
+  it("AC1: deleting a scope's passages in a dry run is refused naming the seam, before the source is called", async () => {
+    const deleteScope = vi.fn(() => 3);
+
+    await expect(
+      inDryRun(scope(), () => deleteScopeOf({ deleteScope }, asFixture({}))),
+    ).rejects.toMatchObject({ seam: "rag.write" });
+    expect(deleteScope).not.toHaveBeenCalled();
+    expect(await deleteScopeOf({ deleteScope }, asFixture({}))).toBe(3);
   });
 });
 
@@ -194,5 +204,16 @@ describe("#1620 AC1 no live call reaches a fake of the outside", () => {
     expect(() => {
       refuseWritingPeer(new Peer());
     }).not.toThrow();
+  });
+
+  it("AC1: a send that reaches the channel itself is refused naming the seam, and the channel is never called", async () => {
+    const send = vi.fn();
+
+    await expect(
+      inDryRun(scope(), () =>
+        sentBy(asFixture({ name: "slack", sender: { send } }), asFixture({}), undefined),
+      ),
+    ).rejects.toMatchObject({ seam: "channel.send" });
+    expect(send).not.toHaveBeenCalled();
   });
 });

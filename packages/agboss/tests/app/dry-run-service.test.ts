@@ -346,27 +346,33 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
     expect(Object.keys(given).sort()).toEqual(["arrow", "calls", "value"]);
   });
 
-  it("AC1: wrapped once, however many times it is given out; Object's own methods are left alone; what is wrapped can be spied on", () => {
+  it("AC1: given out twice it is the same service: one stand-in per method; Object's own methods are left alone", () => {
     const wide = new Wide();
     refusedUnderDryRun(wide);
-    const wrapper = Object.getOwnPropertyDescriptor(wide, "poke")?.value;
+    const standIn = wide.poke;
 
     refusedUnderDryRun(refusedUnderDryRun(wide));
 
-    expect(Object.getOwnPropertyDescriptor(wide, "poke")?.value).toBe(wrapper);
+    expect(wide.poke).toBe(standIn);
     expect(Object.hasOwn(wide, "toString")).toBe(false);
     expect(Object.hasOwn(wide, "hasOwnProperty")).toBe(false);
     expect(wide.poke()).toBe("poked 1");
     expect(wide.calls).toBe(1);
-    const spy = vi.spyOn(wide, "poke");
-    wide.poke();
-    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC1: a method is read from its class at each use: a spy on the prototype is honoured, a method set on the instance wins, deleting it gives the class's back", () => {
+    const wide = new Wide();
+    refusedUnderDryRun(wide);
+    const spy = vi.spyOn(Wide.prototype, "poke").mockReturnValue("spied");
+
+    expect(wide.poke()).toBe("spied");
     spy.mockRestore();
     expect(Reflect.set(wide, "poke", () => "again")).toBe(true);
     expect(wide.poke()).toBe("again");
-    expect(Reflect.deleteProperty(wide, "arrow")).toBe(true);
     expect(Reflect.deleteProperty(wide, "poke")).toBe(true);
-    expect(wide.poke()).toBe("poked 3");
+    expect(Reflect.deleteProperty(wide, "arrow")).toBe(true);
+    expect(wide.poke()).toBe("poked 1");
+    expect(Object.keys(wide)).not.toContain("poke");
   });
 
   it("AC1: a test double on a service is left as it is: it keeps its state and is not refused", () => {

@@ -191,11 +191,34 @@ function methodNamesOf(instance: object): string[] {
   return [...names];
 }
 
+/** What each function's refusing stand-in is, so a method read twice is one function. */
+const standIns = new WeakMap<object, object>();
+
+/**
+ * `original` behind a refusal in a dry run: a proxy of it, so whatever it carries (a spy's state) is still there.
+ * A test double (`mockService`, `vi.fn`) is the test's own and is left as it is.
+ */
+function refusing(original: (...args: unknown[]) => unknown, service: string): object {
+  if (Reflect.get(original, "_isMockFunction") === true) return original;
+  const known = standIns.get(original);
+  if (known !== undefined) return known;
+  const made = new Proxy(original, {
+    apply(target, thisArg: unknown, args: unknown[]): unknown {
+      if (currentDryRunScope() !== undefined)
+        refuseSeam("service.undeclared", declareEffectOf(service));
+      return Reflect.apply<unknown, unknown[], unknown>(target, thisArg, args);
+    },
+  });
+  standIns.set(original, made);
+  return made;
+}
+
 /**
  * The service a project class is given when it says nothing of its effect (#1620, ADR-0046, the backstop of
  * `refuseUndeclaredServices`): each of its methods refuses its call in a dry run — `SimulationError.Refused`,
  * nothing called — whoever reached the service (a factory, a dynamic resolution). The instance itself is
- * returned, its methods wrapped once in place, so outside a dry run nothing is different.
+ * returned and nothing is copied: a method of the class is read from the class at each use (a spy on the
+ * prototype is honoured), so outside a dry run nothing is different.
  */
 export function refusedUnderDryRun<T>(instance: T): T {
   // by the instance's own class: a value or a factory is provided under a token that says nothing; a primitive's is `Number`, `String`, …
@@ -206,23 +229,32 @@ export function refusedUnderDryRun<T>(instance: T): T {
   )
     return instance;
   wrapped.add(own);
+  const service = own.constructor.name;
   for (const name of methodNamesOf(own)) {
-    const original = Reflect.get(own, name) as (...args: unknown[]) => unknown;
-    // a test double (`mockService`, `vi.fn`) is the test's own: it keeps its state, which a wrapper would hide
-    if (Reflect.get(original, "_isMockFunction") === true) continue;
-    // a proxy of the function: whatever it carries (a test's mock state, a spy) is still there
-    const refusing = new Proxy(original, {
-      apply(target, thisArg: unknown, args: unknown[]): unknown {
-        if (currentDryRunScope() !== undefined)
-          refuseSeam("service.undeclared", declareEffectOf(own.constructor.name));
-        return Reflect.apply<unknown, unknown[], unknown>(target, thisArg, args);
-      },
-    });
+    if (Object.hasOwn(own, name)) {
+      Object.defineProperty(own, name, {
+        value: refusing(Reflect.get(own, name) as (...args: unknown[]) => unknown, service),
+      });
+      continue;
+    }
     Object.defineProperty(own, name, {
       configurable: true,
-      enumerable: Object.hasOwn(own, name),
-      writable: true,
-      value: refusing,
+      enumerable: false,
+      get: () =>
+        refusing(
+          Reflect.get(Object.getPrototypeOf(own) as object, name, own) as (
+            ...args: unknown[]
+          ) => unknown,
+          service,
+        ),
+      set: (value: unknown) => {
+        Object.defineProperty(own, name, {
+          value,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        });
+      },
     });
   }
   return instance;
