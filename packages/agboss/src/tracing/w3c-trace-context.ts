@@ -1,0 +1,116 @@
+import { createHash } from "node:crypto";
+
+/**
+ * W3C Trace Context (Level 1, #1611): the `traceparent` and `tracestate` a caller's request carries
+ * and the framework continues. Pure and dependency-free: it loads no OpenTelemetry module, so the
+ * root import stays lean and an application with no `tracerProvider` still propagates a caller's
+ * context over its mesh calls and outbound calls.
+ */
+
+/** A trace context as it travels: a validated `traceparent` and, optionally, a sanitized `tracestate`. */
+export interface W3CTraceContext {
+  /** Validated W3C v00 `traceparent`: `00-<32 lowercase hex>-<16 lowercase hex>-<2 lowercase hex>`. */
+  readonly traceparent: string;
+  /** Sanitized `tracestate` (at most 32 members and 512 characters, printable ASCII); absent when none. */
+  readonly tracestate?: string | undefined;
+}
+
+/** The parts of a validated `traceparent`. */
+export interface ParsedTraceparent {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly traceFlags: number;
+  /** The `traceparent`, trimmed: what was validated. */
+  readonly traceparent: string;
+}
+
+// the ids are not all zeros (the lookaheads); version `ff` is no version 00, so it never matches
+const TRACEPARENT = /^00-(?!0{32}-)([0-9a-f]{32})-(?!0{16}-)([0-9a-f]{16})-([0-9a-f]{2})$/;
+
+/** The parts of a W3C `traceparent` (version 00, lowercase hex, no all-zero id); `undefined` otherwise. */
+export function parseTraceparent(value: unknown): ParsedTraceparent | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  const found = TRACEPARENT.exec(text);
+  if (found === null) return undefined;
+  const [, traceId = "", spanId = "", flags = ""] = found;
+  return { traceId, spanId, traceFlags: Number.parseInt(flags, 16), traceparent: text };
+}
+
+/** The most members and characters a `tracestate` keeps (W3C: 32 members; this bound: 512 characters). */
+export const MAX_TRACESTATE_MEMBERS = 32;
+export const MAX_TRACESTATE_LENGTH = 512;
+
+const TRACESTATE_KEY = /^[a-z0-9][_0-9a-z*/@-]{0,255}$/;
+// printable ASCII 0x20..0x7E without `,` and `=`
+const TRACESTATE_VALUE = /^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{1,256}$/;
+
+/**
+ * A `tracestate` made safe to carry on: members split on `,`, each trimmed and checked as W3C's
+ * `key=value` (a malformed or empty member is dropped), the first 32 kept, joined while within 512
+ * characters. `undefined` when nothing is left or the input is no text.
+ */
+export function sanitizeTracestate(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const kept: string[] = [];
+  const seen = new Set<string>();
+  let length = 0;
+  for (const raw of value.split(",")) {
+    if (kept.length >= MAX_TRACESTATE_MEMBERS) break;
+    const member = raw.replace(/^[ \t]+|[ \t]+$/g, "");
+    const at = member.indexOf("=");
+    if (at <= 0) continue;
+    const key = member.slice(0, at);
+    const content = member.slice(at + 1);
+    if (!TRACESTATE_KEY.test(key) || !TRACESTATE_VALUE.test(content) || seen.has(key)) continue;
+    const added = length + member.length + (kept.length === 0 ? 0 : 1);
+    if (added > MAX_TRACESTATE_LENGTH) break;
+    seen.add(key);
+    kept.push(member);
+    length = added;
+  }
+  return kept.length === 0 ? undefined : kept.join(",");
+}
+
+/** A `traceparent` of its parts (version 00, sampled unless `traceFlags` says another byte). */
+export function formatTraceparent(parts: {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly traceFlags?: number | undefined;
+}): string {
+  const flags = (parts.traceFlags ?? 1) & 0xff;
+  return `00-${parts.traceId}-${parts.spanId}-${flags.toString(16).padStart(2, "0")}`;
+}
+
+const SAMPLED = 1;
+
+/** Whether a `traceparent`'s flags say the caller sampled the trace. */
+export const isSampled = (traceFlags: number): boolean => (traceFlags & SAMPLED) === SAMPLED;
+
+/** The text's SHA-256 as hex, cut to `length`: where an id is derived rather than random. */
+export const hexOf = (text: string, length: number): string =>
+  createHash("sha256").update(text).digest("hex").slice(0, length);
+
+const TRACE_ID_LENGTH = 32;
+const SPAN_ID_LENGTH = 16;
+
+/** The deterministic trace id of an execution tree: derived from its root's id. */
+export const traceIdOfRoot = (rootExecutionId: string): string =>
+  hexOf(rootExecutionId, TRACE_ID_LENGTH);
+
+/** The deterministic span id of a step: derived from its idempotency key (and a name, for a nested span). */
+export const spanIdOfStep = (idempotencyKey: string, name?: string): string =>
+  hexOf(name === undefined ? idempotencyKey : `${idempotencyKey}:${name}`, SPAN_ID_LENGTH);
+
+/** A caller's trace context as given (`undefined`, or one that is not valid, gives none). */
+export function traceContextOf(input: {
+  readonly traceparent?: unknown;
+  readonly tracestate?: unknown;
+}): W3CTraceContext | undefined {
+  const parsed = parseTraceparent(input.traceparent);
+  if (parsed === undefined) return undefined;
+  const tracestate = sanitizeTracestate(input.tracestate);
+  return tracestate === undefined
+    ? { traceparent: parsed.traceparent }
+    : { traceparent: parsed.traceparent, tracestate };
+}

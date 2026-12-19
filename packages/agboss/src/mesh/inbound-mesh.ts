@@ -9,8 +9,21 @@ import type { MeshEntry, MeshHop } from "./mesh-hop.js";
 export interface InboundMesh {
   /** The applications the request passed through, the caller last. */
   readonly chain: readonly MeshHop[];
-  /** The W3C trace id of the caller's `traceparent`, continued by the calls this execution makes. */
+  /**
+   * The W3C trace id of the caller's `traceparent`, continued by the calls this execution makes (#1611):
+   * set only when the caller is this execution's remote parent — a verified peer, or a listener that
+   * trusts incoming trace context.
+   */
   readonly traceId?: string;
+  /** The caller's `traceparent` when it is the remote parent (#1611): its span is the parent of the root span. */
+  readonly traceparent?: string;
+  /** The caller's sanitized `tracestate`, kept with a remote parent only (never persisted outside the checkpoint). */
+  readonly tracestate?: string;
+  /**
+   * The `traceparent` of an unverified external caller (#1611): the execution starts a trace of its own and
+   * links to it (`external-caller`); its `tracestate` is dropped, its `traceId` never adopted.
+   */
+  readonly externalCaller?: string;
   /**
    * What the transport trusted (#398 PR 2): set only for an authenticated `peer` whose signature
    * the envelope carries — its origin, and the budget and deadline the caller has left.

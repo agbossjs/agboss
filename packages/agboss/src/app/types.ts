@@ -28,6 +28,7 @@ import type { ExecutionsQuery } from "./executions-query.js";
 import type { BuildCommands } from "./build-types.js";
 import type { HoldCommands } from "./hold-types.js";
 import type { SteerCommands } from "./steer-types.js";
+import type { W3CTraceContext } from "../tracing/w3c-trace-context.js";
 import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
@@ -72,6 +73,12 @@ export interface CallOptions {
   readonly configurable?: Readonly<Record<string, unknown>>;
   /** Also return the full execution record (`result.record`, #270 AC16). */
   readonly includeRecord?: boolean;
+  /**
+   * The caller's W3C trace context (#1611): the remote parent of this pass's root span, so a call made from
+   * a request already traced (an HTTP webhook handler, a queue consumer) continues its trace. Not valid →
+   * ignored. Never stored with the execution: the next pass (a resume, a recovery) is given its own.
+   */
+  readonly traceContext?: W3CTraceContext | undefined;
 }
 
 /**

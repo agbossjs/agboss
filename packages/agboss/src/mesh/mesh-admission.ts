@@ -4,7 +4,7 @@ import { dollarsOf, millisecondsOf } from "./mesh-durations.js";
 import type { ExecutionOrigin, MeshEnvelope } from "./mesh-envelope.js";
 import { type MeshLimitError } from "./mesh-errors.js";
 import type { MeshEntry } from "./mesh-hop.js";
-import { traceIdOf } from "./outbound-mesh.js";
+import { parseTraceparent, sanitizeTracestate } from "../tracing/w3c-trace-context.js";
 
 /**
  * A receiver's check of an envelope's call chain (#398 PR 1), before anything runs: its own entry
@@ -36,8 +36,38 @@ export function meshRefusalOf(
   return undefined;
 }
 
+/** How a transport reads the caller's trace context (#1611). */
+export interface IncomingTrace {
+  /** The caller's `tracestate` header / `_meta` entry. */
+  readonly tracestate?: unknown;
+  /** The listener's `trustIncomingTraceContext`: its callers' trace context is adopted as the remote parent. */
+  readonly trustIncoming?: boolean | undefined;
+}
+
 /**
- * What an admitted request hands its execution: the envelope's chain, the caller's trace id and —
+ * What the caller's trace context makes of the receiver's trace (#1611): a verified `@Mesh` peer (or a
+ * listener that trusts incoming context) is the remote parent, `tracestate` kept; any other caller is
+ * only linked to (`external-caller`) — the receiver starts a trace of its own, so a public endpoint's
+ * caller can neither join nor collide with another tenant's trace.
+ */
+function traceOf(
+  traceparent: unknown,
+  isParent: boolean,
+  incoming: IncomingTrace | undefined,
+): Pick<InboundMesh, "traceId" | "traceparent" | "tracestate" | "externalCaller"> {
+  const parsed = parseTraceparent(traceparent);
+  if (parsed === undefined) return {};
+  if (!isParent) return { externalCaller: parsed.traceparent };
+  const tracestate = sanitizeTracestate(incoming?.tracestate);
+  return {
+    traceId: parsed.traceId,
+    traceparent: parsed.traceparent,
+    ...(tracestate === undefined ? {} : { tracestate }),
+  };
+}
+
+/**
+ * What an admitted request hands its execution: the envelope's chain, the caller's trace and —
  * when `peer` is the envelope's verified issuer (#398 PR 2) — what it trusts: the origin, the
  * caller's budget and time left.
  */
@@ -45,15 +75,21 @@ export function inboundMeshOfRequest(
   envelope: MeshEnvelope | undefined,
   traceparent: unknown,
   peer?: string,
+  incoming?: IncomingTrace,
 ): InboundMesh | undefined {
-  const traceId = traceIdOf(traceparent);
-  if (envelope === undefined && traceId === undefined) return undefined;
+  const trace = traceOf(
+    traceparent,
+    (envelope !== undefined && peer !== undefined) || incoming?.trustIncoming === true,
+    incoming,
+  );
+  const hasTrace = Object.keys(trace).length > 0;
+  if (envelope === undefined && !hasTrace) return undefined;
   const chain = envelope?.callChain ?? [];
   const trusted =
     envelope === undefined || peer === undefined ? undefined : trustedOf(envelope, peer);
   return {
     chain,
-    ...(traceId === undefined ? {} : { traceId }),
+    ...trace,
     ...(trusted === undefined ? {} : { trusted }),
   };
 }

@@ -24,6 +24,7 @@ import {
 import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
+import { traceOriginOfInbound } from "../mesh/inbound-trace.js";
 import { executionLeasesOf } from "./execution-leases.js";
 import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { treeMovesOf } from "./tree-moves.js";
@@ -189,7 +190,13 @@ export async function buildApp(
         runOpenedAgent(
           begun,
           moving,
-          { ...runOptionsOf(call, signal), executionId: runId, contexts: values },
+          {
+            ...runOptionsOf(call, signal),
+            executionId: runId,
+            contexts: values,
+            // the caller's span: the remote parent, or a link when it is not trusted (#1611)
+            traceOrigin: traceOriginOfInbound(values.mesh, runOptionsOf(call, signal).traceOrigin),
+          },
           budgets,
         ),
       );

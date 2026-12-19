@@ -1,5 +1,14 @@
 import { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
-import { context, SpanKind, trace, type Tracer } from "@opentelemetry/api";
+import {
+  context,
+  createTraceState,
+  SpanKind,
+  trace,
+  type Context,
+  type Link,
+  type SpanContext,
+  type Tracer,
+} from "@opentelemetry/api";
 import type { AppTrace, OpenSpan } from "./app-trace.js";
 import {
   chainOf,
@@ -11,6 +20,8 @@ import {
   usageOf,
   type RunEnd,
 } from "./span-values.js";
+import { LINK_KIND_ATTRIBUTE, type AgbossSpanLink, type TraceOrigin } from "./trace-origin.js";
+import { parseTraceparent, sanitizeTracestate } from "./w3c-trace-context.js";
 import type { TraceContext } from "./types.js";
 
 /**
@@ -33,6 +44,43 @@ export const WORKFLOW_CHAIN_ATTRIBUTE = "agboss.workflow.chain";
 
 type Metadata = Record<string, unknown> | undefined;
 
+/** A `traceparent` (and `tracestate`) as the remote `SpanContext` OpenTelemetry takes; `undefined` when invalid. */
+export function remoteSpanContextOf(
+  traceparent: string,
+  tracestate: string | undefined,
+): SpanContext | undefined {
+  const parsed = parseTraceparent(traceparent);
+  if (parsed === undefined) return undefined;
+  const state = sanitizeTracestate(tracestate);
+  return {
+    traceId: parsed.traceId,
+    spanId: parsed.spanId,
+    traceFlags: parsed.traceFlags,
+    isRemote: true,
+    ...(state === undefined ? {} : { traceState: createTraceState(state) }),
+  };
+}
+
+/** The links of a span: each of a valid `traceparent`, with its kind and its numbers as attributes. */
+export function otelLinksOf(links: readonly AgbossSpanLink[] | undefined): Link[] {
+  const made: Link[] = [];
+  for (const link of links ?? []) {
+    const linked = remoteSpanContextOf(link.traceparent, link.tracestate);
+    if (linked !== undefined)
+      made.push({ context: linked, attributes: { [LINK_KIND_ATTRIBUTE]: link.kind, ...link.attributes } });
+  }
+  return made;
+}
+
+/** The context a root span starts in: its remote parent when the pass has one, else the active context. */
+export function startContextOf(origin: TraceOrigin | undefined): Context {
+  const parent =
+    origin?.parent === undefined
+      ? undefined
+      : remoteSpanContextOf(origin.parent.traceparent, origin.parent.tracestate);
+  return parent === undefined ? context.active() : trace.setSpanContext(context.active(), parent);
+}
+
 /** What a run start gives the emitter. */
 interface RunStart {
   readonly runId: string;
@@ -47,6 +95,10 @@ interface RunStart {
 
 export class OtelCallbackHandler extends BaseCallbackHandler {
   name = "agboss-otel";
+  /** The pass's origin is given to its first span with no parent: the root. */
+  private isOriginUsed = false;
+  /** The span context of the pass's root span, once it started. */
+  rootSpanContext: SpanContext | undefined;
 
   constructor(
     private readonly app: AppTrace,
@@ -65,22 +117,33 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
     }
   }
 
+  /** The span context of a run in flight; `undefined` when it has none (it ended, or never started). */
+  spanContextOf(runId: string | undefined): SpanContext | undefined {
+    return this.app.open.get(runId ?? "")?.span.spanContext();
+  }
+
   private start(start: RunStart): void {
     const parent = this.app.open.get(start.parentRunId ?? "")?.span;
+    const origin = parent === undefined && !this.isOriginUsed ? this.run.origin : undefined;
+    if (parent === undefined) this.isOriginUsed = true;
     const { workflow, chain } = chainOf(start.metadata);
     const masks = this.app.masksOf(chain);
     const span = this.tracer.startSpan(
       start.name,
       {
         kind: SpanKind.INTERNAL,
+        ...(origin?.links === undefined || origin.links.length === 0
+          ? {}
+          : { links: otelLinksOf(origin.links) }),
         attributes: {
           [OPERATION]: start.operation,
           [WORKFLOW_ATTRIBUTE]: workflow ?? this.run.bundle,
           ...(chain === undefined ? {} : { [WORKFLOW_CHAIN_ATTRIBUTE]: JSON.stringify(chain) }),
         },
       },
-      parent === undefined ? context.active() : trace.setSpan(context.active(), parent),
+      parent === undefined ? startContextOf(origin) : trace.setSpan(context.active(), parent),
     );
+    if (parent === undefined) this.rootSpanContext ??= span.spanContext();
     const open: OpenSpan = { span, ready: Promise.resolve(), masks };
     this.app.open.set(start.runId, open);
     const texts = startTexts(start, parent === undefined ? this.run : undefined);

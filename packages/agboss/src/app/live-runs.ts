@@ -1,6 +1,7 @@
 import { ApplicationStoppingError } from "../core/errors.js";
 import type { AgentExecutionOptions } from "../run/types.js";
 import type { CallOptions } from "./types.js";
+import { traceContextOf, type W3CTraceContext } from "../tracing/w3c-trace-context.js";
 import type { TreeMoves } from "./tree-move-types.js";
 import { threadMapKeyOf, type ThreadOfTenant } from "../infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
@@ -229,7 +230,14 @@ export const runOptionsOf = (call: TreeCall, signal: AbortSignal): AgentExecutio
   ownerId: call.ownerId,
   configurable: call.configurable,
   ...(call.onStream === undefined ? {} : { onStream: call.onStream }),
+  ...traceOptionsOf(call.traceContext),
 });
+
+/** The caller's trace context, validated, as the remote parent of the pass (#1611); an invalid one gives none. */
+function traceOptionsOf(given: W3CTraceContext | undefined): Pick<AgentExecutionOptions, "traceOrigin"> {
+  const parent = given === undefined ? undefined : traceContextOf(given);
+  return parent === undefined ? {} : { traceOrigin: { parent } };
+}
 
 /** What a caller whose run the stop gave up at its end is told (#954). */
 const abandonedOf = (): ApplicationStoppingError =>

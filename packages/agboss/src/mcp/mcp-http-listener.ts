@@ -76,6 +76,13 @@ export interface McpHttpListenerOptions {
   readonly maxSessions?: number;
   /** Told of an error the listener or the authenticator hit, with the request: its text never goes on the wire. */
   readonly onError?: (error: unknown, req: IncomingMessage) => void;
+  /**
+   * Whether the trace context of a caller that is no verified `@Mesh` peer (`_meta.traceparent` of its
+   * `tools/call`) is the remote parent of the call's trace (#1611). Default `false`: such a caller's
+   * trace is only linked to (`external-caller`), and a new trace starts — a public endpoint's caller can
+   * neither join nor collide with another tenant's trace. Set it behind a proxy that sanitizes the header.
+   */
+  readonly trustIncomingTraceContext?: boolean;
 }
 
 const SESSION_HEADER = "mcp-session-id";
@@ -190,7 +197,7 @@ function opened(l: Listening, caller: McpCaller, res: ServerResponse): TrackedSe
   session.transport.onclose = () => {
     l.sessions.remove(id);
   };
-  void mcpServerOf(l.app, l.served, messageIdentity).connect(session.transport);
+  void mcpServerOf(l.app, l.served, messageIdentity, l.options.trustIncomingTraceContext).connect(session.transport);
   return session;
 }
 

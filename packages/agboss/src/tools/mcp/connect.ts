@@ -14,6 +14,7 @@ import {
   MESH_META_KEY,
   MESH_REPORT_META_KEY,
   TRACEPARENT,
+  TRACESTATE,
 } from "../../mesh/mesh-envelope.js";
 import { outboundMeshOf, type OutboundMesh } from "../../mesh/outbound-mesh.js";
 import { takeRunReport } from "../../mesh/mesh-report.js";
@@ -120,6 +121,7 @@ function callMetaOf(mesh: OutboundMesh): Record<string, string> {
     callId: callIdentityOf()?.callId ?? mesh.idempotencyKey,
     [MESH_META_KEY]: mesh.envelope,
     [TRACEPARENT]: mesh.traceparent,
+    ...(mesh.tracestate === undefined ? {} : { [TRACESTATE]: mesh.tracestate }),
   };
 }
 

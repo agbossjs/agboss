@@ -31,6 +31,9 @@ import type {
 } from "../../app/audit-log.js";
 import type { ObservabilityMask } from "../../pii/observability-mask.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
+import type { FrameTrace } from "./frame-trace.js";
+
+export type { FrameTrace };
 
 /**
  * The frame of a step (#280 S18): what the injected `ExecutionContext` reads. The node runner
@@ -246,6 +249,8 @@ export interface FrameServices {
 export interface FrameSpec {
   readonly execution: ExecutionFacts;
   readonly step: StepDescriptor;
+  /** The trace context of the step (#1610, #1611): none where the step has no span of the framework's own. */
+  readonly trace?: FrameTrace | undefined;
   readonly services?: FrameServices;
   /** The failure the `.onError` side path this step runs on took in (#1316f); `undefined` off a side path. */
   readonly handledError?: HandledErrorRecord;
@@ -318,6 +323,7 @@ export function toolCallFrameOf(
     execution: callExecution,
     step: Object.freeze({ ...step, callId, idempotencyKey }),
     services,
+    trace: parent.trace,
   };
 }
 
@@ -356,5 +362,6 @@ export function inLoopFrame<TResult>(
   const frame = currentFrame();
   if (frame === undefined || frame.isClosed()) return work();
   const step = Object.freeze({ ...frame.step, ...progress });
-  return runInFrame({ execution: frame.execution, step, services: frame.services }, work);
+  const { execution, services, trace } = frame;
+  return runInFrame({ execution, step, services, trace }, work);
 }

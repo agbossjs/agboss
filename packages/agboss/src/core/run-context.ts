@@ -6,6 +6,7 @@ import { Clock, systemClock } from "../infrastructure/clock.js";
 import type { FrameLease, ParentExecution } from "../flow/context/frame.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { RunStream } from "../run/stream/run-stream.js";
+import type { PassTrace } from "../tracing/frame-trace-of.js";
 
 /** The id of one run (one `execute`, kept by its resumes) — not the conversation thread. */
 export type ExecutionId = string & { readonly __brand: "ExecutionId" };
@@ -51,6 +52,11 @@ export interface RunContext {
    * calls write to it. Absent without `onStream`; a child execution shares its parent's.
    */
   readonly stream?: RunStream | undefined;
+  /**
+   * The trace this pass runs in (#1611): what its steps' frames derive their `FrameTrace` from when no
+   * span of the framework's own exists. Absent in a unit runner: its frames carry none.
+   */
+  readonly trace?: PassTrace | undefined;
 }
 
 /** Where a child execution stands (#263): the execution and step that launched it, its item. */

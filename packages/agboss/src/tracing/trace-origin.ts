@@ -1,0 +1,35 @@
+import type { W3CTraceContext } from "./w3c-trace-context.js";
+
+/** Why a span is linked to another span of another trace (#1611): the hop a trace did not cross as a child. */
+export type AgbossSpanLinkKind =
+  | "queued-child"
+  | "pause-resume"
+  | "lease-takeover"
+  | "external-caller"
+  | "a2a-previous-turn"
+  | "execution-fork";
+
+/** A span link: the linked span's `traceparent` (never its `tracestate` where it is not trusted), why, and its numbers. */
+export interface AgbossSpanLink {
+  readonly traceparent: string;
+  readonly tracestate?: string | undefined;
+  readonly kind: AgbossSpanLinkKind;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>> | undefined;
+}
+
+/**
+ * Where one pass of an execution's trace begins (#1611): the remote parent its root span continues,
+ * if any, and the links it carries. A pass is an `execute`, a `resume`, a recovery after a takeover or
+ * a queued child's run; a pass with neither starts a trace of its own.
+ */
+export interface TraceOrigin {
+  readonly parent?: W3CTraceContext | undefined;
+  readonly links?: readonly AgbossSpanLink[] | undefined;
+}
+
+/** The attribute naming a link's kind. */
+export const LINK_KIND_ATTRIBUTE = "agboss.link.kind";
+
+/** An origin with `link` added (`undefined` link: as it is). */
+export const withLink = (origin: TraceOrigin | undefined, link: AgbossSpanLink | undefined): TraceOrigin | undefined =>
+  link === undefined ? origin : { ...origin, links: [...(origin?.links ?? []), link] };

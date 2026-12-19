@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { InboundMesh } from "../mesh/inbound-mesh.js";
 import { inboundMeshOfRequest, meshRefusalOf } from "../mesh/mesh-admission.js";
-import { MESH_ERROR_META_KEY, MESH_META_KEY, TRACEPARENT } from "../mesh/mesh-envelope.js";
+import { MESH_ERROR_META_KEY, MESH_META_KEY, TRACEPARENT, TRACESTATE } from "../mesh/mesh-envelope.js";
 import { readMeshEnvelope, type ReadEnvelope } from "../mesh/mesh-envelope-codec.js";
 import { meshSettingsOf, type MeshSettings } from "../mesh/mesh-settings.js";
 import {
@@ -39,6 +39,8 @@ export interface McpMeshCall {
   readonly meta: unknown;
   readonly args: unknown;
   readonly peer: string | undefined;
+  /** The listener's `trustIncomingTraceContext` (#1611). */
+  readonly trustIncoming?: boolean;
 }
 
 const refused = (code: MeshRefusalCode): McpMeshAdmission => {
@@ -112,7 +114,10 @@ export function admitMcpCall(app: object, call: McpMeshCall): McpMeshAdmission {
   const refusal = envelopeRefusalOf(settings, read, call.args);
   if (refusal !== undefined) return refused(refusal);
   const peer = trustedPeerOf(settings, read, call.peer);
-  const inbound = inboundMeshOfRequest(read?.envelope, fields[TRACEPARENT], peer);
+  const inbound = inboundMeshOfRequest(read?.envelope, fields[TRACEPARENT], peer, {
+    tracestate: fields[TRACESTATE],
+    trustIncoming: call.trustIncoming === true,
+  });
   if (inbound === undefined) return { isAdmitted: true };
   const bodyHash = peer === undefined ? undefined : read?.envelope.bodyHash;
   return bodyHash === undefined || peer === undefined

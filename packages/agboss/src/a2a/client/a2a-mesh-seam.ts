@@ -3,7 +3,7 @@ import { A2AError } from "../../core/error-families/remote-errors.js";
 import { HTTP_EXTENSION_HEADER, Message, TaskState, type AgentCard, type Task } from "@a2a-js/sdk";
 import { serviceUsageOf } from "../../components/spend-recorder.js";
 import { currentFrame } from "../../flow/context/frame.js";
-import { TRACEPARENT } from "../../mesh/mesh-envelope.js";
+import { TRACEPARENT, TRACESTATE } from "../../mesh/mesh-envelope.js";
 import { takeRunReport, type RunReportIdentity } from "../../mesh/mesh-report.js";
 import { currentCallChainOf, outboundMeshOfHash } from "../../mesh/outbound-mesh.js";
 import type { LedgerKey } from "../../finops/ledger-mark.js";
@@ -230,6 +230,7 @@ function withMesh(peer: A2ARemotePeer, call: A2AMeshCall): A2AMeshActivation {
         serviceParameters: {
           [HTTP_EXTENSION_HEADER]: A2A_MESH_EXTENSION,
           [TRACEPARENT]: outbound.traceparent,
+          ...(outbound.tracestate === undefined ? {} : { [TRACESTATE]: outbound.tracestate }),
         },
         bodyHash: hash,
       };

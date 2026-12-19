@@ -16,6 +16,7 @@ import { openedEntryOf, placeOf, type OpeningHooks } from "./pause-record-facts.
 import { isWorkingDuration, type WorkingDuration } from "../../units/index.js";
 import type { ReminderSpan } from "../../calendar/calendar-call.js";
 import type { TimeSpan } from "../../units/working-time.js";
+import { formatTraceparent } from "../../tracing/w3c-trace-context.js";
 
 /** The record a pause step makes, and the branch keys it carries (#337): split from `pause.ts`. */
 
@@ -263,6 +264,8 @@ export async function newRecordOf(
       assignees,
       remindAt,
       maxExpiresAt,
+      // the span the pause was asked in: what the resume links to (#1611)
+      traceparent: frame.trace === undefined ? undefined : formatTraceparent(frame.trace),
     }),
   };
 }

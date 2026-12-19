@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { formatTraceparent, spanIdOfStep, traceIdOfRoot } from "../tracing/w3c-trace-context.js";
 import { currentFrame, rootFactsOf, type Frame } from "../flow/context/frame.js";
 import { amountOf, isoDurationOf } from "./mesh-durations.js";
 import { ENVELOPE_LIFETIME } from "./mesh-defaults.js";
@@ -16,23 +17,22 @@ import { contextMeshSettingsOf, signingKeyOf, type MeshSettings } from "./mesh-s
 export interface OutboundMesh {
   /** The envelope, encoded (the mesh extension's `envelope` / `_meta["agboss.dev/mesh"]`). */
   readonly envelope: string;
-  /** `00-<trace id>-<span id>-01`: the caller's trace continued, else one of its root execution. */
+  /**
+   * The W3C `traceparent` of the call (#1611): the calling step's own span (its `Frame.trace`, the active
+   * OpenTelemetry span's when tracing is on), else derived from its root execution and its idempotency key.
+   */
   readonly traceparent: string;
+  /** The sanitized W3C `tracestate` of that span; absent when it has none. */
+  readonly tracestate?: string | undefined;
   /** `executionContext.step.idempotencyKey` of the call (MCP `_meta.callId`). */
   readonly idempotencyKey: string;
   /** `sha256:<hex>` of the body sent: what the receiver's run report must name. */
   readonly bodyHash: string;
 }
 
-const hexOf = (text: string, length: number): string =>
-  createHash("sha256").update(text).digest("hex").slice(0, length);
-
 /** `sha256:<hex>` of a request's body as sent. */
 export const bodyHashOf = (body: string): string =>
   `sha256:${createHash("sha256").update(body).digest("hex")}`;
-
-const TRACE_ID_LENGTH = 32;
-const SPAN_ID_LENGTH = 16;
 
 /** The budget the calling execution has left: its dollars and its tokens, each only when it has that cap (#1318). */
 function budgetClaimOf(frame: Frame): Pick<MeshEnvelope, "budget"> {
@@ -139,16 +139,14 @@ export function outboundMeshOfHash(bodyHash: string, audience?: string): Outboun
   const built = envelopeOf(frame, bodyHash, now, envelopeTtlOf(settings));
   if (built === undefined) return undefined;
   const envelope = addressedOf(built, audience, settings, frame);
-  const root = rootFactsOf(frame.execution);
-  // Stryker disable next-line OptionalChaining: equivalent: `envelopeOf` answered `undefined` above for a root without `mesh`, so it is there
-  const traceId = root.mesh?.traceId ?? hexOf(root.executionId, TRACE_ID_LENGTH);
-  const spanId = hexOf(frame.step.idempotencyKey, SPAN_ID_LENGTH);
+  const call = traceOfCall(frame);
   // #809 security: signed only when addressed — an envelope with no audience is a claim anyone
   // could replay to another application as the caller's signed word (a confused deputy)
   const signingKey = audience === undefined ? undefined : signingKeyOf(settings);
   return {
     envelope: encodeMeshEnvelope(envelope, signingKey),
-    traceparent: `00-${traceId}-${spanId}-01`,
+    traceparent: call.traceparent,
+    ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
     idempotencyKey: frame.step.idempotencyKey,
     bodyHash,
   };
@@ -161,11 +159,12 @@ export function currentCallChainOf(): MeshEnvelope["callChain"] | undefined {
   return rootFactsOf(frame.execution).mesh?.chain;
 }
 
-// the trace id is not all zeros (the lookahead): `traceparent` makes that one invalid
-const TRACEPARENT_PATTERN = /^00-(?!0{32}-)([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/;
-
-/** The trace id of a W3C `traceparent` (version 00, not all zeros); `undefined` otherwise. */
-export function traceIdOf(traceparent: unknown): string | undefined {
-  if (typeof traceparent !== "string") return undefined;
-  return TRACEPARENT_PATTERN.exec(traceparent.trim())?.[1];
+/** What a call made in `frame` carries of its trace (#1611): the frame's own, else derived from its tree. */
+export function traceOfCall(frame: Frame): { traceparent: string; tracestate?: string | undefined } {
+  const { trace } = frame;
+  if (trace !== undefined)
+    return { traceparent: formatTraceparent(trace), tracestate: trace.tracestate };
+  const root = rootFactsOf(frame.execution);
+  const traceId = root.mesh?.traceId ?? traceIdOfRoot(root.executionId);
+  return { traceparent: formatTraceparent({ traceId, spanId: spanIdOfStep(frame.step.idempotencyKey) }) };
 }

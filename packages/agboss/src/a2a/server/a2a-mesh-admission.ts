@@ -44,6 +44,10 @@ export interface A2ARequestMesh {
   readonly trusted: A2ATrustedMesh | undefined;
   /** The caller's `traceparent` header. */
   readonly traceparent: string | undefined;
+  /** The caller's `tracestate` header (#1611). */
+  readonly tracestate?: string | undefined;
+  /** The listener's `trustIncomingTraceContext` (#1611): an unverified caller's trace is adopted as the parent. */
+  readonly trustIncoming?: boolean | undefined;
 }
 
 /** A request's envelope, checked: held (and whose signature verified), or refused with a code. */
@@ -143,18 +147,28 @@ export function requestMeshOf(
   verdict: Admitted,
   peer: string | undefined,
   traceparent: string | undefined,
+  trace?: { readonly tracestate?: string | undefined; readonly trustIncoming?: boolean | undefined },
 ): A2ARequestMesh {
   const { verified } = verdict;
   const trusted =
     verified === undefined || verified.issuer !== peer
       ? undefined
       : { peer: verified.issuer, bodyHash: verified.bodyHash };
-  return { envelope: verdict.envelope, trusted, traceparent };
+  return {
+    envelope: verdict.envelope,
+    trusted,
+    traceparent,
+    tracestate: trace?.tracestate,
+    trustIncoming: trace?.trustIncoming,
+  };
 }
 
 /** What the request's execution runs with: its chain, its trace, a trusted caller's claims. */
 export const inboundMeshOfA2A = (mesh: A2ARequestMesh): InboundMesh | undefined =>
-  inboundMeshOfRequest(mesh.envelope, mesh.traceparent, mesh.trusted?.peer);
+  inboundMeshOfRequest(mesh.envelope, mesh.traceparent, mesh.trusted?.peer, {
+    tracestate: mesh.tracestate,
+    trustIncoming: mesh.trustIncoming,
+  });
 
 /** The A2A operations that name a task: with a trusted tenant, they need the peer's signed one. */
 const TASK_OPERATIONS: ReadonlySet<A2AOperation> = new Set([

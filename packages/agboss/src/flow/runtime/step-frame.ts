@@ -21,6 +21,7 @@ import { recordOfComponent } from "./workflow-keys.js";
 import { inStepEntry } from "./step-entries.js";
 import { meshFactsOf, rootMeshOf } from "./step-mesh.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
+import { frameTraceOf } from "../../tracing/frame-trace-of.js";
 
 /** The workflow an execution runs, as the runtime knows it before the execution starts. */
 export type WorkflowIdentity = Omit<WorkflowDescriptor, "startedVersion">;
@@ -118,6 +119,7 @@ export function stepFrameAt(
         : { parent: run.tree.parent, itemIndex: run.tree.itemIndex }),
     }),
     step: Object.freeze(step),
+    trace: frameTraceOf(config, run.trace, step.idempotencyKey),
   };
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseTraceparent } from "../tracing/w3c-trace-context.js";
 import { CostSource } from "../finops/usage.js";
 import {
   ExpiryProblem,
@@ -127,6 +128,11 @@ export const StoredPause = z
     trail: z.array(StoredTrailEntry).min(1),
     reassignedTo: z.string().optional(),
     reassignedFrom: z.string().optional(),
+    // #1611: the traceparent of the step that paused: what the resume links to
+    traceparent: z
+      .string()
+      .refine((text) => parseTraceparent(text) !== undefined)
+      .optional(),
     // #1492: the channel's poll: when it is next due, who holds it until when, how it went
     nextPollAt: StoredInstant.optional(),
     pollClaimedUntil: StoredInstant.optional(),

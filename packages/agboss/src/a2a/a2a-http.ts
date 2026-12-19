@@ -70,6 +70,14 @@ export interface A2AHttpListenerOptions {
    * more when a skill takes files (#859): room for its `maxTotalFileSize` as base64 and 256 KB more.
    */
   readonly maxBodySize?: Bytes;
+  /**
+   * Whether the trace context (`traceparent`, `tracestate`) of a caller that is no verified `@Mesh`
+   * peer is the remote parent of the task's trace (#1611). Default `false`: such a caller's trace is
+   * only linked to (`external-caller`, its `tracestate` dropped) and the task starts a trace of its
+   * own — a public endpoint's caller can neither join nor collide with another tenant's trace. Set it
+   * behind a proxy or gateway that sanitizes the headers.
+   */
+  readonly trustIncomingTraceContext?: boolean;
 }
 
 const HTTP_UNAVAILABLE = 503;
@@ -187,6 +195,7 @@ async function bindingOf(
     mesh,
     log: parts.log,
     base: options.base ?? "",
+    trustIncomingTraceContext: options.trustIncomingTraceContext === true,
     maxBodySize: maxBodySizeOf(options.maxBodySize, skills),
   };
 }

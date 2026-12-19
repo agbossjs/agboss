@@ -4,6 +4,7 @@ import type { PiiRuntime } from "../pii/runtime.js";
 import { ROOT_EXECUTION_ID_KEY } from "../infrastructure/checkpoint-threads.js";
 import { runConfig } from "./paused.js";
 import { rootChainOf } from "../tracing/workflow-chain.js";
+import { passTraceOf } from "../tracing/frame-trace-of.js";
 import { RunStream } from "./stream/run-stream.js";
 import type { AgentExecutionDeps, AgentExecutionOptions } from "./types.js";
 
@@ -28,6 +29,8 @@ const runContextOf = (
     log,
   }: Pick<AgentExecutionDeps<string>, "lease" | "pii" | "fingerprintKeys" | "log">,
 ): RunContext => ({
+  // the trace its steps' frames carry (#1611): its remote parent's, else derived from the run
+  trace: passTraceOf(identity.runId, options.traceOrigin),
   ...newRunContext({
     lease,
     runId: identity.runId,
@@ -88,7 +91,7 @@ export function streamConfig<TName extends string>(
   signal?: AbortSignal;
 } {
   const { threadId, runId, tenantId } = identity;
-  const trace = { bundle: deps.config.name, threadId, runId, tenantId };
+  const trace = { bundle: deps.config.name, threadId, runId, tenantId, origin: options.traceOrigin };
   // tracing only: the stream is no callback of the run (#1004), so no internal model call hears it
   const callbacks = deps.tracing?.callbacks(trace) ?? [];
   const run = runContextOf(identity, options, deps);

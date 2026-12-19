@@ -1,5 +1,6 @@
 import type { BaseCallbackHandler } from "../langchain-adapter/runnables.js";
 import type { TracerProvider } from "@opentelemetry/api";
+import type { TraceOrigin } from "./trace-origin.js";
 
 /** What a trace is about: the workflow, the conversation thread, the run and its tenant (#261). */
 export interface TraceContext {
@@ -7,6 +8,8 @@ export interface TraceContext {
   readonly threadId: string;
   readonly runId: string;
   readonly tenantId: string;
+  /** Where this pass's trace begins (#1611): its remote parent and links; none: a trace of its own. */
+  readonly origin?: TraceOrigin | undefined;
 }
 
 /**
