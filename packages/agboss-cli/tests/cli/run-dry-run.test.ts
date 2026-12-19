@@ -41,14 +41,18 @@ function ctxOf(values: OptionValues, cwd = "/tmp"): CommandContext {
   };
 }
 
-function codeOf(values: OptionValues): string {
+function refusalOf(values: OptionValues, cwd = "/tmp"): CliError {
   try {
-    dryRunOptionsOf(ctxOf(values));
+    dryRunOptionsOf(ctxOf(values, cwd));
   } catch (error) {
-    if (error instanceof CliError) return error.code;
+    if (error instanceof CliError) return error;
     throw error;
   }
-  return "none";
+  throw new Error("no refusal");
+}
+
+function codeOf(values: OptionValues): string {
+  return refusalOf(values).code;
 }
 
 describe("#1620 AC3 agboss run --dry-run flags", () => {
@@ -114,6 +118,49 @@ describe("#1620 AC3 agboss run --dry-run flags", () => {
     expect(codeOf({ "dry-run": true, "mock-tool": ["a=@/no/such/file.json"] })).toBe(
       "input.file-not-found",
     );
+  });
+
+  it("AC3: each refusal names the command, the flag and what to do", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dry-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "bad.json"), "{nope");
+    const message = (values: OptionValues): string => refusalOf(values, dir).message;
+
+    expect(message({ "dry-run": true, "mock-tool": ["nokey"] })).toBe(
+      "option --mock-tool takes <name>=<json> or <name>=@<file> — see agboss help run",
+    );
+    expect(message({ "dry-run": true, "mock-tool": ["=1"] })).toContain("takes <name>=<json>");
+    expect(message({ "dry-run": true, "mock-tool": ["a={bad"] })).toBe(
+      "option --mock-tool (a) is not valid JSON — see agboss help run",
+    );
+    expect(message({ "dry-run": true, "mock-tool": ["a=@bad.json"] })).toBe(
+      "option --mock-tool (a) is not valid JSON — see agboss help run",
+    );
+    expect(message({ "dry-run": true, "mock-tool": ["a=@gone.json"] })).toBe(
+      "option --mock-tool: the file gone.json does not exist — see agboss help run",
+    );
+    expect(message({ "strict-dry-run": true })).toBe(
+      "option --strict-dry-run requires --dry-run — see agboss help run",
+    );
+    expect(message({ "dry-run": true, pause: "p-1" })).toBe(
+      "--dry-run starts a simulated run and does not take --pause — see agboss help run",
+    );
+  });
+
+  it("AC3: a flag given as false is not given: a live run", () => {
+    expect(
+      dryRunOptionsOf(ctxOf({ "strict-dry-run": false, "auto-approve": false })),
+    ).toBeUndefined();
+  });
+
+  it("AC3: a mock file is read as UTF-8 text", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dry-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "u.json"), '{"s":"é"}');
+
+    expect(dryRunOptionsOf(ctxOf({ "dry-run": true, "mock-tool": ["a=@u.json"] }, dir))).toEqual({
+      mocks: { tools: { a: { s: "é" } } },
+    });
   });
 
   it("AC3: the summary line", () => {
