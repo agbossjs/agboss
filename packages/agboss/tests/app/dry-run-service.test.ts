@@ -17,6 +17,7 @@ import {
   dryRunMcp,
   dryRunWrite,
   refuseUndeclaredServices,
+  refusedUnderDryRun,
   refuseWritingPeer,
 } from "../../src/app/dry-run-service.js";
 import { McpServer, Injectable } from "../../src/components/decorators.js";
@@ -290,5 +291,95 @@ describe("#1620 AC1 a step that reaches a service saying nothing of its effect",
       expect(() => {
         refuseUndeclaredServices(component);
       }).toThrow(SimulationError.Refused);
+  });
+});
+
+describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a dry run", () => {
+  class Base {
+    inherited(): string {
+      return "inherited";
+    }
+  }
+
+  @Injectable()
+  class Wide extends Base {
+    readonly value = 7;
+    readonly arrow = (): string => "arrow";
+    calls = 0;
+
+    get computed(): number {
+      return 41 + 0;
+    }
+
+    poke(): string {
+      this.calls += 1;
+      return `poked ${String(this.calls)}`;
+    }
+  }
+
+  const inRun = <T>(work: () => T): T => inDryRun(scope(), work);
+
+  it("AC1: it is the instance itself, whose methods each refuse in a dry run and run as before outside one", () => {
+    const wide = new Wide();
+    const given = refusedUnderDryRun(wide);
+
+    expect(given).toBe(wide);
+    for (const call of [() => given.poke(), () => given.inherited(), () => given.arrow()])
+      expect(() => inRun(call)).toThrow(expect.objectContaining({ seam: "service.undeclared" }));
+    expect(given.calls).toBe(0);
+    expect([given.poke(), given.inherited(), given.arrow()]).toEqual([
+      "poked 1",
+      "inherited",
+      "arrow",
+    ]);
+    expect(given.poke()).toBe("poked 2");
+  });
+
+  it("AC1: what is no method is untouched: a value, a getter, the constructor, the keys", () => {
+    const given = refusedUnderDryRun(new Wide());
+
+    expect(inRun(() => [given.value, given.computed, given.constructor === Wide])).toEqual([
+      7,
+      41,
+      true,
+    ]);
+    expect(Object.keys(given).sort()).toEqual(["arrow", "calls", "value"]);
+  });
+
+  it("AC1: wrapped once, however many times it is given out", () => {
+    const wide = new Wide();
+
+    refusedUnderDryRun(refusedUnderDryRun(wide));
+
+    expect(wide.poke()).toBe("poked 1");
+    expect(wide.calls).toBe(1);
+  });
+
+  it("AC1: a declared service, an unsourced one, an instance of no component and a non-object are given as they are", () => {
+    class Unsourced {
+      poke(): string {
+        return "p";
+      }
+    }
+    recordComponent(Unsourced, { kind: "injectable", meta: { deps: [] } });
+    const declared = new Declared();
+    const unsourced = new Unsourced();
+    const map = new Map();
+    const before = [
+      Object.hasOwn(declared, "look"),
+      Object.hasOwn(unsourced, "poke"),
+      Object.hasOwn(map, "get"),
+    ];
+
+    for (const value of [declared, unsourced, map]) expect(refusedUnderDryRun(value)).toBe(value);
+    expect(refusedUnderDryRun(5)).toBe(5);
+    expect(refusedUnderDryRun(null)).toBeNull();
+    expect([
+      Object.hasOwn(declared, "look"),
+      Object.hasOwn(unsourced, "poke"),
+      Object.hasOwn(map, "get"),
+    ]).toEqual(before);
+    expect(before).toEqual([false, false, false]);
+    expect(inRun(() => declared.look())).toBe("seen");
   });
 });

@@ -4,7 +4,7 @@ import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import { isWriting, portEffectOf, type ServiceEffectClass } from "../components/service-effect.js";
 import { componentOf } from "../components/metadata.js";
 import { InjectionToken, type Class, type Token } from "../components/injection.js";
-import { dryRunWrite } from "./dry-run-service.js";
+import { dryRunWrite, refusedUnderDryRun } from "./dry-run-service.js";
 
 /**
  * The run-time half of the effect check (#1459, ADR-0041, decisions 41, 48, 57 & 146): in an
@@ -217,7 +217,8 @@ function mcpToolEffect(cls: Class, fb: ServiceEffectClass, tool: unknown): Servi
 
 /** The instance of a service behind the guard of `statement`; `pure` and unstated return as-is. */
 export function guarded<T>(instance: T, token: Token, statement: GuardedStatement | undefined): T {
-  if (statement === undefined || statement.effect === "pure") return instance;
+  if (statement === undefined) return refusedUnderDryRun(instance);
+  if (statement.effect === "pure") return instance;
   if (typeof instance !== "object" || instance === null) return instance;
   const key = JSON.stringify([statement.label, statement.effect, Boolean(statement.selfFenced)]);
   const known = proxies.get(instance)?.get(key);

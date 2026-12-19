@@ -142,7 +142,7 @@ function isUndeclaredService(token: Token): boolean {
 /** The first project service `token` reaches through `deps` that says nothing of its effect, by class; none: `undefined`. */
 const undeclaredOf = new WeakMap<object, string | undefined>();
 
-function undeclaredReachedBy(token: Token, seen: Set<Token> = new Set()): string | undefined {
+function undeclaredReachedBy(token: Token, seen = new Set<Token>()): string | undefined {
   if (seen.has(token)) return undefined;
   seen.add(token);
   if (isUndeclaredService(token)) return tokenName(token);
@@ -160,4 +160,49 @@ function undeclaredReachedBy(token: Token, seen: Set<Token> = new Set()): string
 export function refuseUndeclaredServices(component: Class): void {
   if (!undeclaredOf.has(component)) undeclaredOf.set(component, undeclaredReachedBy(component));
   if (undeclaredOf.get(component) !== undefined) refuseSeam("service.undeclared");
+}
+
+/** The services whose methods already refuse a call in a dry run. */
+const refusing = new WeakSet<object>();
+
+/** The names of the methods of `instance`, own or inherited from a class (not `Object`'s), but its constructor. */
+function methodNamesOf(instance: object): string[] {
+  const names = new Set<string>();
+  const chain: object[] = [];
+  for (
+    let at: unknown = instance;
+    typeof at === "object" && at !== null && at !== Object.prototype;
+    at = Object.getPrototypeOf(at)
+  )
+    chain.push(at);
+  for (const level of chain)
+    for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(level)))
+      if (name !== "constructor" && typeof descriptor.value === "function") names.add(name);
+  return [...names];
+}
+
+/**
+ * The service a project class is given when it says nothing of its effect (#1620, ADR-0046, the backstop of
+ * `refuseUndeclaredServices`): each of its methods refuses its call in a dry run — `SimulationError.Refused`,
+ * nothing called — whoever reached the service (a factory, a dynamic resolution). The instance itself is
+ * returned, its methods wrapped once in place, so outside a dry run nothing is different.
+ */
+export function refusedUnderDryRun<T>(instance: T): T {
+  if (typeof instance !== "object" || instance === null || refusing.has(instance)) return instance;
+  // by the instance's own class: a value or a factory is provided under a token that says nothing
+  if (!isUndeclaredService(instance.constructor)) return instance;
+  refusing.add(instance);
+  for (const name of methodNamesOf(instance)) {
+    const original = Reflect.get(instance, name) as (...args: unknown[]) => unknown;
+    Object.defineProperty(instance, name, {
+      configurable: true,
+      enumerable: Object.hasOwn(instance, name),
+      writable: true,
+      value(this: unknown, ...args: unknown[]): unknown {
+        if (currentDryRunScope() !== undefined) refuseSeam("service.undeclared");
+        return original.apply(this, args);
+      },
+    });
+  }
+  return instance;
 }

@@ -131,4 +131,17 @@ describe("#1620 AC2 resolution order", () => {
 
     expect(live.plain).toBe(1);
   });
+
+  test("AC1: a service reached through a token the step lists is refused in a dry run, makes no call, and works outside one", async ({
+    app,
+  }) => {
+    await expect(app.simulate(starts.viaToken, input)).rejects.toMatchObject({
+      seam: "service.undeclared",
+    });
+    expect(live.plain).toBe(0);
+
+    await app.execute(starts.viaToken, input);
+
+    expect(live.plain).toBe(1);
+  });
 });

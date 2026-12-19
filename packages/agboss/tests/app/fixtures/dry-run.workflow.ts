@@ -14,6 +14,8 @@ import {
   AllowAmbientEffects,
   Idempotency,
   Injectable,
+  InjectionToken,
+  provide,
   OutboundRecovery,
   PiiKind,
   PiiPolicy,
@@ -357,6 +359,28 @@ export class ProbeAction {
   }
 }
 
+/** The service provided under a token: the step lists the token, nothing of its class. */
+export const PLAIN_TOKEN = new InjectionToken<PlainService>("plain-service");
+
+@Action({
+  name: "via-token-action",
+  description: "Calls a service it reaches through a token",
+  effect: "at-least-once",
+  reason: "a repeat is accepted",
+  timeout: hours(1),
+  input: { order: OrderDto },
+  output: ReceiptDto,
+  deps: [PLAIN_TOKEN],
+})
+export class ViaTokenAction {
+  constructor(private readonly plain: PlainService) {}
+
+  execute(): ReceiptDto {
+    this.plain.poke();
+    return { receiptId: "live", amount: 1 };
+  }
+}
+
 @Action({
   name: "read-action",
   description: "Looks an order up",
@@ -407,7 +431,7 @@ function workflowOf(
     historyTtl: Ttl.Forever,
     flow: [path],
     defaults: { actions: { timeout: hours(1) } },
-    providers: [OrderLookup, Mailer, PlainService],
+    providers: [OrderLookup, Mailer, PlainService, provide(PLAIN_TOKEN, PlainService)],
   })(workflow);
   return { start, workflow };
 }
@@ -427,6 +451,7 @@ const ACTIONS = {
   read: ReadAction,
   undeclared: UndeclaredAction,
   probe: ProbeAction,
+  viaToken: ViaTokenAction,
 } as const;
 
 export type DryKind = keyof typeof ACTIONS;
