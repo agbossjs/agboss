@@ -1575,7 +1575,9 @@ export interface GuardrailDecisionRecord {
     readonly guardrail: ComponentRecord;
     // (undocumented)
     readonly isBlocked: boolean;
-    readonly probability: number;
+    readonly isCallFailure?: true;
+    readonly media?: readonly MediaSentRecord[];
+    readonly probability?: number;
     // (undocumented)
     readonly side: GuardrailSide;
 }
@@ -1826,8 +1828,10 @@ export type JudgeMetrics = Readonly<Record<string, number | string | boolean>>;
 // @public
 export interface JudgeVerdictRecord {
     readonly attempt: number;
+    readonly isCallFailure?: true;
     // (undocumented)
     readonly judge: ComponentRecord;
+    readonly media?: readonly MediaSentRecord[];
     // (undocumented)
     readonly metrics?: JudgeMetrics;
     // (undocumented)
@@ -1915,6 +1919,17 @@ export function matchesSearch(record: ExecutionHistoryRecord, search: ExecutionH
 
 // @public
 export const MAX_STORED_JSON_DEPTH = 512;
+
+// @public
+export interface MediaSentRecord {
+    // (undocumented)
+    readonly caller: string;
+    // (undocumented)
+    readonly mediaType: string;
+    // (undocumented)
+    readonly model: string;
+    readonly provider?: string;
+}
 
 // @public
 export interface MeshOrigin {
@@ -3934,6 +3949,9 @@ export interface WrittenTree {
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "slot".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "reason".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "outdated".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "mediaType".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "model".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "caller".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "judge".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "passed".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "metrics".
