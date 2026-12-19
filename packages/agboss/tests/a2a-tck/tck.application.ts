@@ -215,6 +215,7 @@ export class TckFilePolicy {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "tck-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   filePolicy: TckFilePolicy,
   flow: [
@@ -280,6 +281,7 @@ export class TckMessageFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "tck-message-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   filePolicy: TckFilePolicy,
   flow: [onStart(TckMessageWorkflowStart).toAction(TckMessageAction).toFinish(TckMessageFinish)],

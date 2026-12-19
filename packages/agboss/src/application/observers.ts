@@ -22,6 +22,11 @@ import type { HoldPolicyActionRecord } from "./hold-policy-look.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import { executionControlOf } from "../app/execution-control.js";
 import { componentOf } from "../components/metadata.js";
+import type { CallMeters } from "../metrics/call-meters.js";
+import type { ChannelInboundReport } from "../metrics/channel-metrics.js";
+import type { DeclaredForMetrics } from "../metrics/instance-metrics.js";
+import { modelProviderOf } from "../models/model-provider.decorator.js";
+import { observabilityFactsOf, providerClassesOf } from "./observability-facts.js";
 
 /**
  * The observers of an application instance (#261): `@Application({ observers })` only, one instance
@@ -82,26 +87,30 @@ export async function observersOf(
   readonly expectationMeters: Pick<ExpectationRecorderParts, "onEnded" | "onSoftLimit">;
   /** Counts what the hold policy did on its own (#1552); none without a meter provider. */
   readonly onHoldPolicyAction: ((record: HoldPolicyActionRecord) => void) | undefined;
+  /** Records an inbound event of a channel (#1612); none without a meter provider. */
+  readonly onChannelInbound: ((report: ChannelInboundReport) => void) | undefined;
 }> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
-  const metrics = await instanceMetricsOf(meterProvider, parts);
+  const { calls, metrics, meters, onChannelInbound } = await meteredCallsOf(meterProvider, parts);
   // from now on a store call that times out is logged and counted (#928)
   shared.bounds?.attach(log, metrics?.storeCallsTimedOut);
   const projection = await a2aTaskProjectionOf(parts);
   const builtIn = {
     observers: [...(metrics === undefined ? [] : [metrics.observer]), ...projection],
     unknownCosts: metrics?.unknownCosts,
+    meters,
   };
   const observer = observerManagerOf(assembled, shared, options, log, seams, builtIn);
   const heldLeases = metrics?.heldLeases;
   // a provider's breaker changing state is the application's event (#1313)
-  providerCallsOf(infrastructure.rateLimits, infrastructure.clock).observe((provider, change) => {
+  calls.observe((provider, change) => {
     void observer.onCircuitStateChange({ provider, ...change, at: infrastructure.clock.now() });
   });
   return {
     observer,
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
     expectationMeters: metrics === undefined ? {} : metrics.executionMeters,
+    onChannelInbound,
     onNewerFormat:
       metrics === undefined
         ? undefined
@@ -124,6 +133,7 @@ export async function observersOf(
 export async function instanceMetricsOf(
   meterProvider: MeterProvider | undefined,
   { infrastructure, log, instance, created, build }: MeteredParts,
+  declared?: DeclaredForMetrics,
 ): Promise<InstanceMetrics | undefined> {
   if (meterProvider === undefined) return undefined;
   const { InstanceMetrics: Metrics } = await lazyLoad(import("../metrics/instance-metrics.js"));
@@ -133,6 +143,7 @@ export async function instanceMetricsOf(
     ...{ meterProvider, queue, pauses, clock, log, holds: infrastructure.executionLeases },
     stepSlots: instance.stepSlots,
     build,
+    declared,
   });
   created.push(metrics);
   instance.notices?.tallyTo(metrics.pauses);
@@ -154,10 +165,52 @@ async function a2aTaskProjectionOf(parts: ObservedParts): Promise<readonly Execu
   return [new A2ATaskProjection({ tasks, clock, log: parts.log, control })];
 }
 
+/** The instance's provider calls and its metrics: the model calls and the gates count on its meters (#1612). */
+async function meteredCallsOf(meterProvider: MeterProvider | undefined, parts: ObservedParts) {
+  const { assembled, infrastructure } = parts;
+  const calls = providerCallsOf(infrastructure.rateLimits, infrastructure.clock);
+  const declared = meterProvider === undefined ? undefined : declaredForMetricsOf(assembled, calls);
+  const metrics = await instanceMetricsOf(meterProvider, parts, declared);
+  if (metrics !== undefined) calls.attachMeters(metrics.callMeters);
+  return {
+    calls,
+    metrics,
+    meters: metrics?.callMeters,
+    onChannelInbound: metrics?.channelInbound,
+  };
+}
+
+/**
+ * What the provider, RAG and channel metrics of an instance are bounded by and read (#1612): its declared
+ * models and channels, its providers' breakers (their state is read from the shared store at collection)
+ * and the calls waiting in its provider gates.
+ */
+function declaredForMetricsOf(
+  assembled: AssembledApplication,
+  calls: ReturnType<typeof providerCallsOf>,
+): DeclaredForMetrics {
+  const facts = observabilityFactsOf(assembled);
+  const breakers = providerClassesOf(assembled).flatMap((cls) => {
+    const options = modelProviderOf(cls);
+    const policy = options.circuitBreakerPolicy;
+    if (policy === undefined) return [];
+    const breaker = calls.breakerOf(options.name, policy);
+    return [{ provider: options.name, state: () => breaker.state() }];
+  });
+  return {
+    models: new Set(facts.models),
+    channels: new Set(facts.channels),
+    breakers,
+    waiting: () => calls.waitingByProvider(),
+  };
+}
+
 /** The framework's own observers, and the instance's tally of Unknown-cost entries (#875). */
 export interface BuiltInObservers {
   readonly observers?: readonly ExecutionObserver[];
   readonly unknownCosts?: UnknownCostTally | undefined;
+  /** The instance's model, RAG and rerank meters (#1612). */
+  readonly meters?: CallMeters | undefined;
 }
 
 /**
@@ -175,7 +228,7 @@ export function observerManagerOf(
   // each listed class is checked at assembly to implement observer hooks
   const observers = resolveListed(application, options, assembled.observers) as ExecutionObserver[];
   const all = [...observers, ...(seams.observers ?? [])];
-  const { observers: framework = [], unknownCosts } = builtIn;
+  const { observers: framework = [], unknownCosts, meters } = builtIn;
   const failed = failureLoggedTo(log);
-  return new ExecutionObserverManager(all, failed, undefined, framework, unknownCosts);
+  return new ExecutionObserverManager(all, failed, undefined, framework, unknownCosts, meters);
 }

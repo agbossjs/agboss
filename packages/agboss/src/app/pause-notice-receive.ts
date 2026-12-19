@@ -12,6 +12,8 @@ import { DEFAULT_TOOL_TIMEOUT } from "../tools/index.js";
 import type { Milliseconds } from "../units/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { callInFrame } from "./pause-notice-call.js";
+import { pauseTallyOf } from "../pause/pause-tally.js";
+import { timedDelivery } from "../metrics/delivery-timing.js";
 import { ownDepsOf } from "./own-deps.js";
 import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
 import {
@@ -200,8 +202,18 @@ export async function receive(
   const run = await hook({ pause, notice, deliveryId, masked });
   const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree);
-  await callInFrame(
-    { frame, timeout, clock: parts.clock, interruption: parts.interruption() },
-    run,
-  );
+  const [type, ...rest] = recipient.split(":");
+  const delivered = (): Promise<void> =>
+    callInFrame({ frame, timeout, clock: parts.clock, interruption: parts.interruption() }, run);
+  // a notice to a channel is counted (#1612); a listener is no channel
+  await (type === "channel"
+    ? timedDelivery(
+        pauseTallyOf(deps.pause),
+        parts.clock,
+        { channel: rest.join(":"), kind: "notice" },
+        delivered,
+        () => "delivered",
+        parts.interruption(),
+      )
+    : delivered());
 }

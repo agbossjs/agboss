@@ -33,7 +33,7 @@ import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js"
 import { historyOf, listOf, oneOf, optional } from "../../../src/flow/dto-wrappers.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 import { DraftKitWorkflowFinish, KitWorkflowStart } from "../fixtures/kit.fixture.js";
 import { onStart, toAction, toFinish } from "../fixtures/paths.js";
 
@@ -168,6 +168,7 @@ describe("#1457 what a judge judges", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "abc-1457-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(AbcStart).toAgent(AbcAgent).toFinish(AbcFinish)],
     })
@@ -223,6 +224,7 @@ describe("#1457 a text agent leads only to a text finish", () => {
       defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: flow as never,
     })
@@ -314,6 +316,7 @@ describe("#1457 the analysis of a class and of a workflow", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "no-start-1457-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [],
     })
@@ -337,6 +340,7 @@ describe("#1457 the analysis of a class and of a workflow", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "only-error-1457-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(KitWorkflowStart)
@@ -420,6 +424,7 @@ describe("#1457 answer tool names and placement of starts", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: `${name}-workflow`,
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(AnswerStart).toAgent(AnswerAgent).toFinish(AnswerFinish)],
     })
@@ -462,6 +467,7 @@ describe("#1457 answer tool names and placement of starts", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "twin-paths-1457-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [
         onStart(KitWorkflowStart).toAgent(TextAgentOnly).toFinish(ReplyOnlyFinish),

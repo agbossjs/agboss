@@ -47,10 +47,12 @@ import { execute, onStart } from "../helpers/flow.js";
 import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 @Workflow({
   name: "obs-wf-workflow",
   version: "1",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 1000, temperature: 0, cache: true },

@@ -417,6 +417,7 @@ describe("#1301b: [pii.secret-required]", () => {
     @Workflow({
       name: "token-field-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(TokenFieldStart).toAgent(TokenFieldAgent).toFinish(TokenFieldFinish)],
       defaults: { models: { maxTokens: 1000, temperature: 0 } },

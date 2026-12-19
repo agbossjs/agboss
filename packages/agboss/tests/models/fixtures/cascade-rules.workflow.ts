@@ -100,7 +100,7 @@ const defaults = { actions: { timeout: seconds(30) }, models: { temperature: 0, 
 @Workflow({
   name: "sound-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SoundStart)
     .toAgent(SoundAgent)
     .toFinish(SoundFinish)],
@@ -113,7 +113,7 @@ export class SoundWorkflow {}
 @Workflow({
   name: "broken-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(BrokenStart)
     .toAgent(SoundAgent)
     .toFinish(BrokenFinish)],
@@ -126,7 +126,7 @@ export class BrokenWorkflow {}
 @Workflow({
   name: "broken-agent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(BrokenStart)
     .toAgent(BrokenAgent)
     .toFinish(BrokenFinish)],
@@ -207,7 +207,7 @@ export class ThirdAgent {}
 @Workflow({
   name: "named-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SoundStart)
     .toAgent(ThirdAgent)
     .toFinish(SoundFinish)],

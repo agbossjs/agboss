@@ -9,6 +9,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -134,6 +135,8 @@ export const SHARDS = {
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
   erasure: ranges.erasureShard(),
+  // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
+  "storage-compression": compression.storageCompressionShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
@@ -153,6 +156,24 @@ export const SHARDS = {
       // the record of the calls a replay serves: an action visit's and an A2A client's call's (#1586)
       "src/flow/runtime/runners/action-record.ts",
       "src/a2a/client/a2a-call-record.ts",
+    ],
+  },
+  // #1612: the provider, RAG and channel metrics — what a call, a retrieval, a rerank and a delivery tell the meters,
+  // the `model` label's bound, the breaker's state set and the call's outcome read from its failure
+  metrics: {
+    configFile: "vitest.mutation-metrics.config.ts",
+    mutate: [
+      "src/metrics/model-metrics.ts",
+      "src/metrics/model-gauges.ts",
+      "src/metrics/rag-metrics.ts",
+      "src/metrics/channel-meters.ts",
+      "src/metrics/channel-metrics.ts",
+      "src/metrics/guarded-metric.ts",
+      "src/models/calls/call-outcome.ts",
+      "src/models/calls/metered-call.ts",
+      "src/models/calls/operation-scope.ts",
+      "src/metrics/delivery-timing.ts",
+      "src/rag/metered-retrieval.ts",
     ],
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events

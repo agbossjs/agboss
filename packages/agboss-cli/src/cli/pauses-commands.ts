@@ -2,7 +2,7 @@
 import { PauseStatus } from "@agboss/core";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
-import { flag, text, type OptionSpec } from "./options.js";
+import { flag, text } from "./options.js";
 import { ALL_TENANTS, OPERATOR_BASE, TENANT } from "./operator-options.js";
 import { CALLER, PAUSE_CHANGE_COMMANDS } from "./pauses-change-commands.js";
 

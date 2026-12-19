@@ -29,7 +29,7 @@ export function durationOf(
       `option --${option} needs a duration like ${FORMS}, got "${given}"`,
     );
   const amount = Number(found[1]);
-  const unit = found[2] as string;
+  const unit = String(found[2]);
   if (unit in WORKING) return WORKING[unit as keyof typeof WORKING](amount);
   const wall = WALL[unit as keyof typeof WALL](amount);
   if (wall < 1000)

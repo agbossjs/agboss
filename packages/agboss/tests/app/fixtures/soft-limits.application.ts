@@ -10,7 +10,7 @@ import {
   type Tracked,
 } from "../../../src/index.js";
 import { RecordingLogger } from "../../helpers/log.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import type { VirtualClock } from "../../../src/testing/clock.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
@@ -73,6 +73,7 @@ export class PacedFinish {}
 @Workflow({
   name: "paced-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   softLimits: { exceedP99Factor: 1.5 },
   flow: [onStart(PacedStart).toAction(PacedAction).toFinish(PacedFinish)],
@@ -93,6 +94,7 @@ export class PacedApplication {}
 @Workflow({
   name: "ceiling-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.None,
   softLimits: { maxExpectedDuration: seconds(5) },
   flow: [onStart(PacedStart).toAction(PacedAction).toFinish(PacedFinish)],

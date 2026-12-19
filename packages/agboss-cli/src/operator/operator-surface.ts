@@ -1,16 +1,7 @@
 import type {
   CancelOptions,
   CancelOutput,
-  ExecutionAuditEventRecord,
-  ExecutionFeedbackRequest,
-  ExecutionHistoryRecord,
   ExecutionOutput,
-  ExecutionsQuery,
-  ExecutionTreeQuery,
-  HealthReport,
-  OutboundCallPage,
-  OutboundCallRecord,
-  PendingOutboundCallsQuery,
   ListedPause,
   Page,
   PauseCallerOptions,
@@ -89,15 +80,5 @@ export interface OperatorSurface {
     threadId: string,
     options: { readonly tenantId?: string | undefined },
   ): Promise<readonly ThreadStatusTransition[]>;
-  listExecutions(query: ExecutionsQuery & TenantScope): Promise<Page<ExecutionHistoryRecord>>;
-  getExecution(
-    executionId: string,
-    options: { readonly tenantId?: string | undefined },
-  ): Promise<ExecutionHistoryRecord | undefined>;
-  getAuditLog(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
-  getOutboundCalls(tree: ExecutionTreeQuery): Promise<readonly OutboundCallRecord[]>;
-  getPendingOutboundCalls(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
-  recordFeedback(request: ExecutionFeedbackRequest): Promise<boolean>;
-  checkHealth(probe: "readiness" | "liveness"): Promise<HealthReport>;
   close(): Promise<void>;
 }

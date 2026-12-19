@@ -13,6 +13,7 @@ import {
   BatchDoneAction,
 } from "../../flow/runtime/fixtures/tree-batch.workflow.js";
 import { TaskDto, WorkAction } from "../../flow/runtime/fixtures/tree-task.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #332 — the instance's cap on steps, `@Application({ maxConcurrentSteps })`. One execution
@@ -32,7 +33,7 @@ export class ItemsWorkflowStart {}
 @Workflow({
   name: "items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   // 20 branch actions are 20 steps (#1278): more than the default allows
   executionLimits: { maxSteps: 30 },
   flow: [

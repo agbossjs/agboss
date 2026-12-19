@@ -150,7 +150,7 @@ export class QuorumExpirySecondWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumExpiryWorkflowStart)
       .inParallel([toAgent(PolicyAgent), toAgent(RiskAgent), toAgent(FraudAgent)])
@@ -173,7 +173,7 @@ export class QuorumExpiryOneWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumExpiryOneWorkflowStart)
       .inParallel([toAgent(PolicyAgent), toAgent(RiskAgent), toAgent(FraudAgent)])
@@ -271,7 +271,7 @@ export class QuorumExpiryShortWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-short-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumExpiryShortWorkflowStart)
       .inParallel([toAgent(ShortPolicyAgent), toAgent(ShortRiskAgent), toAgent(ShortFraudAgent)])
@@ -293,7 +293,7 @@ export class QuorumExpiryShortOneWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-short-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumExpiryShortOneWorkflowStart)
       .inParallel([toAgent(ShortPolicyAgent), toAgent(ShortRiskAgent), toAgent(ShortFraudAgent)])
@@ -326,7 +326,7 @@ export class QuorumExpiryGroupsWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-groups-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumExpiryGroupsWorkflowStart)
       .inParallel([
@@ -371,7 +371,7 @@ export class PlainExpiryEscalatedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "plain-expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PlainExpiryWorkflowStart)
       .inParallel([toAgent(ShortPolicyAgent), toAgent(ShortRiskAgent), toAgent(PolicyAgent)])
@@ -394,7 +394,7 @@ export class PlainExpiryHandledWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "plain-expiry-handled-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PlainExpiryHandledWorkflowStart)
       .inParallel([toAgent(ShortPolicyAgent), toAgent(ShortRiskAgent), toAgent(PolicyAgent)])
@@ -431,7 +431,7 @@ export class SkipExpiryWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "skip-expiry-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SkipExpiryWorkflowStart)
       .inParallel([

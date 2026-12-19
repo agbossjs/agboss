@@ -5,6 +5,8 @@ import type { AppDeps } from "./app-deps.js";
 import type { TreeState } from "./tree-move-types.js";
 import { isStop } from "./interrupt-requests.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { pausedErrorOf } from "./paused-tree.js";
+import { deferredPause } from "./deferred-end.js";
 
 /**
  * The automatic undo of a tree whose execution ends without a finish (#340 PR 3): loaded only then
@@ -61,11 +63,25 @@ export function unwindingDeps(
     readonly lease: FrameLease;
     readonly undo: EndedTreeUndo;
     readonly interrupted?: () => Promise<Error | undefined>;
+    /**
+     * Whether the holder's own token is under its tree's pause or hold fence (#1694): every write of
+     * an undo under it would be refused as the pause. Absent: never.
+     */
+    readonly isFenced?: () => Promise<boolean>;
   },
 ): AppDeps {
   const { compensation } = deps;
   if (compensation === undefined) return deps;
-  const rootUnwind = (error: unknown): Promise<unknown> =>
-    undoneTreeEnd(deps, state, { error, signal: at.signal, lease: at.lease }, at.undo);
+  const rootUnwind = async (error: unknown): Promise<unknown> => {
+    // #1694: a fenced holder undoes nothing — it marks the undo under way (durable) and ends its pass
+    // as the pause; whatever ended its run (a cancel, a failure) is ended at rest on a lease taken
+    // anew, above the fence, its undo run there once (`deferred-end.ts`)
+    if (!isStop(error) && (await at.isFenced?.()) === true) {
+      const { markDeferredEnd } = await lazyLoad(import("./compensation/root-unwind.js"));
+      await markDeferredEnd(deps, state, error);
+      return deferredPause(pausedErrorOf(state.threadId, undefined, error), error);
+    }
+    return undoneTreeEnd(deps, state, { error, signal: at.signal, lease: at.lease }, at.undo);
+  };
   return { ...deps, compensation: { ...compensation, rootUnwind, interrupted: at.interrupted } };
 }

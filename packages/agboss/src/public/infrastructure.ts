@@ -138,6 +138,7 @@ export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenc
 export type {
   NewSummary,
   NewTurn,
+  PinnedRun,
   Summary,
   Turn,
   TurnOutcome,

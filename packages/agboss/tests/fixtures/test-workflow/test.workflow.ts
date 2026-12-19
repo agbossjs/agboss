@@ -17,7 +17,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { PersonalDataGuardrail, PromptInjectionGuardrail } from "../guardrails.js";
 import { PricedTestModelProvider } from "../priced-test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, days } from "../../../src/units/index.js";
 
 class ClockQuery {
   @TimeZone({ prompt: "IANA time zone, e.g. Asia/Tokyo", default: "UTC" })
@@ -93,7 +93,7 @@ export class MainRouter {}
 @Workflow({
   name: "test-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: {
     models: {
       temperature: 0,

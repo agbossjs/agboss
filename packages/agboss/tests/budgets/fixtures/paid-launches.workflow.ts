@@ -18,7 +18,7 @@ import {
   OverspendOrdersAction,
 } from "./paid-steps.actions.js";
 import { OrderDto, OrderNoteDto } from "./paid-steps.dto.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #634 — after an overspend, a step that launches: a child workflow, one child per item, a level of
@@ -40,7 +40,7 @@ export class NoteChildWorkflowFinish {}
 @Workflow({
   name: "note-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NoteChildWorkflowStart)
       .toAction(NoteOrderAction)
@@ -57,7 +57,7 @@ export class PaidChildWorkflowFinish {}
 @Workflow({
   name: "paid-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidChildWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -104,7 +104,7 @@ export class PaidItemsWorkflowFinish {}
 @Workflow({
   name: "paid-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidItemsWorkflowStart)
       .toAction(OverspendOrdersAction)
@@ -125,7 +125,7 @@ export class PaidLevelWorkflowFinish {}
 @Workflow({
   name: "paid-level-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidLevelWorkflowStart)
       .toAction(LevelOrderAction)
@@ -148,7 +148,7 @@ export class PaidLaunchWorkflowFinish {}
 @Workflow({
   name: "paid-launch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidLaunchWorkflowStart)
       .toAction(OverspendOrderAction)
@@ -168,7 +168,7 @@ export class PaidRaceWorkflowFinish {}
 @Workflow({
   name: "paid-race-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidRaceWorkflowStart)
       .inParallel([toAction(ChargeOrderAction), toAction(NoteOrderAction)])
@@ -187,7 +187,7 @@ export class PaidHoldWorkflowFinish {}
 @Workflow({
   name: "paid-hold-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PaidHoldWorkflowStart)
       .toAction(HoldOrderAction)

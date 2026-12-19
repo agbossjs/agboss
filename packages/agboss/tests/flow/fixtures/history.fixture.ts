@@ -13,7 +13,7 @@ import { DraftChangesDto } from "./data-dtos.js";
 import { ChangesRequestedDto, DraftApprovedDto, OfferDraftDto, ShortlistDto } from "./dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #299 S56 — earlier versions without tags: the review loop's reviewer reads
@@ -130,7 +130,7 @@ export const historyPaths = [
   defaults: { models: { maxTokens: 1000 } },
   name: "history-offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: historyPaths,
 })
 export class HistoryOfferWorkflow {}

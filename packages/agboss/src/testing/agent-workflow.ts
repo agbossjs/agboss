@@ -10,7 +10,7 @@ import { WorkflowFinish } from "../flow/decorators/workflow-finish.js";
 import { WorkflowStart, type WorkflowStartInput } from "../flow/decorators/workflow-start.js";
 import type { FlowPath } from "../flow/ast.js";
 import { ComponentKind } from "../flow/runtime/records.js";
-import { Ttl } from "../units/index.js";
+import { Ttl, days } from "../units/index.js";
 import { TestSetupError } from "./errors.js";
 import { TEST_RUNNER_ACTION_TIMEOUT, TEST_RUNNER_MAX_TOKENS } from "./units/unit-models.js";
 
@@ -101,6 +101,7 @@ export function agentWorkflowOf(agent: Class): Class {
   @Workflow({
     name: "agent-test-workflow",
     version: "0.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.None,
     flow: [flow],
     defaults: {

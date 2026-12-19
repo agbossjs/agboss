@@ -130,7 +130,7 @@ describe("operatorErrorOf: the words", () => {
 describe("operatorErrorOf: what passes as it is", () => {
   it("an error of the application the table does not know, and the base error, pass untouched", () => {
     const unknown = new AGBossError("something else");
-    const forced = new ExecutionError.UnknownThread({ message: "x" } as never);
+    const forced = new ExecutionError.UnknownThread({ message: "x" });
 
     expect(operatorErrorOf(unknown)).toBe(unknown);
     expect(operatorErrorOf(forced)).not.toBe(forced);

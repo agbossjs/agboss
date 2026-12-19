@@ -14,7 +14,7 @@ import { Agent, Injectable, Workflow, WorkflowFinish, inline, Ttl } from "../../
 import { WorkflowFinishTextDto } from "../../src/dto/index.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
-import { usd, type Usd } from "../../src/units/index.js";
+import { usd, type Usd, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { testDefaults } from "../helpers.js";
 import { onStart } from "../helpers/flow.js";
@@ -73,6 +73,7 @@ class OtherFinish {}
 @Workflow({
   name: "orders-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(RefundsWorkflowStart).toAgent(OtherOrdersAgent).toFinish(OtherFinish)],
@@ -91,6 +92,7 @@ class ClashingApplication {}
 @Workflow({
   name: "ledgered-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(RefundsWorkflowStart).toAgent(OrdersAgent).toFinish(OrdersWorkflowFinish)],

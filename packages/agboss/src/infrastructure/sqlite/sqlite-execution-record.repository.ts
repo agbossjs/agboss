@@ -21,6 +21,7 @@ import {
   type TurnOutcome,
 } from "../../turns/index.js";
 import type { BuildStore } from "../../turns/index.js";
+import type { PinnedRun } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
@@ -168,6 +169,16 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   /** The idle threads of each workflow removed (#1303); the Turn store decides, in one transaction each. */
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.#records.deleteIdleThreads(cutoffs, isEnded);
+  }
+
+  pruneThreadTurns(
+    tenantId: string,
+    threadId: string,
+    keepLatest: number,
+    compactions?: readonly string[],
+    isPinned?: PinnedRun,
+  ): Promise<number> {
+    return this.#records.pruneThreadTurns(tenantId, threadId, keepLatest, compactions, isPinned);
   }
 
   summaryCount(tenantId: string, threadId: string, compaction: string): Promise<number> {

@@ -149,6 +149,18 @@ One recorded run (2026-11-04, the node capped at 3 CPU / 4 GB, `@agboss/core` `0
 The node stayed under 16 % of its CPU and 1.5 GiB with four workers. The blueprint's README has
 the run step by step.
 
+## Monitoring: generated rules and dashboard (#1612)
+
+`agboss observability generate --out-dir ops/observability` writes an OpenTelemetry Collector configuration (OTLP in,
+the AGBoss metrics only, a Prometheus endpoint out), Prometheus recording and alerting rules and a Grafana dashboard,
+tailored to the application's workflows, providers, knowledge bases and channels. Commit them and run
+`agboss observability check --dir ops/observability` in CI: it fails when a workflow, a provider or a metric changed
+without regenerating, and when a rule sums an `agboss_cluster_*` gauge — those are read from the shared store and are
+the same on every replica, so `sum` multiplies them by the replica count (use `max`). The alerts cover an
+unattested build, a held execution older than 15 minutes, dead pause notices, an open circuit breaker, store call
+timeouts, unknown model costs, failing workflows, soft-limit breaches, failing channel polls and the model spend rate.
+See [Metrics](Metrics) and [CLI](CLI#observability-1612).
+
 ## Recommended production settings
 
 | Setting | Value | Why |

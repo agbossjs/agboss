@@ -18,7 +18,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { OutboundMasking } from "../../../src/app/outbound-masking.js";
-import { hours, seconds } from "../../../src/units/index.js";
+import { hours, seconds, days } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
@@ -146,7 +146,7 @@ export class ChildChargedWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "child-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChildChargeWorkflowStart)
       .toAction(ChildChargeAction)
@@ -183,7 +183,7 @@ export class FarChargedWorkflowFinish {}
 @Workflow({
   name: "near-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(NearChargeWorkflowStart)
       .toWorkflow(ChildChargeWorkflow)
@@ -195,7 +195,7 @@ export class NearChargeWorkflow {}
 @Workflow({
   name: "far-charge-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(FarChargeWorkflowStart)
       .toWorkflow(ChildChargeWorkflow)

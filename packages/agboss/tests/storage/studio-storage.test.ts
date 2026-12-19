@@ -74,6 +74,7 @@ class StudioLedgerFinish {}
 @Workflow({
   name: "studio-ledger-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(StudioLedgerStart).toAction(StudioLedgerAction).toFinish(StudioLedgerFinish)],
 })

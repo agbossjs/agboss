@@ -1,5 +1,3 @@
-import { treeKeyOf } from "./in-memory-database.js";
-import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { Expiry } from "./expiry.js";
 import type { PausedExecutionRepository } from "./paused-execution.repository.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
@@ -14,10 +12,13 @@ import type { ExecutionRecordRepository } from "./execution-record.repository.js
 import type { Clock } from "./clock.js";
 import type { FrameworkLog } from "./logger.js";
 import { pauseKeyOf } from "./pause-record.js";
-import { endedOrSweptTreeOf, endedTreeOf } from "./ended-tree.js";
+import { endedOrSweptTreeOf } from "./ended-tree.js";
+import { idleThreadsExpiry } from "./retention-idle-threads.js";
 import { runningHeadersExpiry } from "./running-headers.js";
 import type { Milliseconds } from "../units/index.js";
 import { observedFailureOf, type ObservedFailure } from "../flow/observers/failure.js";
+import { endedTreesExpiry, type EndedTreeSources } from "./ended-tree-gc.js";
+import { budgetOf, drained, noteLook } from "./retention-drain.js";
 
 /**
  * What every look of the recovery sweep removes once its retention is over, on the `Clock`: the
@@ -66,6 +67,10 @@ export interface RetentionSources {
   readonly threadTtls?: ReadonlyMap<string, Milliseconds> | undefined;
   readonly threadRecords?:
     Pick<ExecutionRecordRepository, "deleteIdleThreads" | "findByTenantIdAndRunId"> | undefined;
+  /** The metadata of trees that ended (#1661): the lease, fence and execution ids, and the build identity of each. */
+  readonly endedTrees?: EndedTreeSources | undefined;
+  /** How long one look may keep draining rows past their retention (`retention.sweepBudgetPerTick`, #1661); default 2 s. */
+  readonly sweepBudgetPerTick?: Milliseconds | undefined;
   /** More kinds of rows, each with its own removal (#807: the finished A2A tasks). */
   readonly expiries?: readonly Expiry[] | undefined;
   /** The ended outbound calls (#505), each removed once its `expires_at` has come (#1317); never a pending one. */
@@ -114,6 +119,7 @@ const payloadCompactionExpiry = ({
   fullPayloadGraceWindow,
 }: RetentionSources): Expiry => ({
   what: "the unflagged execution payloads",
+  batch: PAYLOAD_COMPACTION_PER_LOOK,
   remove:
     executionHistory &&
     ((cutoff) => executionHistory.compactPayloadsBefore(cutoff, PAYLOAD_COMPACTION_PER_LOOK)),
@@ -135,54 +141,6 @@ const auditLogExpiry = ({
       auditLog.deleteExpired(cutoff, endedOrSweptTreeOf(treeRecords, auditLog, clock, cutoff))),
   retention: auditLogRetention,
 });
-
-/**
- * The idle threads of the workflows' memories: each older than its `ttl` by the `Clock`; the count removed (#1303).
- * The thread's trees go with it, and so do their audit rows: a tree whose record the sweep removed
- * would read as live to the audit sweep (no record counts as live) and keep its rows for good.
- */
-const idleThreadsExpiry = ({ threadRecords, threadTtls, auditLog }: RetentionSources): Expiry => ({
-  what: "the idle memory threads",
-  remove:
-    threadRecords === undefined || threadTtls === undefined || threadTtls.size === 0
-      ? undefined
-      : async (now) => {
-          const ended = endedTreeOf(threadRecords);
-          const asked = new Map<string, ExecutionTree>();
-          const removed = await threadRecords.deleteIdleThreads(
-            new Map([...threadTtls].map(([workflow, ttl]) => [workflow, cutoffOf(now, ttl)])),
-            async (tree) => {
-              const isEnded = await ended(tree);
-              if (isEnded) asked.set(treeKeyOf(tree.tenantId, tree.rootExecutionId), tree);
-              return isEnded;
-            },
-          );
-          if (removed > 0 && auditLog !== undefined)
-            await removeAuditOfGone(auditLog, threadRecords, asked, now);
-          return removed;
-        },
-  retention: DUE_NOW,
-});
-
-/** The audit rows of the ended trees whose record is now gone: their thread was removed, nothing else reads them. */
-async function removeAuditOfGone(
-  auditLog: ExecutionAuditLogRepository,
-  records: Pick<ExecutionRecordRepository, "findByTenantIdAndRunId">,
-  asked: ReadonlyMap<string, ExecutionTree>,
-  now: Date,
-): Promise<void> {
-  const gone = new Set<string>();
-  for (const [key, { tenantId, rootExecutionId }] of asked)
-    if ((await records.findByTenantIdAndRunId(tenantId, rootExecutionId)) === undefined)
-      gone.add(key);
-  if (gone.size === 0) return;
-  // every row of those trees, whenever it was written (up to this look's `now`)
-  await auditLog.deleteExpired(new Date(now.getTime() + 1), ({ tenantId, rootExecutionId }) =>
-    Promise.resolve(gone.has(treeKeyOf(tenantId, rootExecutionId))),
-  );
-}
-
-const cutoffOf = (now: Date, ttl: Milliseconds): Date => new Date(now.getTime() - ttl);
 
 const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
   const { pauses, meshRequests, executionHistory, fencedEffects, outboundCalls } = sources;
@@ -219,6 +177,7 @@ const expiriesOf = (sources: RetentionSources): readonly Expiry[] => {
     },
     auditLogExpiry(sources),
     idleThreadsExpiry(sources),
+    endedTreesExpiry(sources),
     {
       what: "the expired outbound calls",
       remove: outboundCalls && ((now) => outboundCalls.deleteExpired(now)),
@@ -244,22 +203,31 @@ export interface SweptRows {
 
 /**
  * Removes every kind of rows past its retention and tells what each look removed (and which stores
- * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed.
+ * failed, by their error's class and code: `onTtlSweep`); `report` hears of each store that failed. A kind that
+ * removes in batches keeps draining within the look's budget (`sweepBudgetPerTick`); five looks in a row that
+ * spend it all without catching up log `retention.sweep-budget-saturated` (#1661).
  */
 export async function removeExpired(
   sources: RetentionSources,
   report: (text: string) => void,
 ): Promise<readonly SweptRows[]> {
   const swept: SweptRows[] = [];
-  for (const { what, remove, retention } of expiriesOf(sources)) {
+  const { clock } = sources;
+  const budget = budgetOf(sources);
+  let isCutShort = false;
+  for (const expiry of expiriesOf(sources)) {
+    const { what, remove, retention } = expiry;
     if (remove === undefined || retention === undefined) continue;
     try {
-      const removed = await remove(new Date(sources.clock.now().getTime() - retention));
-      swept.push({ what, removed: typeof removed === "number" ? removed : undefined });
+      const cutoff = new Date(clock.now().getTime() - retention);
+      const done = await drained({ remove, batch: expiry.batch }, cutoff, budget);
+      isCutShort ||= done.isCutShort;
+      swept.push({ what, removed: done.removed });
     } catch (error) {
       report(`${what} could not be removed: ${String(error)}`);
       swept.push({ what, removed: undefined, failure: observedFailureOf(error) });
     }
   }
+  noteLook(sources, isCutShort);
   return swept;
 }

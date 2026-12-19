@@ -20,6 +20,7 @@ export const auditEnv = defineEnv({
 
 <!-- snippet-context
 import { Application, Workflow, WorkflowStart, onStart, WorkflowFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { Budget, BudgetScope, BudgetPeriod, type BudgetHandler } from "@agboss/core";
 import { usd, type Usd } from "@agboss/core/units";
@@ -30,7 +31,7 @@ export class AuditWorkflowFinish {}
 @Workflow({
   name: "audit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AuditWorkflowStart)
       .toFinish(AuditWorkflowFinish),

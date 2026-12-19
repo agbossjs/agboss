@@ -1,4 +1,5 @@
 import { servedDecisionOf } from "./decisions-failover.js";
+import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
 import { pricedDecisionRecord } from "../finops/decision-price.js";
 import type { UsageRecord } from "../finops/usage.js";
@@ -158,7 +159,9 @@ async function decisionOf(
 ): Promise<DecisionOutcome> {
   checkDecisionRequest(request);
   const { state, questions } = request;
-  const raw = await clients.jevClient({ model, state, questions }, modelProvider);
+  const raw = await withOperation(operationOfCaller(caller), () =>
+    clients.jevClient({ model, state, questions }, modelProvider),
+  );
   // a fallback that answered is who the call is recorded under, as its own model (#1313d)
   const by = servedDecisionOf(raw);
   const answered = { model: by?.model ?? model, provider: by?.provider ?? modelProvider };

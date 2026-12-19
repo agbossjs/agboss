@@ -183,7 +183,7 @@ export class ContextPauseWorkflowFinish {}
 @Workflow({
   name: "context-pause-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ContextEchoWorkflowStart)
       .toAction(ContextEchoAction)

@@ -396,3 +396,32 @@ agbossjs/postgres's CI runs, on PostgreSQL 16, on every pull request, every push
   changed file fails, and a database too old or too new fails the start.
 
 A store of your own on another database follows the same path: [Your-own-store](Your-own-store).
+
+## Compressing what a checkpoint holds (#1661)
+
+A workload that passes a megabyte of numbers through a graph of five steps writes five megabytes of checkpoint, and as much to the
+write-ahead log. `@DatabaseStorage({ compression })` compresses the stored payloads, losslessly, before they are sealed with
+`piiSecret` (`compress → encrypt`: ciphertext does not compress), and decompresses them after they are opened:
+
+```ts no-check: @agboss/postgres is a package of agbossjs/postgres, not installed in this repository
+import { Compression, DatabaseStorage, secret } from "@agboss/core";
+import { days } from "@agboss/core/units";
+import { PostgresDriver } from "@agboss/postgres";
+
+@DatabaseStorage({
+  driver: PostgresDriver({ url: secret("DATABASE_URL") }),
+  auditLogTtl: days(30),
+  ledgerEntriesTtl: days(1),
+  piiSecret: secret("PII_PSEUDONYM_KEY"),
+  compression: Compression.zstd(), // gzip(), brotli(), deflate() or a PayloadCompressor of your own
+  additionalDecoders: [], // a custom codec you stopped writing with, kept to read what it wrote
+})
+export class AppDatabaseStorage {}
+```
+
+Left out, nothing is compressed and a row stays plain JSON in a database client. A payload under `minBytes` (4 KB) or that does not
+shrink is stored as it is. The compressed text is self-describing (`agboss:cmp:v1:<codec>:<size>:…`), so rows written without
+compression, or with another built-in codec, still read — switching codecs strands nothing; a custom codec you rotate away from goes
+in `additionalDecoders`, else the row is `StoreError.UnknownCompressionCodec`. A payload that would expand past
+`maxDecompressedBytes` (32 MB) is refused (`StoreError.PayloadTooLarge`) without being held whole. The scope a node reads is never
+compressed or summarised: only what the store keeps is smaller.

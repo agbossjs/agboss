@@ -13,6 +13,7 @@ import {
 } from "../runtime/fixtures/recursion.workflow.js";
 import { onStart, onWorkflow, toWorkflow } from "../../helpers/flow.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #1287: `.toWorkflow(() => W)`, `onWorkflow(() => W)`, `toWorkflow(() => W)` of a side path and
@@ -98,6 +99,7 @@ describe("#1287: a workflow that launches itself with a thunk", () => {
     Workflow({
       name: "lazy-self-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow,
       executionLimits: { maxDepth: 2 },

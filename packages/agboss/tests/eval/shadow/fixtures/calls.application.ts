@@ -19,7 +19,7 @@ import { StepError } from "../../../../src/core/error-families/step-errors.js";
 import { A2AAgent, A2AClient } from "../../../../src/a2a/index.js";
 import { Text, WorkflowStartTextDto } from "../../../../src/dto/index.js";
 import type { Class } from "../../../../src/components/injection.js";
-import { hours, seconds, usd } from "../../../../src/units/index.js";
+import { hours, seconds, usd, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart, toFinish, toWorkflow } from "../../../helpers/flow.js";
 import { sqliteTestStorage } from "../../../infrastructure/sqlite/fixtures/sqlite-test-storage.js";
@@ -156,6 +156,7 @@ export function callsApplicationOf(question: (text: string) => string = (text) =
   @Workflow({
     name: "stamp-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(StampStart).toAction(StampAction).toFinish(StampFinish)],
   })
@@ -174,6 +175,7 @@ export function callsApplicationOf(question: (text: string) => string = (text) =
   @Workflow({
     name: "double-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(DoubleStart)
@@ -239,6 +241,7 @@ export function callsApplicationOf(question: (text: string) => string = (text) =
     name: "calls-workflow",
     version: "1.0.0",
     defaults: { actions: { timeout: seconds(30) } },
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(CallsStart)

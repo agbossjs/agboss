@@ -3,6 +3,7 @@ import { onStart, toAction } from "../../helpers/flow.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { BookItemAction, ConfirmBookingAction } from "./finished-undo.workflow.js";
 import { GatedItemAction } from "./remote-child-yield.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #605 — the roots that undo on their own: a failed join's undo (the item booked, undone by a
@@ -27,7 +28,7 @@ export class JoinUndoWorkflowFinish {}
 @Workflow({
   name: "join-undo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(JoinUndoWorkflowStart)
       .inParallel([toAction(BookItemAction), toAction(GatedItemAction)])
@@ -56,7 +57,7 @@ export class RootUndoWorkflowFinish {}
 @Workflow({
   name: "root-undo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RootUndoWorkflowStart)
       .toAction(BookItemAction)

@@ -3,6 +3,8 @@ import { URL } from "node:url";
 import * as expectations from "../../scripts/stryker-ranges-cli-expectations.mjs";
 import * as evalShards from "../../scripts/stryker-ranges-cli-eval.mjs";
 import * as checkShards from "../../scripts/stryker-ranges-cli-checks.mjs";
+import * as digestShards from "../../scripts/stryker-ranges-cli-source-digest.mjs";
+import * as operatorShards from "../../scripts/stryker-ranges-cli-operator.mjs";
 
 /**
  * The mutation shards of the CLI (#1048, #1485, #1467): each is the code of one claim the CLI makes, its `mutate`
@@ -23,6 +25,7 @@ function functionOf(file, firstLine) {
 }
 
 export const SHARDS = {
+  observability: evalShards.observabilityShard(),
   // `agboss run`'s stream path (#1048): the stream listener that prints, the text it keeps (a retracted step is gone),
   // the answer printed from the result when the kept text is not it, and the resumed runs that stream to the same
   // terminal (#1123)
@@ -45,12 +48,7 @@ export const SHARDS = {
   // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
   // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):
   // a mutant no test kills widens the subset, and code outside it is run by a pull request's gate instead of deferred
-  "source-digest-grammar": {
-    configFile: "vitest.mutation-source-digest.config.ts",
-    mutate: [
-      "src/eval/source-digest/{grammar,grammar-*,bare-names,framework-names,opaque,unvouched,sourced,types}.ts",
-    ],
-  },
+  "source-digest-grammar": digestShards.grammarShard(),
   "raw-console": checkShards.rawConsoleShard(),
   // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
   // way to change what a case reaches and keep its digest
@@ -70,12 +68,7 @@ export const SHARDS = {
   },
   // #1467, ADR-0038: the digests of cases, suites, datasets and judges — the analyzer that holds an approval to its
   // source with none of the pull request's code run
-  "source-digest": {
-    configFile: "vitest.mutation-source-digest.config.ts",
-    mutate: [
-      "src/eval/source-digest/{static-digests,suite-*,dataset-digests,judge-digests,data-files}.ts",
-    ],
-  },
+  "source-digest": digestShards.digestsShard(),
 
   // #1467, #1485: the CLI's part of the baselines (what a run's baseline keeps, merges, ratchets, waives and reads
   // back) and of `eval run --affected` (which suites a change can have touched): a baseline wrongly read or a suite
@@ -242,20 +235,8 @@ export const SHARDS = {
       "src/eval/shadow-report.ts",
     ],
   },
-  // #1624: the operator commands — what each says it will not do without a confirmation, the actor and the override of
-  // an owner, the id of a pause that is not shown unless asked, the duration flag, what a refusal of the application is
-  // as the CLI tells it (a usage error or a conflict, never an internal one)
-  operator: {
-    configFile: "vitest.mutation-operator.config.ts",
-    mutate: [
-      "src/cli/duration-option.ts",
-      "src/cli/operator-options.ts",
-      "src/db.ts",
-      "src/operator/refusals.ts",
-      "src/pauses.ts",
-      "src/threads.ts",
-    ],
-  },
+  // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
+  operator: operatorShards.operatorShard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs
   "eval-gates": evalShards.evalGatesShard(),
   "eval-triage": evalShards.evalTriageShard(),

@@ -13,7 +13,7 @@ import { onAction, onStart, toAction } from "../../../helpers/flow.js";
 import { Metadata } from "../../../../src/flow/metadata.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 export class TicketDto {
   @Text({ prompt: "the ticket" })
@@ -120,7 +120,7 @@ export class TicketStart {}
 @Workflow({
   name: "triage-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TicketStart)
       .toAction(ClassifyAction)

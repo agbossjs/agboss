@@ -22,7 +22,7 @@ import {
   TripSeatDto,
   TripSummaryDto,
 } from "./trip-undo-parts.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 export * from "./trip-undo-parts.js";
 
@@ -93,7 +93,7 @@ export class QuorumRefusedWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-excluded-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumExcludedWorkflowStart)
       .inParallel([toAction(BookSeatAction), toAction(BookRoomAction)])
@@ -111,7 +111,7 @@ export class QuorumExcludedWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-refused-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(QuorumRefusedWorkflowStart)
       .inParallel([toAction(BookSeatAction), toAction(BookRoomAction)])

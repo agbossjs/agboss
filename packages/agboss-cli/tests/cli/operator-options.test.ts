@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import {
   actorOf,
   assertConfirmed,
@@ -20,13 +21,13 @@ const contextOf = (
   positionals: readonly string[] = [],
   stdinIsTTY?: boolean,
 ): CommandContext =>
-  ({
+  asFixture<CommandContext>({
     command: "x",
     values,
     positionals,
     json: true,
     io: { stdinIsTTY },
-  }) as unknown as CommandContext;
+  });
 
 const refusal = (run: () => unknown): CliError => {
   try {
@@ -90,20 +91,22 @@ describe("actorOf", () => {
 
 describe("assertConfirmed", () => {
   it("--dry-run or --yes passes", () => {
-    expect(() =>
-      assertConfirmed(contextOf({ "dry-run": true }), "threads stop", "stops"),
-    ).not.toThrow();
-    expect(() => assertConfirmed(contextOf({ yes: true }), "threads stop", "stops")).not.toThrow();
+    expect(() => {
+      assertConfirmed(contextOf({ "dry-run": true }), "threads stop", "stops");
+    }).not.toThrow();
+    expect(() => {
+      assertConfirmed(contextOf({ yes: true }), "threads stop", "stops");
+    }).not.toThrow();
   });
 
   it("neither is usage.confirmation-required with the command that follows and where nobody is asked", () => {
-    const error = refusal(() =>
+    const error = refusal(() => {
       assertConfirmed(
         contextOf({}, ["stop", "t-42"], false),
         "threads stop",
         "stops a thread for good",
-      ),
-    );
+      );
+    });
 
     expect(error.code).toBe("usage.confirmation-required");
     expect(error.kind).toBe("usage");
@@ -117,21 +120,21 @@ describe("assertConfirmed", () => {
   });
 
   it("the command that follows keeps the arguments given, one space apart", () => {
-    const error = refusal(() =>
+    const error = refusal(() => {
       assertConfirmed(
         contextOf({}, ["reassign", "p-1", "extra"], false),
         "pauses reassign",
         "moves",
-      ),
-    );
+      );
+    });
 
     expect(error.advice.nextCommand).toBe("agboss pauses reassign p-1 extra --dry-run");
   });
 
   it("at a terminal the words do not say nothing is asked, and no argument leaves one space", () => {
-    const error = refusal(() =>
-      assertConfirmed(contextOf({}, ["stop"], true), "threads stop", "stops"),
-    );
+    const error = refusal(() => {
+      assertConfirmed(contextOf({}, ["stop"], true), "threads stop", "stops");
+    });
 
     expect(error.message).toBe(
       "agboss threads stop stops: add --dry-run to see what would change, or --yes to do it — see agboss help threads stop",

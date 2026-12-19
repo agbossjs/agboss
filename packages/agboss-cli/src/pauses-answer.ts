@@ -3,7 +3,7 @@ import { textOption, type CommandContext } from "./cli/context.js";
 import { usageError } from "./cli/errors.js";
 import { idArgument, pauseCallerOf } from "./cli/operator-options.js";
 import { cliPendingPausesOf } from "./cli/run-pause.js";
-import { finishedOutputOf, pausedOutputOf, type PausedOutput } from "./cli/run-report.js";
+import { finishedOutputOf, pausedOutputOf } from "./cli/run-report.js";
 import type { Plan } from "./operator/plan.js";
 
 /**
@@ -11,13 +11,11 @@ import type { Plan } from "./operator/plan.js";
  * resumes a pause — the same checks, outputs and exit codes — through the operator surface; no confirmation.
  */
 
-const COMMAND = "pauses";
-
 /** `--decision <json>` or `--reply <text>`: exactly one. */
 function answerOf(
   context: CommandContext,
 ): { readonly decision: unknown } | { readonly reply: string } {
-  const command = `${COMMAND} answer`;
+  const command = "pauses answer";
   const decision = textOption(context.values, "decision");
   const reply = textOption(context.values, "reply");
   if (decision !== undefined && reply !== undefined)
@@ -43,7 +41,7 @@ function answerOf(
 }
 
 export function answered(context: CommandContext): Plan {
-  const command = `${COMMAND} answer`;
+  const command = "pauses answer";
   const pauseId = idArgument(context, command, "pauseId");
   const request = { pauseId, ...answerOf(context) };
   const caller = pauseCallerOf(context, command);

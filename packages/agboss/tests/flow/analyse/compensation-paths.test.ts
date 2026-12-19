@@ -17,6 +17,7 @@ import {
 import { onStart, toAction, toFinish } from "../fixtures/paths.js";
 import type { PathBuilder } from "../../../src/flow/path-builder.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #339 AC2 — a side path after an undoable action reaches a finish only through its undo action,
@@ -41,6 +42,7 @@ function checked(flow: Flow) {
     defaults: { models: { maxTokens: 1000 } },
     name: `trip-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

@@ -54,7 +54,7 @@ export class PublicStarterWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "public-starter-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     publicStart(PublicStarterWorkflowStart)
       .toAction(DraftQuestionAction)
@@ -223,7 +223,7 @@ export const inlineTwiceEdgeFlow = (
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "edge-once-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: sharedEdgeFlow(EdgeOnceStart, EdgeOnceExternalTask),
   providers: [QuestionInbox, EdgeCalls],
 })
@@ -233,7 +233,7 @@ export class EdgeOnceWorkflow {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "edge-twice-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: sharedEdgeFlow(EdgeTwiceStart, EdgeTwiceExternalTask),
   providers: [QuestionInbox, EdgeCalls],
 })

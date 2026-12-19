@@ -3,12 +3,9 @@ import {
   ThreadStatus,
   type AnyTenantApp,
   type CancelOptions,
-  type ExecutionsQuery,
   type ListedPause,
   type PauseCallerOptions,
   type PausesQuery,
-  type ReassignPauseRequest,
-  type SetPauseTimeoutRequest,
   type StopOptions,
 } from "@agboss/core";
 import { builtApplicationOf } from "@agboss/core/internal";
@@ -148,14 +145,6 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     pauseThread: (threadId, options) => app.pause(threadId, options),
     unpauseThread: (threadId, options) => app.unpause(threadId, options),
     getThreadHistory: (threadId, options) => app.getStatusHistory(threadId, options),
-    listExecutions: (query) =>
-      app.listExecutions({ ...query, ...scopeOf(query) } as ExecutionsQuery),
-    getExecution: (executionId, options) => app.getExecution(executionId, options),
-    getAuditLog: (tree) => app.auditLogOf(tree),
-    getOutboundCalls: (tree) => app.outboundCallsOf(tree),
-    getPendingOutboundCalls: (query) => app.pendingOutboundCallsOf(query),
-    recordFeedback: (request) => app.recordFeedback(request),
-    checkHealth: (probe) => (probe === "liveness" ? app.checkLiveness() : app.checkReadiness()),
     close: release,
   };
 }

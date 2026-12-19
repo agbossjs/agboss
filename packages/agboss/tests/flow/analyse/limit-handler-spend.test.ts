@@ -14,7 +14,7 @@ import { Action } from "../../../src/flow/decorators/action.js";
 import { Agent } from "../../../src/flow/decorators/agent.js";
 import { Workflow, type WorkflowOptions } from "../../../src/flow/decorators/workflow.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds, usd } from "../../../src/units/index.js";
+import { seconds, usd, days } from "../../../src/units/index.js";
 import {
   CompanyPickerAgent,
   CompanyReviewWorkflow,
@@ -138,6 +138,7 @@ function checkedWith(side: PathBuilder) {
   @Workflow({
     name: `spend-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })
