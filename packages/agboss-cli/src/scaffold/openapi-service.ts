@@ -1,4 +1,4 @@
-import type { AuthModel } from "./openapi-auth.js";
+import { camelOfVariable, type AuthModel } from "./openapi-auth.js";
 import { access, call, comment, entry, importLine } from "./openapi-format.js";
 import {
   PORT_OF,
@@ -31,10 +31,17 @@ function portSource(api: ApiNames, port: PortSpec): string {
   ].join("\n");
 }
 
+const tokenMethod = (auth: AuthModel): string =>
+  `${camelOfVariable(auth.scheme.replace(/\W+/gu, "_"))}Token`;
+
 /** The line of code that adds one scheme's secret to the request. */
 function authLine(auth: AuthModel): string {
   const secret = `this.config.${auth.key}.reveal()`;
   switch (auth.kind) {
+    case "oauth2":
+      return `    headers.authorization = \`Bearer \${await this.${tokenMethod(auth)}(signal)}\`;`;
+    case "oidc":
+      return "    headers.authorization = `Bearer ${await this.tokens.getBearerToken(signal)}`;";
     case "bearer":
       return `    headers.authorization = \`Bearer \${${secret}}\`;`;
     case "basic":
@@ -47,14 +54,10 @@ function authLine(auth: AuthModel): string {
 }
 
 /** The `@Injectable({ effect, deps?, injectAs })` line, one name per line when it does not fit. */
-function decoratorOf(
-  writes: boolean,
-  auth: readonly AuthModel[],
-  names: readonly string[],
-): string {
+function decoratorOf(writes: boolean, names: readonly string[], deps: readonly string[]): string {
   const options: (readonly [string, string])[] = [
     ["effect", writes ? '"writes-external"' : '"reads"'],
-    ...(auth.length === 0 ? [] : [["deps", "[appEnv]"] as const]),
+    ["deps", `[${deps.join(", ")}]`],
     ["injectAs", `[${names.join(", ")}]`],
   ];
   const oneLine = call(0, "@Injectable", [], options);
@@ -65,18 +68,10 @@ function decoratorOf(
   return ["@Injectable({", ...lines, "})"].join("\n");
 }
 
-const importsOf = (auth: readonly AuthModel[]): string =>
+const importsOf = (): string =>
   [
-    importLine(
-      [
-        "AllowAmbientEffects",
-        ...(auth.length === 0 ? [] : ["type InferEnv"]),
-        "Injectable",
-        "Port",
-      ],
-      "@agboss/core",
-    ),
-    ...(auth.length === 0 ? [] : ['import { appEnv } from "../config/app.env.js";']),
+    importLine(["AllowAmbientEffects", "type InferEnv", "Injectable", "Port"], "@agboss/core"),
+    'import { appEnv } from "../config/app.env.js";',
   ].join("\n");
 
 /** `export class X implements A, B {` — on three lines when it does not fit, as prettier writes it. */
@@ -87,30 +82,107 @@ function headerOf(className: string, names: readonly string[]): string {
     : `export class ${className}\n  implements ${names.join(", ")}\n{`;
 }
 
+/** The port an OpenID Connect scheme's bearer token comes through: the project implements it. */
+const tokenPortSource = (api: ApiNames): string =>
+  [
+    "/** Gives the client the bearer token of the API: the project's own (OpenID Connect, a vault, a cache). */",
+    '@Port({ effect: "reads" })',
+    `export abstract class ${api.port}TokenPort {`,
+    "  abstract getBearerToken(signal?: AbortSignal): Promise<string>;",
+    "}",
+  ].join("\n");
+
+/** The token a client-credentials scheme asks for, kept until shortly before it expires. */
+function oauthMember(auth: AuthModel): string {
+  const oauth = auth.oauth;
+  if (oauth === undefined) return "";
+  const method = tokenMethod(auth);
+  return `
+  private ${method}Cache: { readonly value: string; readonly expiresAt: number } | undefined;
+
+  /** The OAuth 2 client-credentials token of \`${auth.scheme}\`: fetched once, kept until 30 seconds before it expires. */
+  private async ${method}(signal?: AbortSignal): Promise<string> {
+    const cached = this.${method}Cache;
+    if (cached !== undefined && cached.expiresAt > Date.now() + 30_000) return cached.value;
+    const response = await fetch(this.config.${oauth.urlKey}, {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: this.config.${oauth.idKey},
+        client_secret: this.config.${auth.key}.reveal(),
+      }),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new Error(\`token request answered \${String(response.status)}: \${text.slice(0, 200)}\`);
+    }
+    const token = JSON.parse(text) as { access_token: string; expires_in?: number };
+    this.${method}Cache = {
+      value: token.access_token,
+      expiresAt: Date.now() + (token.expires_in ?? 300) * 1000,
+    };
+    return token.access_token;
+  }
+`;
+}
+
+/** What the client reads from the project's environment and from the document, besides its credentials. */
+export interface ApiSettings {
+  /** The document's server URL: the default of `<NAME>_BASE_URL`. */
+  readonly baseUrl: string;
+  /** The key in `appEnv`: `petsBaseUrl`. */
+  readonly baseUrlKey: string;
+  /** The longest a call may take, in milliseconds (`--timeout`). */
+  readonly timeoutMs: number;
+  /** Some operation names its own `security`: a request says which schemes apply. */
+  readonly perOperation: boolean;
+  /** The `// @agboss-openapi {…}` line `--sync` reads (see `openapi-sync/provenance.ts`). */
+  readonly provenance: string;
+}
+
+/** One scheme's line, run only when the request's `auth` list (when it has one) names the scheme. */
+function guarded(auth: AuthModel, perOperation: boolean): string {
+  const line = authLine(auth);
+  return perOperation
+    ? `    if (schemes === undefined || schemes.includes(${JSON.stringify(auth.scheme)})) {\n  ${line}\n    }\n`
+    : `${line}\n`;
+}
+
 export function serviceSource(
   api: ApiNames,
-  baseUrl: string,
+  settings: ApiSettings,
   source: string,
   kinds: ReadonlySet<OperationEffect>,
   auth: readonly AuthModel[],
 ): string {
-  const line = `  readonly baseUrl = ${JSON.stringify(baseUrl)};`;
   const ports = PORTS.filter((port) => [...kinds].some((kind) => PORT_OF[kind] === port.suffix));
   const names = ports.map((port) => `${api.port}${port.suffix}`);
   const writes = ports.some((port) => port.suffix !== "ReadPort");
+  const hasTokens = auth.some((one) => one.kind === "oidc");
+  const tokenPort = `${api.port}TokenPort`;
   return render("openapi/service.ts.tmpl", {
+    provenance: settings.provenance,
     title: api.title,
     source: comment(source),
-    imports: importsOf(auth),
-    ports: ports.map((port) => `\n${portSource(api, port)}\n`).join(""),
+    imports: importsOf(),
+    ports: [
+      ...ports.map((port) => `\n${portSource(api, port)}\n`),
+      ...(hasTokens ? [`\n${tokenPortSource(api)}\n`] : []),
+    ].join(""),
     allowance: JSON.stringify(`Generated OpenAPI HTTP client for ${api.title}`),
-    decorator: decoratorOf(writes, auth, names),
+    decorator: decoratorOf(writes, names, hasTokens ? ["appEnv", tokenPort] : ["appEnv"]),
     header: headerOf(api.className, names),
-    baseUrl: line.length <= WIDTH ? line : `  readonly baseUrl =\n    ${JSON.stringify(baseUrl)};`,
-    constructor:
-      auth.length === 0
-        ? ""
-        : "\n  constructor(private readonly config: InferEnv<typeof appEnv>) {}\n",
-    authorize: auth.map((a) => `${authLine(a)}\n`).join(""),
+    baseUrl: `  private get baseUrl(): string {\n    return this.config.${settings.baseUrlKey};\n  }`,
+    constructor: hasTokens
+      ? `\n  constructor(\n    private readonly config: InferEnv<typeof appEnv>,\n    private readonly tokens: ${tokenPort},\n  ) {}\n${auth.map(oauthMember).join("")}`
+      : `\n  constructor(private readonly config: InferEnv<typeof appEnv>) {}\n${auth.map(oauthMember).join("")}`,
+    schemesField: settings.perOperation
+      ? "  /** The security schemes that apply to this call; none listed: the document's own. */\n  readonly auth?: readonly string[];\n"
+      : "",
+    schemes: settings.perOperation ? "    auth: schemes,\n" : "",
+    timeout: String(settings.timeoutMs),
+    authorize: auth.map((a) => guarded(a, settings.perOperation)).join(""),
   });
 }

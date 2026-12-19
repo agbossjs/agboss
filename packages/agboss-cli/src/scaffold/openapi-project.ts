@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path/posix";
 import { ScaffoldError } from "./errors.js";
+import { envKeysOf, type EnvKey } from "./openapi-env-keys.js";
 import { namesOf, type Names } from "./names.js";
 import { applicationGraph } from "./application-graph.js";
-import type { AuthModel } from "./openapi-auth.js";
+import { secretsOf, type AuthModel } from "./openapi-auth.js";
 import type { OperationEffect } from "./openapi-effect.js";
 import { read } from "./project-files.js";
 import { addImport, addProperty } from "./wire.js";
@@ -76,13 +77,6 @@ export class ${base.pascal}DatabaseStorage {}
 
 const APP_ENV = "config/app.env.ts";
 const TEST_CONFIG = "config/test.config.ts";
-
-/** One key of the application's `defineEnv`, with the `@agboss/core` import it needs. */
-interface EnvKey {
-  readonly key: string;
-  readonly source: string;
-  readonly import: "env" | "secret";
-}
 
 /** The application's `defineEnv` with the keys the API needs (those it has are kept). */
 function withEnvKeys(file: FileToWrite, keys: readonly EnvKey[]): FileToWrite {
@@ -181,24 +175,14 @@ function storageChanges(
 
 /** What the project's other files need for the generated client: its storage, its secrets, its tests' secrets. */
 export interface ProjectNeeds {
+  /** The `<NAME>_BASE_URL` variable, its key in `appEnv` and the document's server URL it defaults to. */
+  readonly baseUrl: { readonly variable: string; readonly key: string; readonly default: string };
   readonly dir: string;
   readonly application: string | undefined;
   readonly auth: readonly AuthModel[];
   readonly kinds: ReadonlySet<OperationEffect>;
   readonly agentPath: string;
   readonly client: { readonly className: string; readonly path: string };
-}
-
-/** The environment keys the client reads: a secret per credential, the SQLite path of a new storage. */
-function envKeysOf(auth: readonly AuthModel[], storage: Names | undefined): EnvKey[] {
-  const secrets = auth.map((a) => ({
-    key: a.key,
-    source: `secret(${JSON.stringify(a.variable)})`,
-    import: "secret" as const,
-  }));
-  if (storage === undefined) return secrets;
-  const source = `env("AGBOSS_SQLITE_PATH", { default: ".agboss/${storage.kebab}.sqlite" })`;
-  return [...secrets, { key: "sqlitePath", source, import: "env" as const }];
 }
 
 /** Files to create and to change in the project besides the API's own: all of it, at once. */
@@ -211,14 +195,17 @@ export function projectChanges(
   const storage = writes
     ? storageChanges(root, dir, needs.application)
     : { create: [], modify: [], base: undefined };
-  const envKeys = envKeysOf(auth, storage.base);
-  const variables = auth.map((a) => a.variable);
+  const envKeys = envKeysOf(auth, storage.base, needs.baseUrl);
+  const variables = secretsOf(auth).flatMap((a) => [
+    a.variable,
+    ...(a.oauth === undefined ? [] : [a.oauth.idVariable]),
+  ]);
   return {
     create: storage.create,
     modify: [
       ...storage.modify,
       ...withClientInAgentTest(root, needs.agentPath, needs.client),
-      ...(envKeys.length === 0 ? [] : [withEnvKeys(read(root, `${dir}/${APP_ENV}`), envKeys)]),
+      withEnvKeys(read(root, `${dir}/${APP_ENV}`), envKeys),
       ...withTestSecrets(root, variables),
       ...withEnvExample(root, [
         ...variables,

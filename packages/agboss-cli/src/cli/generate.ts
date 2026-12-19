@@ -1,4 +1,4 @@
-import { planGenerate } from "../scaffold/generate.js";
+import { planGenerate, type GenerateOptions } from "../scaffold/generate.js";
 import { planTests } from "../scaffold/generate-test.js";
 import { applicationPathOf } from "./application-path.js";
 import type { Changes } from "../scaffold/write.js";
@@ -20,6 +20,8 @@ const GENERATE_OPTIONS = [
   "url",
   "operations",
   "idempotency-header",
+  "timeout",
+  "auth",
   "target",
 ] as const;
 
@@ -28,7 +30,7 @@ async function planOf(
   context: CommandContext,
   kind: string,
   name: string,
-  options: Record<string, string | undefined>,
+  options: GenerateOptions,
 ): Promise<{ readonly plan: Changes; readonly notes: readonly string[] }> {
   if (kind !== "eval-case" && kind !== "ec")
     return { plan: await planGenerate(kind, name, options, context.io.cwd), notes: [] };
@@ -77,12 +79,15 @@ async function plannedBy(context: CommandContext): Promise<Planned> {
       "usage.unknown-option",
       missing ? "--missing belongs to generate test" : `unexpected argument ${more[0] ?? ""}`,
     );
-  const options = Object.fromEntries(
-    GENERATE_OPTIONS.map((option) => [
-      option.replace(/-(\w)/g, (_match, letter: string) => letter.toUpperCase()),
-      textOption(context.values, option),
-    ]),
-  );
+  const options: GenerateOptions = {
+    ...Object.fromEntries(
+      GENERATE_OPTIONS.map((option) => [
+        option.replace(/-(\w)/g, (_match, letter: string) => letter.toUpperCase()),
+        textOption(context.values, option),
+      ]),
+    ),
+    ...(flagOption(context.values, "sync") ? { sync: true } : {}),
+  };
   return planOf(context, kind, name, options);
 }
 
