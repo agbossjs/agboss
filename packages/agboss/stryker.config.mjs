@@ -107,7 +107,7 @@ export const SHARDS = {
   "execution-stream": {
     configFile: "vitest.mutation-execution-stream.config.ts",
     mutate: [
-      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository}.ts",
+      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository,sqlite/sqlite-execution-stream-rows}.ts",
       "src/app/{watch-execution,execution-stream-view,stream-recorder,stream-recording,stream-observer}.ts",
       "src/infrastructure/retention-streams.ts",
       "src/application/stream-recording-setup.ts",

@@ -43,13 +43,16 @@ export async function streamRecordingOf(
     log,
     retention: assembled.executionStreamRetention ?? DEFAULT_STREAM_RETENTION,
     maxEventsPerTree: assembled.maxStreamEventsPerTree,
+    // fail closed: a tree's thread and owner are read or the events are not written (a row with none is one an erasure never finds)
     identityOf: async (tree) => {
       const turn = await records.findByTenantIdAndRunId(tree.tenantId, tree.rootExecutionId);
       const threadId = tree.threadId === "" ? turn?.threadId : tree.threadId;
       const workflow = turn?.workflow ?? tree.workflow;
-      if (threadId === undefined || workflow === "") return { threadId };
-      const owner = await records.threadOwner(workflow, tree.tenantId, threadId);
-      return { threadId, ownerId: owner?.owner };
+      if (threadId === undefined || workflow === "")
+        throw new Error("the thread and the workflow of the tree are not known");
+      const thread = await records.threadOwner(workflow, tree.tenantId, threadId);
+      if (thread === undefined) throw new Error("the thread of the tree is not found");
+      return { threadId, ownerId: thread.owner };
     },
   });
   return { recording, observer: new ExecutionStreamObserver(recording) };

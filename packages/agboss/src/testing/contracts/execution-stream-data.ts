@@ -19,7 +19,10 @@ export const OTHER_ROOT: ExecutionStreamTreeKey = { ...TREE, rootExecutionId: "r
 export const OTHER_TENANT: ExecutionStreamTreeKey = { ...TREE, tenantId: "acme" };
 
 /** What a store is asked for of a tree: its key. */
-export const keyOf = ({ tenantId, rootExecutionId }: ExecutionStreamTreeKey) => ({
+export const keyOf = ({
+  tenantId,
+  rootExecutionId,
+}: ExecutionStreamTreeKey): { readonly tenantId: string; readonly rootExecutionId: string } => ({
   tenantId,
   rootExecutionId,
 });
@@ -34,7 +37,11 @@ export const delta = (tree: ExecutionStreamTreeKey, text: string, at = 0): NewEv
   rootExecutionId: tree.rootExecutionId,
   executionId: tree.rootExecutionId,
   workflow: "desk-workflow",
-  event: { kind: "text-delta", step: { agent: "desk-agent", visit: 1, branch: "b", attempt: 1 }, delta: text },
+  event: {
+    kind: "text-delta",
+    step: { agent: "desk-agent", visit: 1, branch: "b", attempt: 1 },
+    delta: text,
+  },
 });
 
 /** `count` deltas of `tree` named `<prefix>1 …`, in order. */

@@ -9,6 +9,7 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { CliError, tenantOptionOf, usageError } from "../cli/errors.js";
+import { printableDeep } from "../cli/printable.js";
 
 /**
  * `agboss executions watch <executionId> [--tenant <id>] [--after <seq>] [--no-follow]` (#1613): tails the execution's stream —
@@ -91,7 +92,8 @@ function print(context: CommandContext, event: SequencedExecutionEvent): void {
     context.io.stdout.write(`${JSON.stringify(event)}\n`);
     return;
   }
-  const { text, line } = shownOf(event);
+  // text mode: nothing a model or a tool said reaches the terminal as a control (an escape, an OSC, a bell)
+  const { text, line } = shownOf(printableDeep(event));
   if (text !== undefined) context.io.stdout.write(text);
   if (line !== undefined) context.say(line);
 }

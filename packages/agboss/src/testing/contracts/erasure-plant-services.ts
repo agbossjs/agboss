@@ -11,7 +11,6 @@ import { actorOf } from "./erasure-plant-records.js";
 import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.js";
 import { queuedChild } from "./queued-child.js";
 import { fileOf } from "./file-contract-support.js";
-import { streamDelta } from "./execution-stream-data.js";
 
 /**
  * What the erasure contract plants through the stores of a tree's services (#1472): the lease store's fence row, the tree's
@@ -75,19 +74,6 @@ export async function plantChildQueue(
     status: ExecutionRecordStatus.Failed,
     failure: JSON.stringify({ message: ledger.of(subject, "childQueue.failure") }),
   });
-}
-
-/** A text delta of the tree's stream: what a model said, as the stream keeps it. */
-export async function plantExecutionStream(
-  stores: ErasureStores,
-  subject: Subject,
-  ledger: CanaryLedger,
-): Promise<void> {
-  await stores.executionStreams?.appendBatch(
-    { ...treeOf(subject), threadId: subject.threadId, ownerId: subject.ownerId },
-    [streamDelta(subject, ledger.of(subject, "executionStreams.event"))],
-    { maxEventsPerTree: 100 },
-  );
 }
 
 /** The mesh request's answer. */

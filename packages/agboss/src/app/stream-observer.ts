@@ -43,8 +43,9 @@ export class ExecutionStreamObserver implements ExecutionObserver {
   constructor(private readonly recording: StreamRecording) {}
 
   async #record(event: ExecutionEvent, timeline: ExecutionTimelineEvent): Promise<void> {
-    const recorder = await this.recording.recorderOf(treeOf(event));
-    recorder.record({
+    // a tree whose identity cannot be read is not recorded (told once by the recording), and the observer hook does not fail
+    const recorder = await this.recording.recorderOf(treeOf(event)).catch(() => undefined);
+    recorder?.record({
       at: this.recording.clock.now().toISOString(),
       tenantId: event.tenantId,
       rootExecutionId: event.rootExecutionId,
@@ -185,13 +186,15 @@ export class ExecutionStreamObserver implements ExecutionObserver {
   }
 
   async onExecutionLeaseTakeover(event: ExecutionLeaseTakeoverEvent): Promise<void> {
-    const recorder = await this.recording.recorderOf({
-      tenantId: event.tenantId,
-      rootExecutionId: event.rootExecutionId,
-      threadId: "",
-      workflow: "",
-    });
-    recorder.record({
+    const recorder = await this.recording
+      .recorderOf({
+        tenantId: event.tenantId,
+        rootExecutionId: event.rootExecutionId,
+        threadId: "",
+        workflow: "",
+      })
+      .catch(() => undefined);
+    recorder?.record({
       at: this.recording.clock.now().toISOString(),
       tenantId: event.tenantId,
       rootExecutionId: event.rootExecutionId,

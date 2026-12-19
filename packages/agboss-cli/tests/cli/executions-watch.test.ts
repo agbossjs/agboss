@@ -51,6 +51,32 @@ beforeAll(async () => {
     ],
     { maxEventsPerTree: 1000, isTerminal: true },
   );
+  // a stranger's words: a model's text and a tool's name that carry terminal controls
+  await opened.streams.appendBatch(
+    { ...TREE, rootExecutionId: "e2" },
+    [
+      {
+        ...eventOf(
+          {
+            kind: "text-delta",
+            step,
+            delta: "ok\u001b[2J\u001b]52;c;Zm9v\u0007 \r\u009b31m end\n",
+          },
+          1,
+        ),
+        rootExecutionId: "e2",
+      },
+      {
+        ...eventOf({ kind: "tool-call", step, tool: "evil\u001b]8;;http://x\u0007tool" }, 2),
+        rootExecutionId: "e2",
+      },
+      {
+        ...eventOf({ kind: "execution-ended", status: "failed", errorCode: "x\u001b[31m" }, 3),
+        rootExecutionId: "e2",
+      },
+    ],
+    { maxEventsPerTree: 1000, isTerminal: true },
+  );
   await opened.close();
 });
 
@@ -89,6 +115,53 @@ describe("agboss executions watch (#1613 AC4)", () => {
     expect(call.stdout).toContain("Refund done.");
     expect(call.stdout).toContain("started eval-desk-workflow");
     expect(call.stdout).toContain("ended: finished");
+  });
+
+  it("AC4: text mode never writes a terminal control a model or a tool said: an escape, an OSC, a bell, a carriage return, a C1 control", async () => {
+    const call = await agboss(
+      [
+        "executions",
+        "watch",
+        "e2",
+        "--tenant",
+        "acme",
+        "--application",
+        APPLICATION,
+        "--no-follow",
+      ],
+      CWD,
+      ENV,
+    );
+
+    expect(call.code).toBe(0);
+    for (const control of ["\u001b", "\u0007", "\r", "\u009b"]) {
+      expect(call.stdout).not.toContain(control);
+      expect(call.stderr).not.toContain(control);
+    }
+    expect(call.stdout).toContain("ok\\x1b[2J\\x1b]52;c;Zm9v\\x07 \\x0d\\x9b31m end\n");
+    expect(call.stdout).toContain("tool evil\\x1b]8;;http://x\\x07tool");
+    expect(call.stdout).toContain("(x\\x1b[31m)");
+  });
+
+  it("AC4: --json is JSON, in which the controls are escapes already", async () => {
+    const call = await agboss(
+      [
+        "executions",
+        "watch",
+        "e2",
+        "--tenant",
+        "acme",
+        "--application",
+        APPLICATION,
+        "--no-follow",
+        "--json",
+      ],
+      CWD,
+      ENV,
+    );
+
+    expect(call.stdout).not.toContain("\u001b");
+    expect(JSON.parse(call.stdout.split("\n")[0] ?? "{}")).toMatchObject({ sequence: 1 });
   });
 
   it("AC4: an unknown execution is execution.unknown-execution", async () => {

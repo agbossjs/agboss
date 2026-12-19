@@ -4,7 +4,7 @@ import type { ContractCase } from "./define.js";
 import { capped, deltas, keyOf, ROOMY, textOf, TREE } from "./execution-stream-data.js";
 
 /** The ring buffer of a tree's stream (#1613): the newest `maxEventsPerTree` events, and where they begin. */
-export const executionStreamRingCases = (): readonly ContractCase<ExecutionStreamRepository>[] => [
+const RING_FIRST: readonly ContractCase<ExecutionStreamRepository>[] = [
   {
     name: "a stream within its cap keeps every event and begins at 1",
     run: async ({ first }) => {
@@ -29,6 +29,9 @@ export const executionStreamRingCases = (): readonly ContractCase<ExecutionStrea
       expect(slice?.events.map(textOf)).toEqual(["d8", "d9", "d10", "d11", "d12"]);
     },
   },
+];
+
+const RING_REST: readonly ContractCase<ExecutionStreamRepository>[] = [
   {
     name: "the trim follows each batch: a cursor inside the trimmed part gets the newest events and the new beginning",
     run: async ({ first, second }) => {
@@ -65,4 +68,9 @@ export const executionStreamRingCases = (): readonly ContractCase<ExecutionStrea
       expect(slice?.events.map((event) => event.sequence)).toEqual([5, 6, 7]);
     },
   },
+];
+
+export const executionStreamRingCases = (): readonly ContractCase<ExecutionStreamRepository>[] => [
+  ...RING_FIRST,
+  ...RING_REST,
 ];

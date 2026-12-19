@@ -42,8 +42,15 @@ export interface RecordedTree {
   readonly workflow: string;
 }
 
+/** How often the identity of a tree is asked for before the events of it are given up on (they are asked again with the next event). */
+const IDENTITY_TRIES = 3;
+
+/** Of the events waiting for a recorder, how many are kept: more are dropped, not held for ever. */
+export const BUFFER_LIMIT = 2000;
+
 export class StreamRecording {
   readonly #recorders = new Map<string, Promise<StreamRecorder>>();
+  readonly #isReported = new Set<string>();
 
   constructor(private readonly parts: StreamRecordingParts) {}
 
@@ -51,23 +58,45 @@ export class StreamRecording {
     return this.parts.clock;
   }
 
-  /** The recorder of a tree on this instance, made on the first event. */
+  /**
+   * The recorder of a tree on this instance, made on the first event — once the tree's thread and owner are known: a row
+   * written without them is one an erasure of the owner or of the thread could not find. When they cannot be read the
+   * events are not written (the recorder is asked for again with the next one), and it is told once per tree (`stream.persist-failed`).
+   */
   recorderOf(tree: RecordedTree): Promise<StreamRecorder> {
     const key = `${tree.tenantId}\u0000${tree.rootExecutionId}`;
     const found = this.#recorders.get(key);
     if (found !== undefined) return found;
-    const made = this.#made(tree);
+    const made = this.#made(tree).catch((error: unknown) => {
+      this.#recorders.delete(key);
+      this.#report(key, tree, error);
+      throw error;
+    });
     this.#recorders.set(key, made);
     return made;
   }
 
+  async #identityOf(
+    tree: RecordedTree,
+  ): Promise<{ readonly threadId: string; readonly ownerId: string | undefined }> {
+    let failure: unknown;
+    for (let attempt = 0; attempt < IDENTITY_TRIES; attempt += 1) {
+      try {
+        const known = await this.parts.identityOf(tree);
+        const threadId = tree.threadId === "" ? known.threadId : tree.threadId;
+        if (threadId === undefined || threadId === "")
+          throw new Error("the thread of the tree is not known");
+        return { threadId, ownerId: known.ownerId };
+      } catch (error) {
+        failure = error;
+      }
+    }
+    throw failure;
+  }
+
   async #made(tree: RecordedTree): Promise<StreamRecorder> {
     const { tenantId, rootExecutionId } = tree;
-    const known = await this.parts
-      .identityOf(tree)
-      .catch((): { threadId?: string; ownerId?: string } => ({}));
-    const threadId = tree.threadId === "" ? (known.threadId ?? "") : tree.threadId;
-    const { ownerId } = known;
+    const { threadId, ownerId } = await this.#identityOf(tree);
     const { retention } = this.parts;
     return new StreamRecorder({
       streams: this.parts.streams,
@@ -79,10 +108,21 @@ export class StreamRecording {
     });
   }
 
+  #report(key: string, tree: RecordedTree, error: unknown): void {
+    if (this.#isReported.has(key)) return;
+    this.#isReported.add(key);
+    const kind = error instanceof Error ? error.name : typeof error;
+    this.parts.log?.warn(
+      "stream.persist-failed",
+      `the execution stream of a tree could not be written (${kind}: the tree's thread and owner are not known): its events are not recorded until they are - said once per tree`,
+      { executionId: tree.rootExecutionId, tenantId: tree.tenantId },
+    );
+  }
+
   /** The tree's events written and the recorder let go: a paused or ended tree keeps no recorder in memory. */
   async closed(tree: RecordedTree): Promise<void> {
     const key = `${tree.tenantId}\u0000${tree.rootExecutionId}`;
-    const recorder = await this.#recorders.get(key);
+    const recorder = await this.#recorders.get(key)?.catch(() => undefined);
     this.#recorders.delete(key);
     await recorder?.flush();
   }
@@ -102,18 +142,32 @@ class RecordingTap implements StreamTap {
   #buffered: RecordedEvent[] = [];
   #busy: Promise<void> = Promise.resolve();
 
+  #isConnecting = false;
+
   constructor(
     private readonly recording: StreamRecording,
     private readonly tree: RecordedTree,
     private readonly mask: ObservabilityMask,
   ) {
-    void recording.recorderOf(tree).then(
-      (recorder) => {
-        this.#recorder = recorder;
-        for (const event of this.#buffered.splice(0)) recorder.record(event);
-      },
-      () => undefined,
-    );
+    this.#connect();
+  }
+
+  /** Asks for the tree's recorder; one that could not be made is asked for again at the next event. */
+  #connect(): void {
+    if (this.#isConnecting || this.#recorder !== undefined) return;
+    this.#isConnecting = true;
+    void this.recording
+      .recorderOf(this.tree)
+      .then(
+        (recorder) => {
+          this.#recorder = recorder;
+          for (const event of this.#buffered.splice(0)) recorder.record(event);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        this.#isConnecting = false;
+      });
   }
 
   /** The event is the recorder's now, or once it is made: a run never waits for a store. */
@@ -126,8 +180,13 @@ class RecordingTap implements StreamTap {
       workflow: this.tree.workflow,
       event,
     };
-    if (this.#recorder === undefined) this.#buffered.push(recorded);
-    else this.#recorder.record(recorded);
+    if (this.#recorder !== undefined) {
+      this.#recorder.record(recorded);
+      return;
+    }
+    // the tree's identity is not known yet: the events wait for it, a few of them — never written without it
+    if (this.#buffered.length < BUFFER_LIMIT) this.#buffered.push(recorded);
+    this.#connect();
   }
 
   /** `work` once the text still being masked is out; a failure is never the run's. */

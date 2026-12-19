@@ -122,13 +122,12 @@ export function erasedExecutionStreams(
 ): StoreErasure {
   const isIn = inScopeOf(database, scope);
   const gone = [...database.executionStreams].filter(([, stream]) => isIn(stream.key));
-  let events = 0;
-  for (const [key, stream] of gone) {
-    events += stream.events.length;
+  for (const [key] of gone) {
     database.executionStreams.delete(key);
     // a reader waiting on the tree learns it was erased: its next read is refused
     for (const wake of database.executionStreamWatchers.get(key) ?? []) wake();
   }
+  const events = gone.reduce((sum, [, stream]) => sum + stream.events.length, 0);
   return {
     ...none(),
     erased: { execution_stream_heads: gone.length, execution_stream_events: events },

@@ -9,9 +9,9 @@ import {
 import { plantPauses, plantRecords } from "./erasure-plant-records.js";
 import { plantPolledPause } from "./erasure-plant-polls.js";
 import { plantSteer } from "./erasure-plant-steer.js";
+import { plantExecutionStream } from "./erasure-plant-stream.js";
 import {
   plantChildQueue,
-  plantExecutionStream,
   plantHistory,
   plantLeases,
   plantMessages,
