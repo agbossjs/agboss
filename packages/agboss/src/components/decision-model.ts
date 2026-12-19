@@ -1,4 +1,6 @@
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
+import { assertMaskable } from "../pii/decision-media-guard.js";
+import { modelReadingNow } from "../pii/model-boundary.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
@@ -78,6 +80,8 @@ export class LiveDecisionModel extends DecisionModel {
     if (this.service === undefined) {
       throw new TypeError(`${this.consumer}: this application has no model gateway for decisions`);
     }
+    // under the agent's PII policies bytes that cannot be masked do not leave (#1703)
+    if (modelReadingNow() !== undefined) assertMaskable(request);
     // a tool's `maxModelCalls` (#1462): the call past it is refused before any request
     takeModelCall();
     // an exhausted budget (or a cancel) aborts the execution's signal: no request is made after it

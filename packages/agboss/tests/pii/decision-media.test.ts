@@ -1,0 +1,214 @@
+/**
+ * #1703 AC5 (security, fail closed): under PII policies an audio, a video, a file (and an image of
+ * a kind PII has no exemption for) cannot be masked, so it reaches a decision model only where a
+ * file view already let its bytes through; any other is refused before the call. Without policies
+ * nothing changes.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { DecisionError } from "../../src/core/error-families/decision-errors.js";
+import { LiveDecisionModel, type DecisionService } from "../../src/components/decision-model.js";
+import type { FilePiece } from "../../src/files/file-pieces.js";
+import { inToolCallFrame, runInFrame } from "../../src/flow/context/frame.js";
+import { ZERO_USAGE } from "../../src/finops/usage.js";
+import { meteredModel } from "../../src/graph/agent-loop/judge-model.js";
+import { JudgeReading } from "../../src/graph/agent-loop/judge-reading.js";
+import { Decision } from "../../src/index.js";
+import { ModelKind } from "../../src/llm/decision-errors.js";
+import { assertMaskable } from "../../src/pii/decision-media-guard.js";
+import { withModelReading, type ModelReadingMask } from "../../src/pii/model-boundary.js";
+import { testExecutionContext } from "../../src/testing/index.js";
+import { usageRecord } from "../helpers.js";
+
+const B64 = "QUJD";
+const AUDIO = Decision.audio(`data:audio/wav;base64,${B64}`);
+const VIDEO = Decision.video(`data:video/mp4;base64,${B64}`);
+const FILE = Decision.file(`data:application/pdf;base64,${B64}`, "a.pdf");
+const GIF = Decision.image(`data:image/gif;base64,${B64}`);
+const PNG = Decision.image(`data:image/png;base64,${B64}`);
+const questions = { q: Decision.boolean("Is it?") };
+
+/** `request` as a call that asserts it can be masked. */
+const maskable = (request: unknown, allowed?: ReadonlySet<string>) => (): void => {
+  assertMaskable(request, allowed);
+};
+
+const mask: ModelReadingMask = (texts) => Promise.resolve({ texts, tokens: {}, usage: [] });
+
+describe("AC5: bytes that cannot be masked are refused under PII policies", () => {
+  it.each([
+    ["an audio", AUDIO, "audio/wav"],
+    ["a video", VIDEO, "video/mp4"],
+    ["a file", FILE, "application/pdf"],
+    ["an image PII has no exemption for", GIF, "image/gif"],
+  ])("%s is refused before the call, naming its media type", (_, part, mediaType) => {
+    const refusal = (): void => {
+      assertMaskable({ state: ["text", part], questions });
+    };
+
+    expect(refusal).toThrow(DecisionError.InvalidRequest);
+    expect(refusal).toThrow(mediaType);
+    expect(refusal).toThrow(/cannot be masked/u);
+  });
+
+  it("a part nested in a JSON state is refused as well: nothing is passed on as text either", () => {
+    expect(() => {
+      assertMaskable({ state: { deep: [{ more: AUDIO }] }, questions });
+    }).toThrow(DecisionError.InvalidRequest);
+  });
+
+  it("a media part given by an address is refused, never fetched or passed", () => {
+    const address = { type: "video_url", video_url: { url: "https://x.test/a.mp4" } };
+
+    expect(maskable({ state: [address], questions })).toThrow(/unknown|x\.test|cannot/u);
+  });
+
+  it("png, jpeg and webp images keep today's rule: passed as they are", () => {
+    expect(maskable({ state: ["t", PNG], questions })).not.toThrow();
+  });
+
+  it("text that names a media type, and an object of another shape, is no media part", () => {
+    const state = [
+      "a file of type input_audio",
+      { type: "file", name: "x" },
+      { type: "video_url" },
+    ];
+
+    expect(maskable({ state, questions })).not.toThrow();
+  });
+
+  it("a part whose payload is allowed (a piece of a file a view let through) passes; others still do not", () => {
+    const allowed = new Set([`data:application/pdf;base64,${B64}`, B64]);
+
+    expect(maskable({ state: [AUDIO, FILE], questions }, allowed)).not.toThrow();
+    expect(maskable({ state: [VIDEO], questions }, allowed)).toThrow(DecisionError.InvalidRequest);
+  });
+});
+
+describe("AC5: the judge's reading refuses before it masks, and passes the allowed bytes untouched", () => {
+  it("an unallowed audio is refused", async () => {
+    const reading = new JudgeReading(mask);
+
+    await expect(reading.request({ state: ["t", AUDIO], questions })).rejects.toBeInstanceOf(
+      DecisionError.InvalidRequest,
+    );
+  });
+
+  it("an allowed audio and file go on as they are, the text around them is masked", async () => {
+    const reading = new JudgeReading(async (texts) => ({
+      texts: texts.map((text) => text.replaceAll("secret", "<x>")),
+      tokens: {},
+      usage: [],
+    }));
+
+    const request = await reading.request(
+      { state: ["a secret", AUDIO, FILE], questions },
+      new Set([B64, `data:application/pdf;base64,${B64}`]),
+    );
+
+    expect(request.state).toEqual(["a <x>", AUDIO, FILE]);
+  });
+});
+
+describe("AC5: a judge's decide under PII policies (meteredModel)", () => {
+  const piece = (kind: "audio" | "file"): FilePiece =>
+    kind === "audio"
+      ? { kind: "audio", mediaType: "audio/wav", data: B64 }
+      : { kind: "file", mediaType: "application/pdf", data: B64, filename: "a.pdf" };
+
+  const judgeOf = (
+    decide: ReturnType<typeof vi.fn>,
+    withMask: ModelReadingMask | undefined,
+    pieces: readonly FilePiece[],
+  ) =>
+    meteredModel(
+      { name: "grounded", binding: { kind: ModelKind.Decisions, model: "m", decide } as never },
+      [],
+      withMask,
+      pieces,
+    );
+  const answering = () =>
+    vi.fn(() => Promise.resolve({ answers: {}, usage: usageRecord("decide", 0) }));
+
+  it("a hand-built audio is refused before the model is asked", async () => {
+    const decide = answering();
+
+    await expect(
+      judgeOf(decide, mask, []).decide({ state: ["t", AUDIO], questions }),
+    ).rejects.toBeInstanceOf(DecisionError.InvalidRequest);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("the pieces of the files a view let through reach the model, as their wire parts", async () => {
+    const decide = answering();
+
+    await judgeOf(decide, mask, [piece("audio"), piece("file")]).decide({ state: "t", questions });
+
+    expect(decide).toHaveBeenCalledOnce();
+    expect(decide.mock.calls[0]?.[0]).toMatchObject({
+      state: [
+        "t",
+        { type: "input_audio", input_audio: { data: B64, format: "wav" } },
+        { type: "file", file: { filename: "a.pdf" } },
+      ],
+    });
+  });
+
+  it("without PII policies nothing changes: a hand-built audio goes to the model", async () => {
+    const decide = answering();
+
+    await judgeOf(decide, undefined, []).decide({ state: ["t", AUDIO, VIDEO, FILE], questions });
+
+    expect(decide.mock.calls[0]?.[0]).toMatchObject({ state: ["t", AUDIO, VIDEO, FILE] });
+  });
+});
+
+describe("AC5: a DecisionModel asked inside a tool of an agent with PII policies", () => {
+  const frameOf = () => {
+    const agent = testExecutionContext({ executionId: "exec-1" });
+    const { executionId, threadId, ownerId, workflow, tenant } = agent;
+    return {
+      execution: {
+        executionId,
+        threadId,
+        ownerId,
+        signal: agent.signal,
+        workflow,
+        tenant,
+        values: {},
+      },
+      step: agent.step,
+    };
+  };
+  const ask = (service: DecisionService, state: unknown, reading: ModelReadingMask | undefined) =>
+    withModelReading(reading, () =>
+      runInFrame(frameOf(), () =>
+        inToolCallFrame("call_1", { reportUsage: vi.fn() }, () =>
+          new LiveDecisionModel("tool:x", service).decide({ state: state as never, questions }),
+        ),
+      ),
+    );
+  const service = () =>
+    vi.fn<DecisionService>(() =>
+      Promise.resolve({
+        answers: { q: { type: "boolean", probability: 0.9 } },
+        usage: { ...usageRecord("decision:x", 0), ...ZERO_USAGE },
+      }),
+    );
+
+  it("a media part is refused before the service is asked", async () => {
+    const asked = service();
+
+    await expect(ask(asked, ["t", VIDEO], mask)).rejects.toBeInstanceOf(
+      DecisionError.InvalidRequest,
+    );
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("without policies the media goes as it is", async () => {
+    const asked = service();
+
+    await ask(asked, ["t", VIDEO], undefined);
+
+    expect(asked).toHaveBeenCalledOnce();
+  });
+});

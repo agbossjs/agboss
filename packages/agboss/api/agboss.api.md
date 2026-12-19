@@ -2643,10 +2643,24 @@ export const Decision: {
     }) => BooleanQuestion;
     readonly score: (instructions: string, levels: readonly string[]) => ScoreQuestion;
     readonly image: (dataUrl: string, detail?: ImageDetail) => DecisionImage;
+    readonly audio: (dataUrl: string) => DecisionAudio;
+    readonly video: (dataUrl: string) => DecisionVideo;
+    readonly file: (dataUrl: string, filename: string) => DecisionFile;
 };
 
 // @public (undocumented)
 export type DecisionAnswer = ChoiceAnswer | BooleanAnswer | ScoreAnswer;
+
+// @public
+export interface DecisionAudio {
+    // (undocumented)
+    readonly input_audio: {
+        readonly data: string;
+        readonly format: string;
+    };
+    // (undocumented)
+    readonly type: "input_audio";
+}
 
 // @public
 export type DecisionError = DecisionError.InvalidRequest | DecisionError.InvalidResponse;
@@ -2672,6 +2686,17 @@ export enum DecisionErrorKind {
 }
 
 // @public
+export interface DecisionFile {
+    // (undocumented)
+    readonly file: {
+        readonly file_data: string;
+        readonly filename: string;
+    };
+    // (undocumented)
+    readonly type: "file";
+}
+
+// @public
 export interface DecisionImage {
     // (undocumented)
     readonly image_url: {
@@ -2693,6 +2718,9 @@ export interface DecisionModelOptions {
     readonly model?: string;
     readonly modelProvider?: Class;
 }
+
+// @public
+export type DecisionPart = string | DecisionImage | DecisionAudio | DecisionVideo | DecisionFile;
 
 // @public (undocumented)
 export type DecisionQuestion = ChoiceQuestion | BooleanQuestion | ScoreQuestion;
@@ -2717,7 +2745,17 @@ export interface DecisionResumeRequest {
 }
 
 // @public
-export type DecisionState = string | Readonly<Record<string, unknown>> | readonly (string | DecisionImage)[];
+export type DecisionState = string | Readonly<Record<string, unknown>> | readonly DecisionPart[];
+
+// @public
+export interface DecisionVideo {
+    // (undocumented)
+    readonly type: "video_url";
+    // (undocumented)
+    readonly video_url: {
+        readonly url: string;
+    };
+}
 
 // @public
 type DeclarativeJudgeClass<C extends Class> = C & ("judge" extends keyof InstanceType<C> ? never : unknown);
@@ -6551,9 +6589,6 @@ export interface MaskPartAction {
     // (undocumented)
     readonly part: PiiPartOptions;
 }
-
-// @public
-export const MAX_DECISION_QUESTIONS = 200;
 
 // @public
 export interface MaxItemsOptions {
@@ -13305,6 +13340,12 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "clearWindow".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "input_audio".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "video_url".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "file".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Auto".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Low".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "High".

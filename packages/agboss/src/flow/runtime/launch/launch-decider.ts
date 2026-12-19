@@ -118,7 +118,7 @@ async function decideOnDecisionModel(
   );
   try {
     const text = `${request.instructions}\n\n${request.input}`;
-    const state = decisionStateWith(text, request.pieces ?? [], { caller: voice.caller, model });
+    const state = decisionStateWith(text, request.pieces ?? []);
     const { caller } = voice;
     const outcome = await gateway.decide({
       caller,

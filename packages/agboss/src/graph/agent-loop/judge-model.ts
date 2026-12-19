@@ -1,7 +1,7 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { HumanMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
 import { chatMessagesOf, type ModelMessage } from "../../models/messages.js";
-import { decisionStateWith } from "../../files/decision-parts.js";
+import { decisionStateWith, mediaPayloadsOf } from "../../files/decision-parts.js";
 import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
 import type { JudgeModelCalls } from "../../components/judge-call.js";
 import { recordUsage, type UsageRecord } from "../../finops/usage.js";
@@ -99,12 +99,10 @@ function decideOf(
     const reading = mask === undefined ? undefined : await judgeReadingOf(mask);
     const asked = {
       ...request,
-      state: decisionStateWith(request.state, pieces, {
-        caller: judgeCaller(judge),
-        model: binding.model,
-      }),
+      state: decisionStateWith(request.state, pieces),
     };
-    const sent = reading === undefined ? asked : await reading.request(asked);
+    const sent =
+      reading === undefined ? asked : await reading.request(asked, mediaPayloadsOf(pieces));
     spent.push(...(reading?.usage ?? []));
     const outcome = await binding.decide(sent).catch((error: unknown) => {
       const billed = decisionSpendOf(error);

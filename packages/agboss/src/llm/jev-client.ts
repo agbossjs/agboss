@@ -1,3 +1,4 @@
+import { DecisionError } from "../core/error-families/decision-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import { timeoutError, timeoutOn } from "../infrastructure/clock.js";
 import { seconds, type Milliseconds } from "../units/index.js";
@@ -100,6 +101,24 @@ function errorOf(body: string): unknown {
   }
 }
 
+/** The statuses by which a provider refuses the request itself: bad, too large, not processable. */
+const REFUSAL_STATUSES: readonly number[] = [400, 413, 422];
+
+/** The longest run of base64 an error's message keeps: past it the provider echoed bytes of the state. */
+const ECHOED_BYTES = /[A-Za-z0-9+/=]{128,}/gu;
+
+/**
+ * The provider's own words of a refusal: its JSON `error.message`, else its body. Bytes of the state
+ * it echoes and the key it was called with are left out.
+ */
+function providerMessageOf(body: string, key: string | undefined): string {
+  const error = errorOf(body);
+  const message = isRecord(error) ? error.message : undefined;
+  const text = typeof message === "string" ? message : body;
+  const withoutKey = key === undefined || key === "" ? text : text.replaceAll(key, "[key]");
+  return withoutKey.replace(ECHOED_BYTES, "[bytes]");
+}
+
 export function jevDecisionsUrl(baseUrl: string, path = "/alpha/decisions"): string {
   return `${baseUrl.replace(/\/v1\/?$/, "")}${path}`;
 }
@@ -136,6 +155,13 @@ export function createJevClient(
       });
       if (!response.ok) {
         const body = await response.text();
+        // a refusal of the request itself is the provider's limit speaking: its status and words, typed
+        if (REFUSAL_STATUSES.includes(response.status)) {
+          throw new DecisionError.InvalidRequest({
+            message: `Decisions API ${String(response.status)}: ${providerMessageOf(body, key)}`,
+            details: { status: response.status },
+          });
+        }
         throw new JevApiError(`Decisions API ${String(response.status)}: ${body}`, {
           status: response.status,
           body,

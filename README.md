@@ -1097,11 +1097,25 @@ model of OpenRouter's Decisions API: `typesafe/jev-1.13`, `openai/gpt-6-luna-dec
 `inception/mercury-decide` (`DECISION_MODELS`; a provider with a `DecisionsDriver` serves them).
 Questions come from `Decision.boolean` (yes/no → `probability` = P(yes)), `Decision.choice` (→ `choice`,
 `probabilities`, `confidence`) and `Decision.score` (levels lowest first → `score` = the level's index);
-the answers are typed by them. `state` is a text, a JSON object, or text and image parts
-(`Decision.image(dataUrl)` — png/jpeg/webp data URLs; Luna, pplx-decider and Clef read images).
+the answers are typed by them. `state` is a text, a JSON object, or text and media parts: `Decision.image(dataUrl)`,
+`Decision.audio(dataUrl)` (sent as `input_audio`, raw base64 and the media type's format),
+`Decision.video(dataUrl)` (`video_url`) and `Decision.file(dataUrl, filename)` (`file`) — base64 data
+URLs only, never an address. **The provider decides the limits.** The language limits no question count,
+no image, audio or video count, size, duration or media type, and splits nothing into several calls: the
+request goes as asked. What the provider refuses (a 400, 413 or 422: too many questions, a clip too
+long, a format it does not take) is `DecisionError.InvalidRequest` (`model.decision.invalid-request`) with the
+provider's status (`details.status`) and its own words; what it echoes of your state and the key are
+left out of the message. Only the structure is checked before the call: at least one question, at
+least 2 options or levels, a valid data URL. An answer that does not fit its question fails with
+`model.decision.invalid-response`.
 
-At most 200 questions per call; an answer that does not fit its question fails with
-`model.decision.invalid-response`. `decide` on a chat model or `invoke` on a decision model throws
+Under a `@PiiPolicy` PII reads text, never bytes: an audio, a video, a file and an image of a kind other
+than png, jpeg or webp cannot be masked, so a decision's state holding one is refused before the call
+(`DecisionError.InvalidRequest`), fail closed. The pieces of the agent's files that a file view
+already let through (`FileView.Original` where every policy says `AllowOriginal`) are the exception.
+Without a policy nothing changes.
+
+`decide` on a chat model or `invoke` on a decision model throws
 `ConfigError.ModelKind` (`config.model-kind`).
 
 <!-- snippet-context
