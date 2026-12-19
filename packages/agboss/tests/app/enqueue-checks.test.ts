@@ -432,6 +432,7 @@ class RecordsWithoutBuilds extends InMemoryExecutionRecordRepository {
 
 const legacy = readerApplication({ providers: [RecordsWithoutBuilds, EnqueueFiles] });
 const legacyTest = testWith(legacy.Application, api);
+const legacyRuns = testWith(legacy.Application);
 
 describe("#1614 AC2: an instance whose record store keeps no builds", () => {
   legacyTest("AC2: queues a root with no build to name, and stamps none", async ({ app }) => {
@@ -467,6 +468,30 @@ describe("#1614 AC2: the queued record of a root", () => {
         steps: [],
       });
       expect(Number(record?.costUsd)).toBe(0);
+    },
+  );
+});
+
+describe("#1614 AC2: a queued root on a store that keeps no builds", () => {
+  legacyRuns(
+    "AC2: is run by the worker and answered: the build it ran under is none to name",
+    async ({ app, mockModel }) => {
+      mockModel(legacy.Agent).thenReturnAlways(replyWith("ok"));
+      await app.ready();
+
+      const queued = await app.enqueue(legacy.Start, bundle(1) as never);
+
+      await expect
+        .poll(
+          async () =>
+            (
+              await app
+                .resolve(ExecutionRecordRepository)
+                .findByTenantIdAndRunId("default", queued.executionId)
+            )?.status,
+          { timeout: 8000 },
+        )
+        .toBe("answered");
     },
   );
 });

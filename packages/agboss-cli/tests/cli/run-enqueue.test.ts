@@ -4,7 +4,7 @@
  * execution role on the same stores, and a worker claims what was queued and finishes it.
  */
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -136,5 +136,27 @@ describe("#1614 AC5: agboss dev --role", () => {
       "worker",
     ]);
     expect(() => roleOption(of("boss"))).toThrow(/all, ingress, api, worker.*"boss"/);
+  });
+});
+
+describe("#1614 AC5: the instance of agboss dev", () => {
+  it("AC5: closing it releases the project state it held and leaves no descriptor open; --ephemeral holds none", async () => {
+    const cwd = project();
+    const open = (): number => readdirSync("/dev/fd").length;
+    const before = open();
+
+    const kept = await startedInstance(contextOf(cwd, { application: APP }), ExecutionRole.Api);
+    const held = open();
+    await kept.close();
+
+    expect(held).toBeGreaterThan(before);
+    expect(open()).toBe(before);
+
+    const ephemeral = await startedInstance(
+      contextOf(cwd, { application: APP, ephemeral: true }),
+      ExecutionRole.Api,
+    );
+    await ephemeral.close();
+    expect(open()).toBe(before);
   });
 });
