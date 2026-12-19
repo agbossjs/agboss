@@ -1,0 +1,132 @@
+/** `agboss executions feedback | export | stats` (#1624): the kept executions appended to, written out and summarised. */
+import type { ExitCodeDoc, LeafCommandSpec } from "./command-spec.js";
+import { EXIT } from "./command-spec.js";
+import { APPLICATION, flag, PROFILE_OPTIONS, text, type OptionSpec } from "./options.js";
+import { OPERATOR_BASE, TENANT } from "./operator-options.js";
+
+/** What a read of the kept executions exits with: records the application does not keep are a language problem (#401). */
+export const READ_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
+  EXIT.ok,
+  EXIT.usage,
+  {
+    code: 3,
+    meaning:
+      "records.not-kept (the application keeps no execution records: set @Application({ retention: { executionRecords } })) or records.not-found",
+  },
+];
+
+/** The options of `export` and `stats`, exactly as they were before the command had subcommands (0.1.3). */
+const EXPORT_STATS_OPTIONS: readonly OptionSpec[] = [
+  APPLICATION,
+  text("tenant", "<id>", "the tenant whose records to export"),
+  flag("all-tenants", "every tenant's records (instead of --tenant)"),
+  text(
+    "out",
+    "<file.jsonl>",
+    "export: where to write the records, one per line (required for export)",
+  ),
+  text("window", "<duration>", "stats: how far back the executions ended (default 7d)"),
+  text("max-samples", "<n>", "stats: the latest n finished executions per start (default 1000)"),
+  text(
+    "build",
+    "<current|id|all>",
+    "stats: this source's build (default), a build id, or every build (the figures say mixedBuilds)",
+  ),
+  text("output", "<file>", "stats: write the stats file here (JSON) and print only where"),
+  text("since", "<date>", "records started at or after this ISO 8601 date or time"),
+  text("until", "<date>", "records started before this ISO 8601 date or time"),
+  flag("include-running", "also the header rows of executions still running (left out by default)"),
+  ...PROFILE_OPTIONS,
+];
+
+export const EXECUTIONS_WRITE_COMMANDS: Readonly<Record<string, LeafCommandSpec>> = {
+  feedback: {
+    category: "Runtime & Operations",
+    summary:
+      "append a person's feedback to a kept execution: a score from -1 to 1, a kind, and optionally a comment, tags and an outcome",
+    usage:
+      "agboss executions feedback <executionId> --score <n> --kind <label> [--comment <text>] [--tag <t>…] [--outcome <label>] [--tenant <id>] [--profile <list>] [--application <path>]",
+    positionals: "<executionId>",
+    options: [
+      text("score", "<-1..1>", "how good the execution was, from -1 (bad) to 1 (good)"),
+      text(
+        "kind",
+        "<label>",
+        "who gave it or how: letters, digits, dots, underscores and hyphens (thumbs, operator-review)",
+      ),
+      text(
+        "comment",
+        "<text>",
+        "free text, at most 4000 characters, masked by the workflow's PII policy",
+      ),
+      text("tag", "<tag>", "a free-text tag (at most 20); repeat for several", {
+        multiple: true,
+      }),
+      text("outcome", "<label>", "what came of it for the person, a label like --kind"),
+      TENANT,
+      ...OPERATOR_BASE,
+    ],
+    description:
+      "Appends the entry to the execution's history row in one atomic step, while it runs, rests or has ended. Append-only: it changes nothing else. The result is { appended }: false when this tenant has no execution of that id (records.not-found, exit 3).",
+    examples: [
+      {
+        command:
+          'agboss executions feedback 7f3a9c --score 1 --kind operator-review --comment "clean resolution" --json',
+      },
+    ],
+    layer: "operations",
+    cost: "free",
+    network: "optional",
+    mutates: "writes-store",
+    interactive: "headless",
+    exitCodes: READ_EXITS,
+    seeAlso: ["agboss executions get", "agboss eval mine-traces"],
+  },
+  export: {
+    category: "Runtime & Operations",
+    summary:
+      "write the kept execution records of a tenant (or of every tenant) as masked JSON Lines, one record per line",
+    usage:
+      "agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>] [--until <date>] [--include-running] [--profile <list>] [--application <path>]",
+    options: EXPORT_STATS_OPTIONS,
+    description:
+      "The file is the output: the command prints how many records and where, never the records. A tenant is always named, or all of them explicitly; an application that keeps none (no retention.executionRecords) is records.not-kept.",
+    examples: [
+      { command: "agboss executions export --all-tenants --out exports/all.jsonl --json" },
+      {
+        command:
+          "agboss executions export --tenant acme --since 2026-12-01 --out exports/acme.jsonl",
+      },
+    ],
+    layer: "operations",
+    cost: "free",
+    network: "optional",
+    mutates: "writes-repo",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval mine-traces", "agboss hub show <path…>"],
+  },
+  stats: {
+    category: "Runtime & Operations",
+    summary:
+      "the expected p50, p95 and p99 of each start's active time, output tokens and spend, from the Finished root executions",
+    usage:
+      "agboss executions stats (--tenant <id> | --all-tenants) [--window <7d>] [--max-samples <1000>] [--build current|<id>|all] [--output <file>] [--profile <list>] [--application <path>]",
+    options: EXPORT_STATS_OPTIONS,
+    description:
+      "Reads the Finished root executions' tree summaries (#1550) and writes the expected p50, p95 and p99 (a percentile below 10, 20 and 100 samples is null, never extrapolated), partitioned by build and profile, with no tenant id, no execution id and no value of an execution.",
+    examples: [
+      {
+        command: "agboss executions stats --all-tenants --output .agboss/stats.json --json",
+        description: "the expected p50 / p95 / p99 of each start, for check --stats",
+      },
+    ],
+    layer: "operations",
+    cost: "free",
+    network: "optional",
+    mutates: "writes-repo",
+    interactive: "headless",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss check --stats <path>"],
+  },
+};

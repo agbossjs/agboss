@@ -127,6 +127,16 @@ LangGraph's checkpoint tables (`PostgresSaver.setup()`), never created implicitl
   npx agboss-postgres migrate --url "$DATABASE_URL"   # or DATABASE_URL alone
   ```
 
+  **From the application** (#1624): `agboss db status` reads the schema without changing it (the version applied and
+  expected, the steps pending with their `safety` — `online-safe` or `stop-required` —, the live leases and instances, the
+  rollout state); `agboss db check [--online-only]` gates a CI or Helm pre-upgrade hook (exit 0 when ready, 6 for
+  `db.migration-pending`, `db.stop-required`, `db.schema-too-new`, `db.schema-incompatible` or `db.migration-incomplete`);
+  `agboss db migrate [--online-only] [--allow-live-leases] [--dry-run]` applies the pending steps — an `online-safe` one
+  beside the previous build, a `stop-required` one refused under `--online-only` (exit 6) and by live leases or instances
+  (exit 4, `store.live-leases`, `store.live-instances`) unless `--allow-live-leases`. `agboss migrate db` is the old name of
+  `db migrate` and says so in the envelope's warnings; `agboss migrate imports` is the source upgrade, no database.
+
+
   Exit codes: `0` done (a second run prints `nothing to apply`), `1` the run failed, `2` a usage
   error. Exit `1` means either "the migration failed" (stderr: `agboss-postgres: the migration failed
   — <reason>`) or "the migrations are applied, only the index step failed" (stdout lists what was

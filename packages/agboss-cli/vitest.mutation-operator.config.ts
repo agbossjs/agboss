@@ -4,8 +4,8 @@ import { defineConfig } from "vitest/config";
 const framework = new URL("../agboss/src/", import.meta.url).pathname;
 
 /**
- * The tests Stryker runs on the operator commands (#1624, shard `operator` of `stryker-shards.mjs`): `agboss pauses` and
- * `agboss threads` in-process (`runCli`) on the headless fixture's stores, and the duration flag's grammar. One process.
+ * The tests Stryker runs on the operator commands (#1624, shard `operator` of `stryker-shards.mjs`): `agboss pauses`,
+ * `agboss threads` and `agboss db` in-process (`runCli`) on the headless fixture's stores, and the duration flag's grammar. One process.
  */
 export default defineConfig({
   resolve: {
@@ -21,6 +21,9 @@ export default defineConfig({
       "tests/cli/pauses-cli.test.ts",
       "tests/cli/threads-cli.test.ts",
       "tests/cli/duration-option.test.ts",
+      "tests/cli/db-cli.test.ts",
+      "tests/cli/db-handlers.test.ts",
+      "tests/cli/redact.test.ts",
       "tests/cli/operator-refusals.test.ts",
       "tests/cli/operator-options.test.ts",
       "tests/cli/operator-handlers.test.ts",
