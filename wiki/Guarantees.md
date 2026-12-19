@@ -229,7 +229,7 @@ A `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
 
 **Holds:** as the row S9 above says (#1459): every tool and action states what a repeat of its step does — `read-only`, `idempotent` (`writes-db` inside `runOnce` and `requireTransaction()`, `writes-external` inside `sendOnce` with one call, `writes-idempotent` inside `fenced`, or a static `mesh: A2AMesh.Required` peer) or `at-least-once` with a reason — and the statement agrees with what the services, ports, tokens, MCP servers, A2A agents, tool interceptors and handler finishes it reaches say they do.
 
-**Rules:** [a2a.message-skill-compensation], [a2a.message-skill-effect], [a2a.message-skill-tool], [effect.ambient-io], [effect.idempotent-unprotected], [effect.invalid], [effect.port-incompatible], [effect.read-only-kind], [effect.read-only-reaches-write], [effect.read-only-with-undo], [effect.reason-required], [effect.service-undeclared], [effect.undeclared], [effect.undo-not-idempotent], [effect.unprotected-write].
+**Rules:** [a2a.message-skill-compensation], [a2a.message-skill-effect], [a2a.message-skill-tool], [effect.ambient-io], [effect.idempotent-unprotected], [effect.invalid], [effect.port-incompatible], [effect.read-only-kind], [effect.read-only-reaches-write], [effect.read-only-with-undo], [effect.reason-required], [effect.service-undeclared], [effect.simulate-on-read-only], [effect.simulate-writes], [effect.undeclared], [effect.undo-not-idempotent], [effect.unprotected-write].
 
 **Assumes:** C1 for the source rules, C4 ([A20](Guarantees#the-assumptions)): a service's statement is taken on trust; and for `writes-idempotent` the documented zombie-ordering boundary of ADR-0041.
 

@@ -27,6 +27,8 @@ import type { ChannelInboundReport } from "../metrics/channel-metrics.js";
 import type { DeclaredForMetrics } from "../metrics/instance-metrics.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { observabilityFactsOf, providerClassesOf } from "./observability-facts.js";
+import { streamRecordingOf } from "./stream-recording-setup.js";
+import type { StreamRecording } from "../app/stream-recording.js";
 
 /**
  * The observers of an application instance (#261): `@Application({ observers })` only, one instance
@@ -81,6 +83,8 @@ export async function observersOf(
 ): Promise<{
   readonly observer: ExecutionObserverManager;
   readonly auditLog: AuditLogWriter;
+  /** What records the execution streams (#1613); none unless the application opted in. */
+  readonly streamRecording: StreamRecording | undefined;
   /** Counts an execution left to a newer build for its snapshot's format (#1465); none without a meter provider. */
   readonly onNewerFormat: (() => void) | undefined;
   /** Where an ended execution's figures and a soft-limit breach are counted (#1550); none without a meter provider. */
@@ -94,9 +98,9 @@ export async function observersOf(
   const { calls, metrics, meters, onChannelInbound } = await meteredCallsOf(meterProvider, parts);
   // from now on a store call that times out is logged and counted (#928)
   shared.bounds?.attach(log, metrics?.storeCallsTimedOut);
-  const projection = await a2aTaskProjectionOf(parts);
+  const framework = await frameworkObserversOf(parts);
   const builtIn = {
-    observers: [...(metrics === undefined ? [] : [metrics.observer]), ...projection],
+    observers: [...(metrics === undefined ? [] : [metrics.observer]), ...framework.observers],
     unknownCosts: metrics?.unknownCosts,
     meters,
   };
@@ -108,6 +112,7 @@ export async function observersOf(
   });
   return {
     observer,
+    streamRecording: framework.streamRecording,
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
     expectationMeters: metrics === undefined ? {} : metrics.executionMeters,
     onChannelInbound,
@@ -148,6 +153,22 @@ export async function instanceMetricsOf(
   created.push(metrics);
   instance.notices?.tallyTo(metrics.pauses);
   return metrics;
+}
+
+/**
+ * The framework's own observers, called before the application's: the A2A task projection (#807), when it exposes an
+ * endpoint, and the execution stream's (#1613), when it records — with what that records with.
+ */
+async function frameworkObserversOf(parts: ObservedParts): Promise<{
+  readonly observers: readonly ExecutionObserver[];
+  readonly streamRecording: StreamRecording | undefined;
+}> {
+  const projection = await a2aTaskProjectionOf(parts);
+  const streamed = await streamRecordingOf(parts.assembled, parts.infrastructure, parts.log);
+  return {
+    observers: [...projection, ...(streamed === undefined ? [] : [streamed.observer])],
+    streamRecording: streamed?.recording,
+  };
 }
 
 /**

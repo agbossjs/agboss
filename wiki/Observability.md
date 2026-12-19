@@ -514,6 +514,39 @@ The numbers behind autoscaling — queued children, step slots, held leases, and
 takeovers, hand-overs, ended executions and undo actions — are published through an OpenTelemetry
 meter the app is given, by a built-in observer called before yours: [Metrics](Metrics) (#485).
 
+## The execution stream (#1613)
+
+An application can record each execution tree's timeline — the streamed text, tool calls, steps, pauses, lease takeovers,
+the end — in its `ExecutionStreamRepository`, so that **any** instance (and any tool) reads it from any cursor:
+[`app.watchExecution`](App#appwatchexecutionrootexecutionid--tenantid-ownerid-aftersequence-view-follow-signal-1613), the
+server-sent events helpers, `agboss executions watch`, the live inspector.
+
+**It is opt-in.** Recording starts only when the application sets `@Application({ retention: { executionStream } })` — a
+duration for how long an ended tree's stream stays readable, or `StreamRetention.WhenTreeEnds` — or lists an
+`ExecutionStreamRepository` of its own in `providers` (then 30 minutes unless `executionStream` says). Otherwise nothing is
+recorded and the model calls are made exactly as before. **Recording the text means the model is asked to stream**: an
+application that records streams every agent call, whether a caller listens or not. `retention.maxStreamEventsPerTree`
+(100 to 100,000, default 10,000) is the ring buffer of a tree; the oldest events go first and a reader whose cursor they
+passed is told (`cursor-expired`).
+
+**What is stored is masked before it is stored (#1150).** The text is masked by the policies of the workflow chain that
+makes it (the application's, the root's, the ancestors' and the child's), never revealed: the tokens of a model that said
+`ann@example.com` in pieces of two characters are held in a window of 128 characters until no value to mask can lie across
+the cut, so no piece of it is ever written. A project's own detector (`PiiPolicyHandler`) masks a sentence at a time, in
+order, under the one deadline of a walk: a detector that fails or is late leaves `<masked: the PII mask failed>` for that
+sentence, never the text. An agent whose answer waits for a blocking check (an output guardrail, a blocking policy) writes
+nothing until the checks passed, and then the answer once; a retracted attempt leaves a `discarded` event if any of its text
+was written. No actor is ever in a stream row, so an actor's anonymisation never rewrites one. The other events are what an
+observer hears (already masked) — a step's end carries its duration and, when its own usage records say it (an agent, a model router), its spend `costUsd`: absent when it is not known, never `0`, and only in the operator view.
+
+**Erasure reaches it.** `execution_stream_heads` and `execution_stream_events` are in the data map (deleted by tenant,
+owner, thread and root), every write and every read looks at the tree's `erased_at` inside its own transaction, so a late
+writer of an erased tree is refused (`ExecutionError.Erased`) and nothing of it is readable; a reader that is waiting is
+woken and told. See [Erasure](Erasure#the-execution-stream-1613).
+
+The inspector (`agboss dev --inspect`, `agboss hub ui --live`) is a server on 127.0.0.1 only behind a random token, read-only
+and with no CORS header. It follows an execution you name, or one picked from the kept executions of a tenant (`/api/executions`, read like `agboss executions list`: it needs `retention.executionRecords`).
+
 ## Registering an observer
 
 1. A class decorated with `@Injectable()` (its `deps` injected like any component).

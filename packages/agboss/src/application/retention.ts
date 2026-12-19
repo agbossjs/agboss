@@ -1,4 +1,12 @@
 import { EXECUTION_LEASE } from "../app/lease-fence.js";
+import {
+  DEFAULT_STREAM_EVENTS,
+  isStreamField,
+  streamRetentionOf,
+  streamRetentionProblem,
+  type ExecutionStreamRetention,
+} from "./retention-stream.js";
+export { StreamRetention } from "./retention-stream.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { hours, ms, Ttl, type Milliseconds } from "../units/index.js";
 import { shownValueOf } from "../core/shown-value.js";
@@ -76,6 +84,14 @@ export interface RetentionOptions {
    * log `retention.sweep-budget-saturated`.
    */
   readonly sweepBudgetPerTick?: Milliseconds;
+  /**
+   * How long the stream of an ended execution tree stays readable (`app.watchExecution`, #1613): a duration, or
+   * `StreamRetention.WhenTreeEnds`. **Setting it turns the recording on** — unset (the default), or with no
+   * `ExecutionStreamRepository` of the application's own listed, nothing is recorded and the model calls are made as before.
+   */
+  readonly executionStream?: ExecutionStreamRetention;
+  /** The ring buffer of one tree's stream: a whole number from 100 to 100,000, default 10,000. */
+  readonly maxStreamEventsPerTree?: number;
 }
 
 /** The retentions an application runs with: each set one, else its default (`executionRecords` stays unset). */
@@ -93,6 +109,9 @@ export interface ApplicationRetention {
   readonly runTtl?: Milliseconds | Ttl;
   /** The retention sweep's budget per look (#1661); default `DEFAULT_SWEEP_BUDGET`. */
   readonly sweepBudgetPerTick: Milliseconds;
+  /** Unset: the stream is not recorded (unless a stream store is listed). */
+  readonly executionStream?: ExecutionStreamRetention;
+  readonly maxStreamEventsPerTree: number;
 }
 
 /** One look of the retention sweep drains for this long at most (#1661). */
@@ -109,6 +128,7 @@ export const DEFAULT_RETENTION: Readonly<Omit<ApplicationRetention, "executionRe
     // asleep for a day meets the refusal
     costLedgerEntries: hours(24),
     sweepBudgetPerTick: DEFAULT_SWEEP_BUDGET,
+    maxStreamEventsPerTree: DEFAULT_STREAM_EVENTS,
   });
 
 /** Every field of `RetentionOptions`: a key outside them is a typo, never a silent default. */
@@ -121,6 +141,8 @@ const RETENTION_FIELDS: readonly (keyof RetentionOptions)[] = [
   "fullPayloadGraceWindow",
   "runTtl",
   "sweepBudgetPerTick",
+  "executionStream",
+  "maxStreamEventsPerTree",
 ];
 
 const FOREVER_ALLOWED: ReadonlySet<keyof RetentionOptions> = new Set([
@@ -150,6 +172,7 @@ export function retentionOf(options: RetentionOptions | undefined): ApplicationR
       : {}),
     ...runTtlOf(given),
     sweepBudgetPerTick: given.sweepBudgetPerTick ?? DEFAULT_RETENTION.sweepBudgetPerTick,
+    ...streamRetentionOf(given),
   };
 }
 
@@ -228,7 +251,9 @@ export function retentionViolations(application: string, options: unknown): Rule
       .filter((field) => !known.has(field))
       .map((field) => fail(unknownFieldProblem(field))),
     ...RETENTION_FIELDS.flatMap((field) => {
-      const problem = retentionProblem(field, given[field]);
+      const problem = isStreamField(field)
+        ? streamRetentionProblem(field, given[field], (value) => durationProblem(field, value))
+        : retentionProblem(field, given[field]);
       return problem === undefined ? [] : [fail(`.${field} ${problem}`, hintOf(field))];
     }),
   ];
@@ -284,6 +309,8 @@ export interface AssembledRetentions {
   readonly fullPayloadGraceWindow?: Milliseconds;
   readonly runTtl?: Milliseconds | Ttl;
   readonly sweepBudgetPerTick: Milliseconds;
+  readonly executionStreamRetention?: ExecutionStreamRetention;
+  readonly maxStreamEventsPerTree: number;
 }
 
 export const assembledRetentionsOf = (retention: ApplicationRetention): AssembledRetentions => ({
@@ -299,4 +326,8 @@ export const assembledRetentionsOf = (retention: ApplicationRetention): Assemble
     : { fullPayloadGraceWindow: retention.fullPayloadGraceWindow }),
   ...(retention.runTtl === undefined ? {} : { runTtl: retention.runTtl }),
   sweepBudgetPerTick: retention.sweepBudgetPerTick,
+  ...(retention.executionStream === undefined
+    ? {}
+    : { executionStreamRetention: retention.executionStream }),
+  maxStreamEventsPerTree: retention.maxStreamEventsPerTree,
 });

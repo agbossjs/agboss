@@ -27,6 +27,10 @@ export default defineConfig({
       "tests/run/new-run-id.test.ts",
       // #1529: an erased tree's pending directive goes, on both lease stores
       "tests/infrastructure/steer-fence-stores.test.ts",
+      // #1613: the streams of an execution tree go with their owner, thread or tenant, on both stores
+      "tests/execution-stream/stream-erasure-by-root.test.ts",
+      // #1661: the ended trees a lease store drops (its erasure leases are what the sweep calls)
+      "tests/infrastructure/ended-tree-gc.test.ts",
     ],
     exclude: ["tests/app/erase-kill.test.ts"],
   },

@@ -1,5 +1,16 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
-import type { CancelFencedFacts, HeldVariant, HoldUndoBlockedVariant } from "./run-error-facts.js";
+import type {
+  AlreadyTerminalVariant,
+  CancelFencedFacts,
+  ContextUnavailableVariant,
+  ExternallyPausedVariant,
+  HeldVariant,
+  HoldUndoBlockedVariant,
+  InvalidThreadIdVariant,
+  ThreadOwnerMismatchVariant,
+  UnknownExecutionVariant,
+  UnknownThreadVariant,
+} from "./run-error-facts.js";
 import type { KeyTextRule } from "../key-text-rule.js";
 import {
   cancelFencedMessageOf,
@@ -25,6 +36,7 @@ export enum ExecutionErrorKind {
   AlreadyTerminal = "already-terminal",
   IncompatibleResume = "incompatible-resume",
   UnknownThread = "unknown-thread",
+  UnknownExecution = "unknown-execution",
   InvalidThreadId = "invalid-thread-id",
   InvalidMintedId = "invalid-minted-id",
   ThreadIdsExhausted = "thread-ids-exhausted",
@@ -49,6 +61,7 @@ export type ExecutionError =
   | ExecutionError.AlreadyTerminal
   | ExecutionError.IncompatibleResume
   | ExecutionError.UnknownThread
+  | ExecutionError.UnknownExecution
   | ExecutionError.InvalidThreadId
   | ExecutionError.InvalidMintedId
   | ExecutionError.ThreadIdsExhausted
@@ -81,10 +94,7 @@ export declare namespace ExecutionError {
     readonly leaseExecutionId: string;
   };
   /** The execution is paused from outside. */
-  export type ExternallyPaused = ErrorVariant<
-    ExecutionErrorKind.ExternallyPaused,
-    "execution.externally-paused"
-  >;
+  export type ExternallyPaused = ExternallyPausedVariant;
   /** The framework holds the execution (#1458): `app.resume` of its pause is refused until an operator lifts the hold (`app.liftHold`). */
   export type Held = HeldVariant;
   /**
@@ -94,10 +104,7 @@ export declare namespace ExecutionError {
    */
   export type HoldUndoBlocked = HoldUndoBlockedVariant;
   /** The execution already ended. */
-  export type AlreadyTerminal = ErrorVariant<
-    ExecutionErrorKind.AlreadyTerminal,
-    "execution.already-terminal"
-  >;
+  export type AlreadyTerminal = AlreadyTerminalVariant;
   /** The execution cannot be resumed by this version. */
   export type IncompatibleResume = ErrorVariant<
     ExecutionErrorKind.IncompatibleResume,
@@ -113,15 +120,11 @@ export declare namespace ExecutionError {
     readonly problems?: readonly string[];
   };
   /** No such thread. */
-  export type UnknownThread = ErrorVariant<
-    ExecutionErrorKind.UnknownThread,
-    "execution.unknown-thread"
-  >;
+  export type UnknownThread = UnknownThreadVariant;
+  /** No such execution: no stream and no root execution id of the tenant (#1613). */
+  export type UnknownExecution = UnknownExecutionVariant;
   /** The thread id is not a key. */
-  export type InvalidThreadId = ErrorVariant<
-    ExecutionErrorKind.InvalidThreadId,
-    "execution.invalid-thread-id"
-  > & { readonly rule: KeyTextRule };
+  export type InvalidThreadId = InvalidThreadIdVariant;
   /** An id the IdGenerator minted is not a key. */
   export type InvalidMintedId = ErrorVariant<
     ExecutionErrorKind.InvalidMintedId,
@@ -137,20 +140,14 @@ export declare namespace ExecutionError {
     "execution.thread-ids-exhausted"
   > & { readonly generator: string; readonly tries: number };
   /** The thread belongs to another owner. */
-  export type ThreadOwnerMismatch = ErrorVariant<
-    ExecutionErrorKind.ThreadOwnerMismatch,
-    "execution.thread-owner-mismatch"
-  >;
+  export type ThreadOwnerMismatch = ThreadOwnerMismatchVariant;
   /** The IdGenerator minted an execution id another execution already has. */
   export type DuplicateExecutionId = ErrorVariant<
     ExecutionErrorKind.DuplicateExecutionId,
     "execution.duplicate-execution-id"
   > & { readonly generator: string };
   /** There is no execution to read here. */
-  export type ContextUnavailable = ErrorVariant<
-    ExecutionErrorKind.ContextUnavailable,
-    "execution.context-unavailable"
-  >;
+  export type ContextUnavailable = ContextUnavailableVariant;
   /** Spend was recorded outside a step. */
   export type SpendOutsideStep = ErrorVariant<
     ExecutionErrorKind.SpendOutsideStep,
@@ -194,6 +191,7 @@ export const ExecutionError: FamilyConstructor<
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
     IncompatibleResume: ExecutionError.IncompatibleResume;
     UnknownThread: ExecutionError.UnknownThread;
+    UnknownExecution: ExecutionError.UnknownExecution;
     InvalidThreadId: ExecutionError.InvalidThreadId;
     InvalidMintedId: ExecutionError.InvalidMintedId;
     ThreadIdsExhausted: ExecutionError.ThreadIdsExhausted;
@@ -220,6 +218,7 @@ export const ExecutionError: FamilyConstructor<
     AlreadyTerminal: ["the execution already ended"],
     IncompatibleResume: [incompatibleResumeMessageOf],
     UnknownThread: ["no such thread"],
+    UnknownExecution: ["no such execution"],
     InvalidThreadId: [invalidThreadIdMessageOf],
     InvalidMintedId: [invalidMintedIdMessageOf],
     ThreadIdsExhausted: [threadIdsExhaustedMessageOf],
