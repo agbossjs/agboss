@@ -79,3 +79,65 @@ describe("AC5: data or base64 only, never an address", () => {
     });
   });
 });
+
+describe("review: the builders' refusals say what they take, and the data URL is read whole", () => {
+  const messageOf = (build: () => unknown): string => {
+    try {
+      build();
+    } catch (error) {
+      expect(error).toBeInstanceOf(DecisionError.InvalidRequest);
+      return (error as Error).message;
+    }
+    return "";
+  };
+
+  it("each names its builder and the data URL it takes, never an address", () => {
+    expect(messageOf(() => Decision.audio("https://x.test/a.wav"))).toBe(
+      "Decision.audio: only a base64 data URL (data:audio/…;base64,…), never an address",
+    );
+    expect(messageOf(() => Decision.video("https://x.test/a.mp4"))).toBe(
+      "Decision.video: only a base64 data URL (data:video/…;base64,…), never an address",
+    );
+    expect(messageOf(() => Decision.file("https://x.test/a.pdf", "a.pdf"))).toBe(
+      "Decision.file: only a base64 data URL (data:…/…;base64,…), never an address",
+    );
+  });
+
+  it("the whole string is the data URL: nothing before it, nothing after the data", () => {
+    expect(messageOf(() => Decision.audio(`x data:audio/wav;base64,${B64}`))).not.toBe("");
+    expect(messageOf(() => Decision.audio(`data:audio/wav;base64,${B64}!`))).not.toBe("");
+    expect(messageOf(() => Decision.audio(`data:audio/wav;base64,${B64}\n`))).not.toBe("");
+    expect(messageOf(() => Decision.audio("data:audio/wav;base64,AAAA=="))).toBe("");
+    expect(messageOf(() => Decision.audio("data:audio/wav;base64,AAAA==="))).not.toBe("");
+  });
+
+  it("the kind is the first segment only, in lower case", () => {
+    expect(messageOf(() => Decision.audio(`data:Audio/wav;base64,${B64}`))).not.toBe("");
+    expect(messageOf(() => Decision.audio(`data:audio1/wav;base64,${B64}`))).not.toBe("");
+    expect(messageOf(() => Decision.audio(`data:audio/;base64,${B64}`))).not.toBe("");
+  });
+
+  it("an x- prefix is dropped from the start of a subtype only", () => {
+    expect(Decision.audio(`data:audio/x-flac;base64,${B64}`).input_audio.format).toBe("flac");
+    expect(Decision.audio(`data:audio/box-wav;base64,${B64}`).input_audio.format).toBe("box-wav");
+  });
+
+  it.each([
+    ["mpeg3", "mp3"],
+    ["mpeg-3", "mp3"],
+    ["x-mpeg-3", "mp3"],
+    ["mpeg", "mp3"],
+    ["mp4", "m4a"],
+    ["wave", "wav"],
+    ["vnd.wave", "wav"],
+  ])("audio/%s is sent as %s", (subtype, format) => {
+    expect(Decision.audio(`data:audio/${subtype};base64,${B64}`).input_audio.format).toBe(format);
+  });
+
+  it("a file of any kind keeps its data URL and its name", () => {
+    expect(Decision.file(`data:text/csv;base64,${B64}`, "t.csv")).toEqual({
+      type: "file",
+      file: { file_data: `data:text/csv;base64,${B64}`, filename: "t.csv" },
+    });
+  });
+});
