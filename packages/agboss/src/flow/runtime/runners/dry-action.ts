@@ -23,7 +23,7 @@ export function dryActionOf(
     effect,
     ambient: allowancesOf(node.component).some((one) => one.kind === "ambient-effects"),
     input,
-    simulate: instance.simulate === undefined ? undefined : (given) => instance.simulate?.(given),
+    simulate: simulateOf(instance),
     execute: () => inComponent(name, effect, () => instance.execute(input)),
     check,
     synthesize: () => (output === undefined ? undefined : synthesizedOutput(output, name)),

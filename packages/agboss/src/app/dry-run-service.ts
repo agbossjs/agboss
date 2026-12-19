@@ -124,8 +124,7 @@ function peerEffectOf(client: object): ServiceEffectClass {
 
 /** A call to a peer that can write, reaching the wire in a dry run: refused, nothing is sent. */
 export function refuseWritingPeer(client: object): void {
-  if (currentDryRunScope() !== undefined && isWriting(peerEffectOf(client)))
-    liveSeam("service.write");
+  if (isWriting(peerEffectOf(client))) liveSeam("service.write");
 }
 
 /** The folder of the framework's own source: a service declared inside it is the framework's. */
@@ -133,7 +132,7 @@ const FRAMEWORK = new URL("../", import.meta.url).pathname;
 
 /** Whether `token` is a project's `@Injectable` that says nothing of its effect (`[effect.service-undeclared]` forbids it). */
 function isUndeclaredService(token: Token): boolean {
-  const meta = typeof token === "function" ? componentOf(token) : undefined;
+  const meta = componentOf(token as Class);
   if (meta?.kind !== "injectable" || meta.meta.effect !== undefined) return false;
   const source = meta.meta.source;
   return source !== undefined && !source.startsWith(FRAMEWORK);

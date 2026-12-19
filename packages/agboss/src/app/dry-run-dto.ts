@@ -48,6 +48,7 @@ function elementValue(
   depth: number,
 ): unknown {
   const { element } = field;
+  // Stryker disable next-line ConditionalExpression: equivalent: the decorators give every list and nested field its element
   if (element === undefined) return undefined;
   if (element.kind === "dto") return dtoValue(element.dto, seed, path, depth + 1);
   if (element.kind === "enum") return element.values[0];

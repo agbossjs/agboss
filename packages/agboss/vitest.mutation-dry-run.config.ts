@@ -24,6 +24,7 @@ export default defineConfig({
       "tests/app/dry-run-step.test.ts",
       "tests/app/dry-run-misc.test.ts",
       "tests/app/dry-run-record-stores.test.ts",
+      "tests/app/dry-run-step-parts.test.ts",
     ],
   },
 });
