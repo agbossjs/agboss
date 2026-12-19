@@ -33,13 +33,20 @@ could not be stable. `agboss check` reports a call that is not literal as `[feat
 ## Ask it
 
 ```ts
-import { DecisionModel, Tool } from "@agboss/core";
-import { tone } from "./tone.features.js";
+import { Decision, DecisionModel, defineFeatures } from "@agboss/core";
+
+const tone = defineFeatures({
+  features: {
+    angry: Decision.boolean("Is the customer angry?"),
+    topic: Decision.choice("What is it about?", { billing: "money", tech: null }),
+  },
+});
 
 // in a tool or an action: deps: [DecisionModel]
-const answers = await this.decisions.decide({ state: "I was charged twice!", features: tone });
-answers.angry.probability; // BooleanAnswer
-answers.topic.choice; // "billing" | "tech"
+export async function readTone(decisions: DecisionModel, message: string) {
+  const answers = await decisions.decide({ state: message, features: tone });
+  return { angry: answers.angry.probability, topic: answers.topic.choice }; // a number, "billing" | "tech"
+}
 ```
 
 `decide` takes exactly one of `questions` (ad hoc, as ever) or `features`; both, or neither, is
