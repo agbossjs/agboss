@@ -120,14 +120,14 @@ describe("#1620 AC2 resolution order", () => {
   test("AC1: a project service that says nothing of its effect is never called in a dry run: SimulationError.Refused", async ({
     app,
   }) => {
-    await expect(app.simulate(starts.undeclared, input)).rejects.toBeInstanceOf(
+    await expect(app.simulate(starts.undeclared as never, input as never)).rejects.toBeInstanceOf(
       SimulationError.Refused,
     );
     expect(live.plain).toBe(0);
   });
 
   test("AC1: the same service runs live in a real execution", async ({ app }) => {
-    await app.execute(starts.undeclared, input);
+    await app.execute(starts.undeclared as never, input as never);
 
     expect(live.plain).toBe(1);
   });
@@ -135,12 +135,12 @@ describe("#1620 AC2 resolution order", () => {
   test("AC1: a service reached through a token the step lists is refused in a dry run, makes no call, and works outside one", async ({
     app,
   }) => {
-    await expect(app.simulate(starts.viaToken, input)).rejects.toMatchObject({
+    await expect(app.simulate(starts.viaToken as never, input as never)).rejects.toMatchObject({
       seam: "service.undeclared",
     });
     expect(live.plain).toBe(0);
 
-    await app.execute(starts.viaToken, input);
+    await app.execute(starts.viaToken as never, input as never);
 
     expect(live.plain).toBe(1);
   });

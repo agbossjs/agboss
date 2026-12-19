@@ -113,10 +113,14 @@ describe("#1620 AC1 the seam registry", () => {
     const deleteScope = vi.fn(() => 3);
 
     await expect(
-      inDryRun(scope(), () => deleteScopeOf({ deleteScope }, asFixture({}))),
+      inDryRun(scope(), () =>
+        deleteScopeOf({ deleteScope }, asFixture<Parameters<typeof deleteScopeOf>[1]>({})),
+      ),
     ).rejects.toMatchObject({ seam: "rag.write" });
     expect(deleteScope).not.toHaveBeenCalled();
-    expect(await deleteScopeOf({ deleteScope }, asFixture({}))).toBe(3);
+    expect(
+      await deleteScopeOf({ deleteScope }, asFixture<Parameters<typeof deleteScopeOf>[1]>({})),
+    ).toBe(3);
   });
 });
 
@@ -211,7 +215,11 @@ describe("#1620 AC1 no live call reaches a fake of the outside", () => {
 
     await expect(
       inDryRun(scope(), () =>
-        sentBy(asFixture({ name: "slack", sender: { send } }), asFixture({}), undefined),
+        sentBy(
+          asFixture({ name: "slack", sender: { send } }),
+          asFixture<Parameters<typeof sentBy>[1]>({}),
+          undefined,
+        ),
       ),
     ).rejects.toMatchObject({ seam: "channel.send" });
     expect(send).not.toHaveBeenCalled();

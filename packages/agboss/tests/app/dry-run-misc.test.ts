@@ -14,6 +14,9 @@ import {
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
 import { dryRunCallsOf } from "../../src/application/dry-run-execute.js";
 import { PauseKind } from "../../src/infrastructure/pause-record.js";
+import type { DryRunHost } from "../../src/application/dry-run-host.js";
+import type { Class } from "../../src/components/injection.js";
+import type { Clock } from "../../src/infrastructure/clock.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { inStep } from "../helpers/in-step.js";
 import { testWith } from "../../src/testing/index.js";
@@ -159,21 +162,26 @@ describe("#1620 execute and simulate", () => {
         return Promise.resolve({ status: "finished" });
       },
     });
-    const settled = vi.fn(<T>(call: () => Promise<T>) => call());
-    const host = { owner: asFixture({}), overlays: { overlayOf: () => undefined } };
+    const spy = vi.fn((call: () => Promise<unknown>) => call());
+    const settled = <T>(call: () => Promise<T>): Promise<T> => spy(call) as Promise<T>;
+    const host = asFixture<DryRunHost>({ owner: {}, overlays: { overlayOf: () => undefined } });
     const calls = dryRunCallsOf(
-      { dryRun: host, clock: asFixture({ now: () => new Date(0) }) },
+      { dryRun: host, clock: asFixture<Clock>({ now: () => new Date(0) }) },
       asFixture<Parameters<typeof dryRunCallsOf>[1]>(routed),
       settled,
     );
-    return { seen, settled, calls };
+    return { seen, settled: spy, calls };
   };
 
   it("AC1: a call with no dryRun, or dryRun false, goes straight through, with its options as they were", async () => {
     const { seen, calls, settled } = fake();
 
-    await calls.execute(asFixture({}), asFixture({}));
-    await calls.execute(asFixture({}), asFixture({}), asFixture({ dryRun: false, threadId: "t" }));
+    await calls.execute(asFixture<Class>({}), asFixture<never>({}));
+    await calls.execute(
+      asFixture<Class>({}),
+      asFixture<never>({}),
+      asFixture({ dryRun: false, threadId: "t" }),
+    );
 
     expect(seen).toEqual([
       { options: undefined, scope: undefined },
@@ -186,8 +194,8 @@ describe("#1620 execute and simulate", () => {
     const { seen, calls } = fake();
 
     const result = await calls.execute(
-      asFixture({}),
-      asFixture({}),
+      asFixture<Class>({}),
+      asFixture<never>({}),
       asFixture({ dryRun: { onUnstubbedWrite: "fail" }, threadId: "t" }),
     );
 
@@ -199,10 +207,10 @@ describe("#1620 execute and simulate", () => {
   it("AC1: simulate is a dry run whose options are the call's own beside the dry run's, each only when given", async () => {
     const { seen, calls, settled } = fake();
 
-    await calls.simulate(asFixture({}), asFixture({}));
+    await calls.simulate(asFixture<Class>({}), asFixture<never>({}));
     await calls.simulate(
-      asFixture({}),
-      asFixture({}),
+      asFixture<Class>({}),
+      asFixture<never>({}),
       asFixture({
         threadId: "t",
         onUnstubbedWrite: "fail",
@@ -223,14 +231,14 @@ describe("#1620 execute and simulate", () => {
 
   it("AC1: an app with no dry-run host refuses a dry run, naming why", async () => {
     const calls = dryRunCallsOf(
-      { clock: asFixture({ now: () => new Date(0) }) },
+      { clock: asFixture<Clock>({ now: () => new Date(0) }) },
       asFixture<Parameters<typeof dryRunCallsOf>[1]>(() => ({
         execute: () => Promise.resolve({}),
       })),
       (call) => call(),
     );
 
-    await expect(calls.simulate(asFixture({}), asFixture({}))).rejects.toThrow(
+    await expect(calls.simulate(asFixture<Class>({}), asFixture<never>({}))).rejects.toThrow(
       "a dry run needs an application instance: this app was not built with one",
     );
   });
@@ -242,7 +250,7 @@ describe("#1620 AC1 which stores a dry run answers with an overlay", () => {
   test("AC1: the cost ledger, the rate limits and the file transformers stay live; the rest are the run's own", async ({
     app,
   }) => {
-    await app.simulate(starts.probe, { orderId: "7" });
+    await app.simulate(starts.probe as never, { orderId: "7" } as never);
     const { probe } = live;
 
     for (const kept of ["ledger", "rateLimit", "transcriber", "redactor"])
@@ -264,7 +272,7 @@ describe("#1620 AC1 which stores a dry run answers with an overlay", () => {
   }) => {
     live.probe.inline = true;
 
-    await app.simulate(starts.probe, { orderId: "7" });
+    await app.simulate(starts.probe as never, { orderId: "7" } as never);
 
     expect(live.probe.files).toBeUndefined();
     live.probe.inline = undefined;

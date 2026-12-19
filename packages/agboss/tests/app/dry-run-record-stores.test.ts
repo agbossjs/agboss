@@ -203,7 +203,7 @@ describe("#1620 AC1 turns", () => {
     const third = await through.append({ ...turn("run-5"), status: "running" });
     expect(await through.completeUnlessInterrupted(third.id, outcome)).toBe(true);
     expect(
-      (await production.lastTurns(TENANT, "t-1", 10)).every((one) => one.runId.match(/run-[12]$/)),
+      (await production.lastTurns(TENANT, "t-1", 10)).every((one) => one.runId?.match(/run-[12]$/)),
     ).toBe(true);
   });
 

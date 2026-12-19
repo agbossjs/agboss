@@ -10,7 +10,7 @@ import { fieldsOf } from "../../src/dto/metadata.js";
 import { fieldSurrogateOf } from "../../src/pii/surrogate/fields.js";
 import { surrogateStreamOf } from "../../src/pii/surrogate/stream.js";
 import { Bool, Integer, List, Nested, Text, validate } from "../../src/dto/index.js";
-import type { DtoClass } from "../../src/dto/types.js";
+import type { DtoClass, FieldSpec } from "../../src/dto/types.js";
 import { FileDto } from "../../src/dto/standard/file.js";
 import { listOf, oneOf, optional } from "../../src/flow/dto-wrappers.js";
 
@@ -69,7 +69,9 @@ class Rich {
   @Text({ prompt: "p", example: "only example", optional: true })
   optionalExample?: string;
 
-  @Text({ prompt: "p", default: "kept", optional: true })
+  @Text(
+    asFixture<{ prompt: string; optional: true }>({ prompt: "p", default: "kept", optional: true }),
+  )
   optionalDefault?: string;
 
   @Text({ prompt: "p", optional: true })
@@ -85,7 +87,7 @@ class Rich {
   leaves!: Leaf[];
 
   @List(["red", "green"] as const, { prompt: "colours" })
-  colours!: string[];
+  colours!: ("red" | "green")[];
 
   @Nested(Leaf)
   leaf!: Leaf;
@@ -151,7 +153,10 @@ describe("#1620 AC2 the shape of a synthesized value", () => {
       synthesizedOutput(listOf(Leaf), "s"),
     );
     expect(synthesizedOutput(optional(Leaf), "s")).toEqual(synthesizedOutput(Leaf, "s"));
-    const listed = synthesizedOutput(listOf(oneOf(Leaf, Rich)), "s") as unknown[];
+    const listed = synthesizedOutput(
+      listOf(asFixture<DtoClass>(oneOf(Leaf, Rich))),
+      "s",
+    ) as unknown[];
 
     expect(listed).toHaveLength(1);
     expect(validate(Leaf, listed[0])).toBeDefined();
@@ -224,7 +229,7 @@ describe("#1620 AC2 where a value comes from", () => {
     expect(synthesizedOutput(oneOf(Leaf, Rich), "s")).toEqual({
       name: surrogateAt(Leaf, "s", "$.name", "name"),
     });
-    expect(synthesizedOutput(listOf(oneOf(Leaf, Rich)), "s")).toEqual([
+    expect(synthesizedOutput(listOf(asFixture<DtoClass>(oneOf(Leaf, Rich))), "s")).toEqual([
       { name: surrogateAt(Leaf, "s", "$[0].name", "name") },
     ]);
   });
@@ -252,8 +257,10 @@ describe("#1620 AC2 the element of a list or nested field", () => {
   it("AC2: it is the field's element; a field with none is refused, naming the field", () => {
     const element = { kind: "scalar", scalar: "text" } as const;
 
-    expect(elementOf(asFixture({ name: "tags", kind: "list-of", element }))).toBe(element);
-    expect(() => elementOf(asFixture({ name: "tags", kind: "list-of" }))).toThrow(
+    expect(elementOf(asFixture<FieldSpec>({ name: "tags", kind: "list-of", element }))).toBe(
+      element,
+    );
+    expect(() => elementOf(asFixture<FieldSpec>({ name: "tags", kind: "list-of" }))).toThrow(
       "tags is a list-of field with no element",
     );
   });

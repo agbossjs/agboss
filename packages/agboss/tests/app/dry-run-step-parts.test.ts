@@ -106,7 +106,7 @@ describe("#1620 an action as a dry-run step", () => {
       node(component),
       "a",
       "idempotent",
-      asFixture(instance),
+      asFixture<Parameters<typeof dryActionOf>[3]>(instance),
       { id: 1 },
       output as never,
       vi.fn(),

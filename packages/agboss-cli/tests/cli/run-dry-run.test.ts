@@ -198,7 +198,11 @@ describe("#1620 AC3 agboss run --dry-run flags", () => {
       summary: { interceptedWrites: 1, synthesizedOutputs: 0, wouldPauseCount: 0 },
     };
 
-    const out = withSimulation(context, asFixture({ simulation, spend }), { status: "finished" });
+    const out = withSimulation(
+      context,
+      asFixture<Parameters<typeof withSimulation>[1]>({ simulation, spend }),
+      { status: "finished" },
+    );
 
     expect(out).toEqual({ status: "finished", simulation });
     expect(lines).toEqual([
@@ -212,7 +216,11 @@ describe("#1620 AC3 agboss run --dry-run flags", () => {
     const lines: string[] = [];
     const context = { ...ctxOf({}), warn: (line: string) => lines.push(line) };
 
-    expect(withSimulation(context, asFixture({ spend: {} }), { status: "finished" })).toEqual({
+    expect(
+      withSimulation(context, asFixture<Parameters<typeof withSimulation>[1]>({ spend: {} }), {
+        status: "finished",
+      }),
+    ).toEqual({
       status: "finished",
     });
     expect(lines).toEqual([]);

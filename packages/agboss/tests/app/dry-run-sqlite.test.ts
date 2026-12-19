@@ -52,7 +52,7 @@ describe("#1620 AC1 a dry run on SQLite stores", () => {
       "ambient",
       "twice",
     ] as const)
-      await app.simulate(starts[kind], input);
+      await app.simulate(starts[kind] as never, input as never);
 
     // the cost ledger is live by design (a dry run's model spend is metered): its own bookkeeping may move
     expect(withoutLedgerBookkeeping(countsOf())).toEqual(withoutLedgerBookkeeping(before));
@@ -63,10 +63,10 @@ describe("#1620 AC1 a dry run on SQLite stores", () => {
     app,
   }) => {
     await app.ready();
-    await app.simulate(starts.runOnce, input);
+    await app.simulate(starts.runOnce as never, input as never);
     const before = countsOf();
 
-    await app.execute(starts.runOnce, input);
+    await app.execute(starts.runOnce as never, input as never);
 
     expect(live.ledger).toBe(1);
     expect(countsOf()).not.toEqual(before);

@@ -20,6 +20,7 @@ import {
 import { dryFenced, dryRunOnce, drySendOnce } from "../../src/app/dry-run-seams.js";
 import { SimulationError } from "../../src/core/error-families/simulation-errors.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
+import type { IdempotencySendOptions } from "../../src/app/outbound-call-types.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { inStep } from "../helpers/in-step.js";
 
@@ -163,7 +164,11 @@ describe("#1620 the report of a dry run", () => {
       run.record({ kind: "tool", component: "a", resolution: "mock", input: 1 });
       run.record({ kind: "tool", component: "b", resolution: "schema-synthesized", input: 1 });
       run.record({ kind: "tool", component: "c", resolution: "schema-synthesized", input: 1 });
-      run.recordPause({ step: asFixture({}), target: "t", autoApproved: false });
+      run.recordPause({
+        step: asFixture<Parameters<DryRunScope["recordPause"]>[0]["step"]>({}),
+        target: "t",
+        autoApproved: false,
+      });
       run.warn("w");
       run.warn("w");
       run.warn("v");
@@ -185,7 +190,11 @@ describe("#1620 the report of a dry run", () => {
     const first = await run.report();
 
     run.warn("late");
-    run.recordPause({ step: asFixture({}), target: "t", autoApproved: false });
+    run.recordPause({
+      step: asFixture<Parameters<DryRunScope["recordPause"]>[0]["step"]>({}),
+      target: "t",
+      autoApproved: false,
+    });
 
     expect(first.warnings).toEqual([]);
     expect(first.wouldPause).toEqual([]);
@@ -218,7 +227,7 @@ describe("#1620 the signal and the refusals", () => {
   it("AC2: the signal names the component, the kind and the seam; with no seam, no dangling text", () => {
     const signal = (seamName?: string) =>
       new DryRunInterceptedSignal(
-        asFixture({
+        asFixture<ConstructorParameters<typeof DryRunInterceptedSignal>[0]>({
           component: "c",
           kind: "fenced",
           ...(seamName === undefined ? {} : { seamName }),
@@ -293,7 +302,14 @@ describe("#1620 the Idempotency seams", () => {
     expect(dryRunOnce("a", undefined, undefined)).toBeUndefined();
     expect(dryFenced("a", undefined)).toBeUndefined();
     expect(
-      drySendOnce(asFixture({ name: "a", target: "t", request: {}, send: () => 1 })),
+      drySendOnce(
+        asFixture<Parameters<typeof drySendOnce>[0]>({
+          name: "a",
+          target: "t",
+          request: {},
+          send: () => 1,
+        }),
+      ),
     ).toBeUndefined();
   });
 
@@ -309,7 +325,13 @@ describe("#1620 the Idempotency seams", () => {
         const other = await dryRunOnce<{ n: number }>("book", "k2", simulate);
         const named = await dryRunOnce<{ n: number }>("book2", "k", simulate);
         const send = await drySendOnce<object, { n: number }>(
-          asFixture({ name: "book", key: "k", target: "t", request: {}, simulate }),
+          asFixture<IdempotencySendOptions<object, { n: number }>>({
+            name: "book",
+            key: "k",
+            target: "t",
+            request: {},
+            simulate,
+          }),
         );
         expect([
           first?.result.n,
@@ -370,7 +392,7 @@ describe("#1620 the Idempotency seams", () => {
     const sent = await inDryRun(run, () =>
       inStep(() =>
         drySendOnce<{ id: number }, { got: unknown }>(
-          asFixture({
+          asFixture<IdempotencySendOptions<{ id: number }, { got: unknown }>>({
             name: "charge",
             key: "k",
             target: "t",
@@ -407,7 +429,7 @@ describe("#1620 the Idempotency seams", () => {
     await inDryRun(run, () =>
       inStep(async () => {
         await drySendOnce<{ id: number }, { echo: number }>(
-          asFixture({
+          asFixture<IdempotencySendOptions<{ id: number }, { echo: number }>>({
             name: "n1",
             target: "t",
             request: { id: 3 },
@@ -526,7 +548,7 @@ describe("#1620 helpers of the scope", () => {
       inStep(async () => {
         await dryRunOnce("a", undefined, () => 1);
         await drySendOnce(
-          asFixture({
+          asFixture<Parameters<typeof drySendOnce>[0]>({
             name: "b",
             key: "k",
             target: "t",
@@ -580,7 +602,13 @@ describe("#1620 AC2 what a refusal or an unwind tells a caller to add", () => {
 
   it("AC2: a write that unwinds a step names the mock in the message", () => {
     const unwound = (kind: "mcp" | "a2a", seamName: string) =>
-      new DryRunInterceptedSignal(asFixture({ component: "c", kind, seamName })).message;
+      new DryRunInterceptedSignal(
+        asFixture<ConstructorParameters<typeof DryRunInterceptedSignal>[0]>({
+          component: "c",
+          kind,
+          seamName,
+        }),
+      ).message;
 
     expect(unwound("mcp", "notes__put")).toContain('answer it with mocks.mcp["notes__put"]');
     expect(unwound("a2a", "peer")).toContain('answer it with mocks.a2a["peer"]');
