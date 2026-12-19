@@ -29,7 +29,8 @@ export const run = (command: string, args: readonly string[], cwd: string): Prom
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [command, ...args], {
       cwd,
-      env: { ...process.env, NO_COLOR: "1" },
+      // a vitest of the generated project is one more run on a machine that already runs this one: one worker, not one per core
+      env: { ...process.env, NO_COLOR: "1", VITEST_MAX_WORKERS: "1" },
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
