@@ -1489,6 +1489,124 @@ export interface ExecutionStepRecord {
 }
 
 // @public
+export interface ExecutionStreamAppendOptions {
+    readonly expiresAt?: Date | undefined;
+    readonly isTerminal?: boolean | undefined;
+    readonly maxEventsPerTree: number;
+}
+
+// @public
+export abstract class ExecutionStreamRepository {
+    abstract appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
+    abstract deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
+    abstract ping(): Promise<void>;
+    abstract readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
+    watchTree?(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch>;
+}
+
+// @public
+export interface ExecutionStreamSlice {
+    readonly events: readonly SequencedExecutionEvent[];
+    readonly firstAvailableSequence: number;
+    readonly isTerminal: boolean;
+    readonly lastSequence: number;
+}
+
+// @public
+export interface ExecutionStreamTreeKey {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
+export interface ExecutionStreamWatch {
+    // (undocumented)
+    close(): Promise<void>;
+}
+
+// @public
+export type ExecutionTimelineEvent = {
+    readonly kind: "cursor-expired";
+    readonly requestedAfterSequence: number;
+    readonly firstAvailableSequence: number;
+} | {
+    readonly kind: "execution-started";
+    readonly start: string;
+    readonly threadId: string;
+} | {
+    readonly kind: "text-delta";
+    readonly step: StreamStep;
+    readonly delta: string;
+} | {
+    readonly kind: "discarded";
+    readonly step: StreamStep;
+    readonly reason: StreamDiscardReason;
+} | {
+    readonly kind: "tool-call";
+    readonly step: StreamStep;
+    readonly tool: string;
+} | {
+    readonly kind: "execution-paused";
+    readonly isHeld?: boolean;
+    readonly holdReason?: HoldReason;
+    readonly pendingCount: number;
+} | {
+    readonly kind: "execution-resumed";
+    readonly reason: ResumeReason;
+} | {
+    readonly kind: "execution-ended";
+    readonly status: "finished" | "stopped" | "cancelled" | "failed";
+    readonly finish?: string;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "step-started";
+    readonly step: StepRecord;
+} | {
+    readonly kind: "step-ended";
+    readonly step: StepRecord;
+    readonly decision?: string;
+    readonly costUsd?: number;
+    readonly durationMs: number;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "tool-ended";
+    readonly step: StepRecord;
+    readonly status: ToolCallStatus;
+    readonly isResultTruncated: boolean;
+} | {
+    readonly kind: "rag-retrieved";
+    readonly step: StepRecord;
+    readonly rag: string;
+    readonly mode: "lexical" | "dense" | "hybrid";
+    readonly resultsCount: number;
+} | {
+    readonly kind: "lease-takeover";
+    readonly leaseExecutionId: string;
+    readonly token: number;
+    readonly previousToken?: number;
+    readonly holderInstanceId: string;
+    readonly reason: LeaseTakeoverReason;
+} | {
+    readonly kind: "step-handed-over";
+    readonly step: AuditEventStep;
+    readonly token: number;
+    readonly holderInstanceId: string;
+    readonly reason: HandOverReason;
+    readonly site: HandOverSite;
+} | {
+    readonly kind: "execution-steered";
+    readonly steerId: string;
+    readonly outcome: SteerOutcome;
+    readonly targetAgent?: string;
+};
+
+// @public
 export interface ExecutionTree {
     readonly rootExecutionId: string;
     readonly tenantId: string;
@@ -3071,6 +3189,24 @@ export const seenOf: (pause: PauseRecord) => PauseSeen;
 export function selectorKeyOf(selector: ErasureSelector): string;
 
 // @public
+export interface SequencedExecutionEvent {
+    readonly at: string;
+    // (undocumented)
+    readonly event: ExecutionTimelineEvent;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly parentExecutionId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    readonly sequence: number;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export interface SetAsideMailbox {
     // (undocumented)
     readonly pauseId: string;
@@ -4086,6 +4222,17 @@ export interface WrittenTree {
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/execution-record-status-page.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "parentExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "event".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "close".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "fingerprint".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "withoutFingerprint".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "withoutFingerprint".

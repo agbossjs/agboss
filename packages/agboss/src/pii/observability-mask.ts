@@ -42,6 +42,8 @@ export interface ObservabilityMask {
   valueNow?(value: unknown): unknown;
   /** The longest a project's detector may take for one log entry (#1610); absent = the default. */
   readonly detectorTimeout?: Milliseconds;
+  /** No policy and no sensitive value masks anything (#1613): the execution stream forwards text as it comes. Absent = not known. */
+  readonly isEmpty?: boolean;
 }
 
 /** The context classes whose `sensitive` fields a trace of the state masks. */
@@ -218,6 +220,7 @@ export function observabilityMaskOf(
     valueOrThrow,
     text,
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
+    isEmpty: set.isEmpty,
     detectorTimeout: detectorTimeoutOf(set),
     valueNow: (data) => {
       const shown = redactedFilesIn(data);

@@ -28,6 +28,7 @@ const SUITES: Readonly<Record<string, string>> = {
   executionLeaseContract: "lease contract",
   executionAuditLogContract: "audit log contract",
   executionRecordContract: "execution record contract",
+  executionStreamContract: "execution stream contract",
   executionTreeContract: "execution tree contract",
   fencedEffectContract: "fenced effect contract",
   meshRequestContract: "mesh request contract",

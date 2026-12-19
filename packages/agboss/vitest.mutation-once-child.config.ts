@@ -20,6 +20,8 @@ export default defineConfig({
       "tests/flow/runtime/remote-child-end.units.test.ts",
       "tests/budgets/remote-child-marks.test.ts",
       "tests/pii/chain-remote.test.ts",
+      // #1613: a child on another instance records its text in its tree's stream, masked by its chain
+      "tests/execution-stream/cross-instance-watch.test.ts",
       // #1356: the claim timeout of an OtherWorker child
       "tests/flow/runtime/other-worker.test.ts",
     ],

@@ -147,6 +147,7 @@ export {
   type OwnerResumeOptions,
 } from "../app/types.js";
 export type { ExecutionId } from "../core/run-context.js";
+export type { OperatorCommands, WatchCommands, WatchExecutionOptions } from "../app/watch-types.js";
 export {
   ExecutionContext,
   type ComponentDescriptor,

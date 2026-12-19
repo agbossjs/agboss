@@ -32,6 +32,7 @@
     "vitest.mutation-hold-policy.config.ts",
     "vitest.mutation-logging.config.ts",
     "vitest.mutation-tracing.config.ts",
+    "vitest.mutation-execution-stream.config.ts",
     "vitest.mutation-cancel-x-runs.config.ts",
     "vitest.mutation-cancel-x-pauses.config.ts",
     "vitest.mutation-ledger-run.config.ts",

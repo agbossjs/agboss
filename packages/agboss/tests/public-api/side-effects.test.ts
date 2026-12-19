@@ -131,8 +131,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * casesFrom reader (#888), each a module of its own under the line limits.
  * 1,870 at #1492 (the root loaded 1,851): the poll of a pause its channel sent — the repository's poll part, its
  * transitions and state, the in-memory and SQLite layers and the SQLite delegation, each a module of its own under the line limits.
+ * 1,900 at #1613 (the root loads 1,875): the execution stream — its store contract and in-memory default, the reader, the
+ * recorder, masker and observer, the retentions and the wire helpers, modules of their own under the line limits (the SQLite
+ * store, the SSE writers, the CLI's reader and the inspector load on first use or live in the CLI).
  */
-const MODULE_BUDGET = 1_870;
+const MODULE_BUDGET = 1_900;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

@@ -19,6 +19,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import type { RuleViolation } from "../graph/rule-error.js";
 import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
+import type { ExecutionStreamRetention } from "./retention-stream.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { assembledRuleViolations } from "./assembled-rules.js";
@@ -86,6 +87,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
   readonly runTtl?: Milliseconds | Ttl | undefined;
   /** `retention.sweepBudgetPerTick` (#1661): how long one look of the retention sweep may keep draining. */
   readonly sweepBudgetPerTick: Milliseconds;
+  /** How long an ended tree's execution stream stays readable (`retention.executionStream`, #1613); unset = not recorded. */
+  readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
+  /** The ring buffer of a tree's execution stream (`retention.maxStreamEventsPerTree`, #1613). */
+  readonly maxStreamEventsPerTree: number;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */

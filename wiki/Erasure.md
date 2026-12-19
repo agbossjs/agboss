@@ -156,3 +156,7 @@ after the undo drained completes by itself), and the cancel mark a lease take re
 none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The in-memory
 stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
 not offered; the SQLite file is the proof for the core.
+
+## The execution stream (#1613)
+
+`ExecutionStreamRepository` keeps one timeline of events per execution tree. Its two collections, `execution_stream_heads` and `execution_stream_events`, are deleted by tenant, owner, thread and root; the event is masked before it is kept and carries no actor, so an actor's anonymisation never rewrites a stream row. Every write and every read looks at the tree's `erased_at` inside its own step and fails with `ExecutionError.Erased`, so a writer frozen across an erasure leaves nothing in the raw rows.

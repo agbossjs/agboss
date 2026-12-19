@@ -11,11 +11,13 @@ import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
 import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
 import { Graph } from '@langchain/core/runnables/graph';
+import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
 import { KeyObject } from 'node:crypto';
 import { MessageContent } from '@langchain/core/messages';
 import type { MeterProvider } from '@opentelemetry/api';
 import { RunnableConfig } from '@langchain/core/runnables';
+import type { ServerResponse } from 'node:http';
 import type { TracerProvider } from '@opentelemetry/api';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
@@ -56,6 +58,7 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
         readonly name: string;
         readonly prompt?: string;
     }[] | undefined;
+    readonly streamRecording?: StreamRecording | undefined;
     readonly tracing?: ExecutionTracing | undefined;
     // (undocumented)
     readonly turns: TurnRecords;
@@ -227,6 +230,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     // (undocumented)
     readonly executionContext: ExecutionContextClass;
     readonly executionRecordRetention?: Milliseconds;
+    readonly executionStreamRetention?: ExecutionStreamRetention | undefined;
     readonly fullPayloadGraceWindow?: Milliseconds | undefined;
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
@@ -234,6 +238,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;
     readonly maxMeshHops: number;
+    readonly maxStreamEventsPerTree: number;
     readonly mesh?: MeshMeta;
     readonly meshAnswerRetention: Milliseconds;
     readonly modules: readonly ProviderModule[];
@@ -3427,9 +3432,26 @@ export interface OpenedExecutionHistory {
 }
 
 // @public
+export interface OpenedExecutionStream {
+    readonly application: string;
+    readonly clock: Clock;
+    readonly close: () => Promise<void>;
+    readonly hasTenantContext: boolean;
+    readonly isRecorded: boolean;
+    readonly streams: ExecutionStreamRepository;
+    // (undocumented)
+    readonly watchExecution: AnyTenantApp["watchExecution"];
+}
+
+// @public
 export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
     readonly command?: string;
 }): Promise<OpenedExecutionHistory>;
+
+// @public
+export function openExecutionStream(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+    readonly command?: string;
+}): Promise<OpenedExecutionStream>;
 
 // @public
 export const OVERRIDE_VARIABLE = "AGBOSS_UNATTESTED_START_REASON";
@@ -4363,6 +4385,9 @@ export function seedWorldOf(built: BuiltApplication, judge: Class<object>, env: 
 
 // @public
 export function semanticMovesOf(itemKind: string, before: Readonly<Record<string, string>> | undefined, after: Readonly<Record<string, string>> | undefined): readonly string[] | undefined;
+
+// @public
+export function serveExecutionSse(app: SseApp, clock: Clock, rootExecutionId: string, req: IncomingMessage, res: ServerResponse, options: ExecutionSseOptions): Promise<void>;
 
 // @public
 export const sha256Hex: (text: string | Uint8Array) => string;
@@ -5564,6 +5589,7 @@ export interface WorkflowDepsParts {
     readonly remoteChildren?: RemoteChildren;
     readonly stepEntries?: StepEntries;
     readonly stepSlots?: StepSlots;
+    readonly streamRecording?: StreamRecording | undefined;
 }
 
 // @public
@@ -5743,6 +5769,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "workflows".
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/application/execution-history-store.ts - (ae-undocumented) Missing documentation for "history".
+// src/application/execution-stream-open.ts - (ae-undocumented) Missing documentation for "watchExecution".
 // src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "applicationName".
 // src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "applicationVersion".
 // src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "workflows".
