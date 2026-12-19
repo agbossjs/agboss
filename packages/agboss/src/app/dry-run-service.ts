@@ -198,13 +198,16 @@ function methodNamesOf(instance: object): string[] {
  * returned, its methods wrapped once in place, so outside a dry run nothing is different.
  */
 export function refusedUnderDryRun<T>(instance: T): T {
-  // Stryker disable next-line ConditionalExpression: equivalent: the class of a primitive is no project service, and is given as it is below
-  if (typeof instance !== "object" || instance === null || wrapped.has(instance)) return instance;
-  // by the instance's own class: a value or a factory is provided under a token that says nothing
-  if (!isUndeclaredService(instance.constructor as Class)) return instance;
-  wrapped.add(instance);
-  for (const name of methodNamesOf(instance)) {
-    const original = Reflect.get(instance, name) as (...args: unknown[]) => unknown;
+  // by the instance's own class: a value or a factory is provided under a token that says nothing; a primitive's is `Number`, `String`, …
+  const own = instance as object;
+  if (
+    !isUndeclaredService((Object(instance) as { constructor: Class }).constructor) ||
+    wrapped.has(own)
+  )
+    return instance;
+  wrapped.add(own);
+  for (const name of methodNamesOf(own)) {
+    const original = Reflect.get(own, name) as (...args: unknown[]) => unknown;
     // a test double (`mockService`, `vi.fn`) is the test's own: it keeps its state, which a wrapper would hide
     if (Reflect.get(original, "_isMockFunction") === true) continue;
     // a proxy of the function: whatever it carries (a test's mock state, a spy) is still there
@@ -215,9 +218,9 @@ export function refusedUnderDryRun<T>(instance: T): T {
         return Reflect.apply<unknown, unknown[], unknown>(target, thisArg, args);
       },
     });
-    Object.defineProperty(instance, name, {
+    Object.defineProperty(own, name, {
       configurable: true,
-      enumerable: Object.hasOwn(instance, name),
+      enumerable: Object.hasOwn(own, name),
       writable: true,
       value: refusing,
     });

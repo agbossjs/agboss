@@ -193,8 +193,10 @@ describe("#1620 the report of a dry run", () => {
 
   it("AC1: an overlay is made once per contract, from the host, and only when the host makes one", () => {
     const made: object[] = [];
+    const asked: unknown[] = [];
     const host = {
       overlayOf: (contract: unknown) => {
+        asked.push(contract);
         if (contract === Map) return undefined;
         const value = {};
         made.push(value);
@@ -207,6 +209,7 @@ describe("#1620 the report of a dry run", () => {
     expect(made).toHaveLength(1);
     expect(run.overlay(Map, {})).toBeUndefined();
     expect(run.overlay(Map, {})).toBeUndefined();
+    expect(asked).toEqual([Set, Map]);
     expect(scope().overlay(Set, {})).toBeUndefined();
   });
 });

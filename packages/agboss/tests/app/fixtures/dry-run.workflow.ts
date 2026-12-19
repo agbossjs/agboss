@@ -53,7 +53,8 @@ export const live = {
 };
 
 export function resetLive(): void {
-  for (const key of Object.keys(live) as (keyof typeof live)[]) live[key] = 0;
+  for (const key of Object.keys(live) as Exclude<keyof typeof live, "probe">[]) live[key] = 0;
+  live.probe = {};
 }
 
 interface SendRequest {
@@ -349,9 +350,10 @@ export class ProbeAction {
       ["records", ExecutionRecordRepository],
       ["files", FileRepository],
     ];
-    // the inline store first: an overlay once made is the run's for the contract
-    live.probe.inlineFiles = run?.overlay(FileRepository, new InlineFileRepository());
-    for (const [name, contract] of asked) live.probe[name] = run?.overlay(contract, stub);
+    // the store of files is asked about once: with the inline store (no files kept) or with a real one
+    const files = live.probe.inline === true ? new InlineFileRepository() : stub;
+    for (const [name, contract] of asked)
+      live.probe[name] = run?.overlay(contract, contract === FileRepository ? files : stub);
     live.probe.fencedAgain = run?.overlay(FencedEffectRepository, stub);
     live.probe.outbound = run?.overlay(OutboundCallRepository, stub);
     live.probe.fencedOverInline = run?.overlay(PauseRepository, new InlineFileRepository());

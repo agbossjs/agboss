@@ -4,7 +4,8 @@
  * out, a `oneOf` is its first variant, and the value passes the DTO's own validation.
  */
 import { describe, expect, it } from "vitest";
-import { synthesizedOutput } from "../../src/app/dry-run-dto.js";
+import { elementOf, synthesizedOutput } from "../../src/app/dry-run-dto.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { fieldsOf } from "../../src/dto/metadata.js";
 import { fieldSurrogateOf } from "../../src/pii/surrogate/fields.js";
 import { surrogateStreamOf } from "../../src/pii/surrogate/stream.js";
@@ -243,6 +244,17 @@ describe("#1620 AC2 where a value comes from", () => {
         kindId: element.scalar,
         stream: surrogateStreamOf("dry-run:s", "$.tags[2]"),
       }),
+    );
+  });
+});
+
+describe("#1620 AC2 the element of a list or nested field", () => {
+  it("AC2: it is the field's element; a field with none is refused, naming the field", () => {
+    const element = { kind: "scalar", scalar: "text" } as const;
+
+    expect(elementOf(asFixture({ name: "tags", kind: "list-of", element }))).toBe(element);
+    expect(() => elementOf(asFixture({ name: "tags", kind: "list-of" }))).toThrow(
+      "tags is a list-of field with no element",
     );
   });
 });

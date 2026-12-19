@@ -245,7 +245,7 @@ describe("#1620 AC1 which stores a dry run answers with an overlay", () => {
     await app.simulate(starts.probe, { orderId: "7" });
     const { probe } = live;
 
-    for (const kept of ["ledger", "rateLimit", "transcriber", "redactor", "inlineFiles"])
+    for (const kept of ["ledger", "rateLimit", "transcriber", "redactor"])
       expect(probe[kept], kept).toBeUndefined();
     expect(probe.fenced).toBeDefined();
     expect(probe.fencedAgain).toBe(probe.fenced);
@@ -257,5 +257,16 @@ describe("#1620 AC1 which stores a dry run answers with an overlay", () => {
     expect(Reflect.get(probe.fenced as object, "database")).toBeDefined();
     expect(probe.records).toBeInstanceOf(ReadThroughRecordRepository);
     expect(probe.files).toBeInstanceOf(ReadThroughFileRepository);
+  });
+
+  test("AC1: the inline file store, which keeps no file, is no store to answer with an overlay", async ({
+    app,
+  }) => {
+    live.probe.inline = true;
+
+    await app.simulate(starts.probe, { orderId: "7" });
+
+    expect(live.probe.files).toBeUndefined();
+    live.probe.inline = undefined;
   });
 });

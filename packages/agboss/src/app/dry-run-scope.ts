@@ -99,7 +99,7 @@ export class DryRunScope {
   readonly #effects: PendingEffect[] = [];
   readonly #pauses: SimulatedPauseEntry[] = [];
   readonly #warnings = new Set<string>();
-  readonly #overlays = new Map<Class, object>();
+  readonly #overlays = new Map<Class, object | undefined>();
   /** The answers of the `Idempotency` calls of this run, by call: a second call of one is a replay. */
   readonly replays = new Map<string, unknown>();
 
@@ -113,11 +113,9 @@ export class DryRunScope {
 
   /** The overlay store of `contract` (created once), or `undefined` where the live store serves. */
   overlay(contract: Class, production: object): object | undefined {
-    const known = this.#overlays.get(contract);
-    if (known !== undefined) return known;
+    if (this.#overlays.has(contract)) return this.#overlays.get(contract);
     const made = this.host?.overlayOf(contract, production, this);
-    // Stryker disable next-line ConditionalExpression: equivalent: an undefined overlay stored is read back as unmade, and made again
-    if (made !== undefined) this.#overlays.set(contract, made);
+    this.#overlays.set(contract, made);
     return made;
   }
 

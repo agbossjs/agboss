@@ -40,6 +40,13 @@ function fileValue(): unknown {
   });
 }
 
+/** What a list or nested field holds: the decorators give every one its element, so a field with none is no field of theirs. */
+export function elementOf(field: FieldSpec): NonNullable<FieldSpec["element"]> {
+  if (field.element === undefined)
+    throw new TypeError(`${field.name} is a ${field.kind} field with no element`);
+  return field.element;
+}
+
 function elementValue(
   field: FieldSpec,
   dtoName: string,
@@ -47,9 +54,7 @@ function elementValue(
   path: string,
   depth: number,
 ): unknown {
-  const { element } = field;
-  // Stryker disable next-line ConditionalExpression: equivalent: the decorators give every list and nested field its element
-  if (element === undefined) return undefined;
+  const element = elementOf(field);
   if (element.kind === "dto") return dtoValue(element.dto, seed, path, depth + 1);
   if (element.kind === "enum") return element.values[0];
   const stream = streamOf(seed, path);
