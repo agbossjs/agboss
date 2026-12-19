@@ -80,6 +80,8 @@ export async function recordFailure(
   // written — it stays `running` until the drain parks it, so a lift can continue it from where it was
   if (isHandedOver(error) || isPause(error) || holdReasonOf(error) !== undefined) return error;
   const ended = unwind === undefined ? error : await unwind(error);
+  // #1694: a holder a pause fenced undid nothing and parks — no record written, as for the pause itself
+  if (isPause(ended)) return ended;
   await write(ended);
   return ended;
 }

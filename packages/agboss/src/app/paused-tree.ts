@@ -3,11 +3,19 @@ import type { ExecutionLeases } from "./execution-leases.js";
 import { InterruptMode } from "./interrupt-types.js";
 import { ExecutionPausedError } from "./lease-stopped.js";
 
-/** What a holder aborts its run with when its tree is paused from outside (#1341c); the reason rides in `details`. */
-export const pausedErrorOf = (threadId: string, reason?: string): ExecutionPausedError =>
+/**
+ * What a holder aborts its run with when its tree is paused from outside (#1341c); the reason rides in
+ * `details`, and `cause` is what ended a fenced holder's run instead (#1694).
+ */
+export const pausedErrorOf = (
+  threadId: string,
+  reason?: string,
+  cause?: unknown,
+): ExecutionPausedError =>
   new ExecutionPausedError({
     message: `thread "${threadId}" was paused`,
     ...(reason === undefined ? {} : { details: { reason } }),
+    cause,
   });
 
 /**

@@ -29,6 +29,8 @@ export default defineConfig({
       "tests/app/writes-window-{resume,pauses}.test.ts",
       // #1187: the drain's mark before it takes an answer, the wake of a paused root beside one
       "tests/app/{drain-rest-mark,answered-wake-units}.test.ts",
+      // #1694: the end a fenced holder defers to its rest
+      "tests/app/deferred-end-units.test.ts",
       // #1356: the wake of a parked root an `app.unpause` died on
       "tests/app/parked-wake-units.test.ts",
       // #1090: a new run handed over before its first checkpoint write is told it did not start

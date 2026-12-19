@@ -71,6 +71,7 @@ import {
   s29dKilledAfterMark,
   s29LateRunningMark,
 } from "./s29-late-running-mark.js";
+import { s30CancelWhileParking } from "./s30-cancel-while-parking.js";
 import { s28ReassignKill } from "./s28-pause-reassign.js";
 
 /** Every fault scenario, in the suite's order (#484). */
@@ -153,6 +154,7 @@ export const SCENARIOS: readonly RunnableFaultScenario[] = [
   s29bKilledAfterRest,
   s29cKilledAfterAnswer,
   s29dKilledAfterMark,
+  s30CancelWhileParking,
 ];
 
 /** A scenario's name only (#831): what the suite runs stays its own. */

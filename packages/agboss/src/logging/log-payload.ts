@@ -1,5 +1,6 @@
 import { redactedFilesIn } from "../a2a/files/a2a-file-scrub.js";
 import type { LogAttributes, LogAttributeValue } from "../infrastructure/logger.js";
+import { MASK_FAILED } from "../pii/detector-timeout.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
 import { mappedStrings } from "../pii/strings.js";
@@ -11,8 +12,7 @@ import { mappedStrings } from "../pii/strings.js";
  * mask that throws or answers with the wrong shape leaves `MASK_FAILED`, never the raw values.
  */
 
-/** What an entry's text and attributes become when the mask throws or answers with a wrong shape. */
-export const MASK_FAILED = "<masked: the PII mask failed>";
+export { MASK_FAILED };
 
 /** The text and attributes of one call. */
 export interface LogPayload {
@@ -206,6 +206,10 @@ export function maskedNow(
   }
 }
 
+/** `mask.value` that rejects when the walk gave up (`valueOrThrow`). */
+const maskedValue = (mask: ObservabilityMask, data: unknown): Promise<unknown> =>
+  mask.valueOrThrow === undefined ? mask.value(data) : mask.valueOrThrow(data);
+
 /** The payload masked with whatever the policies take to find a value (a project's detector may wait). */
 export async function maskedLater(
   mask: ObservabilityMask,
@@ -220,10 +224,13 @@ export async function maskedLater(
         : {
             ...prepared,
             attributes: (await keysMaskedLater(prepared.attributes, async (key) =>
-              String(await mask.value(sensitive === undefined ? key : sensitive.maskNow(key))),
+              String(
+                await maskedValue(mask, sensitive === undefined ? key : sensitive.maskNow(key)),
+              ),
             )) as LogAttributes,
           };
-    return checkedPayload(await mask.value(keyed), payload);
+    // a mask that gave up on a string (#1685) rejects here: the whole entry fails, as one whose mask throws does (#1610)
+    return checkedPayload(await maskedValue(mask, keyed), payload);
   } catch {
     return failedPayload(payload);
   }
