@@ -41,7 +41,7 @@ function mockOf(context: CommandContext, flag: string, given: string): [string, 
         "input.file-not-found",
         `option --${flag}: the file ${raw.slice(1)} does not exist`,
       );
-    source = readFileSync(file, "utf8");
+    source = readFileSync(file, "utf8").trim();
   }
   try {
     return [key, JSON.parse(source) as unknown];
