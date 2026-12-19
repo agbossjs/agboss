@@ -72,15 +72,10 @@ async function endOfMoved(
   const status = (await rootRecordOf(parts.deps, state))?.status;
   const ended = Object.values(ExecutionRecordStatus).find((known) => known === status);
   // running or paused: another holder moves it, the recovery sweep continues it — the row is not this worker's to end
-  if (ended === undefined || LIVE.includes(ended)) return undefined;
+  const { Running, Paused, Queued } = ExecutionRecordStatus;
+  if (ended === undefined || [Running, Paused, Queued].includes(ended)) return undefined;
   return { kind: "ended", status: ended };
 }
-
-const LIVE: readonly ExecutionRecordStatus[] = [
-  ExecutionRecordStatus.Running,
-  ExecutionRecordStatus.Paused,
-  ExecutionRecordStatus.Queued,
-];
 
 /** A record the root's run could not start: ended failed with the reason (it never ran a step). */
 async function failedStart(
