@@ -163,11 +163,8 @@ async function runOnce<TName extends string>(
     const finish = { ...context, callbacks: config.callbacks, compacted: read.compacted };
     return await finishRun(finish, state, turnId);
   } catch (error) {
-    const failedBefore = failureBeforePauseOf(config, error);
-    throw await failureRecorded(deps, base, outcomeError(error, options.signal, failedBefore), {
-      turnId,
-      spent,
-    });
+    const cause = outcomeError(error, options.signal, failureBeforePauseOf(config, runId, error));
+    throw await failureRecorded(deps, base, cause, { turnId, spent });
   }
 }
 

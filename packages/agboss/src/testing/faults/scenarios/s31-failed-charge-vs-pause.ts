@@ -113,7 +113,11 @@ export const s31FailedChargeVsPause: RunnableFaultScenario = {
         `the resume was to park the interrupted charge: ${JSON.stringify(call)}`,
       );
       const unpaused = await threadCall(cluster, b, order, "unpause", "unpause-31");
-      expectThat(cluster, unpaused.type === "unpaused", `the unpause failed: ${JSON.stringify(unpaused)}`);
+      expectThat(
+        cluster,
+        unpaused.type === "unpaused",
+        `the unpause failed: ${JSON.stringify(unpaused)}`,
+      );
     } else {
       // the charge declined first: the resume rejects with its failure, never resolves paused
       expectThat(

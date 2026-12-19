@@ -100,7 +100,9 @@ const settled = (call: Promise<unknown>): Promise<{ output?: unknown; error?: un
  * the lease (`LeasedCheckpointSaver.putWrites`) — once.
  */
 function atErrorWrite(land: () => Promise<unknown>): void {
-  const original = LeasedCheckpointSaver.prototype.putWrites;
+  type PutWrites = (...args: Parameters<LeasedCheckpointSaver["putWrites"]>) => Promise<void>;
+  const saver: { readonly prototype: { readonly putWrites: PutWrites } } = LeasedCheckpointSaver;
+  const original = saver.prototype.putWrites;
   let isArmed = true;
   vi.spyOn(LeasedCheckpointSaver.prototype, "putWrites").mockImplementation(async function (
     this: LeasedCheckpointSaver,
@@ -146,7 +148,9 @@ describe("#1700: a step that failed before its holder was told of an Immediate p
       const declined = new Error("declined");
       behaviour.failWith = declined;
       gates.before = 1;
-      const call = settled(execute(first, FenceWaitStart, { text: "order-1" }, { threadId: THREAD }));
+      const call = settled(
+        execute(first, FenceWaitStart, { text: "order-1" }, { threadId: THREAD }),
+      );
       await frozenRuns(1);
       await second.pause(THREAD, { mode: InterruptMode.Immediate });
       letAllGo();
@@ -336,7 +340,12 @@ describe("#1700: a step that failed before its holder was told of an Immediate p
         thaw = resolve;
       });
       let isMarked = false;
-      const save = InMemoryExecutionTreeRepository.prototype.saveIfAbsentInTree;
+      type Save = (
+        ...args: Parameters<InMemoryExecutionTreeRepository["saveIfAbsentInTree"]>
+      ) => ReturnType<InMemoryExecutionTreeRepository["saveIfAbsentInTree"]>;
+      const repository: { readonly prototype: { readonly saveIfAbsentInTree: Save } } =
+        InMemoryExecutionTreeRepository;
+      const save = repository.prototype.saveIfAbsentInTree;
       vi.spyOn(InMemoryExecutionTreeRepository.prototype, "saveIfAbsentInTree").mockImplementation(
         async function (
           this: InMemoryExecutionTreeRepository,
@@ -352,7 +361,9 @@ describe("#1700: a step that failed before its holder was told of an Immediate p
         },
       );
       atErrorWrite(() => second.pause(THREAD, { mode: InterruptMode.Immediate }));
-      const call = settled(execute(first, FenceWaitStart, { text: "order-1" }, { threadId: THREAD }));
+      const call = settled(
+        execute(first, FenceWaitStart, { text: "order-1" }, { threadId: THREAD }),
+      );
       await until(() => isMarked, "the failure is marked");
       expect(seen.failing).toEqual([declined]);
       expect(seen.released).toEqual([]);

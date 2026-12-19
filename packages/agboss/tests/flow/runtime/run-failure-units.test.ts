@@ -37,7 +37,7 @@ describe("#1700 noteNodeFailure: a node's rejection, kept by its run", () => {
     noteNodeFailure(config, RUN_ID, first);
     noteNodeFailure(config, RUN_ID, new Error("a sibling, later"));
 
-    expect(failureBeforePauseOf(config, pause())).toBe(first);
+    expect(failureBeforePauseOf(config, RUN_ID, pause())).toBe(first);
   });
 
   it("#1700 a rejection after the run's signal was aborted is the abort's doing: not kept", () => {
@@ -47,7 +47,7 @@ describe("#1700 noteNodeFailure: a node's rejection, kept by its run", () => {
 
     noteNodeFailure(config, RUN_ID, new Error("declined after the abort"));
 
-    expect(failureBeforePauseOf(config, pause())).toBeUndefined();
+    expect(failureBeforePauseOf(config, RUN_ID, pause())).toBeUndefined();
   });
 
   it("#1700 a graph interrupt (a pause asked by a step) is no failure: not kept, a later failure is", () => {
@@ -57,7 +57,7 @@ describe("#1700 noteNodeFailure: a node's rejection, kept by its run", () => {
     noteNodeFailure(config, RUN_ID, new GraphInterrupt([]));
     noteNodeFailure(config, RUN_ID, failure);
 
-    expect(failureBeforePauseOf(config, pause())).toBe(failure);
+    expect(failureBeforePauseOf(config, RUN_ID, pause())).toBe(failure);
   });
 
   it("#1700 each run keeps its own: another run (a child's context) reads nothing of it", () => {
@@ -65,15 +65,17 @@ describe("#1700 noteNodeFailure: a node's rejection, kept by its run", () => {
     const other = runOf();
     noteNodeFailure(config, RUN_ID, new Error("declined"));
 
-    expect(failureBeforePauseOf(other.config, pause())).toBeUndefined();
+    expect(failureBeforePauseOf(other.config, RUN_ID, pause())).toBeUndefined();
   });
 
   it("#1700 a config without a run context keeps nothing a run can read", () => {
     noteNodeFailure(undefined, RUN_ID, new Error("declined"));
 
-    expect(failureBeforePauseOf(undefined, pause())).toBeUndefined();
-    expect(failureBeforePauseOf({ configurable: { run: "not a run" } }, pause())).toBeUndefined();
-    expect(failureBeforePauseOf({ configurable: { run: null } }, pause())).toBeUndefined();
+    expect(failureBeforePauseOf(undefined, RUN_ID, pause())).toBeUndefined();
+    expect(
+      failureBeforePauseOf({ configurable: { run: "not a run" } }, RUN_ID, pause()),
+    ).toBeUndefined();
+    expect(failureBeforePauseOf({ configurable: { run: null } }, RUN_ID, pause())).toBeUndefined();
   });
 });
 
@@ -83,14 +85,16 @@ describe("#1700 failureBeforePauseOf: what a run that rejected with `error` ends
     const declined = new Error("declined");
     noteNodeFailure(config, RUN_ID, declined);
 
-    expect(failureBeforePauseOf(config, new ExecutionCancelledError())).toBeUndefined();
-    expect(failureBeforePauseOf(config, new Error("other"))).toBeUndefined();
+    expect(failureBeforePauseOf(config, RUN_ID, new ExecutionCancelledError())).toBeUndefined();
+    expect(failureBeforePauseOf(config, RUN_ID, new Error("other"))).toBeUndefined();
     // a pause behind another error (its cause) is the pause too
-    expect(failureBeforePauseOf(config, new Error("wrapped", { cause: pause() }))).toBe(declined);
+    expect(failureBeforePauseOf(config, RUN_ID, new Error("wrapped", { cause: pause() }))).toBe(
+      declined,
+    );
   });
 
   it("#1700 a run with no failure before the pause stays paused", () => {
-    expect(failureBeforePauseOf(runOf().config, pause())).toBeUndefined();
+    expect(failureBeforePauseOf(runOf().config, RUN_ID, pause())).toBeUndefined();
   });
 
   it.each([
@@ -105,7 +109,7 @@ describe("#1700 failureBeforePauseOf: what a run that rejected with `error` ends
     const { config } = runOf();
     noteNodeFailure(config, RUN_ID, made());
 
-    expect(failureBeforePauseOf(config, pause())).toBeUndefined();
+    expect(failureBeforePauseOf(config, RUN_ID, pause())).toBeUndefined();
   });
 });
 
@@ -117,7 +121,7 @@ describe("#1700 failureNoted: a graph node whose rejection is kept", () => {
     const update = { path: ["a"] };
 
     await expect(failureNoted(() => Promise.resolve(update))(state, config)).resolves.toBe(update);
-    expect(failureBeforePauseOf(config, pause())).toBeUndefined();
+    expect(failureBeforePauseOf(config, RUN_ID, pause())).toBeUndefined();
   });
 
   it("#1700 a node that rejects rejects the same, its failure kept for the run", async () => {
@@ -127,6 +131,6 @@ describe("#1700 failureNoted: a graph node whose rejection is kept", () => {
     await expect(failureNoted(() => Promise.reject(declined))(state, config)).rejects.toBe(
       declined,
     );
-    expect(failureBeforePauseOf(config, pause())).toBe(declined);
+    expect(failureBeforePauseOf(config, RUN_ID, pause())).toBe(declined);
   });
 });

@@ -86,7 +86,11 @@ export async function continueRun<TName extends string>(
     };
     return await finishRun(context, state, run.turnId);
   } catch (error) {
-    const cause = outcomeError(error, options.signal, failureBeforePauseOf(streaming, error));
+    const cause = outcomeError(
+      error,
+      options.signal,
+      failureBeforePauseOf(streaming, run.runId, error),
+    );
     throw await recordFailure(
       cause,
       (ended) => deps.turns.complete(run.turnId, failedOutcome(ended, [...run.spent, ...spent])),

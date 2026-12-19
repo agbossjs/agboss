@@ -47,18 +47,19 @@ export const failureNoted =
   };
 
 /**
- * The failure the run of `config` had before a pause aborted it — what it ends with instead of
+ * The failure the run of `config` (`runId`) had before a pause aborted it — what it ends with instead of
  * `error`, when `error` is that pause. `undefined` when `error` is no pause, or the run had no
  * failure of its own before it: a cancel, a stop, a hand-over or the framework's hold it met first
  * (they outrank a failure where they are found, as before #1700).
  */
-export function failureBeforePauseOf(config: RunnableConfig | undefined, error: unknown): unknown {
+export function failureBeforePauseOf(
+  config: RunnableConfig | undefined,
+  runId: string,
+  error: unknown,
+): unknown {
   if (!isPause(error)) return undefined;
-  const conf: Record<string, unknown> = config?.configurable ?? {};
-  const run = conf.run;
-  if (typeof run !== "object" || run === null) return undefined;
-  const failure = failures.get(run);
-  if (failure === undefined) return undefined;
+  // a config without a run context reads a new one, which kept nothing
+  const failure = failures.get(extractRunContext(config, runId).run);
   const isPlain =
     !isExecutionCancelled(failure) && !isHandedOver(failure) && holdReasonOf(failure) === undefined;
   return isPlain ? failure : undefined;
