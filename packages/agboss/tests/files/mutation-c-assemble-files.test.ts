@@ -1,5 +1,5 @@
 import { ComponentKind } from "../../src/flow/runtime/records.js";
-import { hours, Ttl } from "../../src/units/index.js";
+import { hours, Ttl, days } from "../../src/units/index.js";
 /**
  * #1269: the files of a workflow's agents resolved from their sources (#899 §1) — the application's own
  * transcriber, redactor and file store among its providers, each agent's levels, the media types
@@ -123,6 +123,7 @@ function miniWorkflow(files?: ModelFiles, defaults?: WorkflowDefaults, filePolic
     defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
     name: `mini-${suffix}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(MiniStart).toAgent(MiniAgent).toFinish(MiniFinish)],
     ...(defaults === undefined ? {} : { defaults }),
@@ -196,6 +197,7 @@ describe("an agent's files of its sources", () => {
     @Workflow({
       name: "bare-defaults-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(BareDefaultsStart).toAgent(BareDefaultsAgent).toFinish(BareDefaultsFinish)],
     })

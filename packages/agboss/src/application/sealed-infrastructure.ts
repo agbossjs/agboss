@@ -1,3 +1,5 @@
+import { PayloadCodec } from "../storage/payload-codec.js";
+import { CompressingCheckpointSaver } from "../app/compressing-checkpointer.js";
 import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ApplicationPiiKey } from "./application-pii.js";
@@ -14,15 +16,26 @@ export function sealedInfrastructureOf(
   piiKey: ApplicationPiiKey,
   assembled: AssembledApplication,
 ): Infrastructure {
-  return piiKey.isInstanceKey || assembled.storage?.database?.meta.piiSecret === undefined
-    ? infrastructure
-    : {
-        ...infrastructure,
-        checkpointer: new SealingCheckpointSaver(infrastructure.checkpointer, {
-          key: piiKey.key,
-          previousKey: piiKey.previousKey,
-        }),
-        // an operator's directive on the fence row is sealed with the same keys (#1529)
-        steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
-      };
+  const meta = assembled.storage?.database?.meta;
+  const { compression, additionalDecoders } = meta ?? {};
+  const isCompressing = compression !== undefined || additionalDecoders !== undefined;
+  const codec = new PayloadCodec(compression, additionalDecoders);
+  if (piiKey.isInstanceKey || meta?.piiSecret === undefined)
+    // no seal: a value is compressed (or only read) by a wrapper of its own (#1661)
+    return isCompressing
+      ? {
+          ...infrastructure,
+          checkpointer: new CompressingCheckpointSaver(infrastructure.checkpointer, codec),
+        }
+      : infrastructure;
+  return {
+    ...infrastructure,
+    checkpointer: new SealingCheckpointSaver(
+      infrastructure.checkpointer,
+      { key: piiKey.key, previousKey: piiKey.previousKey },
+      codec,
+    ),
+    // an operator's directive on the fence row is sealed with the same keys (#1529)
+    steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
+  };
 }

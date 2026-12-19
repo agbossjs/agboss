@@ -21,6 +21,7 @@ import {
 } from "../../fixtures/recovery.workflow.js";
 import { sqliteTestStorage } from "./sqlite-test-storage.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { days } from "../../../../src/units/index.js";
 
 /** What the project's records repository saw: the threads it created, on which instance. */
 export const audited: { threads: string[]; instances: string[] } = { threads: [], instances: [] };
@@ -61,7 +62,7 @@ export class AuditedSqliteExecutionRecordRepository extends SqliteExecutionRecor
 @Workflow({
   name: "audited-note-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: {
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 8 },

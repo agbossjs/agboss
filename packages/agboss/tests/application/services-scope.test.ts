@@ -30,6 +30,7 @@ import { onStart } from "../helpers/flow.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 const events: string[] = [];
 
@@ -108,6 +109,7 @@ const workflowOver = (
   @Workflow({
     name: `${stem}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     defaults: testDefaults,
     flow: [onStart(Start).toAgent(Answerer).toFinish(Finish)],

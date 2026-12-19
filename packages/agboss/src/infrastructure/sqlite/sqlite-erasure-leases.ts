@@ -13,6 +13,9 @@ import type {
   TreeKeys,
 } from "../execution-erasure.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
+import type { EndedTree } from "../execution-audit-log.repository.js";
+import { lazyLoad } from "../clock.js";
+import type { EndedTreeCursor } from "./sqlite-ended-tree-gc.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import { actorRewriteById } from "./sqlite-erasure-actors.js";
@@ -32,6 +35,19 @@ import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
  * and `erased_at`, each one `BEGIN IMMEDIATE` — the base of `SqliteExecutionLeaseRepository`.
  */
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
+  readonly #endedCursor: EndedTreeCursor = { position: undefined };
+
+  override deleteEndedTreeMetadataBefore(
+    cutoff: Date,
+    limit: number,
+    isEnded: EndedTree,
+  ): Promise<readonly ExecutionTree[]> {
+    // the loaded function serves each of its groups of statements itself (`connection.serve`)
+    return lazyLoad(import("./sqlite-ended-tree-gc.js")).then(({ deleteEndedTrees }) =>
+      deleteEndedTrees(this.connection, { cutoff, limit, isEnded, cursor: this.#endedCursor }),
+    );
+  }
+
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
     const now = this.clock.now().getTime();
     return Promise.resolve(

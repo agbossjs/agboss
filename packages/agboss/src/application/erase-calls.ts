@@ -1,7 +1,7 @@
 import type { Class } from "../components/injection.js";
 import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
-import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
+import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import type { EraseCommands } from "../app/erase-types.js";
@@ -33,7 +33,7 @@ export type EraseStores = Pick<
 
 /** The saver the application listed, under the sealing and ordering wrappers the instance reads through. */
 const rawSaverOf = (saver: BaseCheckpointSaver): BaseCheckpointSaver => {
-  const ordered = saver instanceof SealingCheckpointSaver ? saver.saver : saver;
+  const ordered = unwrappedSaverOf(saver);
   return ordered instanceof OrderedCheckpointSaver ? ordered.saver : ordered;
 };
 

@@ -87,6 +87,7 @@ export const TIMEOUTS_MS = {
   "assembly-bounds": 120_000,
   erasure: 120_000,
   holdout: 120_000,
+  "storage-compression": 120_000,
   replay: 120_000,
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least

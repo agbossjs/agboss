@@ -11,7 +11,7 @@ import {
   inline,
   Ttl,
 } from "../../../src/index.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, days } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { AnswerDto, Apply, Done, Lookup, RunLog } from "./run-events.workflow.js";
 import { Application } from "../../../src/application/application.js";
@@ -51,7 +51,7 @@ export class VoucherClerk {}
 @Workflow({
   name: "vouchers-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 12 },
   defaults: {
     models: { maxTokens: 100, temperature: 0 },

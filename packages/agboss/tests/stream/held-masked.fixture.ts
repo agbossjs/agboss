@@ -21,6 +21,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { DEFAULTS, MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { days } from "../../src/units/index.js";
 
 @OutputGuardrail({
   name: "always-pass-guardrail",
@@ -76,6 +77,7 @@ class MaskedHeldFinish {}
 @Workflow({
   name: "masked-held-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(MaskedHeldStart).toAgent(MaskedHeldAgent).toFinish(MaskedHeldFinish)],
   defaults: DEFAULTS,
@@ -99,6 +101,7 @@ class PlainHeldFinish {}
 @Workflow({
   name: "plain-held-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PlainHeldStart).toAgent(PlainHeldAgent).toFinish(PlainHeldFinish)],
   defaults: DEFAULTS,

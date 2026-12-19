@@ -13,6 +13,10 @@ export default defineConfig({
     include: [
       "tests/budgets/ledger-entry-retention.test.ts",
       "tests/infrastructure/recovery-log-repair.test.ts",
+      // #1661: the ended trees' metadata and the adaptive look of the sweep
+      "tests/infrastructure/ended-tree-gc.test.ts",
+      "tests/turns/prune-turns.test.ts",
+      "tests/infrastructure/a2a-task-pin.test.ts",
       "tests/rag/context.test.ts",
       "tests/rag/scope.test.ts",
       "tests/rag/rerank-pii.test.ts",

@@ -21,6 +21,7 @@ import { inlineFilesWarningOf } from "../a2a/a2a-file-store-rule.js";
 import { a2aCardWarningsOf } from "../a2a/a2a-card-warnings.js";
 import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
+import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
 
 /**
  * What an application instance logs at start, once (#261): only what the decorators say — no
@@ -47,6 +48,8 @@ export interface WarningSources {
   readonly endpoints?: readonly Class[];
   /** The options of the components under the selected profiles (#1318c). */
   readonly componentOptions: ComponentOptions;
+  /** `retention.runTtl` (#1661): what a workflow's `runTtl` falls back on. */
+  readonly runTtl?: RunTtlDefaults["runTtl"];
   /** The application's own and its workflows' providers (#812: where an `@A2AAgent` is listed). */
   readonly modules?: readonly ProviderModule[];
 }
@@ -158,6 +161,7 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
     ...notAtomicStoresOf(sources.providers).map(notAtomic),
     ...inlineFilesOf(sources),
     ...a2aCardWarningsOf(sources),
+    ...unboundedStorageWarnings(sources.workflows, sources),
   ];
 }
 

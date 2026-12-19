@@ -7,6 +7,7 @@ import { replyWith, routeTo, testWith } from "../../../src/testing/index.js";
 import { Alpha, TestAnswer, TestChat, TestMain } from "../../fixtures/test-flow/test.flow.js";
 import { StarApplication } from "../../fixtures/test-flow/star.workflow.js";
 import { execute, onStart } from "../../helpers/flow.js";
+import { days } from "../../../src/units/index.js";
 
 const star = testWith(StarApplication);
 
@@ -31,6 +32,7 @@ class ChattyAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "wrong-text-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(TestChat).toAgent(ChattyAgent).toFinish(SummaryFinish)],
 })

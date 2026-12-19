@@ -4,6 +4,7 @@ import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
 import { withChainedChildren } from "./pii-chain.js";
@@ -47,7 +48,6 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
-  clockPartsOf,
   lazyBudgetsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
@@ -273,7 +273,7 @@ export async function createWorkflowDeps(
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
     tracing,
     contexts,
-    ...clockPartsOf(parts.infrastructure),
+    ...runPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
     ...observedBy(parts.observer, parts.infrastructure, pii.observability),
     ...treeDepsOf(parts.infrastructure, withChainedChildren(parts, pii)), // #1150

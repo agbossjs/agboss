@@ -71,20 +71,11 @@ const cliRoot = new URL("../..", import.meta.url).pathname;
 const main = join(cliRoot, "src/cli/main.ts");
 
 /** An application of one workflow, its start named `<start>-workflow-start`; imports the package. */
-const applicationSource = (start: string): string => `import {
-  Action,
-  Application,
-  Budget,
-  BudgetPeriod,
-  BudgetScope,
-  Ttl,
-  Workflow,
-  WorkflowFinish,
-  WorkflowStart,
-  onStart,
-} from "@agboss/core";
+const applicationSource = (
+  start: string,
+): string => `import { Action, Application, Budget, BudgetPeriod, BudgetScope, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
+import { days, usd } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
-import { usd } from "@agboss/core/units";
 
 @WorkflowStart({ name: "${start}-workflow-start", description: "A message", input: WorkflowStartTextDto })
 export class MessageWorkflowStart {}
@@ -108,7 +99,7 @@ export class EchoWorkflowFinish {}
 @Workflow({
   name: "echo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(MessageWorkflowStart)
       .toAction(EchoAction)

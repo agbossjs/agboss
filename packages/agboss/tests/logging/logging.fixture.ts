@@ -27,6 +27,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toWorkflow } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
+import { days } from "../../src/units/index.js";
 /** The application's masking of an email address (a format). */
 @PiiPolicy({
   name: "log-email-pii-policy",
@@ -151,6 +152,7 @@ export function loggingWorkflow(piiPolicies: readonly Class[] = []): Class {
   @Workflow({
     name: "logging-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(LoggingStart).toAction(LoggingAction).toFinish(LoggingFinish)],
     defaults,
@@ -179,6 +181,7 @@ export function parentWorkflow(child: Class): Class {
   @Workflow({
     name: "parent-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ParentStart).toWorkflow(child).toFinish(ParentFinish)],
     defaults,

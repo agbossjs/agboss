@@ -408,6 +408,7 @@ export class WindowChildWorkflowFinish {}
   defaults: { actions: { timeout: hours(1) } },
   name: "window-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(WindowChildWorkflowStart)
@@ -437,6 +438,7 @@ export class WindowParentWorkflowFinish {}
   defaults: { actions: { timeout: hours(1) } },
   name: "window-parent-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(WindowParentWorkflowStart)
@@ -467,6 +469,7 @@ export class WindowTwiceWorkflowFinish {}
   defaults: { actions: { timeout: hours(1) } },
   name: "window-twice-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(WindowTwiceWorkflowStart)

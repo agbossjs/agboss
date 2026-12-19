@@ -19,7 +19,7 @@ import { Mesh, MeshInboundMode } from "../../../../src/mesh/mesh.decorator.js";
 import { SqliteDriver } from "../../../../src/storage/drivers.js";
 import { DatabaseStorage } from "../../../../src/storage/storage-decorators.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../../../src/models/index.js";
-import { hours, minutes, seconds, usd } from "../../../../src/units/index.js";
+import { hours, minutes, seconds, usd, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../../../helpers/flow.js";
 
@@ -156,6 +156,7 @@ class ShelfGuardrail {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "shelf-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   budget: ShelfAttachedBudget,
   memory: ShelfMemory,

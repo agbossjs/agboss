@@ -34,7 +34,7 @@ import { buildApplication } from "../../src/application/create-app.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 class ToolInput {
   @Text() text!: string;
@@ -152,6 +152,7 @@ class FinishNode {}
 @Workflow({
   name: "tails-test-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: testDefaults,
   flow: [onStart(StartNode).toAction(FormatAction).toAgent(SafeAgent).toFinish(FinishNode)],

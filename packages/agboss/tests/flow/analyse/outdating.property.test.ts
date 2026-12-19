@@ -35,6 +35,7 @@ import type { RuleViolation } from "../../../src/graph/rule-error.js";
 import { ArticleRequestDto } from "../fixtures/dtos.js";
 import { CritiqueDto, DraftDto, PlanDto, ResearchDto } from "../fixtures/review-dtos.js";
 import { Run } from "../../helpers/outdating-reference.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #271 regression (Test cases → Regression): hundreds of random graphs and random runs through
@@ -163,6 +164,7 @@ const workflowOptions = (() => {
     defaults: { models: { maxTokens: 1000 } },
     name: "property-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [],
   })

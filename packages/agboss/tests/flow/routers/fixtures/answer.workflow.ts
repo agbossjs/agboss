@@ -1,6 +1,6 @@
 import { StepError } from "../../../../src/core/error-families/step-errors.js";
 import { LimitError } from "../../../../src/core/error-families/limit-errors.js";
-import { usd, Ttl, seconds } from "../../../../src/units/index.js";
+import { usd, Ttl, seconds, days } from "../../../../src/units/index.js";
 import { Enum, Text } from "../../../../src/dto/index.js";
 import {
   Action,
@@ -126,7 +126,7 @@ export class AskRouter {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "ask-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AskWorkflowStart)
       .toRouter(AskRouter)
@@ -153,7 +153,7 @@ export class AskApplication {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "ask-caught-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AskWorkflowStart)
       .toRouter(AskRouter)

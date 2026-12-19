@@ -144,7 +144,7 @@ export function resumeShard() {
       "src/app/remote/child-eligibility.ts",
       "src/infrastructure/child-claim.ts",
       "src/application/{build-look,build-calls,build-scale-to-zero,deployment}.ts",
-      "src/turns/builds{,-executions,-rows}.ts",
+      "src/turns/builds{,-executions,-forget,-rows}.ts",
       "src/infrastructure/sqlite/sqlite-served-builds.ts",
     ],
   };

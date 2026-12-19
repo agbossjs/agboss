@@ -18,7 +18,7 @@ import { modelSlotsOf } from "../../../src/manifest/manifest-profile.js";
 import { callBoundOf } from "../../../src/models/call-bound.js";
 import { directoryOf } from "../../../src/models/workflow-models.js";
 import { workflowModelUsesOf } from "../../../src/models/resolution.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { starOf } from "../../fixtures/test-flow/star.js";
 import { testDefaults } from "../../helpers.js";
@@ -79,6 +79,7 @@ function applicationReading(setup: Setup): Class {
   @Workflow({
     name: `reader-${n}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     defaults: testDefaults,
     flow: starOf(ReaderAgent),

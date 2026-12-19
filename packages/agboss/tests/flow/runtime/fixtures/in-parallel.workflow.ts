@@ -20,7 +20,7 @@ import { WorkflowStartTextDto } from "../../fixtures/dtos.js";
 import { onStart, toAction, toAgent, toRouter } from "../../../helpers/flow.js";
 import { skip } from "../../../../src/flow/builder.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #1279a — `.inParallel([…])` with branches of mixed kinds: an action that answers, an action that
@@ -126,7 +126,7 @@ export class SummaryWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "in-parallel-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(InParallelWorkflowStart)
       .inParallel([
@@ -163,7 +163,7 @@ export class UnskippedWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "unskipped-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UnskippedWorkflowStart)
       .inParallel([toAction(FirstAction), toAction(SecondAction), toAgent(ThirdAgent)])
@@ -272,7 +272,7 @@ export class ChooserWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "chooser-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChooserWorkflowStart)
       .inParallel([
@@ -321,7 +321,7 @@ export class ModelChooserWorkflowStart {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "model-chooser-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ModelChooserWorkflowStart)
       .inParallel([

@@ -51,7 +51,7 @@ import { Files } from "../a2a/files/files.service.js";
 import { StepLogger } from "../logging/step-logger.js";
 import { LogPipeline } from "../logging/log-pipeline.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
-import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
+import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
 import { targetOf } from "../app/store-call-bound.js";
 
 /**
@@ -272,7 +272,7 @@ export const reusableInfrastructure = (
       // the listed checkpointer itself, under the ordered one the instance reads through (#682)
       const reused = infrastructure[part];
       // …and under the proxy that bounded it: the next instance bounds it with its own clock (#928)
-      const ordered = reused instanceof SealingCheckpointSaver ? reused.saver : reused;
+      const ordered = unwrappedSaverOf(reused);
       const instance = targetOf(
         ordered instanceof OrderedCheckpointSaver ? ordered.saver : ordered,
       );

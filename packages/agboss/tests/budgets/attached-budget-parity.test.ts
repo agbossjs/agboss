@@ -31,7 +31,7 @@ import { WorkflowStartTextDto } from "../../src/dto/index.js";
 import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
 import { onStart } from "../helpers/flow.js";
-import { usd } from "../../src/units/index.js";
+import { usd, days } from "../../src/units/index.js";
 import { fakeDeps } from "../helpers.js";
 
 /** The application-wide cap, attached by one workflow and listed nowhere. */
@@ -75,6 +75,7 @@ const workflowOf = (name: string, budget?: Class): Class => {
   @Workflow({
     name: `${name}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toFinish(Finish)],
     ...(budget === undefined ? {} : { budget }),

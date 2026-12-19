@@ -13,7 +13,7 @@ import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
 import { HealthCheck, healthCheckOf } from "../../src/health/health-check.js";
 import { HealthCheckResult } from "../../src/index.js";
 import { InMemoryDatabaseStorage } from "../../src/storage/in-memory-storage.js";
-import { seconds, Ttl } from "../../src/units/index.js";
+import { seconds, Ttl, days } from "../../src/units/index.js";
 import { ItemDto } from "../flow/runtime/fixtures/fan-out.workflow.js";
 import { onStart } from "../helpers/flow.js";
 
@@ -30,6 +30,7 @@ function isolatedParent(): Class {
   @Workflow({
     name: "iso-health-child-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     placement: ChildPlacement.IsolatedWorker,
     flow: [onStart(Start).toFinish(Finish)],
@@ -44,6 +45,7 @@ function isolatedParent(): Class {
   @Workflow({
     name: "iso-health-parent-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ParentStart).toWorkflow(Child).toFinish(Finish)],
   })

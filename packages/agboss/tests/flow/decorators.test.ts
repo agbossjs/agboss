@@ -28,7 +28,7 @@ import { EditorAgent, NotifyRecruiterAction, OfferWorkflow } from "./fixtures/of
 import { OrderWorkflowFinish, OrderWorkflowStart } from "./fixtures/order.fixture.js";
 import { reviewerAgentOptions } from "./fixtures/reviewer-agent.options.js";
 import { inline, Ttl } from "../../src/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 /** What the v2 decorators record (#272 → Decorators v2, #270 → typed input / output). */
 
@@ -119,6 +119,7 @@ describe("@Workflow records the flow as plain paths", () => {
     @Workflow({
       name: "limited-workflow",
       version: "2.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(OrderWorkflowStart)],
       executionLimits: { maxSteps: 12, maxDepth: 2, maxConcurrency: 4 },
@@ -148,6 +149,7 @@ describe("#261: @Workflow keeps its own services", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "serviced-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(OrderWorkflowStart)],
       providers: [OfferBook, limit],

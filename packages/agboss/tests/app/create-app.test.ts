@@ -10,7 +10,7 @@ import { replyWith, callTool, routeTo } from "../../src/testing/index.js";
 import { McpStubs, stubbedMcpConnect } from "../../src/testing/mcp-stubs.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
-import { usd } from "../../src/units/index.js";
+import { usd, days } from "../../src/units/index.js";
 import {
   ChatStart,
   lifecycle,
@@ -83,6 +83,7 @@ const defaults = {
 @Workflow({
   name: "two-starts-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TicketStart).toAgent(TicketAgent).toFinish(Reply),
@@ -106,6 +107,7 @@ export class TwoStartsApplication {}
 @Workflow({
   name: "broken-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(Writer).toFinish(Reply), onAgent(Support).toFinish(Reply)],
   defaults,

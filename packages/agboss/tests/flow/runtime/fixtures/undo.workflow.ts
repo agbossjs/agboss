@@ -14,7 +14,7 @@ import {
 } from "../../../../src/index.js";
 import { Injectable } from "../../../../src/components/decorators.js";
 import { Application } from "../../../../src/application/application.js";
-import { seconds, usd } from "../../../../src/units/index.js";
+import { seconds, usd, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onStart, toAction, toFinish } from "../../../helpers/flow.js";
 import { FencedEffectRepository } from "../../../../src/infrastructure/fenced-effect.repository.js";
@@ -295,7 +295,7 @@ export class SeatConfirmedWorkflowFinish {}
 @Workflow({
   name: "undo-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UndoWorkflowStart)
       .inParallel([
@@ -316,7 +316,7 @@ export class UndoWorkflow {}
 @Workflow({
   name: "undo-unhandled-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UndoUnhandledWorkflowStart)
       .inParallel([
@@ -339,7 +339,7 @@ export class UndoUnhandledWorkflow {}
 @Workflow({
   name: "undo-path-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UndoPathWorkflowStart)
       .toAction(HoldSeatAction)

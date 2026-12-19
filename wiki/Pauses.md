@@ -217,6 +217,7 @@ import { hours } from "@agboss/core/units";
 import { DecisionsDriver, ModelProvider } from "@agboss/core/models";
 import { secret } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
+import { days } from "@agboss/core/units";
 @ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30)})
 export class DecisionsModelProvider {}
 
@@ -341,7 +342,7 @@ export class OfficeWorkflowFinish {}
 @Workflow({
   name: "office-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OfficeWorkflowStart)
       .toAgent(OfficeAgent)
@@ -635,6 +636,7 @@ overrides any of the four notices has a mailbox.)
 
 <!-- snippet-context
 import { inline, Injectable, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Text } from "@agboss/core/dto";
 @Injectable()
 export class SlackClient {
@@ -666,7 +668,7 @@ export class RefundWorkflowFinish {}
 @Workflow({
   name: "refund-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(RefundWorkflowStart).toAgent(RefundAgent).toFinish(RefundWorkflowFinish)],
   providers: [SlackClient],
 })
@@ -844,6 +846,7 @@ the flow's `.onError(StepError.PauseExpired, …)` is the escalation — a quest
 
 ```ts file=desk-flow.ts
 import { Action, Application, Channel, ChannelOutcome, Injectable, PauseRespondent, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toExternalTask, type ActionHandler, type ChannelAsk, type InputOf, type OutputOf, toAction, toFinish, ExternalTask, ToolApproval, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Bool, Text } from "@agboss/core/dto";
 import { hours } from "@agboss/core/units";
 import { seconds } from "@agboss/core/units";
@@ -968,7 +971,7 @@ export class RecordEscalatedDeskAction implements ActionHandler<RecordEscalatedD
 @Workflow({
   name: "desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(DeskWorkflowStart)
       .toExternalTask(DeskManagerExternalTask)
@@ -1481,6 +1484,7 @@ return the same `ChannelOutcome`.
 
 <!-- snippet-context
 import { Injectable } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { Bool, Text } from "@agboss/core/dto";
 export class CiOrderDto {
   @Text() branch!: string;
@@ -1513,7 +1517,7 @@ export class CiWorkflowFinish {}
 @Workflow({
   name: "ci-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(CiWorkflowStart).toExternalTask(WaitForCiExternalTask).toFinish(CiWorkflowFinish)],
 })
 export class CiWorkflow {}

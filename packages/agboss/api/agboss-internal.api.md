@@ -46,6 +46,7 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 // @public
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
     readonly budgets?: ApplicationBudgets | undefined;
+    readonly isRunPinned?: PinnedRun | undefined;
     readonly log?: FrameworkLog | undefined;
     readonly modelProviders?: readonly ModelProviderType[] | undefined;
     readonly ownFileRedactor?: Class | undefined;
@@ -243,8 +244,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly piiPolicies: readonly Class[];
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
+    readonly runTtl?: Milliseconds | Ttl | undefined;
     readonly shutdownTimeout: Milliseconds;
     readonly source?: string;
+    readonly sweepBudgetPerTick: Milliseconds;
     readonly tenantContext: TenantContextClass;
     // (undocumented)
     readonly version: string;

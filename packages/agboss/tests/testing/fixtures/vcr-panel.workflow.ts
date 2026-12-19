@@ -11,7 +11,7 @@ import {
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { days, seconds } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
@@ -102,6 +102,7 @@ export class NotesFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "panel-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(PanelStart)
@@ -118,6 +119,7 @@ export class PanelWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "tasks-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(TasksStart)

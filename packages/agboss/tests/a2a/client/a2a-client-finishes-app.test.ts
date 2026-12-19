@@ -26,7 +26,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { ScriptBook } from "../../../src/testing/script-book.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { execute, onStart, toFinish } from "../../helpers/flow.js";
 import { offline } from "../fixtures/remote.workflow.js";
@@ -100,6 +100,7 @@ class HandedOverFinish {}
 @Workflow({
   name: "ask-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(AskWorkflowStart)

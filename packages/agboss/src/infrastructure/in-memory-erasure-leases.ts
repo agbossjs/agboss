@@ -11,6 +11,8 @@ import type {
   TreeKeys,
 } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
+import type { EndedTree } from "./execution-audit-log.repository.js";
+import { deleteInMemoryEndedTrees } from "./in-memory-ended-tree-gc.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
 import { cancelledInMemoryErasure, markedInMemoryErased } from "./in-memory-erasure-reach.js";
 import {
@@ -23,6 +25,14 @@ import {
 
 /** The erasure state of the in-memory lease store (#1471): the base of `InMemoryExecutionLeaseRepository`. */
 export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
+  override deleteEndedTreeMetadataBefore(
+    cutoff: Date,
+    limit: number,
+    isEnded: EndedTree,
+  ): Promise<readonly ExecutionTree[]> {
+    return deleteInMemoryEndedTrees(this.database, { cutoff, limit, isEnded });
+  }
+
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
     return Promise.resolve(
       openedInMemoryErasure(this.database, request, this.clock.now().getTime()),
