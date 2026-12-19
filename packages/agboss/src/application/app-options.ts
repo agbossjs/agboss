@@ -6,6 +6,7 @@ const APP_OPTIONS: readonly (keyof CreateAppOptions)[] = [
   "profile",
   "meterProvider",
   "tracerProvider",
+  "loggerProvider",
   "handleSignals",
   "processEnv",
 ];
@@ -62,5 +63,6 @@ export function productionOptionsOf(options: unknown): CreateAppOptions {
     ...(given.profile === undefined ? {} : { profile: given.profile }),
     ...(given.meterProvider === undefined ? {} : { meterProvider: given.meterProvider }),
     ...(given.tracerProvider === undefined ? {} : { tracerProvider: given.tracerProvider }),
+    ...(given.loggerProvider === undefined ? {} : { loggerProvider: given.loggerProvider }),
   };
 }

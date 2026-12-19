@@ -6,6 +6,7 @@ import { Ttl } from "../../../../../agboss/src/units/index.js";
 import { WorkflowFinish } from "../../../../../agboss/src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../../../agboss/src/flow/decorators/workflow-start.js";
 import { Text } from "../../../../../agboss/src/dto/index.js";
+import { days } from "@agboss/core/units";
 
 // declared next to the start: the check loads the components' files (its types import it from here)
 export class FlightBookingDto {
@@ -22,7 +23,7 @@ export class TripWorkflowFinish {}
 @Workflow({
   name: "trip-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TripWorkflowStart)
     .toFinish(TripWorkflowFinish)],
 })

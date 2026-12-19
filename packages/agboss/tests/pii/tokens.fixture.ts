@@ -21,6 +21,7 @@ import { onStart } from "../helpers/flow.js";
 import { SharedExecutionRecordRepository } from "../helpers/shared-infrastructure.js";
 import { ContactPiiPolicy, EmailSend, EmailSent, Outbox } from "./pii.fixture.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 /** What the approved email tool received, across app instances (a recovery builds a new one). */
 export const approvedRecipients: string[] = [];
@@ -75,6 +76,7 @@ export class MailFinish {}
 @Workflow({
   name: "mail-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(MailStart).toAgent(MailerAgent).toFinish(MailFinish)],
   defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },

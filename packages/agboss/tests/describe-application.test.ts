@@ -23,7 +23,7 @@ import {
 } from "../src/index.js";
 import { ImplementationReason } from "../src/application/implementations.js";
 import { workflowOf } from "../src/testing/workflow-of.js";
-import { usd, type Usd } from "../src/units/index.js";
+import { usd, type Usd, days } from "../src/units/index.js";
 import { onStart } from "./helpers/flow.js";
 import { RecordingCostLedgerRepository } from "./application/fixtures/desks.application.js";
 import { TestModelProvider } from "../src/testing/test-model-provider.js";
@@ -51,6 +51,7 @@ class ToldWorkflowFinish {}
   name: "tell-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 2 },
   defaults: { models: { maxTokens: 1000, temperature: 0 } },

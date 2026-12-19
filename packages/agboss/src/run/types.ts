@@ -1,6 +1,8 @@
 import type { CompensationEntry } from "../flow/compensation.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
 import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
+import type { ActionCallRecord } from "../flow/runtime/action-calls.js";
+import type { A2ACallRecord } from "../flow/runtime/a2a-calls.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { LaunchRecord } from "../flow/runtime/launch/records.js";
 import type { EndedChildRecord, HandledErrorRecord } from "../flow/runtime/child-records.js";
@@ -12,7 +14,7 @@ import type { OutdatedValueRecord, ScopeRecords } from "../flow/runtime/records.
 import type { GraphDeps } from "../graph/deps.js";
 import type { Compacted } from "./compaction.js";
 import type { WaitingPause } from "../pause/index.js";
-import type { TurnRecords } from "../turns/index.js";
+import type { PinnedRun, TurnRecords } from "../turns/index.js";
 import type { ExecutionTracing } from "../tracing/index.js";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import type { ModelProviderType } from "../models/model-provider.decorator.js";
@@ -29,6 +31,11 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
    */
   readonly budgets?: ApplicationBudgets | undefined;
   readonly turns: TurnRecords;
+  /**
+   * Whether something besides the Turn still reads a run's outcome from it (an A2A task not settled, #1661): the sliding
+   * window of an active thread keeps that Turn. Absent = nothing does.
+   */
+  readonly isRunPinned?: PinnedRun | undefined;
   /** The application's log: what reports a failed `onStream` listener (#1008); none for a workflow on its own. */
   readonly log?: FrameworkLog | undefined;
   /** Optional tracing (e.g. local Langfuse); runs are identical without it. */
@@ -152,6 +159,10 @@ export interface ExecutionData {
   readonly toolCalls?: readonly ToolCallRecord[];
   /** Its agents' searches of knowledge bases (#887). */
   readonly retrievals: readonly RagCallRecord[];
+  /** Its actions' visits, its steps' calls to A2A agents and the files' transcriptions (#1586); absent in a run stored before them. */
+  readonly actionCalls?: readonly ActionCallRecord[];
+  readonly a2aCalls?: readonly A2ACallRecord[];
+  readonly fileTranscripts?: Readonly<Record<string, string>>;
   /** One record per visit (#395 C3); absent in a run stored before them. */
   readonly steps?: readonly ExecutionStepRecord[];
   /** Where its request came from (#398 PR 2): a trusted mesh peer's. */

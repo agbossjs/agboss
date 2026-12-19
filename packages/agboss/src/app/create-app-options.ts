@@ -1,6 +1,7 @@
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { ProfileSelection } from "../config/profile-names.js";
 import type { TracingAdapter } from "../tracing/types.js";
+import type { LoggingAdapter, OtelLoggerProvider } from "../logging/otel-logs.js";
 
 /**
  * `createApp` options (#834): the profiles layered on the application, and where the
@@ -33,6 +34,15 @@ export interface CreateAppOptions {
    * by its ancestors' too — before it is set on a span. Absent = no tracing.
    */
   readonly tracerProvider?: TracerProvider | TracingAdapter;
+  /**
+   * Where the instance's log records go besides its `Logger` (#1610, Wiki → Observability): an
+   * OpenTelemetry `LoggerProvider` — `@opentelemetry/sdk-logs`' — the caller owns (`app.close()` only
+   * flushes it), or a `LoggingAdapter` the application owns (`app.close()` flushes and shuts it down).
+   * Every entry the framework and a component's `StepLogger` write is emitted as a `LogRecord`
+   * correlated with the active trace, its message and attributes masked by the workflow's
+   * `@PiiPolicy` policies first. Absent = the `Logger` alone.
+   */
+  readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
   /**
    * Whether `createApp` listens for SIGTERM and SIGINT and calls `app.close()` (the graceful stop,
    * #265 S51; a second signal interrupts at once, and once the app has closed the signal is raised

@@ -45,9 +45,15 @@ function sign(
   made: Made,
   entry: Partial<ApprovalLedgerEntry> & Pick<ApprovalLedgerEntry, "itemId">,
   signer: "active" | "revoked" = "active",
+  timestamp?: string,
 ): VerifiedRecord {
   counter += 1;
-  const batch = asFixture<LedgerBatch>({ batchId: `b${String(counter)}`, timestamp: "T" });
+  const batch = asFixture<LedgerBatch>({
+    batchId: `b${String(counter)}`,
+    // one second after the batch before it (the order they were signed in), unless a test says otherwise
+    timestamp:
+      timestamp ?? new Date(Date.UTC(2026, 11, 14, 15, 0, made.records.length)).toISOString(),
+  });
   const record = asFixture<VerifiedRecord>({
     entry: {
       recordId: `r${String(counter)}`,
@@ -617,5 +623,417 @@ describe("a case becoming an invariant is a tightening", () => {
     expect(
       sign2({ cohorts: ["*", "region:eu", "invariant:true"] }, { ...labels, tools: "x" }),
     ).toEqual([LedgerCode.IntentCoversInvariant]);
+  });
+});
+
+describe("an intent change covers only the nodes and the cases it names (#1589)", () => {
+  const SUITE_A = "refunds-eval-suite";
+  const caseId = (name: string, suite = SUITE_A): string => `case:${suite}/${name}`;
+
+  /** An intent signed, a case approved with `nodes`, then the case rewritten under the intent. */
+  function rewrite(
+    intent: IntentChange,
+    base: { itemId: string; nodes?: string[] },
+    fallbackNodes?: ReadonlyMap<string, readonly string[]>,
+    extra: Partial<ApprovalLedgerEntry> = {},
+  ): LedgerCode[] {
+    const made = fresh();
+    const intents = withIntent(made, intent);
+    const first = sign(made, {
+      itemId: base.itemId,
+      parts: parts("e1"),
+      cohorts: ["*"],
+      ...(base.nodes === undefined ? {} : { nodes: base.nodes }),
+      ...extra,
+    });
+    sign(made, {
+      itemId: base.itemId,
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      changeKind: ChangeKind.Semantic,
+      intentChangeId: itemOf(intent),
+      cohorts: ["*"],
+      // the candidate's own nodes are what the PR says now: they are never what is checked
+      nodes: ["node-a"],
+    });
+    return codes(intentFindings({ ledger: ledgerOf(made), intents, fallbackNodes }));
+  }
+
+  it("AC1: rejects case of node b under intent scoped to node a, and passes one of node a", () => {
+    const intent = intentOf("i1", ["*"], { scope: { cohorts: ["*"], nodes: ["node-a"] } });
+    expect(rewrite(intent, { itemId: caseId("c1"), nodes: ["node-a"] })).toEqual([]);
+    expect(rewrite(intent, { itemId: caseId("c1"), nodes: ["node-b"] })).toEqual([
+      LedgerCode.IntentScope,
+    ]);
+  });
+
+  it("AC1: names both the intent's nodes and the item's base nodes in the finding", () => {
+    const intent = intentOf("i1", ["*"], { scope: { cohorts: ["*"], nodes: ["node-a"] } });
+    const made = fresh();
+    const intents = withIntent(made, intent);
+    const first = sign(made, {
+      itemId: caseId("c1"),
+      parts: parts("e1"),
+      cohorts: ["*"],
+      nodes: ["node-b"],
+    });
+    sign(made, {
+      itemId: caseId("c1"),
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      changeKind: ChangeKind.Semantic,
+      intentChangeId: itemOf(intent),
+      cohorts: ["*"],
+      nodes: ["node-a"],
+    });
+    const [found] = intentFindings({ ledger: ledgerOf(made), intents });
+    expect(found?.message).toContain("nodes (node-a)");
+    expect(found?.message).toContain("(node-b)");
+  });
+
+  it("AC1: a PR that re-points the suite to node a is checked against the base's nodes, not its own", () => {
+    const intent = intentOf("i1", ["*"], { scope: { cohorts: ["*"], nodes: ["node-a"] } });
+    // the rewrite record says node-a (the PR re-pointed the target); the base signed node-b
+    expect(rewrite(intent, { itemId: caseId("c1"), nodes: ["node-b"] })).toEqual([
+      LedgerCode.IntentScope,
+    ]);
+  });
+
+  it("AC1: retiring a record under it is held to the nodes too", () => {
+    const intent = intentOf("i1", ["*"], { scope: { cohorts: ["*"], nodes: ["node-a"] } });
+    const made = fresh();
+    const intents = withIntent(made, intent);
+    const first = sign(made, {
+      itemId: caseId("c1"),
+      parts: parts("e1"),
+      cohorts: ["*"],
+      nodes: ["node-b"],
+    });
+    sign(made, {
+      itemId: caseId("c1"),
+      previousRecordIds: [first.entry.recordId],
+      changeKind: ChangeKind.Retire,
+      intentChangeId: itemOf(intent),
+    });
+    expect(codes(intentFindings({ ledger: ledgerOf(made), intents }))).toEqual([
+      LedgerCode.IntentScope,
+    ]);
+  });
+
+  it("a pre-0.1.4 record with no nodes is resolved from the base's source; unresolved fails closed", () => {
+    const intent = intentOf("i1", ["*"], { scope: { cohorts: ["*"], nodes: ["node-a"] } });
+    const fallback = (name: string) => new Map([[`suite-policy:${SUITE_A}`, [name]]]);
+    expect(rewrite(intent, { itemId: caseId("c1") }, fallback("node-a"))).toEqual([]);
+    expect(rewrite(intent, { itemId: caseId("c1") }, fallback("node-b"))).toEqual([
+      LedgerCode.IntentScope,
+    ]);
+    expect(rewrite(intent, { itemId: caseId("c1") })).toEqual([LedgerCode.IntentScope]);
+    // a record's own nodes win over the source
+    expect(
+      rewrite(intent, { itemId: caseId("c1"), nodes: ["node-a"] }, fallback("node-b")),
+    ).toEqual([]);
+    // the fallback may name the item itself
+    expect(
+      rewrite(intent, { itemId: caseId("c1") }, new Map([[caseId("c1"), ["node-a"]]])),
+    ).toEqual([]);
+  });
+
+  it("AC2: enforces scope.cases on cases and suite-policy", () => {
+    const intent = intentOf("i1", ["*"], {
+      scope: { cohorts: ["*"], cases: [`${SUITE_A}/old-order`] },
+    });
+    expect(rewrite(intent, { itemId: caseId("old-order") })).toEqual([]);
+    expect(rewrite(intent, { itemId: caseId("neighbour-case") })).toEqual([LedgerCode.IntentScope]);
+    // a case of another suite with the same name is no match
+    expect(rewrite(intent, { itemId: caseId("old-order", "other-suite") })).toEqual([
+      LedgerCode.IntentScope,
+    ]);
+  });
+
+  /** A suite with cases `names` approved, then its policy retired under `intent`. */
+  function retireSuite(
+    intent: IntentChange,
+    names: string[],
+    retiredBefore: string[] = [],
+  ): LedgerCode[] {
+    const made = fresh();
+    const intents = withIntent(made, intent);
+    const policy = sign(made, {
+      itemId: `suite-policy:${SUITE_A}`,
+      parts: { runs: "r" },
+      cohorts: ["*"],
+    });
+    for (const name of names) {
+      const one = sign(made, { itemId: caseId(name), parts: parts("e1"), cohorts: ["*"] });
+      if (retiredBefore.includes(name))
+        sign(made, {
+          itemId: caseId(name),
+          previousRecordIds: [one.entry.recordId],
+          changeKind: ChangeKind.Retire,
+          intentChangeId: itemOf(intent),
+        });
+    }
+    sign(made, {
+      itemId: `suite-policy:${SUITE_A}`,
+      previousRecordIds: [policy.entry.recordId],
+      changeKind: ChangeKind.Retire,
+      intentChangeId: itemOf(intent),
+    });
+    return codes(intentFindings({ ledger: ledgerOf(made), intents }));
+  }
+
+  it("AC2: retiring suite-policy is rejected while the suite has other active cases, allowed when all are named or retired", () => {
+    const named = (cases: string[]) =>
+      intentOf("i1", ["*"], {
+        scope: { cohorts: ["*"], cases: cases.map((one) => `${SUITE_A}/${one}`) },
+      });
+    const outcome = retireSuite(named(["c1"]), ["c1", "c2"]);
+    // the case c2 is no case this intent names, and the policy retirement covers it too
+    expect(outcome).toContain(LedgerCode.IntentScope);
+    expect(retireSuite(named(["c1", "c2"]), ["c1", "c2"])).toEqual([]);
+    // c2 retired in an earlier batch (and so not an active case of the suite) leaves only c1 to name; its own retirement is checked on its own
+    expect(retireSuite(named(["c1"]), ["c1", "c2"], ["c2"])).toEqual([LedgerCode.IntentScope]);
+    expect(retireSuite(named(["c1", "c2"]), ["c1", "c2"], ["c2"])).toEqual([]);
+  });
+
+  it("invariant cases in scope.cases still fail with intent-covers-invariant", () => {
+    const intent = intentOf("i1", ["*"], { scope: { cohorts: ["*"], cases: [`${SUITE_A}/c1`] } });
+    expect(rewrite(intent, { itemId: caseId("c1") }, undefined, { isInvariant: true })).toEqual([
+      LedgerCode.IntentCoversInvariant,
+    ]);
+  });
+});
+
+describe("the cited intent change is signed before the record that rewrites an expectation under it (#1590)", () => {
+  const intent = intentOf("i1", ["*"]);
+  const cites = {
+    changeKind: ChangeKind.Semantic,
+    intentChangeId: itemOf(intent),
+    cohorts: ["*"],
+  } as const;
+  const T = (second: number): string =>
+    new Date(Date.UTC(2026, 12 - 1, 14, 15, 0, second)).toISOString();
+
+  /** The case approved, then — in the order given — the intent signed at `intentAt` and the rewrite at `recordAt`. */
+  function run(order: "intent-first" | "record-first", intentAt: string, recordAt: string) {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    const signIntent = () =>
+      sign(
+        made,
+        {
+          itemId: itemOf(intent),
+          itemKind: "intent-change",
+          surfaceHash: surface.hash,
+          parts: surface.parts,
+        },
+        "active",
+        intentAt,
+      );
+    const signRecord = () =>
+      sign(
+        made,
+        { itemId: CASE, parts: parts("e2"), previousRecordIds: [first.entry.recordId], ...cites },
+        "active",
+        recordAt,
+      );
+    if (order === "intent-first") {
+      signIntent();
+      signRecord();
+    } else {
+      signRecord();
+      signIntent();
+    }
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    return { made, intents, found: intentFindings({ ledger: ledgerOf(made), intents }) };
+  }
+
+  it("AC3: accepts intent signed before record: a batch earlier, a time earlier or the same instant", () => {
+    expect(run("intent-first", T(10), T(20)).found).toEqual([]);
+    expect(run("intent-first", T(20), T(20)).found).toEqual([]);
+  });
+
+  it("AC1: rejects record signed before or in same batch as its intent, naming both timestamps and batch numbers", () => {
+    const later = run("record-first", T(10), T(5));
+    expect(codes(later.found)).toEqual([LedgerCode.IntentAfterRecord]);
+    const [found] = later.found;
+    expect(found?.message).toContain(`signed at ${T(5)} (batch #2) cites`);
+    expect(found?.message).toContain(`which was signed at ${T(10)} (batch #3)`);
+    // a record signed first, with an honest clock, is as wrong: the order of the ledger decides
+    expect(codes(run("record-first", T(30), T(40)).found)).toEqual([LedgerCode.IntentAfterRecord]);
+  });
+
+  it("AC1: the intent signed in the very same batch as the record is no earlier", () => {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    const own = sign(made, {
+      itemId: CASE,
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      ...cites,
+    });
+    // the same batch holds both entries: one touch signed an intent change and a rewrite under it
+    const together = asFixture<VerifiedRecord>({
+      entry: {
+        recordId: "r-intent",
+        itemId: itemOf(intent),
+        itemKind: "intent-change",
+        surfaceHash: surface.hash,
+        previousRecordIds: [],
+        changeKind: ChangeKind.Structural,
+      },
+      batch: own.batch,
+      signer: own.signer,
+    });
+    made.records.push(together);
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    expect(codes(intentFindings({ ledger: ledgerOf(made), intents }))).toEqual([
+      LedgerCode.IntentAfterRecord,
+    ]);
+  });
+
+  it("AC1: a retirement record under a later-signed intent is held to the same order", () => {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    sign(made, {
+      itemId: CASE,
+      previousRecordIds: [first.entry.recordId],
+      ...cites,
+      changeKind: ChangeKind.Retire,
+    });
+    sign(made, {
+      itemId: itemOf(intent),
+      itemKind: "intent-change",
+      surfaceHash: surface.hash,
+      parts: surface.parts,
+    });
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    expect(codes(intentFindings({ ledger: ledgerOf(made), intents }))).toEqual([
+      LedgerCode.IntentAfterRecord,
+    ]);
+  });
+
+  it("AC2: rejects reordered batches where intent timestamp > record, and a timestamp that does not read, on either batch", () => {
+    // the intent sits at the earlier line but was signed at 15:05; the record at the later line was signed at 15:00
+    expect(codes(run("intent-first", T(300), T(0)).found)).toEqual([LedgerCode.IntentAfterRecord]);
+    for (const bad of ["", "not-a-date", "T"]) {
+      expect(codes(run("intent-first", bad, T(20)).found), bad).toEqual([
+        LedgerCode.IntentAfterRecord,
+      ]);
+      expect(codes(run("intent-first", T(10), bad).found), bad).toEqual([
+        LedgerCode.IntentAfterRecord,
+      ]);
+    }
+  });
+
+  it("the earliest valid signature counts: signed again later it still passes; a revoked first signer does not count", () => {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    const signIntent = (signer: "active" | "revoked") =>
+      sign(
+        made,
+        {
+          itemId: itemOf(intent),
+          itemKind: "intent-change",
+          surfaceHash: surface.hash,
+          parts: surface.parts,
+        },
+        signer,
+      );
+    signIntent("active");
+    sign(made, {
+      itemId: CASE,
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      ...cites,
+    });
+    signIntent("active");
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    expect(intentFindings({ ledger: ledgerOf(made), intents })).toEqual([]);
+
+    const revoked = fresh();
+    const base = approved(revoked, ["*"]);
+    sign(
+      revoked,
+      {
+        itemId: itemOf(intent),
+        itemKind: "intent-change",
+        surfaceHash: surface.hash,
+        parts: surface.parts,
+      },
+      "revoked",
+    );
+    sign(revoked, {
+      itemId: CASE,
+      parts: parts("e2"),
+      previousRecordIds: [base.entry.recordId],
+      ...cites,
+    });
+    sign(revoked, {
+      itemId: itemOf(intent),
+      itemKind: "intent-change",
+      surfaceHash: surface.hash,
+      parts: surface.parts,
+    });
+    expect(codes(intentFindings({ ledger: ledgerOf(revoked), intents }))).toEqual([
+      LedgerCode.IntentAfterRecord,
+    ]);
+  });
+
+  it("AC3: an intent signed, retired, then cited keeps the retired finding, not the order one", () => {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    const signed = sign(made, {
+      itemId: itemOf(intent),
+      itemKind: "intent-change",
+      surfaceHash: surface.hash,
+      parts: surface.parts,
+    });
+    sign(made, {
+      itemId: itemOf(intent),
+      itemKind: "intent-change",
+      surfaceHash: surface.hash,
+      previousRecordIds: [signed.entry.recordId],
+      changeKind: ChangeKind.Retire,
+    });
+    sign(made, {
+      itemId: CASE,
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      ...cites,
+    });
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    const found = intentFindings({ ledger: ledgerOf(made), intents });
+    expect(codes(found)).toEqual([LedgerCode.IntentNotApproved]);
+    expect(found[0]?.message).toContain("which was retired before this signature");
+  });
+
+  it("an intent signed in a batch the ledger does not hold is no earlier than anything", () => {
+    const made = fresh();
+    const surface = intentSurfaceOf(intent);
+    const first = approved(made, ["*"]);
+    sign(made, {
+      itemId: itemOf(intent),
+      itemKind: "intent-change",
+      surfaceHash: surface.hash,
+      parts: surface.parts,
+    });
+    // the record after it, and the batch of the intent taken out of the ledger's list of batches
+    sign(made, {
+      itemId: CASE,
+      parts: parts("e2"),
+      previousRecordIds: [first.entry.recordId],
+      ...cites,
+    });
+    made.batches.splice(1, 1);
+    const intents = new Map([[itemOf(intent), { intent, hash: surface.hash }]]);
+    expect(codes(intentFindings({ ledger: ledgerOf(made), intents }))).toEqual([
+      LedgerCode.IntentAfterRecord,
+    ]);
   });
 });

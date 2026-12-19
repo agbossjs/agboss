@@ -8,6 +8,7 @@ import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
+import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
 import { Graph } from '@langchain/core/runnables/graph';
 import { inspect } from 'node:util';
@@ -45,6 +46,7 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 // @public
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
     readonly budgets?: ApplicationBudgets | undefined;
+    readonly isRunPinned?: PinnedRun | undefined;
     readonly log?: FrameworkLog | undefined;
     readonly modelProviders?: readonly ModelProviderType[] | undefined;
     readonly ownFileRedactor?: Class | undefined;
@@ -96,6 +98,7 @@ export interface AppDepsOptions {
     // (undocumented)
     readonly container?: ContainerOptions;
     readonly gateway?: ModelGateway;
+    readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly providerFetch?: ProviderFetch;
@@ -193,6 +196,7 @@ export interface ApprovalLedgerEntry {
     // (undocumented)
     readonly itemId: string;
     readonly itemKind: string;
+    readonly nodes?: readonly string[];
     readonly parts?: Readonly<Record<string, string>>;
     readonly preLooseningMetric?: unknown;
     readonly previousRecordIds: readonly string[];
@@ -240,8 +244,10 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
     readonly piiPolicies: readonly Class[];
     readonly profileSelection?: ProfileSelection;
     readonly providers: readonly Provider[];
+    readonly runTtl?: Milliseconds | Ttl | undefined;
     readonly shutdownTimeout: Milliseconds;
     readonly source?: string;
+    readonly sweepBudgetPerTick: Milliseconds;
     readonly tenantContext: TenantContextClass;
     // (undocumented)
     readonly version: string;
@@ -950,6 +956,8 @@ export const cutoffDigestOf: (batchIds: readonly string[]) => string;
 // @public
 export interface DatabaseMigrationRun extends StorageMigration {
     readonly backend: string;
+    readonly dryRun: boolean;
+    readonly report?: StorageSchemaReport | undefined;
 }
 
 // @public
@@ -1617,10 +1625,12 @@ export const executionFieldsOf: (type: ExecutionContextClass, raw: unknown) => C
 
 // @public
 export class ExecutionObserverManager extends ObserverHookCalls implements Required<ExecutionObserver> {
-    constructor(observers: readonly ExecutionObserver[], onFailure?: ObserverFailure, mask?: EventMask, builtIn?: readonly ExecutionObserver[], unknownCosts?: UnknownCostTally | undefined);
+    constructor(observers: readonly ExecutionObserver[], onFailure?: ObserverFailure, mask?: EventMask, builtIn?: readonly ExecutionObserver[], unknownCosts?: UnknownCostTally | undefined,
+    meters?: CallMeters | undefined);
     // (undocumented)
     protected each<TEvent>(hook: ObserverHook, event: TEvent, call: (observer: ExecutionObserver, event: TEvent) => Promise<void> | void): Promise<void>;
     masked(mask: EventMask): ExecutionObserverManager;
+    readonly meters?: CallMeters | undefined;
     // (undocumented)
     onActionEnd(event: ActionEndEvent): Promise<void>;
     // (undocumented)
@@ -1894,9 +1904,12 @@ export interface FailureFacts {
     readonly drift?: DriftClassification | undefined;
     // (undocumented)
     readonly expectation: ExpectationChange;
+    readonly itemId?: string | undefined;
     // (undocumented)
     readonly judgeUnreliable?: boolean;
     readonly manifestChanged: boolean;
+    // (undocumented)
+    readonly nodes?: readonly string[] | undefined;
     // (undocumented)
     readonly simulatorInvalid?: boolean;
 }
@@ -2413,6 +2426,9 @@ export function indexEmbeddingServicesOf(providers: readonly ModelProviderType[]
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
+export function inspectedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv): Promise<StorageSchemaReport | undefined>;
+
+// @public
 export const INTENT_CHANGES_DIR = "eval-suites/intent-changes";
 
 // @public
@@ -2428,6 +2444,7 @@ export interface IntentChange {
     readonly scope: {
         readonly cohorts: readonly string[];
         readonly nodes?: readonly string[];
+        readonly cases?: readonly string[];
     };
     readonly statement: string;
     readonly supersedes?: string;
@@ -2437,13 +2454,14 @@ export interface IntentChange {
 
 // @public
 export interface IntentCheckInput {
+    readonly fallbackNodes?: ReadonlyMap<string, readonly string[]> | undefined;
     readonly intents: ReadonlyMap<string, CurrentIntent>;
     // (undocumented)
     readonly ledger: VerifiedLedger;
 }
 
 // @public
-export function intentCovers(intent: IntentChange, cohorts: readonly string[]): boolean;
+export function intentCovers(intent: IntentChange, target: readonly string[] | IntentTarget): boolean;
 
 // @public
 export function intentDraftOf(proposal: IntentChangeProposal, mineRunId: string): IntentChange;
@@ -2466,10 +2484,21 @@ export function intentFindings(input: IntentCheckInput): readonly LedgerFinding[
 export const intentItemIdOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
 
 // @public
+export function intentMissOf(intent: IntentChange, target: IntentTarget): IntentMiss | undefined;
+
+// @public
 export const intentPathOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
 
 // @public
 export function intentSurfaceOf(intent: IntentChange): Surface;
+
+// @public
+export interface IntentTarget {
+    readonly cohorts: readonly string[];
+    readonly itemId?: string | undefined;
+    readonly nodes?: readonly string[] | undefined;
+    readonly suiteCaseIds?: readonly string[] | undefined;
+}
 
 // @public
 export const intentTextOf: (intent: IntentChange) => string;
@@ -2610,6 +2639,7 @@ export interface ItemToSign {
     readonly itemId: string;
     // (undocumented)
     readonly itemKind: string;
+    readonly nodes?: readonly string[];
     // (undocumented)
     readonly parts?: Readonly<Record<string, string>>;
     readonly preLooseningMetric?: Readonly<Record<string, number>>;
@@ -2787,6 +2817,7 @@ export enum LedgerCode {
     ChainBroken = "eval.approval-chain-broken",
     // (undocumented)
     Forked = "eval.approval-forked",
+    IntentAfterRecord = "eval.intent-after-record",
     IntentChain = "eval.intent-chain",
     IntentCoversInvariant = "eval.intent-covers-invariant",
     IntentEdited = "eval.intent-edited",
@@ -3029,7 +3060,113 @@ export interface MessageErrorOptions extends AGBossErrorOptions {
 }
 
 // @public
+export enum MetricKind {
+    Counter = "counter",
+    Histogram = "histogram",
+    ObservableGauge = "observable-gauge"
+}
+
+// @public
+export const METRICS: {
+    readonly noticesWaiting: MetricSpec;
+    readonly noticesDead: MetricSpec;
+    readonly channelDeliveries: MetricSpec;
+    readonly channelDeliveryDuration: MetricSpec;
+    readonly channelInbound: MetricSpec;
+    readonly channelInboundDuration: MetricSpec;
+    readonly ragRetrievals: MetricSpec;
+    readonly ragRetrievalDuration: MetricSpec;
+    readonly ragRetrievalResults: MetricSpec;
+    readonly ragReranks: MetricSpec;
+    readonly ragRerankDuration: MetricSpec;
+    readonly modelCalls: MetricSpec;
+    readonly modelCallDuration: MetricSpec;
+    readonly modelTtft: MetricSpec;
+    readonly modelTokens: MetricSpec;
+    readonly modelSpend: MetricSpec;
+    readonly modelQueueWaiting: MetricSpec;
+    readonly modelQueueWait: MetricSpec;
+    readonly modelRateLimitThrottles: MetricSpec;
+    readonly modelCircuitState: MetricSpec;
+    readonly modelCircuitTransitions: MetricSpec;
+    readonly modelFallbacks: MetricSpec;
+    readonly heldExecutionsByReason: MetricSpec;
+    readonly oldestHeldExecutionAge: MetricSpec;
+    readonly holdPolicyActions: MetricSpec;
+    readonly unknownCosts: MetricSpec;
+    readonly unknownCostsUnrecorded: MetricSpec;
+    readonly storeCallsTimedOut: MetricSpec;
+    readonly resumeSkippedNewerFormat: MetricSpec;
+    readonly compensations: MetricSpec;
+    readonly pausesOpened: MetricSpec;
+    readonly pausesClosed: MetricSpec;
+    readonly pausesTimeToAnswer: MetricSpec;
+    readonly pausesTimeoutChanged: MetricSpec;
+    readonly pausesReassigned: MetricSpec;
+    readonly pausesAnswersNotTaken: MetricSpec;
+    readonly pausesPollFailed: MetricSpec;
+    readonly executionsHeld: MetricSpec;
+    readonly heldExecutions: MetricSpec;
+    readonly executionActiveDuration: MetricSpec & {
+        readonly buckets: readonly number[];
+    };
+    readonly executionOutputTokens: MetricSpec & {
+        readonly buckets: readonly number[];
+    };
+    readonly executionSpend: MetricSpec & {
+        readonly buckets: readonly number[];
+    };
+    readonly executionSoftLimitExceeded: MetricSpec;
+    readonly instanceBuild: MetricSpec;
+    readonly childrenQueued: MetricSpec;
+    readonly childrenRunning: MetricSpec;
+    readonly oldestQueued: MetricSpec;
+    readonly slotLimit: MetricSpec;
+    readonly slotsBusy: MetricSpec;
+    readonly slotsFree: MetricSpec;
+    readonly stepsWaiting: MetricSpec;
+    readonly leasesHeld: MetricSpec;
+    readonly takeovers: MetricSpec;
+    readonly handedOver: MetricSpec;
+    readonly executionsEnded: MetricSpec;
+};
+
+// @public
+export interface MetricSpec {
+    readonly buckets?: readonly number[];
+    // (undocumented)
+    readonly description: string;
+    // (undocumented)
+    readonly kind: MetricKind;
+    readonly labels: readonly string[];
+    // (undocumented)
+    readonly name: string;
+    readonly unit: string;
+}
+
+// @public
 export function migratedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv, options: StorageMigrationOptions): Promise<DatabaseMigrationRun | undefined>;
+
+// @public
+export enum MigrationRefusal {
+    LiveInstances = "live-instances",
+    MigrationIncomplete = "migration-incomplete",
+    SchemaIncompatible = "schema-incompatible",
+    StopRequired = "stop-required"
+}
+
+// @public
+export class MigrationRefusedError extends AGBossError {
+    constructor(options: MigrationRefusedOptions);
+    // (undocumented)
+    static readonly code: "store.migration-refused";
+    // (undocumented)
+    readonly code: typeof MigrationRefusedError.code;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: MigrationRefusal;
+}
 
 // @public
 export const MIN_SAMPLES: {
@@ -3196,10 +3333,45 @@ export interface NodeRunOptions extends EvalRunOptions {
 }
 
 // @public
+export const normalizeCaseItemId: (ref: string) => string;
+
+// @public
 export function notAppendedFindings(baseText: string, currentText: string): readonly LedgerFinding[];
 
 // @public
 export const notCountedLine: () => string;
+
+// @public
+export interface ObservabilityFacts {
+    // (undocumented)
+    readonly applicationName: string;
+    // (undocumented)
+    readonly applicationVersion: string;
+    // (undocumented)
+    readonly channels: readonly string[];
+    // (undocumented)
+    readonly models: readonly string[];
+    // (undocumented)
+    readonly providers: readonly {
+        readonly name: string;
+        readonly hasCircuitBreaker: boolean;
+        readonly hasRateLimit: boolean;
+    }[];
+    // (undocumented)
+    readonly rags: readonly {
+        readonly name: string;
+        readonly reranker?: string;
+    }[];
+    // (undocumented)
+    readonly workflows: readonly {
+        readonly name: string;
+        readonly starts: readonly string[];
+        readonly hasSoftLimits: boolean;
+    }[];
+}
+
+// @public
+export function observabilityFactsOf(assembled: AssembledApplication): ObservabilityFacts;
 
 // @public
 export interface ObservedExecution {
@@ -3545,6 +3717,9 @@ export function referencedVariablesOf(assembled: AssembledApplication): readonly
 export function referencesOf(assembled: AssembledApplication): readonly OwnedReference[];
 
 // @public
+export function refusalOfMigration(report: StorageSchemaReport, options: Pick<StorageMigrationOptions, "allowLiveLeases" | "onlineOnly">): AGBossError | undefined;
+
+// @public
 export interface RegisteredSigner {
     readonly addedBy: string;
     // (undocumented)
@@ -3675,7 +3850,7 @@ export interface RegressionFacts {
 }
 
 // @public
-export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts">): string | undefined;
+export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts" | "nodes">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts" | "nodes">): string | undefined;
 
 // @public
 export function renderDiagnostic(diagnostic: Diagnostic, options?: RenderOptions): string;
@@ -4034,7 +4209,7 @@ export interface RuleStatement {
     // (undocumented)
     readonly serves: RuleClass;
     readonly severity?: "error" | "warning";
-    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3";
+    readonly since: "0.1.0" | "0.1.1" | "0.1.2" | "0.1.3" | "0.1.4";
 }
 
 // @public
@@ -4576,6 +4751,9 @@ export interface SuiteGateOptions {
     readonly surfaceHashOf: (judge: string) => string;
 }
 
+// @public (undocumented)
+export function suiteNodesOf(application: Class, meta: EvalSuiteMeta): readonly string[];
+
 // @public
 export interface SuitePlan {
     // (undocumented)
@@ -4997,6 +5175,7 @@ export interface TriageDiff {
 export interface TriageIntentDraft {
     // (undocumented)
     readonly caseIds: readonly string[];
+    readonly cases?: readonly string[];
     // (undocumented)
     readonly clusterIds: readonly string[];
     // (undocumented)
@@ -5005,6 +5184,7 @@ export interface TriageIntentDraft {
     // (undocumented)
     readonly id: string;
     readonly itemId: string;
+    readonly nodes?: readonly string[];
     // (undocumented)
     readonly path: string;
     // (undocumented)
@@ -5341,6 +5521,9 @@ export interface Waiting {
 export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<string, SurfaceParts>) => readonly Waiting[];
 
 // @public
+export const whyIntentDoesNotCover: (intent: IntentChange, target: IntentTarget) => string | undefined;
+
+// @public
 export function wilsonInterval(counts: PassCounts): PassRateInterval;
 
 // @public
@@ -5559,6 +5742,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "workflows".
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/application/execution-history-store.ts - (ae-undocumented) Missing documentation for "history".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "applicationName".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "applicationVersion".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "workflows".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "providers".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "models".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "rags".
+// src/application/observability-facts.ts - (ae-undocumented) Missing documentation for "channels".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "owner".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "path".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "reference".
@@ -5828,6 +6018,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "judgeUnreliable".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "simulatorInvalid".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "expectation".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "nodes".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
@@ -6115,6 +6306,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/shadow/shadow-replay.ts - (ae-undocumented) Missing documentation for "shadowReplay".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/suite/suite-nodes.ts - (ae-undocumented) Missing documentation for "suiteNodesOf".
 // src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".
 // src/eval/surface/suite-surfaces.ts - (ae-undocumented) Missing documentation for "read".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".
@@ -6226,6 +6418,9 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "assembled".
 // src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "env".
 // src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "cwd".
+// src/metrics/metric-spec.ts - (ae-undocumented) Missing documentation for "name".
+// src/metrics/metric-spec.ts - (ae-undocumented) Missing documentation for "kind".
+// src/metrics/metric-spec.ts - (ae-undocumented) Missing documentation for "description".
 // src/models/problems.ts - (ae-undocumented) Missing documentation for "problemLine".
 // src/models/resolve.ts - (ae-undocumented) Missing documentation for "providers".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "model".
@@ -6253,6 +6448,10 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/run/continue-run.ts - (ae-undocumented) Missing documentation for "ContinueOptions".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turns".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "AgentExecutionOptions".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "code".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "name".
+// src/storage/migration-refused.ts - (ae-undocumented) Missing documentation for "reason".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "file".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "component".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "changes".

@@ -1,4 +1,4 @@
-import { hours, Ttl } from "../../../src/units/index.js";
+import { hours, Ttl, days } from "../../../src/units/index.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Agent,
@@ -113,7 +113,7 @@ export class SteerFinish {}
 @Workflow({
   name: "steer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
   piiPolicies: [SteerEmailPiiPolicy],
   flow: [onStart(SteerStart)
@@ -166,7 +166,7 @@ export class SteerParentFinish {}
 @Workflow({
   name: "steer-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(SteerParentStart)
     .toWorkflow(SteerWorkflow)
     .toFinish(SteerParentFinish)],

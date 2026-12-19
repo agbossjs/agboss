@@ -1,5 +1,5 @@
 /** The application's PII key (#120): one token per value on every instance. */
-import { hours } from "../../src/units/index.js";
+import { hours, days } from "../../src/units/index.js";
 import {
   Agent,
   DatabaseStorage,
@@ -89,6 +89,7 @@ export class KeyedFinish {}
 @Workflow({
   name: "keyed-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(KeyedStart).toAgent(KeyedAgent).toFinish(KeyedFinish)],
   defaults: { models: { maxTokens: 1000, temperature: 0 } },

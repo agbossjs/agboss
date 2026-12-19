@@ -34,7 +34,7 @@ import {
 import { CompanyDto } from "./data-dtos.js";
 import { WorkflowStartTextDto } from "./dtos.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #263 — the issue's child workflow and its three parents: one child per item of a list, one child
@@ -128,7 +128,7 @@ export class CompanyReviewFailedWorkflowFinish {}
   name: "company-review-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CompanyReviewWorkflowStart)
       .toAgent(CompanyReviewerAgent),
@@ -215,7 +215,7 @@ export class ScreeningStoppedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "company-screening-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CompanyScreeningWorkflowStart)
       .toAgent(CompanyFinderAgent) // each element enters company-review-workflow-start
@@ -294,7 +294,7 @@ export class ReviewErrorWorkflowFinish {}
   name: "job-offer-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(JobOfferWorkflowStart)
       .toAgent(CompanyPickerAgent) // enters company-review-workflow-start
@@ -330,7 +330,7 @@ export class LinkOfferWorkflowStart {}
   defaults: { models: { maxTokens: 1000 } },
   name: "link-offer-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PickedOfferWorkflowStart)
       .toAgent(CompanyPickerAgent) // enters company-review-workflow-start

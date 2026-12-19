@@ -522,7 +522,7 @@ export class DeskClerkAgent {}
   name: "desk-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(DeskWorkflowStart)
     .toAgent(DeskClerkAgent)
     .toFinish(DeskWorkflowFinish)],
@@ -584,7 +584,7 @@ export class BatchWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "batch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 20 },
   flow: [
     onStart(BatchWorkflowStart)
@@ -650,7 +650,7 @@ export class AuditWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AuditWorkflowStart)
       .inParallel([toAgent(AuditRefundAgent), toAgent(AuditCheckAgent)])

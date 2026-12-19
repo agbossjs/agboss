@@ -4,6 +4,7 @@ import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
 import { withChainedChildren } from "./pii-chain.js";
@@ -22,6 +23,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { EvalDeps } from "../eval/eval.js";
 import type { AgentExecutionDeps } from "../run/types.js";
 import type { TracingAdapter } from "../tracing/index.js";
+import type { LoggingAdapter, OtelLoggerProvider } from "../logging/otel-logs.js";
 import type { ModelGateway } from "../llm/gateway.js";
 import { createModelRegistry } from "../llm/registry.js";
 import type { ProviderFetch } from "../models/resilient-fetch.js";
@@ -46,7 +48,6 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
-  clockPartsOf,
   lazyBudgetsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
@@ -144,6 +145,8 @@ export interface AppDepsOptions {
    * the workflow's PII policies before it reaches a span. Absent = no tracing.
    */
   readonly tracerProvider?: TracerProvider | TracingAdapter;
+  /** Where the instance's log records go besides its `Logger` (#1610): see `CreateAppOptions`. */
+  readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
 }
 
 /**
@@ -270,7 +273,7 @@ export async function createWorkflowDeps(
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
     tracing,
     contexts,
-    ...clockPartsOf(parts.infrastructure),
+    ...runPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
     ...observedBy(parts.observer, parts.infrastructure, pii.observability),
     ...treeDepsOf(parts.infrastructure, withChainedChildren(parts, pii)), // #1150

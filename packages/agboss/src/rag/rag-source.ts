@@ -1,4 +1,5 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { liveSeam } from "../app/dry-run-registry.js";
 import type { ExecutionContext } from "../flow/context/execution-context.js";
 import { ExecutionContextUnavailableError } from "../flow/context/errors.js";
 import { currentFrame, type Frame } from "../flow/context/frame.js";
@@ -183,6 +184,7 @@ export async function indexOf(
   source: object,
   options: RagIndexOptions,
 ): Promise<RagIndexReport | undefined> {
+  liveSeam("rag.write");
   const sourced = source as Sourced;
   return sourced.index === undefined ? undefined : await sourced.index(options);
 }
@@ -193,6 +195,7 @@ export const canDeleteScope = (source: object): boolean =>
 
 /** The core's way into a source's protected `deleteScope` (internal): how many passages went. */
 export async function deleteScopeOf(source: object, options: RagDeleteOptions): Promise<number> {
+  liveSeam("rag.write");
   const { deleteScope } = source as { deleteScope?: Sourced["deleteScope"] };
   return deleteScope === undefined ? 0 : await deleteScope.call(source, options);
 }

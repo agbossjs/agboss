@@ -267,7 +267,11 @@ describe("the answers", () => {
     expect(applied.writes).toHaveLength(1);
     const parsed = readIntent(applied.writes[0]?.text ?? "", draft?.id ?? "");
     expect(parsed.statement).toBe("refund window is 30 days");
-    expect(parsed.scope).toEqual({ cohorts: ["region:eu"] });
+    // the answered cluster's cases are locked in (#1589): a draft covers no neighbour of them
+    expect(parsed.scope).toEqual({
+      cohorts: ["region:eu"],
+      cases: ["case:refunds/w1", "case:refunds/w2", "case:refunds/w3", "case:refunds/w4"],
+    });
     expect(parsed.evidence).toEqual([
       {
         kind: "eval-triage",
@@ -386,7 +390,11 @@ describe("the answers", () => {
     expect(done.result.intentDrafts).toMatchObject([{ id: "mined", completes: MINED_ID }]);
     const parsed = readIntent(done.writes[0]?.text ?? "", "mined");
     expect(parsed.statement).toBe("refund window is 30 days");
-    expect(parsed.scope).toEqual({ cohorts: ["region:eu"], nodes: ["n1"] });
+    expect(parsed.scope).toEqual({
+      cohorts: ["region:eu"],
+      nodes: ["n1"],
+      cases: ["case:refunds/a"],
+    });
     expect(parsed.evidence?.map((one) => one.kind ?? "mine-traces")).toEqual([
       "mine-traces",
       "eval-triage",
@@ -468,6 +476,77 @@ describe("the answers", () => {
     );
     const parsed = readIntent(done.writes[0]?.text ?? "", `region-eu-${NOW}`);
     expect(parsed.scope.nodes).toEqual(["refund-agent"]);
+  });
+
+  /** The scope the one answered cluster of two cases drafts, and the draft as the result tells it. */
+  const draftOf = (cohortWide: boolean, scopeNodes: readonly string[]) => {
+    const plan = planOf(input([facts("b", { baseCohorts: EU }), facts("a", { baseCohorts: EU })]));
+    const done = applyAnswers(
+      {
+        plan,
+        answers: { planHash: plan.planHash, clusters: [yes(plan, "trajectory")] },
+        today: NOW,
+        existing: new Map(),
+        scopeNodes,
+        cohortWide,
+      },
+      true,
+    );
+    const [write] = done.writes;
+    const [told] = done.result.intentDrafts;
+    return { scope: readIntent(write?.text ?? "", `region-eu-${NOW}`).scope, told };
+  };
+
+  it("AC4: locks scope.cases by default and honors --cohort-wide", () => {
+    const { scope, told } = draftOf(false, ["refund-agent"]);
+    // the sorted case ids of the answered cluster, and the node of a suite of one node
+    expect(scope.cases).toEqual(["case:refunds/a", "case:refunds/b"]);
+    expect(scope.nodes).toEqual(["refund-agent"]);
+    expect(told?.cases).toEqual(["case:refunds/a", "case:refunds/b"]);
+    expect(told?.nodes).toEqual(["refund-agent"]);
+    const wide = draftOf(true, ["refund-agent"]);
+    expect(wide.scope.cases).toBeUndefined();
+    expect(wide.scope.nodes).toEqual(["refund-agent"]);
+    expect(Object.keys(wide.told ?? {})).not.toContain("cases");
+  });
+
+  it("AC4: a suite of a workflow runs many nodes: none is named, the cases still are", () => {
+    const { scope, told } = draftOf(false, []);
+    expect(scope.nodes).toBeUndefined();
+    expect(scope.cases).toEqual(["case:refunds/a", "case:refunds/b"]);
+    expect(Object.keys(told ?? {})).not.toContain("nodes");
+  });
+
+  it("AC4: the cases of several answered clusters, and the nodes, are told sorted whatever order they came in", () => {
+    for (const names of [
+      ["a", "b"],
+      ["b", "a"],
+    ] as const) {
+      const [first, second] = names;
+      const plan = planOf(
+        input([
+          facts(first, { baseCohorts: EU, diff: diff(["refund-window"]) }),
+          facts(second, { baseCohorts: EU, diff: diff(["tone"]) }),
+        ]),
+      );
+      const done = applyAnswers(
+        {
+          plan,
+          answers: {
+            planHash: plan.planHash,
+            clusters: [yes(plan, "tone"), yes(plan, "refund-window")],
+          },
+          today: NOW,
+          existing: new Map(),
+          scopeNodes: ["z-agent", "a-agent", "z-agent"],
+        },
+        true,
+      );
+      expect(done.result.intentDrafts).toHaveLength(1);
+      const scope = readIntent(done.writes[0]?.text ?? "", `region-eu-${NOW}`).scope;
+      expect(scope.cases, names.join()).toEqual(["case:refunds/a", "case:refunds/b"]);
+      expect(scope.nodes).toEqual(["a-agent", "z-agent"]);
+    }
   });
 });
 

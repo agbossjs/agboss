@@ -20,6 +20,7 @@ export * from "./public/pause-targets.js";
 export * from "./public/calendar.js";
 export * from "./public/http.js";
 export * from "./public/app.js";
+export * from "./public/logging.js";
 export * from "./public/retrieval.js";
 export * from "./public/environments.js";
 export * from "./public/infrastructure.js";
@@ -42,6 +43,7 @@ export type { UnprotectedWriteFacts } from "./core/error-families/effect-guard-f
 export * from "./core/error-families/limit-errors.js";
 export * from "./core/error-families/pause-errors.js";
 export { ExecutionError, ExecutionErrorKind } from "./core/error-families/run-errors.js";
+export { SimulationError, SimulationErrorKind } from "./core/error-families/simulation-errors.js";
 export { FileError, FileErrorKind } from "./core/error-families/remote-errors.js";
 export * from "./core/error-families/step-errors.js";
 /** @beta Type machinery of the error families: not a contract, names may change. */

@@ -20,7 +20,7 @@ import {
   type ModelProviderRequest,
   type ModelProviderResponse,
 } from "../../../src/models/index.js";
-import { minutes, seconds, usd } from "../../../src/units/index.js";
+import { minutes, seconds, usd, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy.js";
@@ -100,6 +100,7 @@ function echoWorkflowOn(
     defaults: { models: { maxTokens: 1000 } },
     name: `${prefix}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(EchoStart).toAgent(EchoAgent).toFinish(EchoFinish)],
   })

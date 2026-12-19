@@ -55,6 +55,7 @@ export function budgetFlowShard() {
     mutate: [
       "src/flow/runtime/visit-write.ts",
       "src/flow/runtime/visit.ts",
+      "src/flow/runtime/visit-spent.ts",
       "src/flow/runtime/launch/branch-view.ts",
       "src/flow/runtime/launch/arbiters.ts",
       "src/flow/runtime/launch/arbiter-call.ts",
@@ -90,6 +91,7 @@ export function assemblyRulesShard() {
       "src/application/application-rules.ts",
       "src/application/limit-rules.ts",
       "src/application/limit-fields.ts",
+      "src/application/run-ttl.ts",
       "src/channels/channel-rules.ts",
       "src/channels/pause-target-rules.ts",
       "src/channels/pause-setting-rules.ts",

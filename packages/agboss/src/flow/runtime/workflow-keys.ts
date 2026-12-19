@@ -47,7 +47,7 @@ export const recordOfComponent = (
 /** The records a graph's steps name: its components', each node's kind for one it does not list. */
 export interface ComponentRecords {
   readonly components: ReadonlyMap<string, ComponentRecord>;
-  readonly graph: Pick<RuntimeGraph, "nodes">;
+  readonly graph: Pick<RuntimeGraph, "nodes" | "dtos">;
 }
 
 /** The record of one node of the graph by its `name`. */

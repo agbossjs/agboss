@@ -57,6 +57,7 @@ function workflowOf(
   @Workflow({
     name: `${id}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [path.toFinish(HoldRuleFinish)],
     ...(holdPolicy === undefined ? {} : { holdPolicy }),

@@ -21,7 +21,7 @@ import {
   Reasoning,
   RetryPolicy,
 } from "../../../src/models/index.js";
-import { minutes, seconds, usd } from "../../../src/units/index.js";
+import { minutes, seconds, usd, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
 import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy.js";
@@ -113,7 +113,7 @@ export class ReleasedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chaos-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChaosWorkflowStart)
       .toAction(ReserveAction)

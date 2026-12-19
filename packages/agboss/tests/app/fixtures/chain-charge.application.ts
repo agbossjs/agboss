@@ -25,6 +25,7 @@ import {
   ChildChargedWorkflowFinish,
 } from "./outbound-call-children.workflow.js";
 import { PaymentGateway } from "./payment-gateway.js";
+import { days } from "../../../src/units/index.js";
 
 /** The order ids only the root workflows mask. */
 @PiiPolicy({ name: "order-id-pii-policy", action: PiiAction.mask() })
@@ -48,6 +49,7 @@ export class ChainFarChargeChildStart {}
   placement: ChildPlacement.AnyWorker,
   name: "chain-far-charge-child-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChainFarChargeChildStart)
@@ -83,6 +85,7 @@ export class ChainChargedFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-near-charge-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChainNearChargeStart).toWorkflow(ChildChargeWorkflow).toFinish(ChainChargedFinish),
@@ -95,6 +98,7 @@ export class ChainNearChargeWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "chain-far-charge-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ChainFarChargeStart)

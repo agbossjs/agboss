@@ -12,7 +12,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
-import { usd, seconds } from "../../../src/units/index.js";
+import { usd, seconds, days } from "../../../src/units/index.js";
 import { CheckOrderAction, ExemptionsLog } from "./paid-exemptions.actions.js";
 import {
   BookOrderAction,
@@ -45,7 +45,7 @@ export class HeldBranchWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "held-branch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HeldBranchWorkflowStart)
       .toAction(BookOrderAction)
@@ -87,7 +87,7 @@ export class HeldItemsWorkflowFinish {}
 @Workflow({
   name: "held-items-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HeldItemsWorkflowStart)
       .toAction(BookOrderAction)
@@ -108,7 +108,7 @@ export class HeldLocalWorkflowFinish {}
 @Workflow({
   name: "held-local-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HeldLocalWorkflowStart)
       .toWorkflow(HeldBranchWorkflow)
@@ -126,7 +126,7 @@ export class HeldAnyWorkflowFinish {}
 @Workflow({
   name: "held-any-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HeldAnyWorkflowStart)
       .toWorkflow(HeldBranchWorkflow)

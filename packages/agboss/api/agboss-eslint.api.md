@@ -29,6 +29,7 @@ export interface AGBossRules extends Readonly<Record<string, TSESLint.LooseRuleD
     readonly "no-direct-time": TSESLint.RuleModule<DirectTimeMessageId>;
     readonly "no-internal-import": TSESLint.RuleModule<InternalImportMessageId>;
     readonly "no-process-env": TSESLint.RuleModule<ProcessEnvMessageId>;
+    readonly "no-raw-console": TSESLint.RuleModule<RawConsoleMessageId>;
 }
 
 // @public
@@ -45,6 +46,9 @@ export type InternalImportMessageId = "internal";
 
 // @public
 export type ProcessEnvMessageId = "raw";
+
+// @public
+export type RawConsoleMessageId = "raw";
 
 // (No @packageDocumentation comment for this package)
 

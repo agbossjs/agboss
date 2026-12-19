@@ -24,6 +24,7 @@ by its runner, `agboss eval run` ([below](#running-a-suite-agboss-eval-run), #39
 import { Ttl } from "@agboss/core";
 import { inline, Application, Injectable, Judge, JudgeChatModel, JudgeVerdict, Tool, Workflow, WorkflowFinish, WorkflowStart, Agent, onStart, type JudgeHandler, type JudgeInput, type ToolHandler } from "@agboss/core";
 import { Integer, Text, WorkflowStartTextDto } from "@agboss/core/dto";
+import { days } from "@agboss/core/units";
 -->
 
 ```ts file=src/refunds/refunds.ts
@@ -95,7 +96,7 @@ export class RefundWorkflowFinish {}
 
 @Workflow({
   name: "refunds-workflow",
-  version: "1.0.0", historyTtl: Ttl.Forever,
+  version: "1.0.0", runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(RefundWorkflowStart)
       .toAgent(RefundAgent)
@@ -783,11 +784,25 @@ the live history, read-only) and replays each kept execution on an instance of t
   production history or ledger — and every component that leaves the process is frozen on the instance the container
   creates: a `@Tool`'s `execute`, an `@Action`'s `execute`, a `@Rag`'s `retrieve` (its index writes refused), an
   `@McpServer`'s `call` and every MCP facade answer from a per-execution cassette of what that execution's tree did, matched
-  in order by `(boundary, name, canonical input)` (an action, whose input is not kept, by its name); an `@A2AAgent` and a
-  channel's delivery never leave it (a channel awaits a reply; each pause takes the kept decision of its target). The business
+  in order by `(boundary, name, canonical input)` — an `@Action`'s by the fields it read, the root's and every child's at any
+  depth, a void action's and a failed one's too (#1586; a record 0.1.3 kept has no such calls: its root's actions are read
+  from its `scope` by name alone, a child's are a miss) — and so is each call of an `@A2AAgent` (`execute`, `send`, `reply`,
+  `getTask`, `cancel`, `agentCard`, named `<agent>.<operation>`; a file download never leaves the process); a
+  channel's delivery never leaves it (a channel awaits a reply; each pause takes the kept decision of its target). The business
   clock is pinned at the execution's `startedAt`, the thread's earlier finished turns of the export are written into its
   memory, and masked PII is replaced everywhere — input, contexts, thread, tool calls, retrievals, pauses — by the same
   deterministic surrogates (#885, the project's `eval/surrogate.salt` or its default; never the production key).
+- **Masked fields and files (#1683).** A call is looked up in the domain the history stores it in: the kept call's input
+  (surrogated on its own: `syn-author-2`) and the candidate's live one (`syn-author-1`) both go through the boundary DTO's
+  `sensitive` fields under one deterministic key of the replay, then the observability masks' text — so a hashless
+  `PiiAction.mask()` field no longer diverges, `mask({ keepLast: 4 })` matches while the visible part does, and `tokenize()`
+  still tells one entity from another (a wrong customer is `diverged-boundary`). Only the lookup key is projected: the answer
+  the candidate gets is the kept one, surrogated. A kept file is a `RedactedFile` (no bytes); the candidate is given a stub of
+  it — the shortest bytes of its media type that the media check accepts (a 1x1 picture for png, jpeg, webp and gif, a one-page
+  PDF, the signature of an audio or video type), made from the file's digest and never padded to the production size — as an
+  inline `FileDto`, an earlier turn's file as a stored file of that turn's execution. The kept transcriptions are moved to the
+  stub's digest and a transcriber the candidate runs answers from them, so a file production transcribed is not transcribed
+  (or paid for) again unless the candidate transcribes with another model.
 - **Fail closed — the guarantee.** What keeps a declared boundary from running live is the cassette: a `@Tool`, `@Action`,
   `@Rag`, `@McpServer` or MCP facade the replay freezes never runs its own code, and a call the kept execution never made
   with those arguments is a miss (`eval.cassette-miss`) — recorded on the replay before the error is thrown (a component
@@ -1410,7 +1425,8 @@ workflow: desk
 statement: refunds over 100 no longer need a manager's approval   # plain words a judge and a reviewer can read
 scope:
   cohorts: [region:eu]          # the cohorts it covers; "*" is the whole suite; an invariant is never named
-  nodes: [desk-agent]           # optional
+  nodes: [desk-agent]           # optional: only cases that run one of these nodes (#1589); omitted = every node
+  cases: [desk-eval-suite/old-order]  # optional: only these cases, `<suite>/<case>` or `case:<suite>/<case>` (#1589)
 evidence:                       # pseudonymized: ids and counts, never raw text
   - { mineRunId: mine-2026-12-01, clusterId: desk/route-a, executionIds: [e1, e2], summary: 7 negative feedback }
 supersedes: refunds-need-manager   # optional: the chain of a workflow is the history of what the task means
@@ -1426,12 +1442,35 @@ change:
 | a schema-preserving migration of inputs, contexts, `given`, cassettes; a node rename; a judge's recalibration; `core` → `full`; a cassette refresh; a new case; a time-boxed baseline waiver | a rewrite of `expected`, `expectedStatus`, `expectedError`, `tools`, `pauses`, `retrieval`, `judges`, `variants`, `tags`/cohort membership, a suite's `runs`, Pareto budgets, slices, thresholds, `toolEvalMode`; **retiring a case or a suite** (`eval deprecate --intent`) |
 
 The scope is checked against the cohorts the case had **when the base branch signed it** — recorded in that
-signature (`cohorts`, `isInvariant`) — so moving a case out of a cohort in the same change gains nothing. An
+signature (`cohorts`, `isInvariant`) — so moving a case out of a cohort in the same change gains nothing.
+The same holds for `scope.nodes` (#1589): a signature records the `nodes` a case or a suite's policy ran (the
+`target` of a suite of one node; the executable nodes reachable from the `start` of a suite of a workflow), and
+the intent covers a case only when one of them is named — re-pointing a suite's `target` in the same change gains
+nothing either. Retiring a suite's policy needs every node of the suite named. A record signed before `0.1.4`
+carries no `nodes`: `gate check --pr` then reads the base's source as text (the `target` of each `@EvalSuite`,
+no code of the pull request run), and a scope that names nodes **fails closed** when they cannot be known.
+`scope.cases` (#1589) narrows an intent to the cases it names (`<suite>/<case>`; a bare case name is refused so no
+suite is ambiguous): the neighbours in the same cohort are not covered, and a `suite-policy:<suite>` is retired
+under it only when every active case of the suite is named. An empty `nodes: []` or `cases: []`, or an entry
+named twice, is refused (`[eval.intent-scope]`); naming an invariant case stays `[eval.intent-covers-invariant]`.
+`agboss eval approve` prints the **blast radius** of an intent change before the key is touched — its cohorts,
+nodes, `cases` and how many cases of the project it covers now (`intentBlastRadius` in `--json`).
+`agboss eval triage --write-intents` locks `scope.cases` to the answered clusters' cases (and `scope.nodes` to the
+node of a suite of one node); `--cohort-wide` leaves `scope.cases` out. An
 **invariant** (a case tagged `invariant`/`security`, `isInvariant: true`) is never rewritten or retired, and
 no intent change names one (`[eval.intent-covers-invariant]`); stripping the flag in a change that rewrites the
 case fails the same way. `agboss gate check` holds all of it, whatever the signature says it was:
-`[eval.intent-required]`, `[eval.intent-not-approved]`, `[eval.intent-scope]`, `[eval.intent-edited]`,
-`[eval.intent-chain]`, `[eval.intent-invalid]`.
+`[eval.intent-required]`, `[eval.intent-not-approved]`, `[eval.intent-scope]`, `[eval.intent-after-record]`,
+`[eval.intent-edited]`, `[eval.intent-chain]`, `[eval.intent-invalid]`.
+
+An intent change is signed **before** the record that rewrites or retires an expectation under it (#1590, "first the
+migration file, then the data change"): the earliest valid, not revoked signature of the cited intent change at its
+current content must sit in a strictly earlier ledger batch than the record, and its signed `batch.timestamp` must not
+be later than the record's. Signing both in one batch, the intent after the record, two new lines swapped on a branch,
+or a timestamp that does not read all end in `[eval.intent-after-record]` (exit 7), naming both times and batch
+numbers; an intent signed, retired and then cited keeps `[eval.intent-not-approved]`. Git commit dates are never read
+(they move with a rebase), and neither is a run report. `agboss eval approve --intent` and `eval deprecate --intent`
+refuse, before the key is touched, on a machine whose clock is behind the time the intent change was signed.
 
 A **renamed suite or judge** keeps its approvals by one signature (#1031, decision 134): `agboss eval approve --rename <old=new> --reason <why>` signs, in one batch and one touch, a `rename` record for each old item beside the new item's own `structural` record (which replaces nothing); nothing in the ledger is edited, and the old item ends `retired`, not orphaned. `agboss gate check` holds each rename to the same item (`[eval.rename-invalid]`): it names the id it became and says why, its batch holds that item's record, the invariant flag and every cohort are kept, and no part that says what is right moved with the name (a change to be signed apart, under an intent change). A graph node renamed in the source is no ledger item: `eval migrate-cases --rename` moves its name in the suites' baselines and model cassettes and nothing is signed.
 

@@ -17,6 +17,7 @@ function workflowWith(historyTtl: unknown): abstract new () => unknown {
   @Workflow({
     name: `ttl-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: historyTtl as never,
     flow: [onStart(SecondKitWorkflowStart).toFinish(DraftKitWorkflowFinish)],
   })

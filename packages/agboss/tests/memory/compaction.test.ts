@@ -41,7 +41,7 @@ import {
 } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
 import type { ExecutionOutput } from "../../src/app/types.js";
-import { usd, seconds } from "../../src/units/index.js";
+import { usd, seconds, days } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
 import {
@@ -202,6 +202,7 @@ class OddAgent {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "odd-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DeskStart).toAgent(OddAgent).toFinish(DeskAnswer)],
   memory: OddWindowMemory,

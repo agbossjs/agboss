@@ -14,7 +14,7 @@ import {
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { LocalModelProvider } from "../providers.fixture.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 export class AnswerDto {
   @Text({ prompt: "an answer" })
@@ -73,6 +73,7 @@ export function arbiterWorkflow(model: string, modelProvider: Class): Class {
     name: "ans-workflow",
     modelProvider: LocalModelProvider,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(AnsStart)

@@ -2,6 +2,7 @@ import type { AnyTenantApp, ExecutionOutput } from "../../app/types.js";
 import { FaultPauseDeputyChannel } from "./fixture/pause.workflow.js";
 import { sendToTest } from "./fixture/pod-link.js";
 import type { PodCommand } from "./pod-protocol.js";
+import { InterruptMode } from "../../app/interrupt-types.js";
 
 /**
  * The calls a fault pod makes for its test in the background (#959, #941, #946): an `execute`, a
@@ -48,6 +49,21 @@ function cancelled(app: AnyTenantApp, tag: string, threadId: string): void {
   );
 }
 
+/** `app.pause` of a thread, `Immediate`, in the background (#1694): its end is an event under the call's tag. */
+function paused(app: AnyTenantApp, tag: string, threadId: string): void {
+  app.pause(threadId, { mode: InterruptMode.Immediate }).then(
+    (done) => {
+      sendToTest({ kind: "event", event: { type: "paused", tag, ...done } });
+    },
+    (error: unknown) => {
+      sendToTest({
+        kind: "event",
+        event: { type: "pause-failed", tag, error: error instanceof Error ? error.name : "" },
+      });
+    },
+  );
+}
+
 /** `app.reassignPause` in the background (#946): its end is an event under the call's tag. */
 function reassigned(app: AnyTenantApp, tag: string, pauseId: string, assignee: string): void {
   app.reassignPause({ pauseId, assignees: [assignee], channel: FaultPauseDeputyChannel }).then(
@@ -64,9 +80,10 @@ function reassigned(app: AnyTenantApp, tag: string, pauseId: string, assignee: s
 /** A resume (#959), a cancel (#941) or a reassignment (#946) of a pause or a thread, started in the background; its tag. */
 function calledInBackground(
   app: AnyTenantApp,
-  command: Extract<PodCommand, { readonly op: "resume" | "cancel" | "reassign" }>,
+  command: Extract<PodCommand, { readonly op: "resume" | "cancel" | "pause" | "reassign" }>,
 ): string {
   if (command.op === "cancel") cancelled(app, command.tag, command.threadId);
+  else if (command.op === "pause") paused(app, command.tag, command.threadId);
   else if (command.op === "reassign")
     reassigned(app, command.tag, command.pauseId, command.assignee);
   else
@@ -83,6 +100,7 @@ export function calledDone(app: AnyTenantApp, command: PodCommand): string | und
   switch (command.op) {
     case "resume":
     case "cancel":
+    case "pause":
     case "reassign":
       return calledInBackground(app, command);
     default:

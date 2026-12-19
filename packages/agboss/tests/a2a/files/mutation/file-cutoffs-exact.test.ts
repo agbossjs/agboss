@@ -12,7 +12,7 @@ import { Action } from "../../../../src/flow/decorators/action.js";
 import { Workflow } from "../../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../../src/flow/decorators/workflow-start.js";
-import { hours, Ttl, seconds } from "../../../../src/units/index.js";
+import { hours, Ttl, seconds, days } from "../../../../src/units/index.js";
 import { onStart } from "../../../helpers/flow.js";
 
 @WorkflowStart({ name: "cutoff-workflow-start", description: "s", input: WorkflowStartTextDto })
@@ -28,6 +28,7 @@ class ForeverPolicy {}
 @Workflow({
   name: "cutoff-short-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(CutoffStart).toFinish(CutoffFinish)],
   filePolicy: ShortPolicy,
@@ -36,6 +37,7 @@ class ShortWorkflow {}
 @Workflow({
   name: "cutoff-forever-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(CutoffStart).toFinish(CutoffFinish)],
   filePolicy: ForeverPolicy,
@@ -44,6 +46,7 @@ class ForeverWorkflow {}
 @Workflow({
   name: "cutoff-plain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(CutoffStart).toFinish(CutoffFinish)],
 })

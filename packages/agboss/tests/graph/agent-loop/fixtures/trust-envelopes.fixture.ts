@@ -197,6 +197,7 @@ export class TrustAgent {}
 @Workflow({
   name: "trust-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(TrustStart).toAgent(TrustAgent).toFinish(TrustAnswer)],
   defaults: { models: { maxTokens: 1000 } },

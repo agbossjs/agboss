@@ -17,7 +17,6 @@ import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
 import { CostCategory, CostSource, type CostReport } from "../finops/usage.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
-import { ChildExecutionStatus, type EndedChildRecord } from "../flow/runtime/child-records.js";
 import { StoredComponent } from "./stored-step.js";
 
 /**
@@ -212,30 +211,3 @@ export const StoredWorkflow = z.object({
   startedVersion: text,
   configHash: text,
 });
-
-/** What a child that ended keeps but its children (#263). */
-export const storedEndedShape = {
-  executionId: text,
-  parentExecutionId: text,
-  rootExecutionId: text,
-  workflow: StoredWorkflow,
-  itemIndex: count.optional(),
-  depth: count,
-  launchedBy: z.object({ nodeId: text, visitNumber: count }),
-  start: StoredComponent,
-  input: z.unknown(),
-  status: z.enum(ChildExecutionStatus),
-  finish: StoredComponent.optional(),
-  output: z.unknown().optional(),
-  error: StoredError.optional(),
-  path: z.array(text),
-  spend: StoredCostReport,
-  toolCalls: z.array(StoredToolCall),
-  retrievals: z.array(StoredRagCall).default([]),
-  steps: z.array(StoredExecutionStep),
-};
-
-/** A child execution that ended, as its parent's state keeps it (#263): its own children nested. */
-export const StoredEndedChild: z.ZodType<EndedChildRecord> = z.lazy(() =>
-  z.object({ ...storedEndedShape, children: z.array(StoredEndedChild) }),
-);

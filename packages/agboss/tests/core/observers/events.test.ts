@@ -23,6 +23,7 @@ import {
   rejections,
   resetEvents,
 } from "../../app/fixtures/run-events.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 const test = testWith(ApplicationsApplication);
 const approve = { approved: true };
@@ -166,6 +167,7 @@ describe("#261 AC15: observers are registered only in @Application", () => {
       Workflow({
         name: "unobserved-workflow",
         version: "1.0.0",
+        runTtl: days(7),
         historyTtl: Ttl.Forever,
         flow: [],
         // @ts-expect-error — observers belong to @Application({ observers })

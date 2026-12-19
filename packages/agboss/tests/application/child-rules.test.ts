@@ -18,7 +18,7 @@ import { Application } from "../../src/application/application.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import type { Class } from "../../src/components/injection.js";
 import type { ToolHandlerClass } from "../../src/components/decorators.js";
-import { usd, type Usd } from "../../src/units/index.js";
+import { usd, type Usd, days } from "../../src/units/index.js";
 import {
   TEST_BUDGETS,
   TestApplicationDailyBudget,
@@ -74,6 +74,7 @@ function childAndParent(
     defaults: { models: { maxTokens: 1000 } },
     name: `rules-child-${n}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(ChildStart)
@@ -99,6 +100,7 @@ function childAndParent(
     defaults: { models: { maxTokens: 1000 } },
     name: `rules-parent-${n}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [onStart(ParentStart).toWorkflow(ChildWorkflow).toFinish(ParentFinish)],
   })
@@ -174,6 +176,7 @@ describe("#263: an unlisted child goes through the application's rules", () => {
       defaults: { models: { maxTokens: 1000 } },
       name: "rules-other-workflow",
       version: "1.0.0",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       flow: [onStart(OtherStart).toWorkflow(ParentWorkflow).toFinish(OtherSharedFinish)],
     })

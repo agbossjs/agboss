@@ -21,7 +21,7 @@ import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-dat
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
 import type { Turn } from "../../../src/turns/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { SharedCheckpointSaver } from "../../helpers/shared-infrastructure.js";
@@ -139,6 +139,7 @@ export class ProbeWorkflowFinish {}
   name: "probe-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ProbeWorkflowStart).toAgent(ProbeAgent).toFinish(ProbeWorkflowFinish)],
   providers: [CrmClient],

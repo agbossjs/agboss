@@ -36,6 +36,7 @@ export function moneyRuntimeShard() {
 const limitsChildAndRouterSpend = () => [
   "src/flow/runtime/limits.ts",
   "src/flow/runtime/child-exit.ts",
+  "src/flow/runtime/child-own.ts",
   "src/flow/runtime/runners/router.ts",
 ];
 

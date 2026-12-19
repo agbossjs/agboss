@@ -29,7 +29,8 @@ import type { StepEffectClass } from "./step-effect.js";
  * - `[effect.read-only-reaches-write]` — `"read-only"` over a service that changes things outside;
  * - `[effect.idempotent-unprotected]` — `"idempotent"` reaching no `Idempotency` or mesh A2A agent;
  * - `[effect.undo-not-idempotent]` — an undo (`compensateWith`) that is not `"idempotent"`;
- * - `[effect.read-only-with-undo]` — a `"read-only"` action that declares `compensateWith`.
+ * - `[effect.read-only-with-undo]` — a `"read-only"` action that declares `compensateWith`;
+ * - `[effect.simulate-on-read-only]` — a `"read-only"` step that declares `simulate()` (#1620).
  *
  * Messages name classes only, never a value.
  */
@@ -177,6 +178,23 @@ function reachProblems(cls: Class, effect: unknown, bound: readonly Class[]): Ru
   return [];
 }
 
+/** `[effect.simulate-on-read-only]` (#1620): a read-only step runs live in a dry run, so a `simulate()` on it would never be called. */
+function simulateProblems(cls: Class, effect: unknown): RuleViolation[] {
+  if (
+    effect !== "read-only" ||
+    typeof Reflect.get(cls.prototype as object, "simulate") !== "function"
+  )
+    return [];
+  const name = nameOf(cls);
+  return [
+    violation(
+      "effect.simulate-on-read-only",
+      `${name} is read-only and declares simulate() — read-only steps run live in dryRun; remove simulate() or declare idempotent / at-least-once`,
+      [name],
+    ),
+  ];
+}
+
 /** The problems of an action's undo: it is idempotent, and a read-only action has none. */
 function undoProblems(cls: Class): RuleViolation[] {
   const declared = declarationOf(cls);
@@ -220,6 +238,7 @@ function stepViolations(steps: readonly Class[], bound: readonly Class[]): RuleV
     return [
       ...own,
       ...(own.length === 0 ? reachProblems(cls, statement.effect, bound) : []),
+      ...simulateProblems(cls, statement.effect),
       ...undoProblems(cls),
     ];
   });

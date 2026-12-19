@@ -410,7 +410,7 @@ export class TreasuryWorkflowFinish {}
 @Workflow({
   name: "treasury-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TreasuryWorkflowStart)
     .toAgent(TreasurerAgent)
     .toFinish(TreasuryWorkflowFinish)],
@@ -443,7 +443,7 @@ export class TreasuryDeskWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "treasury-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TreasuryDeskWorkflowStart)
       .toWorkflow(TreasuryWorkflow)
@@ -495,7 +495,7 @@ export class TreasuryBatchWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "treasury-batch-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(TreasuryBatchWorkflowStart)
       .toAction(SplitRequestsAction)

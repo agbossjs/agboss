@@ -21,6 +21,7 @@ import { onStart } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { GatedItemAction, YieldOneWorkflow } from "./remote-child-yield.workflow.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #562 — a child's end is announced once, by the pass that ended it. The children are
@@ -105,7 +106,7 @@ export class YieldCheckedLocalWorkflowFinish {}
 @Workflow({
   name: "yield-check-local-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(YieldCheckLocalWorkflowStart)
       .toAction(GatedItemAction)
@@ -117,7 +118,7 @@ export class YieldCheckLocalWorkflow {}
 @Workflow({
   name: "end-once-local-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(EndOnceLocalWorkflowStart)
       .toWorkflow(YieldCheckLocalWorkflow)

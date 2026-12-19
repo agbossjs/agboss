@@ -4,8 +4,13 @@ import { displayMask, maskedDtoValue } from "../dto/redact.js";
 import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
+import type { Milliseconds } from "../units/index.js";
+import { PiiError } from "../core/error-families/limit-errors.js";
+import type { Clock } from "../infrastructure/clock.js";
+import { detectorTimeoutOf, MASK_FAILED, SYSTEM_CLOCK } from "./detector-timeout.js";
+import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { DetectionMode } from "./runtime-policy.js";
-import { mappedStringsAsync } from "./strings.js";
+import { mappedStrings, mappedStringsAsync } from "./strings.js";
 import { BaseMessage } from "../langchain-adapter/messages.js";
 import { maskedMessageOf } from "./message-mask.js";
 
@@ -19,10 +24,24 @@ import { maskedMessageOf } from "./message-mask.js";
 export interface ObservabilityMask {
   /** A JSON-like value (an event, the record), every string masked; class instances kept. */
   value(value: unknown): Promise<unknown>;
+  /**
+   * `value`, but it rejects when the walk gave up on a string (a detector that threw or ran past its deadline, #1685):
+   * for a caller that fails a whole entry (the log, #1610) instead of showing `MASK_FAILED` leaves. Absent = `value` cannot fail.
+   */
+  valueOrThrow?(value: unknown): Promise<unknown>;
   /** One line of the log, at once. */
   text(text: string): string;
   /** A trace attribute: JSON text masked as its value, any other text as text. */
   traceData(data: unknown): Promise<unknown>;
+  /**
+   * Whether `valueNow` masks everything `value` does (#1610): no project detector among the policies,
+   * whose answer may come later than the call. Absent = not known: the log takes the async path.
+   */
+  readonly isSyncOnly?: boolean;
+  /** A JSON-like value masked at once, as `value` is when `isSyncOnly` (the log's fast path). */
+  valueNow?(value: unknown): unknown;
+  /** The longest a project's detector may take for one log entry (#1610); absent = the default. */
+  readonly detectorTimeout?: Milliseconds;
 }
 
 /** The context classes whose `sensitive` fields a trace of the state masks. */
@@ -115,24 +134,95 @@ const parsedJson = (text: string): { readonly value: unknown } | undefined => {
   }
 };
 
+/**
+ * The text mask of one walk over a value (#1685): one deadline for the whole walk, not one per string. Once it
+ * passes, or a detector throws, every string still to mask is `MASK_FAILED` at once — the shape of the value
+ * stays, no raw text is shown — and what the stuck detector answers later is swallowed.
+ */
+function boundedWalk(
+  set: PiiPolicySet,
+  clock: Clock,
+): {
+  readonly mask: (item: string) => Promise<string>;
+  readonly end: () => void;
+  readonly hasFailed: () => boolean;
+} {
+  const stop = new AbortController();
+  let isFailed = false;
+  let fail = (): void => undefined;
+  const expired = new Promise<string>((resolve) => {
+    fail = () => {
+      isFailed = true;
+      resolve(MASK_FAILED);
+    };
+  });
+  // only a project's detector may be slow: formats answer at once
+  const isBounded = set.policies.some((policy) => isCustomPolicy(policy.meta));
+  if (isBounded)
+    void clock.sleep(detectorTimeoutOf(set), stop.signal).then(() => {
+      if (!stop.signal.aborted) fail();
+    });
+  const masked = (item: string): Promise<string> =>
+    set.mask(item, {}, DetectionMode.WithoutModel).then(
+      (found) => found.masked.text,
+      () => {
+        fail();
+        return MASK_FAILED;
+      },
+    );
+  return {
+    mask: (item) => {
+      if (item === "") return Promise.resolve(item);
+      if (isFailed) return Promise.resolve(MASK_FAILED);
+      return isBounded ? Promise.race([masked(item), expired]) : masked(item);
+    },
+    end: () => {
+      stop.abort();
+    },
+    hasFailed: () => isFailed,
+  };
+}
+
 /** The mask of a workflow's observability: its policies, and the context classes of its application. */
 export function observabilityMaskOf(
   set: PiiPolicySet,
   contexts?: ObservedContexts,
+  clock: Clock = SYSTEM_CLOCK,
 ): ObservabilityMask {
   const text = (line: string): string => set.maskNow(line);
-  const maskText = async (item: string): Promise<string> =>
-    (await set.mask(item, {}, DetectionMode.WithoutModel)).masked.text;
   // a file's bytes are never shown, whatever the policies (#899 §0)
-  const value = async (data: unknown): Promise<unknown> => {
+  const walked = async (data: unknown): Promise<{ value: unknown; hasFailed: boolean }> => {
     const shown = redactedFilesIn(data);
-    return set.isEmpty
-      ? shown
-      : mappedStringsAsync(await withMaskedMessages(shown, maskText), maskText);
+    if (set.isEmpty) return { value: shown, hasFailed: false };
+    const walk = boundedWalk(set, clock);
+    try {
+      const masked = await mappedStringsAsync(
+        await withMaskedMessages(shown, walk.mask),
+        walk.mask,
+      );
+      return { value: masked, hasFailed: walk.hasFailed() };
+    } finally {
+      walk.end();
+    }
+  };
+  const value = async (data: unknown): Promise<unknown> => (await walked(data)).value;
+  // the failure is told out of band, never by comparing a string with the placeholder
+  const valueOrThrow = async (data: unknown): Promise<unknown> => {
+    const { value: masked, hasFailed } = await walked(data);
+    if (hasFailed)
+      throw new PiiError.DetectionFailed({ message: "the PII mask failed", usage: [] });
+    return masked;
   };
   return {
     value,
+    valueOrThrow,
     text,
+    isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
+    detectorTimeout: detectorTimeoutOf(set),
+    valueNow: (data) => {
+      const shown = redactedFilesIn(data);
+      return set.isEmpty ? shown : mappedStrings(shown, text);
+    },
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);
@@ -157,6 +247,8 @@ function filesShownInText(text: string): string {
 export const NO_OBSERVABILITY_MASK: ObservabilityMask = {
   value: (data) => Promise.resolve(redactedFilesIn(data)),
   text: (line) => line,
+  isSyncOnly: true,
+  valueNow: (data) => redactedFilesIn(data),
   traceData: (data) =>
     Promise.resolve(typeof data === "string" ? filesShownInText(data) : redactedFilesIn(data)),
 };

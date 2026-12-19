@@ -46,7 +46,7 @@ import {
   ConnectionlessOutboundApplication,
 } from "../infrastructure/sqlite/fixtures/sqlite-connectionless.application.js";
 import { storeClockOf } from "../helpers/store-clock.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 
 sqliteFilePerTest();
 
@@ -190,6 +190,7 @@ function workflowReading(dependency: object): object {
   @Workflow({
     name: "reading-workflow",
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow: [
       onStart(LeaseReadingWorkflowStart).toAction(ReadingAction).toFinish(LeaseReadWorkflowFinish),

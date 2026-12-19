@@ -38,6 +38,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
+import type { DryRunOptions, SimulateCommands } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -110,6 +111,13 @@ export interface ExecutionOptions extends CallOptions {
    * caller's remaining time sets it too — the smaller wins. Omitted → none. At most 24 days (#1141).
    */
   readonly deadline?: Milliseconds;
+  /**
+   * Runs the execution as a dry run (#1620, ADR-0046): live reads, no write. Every `@Tool`, `@Action`,
+   * `Idempotency` call, MCP server and A2A agent that would write is answered instead (by `mocks`,
+   * the component's `simulate(input)`, or a value of its output DTO), the stores are overlays dropped
+   * with the run and every `@Channel` is silent. The result carries `simulation`. `true` takes the defaults.
+   */
+  readonly dryRun?: boolean | DryRunOptions | undefined;
 }
 
 /**
@@ -195,6 +203,10 @@ export interface CancelOptions {
   readonly tenantId?: string | undefined;
   /** The caller's owner: a key's text (#589). */
   readonly ownerId?: string | undefined;
+  /** The audited operator (#1624): who the status history names, under #1471's actor guard. */
+  readonly actor?: PauseActor | undefined;
+  /** The operator's override of the owner check: needs `actor`, excludes `ownerId` (`validation.dto-invalid` otherwise). */
+  readonly anyOwner?: boolean | undefined;
   /**
    * Why the thread was cancelled (#1341): kept in its status history (`getStatusHistory`) and
    * reported by the cancelled output and `onExecutionCancel`'s event. Free text, never a key.
@@ -222,7 +234,7 @@ export interface CancelOutput {
  * `close` runs `onStop` hooks and closes MCP connections.
  */
 export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
@@ -345,6 +357,13 @@ export interface App<TApp = unknown>
    * the step bodies they left awaited in the grace, then `onDestroy`. A shorter `timeout` ends sooner.
    */
   close(options?: CloseOptions): Promise<void>;
+  /**
+   * Resolves when every entry logged so far is written (#1610): the `StepLogger` and `Logger` entries
+   * of the steps — masked in the order of the calls, a project's asynchronous `@PiiPolicy` detector
+   * included — handed to the `Logger` and the `loggerProvider`, which is flushed too. A call that
+   * runs steps (`execute`, `resume`, `cancel`, `stop`, `unpause`) and `close()` do it before they return.
+   */
+  flushLogs(): Promise<void>;
   /**
    * The liveness probe (#300): no network, no database — the instance (`Unhealthy`, `stopping`,
    * from `close()` on) and its recovery loop (`Unhealthy` when its last sweep is older than three

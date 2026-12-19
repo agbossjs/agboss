@@ -32,7 +32,7 @@ import {
 import { WorkflowStartTextDto } from "../fixtures/dtos.js";
 import { onStart, toAction, toAgent, toFinish, toWorkflow } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #263 AC12: a side path that can catch a limit leads only to actions and finishes —
@@ -48,6 +48,7 @@ function workflowWith(flow: Flow): abstract new () => unknown {
     defaults: { models: { maxTokens: 1000 } },
     name: `limit-case-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

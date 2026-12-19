@@ -59,7 +59,7 @@ describe("#1324: agboss/no-process-env", () => {
       );
   });
 
-  it("the plugin's recommended config registers the four rules", () => {
+  it("the plugin's recommended config registers the five rules", () => {
     const rules = agbossPlugin.configs.recommended.flatMap((block) =>
       Object.keys(block.rules ?? {}),
     );
@@ -69,6 +69,7 @@ describe("#1324: agboss/no-process-env", () => {
       "agboss/no-direct-time",
       "agboss/no-internal-import",
       "agboss/no-process-env",
+      "agboss/no-raw-console",
     ]);
   });
 });

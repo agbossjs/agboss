@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { Context } from '@opentelemetry/api';
 import type { DatabaseSync } from 'node:sqlite';
 import type { IncomingMessage } from 'node:http';
 import { inspect } from 'node:util';
@@ -16,6 +17,52 @@ export interface A2AAgentOverlay {
     readonly costPerCall?: Usd;
     readonly timeout?: Milliseconds;
     readonly url?: string | EnvRef<string>;
+}
+
+// @public
+export enum A2ACallOperation {
+    // (undocumented)
+    AgentCard = "agentCard",
+    // (undocumented)
+    Cancel = "cancel",
+    // (undocumented)
+    Execute = "execute",
+    // (undocumented)
+    GetTask = "getTask",
+    // (undocumented)
+    Reply = "reply",
+    // (undocumented)
+    Send = "send"
+}
+
+// @public
+export interface A2ACallRecord {
+    readonly agent: string;
+    // (undocumented)
+    readonly endedAt: string;
+    // (undocumented)
+    readonly error?: ErrorRecord;
+    readonly input: unknown;
+    // (undocumented)
+    readonly key?: string;
+    // (undocumented)
+    readonly operation: A2ACallOperation;
+    readonly output?: unknown;
+    // (undocumented)
+    readonly startedAt: string;
+    // (undocumented)
+    readonly status: A2ACallStatus;
+    readonly step: StepRecord;
+    // (undocumented)
+    readonly taskId?: string;
+}
+
+// @public
+export enum A2ACallStatus {
+    // (undocumented)
+    Failed = "failed",
+    // (undocumented)
+    Succeeded = "succeeded"
 }
 
 // @public
@@ -47,6 +94,27 @@ export interface ActionBaseOptions<TDeps extends readonly Token[] = readonly Tok
 }
 
 // @public
+export interface ActionCallRecord {
+    // (undocumented)
+    readonly endedAt: string;
+    readonly error?: ErrorRecord;
+    readonly input: Readonly<Record<string, unknown>>;
+    readonly output?: unknown;
+    readonly startedAt: string;
+    // (undocumented)
+    readonly status: ActionCallStatus;
+    readonly step: StepRecord;
+    readonly variant?: string;
+}
+
+// @public
+export enum ActionCallStatus {
+    Failed = "failed",
+    Succeeded = "succeeded",
+    TimedOut = "timed-out"
+}
+
+// @public
 export interface ActionDefaults {
     readonly timeout?: Milliseconds;
 }
@@ -58,6 +126,7 @@ export type ActionEndEvent = EndEvent<unknown>;
 export interface ActionHandler<TSelf> {
     // (undocumented)
     readonly execute: (input: InputOf<TSelf>) => ActionResult<OutputOf<TSelf>>;
+    readonly simulate?: (input: InputOf<TSelf>) => ActionResult<OutputOf<TSelf>>;
 }
 
 // @public
@@ -552,7 +621,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp>, SimulateCommands {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -560,6 +629,7 @@ export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, 
     close(options?: CloseOptions): Promise<void>;
     execute<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: ExecutionOptionsArgs<InstanceType<TStart>>): Promise<ExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
     executionExpectations(query?: ExpectationQuery): Promise<readonly StartExpectationStats[]>;
+    flushLogs(): Promise<void>;
     getExecution(executionId: string, ...options: TenantPointArgs<TApp>): Promise<ExecutionHistoryRecord | undefined>;
     getStatusHistory(threadId: string, ...options: TenantPointArgs<TApp>): Promise<readonly ThreadStatusTransition[]>;
     hasTool(name: string): boolean;
@@ -914,6 +984,15 @@ export type Brand<TValue, TName extends string> = TValue & {
 };
 
 // @public
+export interface BrotliCodecOptions {
+    // (undocumented)
+    readonly maxDecompressedBytes?: Bytes;
+    // (undocumented)
+    readonly minBytes?: Bytes;
+    readonly quality?: number;
+}
+
+// @public
 export function Budget<const TDeps extends readonly Token[] = []>(options: BudgetOptions<TDeps>): <TClass extends new (...args: ResolvedAll<TDeps>) => BudgetHandler>(value: TClass) => TClass;
 
 // @public
@@ -1078,6 +1157,10 @@ export interface BuildStore {
     readonly executionBuild: (tenantId: string, rootExecutionId: string) => Promise<ExecutionBuild | undefined>;
     // (undocumented)
     readonly findSnapshot: (application: string, snapshotHash: string) => Promise<StoredSnapshot | undefined>;
+    readonly forgetExecutionBuilds: (trees: readonly {
+        readonly tenantId: string;
+        readonly rootExecutionId: string;
+    }[]) => Promise<number>;
     readonly heartbeatBuild: (beat: BuildBeat) => Promise<number>;
     readonly listBuilds: (application: string) => Promise<readonly ListedBuild[]>;
     readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
@@ -1155,6 +1238,8 @@ export interface CancelledExecutionOutput extends ExecutionOutputBase {
 
 // @public
 export interface CancelOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
     // (undocumented)
@@ -1212,6 +1297,24 @@ export interface ChannelHandler<TTarget> {
     // (undocumented)
     readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
 }
+
+// @public
+export type ChannelInboundOutcome = "accepted" | "duplicate" | "ignored" | "unauthorized" | "failed";
+
+// @public
+export interface ChannelInboundReport {
+    // (undocumented)
+    readonly channel: string;
+    // (undocumented)
+    readonly durationSeconds: number;
+    // (undocumented)
+    readonly outcome: ChannelInboundOutcome;
+    // (undocumented)
+    readonly transport: ChannelInboundTransport;
+}
+
+// @public
+export type ChannelInboundTransport = "webhook" | "socket" | "bot-poll";
 
 // @public
 export type ChannelInterpretation<TOutput = never> = UnderstoodChannelInterpretation<TOutput> | NotUnderstoodChannelInterpretation;
@@ -2114,6 +2217,15 @@ interface ComponentSource {
 }
 
 // @public
+export const Compression: {
+    none: () => undefined;
+    zstd: (options?: ZlibCodecOptions) => PayloadCompressor;
+    gzip: (options?: ZlibCodecOptions) => PayloadCompressor;
+    brotli: (options?: BrotliCodecOptions) => PayloadCompressor;
+    deflate: (options?: ZlibCodecOptions) => PayloadCompressor;
+};
+
+// @public
 export type ConfigError = ConfigError.GraphRules | ConfigError.FlowSyntax | ConfigError.NotAWorkflowStart | ConfigError.WorkingCalendar | ConfigError.Component | ConfigError.Prompt | ConfigError.NoDefaultRouter | ConfigError.Environment | ConfigError.Profile | ConfigError.ModelProvider | ConfigError.ModelSettings | ConfigError.ModelKind | ConfigError.Dto | ConfigError.Unit | ConfigError.PromptCaching | ConfigError.RateLimitPolicy | ConfigError.CircuitBreakerPolicy | ConfigError.Reasoning | ConfigError.RetryPolicy | ConfigError.EvalCase | ConfigError.RagIndex | ConfigError.WorkflowLoad | ConfigError.ApplicationLoad | ConfigError.Tool | ConfigError.Option | ConfigError.ModelCost;
 
 // @public
@@ -2408,6 +2520,7 @@ export function createApp<TApplication extends Class>(application: ApplicationCl
 // @public
 export interface CreateAppOptions {
     readonly handleSignals?: boolean;
+    readonly loggerProvider?: OtelLoggerProvider | LoggingAdapter;
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
@@ -2425,6 +2538,7 @@ export interface CustomPiiPolicyOptions<D extends readonly Token[] = readonly To
     readonly name?: string;
     // (undocumented)
     readonly rules?: never;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -2435,8 +2549,10 @@ export function DatabaseStorage(options: DatabaseStorageOptions): <TClass extend
 
 // @public
 export interface DatabaseStorageOptions {
+    readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
     readonly anonymisationSecret?: SecretRef;
     readonly auditLogTtl: Milliseconds | Ttl.Forever | Ttl.None;
+    readonly compression?: PayloadCompressor | undefined;
     // (undocumented)
     readonly description?: string;
     readonly driver: DatabaseDriver;
@@ -2674,6 +2790,36 @@ export interface DelegateResumeOptions extends DelegatePauseOptions, CallOptions
 }
 
 // @public
+export interface DryRunMocks {
+    readonly a2a?: Readonly<Record<string, DryRunMockValue>>;
+    // (undocumented)
+    readonly actions?: Readonly<Record<string, DryRunMockValue>>;
+    readonly idempotency?: Readonly<Record<string, DryRunMockValue>>;
+    readonly mcp?: Readonly<Record<string, DryRunMockValue>>;
+    // (undocumented)
+    readonly tools?: Readonly<Record<string, DryRunMockValue>>;
+}
+
+// @public
+export type DryRunMockValue<TIn = unknown, TOut = unknown> = TOut | ((input: TIn) => TOut | Promise<TOut>);
+
+// @public
+export interface DryRunOptions {
+    // (undocumented)
+    readonly mocks?: DryRunMocks;
+    readonly onUnstubbedWrite?: "synthesize" | "fail";
+    readonly pausePolicy?: DryRunPausePolicy;
+}
+
+// @public
+export type DryRunPausePolicy = "pause-ephemeral" | "auto-approve" | {
+    readonly answers: Readonly<Record<string, unknown>>;
+};
+
+// @public
+export type DryRunResolution = "mock" | "component-simulate" | "idempotency-simulate" | "idempotency-replayed-in-run" | "schema-synthesized";
+
+// @public
 export interface DynamicWorkingCalendarOptions<TDeps extends readonly Token[] = readonly Token[]> extends WorkingCalendarCommon {
     readonly deps?: TDeps;
     // (undocumented)
@@ -2724,19 +2870,26 @@ export interface EmbedOptions {
 
 // @public
 export interface EndedChildRecord {
+    // (undocumented)
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children: readonly EndedChildRecord[];
     readonly depth: number;
     readonly error?: ErrorRecord;
     readonly executionId: string;
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     readonly finish?: ComponentRecord;
     readonly input: unknown;
     readonly itemIndex?: number;
     readonly launchedBy: ChildLaunchRecord;
+    // (undocumented)
+    readonly outdatedValues?: readonly OutdatedValueRecord[];
     readonly output?: unknown;
     readonly parentExecutionId: string;
     readonly path: readonly string[];
     readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
+    readonly scope?: readonly ScopeValueRecord[];
     readonly spend: CostReport;
     readonly start: ComponentRecord;
     readonly status: ChildExecutionStatus;
@@ -3130,6 +3283,7 @@ export interface EvalCaseIssue {
 interface ExecuteMethod {
     // (undocumented)
     execute(input: never): unknown;
+    simulate?(input: never): unknown;
 }
 
 // @public
@@ -3256,8 +3410,13 @@ export class ExecutionContextUnavailableError extends AGBossError {
 
 // @public
 export interface ExecutionData {
+    // (undocumented)
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children?: readonly EndedChildRecord[];
     readonly compensations?: readonly CompensationEntry[];
+    // (undocumented)
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     readonly handledErrors?: readonly HandledErrorRecord[];
     // (undocumented)
     readonly lastError: ErrorRecord | null;
@@ -3593,6 +3752,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
@@ -3741,6 +3901,7 @@ type ExecutionOptionOf<TInstance> = [StartExecutionOf<TInstance>] extends [never
 // @public
 export interface ExecutionOptions extends CallOptions {
     readonly deadline?: Milliseconds;
+    readonly dryRun?: boolean | DryRunOptions | undefined;
     readonly execution?: Readonly<Record<string, unknown>>;
     readonly ownerId?: string | undefined;
     readonly tenant?: TenantValues;
@@ -3775,6 +3936,7 @@ export interface ExecutionOutputBase {
     readonly path: readonly string[];
     readonly record?: ExecutionRecord;
     readonly retrievals: readonly RagCallRecord[];
+    readonly simulation?: SimulationReport;
     // (undocumented)
     readonly spend: CostReport;
     readonly tenantId: string;
@@ -3800,8 +3962,11 @@ export interface ExecutionPauseEvent extends ExecutionEvent {
 
 // @public
 export interface ExecutionRecord<TPause = PauseAnswerRecord> {
+    readonly a2aCalls?: readonly A2ACallRecord[];
+    readonly actionCalls?: readonly ActionCallRecord[];
     readonly children: readonly ChildExecutionRecord<TPause>[];
     readonly compensations: readonly CompensationRecord[];
+    readonly fileTranscripts?: Readonly<Record<string, string>>;
     // (undocumented)
     readonly lastError?: ErrorRecord;
     readonly origin?: ExecutionOrigin;
@@ -3841,6 +4006,7 @@ export abstract class ExecutionRecordRepository {
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -4130,7 +4296,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -4958,6 +5124,7 @@ export interface HeldChangeOutput {
 
 // @public
 export interface HeldCommand extends HeldSelection {
+    readonly actor?: PauseActor | undefined;
     readonly dryRun?: boolean | undefined;
     readonly limit?: number | undefined;
     readonly operatorReason?: string | undefined;
@@ -5338,7 +5505,9 @@ Extract<TDeps[number], typeof JudgeChatModel | typeof JudgeDecisionModel>
 
 // @public
 export class Idempotency {
-    fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult): Promise<TResult>;
+    fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult, options?: {
+        readonly simulate?: () => Promise<TResult> | TResult;
+    }): Promise<TResult>;
     runOnce<TResult, TFingerprint = never>(options: IdempotencyRunOptions<TResult, TFingerprint>): Promise<IdempotencyRunOutcome<TResult>>;
     sendOnce<TRequest, TResult>(options: IdempotencySendOptions<TRequest, TResult>): Promise<OutboundCallOutcome<TResult>>;
 }
@@ -5497,6 +5666,7 @@ export type IdempotencyRunOptions<TResult, TFingerprint = never> = IdempotencyKe
     readonly timeout?: Milliseconds;
     readonly maxResultSize?: Bytes;
     readonly execute: () => (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
+    readonly simulate?: () => (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
 };
 
 // @public
@@ -5540,6 +5710,7 @@ export interface IdempotencySendOptions<TRequest, TResult> {
     readonly recovery: OutboundRecovery<NoInfer<TResult>>;
     readonly request: TRequest & JsonValue<TRequest>;
     readonly send: (call: OutboundCall<TRequest>) => Promise<TResult & JsonValue<TResult>> | (TResult & JsonValue<TResult>);
+    readonly simulate?: (request: TRequest) => Promise<TResult & JsonValue<TResult>> | (TResult & JsonValue<TResult>);
     readonly target: string;
     readonly timeout: Milliseconds;
     readonly ttl: Milliseconds | Ttl.Forever;
@@ -5797,6 +5968,24 @@ export interface JoinStep {
     // (undocumented)
     readonly onError: readonly JoinErrorHandler[];
     readonly quorum?: Quorum;
+}
+
+// @public
+export type JsonLogDialect = "standard" | "gcp";
+
+// @public
+export class JsonLogger extends Logger {
+    constructor(options?: JsonLoggerOptions);
+    static configure(options: JsonLoggerOptions): Class<Logger>;
+    // (undocumented)
+    write(entry: LogEntry): void;
+}
+
+// @public
+export interface JsonLoggerOptions {
+    readonly dialect?: JsonLogDialect;
+    readonly gcpProjectId?: string;
+    readonly stream?: Pick<NodeJS.WritableStream, "write">;
 }
 
 // @public
@@ -6297,19 +6486,60 @@ export interface LocalDiskDriverOptions {
 }
 
 // @public
+export type LogAttributePrimitive = string | number | boolean | null;
+
+// @public
+export type LogAttributes = Readonly<Record<string, LogAttributeValue>>;
+
+// @public
+export type LogAttributeValue = LogAttributePrimitive | readonly LogAttributeValue[] | {
+    readonly [key: string]: LogAttributeValue;
+};
+
+// @public
 export interface LogEntry {
+    readonly attributes?: LogAttributes;
+    readonly buildId?: string;
+    readonly callId?: string;
     readonly code: string;
+    // (undocumented)
+    readonly copyNumber?: number;
     readonly executionId?: string;
+    readonly instanceId?: string;
+    // (undocumented)
+    readonly itemIndex?: number;
+    readonly leaseToken?: number;
     // (undocumented)
     readonly level: LogLevel;
     readonly message: string;
+    readonly nodeId?: string;
+    readonly parentExecutionId?: string;
+    readonly rootExecutionId?: string;
+    readonly spanId?: string;
     readonly tenantId?: string;
+    // (undocumented)
+    readonly threadId?: string;
     readonly time: Date;
+    readonly traceFlags?: number;
+    readonly traceId?: string;
+    // (undocumented)
+    readonly visitNumber?: number;
+    readonly workflow?: string;
 }
 
 // @public
 export abstract class Logger {
     abstract write(entry: LogEntry): void;
+}
+
+// @public
+export interface LoggingAdapter {
+    // (undocumented)
+    forceFlush?(): Promise<void>;
+    // (undocumented)
+    readonly loggerProvider: OtelLoggerProvider;
+    // (undocumented)
+    shutdown?(): Promise<void>;
 }
 
 // @public
@@ -6397,6 +6627,7 @@ export function Memory<const TDeps extends readonly Token[] = []>(options: CodeM
 export interface MemoryBaseOptions {
     // (undocumented)
     readonly description: string;
+    readonly maxKeptTurns?: number | Ttl.Forever;
     readonly name: string;
     readonly ttl: Milliseconds | Ttl.Forever;
     readonly turnsBetweenCompactions?: number;
@@ -7177,6 +7408,40 @@ export interface OptionalWrapper<TInner extends OptionalInnerShape = OptionalInn
 }
 
 // @public
+export type OtelAnyValue = string | number | boolean | null | undefined | Uint8Array | OtelAnyValue[] | {
+    [key: string]: OtelAnyValue;
+};
+
+// @public
+export interface OtelLogger {
+    // (undocumented)
+    emit(record: OtelLogRecord): void;
+}
+
+// @public
+export interface OtelLoggerProvider {
+    // (undocumented)
+    getLogger(name: string, version?: string): OtelLogger;
+}
+
+// @public
+export interface OtelLogRecord {
+    // (undocumented)
+    readonly attributes?: Record<string, OtelAnyValue>;
+    // (undocumented)
+    readonly body?: string;
+    readonly context?: Context;
+    // (undocumented)
+    readonly observedTimestamp?: Date | number;
+    // (undocumented)
+    readonly severityNumber?: number;
+    // (undocumented)
+    readonly severityText?: string;
+    // (undocumented)
+    readonly timestamp?: Date | number;
+}
+
+// @public
 export interface OutboundCall<TRequest> {
     readonly attempt: number;
     readonly idempotencyKey: string;
@@ -7840,6 +8105,8 @@ export interface PauseEscalationLimits {
 
 // @public
 export interface PauseExecutionOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly mode?: InterruptMode | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
@@ -8132,6 +8399,17 @@ export interface PauseTrailEntry {
 }
 
 // @public
+export interface PayloadCompressor {
+    readonly codecId: string;
+    // (undocumented)
+    compress(plain: Uint8Array): Uint8Array | Promise<Uint8Array>;
+    // (undocumented)
+    decompress(compressed: Uint8Array): Uint8Array | Promise<Uint8Array>;
+    readonly maxDecompressedBytes?: Bytes;
+    readonly minBytes?: Bytes;
+}
+
+// @public
 export interface PendingApproval extends PendingPauseBase {
     // (undocumented)
     readonly kind: PauseKind.Approval;
@@ -8390,7 +8668,7 @@ export interface PiiRule {
 }
 
 // @public
-type PiiRuleCode = "pii.not-a-policy" | "pii.exclude-not-inherited" | "pii.conflicting-rules" | "pii.duplicate-target" | "pii.missing-refusal" | "pii.unused-refusal" | "pii.kind-needs-model" | "pii.secret-required";
+type PiiRuleCode = "pii.not-a-policy" | "pii.exclude-not-inherited" | "pii.conflicting-rules" | "pii.duplicate-target" | "pii.timeout-invalid" | "pii.missing-refusal" | "pii.unused-refusal" | "pii.kind-needs-model" | "pii.secret-required";
 
 // @public
 export type PiiTarget = PiiKind | PiiGroup;
@@ -8405,6 +8683,12 @@ export interface PiiTargetDescriptor {
     tokenize(): PiiRule;
     toString(): string;
 }
+
+// @public
+export type PinnedRun = (tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+}) => Promise<boolean>;
 
 // @public (undocumented)
 type PlainDto<TValue> = TValue extends undefined ? never : WithoutTrack<TValue>;
@@ -8762,10 +9046,10 @@ export interface ReassignExpiration {
 // @public
 export interface ReassignPauseRequest {
     readonly assignees?: readonly string[];
-    readonly channel?: Class;
+    readonly channel?: Class | string;
     readonly pauseId: string;
     readonly reason?: string;
-    readonly target?: Class;
+    readonly target?: Class | string;
     readonly timeout?: Milliseconds | WorkingDuration;
 }
 
@@ -8905,6 +9189,9 @@ export interface ReplyResumeRequest {
     readonly pauseId: string;
     readonly reply: string;
 }
+
+// @public
+export function reportChannelInbound(app: object, report: ChannelInboundReport): void;
 
 // @public
 export interface RerankEndEvent extends RerankStartEvent {
@@ -9089,6 +9376,8 @@ export interface RetentionOptions {
     readonly fullPayloadGraceWindow?: Milliseconds | Ttl.Forever;
     readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly pauseRecords?: Milliseconds;
+    readonly runTtl?: Milliseconds | Ttl;
+    readonly sweepBudgetPerTick?: Milliseconds;
 }
 
 // @public
@@ -9204,6 +9493,9 @@ export interface RuleViolation {
     // (undocumented)
     readonly nodes: readonly string[];
 }
+
+// @public
+export type RunTtlRuleCode = "limits.run-ttl-required" | "limits.run-ttl-invalid" | "limits.run-ttl-conflicts-with-memory" | "retention.unbounded-storage";
 
 // @public
 export function S3Driver(options: S3DriverOptions): ObjectDriver;
@@ -9382,6 +9674,121 @@ export interface SideHead<TClaims = unknown, TStart = unknown> {
 
 // @public
 export type SidePath = BuiltPath<SideHead>;
+
+// @public
+export interface SimulateCommands {
+    simulate<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: SimulateOptionsArgs<InstanceType<TStart>>): Promise<SimulatedExecutionOutput<ExecutionOutputOf<InstanceType<TStart>>>>;
+}
+
+// @public
+export interface SimulatedEffectEntry {
+    // (undocumented)
+    readonly businessKey?: string;
+    // (undocumented)
+    readonly component: string;
+    // (undocumented)
+    readonly declaredEffect?: StepEffectClass | ServiceEffectClass;
+    readonly input: unknown;
+    // (undocumented)
+    readonly kind: SimulatedEffectKind;
+    // (undocumented)
+    readonly operation?: string;
+    readonly partialStep?: true;
+    // (undocumented)
+    readonly recordedAt: string;
+    // (undocumented)
+    readonly resolution: DryRunResolution;
+    // (undocumented)
+    readonly seamName?: string;
+    readonly simulatedOutput?: unknown;
+    // (undocumented)
+    readonly step: StepRecord;
+    // (undocumented)
+    readonly target?: string;
+}
+
+// @public
+export type SimulatedEffectKind = "tool" | "action" | "run-once" | "send-once" | "fenced" | "mcp" | "a2a" | "rag-write" | "channel";
+
+// @public
+export type SimulatedExecutionOutput<TOutput = unknown> = ExecutionOutput<TOutput> & {
+    readonly simulation: SimulationReport;
+};
+
+// @public
+export interface SimulatedPauseEntry {
+    // (undocumented)
+    readonly autoApproved: boolean;
+    // (undocumented)
+    readonly channel?: string;
+    // (undocumented)
+    readonly step: StepRecord;
+    // (undocumented)
+    readonly target: string;
+}
+
+// @public
+export type SimulateOptions = Omit<ExecutionOptions, "dryRun"> & DryRunOptions;
+
+// @public
+export type SimulateOptionsArgs<TInstance> = [
+options?: Omit<ExecutionOptionsOf<TInstance>, "dryRun"> & DryRunOptions
+];
+
+// @public
+export type SimulationError = SimulationError.UnstubbedWrite | SimulationError.InvalidMock | SimulationError.Refused;
+
+// @public
+export namespace SimulationError {
+    export type InvalidMock = ErrorVariant<SimulationErrorKind.InvalidMock, "simulation.invalid-mock"> & {
+        readonly target: string;
+        readonly issue: string;
+    };
+    export type Refused = ErrorVariant<SimulationErrorKind.Refused, "simulation.refused"> & {
+        readonly seam: string;
+    };
+    export type UnstubbedWrite = ErrorVariant<SimulationErrorKind.UnstubbedWrite, "simulation.unstubbed-write"> & {
+        readonly component: string;
+        readonly seamKind: string;
+        readonly seamName: string | undefined;
+        readonly declaredEffect: string | undefined;
+    };
+}
+
+// @public
+export const SimulationError: FamilyConstructor<SimulationError, {
+    UnstubbedWrite: SimulationError.UnstubbedWrite;
+    InvalidMock: SimulationError.InvalidMock;
+    Refused: SimulationError.Refused;
+}>;
+
+// @public
+export enum SimulationErrorKind {
+    // (undocumented)
+    InvalidMock = "invalid-mock",
+    // (undocumented)
+    Refused = "refused",
+    // (undocumented)
+    UnstubbedWrite = "unstubbed-write"
+}
+
+// @public
+export interface SimulationReport {
+    // (undocumented)
+    readonly dryRun: true;
+    // (undocumented)
+    readonly effects: readonly SimulatedEffectEntry[];
+    // (undocumented)
+    readonly summary: {
+        readonly interceptedWrites: number;
+        readonly synthesizedOutputs: number;
+        readonly wouldPauseCount: number;
+    };
+    // (undocumented)
+    readonly warnings: readonly string[];
+    // (undocumented)
+    readonly wouldPause: readonly SimulatedPauseEntry[];
+}
 
 // @public
 export interface SingleSummaryCompaction extends SummariserOptions {
@@ -9663,6 +10070,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     markPauseAnswerNotTaken(...args: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>): Promise<void>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
     reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
@@ -10310,6 +10719,17 @@ export enum StepKind {
 }
 
 // @public
+export type StepLogAttributes = Readonly<Record<string, unknown>>;
+
+// @public
+export class StepLogger {
+    debug(code: string, message: string, attributes?: StepLogAttributes): void;
+    error(code: string, message: string, attributes?: StepLogAttributes): void;
+    info(code: string, message: string, attributes?: StepLogAttributes): void;
+    warn(code: string, message: string, attributes?: StepLogAttributes): void;
+}
+
+// @public
 export interface StepRecord {
     readonly callId: string | undefined;
     readonly compensates?: StepRecord;
@@ -10332,6 +10752,8 @@ export interface StopMark {
 
 // @public
 export interface StopOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly mode?: InterruptMode | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
@@ -10896,6 +11318,7 @@ export enum ToolFailureKind {
 export interface ToolHandler<TInput, TOutput> {
     // (undocumented)
     execute: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
+    simulate?: (input: TInput) => TOutput | ToolRefusal | Promise<TOutput | ToolRefusal>;
 }
 
 // @public
@@ -11213,6 +11636,8 @@ export interface UnknownReconciliation {
 
 // @public
 export interface UnpauseExecutionOptions extends CallOptions {
+    readonly actor?: PauseActor | undefined;
+    readonly anyOwner?: boolean | undefined;
     readonly ownerId?: string | undefined;
     readonly reason?: string | undefined;
     // (undocumented)
@@ -11490,6 +11915,7 @@ export interface WorkflowOptions<TName extends string = string, TFlow extends re
     readonly placement?: ChildPlacement;
     readonly promptVariables?: PromptVariables;
     readonly providers?: readonly Provider[];
+    readonly runTtl?: Milliseconds | Ttl;
     readonly services?: readonly ServiceEntry[];
     readonly softLimits?: SoftLimitOptions;
     readonly toolInterceptors?: readonly Class[];
@@ -11649,6 +12075,15 @@ interface WrongKind<TName extends string, TLabel extends string> {
     readonly __error: `${TName} is not ${TLabel}`;
 }
 
+// @public
+export interface ZlibCodecOptions {
+    readonly level?: number;
+    // (undocumented)
+    readonly maxDecompressedBytes?: Bytes;
+    // (undocumented)
+    readonly minBytes?: Bytes;
+}
+
 // Warnings were encountered during analysis:
 //
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "bytes".
@@ -11739,6 +12174,28 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
 // src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "step".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "component".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "declaredEffect".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "seamName".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "target".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "operation".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "businessKey".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "resolution".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "recordedAt".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "step".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "target".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "channel".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "autoApproved".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "dryRun".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "effects".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "wouldPause".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "warnings".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "summary".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "tools".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "actions".
+// src/app/simulate-types.ts - (ae-undocumented) Missing documentation for "mocks".
 // src/app/steer-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -12153,6 +12610,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "OutputInvalid".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "NothingToRecover".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "RemoteChildLost".
+// src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "UnstubbedWrite".
+// src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "InvalidMock".
+// src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "Agent".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "AgentAnswerInvalid".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "QualityGate".
@@ -12598,6 +13058,25 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/quorum-types.ts - (ae-undocumented) Missing documentation for "joinQuorum".
 // src/flow/quorum-types.ts - (ae-undocumented) Missing documentation for "joinQuorumGroups".
 // src/flow/route-types.ts - (ae-undocumented) Missing documentation for "onRoute".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Execute".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Send".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Reply".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "GetTask".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Cancel".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "AgentCard".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Succeeded".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "operation".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "taskId".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "key".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "status".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "error".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "startedAt".
+// src/flow/runtime/a2a-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "status".
+// src/flow/runtime/action-calls.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "outdatedValues".
+// src/flow/runtime/child-records.ts - (ae-undocumented) Missing documentation for "a2aCalls".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "path".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "scope".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "outdatedValues".
@@ -12824,6 +13303,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
 // src/infrastructure/in-memory-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "level".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "itemIndex".
+// src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "copyNumber".
 // src/infrastructure/logger.ts - (ae-undocumented) Missing documentation for "write".
 // src/infrastructure/mesh-request.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/mesh-request.repository.ts - (ae-undocumented) Missing documentation for "peer".
@@ -12919,6 +13402,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "turnNumber".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "addSummary".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "latestSummaries".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "pruneThreadTurns".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "savePauseAnswer".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "markPauseAnswerNotTaken".
@@ -13027,6 +13511,18 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "DecisionAnswer".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "state".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "questions".
+// src/logging/json-logger.ts - (ae-undocumented) Missing documentation for "write".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "timestamp".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "observedTimestamp".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "severityNumber".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "severityText".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "body".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "attributes".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "emit".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "getLogger".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "loggerProvider".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "forceFlush".
+// src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "shutdown".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "strategy".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "strategy".
 // src/memory/memory.decorator.ts - (ae-undocumented) Missing documentation for "summaryQueueLength".
@@ -13049,6 +13545,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/mesh/mesh.decorator.ts - (ae-undocumented) Missing documentation for "name".
 // src/mesh/mesh.decorator.ts - (ae-undocumented) Missing documentation for "description".
 // src/mesh/mesh.decorator.ts - (ae-undocumented) Missing documentation for "peers".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "channel".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "transport".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/metrics/channel-metrics.ts - (ae-undocumented) Missing documentation for "durationSeconds".
 // src/models/circuit-breaker.ts - (ae-undocumented) Missing documentation for "message".
 // src/models/circuit-breaker.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/models/circuit-breaker.ts - (ae-undocumented) Missing documentation for "cause".
@@ -13149,6 +13649,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/run/types.ts - (ae-undocumented) Missing documentation for "scope".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "outdatedValues".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "lastError".
+// src/run/types.ts - (ae-undocumented) Missing documentation for "a2aCalls".
+// src/run/types.ts - (ae-undocumented) Missing documentation for "fileTranscripts".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "startInput".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "output".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "budgetUsd".
@@ -13156,6 +13658,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/run/types.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "turnId".
 // src/run/types.ts - (ae-undocumented) Missing documentation for "data".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "compress".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "decompress".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "minBytes".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "minBytes".
+// src/storage/compression.ts - (ae-undocumented) Missing documentation for "maxDecompressedBytes".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "inMemory".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "SqliteDriver".
 // src/storage/drivers.ts - (ae-undocumented) Missing documentation for "bucket".

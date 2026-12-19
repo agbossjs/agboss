@@ -14,6 +14,7 @@ import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { UnsealReason } from "../../src/app/sealed-checkpointer.js";
+import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { asFixture } from "../helpers/as-fixture.js";
 
 const frames = vi.hoisted(() => ({ unseal: false }));
@@ -71,6 +72,7 @@ interface Setup {
   readonly canContinue: ReturnType<typeof vi.fn>;
   readonly warn: ReturnType<typeof vi.fn>;
   readonly pollFailed: ReturnType<typeof vi.fn>;
+  readonly delivered: ReturnType<typeof vi.fn>;
 }
 
 function setup(
@@ -99,6 +101,7 @@ function setup(
   };
   const warn = vi.fn();
   const pollFailed = vi.fn();
+  const delivered = vi.fn();
   const decide = vi.fn(() => Promise.resolve(true));
   const validate = vi.fn();
   const canContinue = vi.fn(() => Promise.resolve(true));
@@ -106,19 +109,30 @@ function setup(
     config: { name: "order-workflow" },
     channelOf: () => channel,
     log: { warn },
-    pause: { notices: { tally: { pollFailed } } },
+    pause: { notices: { tally: { pollFailed, delivered } } },
     build: over.hasBuild === false ? undefined : { buildId: "build-7" },
   };
   const parts = asFixture<PollParts>({
     pauses,
-    clock: { now: () => NOW },
+    clock: { now: () => NOW, monotonicNow: () => 0 },
     deps,
     leasing,
     canContinue,
     validate,
     decide,
   });
-  return { parts, pauses, leasing, poll, decide, validate, canContinue, warn, pollFailed };
+  return {
+    parts,
+    pauses,
+    leasing,
+    poll,
+    decide,
+    validate,
+    canContinue,
+    warn,
+    pollFailed,
+    delivered,
+  };
 }
 
 /** The ask the channel's poll was called with first. */
@@ -754,5 +768,52 @@ describe("#1520 a poll that names who answered, or brings a person's reply", () 
     const logged = JSON.stringify(unit.warn.mock.calls);
     expect(logged).not.toContain("octocat");
     expect(logged).not.toContain("secret plan");
+  });
+});
+
+describe("#1612 a poll is a counted call to its channel", () => {
+  const outcomeTold = (unit: Setup): unknown => unit.delivered.mock.calls[0]?.[0];
+
+  it("a poll that waits on is `no-answer`; one that decides is `decided`; each by the channel's name, kind `poll`", async () => {
+    const waiting = setup();
+    const deciding = setup();
+    deciding.poll.mockResolvedValue(ChannelOutcome.decided({ approved: true }));
+
+    await run(waiting);
+    await run(deciding);
+
+    expect(waiting.delivered).toHaveBeenCalledOnce();
+    expect(outcomeTold(waiting)).toEqual({
+      channel: "refund-approval-channel",
+      kind: "poll",
+      outcome: "no-answer",
+      seconds: 0,
+    });
+    expect(outcomeTold(deciding)).toMatchObject({ kind: "poll", outcome: "decided" });
+  });
+
+  it("a value that is no outcome, and a throw, are `failed`", async () => {
+    const invalid = setup();
+    invalid.poll.mockResolvedValue("nonsense");
+    const thrown = setup();
+    thrown.poll.mockRejectedValue(new Error("down"));
+
+    await run(invalid);
+    await run(thrown);
+
+    expect(outcomeTold(invalid)).toMatchObject({ outcome: "failed" });
+    expect(outcomeTold(thrown)).toMatchObject({ outcome: "failed" });
+  });
+});
+
+describe("#1620: a channel is never polled in a dry run", () => {
+  it("its poll is refused before the channel is asked, and told as a poll that threw", async () => {
+    const unit = setup();
+    const scope = new DryRunScope({}, resolvedDryRun(true), undefined, () => NOW);
+
+    await inDryRun(scope, () => run(unit));
+
+    expect(unit.poll).not.toHaveBeenCalled();
+    expect(unit.pollFailed).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,6 +13,8 @@ export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
     ...app,
     execute: (start, input, ...options) =>
       keepingAlive(() => app.execute(start, input, ...options)),
+    simulate: (start, input, ...options) =>
+      keepingAlive(() => app.simulate(start, input, ...options)),
     resume: (request, options) => keepingAlive(() => app.resume(request, options)),
     cancel: (threadId, options) => keepingAlive(() => app.cancel(threadId, options)),
     stop: (threadId, options) => keepingAlive(() => app.stop(threadId, options)),

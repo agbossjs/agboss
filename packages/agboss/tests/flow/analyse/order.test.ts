@@ -31,6 +31,7 @@ import {
   SupportAction,
 } from "../fixtures/support.fixture.js";
 import { Ttl } from "../../../src/index.js";
+import { days } from "../../../src/units/index.js";
 
 /** Position never carries meaning (#272 AC9): only the order of steps inside a path does. */
 
@@ -38,6 +39,7 @@ import { Ttl } from "../../../src/index.js";
   defaults: { models: { maxTokens: 1000 } },
   name: "support-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onAction(SupportAction).toFinish(SupportWorkflowFinish),
@@ -56,6 +58,7 @@ class ReorderedSupportWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "offer-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onAgent(ReviewerAgent).toOneOf([

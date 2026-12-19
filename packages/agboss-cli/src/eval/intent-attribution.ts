@@ -20,6 +20,7 @@ import { CliError } from "../cli/errors.js";
 import { applicationPathOf } from "../cli/application-path.js";
 import { affectedReasonsOf } from "./affected.js";
 import { analyse, type Analysis } from "./approve-analysis.js";
+import { scopeFactsOf } from "./intent-scope-facts.js";
 import { baseRefOf, textAtRef } from "./baseline-presence.js";
 import { driftOfFailed } from "./drift-cli.js";
 import type { CompactBaselineSection } from "./baseline-compact.js";
@@ -156,9 +157,8 @@ export function attributionsFor(
   const out = new Map<string, CaseAttribution>();
   for (const one of report.cases) {
     if (one.passHatK !== false) continue;
-    const status = found.statuses.find(
-      (entry) => entry.itemId === `case:${report.suite}/${one.name}`,
-    );
+    const itemId = `case:${report.suite}/${one.name}`;
+    const status = found.statuses.find((entry) => entry.itemId === itemId);
     const expectation =
       status === undefined ? undefined : expectationOf(found, status, baseBatches);
     if (expectation === undefined) continue;
@@ -168,7 +168,7 @@ export function attributionsFor(
         manifestChanged,
         drift: driftOfFailed(report, one.name, manifestChanged, correlated),
         expectation,
-        cohorts: one.cohorts ?? found.cohorts.get(`case:${report.suite}/${one.name}`) ?? ["*"],
+        ...scopeFactsOf(found, itemId, one.cohorts),
         drafts,
       }),
     );

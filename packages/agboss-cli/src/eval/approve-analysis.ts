@@ -65,6 +65,8 @@ export interface Analysis {
   readonly suiteFiles: ReadonlyMap<string, string>;
   /** The cohorts of each case by its item id: what `--tag` selects by. */
   readonly cohorts: ReadonlyMap<string, readonly string[]>;
+  /** The nodes each case and suite policy runs by its item id (#1589). */
+  readonly nodes: ReadonlyMap<string, readonly string[]>;
   /** The intent change files (#1449): items of the ledger, and the problems of those that do not read. */
   readonly intentFiles: IntentFiles;
   /** What a baseline records of the project's policy and the application a workflow suite runs on (#863), for the attribution of a failed case (#1449). */
@@ -92,6 +94,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     root,
     suiteFiles,
     cohorts,
+    nodes,
     intentFiles,
     projectPolicy,
     applicationDigestOf,
@@ -119,6 +122,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     findings: findingsOfStatuses(statuses, { hasBaseline: projectHasBaseline(context, command) }),
     suiteFiles,
     cohorts,
+    nodes,
     intentFiles,
     projectPolicy,
     applicationDigestOf,

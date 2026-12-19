@@ -15,6 +15,8 @@
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
 
+**Comparison:** [How AGBoss compares with Promptfoo, DeepEval and Langfuse](docs/comparison.md), every cell with a source and a verification date.
+
 ## What is AGBoss and what does it give you?
 
 AGBoss 0.1.3 is a TypeScript framework for AI agent harnesses that are checked before they run and keep
@@ -245,12 +247,13 @@ export class JobFitJudge {}
 ```ts file=src/job-scout.workflow.ts
 // src/job-scout.workflow.ts — the paths, defaults and providers; money is the application's budgets
 import { Workflow, onStart, toRouter, toFinish, toAgent, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 
 @Workflow({
   name: "job-scout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ChatWorkflowStart)
       .toRouter(MainRouter) // picks one of its @Router({ routes })
@@ -933,6 +936,7 @@ export const auditEnv = defineEnv({
 
 <!-- snippet-context
 import { Application, Workflow, WorkflowStart, onStart, WorkflowFinish, Ttl } from "@agboss/core";
+import { days } from "@agboss/core/units";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
 import { Budget, BudgetScope, BudgetPeriod, type BudgetHandler } from "@agboss/core";
 import { usd, type Usd } from "@agboss/core/units";
@@ -943,7 +947,7 @@ export class AuditWorkflowFinish {}
 @Workflow({
   name: "audit-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(AuditWorkflowStart)
       .toFinish(AuditWorkflowFinish),

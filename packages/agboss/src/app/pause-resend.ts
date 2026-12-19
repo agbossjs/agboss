@@ -9,6 +9,7 @@ import type { PausedExecutionRepository } from "../infrastructure/paused-executi
 import type { PauseRecord } from "../infrastructure/pause-record.js";
 import { noticesWritten, recipientsIn } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
+import { timedDelivery } from "../metrics/delivery-timing.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ChannelDecision } from "./channel-decision.js";
 import { ownDepsOf } from "./own-deps.js";
@@ -56,9 +57,21 @@ export async function sendReplacement(parts: ResendParts, pause: PauseRecord): P
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
   const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree);
-  const outcome = await callInFrame(
-    { frame, timeout, clock, interruption: parts.interruption },
-    () => sentBy(channel, askOfPause(pause), frame.execution.signal),
+  const outcome = await timedDelivery(
+    pauseTallyOf(deps.pause),
+    clock,
+    { channel: channel.name, kind: "ask" },
+    () =>
+      callInFrame({ frame, timeout, clock, interruption: parts.interruption }, () =>
+        sentBy(channel, askOfPause(pause), frame.execution.signal),
+      ),
+    (value) =>
+      isChannelOutcome(value) && value.kind === ChannelOutcomeKind.Decided
+        ? "decided"
+        : isChannelOutcome(value)
+          ? "await-reply"
+          : "failed",
+    parts.interruption,
   );
   if (!isChannelOutcome(outcome))
     throw new TypeError(

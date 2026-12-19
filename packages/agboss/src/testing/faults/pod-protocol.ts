@@ -123,6 +123,8 @@ export type PodCommand =
     }
   /** #941: `app.cancel` of the thread, in the background; its end is an event (`cancelled`). */
   | { readonly op: "cancel"; readonly tag: string; readonly threadId: string }
+  /** #1694: `app.pause` of the thread, `Immediate`, in the background; its end is an event (`paused`). */
+  | { readonly op: "pause"; readonly tag: string; readonly threadId: string }
   /** #939: the tree's pauses, its paused run and its answer log, as the pod's stores hold them. */
   | { readonly op: "pause-state"; readonly rootExecutionId: string }
   /** #959: how far the store's time moves while `wait` ms of real time pass. */

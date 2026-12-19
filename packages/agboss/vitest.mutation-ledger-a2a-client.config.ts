@@ -12,6 +12,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/a2a/client/ledger-a2a-client-units.test.ts",
+      // the calls the client records with the step that made them (#1586): the wrapping of its methods at the end of a2a-client.ts
+      "tests/a2a/client/a2a-call-record.test.ts",
+      "tests/eval/shadow/shadow-a2a-actions.test.ts",
       "tests/a2a/a2a-price.test.ts",
       "tests/a2a/a2a-price-providers.test.ts",
       "tests/a2a/a2a-agent-rules.test.ts",

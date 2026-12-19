@@ -74,6 +74,7 @@ interface Reading {
   readonly write: boolean;
   readonly perCase: boolean;
   readonly showText: boolean;
+  readonly cohortWide: boolean;
 }
 
 function readingOf(context: CommandContext): Reading {
@@ -82,6 +83,12 @@ function readingOf(context: CommandContext): Reading {
     throw usageError(COMMAND, "usage.missing-option", "expected --report <run.json>");
   const answers = textOption(context.values, "answers");
   const write = flagOption(context.values, "write-intents");
+  if (flagOption(context.values, "cohort-wide") && !write)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      "--cohort-wide shapes the drafts --write-intents writes: give --write-intents",
+    );
   if (write && answers === undefined)
     throw usageError(
       COMMAND,
@@ -94,6 +101,7 @@ function readingOf(context: CommandContext): Reading {
     write,
     perCase: flagOption(context.values, "per-case"),
     showText: flagOption(context.values, "show-text"),
+    cohortWide: flagOption(context.values, "cohort-wide"),
   };
 }
 
@@ -135,6 +143,7 @@ export async function evalTriageCommand(context: CommandContext): Promise<Comman
       today: new Date().toISOString().slice(0, 10),
       existing: existingOf(found),
       scopeNodes: report.target === undefined ? [] : [report.target.name],
+      cohortWide: reading.cohortWide,
     },
     reading.write,
   );

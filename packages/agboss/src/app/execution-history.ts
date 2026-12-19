@@ -6,6 +6,7 @@ import { CostReport, type UsageRecord } from "../finops/usage.js";
 import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
+import { maskedOwnRecords } from "../flow/runtime/child-own.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
 import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
 import { finishPartOf } from "./history-finish.js";
@@ -101,10 +102,15 @@ const originOf = (trusted: TrustedMesh | undefined) =>
   trusted === undefined ? {} : { origin: trusted.origin };
 
 /** What the flow kept, as `{ includeRecord: true }` gives it, and where a trusted mesh request came from. */
-const recordPartOf = (values: RecordedState, end: HistoryEnd) => ({
+const recordPartOf = (deps: AppDeps, values: RecordedState, end: HistoryEnd) => ({
   path: values.path,
-  scope: Object.values(values.scope),
-  outdatedValues: values.outdatedValues,
+  // the same mask a child's ended record keeps its own data by (#1586): its DTOs' `sensitive` fields never reach the store
+  ...maskedOwnRecords(deps, {
+    scope: Object.values(values.scope),
+    outdatedValues: values.outdatedValues,
+    actionCalls: values.actionCalls,
+    a2aCalls: values.a2aCalls,
+  }),
   ...(values.lastError === null ? {} : { lastError: values.lastError }),
   spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
   children: withChildPauses(values.children, []),
@@ -112,6 +118,9 @@ const recordPartOf = (values: RecordedState, end: HistoryEnd) => ({
   compensations: compensationRecordsOf(values.compensations),
   toolCalls: values.toolCalls,
   retrievals: values.retrievals,
+  ...(Object.keys(values.fileTranscripts).length === 0
+    ? {}
+    : { fileTranscripts: values.fileTranscripts }),
   steps: values.stepRecords,
   ...originOf(values.contexts.mesh?.trusted),
 });
@@ -145,7 +154,7 @@ function historyRecordOf(
   end: HistoryEnd,
 ): ExecutionHistoryRecord {
   return {
-    ...recordPartOf(values, end),
+    ...recordPartOf(deps, values, end),
     ...(end.compensations === undefined ? {} : { compensations: end.compensations }),
     ...identityOf(deps, keeper, state),
     status: end.status,
@@ -173,7 +182,7 @@ function headerOf(
   state: TreeState,
 ): ExecutionHistoryRecord {
   return {
-    ...recordPartOf(EMPTY_STATE, historyRestOf(ExecutionStatus.Paused)),
+    ...recordPartOf(deps, EMPTY_STATE, historyRestOf(ExecutionStatus.Paused)),
     ...identityOf(deps, keeper, state),
     status: ExecutionHistoryStatus.Running,
     startedAt: keeper.clock.now().toISOString(),

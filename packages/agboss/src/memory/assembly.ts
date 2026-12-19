@@ -41,6 +41,8 @@ export interface LoadedMemory {
   readonly mode: MemoryMode;
   /** How long an idle thread is kept. */
   readonly ttl: Milliseconds | Ttl.Forever;
+  /** `maxKeptTurns` as declared (#1661); unset = twice the readers' largest window. */
+  readonly maxKeptTurns?: number | Ttl.Forever;
   /** Its prompt, read and rendered; its strategy's built-in one when it has none ("" for code and window-only). */
   readonly prompt: string;
   /** Whether `prompt` is the class's own. */
@@ -117,6 +119,7 @@ async function loaded(
       description: meta.description,
       mode,
       ttl: meta.ttl,
+      ...(meta.maxKeptTurns === undefined ? {} : { maxKeptTurns: meta.maxKeptTurns }),
       prompt,
       isOwnPrompt,
     },

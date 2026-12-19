@@ -155,6 +155,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "version",
       "flow",
       "historyTtl",
+      "runTtl",
       "executionLimits",
       "defaults",
       "placement",
@@ -283,6 +284,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "ttl",
       "uncompactedTurns",
       "turnsBetweenCompactions",
+      "maxKeptTurns",
       "compaction",
       "deps",
     ],
@@ -299,6 +301,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "previousSecret",
       "deps",
       "action",
+      "timeout",
     ],
   },
   RAG_KEYS: {
@@ -489,6 +492,8 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "piiSecret",
       "previousPiiSecret",
       "anonymisationSecret",
+      "compression",
+      "additionalDecoders",
     ],
   },
   DECISIONS_DRIVER_KEYS: {
