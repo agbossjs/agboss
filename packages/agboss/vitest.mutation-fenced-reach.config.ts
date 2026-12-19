@@ -13,6 +13,9 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      "tests/app/dry-run-isolation.test.ts",
+      "tests/app/dry-run-resolution.test.ts",
+      "tests/app/dry-run-scope.test.ts",
       "tests/flow/context/execution-fence-view.test.ts",
       "tests/app/{fenced-effects,execution-fence}.test.ts",
       "tests/components/fenced-reach.test.ts",

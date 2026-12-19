@@ -14,6 +14,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      "tests/app/store-call-bound-dry-run.test.ts",
       "tests/app/{store-call-*,lease-renewal-margin,lease-release-after-end,lease-scope-*,held-lease-abandon*}.test.ts",
       "tests/infrastructure/sqlite/sqlite-outcome*.test.ts",
     ],

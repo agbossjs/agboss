@@ -200,3 +200,8 @@ export function mapRunError(error: unknown, isPauseResume: boolean): unknown {
   const refusal = RUN_REFUSALS.get(code);
   return refusal === undefined ? error : refusal(error.message, isPauseResume);
 }
+
+/** `.catch(runFailed)`: a run's error as the CLI tells it. */
+export const runFailed = (error: unknown): never => {
+  throw mapRunError(error, false);
+};

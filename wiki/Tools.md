@@ -259,6 +259,15 @@ export class FindMailTool {
   service runs. `Idempotency.fenced(name, fn)` is the lightweight fence for a leaf `writes-idempotent`
   write; an `at-least-once` step is not wrapped.
 
+## `simulate(input)`: what a dry run answers (#1620)
+
+A `@Tool` or `@Action` that is not `"read-only"` may declare `simulate(input)` beside `execute`: what a dry run
+([`app.simulate`](App), [ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams)) answers
+instead of `execute`. It may read live (`"reads"` services) and must write nothing: `agboss check` reports a write
+in it as `[effect.simulate-writes]`, the runtime refuses it under the step's read-only guard, and its result is checked
+against `output`. A `"read-only"` step runs live in a dry run, so a `simulate()` on it is `[effect.simulate-on-read-only]`.
+`Idempotency.runOnce`, `sendOnce` and `fenced` take the same `simulate` callback.
+
 ## Names
 
 A tool's `name` is what the model calls (#268 AC9, #1343a): letters, digits, `_` and `-`, at most 64

@@ -53,6 +53,7 @@ export const TIMEOUTS_MS = {
   anthropic: 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
+  "dry-run": 120_000,
   "flow-compensation": 120_000,
   "scope-runtime": 120_000,
   dto: 120_000,

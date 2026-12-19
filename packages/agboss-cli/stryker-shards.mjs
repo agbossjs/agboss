@@ -39,6 +39,8 @@ export const SHARDS = {
       "src/cli/run-context.ts",
       "src/cli/run-pause.ts",
       "src/cli/run-pause-flags.ts",
+      // #1620: the flags of a dry run and the summary line it prints
+      "src/cli/run-dry-run.ts",
       "src/cli/shell-quote.ts",
       functionOf("src/cli/approve.ts", "export function unstreamedAnswer("),
       functionOf("src/cli.ts", "function streamTo("),

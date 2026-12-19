@@ -1,4 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { refuseWritingPeer } from "../../app/dry-run-service.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../../units/timer-limits.js";
 import type { Class } from "../../components/injection.js";
 import { nestedFileFieldsOf } from "../../dto/standard/file.js";
@@ -173,7 +174,10 @@ export function checkedCall(
   agent: string,
   call: A2AClientCall,
   costPerCall: unknown,
+  client?: object,
 ): string | undefined {
+  // #1620: a write of a peer is answered at the guard; one that gets here in a dry run is refused, never sent
+  if (client !== undefined) refuseWritingPeer(client);
   checkedCallTimeout(agent, call.timeout);
   checkedCostPerCall(agent, costPerCall);
   return checkedCallKey(agent, call.key);

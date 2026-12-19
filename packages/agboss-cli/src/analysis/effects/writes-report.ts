@@ -33,6 +33,15 @@ export function reportWriteViolation(
   effect: Effect,
   selfFenced = false,
 ): void {
+  if (site.mode === "simulate") {
+    site.found.push({
+      code: "effect.simulate-writes",
+      component: site.component,
+      ...at(site.project, node),
+      message: `${site.component.className}'s simulate reaches ${what} (${effect}) — a simulate reads only: it answers a dry run and must write nothing`,
+    });
+    return;
+  }
   if (site.mode === "read-only") {
     site.found.push({
       code: "effect.read-only-reaches-write",
@@ -113,7 +122,7 @@ export function checkMcpCallSite(
     reportWriteViolation(site, call, `this.${holder}.call(<non-literal>)`, mcp.effectiveOverall);
     return;
   }
-  if (site.mode === "read-only") {
+  if (site.mode === "read-only" || site.mode === "simulate") {
     if (WRITING.has(outcome)) reportWriteViolation(site, call, `this.${holder}.call`, outcome);
     return;
   }
