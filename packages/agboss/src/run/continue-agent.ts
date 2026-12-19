@@ -1,3 +1,5 @@
+import { withLink } from "../tracing/trace-origin.js";
+import { takeoverLinkOf } from "../tracing/takeover-link.js";
 import { AGBossError, type MessageErrorOptions } from "../core/errors.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { continueRun, type ContinueOptions } from "./continue-run.js";
@@ -101,7 +103,9 @@ export async function continueAgent<TName extends string>(
     deadline: before.contexts?.deadline,
     spent,
   };
-  return continueRun(run, deps, options, async (moving, streaming, record) =>
+  // a trace of its own, linked to the span the lost pass got to (#1611)
+  const traceOrigin = withLink(options.traceOrigin, takeoverLinkOf(before.lastPassTraceparent));
+  return continueRun(run, deps, { ...options, traceOrigin }, async (moving, streaming, record) =>
     hasGraphEnded(snapshot)
       ? (before as ExecutionStateType)
       : drainRun(await moving.stream(null, streaming), record, spent),

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { formatTraceparent, spanIdOfStep, traceIdOfRoot } from "../tracing/w3c-trace-context.js";
+import { formatTraceparent, parseTraceparent, spanIdOfStep, traceIdOfRoot } from "../tracing/w3c-trace-context.js";
 import { currentFrame, rootFactsOf, type Frame } from "../flow/context/frame.js";
 import { amountOf, isoDurationOf } from "./mesh-durations.js";
 import { ENVELOPE_LIFETIME } from "./mesh-defaults.js";
@@ -168,3 +168,7 @@ export function traceOfCall(frame: Frame): { traceparent: string; tracestate?: s
   const traceId = root.mesh?.traceId ?? traceIdOfRoot(root.executionId);
   return { traceparent: formatTraceparent({ traceId, spanId: spanIdOfStep(frame.step.idempotencyKey) }) };
 }
+
+/** The trace id of a W3C `traceparent` (version 00, not all zeros); `undefined` otherwise. */
+export const traceIdOf = (traceparent: unknown): string | undefined =>
+  parseTraceparent(traceparent)?.traceId;

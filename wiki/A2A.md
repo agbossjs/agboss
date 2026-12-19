@@ -527,8 +527,9 @@ of yours, the **mesh envelope**: over A2A in `message.metadata["https://agboss.d
 entry, `meshBodyHashOf`; the task is deduplicated by its `messageId` (§2), never by an envelope's
 key), over MCP in `_meta["agboss.dev/mesh"]`. Both are a JWS — unsecured (`alg: "none"`) or signed
 (`EdDSA`, [below](#trusted-peers--signed-envelopes-398-pr-2)): `schema`, `issuer`, `origin`,
-`callChain`. A W3C `traceparent` (the caller's trace id continued, else one of its root execution)
-rides beside it. The A2A listener's side, in order, is [§6.1](#61-the-mesh-on-the-a2a-v10-listener-810).
+`callChain`. A W3C `traceparent` (the calling step's span, `tracestate` beside it; one derived from its root
+execution and step without a `tracerProvider`) rides beside it: a verified peer's is the receiver's remote parent,
+any other caller's is linked to unless the listener sets `trustIncomingTraceContext` ([Tracing](Tracing#one-trace-across-processes-queues-pauses-and-takeovers)). The A2A listener's side, in order, is [§6.1](#61-the-mesh-on-the-a2a-v10-listener-810).
 
 `origin` (`MeshOrigin`) names the calling `rootExecutionId`, `executionId`, `parentExecutionId?`,
 `workflow { name, version }` and `step { component, idempotencyKey }` (`MeshOriginStep`; a tool

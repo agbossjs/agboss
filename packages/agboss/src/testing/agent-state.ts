@@ -106,6 +106,7 @@ export function stateOf(
     actionCalls: [],
     a2aCalls: [],
     stepRecords: [],
+    lastPassTraceparent: "",
     launch: null,
     branchRecords: [],
     launches: [],

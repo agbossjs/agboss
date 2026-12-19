@@ -3,6 +3,7 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
 import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";
+import { formatTraceparent } from "../../tracing/w3c-trace-context.js";
 import { runInFrame, type FrameServices } from "../context/frame.js";
 import { withTaken } from "./compensation/held-entries.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
@@ -100,6 +101,9 @@ async function succeeded(
     ...(launched === undefined ? {} : { launch: launched.ticket }),
     ...dispatch?.stoppedBy,
     ...recordsOf(outcome),
+    ...(at.frame.trace === undefined
+      ? {}
+      : { lastPassTraceparent: formatTraceparent(at.frame.trace) }),
     ...(outcome.fileTranscripts === undefined ? {} : { fileTranscripts: outcome.fileTranscripts }),
     ...(outcome.finish === undefined ? {} : { finish: node.id, output: outcome.finish.output }),
     stepRecords: succeededStepsOf({ ...at, node, state, endedAt: at.now }, outcome),

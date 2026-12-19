@@ -7,6 +7,7 @@ import type { EndedChild } from "../child-exit.js";
 import type { ChildEntered } from "../child-identity.js";
 import type { RuntimeNode } from "../graph-model.js";
 import { parentRecordOf, type ChildInitialState } from "./remote-child-run.js";
+import { formatTraceparent } from "../../../tracing/w3c-trace-context.js";
 import type { RemoteChildSite } from "./remote-child.js";
 
 /** What a child on any instance is queued with (#333 PR 2); `undefined` for one on this instance. */
@@ -60,6 +61,15 @@ export function remoteSiteOf(
       parent: parentRecordOf({ execution: frame.execution, step: frame.step }),
       // the chain's policies the child is masked by on any instance (#1150)
       piiPolicies: (deps.pii?.observed.policies ?? []).map((policy) => policy.name),
+      // the launching step's span: the worker continues its trace (#1611)
+      ...(frame.trace === undefined
+        ? {}
+        : {
+            traceContext: {
+              traceparent: formatTraceparent(frame.trace),
+              tracestate: frame.trace.tracestate,
+            },
+          }),
     },
     signal: run.signal,
   };

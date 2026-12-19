@@ -87,6 +87,23 @@ const NUL_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
   },
 ];
 
+/** #1611 AC2: the `traceparent` of the step that paused is kept, on the other instance too: a resume days later links to it. */
+const TRACEPARENT_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
+  {
+    name: "#1611: a pause's traceparent is kept and read back — the resume after a restart links to it",
+    run: async ({ first, second }) => {
+      const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+      const asked = { ...pauseOf("pause-a"), traceparent };
+
+      await first.findOrCreateByStepKey(asked);
+
+      expect((await second.findByTenantIdAndPauseId("default", "pause-a"))?.traceparent).toBe(
+        traceparent,
+      );
+    },
+  },
+];
+
 const STEP_KEY_CASES: readonly ContractCase<PausedExecutionRepository>[] = [
   {
     name: "a step's second try finds the first pause, with its id — on the other instance too",
@@ -181,6 +198,7 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
       { title: "a pause goes from Pending to Resolved once", cases: PAUSE_TRANSITION_CASES },
       { title: "how each pause was resolved, and how long it is kept", cases: PAUSE_RECORD_CASES },
       { title: "texts as they were handed over", cases: NUL_CASES },
+      { title: "the trace of the step that paused (#1611)", cases: TRACEPARENT_CASES },
       { title: "a question role's pause, as an approval's", cases: QUESTION_PAUSE_CASES },
       { title: "the deadline is part of every closer's compare-and-set", cases: DEADLINE_CASES },
       { title: "a pause leaves Pending once, whichever closers race", cases: CLOSER_RACE_CASES },

@@ -38,6 +38,29 @@ Inside a trace: one span per flow node, named `<kind>.<name>` — `workflow-star
 not LangChain, so they are **not** in the trace — their cost is in the turn financials under every
 answer ([FinOps](FinOps)).
 
+## One trace across processes, queues, pauses and takeovers
+
+A trace context is the W3C `traceparent` (and `tracestate`) of a span. AGBoss carries it where an execution
+leaves its process, and links to it where a trace would otherwise stretch over days:
+
+| Hop | What the next span is |
+| --- | --- |
+| A2A or MCP call to a verified `@Mesh` peer | a child of the calling step's span, `tracestate` kept |
+| A2A or MCP request from anyone else | a trace of its own, linked to the caller's span (`external-caller`), `tracestate` dropped |
+| A child with `AnyWorker`, `OtherWorker` or `IsolatedWorker` | a child of the launching step's span on the worker, with a `queued-child` link (`agboss.queue.placement`, `agboss.queue.wait_ms`) |
+| `app.resume` after a pause | a trace of its own (or `traceContext`, the trace of the webhook that answered), linked to the pausing step (`pause-resume`, `agboss.pause.key`, `agboss.pause.wait_ms`) |
+| A pass that takes an execution over after a crash, a stop or a lost lease | a trace of its own, linked to the last span of the lost pass (`lease-takeover`) |
+
+A public endpoint does not let a caller pick the trace of its executions: set
+`trustIncomingTraceContext: true` on `a2aHttpListener` or `mcpHttpListener` only behind a proxy or a
+gateway that sanitizes the headers. A `traceparent` that is malformed (wrong version, all-zero id, upper-case
+hex, an extra part) is ignored: the execution starts a trace of its own, and nothing fails.
+
+What a store keeps is only the hex `traceparent` — on the pause (`PauseRecord.traceparent`), in the execution's
+checkpoint (`lastPassTraceparent`) and in a queued child's run — never personal data. Without a
+`tracerProvider` the ids are derived from the execution and the step, and a `traceContext` given to
+`app.execute`, `app.resume` or `app.unpause` still travels on over the mesh.
+
 ## Find the trace of an answer
 
 The first line under every answer (CLI and chat) names the conversation and links to it:

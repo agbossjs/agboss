@@ -6,6 +6,7 @@ import type { TenantContext } from "../../context/tenant-context.js";
 import type { ContextFields } from "../../context/context-values.js";
 import type { ExecutionStateType } from "../state.js";
 import type { ChildIdentityRecord } from "../child-records.js";
+import type { W3CTraceContext } from "../../../tracing/w3c-trace-context.js";
 import { parsedStoredJson } from "../../../infrastructure/stored-step.js";
 
 /** A child's first state (what its parent's node starts it with), as plain values. */
@@ -63,6 +64,11 @@ export interface RemoteChildRun {
   readonly piiPolicies: readonly string[];
   /** The child's own resume map when a paused child is continued (`app.resume`, #333 PR 4). */
   readonly resume?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The span of the step that launched it (#1611): its `traceparent` and `tracestate`, so the worker's
+   * child spans continue the parent's trace. Absent on a run queued before #1611 or outside a traced step.
+   */
+  readonly traceContext?: W3CTraceContext | undefined;
 }
 
 /** The checkpointer's serializer: what the child's checkpoints are written with. */

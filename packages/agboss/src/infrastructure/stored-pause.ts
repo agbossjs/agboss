@@ -128,11 +128,9 @@ export const StoredPause = z
     trail: z.array(StoredTrailEntry).min(1),
     reassignedTo: z.string().optional(),
     reassignedFrom: z.string().optional(),
-    // #1611: the traceparent of the step that paused: what the resume links to
-    traceparent: z
-      .string()
-      .refine((text) => parseTraceparent(text) !== undefined)
-      .optional(),
+    // #1611: the traceparent of the step that paused: what the resume links to; one that is no
+    // traceparent is no reason to refuse the pause — it is read as none (fail safe)
+    traceparent: z.unknown().optional(),
     // #1492: the channel's poll: when it is next due, who holds it until when, how it went
     nextPollAt: StoredInstant.optional(),
     pollClaimedUntil: StoredInstant.optional(),
@@ -143,7 +141,9 @@ export const StoredPause = z
     answer: StoredAnswer.optional(),
   })
   .transform((stored, context): PauseRecord => {
-    const { branchKeys, itemIndex, toolCall, assignees, externalRef, channel, ...rest } = stored;
+    const { branchKeys, itemIndex, toolCall, assignees, externalRef, channel, traceparent, ...rest } =
+      stored;
+    const linked = parseTraceparent(traceparent)?.traceparent;
     // an approval is a tool call's; a question has none: `kind` and `toolCall` agree
     if ((stored.kind === PauseKind.Approval) !== (toolCall !== undefined)) {
       context.addIssue({
@@ -156,6 +156,7 @@ export const StoredPause = z
     return {
       ...rest,
       itemIndex,
+      ...(linked === undefined ? {} : { traceparent: linked }),
       ...(channel === undefined ? {} : { channel }),
       ...(toolCall === undefined ? {} : { toolCall }),
       ...(assignees === undefined ? {} : { assignees }),

@@ -108,7 +108,8 @@ An AGBoss application's `@McpServer` calls made inside an execution send `_meta`
   repeated call as the same one (its call frame's key follows it);
 - `"agboss.dev/mesh"` — the mesh envelope ([A2A → The mesh](A2A#6-the-mesh--call-chains-hops-and-loops-398)),
   the same unsecured JWS as the `agboss-mesh` header;
-- `traceparent` — the W3C trace context.
+- `traceparent`, `tracestate` — the W3C trace context of the calling step; the endpoint continues a verified peer's, and
+  `mcpHttpListener({ trustIncomingTraceContext })` decides for the others ([Tracing](Tracing#one-trace-across-processes-queues-pauses-and-takeovers)).
 
 Outside an execution nothing is sent. The endpoint reads `_meta["agboss.dev/mesh"]` as a claim
 (a malformed one is ignored): a chain that already passed through this application's tool — an

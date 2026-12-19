@@ -4,6 +4,7 @@ import type { GraphDeps } from "../../graph/deps.js";
 import { ROOT_EXECUTION_ID_KEY } from "../../infrastructure/checkpoint-threads.js";
 import { streamConfig } from "../../run/stream-config.js";
 import { queuedChildMetadataOf } from "../../tracing/workflow-chain.js";
+import type { TraceOrigin } from "../../tracing/trace-origin.js";
 import type { AppDeps } from "../app-deps.js";
 
 /** Builds the LangGraph config for the child's own thread. */
@@ -12,6 +13,7 @@ export function childStreamConfig(
   rootDeps: AppDeps,
   run: RemoteChildRun,
   context: RunContext,
+  origin?: TraceOrigin,
 ): ReturnType<typeof streamConfig> {
   const { initial } = run;
   const identity = {
@@ -20,7 +22,7 @@ export function childStreamConfig(
     runId: context.runId,
     input: context.input,
   };
-  const base = streamConfig(rootDeps, identity, { signal: context.signal });
+  const base = streamConfig(rootDeps, identity, { signal: context.signal, traceOrigin: origin });
   return {
     ...base,
     runName: childDeps.config.name,

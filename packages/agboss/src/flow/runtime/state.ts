@@ -139,6 +139,12 @@ export const ExecutionState = Annotation.Root({
    */
   piiKey: Annotation<string | null>({ reducer: replace, default: () => null }),
   /**
+   * The W3C `traceparent` of the last step that ran (#1611): what a pass that takes the execution over
+   * after a crash or a stop links to (`lease-takeover`). Only the validated hex — no `tracestate`.
+   * Empty before a traced step ran (and in a checkpoint written before #1611).
+   */
+  lastPassTraceparent: Annotation<string>({ reducer: replace, default: () => "" }),
+  /**
    * A child execution's own identity (#263, ADR-0022): made on its first entry, kept in its own
    * state, so a re-entry after a pause or a crash reads the same id; `null` at the root.
    */
