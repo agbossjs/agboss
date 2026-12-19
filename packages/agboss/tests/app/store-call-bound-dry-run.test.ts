@@ -10,8 +10,8 @@ import { VirtualClock } from "../../src/testing/index.js";
 class Ledger {
   constructor(readonly name: string) {}
 
-  who(): string {
-    return this.name;
+  who(): Promise<string> {
+    return Promise.resolve(this.name);
   }
 }
 
