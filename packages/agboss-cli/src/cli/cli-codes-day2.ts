@@ -1,0 +1,55 @@
+import type { CliCode } from "./cli-codes.js";
+import type { CliErrorKind } from "./errors.js";
+
+const of = (
+  kind: CliErrorKind,
+  rows: readonly (readonly [string, string, string?])[],
+): readonly CliCode[] =>
+  rows.map(([code, means, fix]) => ({ code, kind, means, ...(fix === undefined ? {} : { fix }) }));
+
+/** The failures of the Day-2 commands of a coding agent (#1625): inspect, rename, remove, test, mcp-cli. */
+export const DAY2_CODES: readonly CliCode[] = [
+  ...of("usage", [
+    [
+      "inspect.not-found",
+      "no workflow or component of the application has this name, class name or file",
+      "the error names the closest; agboss describe --json lists every name",
+    ],
+    [
+      "refactor.not-found",
+      "agboss rename / remove found no component or workflow with this name, class name or file",
+      "the error names the closest; agboss inspect <name> shows one",
+    ],
+    [
+      "refactor.invalid-name",
+      "the new name is not a kebab-case name with the suffix of the component's kind (intake-agent, refund-tool)",
+      "name it <words>-<kind>: agent, tool, action, router, workflow, ...",
+    ],
+    [
+      "test.target-not-found",
+      "agboss test: the target is no file, glob, component or workflow of the application",
+      "the error names the closest; agboss describe --json lists every name",
+    ],
+    [
+      "mcp-cli.remote-unavailable",
+      "mcp-cli --remote needs the authenticated control plane, which this build does not have",
+      "run mcp-cli on the project's own machine, without --remote",
+    ],
+    ["mcp-cli.no-stdin", "mcp-cli has no stdin to read the client's requests from"],
+  ]),
+  ...of("language", [
+    [
+      "refactor.breaks-graph",
+      "the project after the rename or removal does not pass agboss check: nothing was written",
+      "the problems are in the error's details; keep the component, or remove what reads it first",
+    ],
+  ]),
+  ...of("gate", [
+    ["tests.failed", "agboss test: a test, a cassette check or a fuzz or chaos pass failed"],
+    [
+      "test.missing",
+      "agboss test: the component has no test",
+      "agboss generate test <source file> writes a draft",
+    ],
+  ]),
+];

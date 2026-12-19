@@ -34,6 +34,11 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   create: async () => (await import("./create.js")).handle,
   generate: async () => (await import("./generate.js")).handle,
   migrate: async () => (await import("./migrate.js")).handle,
+  inspect: async () => (await import("../inspect/inspect.js")).handle,
+  rename: async () => (await import("../refactor/rename.js")).handle,
+  remove: async () => (await import("../refactor/remove.js")).handle,
+  test: async () => (await import("../test/test-cli.js")).handle,
+  "mcp-cli": async () => (await import("../mcp-cli/handle.js")).handle,
 };
 
 interface Call {
