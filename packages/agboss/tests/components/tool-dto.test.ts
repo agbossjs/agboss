@@ -10,6 +10,7 @@ import { Integer, List, Nested, Text, Url } from "../../src/dto/index.js";
 import { toolDefinitionOf, type ToolInvocationContext } from "../../src/tools/index.js";
 import { testConfig, testDefaults } from "../helpers.js";
 import { starOf } from "../fixtures/test-flow/star.js";
+import { days } from "../../src/units/index.js";
 
 const ctx: ToolInvocationContext = {
   signal: new AbortController().signal,
@@ -111,6 +112,7 @@ describe("tools on DTOs (#118)", () => {
     @Workflow({
       name: "loose-workflow",
       version: "1",
+      runTtl: days(7),
       historyTtl: Ttl.Forever,
       defaults: testDefaults,
       flow: starOf(LooseAgent),

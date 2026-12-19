@@ -22,7 +22,7 @@ import {
   type PiiPolicyHandler,
 } from "../../../../src/pii/index.js";
 import type { RagRetrieval } from "../../../../src/rag/types.js";
-import { kilobytes } from "../../../../src/units/index.js";
+import { kilobytes, days } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
@@ -179,7 +179,7 @@ export class PageFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "page-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(PageStart)
       .toAgent(ResearchAgent)
@@ -249,7 +249,7 @@ export class ZeroBoundStart {}
 @Workflow({
   name: "zero-bound-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(ZeroBoundStart)
     .toAgent(ZeroBoundAgent)
     .toFinish(PageFinish)],

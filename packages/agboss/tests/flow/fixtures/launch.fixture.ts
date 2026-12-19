@@ -24,7 +24,7 @@ import { CritiqueDto, PlanDto, ResearchDto } from "./review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #273 — the issue's four launches, each a workflow of its own: different agents (a repeated one),
@@ -103,7 +103,7 @@ export class ArticleDraftWorkflowFinish {}
   name: "research-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ResearchWorkflowStart)
       .toAgent(PlannerAgent)
@@ -196,7 +196,7 @@ export class ScreeningFailedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "screening-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(ScreeningWorkflowStart)
       .toAgent(ScreeningAgent)
@@ -294,7 +294,7 @@ export class PaymentWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "checkout-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(CheckoutWorkflowStart)
       .toAction(ChargePaymentAction)
@@ -393,7 +393,7 @@ export class HelpDeskWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "help-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(HelpDeskWorkflowStart)
       .inParallel([
@@ -458,7 +458,7 @@ export class OffersWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "offers-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OffersWorkflowStart)
       .inParallel([

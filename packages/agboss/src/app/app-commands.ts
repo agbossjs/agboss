@@ -2,7 +2,7 @@ import type { BuildCommands } from "./build-types.js";
 import type { EnqueueCommands } from "./enqueue-types.js";
 import type { EraseCommands } from "./erase-types.js";
 import type { HoldCommands } from "./hold-types.js";
-import type { SteerCommands } from "./steer-types.js";
+import type { OperatorCommands } from "./watch-types.js";
 
 /** The operator and intake commands of `App`, each family declared beside its own types. */
 export interface AppCommands<TApp>
@@ -10,5 +10,5 @@ export interface AppCommands<TApp>
     HoldCommands<TApp>,
     EraseCommands,
     BuildCommands,
-    SteerCommands<TApp>,
+    OperatorCommands<TApp>,
     EnqueueCommands<TApp> {}

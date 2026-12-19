@@ -354,7 +354,7 @@ export class ParallelLimitWorkflowFinish {}
 @Workflow({
   name: "echo-turn-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(EchoTurnWorkflowStart)
       .toAction(EchoTurnAction)
@@ -366,7 +366,7 @@ export class EchoTurnWorkflow {}
 @Workflow({
   name: "limit-pause-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OwnerLimitWorkflowStart)
       .toExternalTask(OwnerLimitExternalTask)

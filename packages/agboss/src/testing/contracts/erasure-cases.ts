@@ -12,6 +12,7 @@ import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { erasurePollCases } from "./erasure-poll-cases.js";
 import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
 import { LEASE_LATE_WRITERS } from "./erasure-late-leases.js";
+import { STREAM_LATE_WRITERS } from "./erasure-late-stream.js";
 import { plantAll } from "./erasure-plant.js";
 import { actorBearingOf, gapsOf, hitsOf, undeclaredIn } from "./erasure-sweep.js";
 import { erased, expectNone, expectSame, inWorld, treeCanaries, where } from "./erasure-world.js";
@@ -224,7 +225,9 @@ export const erasureCases = (
   ...erasurePollCases(target),
   ...(withFaults
     ? [
-        ...[...LATE_WRITERS, ...LEASE_LATE_WRITERS].map((writer) => lateCase(target, writer)),
+        ...[...LATE_WRITERS, ...LEASE_LATE_WRITERS, ...STREAM_LATE_WRITERS].map((writer) =>
+          lateCase(target, writer),
+        ),
         ...erasureFaultCases(target),
         ...erasureAppCases(target),
       ]

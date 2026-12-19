@@ -4,7 +4,7 @@ import { classOf, type AssembledStorage } from "../storage/storage-assembly.js";
 import { storageDriverOf } from "../storage/storage-driver.js";
 import { isInlineFileStore } from "../infrastructure/file.repository.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
-import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
+import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
 import { CircuitBreaker, circuitOpenKeyOf } from "../models/circuit-breaker.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { seconds, type Milliseconds } from "../units/index.js";
@@ -60,7 +60,7 @@ function storesOf(sources: HealthSources): readonly Pinged[] {
   const { infrastructure: stores } = sources;
   // the listed saver, under the ordered checkpointer the instance reads through (#682)
   const { checkpointer } = stores;
-  const sealed = checkpointer instanceof SealingCheckpointSaver ? checkpointer.saver : checkpointer;
+  const sealed = unwrappedSaverOf(checkpointer);
   const saver = sealed instanceof OrderedCheckpointSaver ? sealed.saver : sealed;
   const saverPing = saverPingOf(saver);
   return [

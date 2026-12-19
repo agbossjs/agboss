@@ -1,3 +1,4 @@
+import type { StreamRecording } from "../app/stream-recording.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { describedDataOf } from "../describe/describe-data.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
@@ -92,6 +93,7 @@ export const expectationsOf = async (
 export async function buildPartsOf(
   assembled: AssembledApplication,
   observed: Pick<InstanceParts, "onHoldPolicyAction"> & {
+    readonly streamRecording: StreamRecording | undefined;
     readonly onNewerFormat: Parameters<typeof ownBuildOf>[2]["onNewerFormat"];
     readonly expectationMeters: Pick<ExpectationParts, "onEnded" | "onSoftLimit">;
   },
@@ -105,6 +107,7 @@ export async function buildPartsOf(
   Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> & {
     ownBuild: OwnBuild | undefined;
     expectations: ExpectationRecorder;
+    streamRecording: StreamRecording | undefined;
   }
 > {
   const { build, clock, ...rest } = parts;
@@ -118,5 +121,6 @@ export async function buildPartsOf(
     }),
     holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
     onHoldPolicyAction: observed.onHoldPolicyAction,
+    streamRecording: observed.streamRecording,
   };
 }

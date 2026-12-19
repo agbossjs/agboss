@@ -145,6 +145,15 @@ export interface WorkflowOptions<
    * (`workflows.<name>.historyTtl`); every reader asks the assembly's `ComponentOptions`.
    */
   readonly historyTtl: Milliseconds | Ttl;
+  /**
+   * How long a finished run of this workflow, and the rows of its tree no other setting keeps, stay in
+   * the `@DatabaseStorage` (#1661): a duration, `Ttl.None` (the run's Turn goes with its tree's end, the
+   * tree's metadata after the lease's safety grace) or an explicit `Ttl.Forever`. Required of a workflow
+   * with no `@Memory` — its own, else `@Application({ retention: { runTtl } })`, else
+   * `[limits.run-ttl-required]`; a workflow with a `@Memory` is kept for its `ttl` and may not be `Ttl.None`
+   * (`[limits.run-ttl-conflicts-with-memory]`).
+   */
+  readonly runTtl?: Milliseconds | Ttl;
   /** The caps of one execution of this workflow and of its tree (#261, #263, #264, #1278, #1318). */
   readonly executionLimits?: WorkflowExecutionLimits;
   readonly defaults?: WorkflowDefaults;
@@ -265,6 +274,12 @@ export const declaredExecutionLimitsOf: ExecutionLimitsOf = (workflow) => {
 export function declaredHistoryTtlOf(workflow: Class): Milliseconds | Ttl | undefined {
   const declaration = declarationOf(workflow);
   return declaration?.kind === ComponentKind.Workflow ? declaration.options.historyTtl : undefined;
+}
+
+/** `@Workflow({ runTtl })` as the workflow declares it; `undefined` when unset (#1661). */
+export function declaredRunTtlOf(workflow: Class): Milliseconds | Ttl | undefined {
+  const declaration = declarationOf(workflow);
+  return declaration?.kind === ComponentKind.Workflow ? declaration.options.runTtl : undefined;
 }
 
 /** A tree's concurrency cap under `limits`: the workflow's own, else the default 10. */

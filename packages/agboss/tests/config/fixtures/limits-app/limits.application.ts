@@ -104,6 +104,7 @@ export class LimitsRescueAction {
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "limits-spin-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 40 },
   flow: [
@@ -148,6 +149,7 @@ export class LimitsKeptFinish {}
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "limits-kept-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: days(90),
   flow: [onStart(LimitsKeptStart).toAction(LimitsKeptAction).toFinish(LimitsKeptFinish)],
 })

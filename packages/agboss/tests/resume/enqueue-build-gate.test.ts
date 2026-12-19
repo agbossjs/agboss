@@ -110,6 +110,7 @@ const store = (): BuildStore => ({
   strandedRoots: () => Promise.resolve({ items: [] }),
   restingCounts: () => Promise.resolve([]),
   sweepSnapshots: () => Promise.resolve(0),
+  forgetExecutionBuilds: () => Promise.resolve(0),
 });
 
 const own = async (registers = true): Promise<OwnBuild> => {

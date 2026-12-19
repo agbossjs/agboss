@@ -17,7 +17,7 @@ import {
 import { CritiqueDto, ResearchDto } from "../fixtures/review-dtos.js";
 import { onStart, toAction, toFinish, toAgent } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #945 V3.6 — the settled answers on the error path: the `EdgeKind.JoinError` edge makes each branch
@@ -74,6 +74,7 @@ function codesOf(sidePath: ReturnType<typeof toAction>): readonly string[] {
     defaults: { models: { maxTokens: 1000 } },
     name: `settled-${String(count)}-workflow`,
     version: "1.0.0",
+    runTtl: days(7),
     historyTtl: Ttl.Forever,
     flow,
   })

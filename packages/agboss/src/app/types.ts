@@ -18,6 +18,7 @@ import type { PauseActor, PauseToolCallSummary } from "../channels/pause-context
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
 import type { ExecutionStreamEvent } from "../run/types.js";
+import type { OperatorCommands } from "./watch-types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
@@ -34,6 +35,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
+import type { DryRunOptions } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -109,6 +111,13 @@ export interface ExecutionOptions extends CallOptions {
    * caller's remaining time sets it too — the smaller wins. Omitted → none. At most 24 days (#1141).
    */
   readonly deadline?: Milliseconds;
+  /**
+   * Runs the execution as a dry run (#1620, ADR-0046): live reads, no write. Every `@Tool`, `@Action`,
+   * `Idempotency` call, MCP server and A2A agent that would write is answered instead (by `mocks`,
+   * the component's `simulate(input)`, or a value of its output DTO), the stores are overlays dropped
+   * with the run and every `@Channel` is silent. The result carries `simulation`. `true` takes the defaults.
+   */
+  readonly dryRun?: boolean | DryRunOptions | undefined;
 }
 
 /**

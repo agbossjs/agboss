@@ -15,7 +15,8 @@ import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { parkedAtRest } from "./parked-output.js";
 import { markedInterruptOf } from "./interrupt-requests.js";
 import { treeOf } from "./tree-ends.js";
-import { executionEventAt } from "./run-events.js";
+import { announcedRest, executionEventAt } from "./run-events.js";
+import { deferredEndOf } from "./deferred-end.js";
 import { assertRestoredValuesFitOf } from "./restored-check.js";
 import { heldOutputOf, raisedHold } from "./framework-hold.js";
 import { holdReasonOf } from "./hold-reason.js";
@@ -49,17 +50,37 @@ async function endedAtRest(
   ) {
     // the unwind runs on a lease taken anew — at a token above the pause's fence, which the
     // parked holder's own token is under: the stale step stays fenced, the undo is not (#1341c)
-    await run.held.lease.release();
-    const ended = await requests.endHeld(parts, state);
+    const ended = await requests.endedAnew(parts, state, run.held.lease);
     if (ended instanceof Error) throw ended;
+    return ended;
+  }
+  return endedOrParked(parts, state, run);
+}
+
+/**
+ * A rest no request ended (#1341c, #1694): a fenced holder's deferred failure or cancel is ended here
+ * on a lease above the fence — never parked as a pause, unless the framework holds the tree —, else
+ * a tree frozen from outside parks: nothing takes an answer or an expiry before `app.unpause`.
+ */
+async function endedOrParked(
+  parts: TreeMoveParts,
+  state: TreeState,
+  run: { readonly held: HeldPass; readonly result: ExecutionOutput },
+): Promise<ExecutionOutput | undefined> {
+  const { result } = run;
+  const deferred = deferredEndOf(result);
+  if (deferred !== undefined) {
+    const { endedDeferredAtRest } = await lazyLoad(import("./deferred-rest.js"));
+    const ended = await endedDeferredAtRest(parts, state, run.held, deferred);
     if (ended !== undefined) return ended;
   }
-  // frozen from outside (#1341c): a parked tree, or a business rest the operator froze — nothing
-  // takes an answer or an expiry before `app.unpause`
   const parked =
     result.status === ExecutionStatus.Paused
       ? await parkedAtRest(parts, state, result, run.held.lease)
       : undefined;
+  // a deferred end the tree parks with (a held tree) is told now: the rest it really is
+  if (deferred !== undefined && parked !== undefined)
+    await announcedRest(parts.deps.observer, executionEventAt(state, parts.deps), parked);
   return parked;
 }
 

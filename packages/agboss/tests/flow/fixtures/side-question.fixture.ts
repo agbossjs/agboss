@@ -19,7 +19,7 @@ import {
 } from "./questions.fixture.js";
 import { onStart, toExternalTask } from "./paths.js";
 import { Ttl } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #933 — `.onError(E, toExternalTask(Q)…)`: a purchase whose placing check fails asks the thread's owner
@@ -52,7 +52,7 @@ export class SideQuestionWorkflowStart {}
 @Workflow({
   name: "side-question-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(SideQuestionWorkflowStart)
       .toAction(DraftQuestionAction)

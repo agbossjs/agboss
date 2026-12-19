@@ -284,6 +284,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/data-map-builders.ts",
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
+      "src/infrastructure/execution-stream-data-map.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
       "src/rag/sqlite-fts-data-map.ts",
@@ -308,6 +309,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the storage settings of a container that is no application's (`agboss check`, a workflow on its own, #1321): reads the one listing application's driver settings from the process variables, leaves a missing variable out; no spend, lease, fence or limit decision of its own — which store holds them is decided in the sharded storage-assembly; covered by tests/storage/storage-application.test.ts",
     ["src/storage/standalone-storage.ts"],
+  ),
+  ...reviewed(
+    "the clocks and the pin of an unsettled A2A task's Turn a workflow's deps keep (#1661): a spread of two existing parts into the deps; the pin itself is in the sharded a2a-task-pin and covered by tests/a2a/server/a2a-payment-grade.test.ts",
+    ["src/app/run-parts.ts"],
+  ),
+  ...reviewed(
+    "the application's rules read off its assembled workflows (#1661): only lists the three families — the `runTtl` rules (run-ttl, assembly-rules), the idempotency-key rule and the carrier rules — each decided in its own file; covered by tests/flow/analyse/run-ttl-rules.test.ts and the assembly tests of the other two",
+    ["src/application/assembled-rules.ts"],
   ),
   ...reviewed(
     "the checks that a profile's names (memories, toolApprovals, externalTasks) exist once the workflows are assembled (#1318c): a name nothing has is a ProfileError at start; the values themselves are applied by the assembly (the memory, the pause deadline) and the limits by the sharded budget rules; covered by tests/config/shelves.test.ts and pause-shelves.test.ts",
@@ -375,6 +384,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/tree-origin.ts",
       "src/app/tree-resume.ts",
       "src/app/types.ts",
+      "src/app/watch-types.ts",
       "src/app/workflow-lifecycle.ts",
     ],
   ),
@@ -527,6 +537,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "runs a code reply interpreter and wraps its answer; code interpreters report no usage",
     ["src/channels/reply-code.ts"],
   ),
+  ...reviewed(
+    "the start line a Turn keeps (#1661): a descriptor for a workflow no memory reads, else the masked start line; no spend, lease, fence or cancel is decided, and the line only a memory reads back is pinned by tests/run/high-frequency-turns.test.ts",
+    ["src/run/stateless-task.ts"],
+  ),
   ...reviewed("the memory of a thread (its window and compaction): no money decision", [
     "src/memory/**",
   ]),
@@ -610,6 +624,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/core/error-families/step-errors.ts",
       "src/core/error-families/store-error-messages.ts",
       "src/core/error-families/store-error-of.ts",
+      "src/core/error-families/store-error-kind.ts",
       "src/core/error-families/store-errors.ts",
     ],
   ),
@@ -1288,6 +1303,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/components.ts",
     "src/public/dsl-types.ts",
     "src/public/error-types.ts",
+    "src/public/execution-stream.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
     "src/public/flow-types.ts",
@@ -2026,5 +2042,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the wiring of `app.enqueue`, `app.enqueueResume` and `app.resume` out of the parts of the workflow's deps (#1614): an object of calls, each built by a file the shard `root-queue` mutates; no branch of its own — the compiler checks every part's name",
     ["src/app/intake-calls.ts", "src/app/cancel-parts.ts"],
+  ),
+  ...reviewed(
+    "the execution stream's declarations (#1613): the events' types and the server-sent events' entry that loads its server on first use; the stream's store, its reader, its masker, its recorder and the serving of it are mutated by the shard `execution-stream`; no spend, lease or deadline of a step is decided here; covered by tests/execution-stream/watch-execution.test.ts and tests/execution-stream/execution-sse.test.ts",
+    ["src/infrastructure/execution-stream-types.ts", "src/http/execution-sse.ts"],
+  ),
+  ...reviewed(
+    "the opening of an application's execution streams for reading (#1613): it assembles the application and creates its stores as `openExecutionHistory` does and hands the CLI the reader `watchExecutionOf` (mutated by the shard `execution-stream`) over them; nothing runs, no step, spend, lease or deadline; covered by tests/execution-stream/open-execution-stream.test.ts and, through the CLI, the executions-watch test of its package",
+    ["src/application/execution-stream-open.ts"],
   ),
 ]);

@@ -107,6 +107,8 @@ export const SINCE_TEXT = `
   hold-policy.ttl-on-unreadable hold-policy.ttl-without-undo hold-policy.invalid-channel
   hold-policy.invalid-duration
 0.1.4:
+  limits.run-ttl-required limits.run-ttl-invalid limits.run-ttl-conflicts-with-memory
+  retention.unbounded-storage
   pii.timeout-invalid
   vcr.targets-with-replay vcr.unknown-mode vcr.unknown-target
 promoted:

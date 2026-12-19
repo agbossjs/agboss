@@ -68,7 +68,7 @@ S9:
   a2a.message-skill-compensation a2a.message-skill-effect a2a.message-skill-tool effect.ambient-io
   effect.idempotent-unprotected effect.invalid effect.port-incompatible effect.read-only-kind
   effect.read-only-reaches-write effect.read-only-with-undo effect.reason-required
-  effect.service-undeclared effect.undeclared effect.undo-not-idempotent effect.unprotected-write
+  effect.service-undeclared effect.simulate-on-read-only effect.simulate-writes effect.undeclared effect.undo-not-idempotent effect.unprotected-write
 assumption:
   state.instance-field state.module-binding state.static-field
 shape:
@@ -93,7 +93,8 @@ shape:
   guardrail.threshold-invalid input.history-max-previous judge.bad-prompt judge.bad-threshold
   judge.declarative-with-deps judge.declarative-with-judge judge.threshold-without-prompt
   judge.wrong-output launch.branch-continued limits.history-ttl-invalid limits.history-ttl-required
-  limits.max-steps-unused memory.conflicting-compaction memory.invalid-setting
+  limits.max-steps-unused limits.run-ttl-conflicts-with-memory limits.run-ttl-invalid
+  limits.run-ttl-required memory.conflicting-compaction memory.invalid-setting
   memory.uncompacted-turns-invalid mesh.invalid-key mesh.limit-invalid mesh.not-a-mesh
   mesh.peer-without-keys model.no-tool-calling observer.no-hooks observer.not-an-observer
   observer.unknown-hook channel.poll-handler-missing channel.poll-interval-required
@@ -122,7 +123,7 @@ advice:
   application.in-memory-pauses flow.path-too-deep
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries
   limits.child-concurrency-above-parent limits.max-steps-above-0.1.0-default
-  pause.remind-before-below-tick
+  pause.remind-before-below-tick retention.unbounded-storage
 other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
   environment.missing-variable eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema

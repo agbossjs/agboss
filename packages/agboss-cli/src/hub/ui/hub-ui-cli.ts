@@ -1,5 +1,11 @@
 import { relative, resolve } from "node:path";
-import { requiredText, type CommandContext, type CommandOutcome } from "../../cli/context.js";
+import {
+  flagOption,
+  requiredText,
+  type CommandContext,
+  type CommandOutcome,
+} from "../../cli/context.js";
+import { startedInspector } from "../../live/inspector-start.js";
 import { usageError } from "../../cli/errors.js";
 import { stopSignal } from "../../cli/stop-signal.js";
 import { assertServerTty } from "../../cli/tty-guard.js";
@@ -37,6 +43,10 @@ export async function hubUiCommand(context: CommandContext): Promise<CommandOutc
     port,
     respond: (request, served) => respondToHub(request, { ...served, cwd, paths }),
   });
+  // opt-in (#1613): the live timeline inspector, on a free port of its own
+  const inspector = flagOption(context.values, "live")
+    ? await startedInspector(context, COMMAND, 0)
+    : undefined;
   context.say(`hub ui: ${ui.url}   (Ctrl+C to stop)`);
   const shown = paths.map((path) => relative(cwd, resolve(cwd, path)) || ".").join(", ");
   context.say(`inputs: ${shown} · ${String(mesh.applications.length)} applications`);
@@ -49,6 +59,7 @@ export async function hubUiCommand(context: CommandContext): Promise<CommandOutc
     });
   } finally {
     release();
+    await inspector?.close();
     await ui.close();
   }
   return { result: { paths, port: ui.port } };

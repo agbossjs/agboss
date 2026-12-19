@@ -1,4 +1,5 @@
 import { ApplicationStoppingError } from "../core/errors.js";
+import { currentDryRunScope } from "./dry-run-scope.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionBuildStamp } from "../run/build-stamp.js";
@@ -212,6 +213,8 @@ export class OwnBuild {
   async stamp(tenantId: string, rootExecutionId: string): Promise<StampOutcome> {
     const ref = this.#ref;
     if (ref === undefined) throw new ApplicationStoppingError({ message: UNREGISTERED_BUILD });
+    // #1620: a dry run takes the execution for this build and keeps nothing of it
+    if (currentDryRunScope() !== undefined) return { isStamped: true, latest: ref };
     return this.sources.records.stampExecution({
       tenantId,
       rootExecutionId,

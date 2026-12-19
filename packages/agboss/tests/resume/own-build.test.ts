@@ -12,6 +12,7 @@ import {
   DEFAULT_LIVENESS_TTL as LIVENESS_TTL,
 } from "../../src/application/deployment.js";
 import { deploymentOf } from "../../src/application/deployment.js";
+import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { ApplicationStoppingError } from "../../src/core/errors.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -96,6 +97,7 @@ const store = (): BuildStore => ({
   strandedRoots: () => Promise.resolve({ items: [] }),
   restingCounts: () => Promise.resolve([]),
   sweepSnapshots: () => Promise.resolve(0),
+  forgetExecutionBuilds: () => Promise.resolve(0),
 });
 
 const build = (unattestedReason?: string): OwnBuild =>
@@ -317,6 +319,19 @@ describe("an instance's own build", () => {
         unattestedReason: "no manifest",
       },
     ]);
+  });
+
+  it("#1620 AC1: in a dry run it takes the execution for its build and stamps nothing in the store", async () => {
+    const own = build("no manifest");
+    await own.register({});
+
+    const outcome = await inDryRun(
+      new DryRunScope({}, resolvedDryRun(true), undefined, () => new Date(0)),
+      () => own.stamp("t1", "r1"),
+    );
+
+    expect(outcome).toEqual({ isStamped: true, latest: own.ref });
+    expect(stamps).toEqual([]);
   });
 
   it("reads a snapshot of the store once, and reads what it cannot as a missing one", async () => {

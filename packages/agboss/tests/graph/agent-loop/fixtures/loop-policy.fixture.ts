@@ -246,6 +246,7 @@ const DEFAULTS = { models: { maxTokens: 1000 } };
 @Workflow({
   name: "spin-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(SpinStart).toAgent(SpinAgent).toFinish(SpinAnswer)],
   defaults: DEFAULTS,
@@ -255,6 +256,7 @@ export class SpinWorkflow {}
 @Workflow({
   name: "plain-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(PlainStart).toAgent(PlainAgent).toFinish(SpinAnswer)],
   defaults: DEFAULTS,
@@ -264,6 +266,7 @@ export class PlainWorkflow {}
 @Workflow({
   name: "lenient-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(LenientStart).toAgent(LenientAgent).toFinish(SpinAnswer)],
   defaults: DEFAULTS,
@@ -273,6 +276,7 @@ export class LenientWorkflow {}
 @Workflow({
   name: "windowed-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(WindowedStart).toAgent(WindowedAgent).toFinish(SpinAnswer)],
   defaults: DEFAULTS,
@@ -282,6 +286,7 @@ export class WindowedWorkflow {}
 @Workflow({
   name: "defaulted-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(DefaultedStart).toAgent(DefaultedAgent).toFinish(SpinAnswer)],
   defaults: { ...DEFAULTS, tools: { loopPolicy: { identicalCalls: { failAt: 2 } } } },
@@ -291,6 +296,7 @@ export class DefaultedWorkflow {}
 @Workflow({
   name: "guarded-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(GuardedStart)

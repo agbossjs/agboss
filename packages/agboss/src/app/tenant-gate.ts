@@ -30,6 +30,7 @@ export enum TenantOperation {
   CancelHeld = "cancelHeld",
   EraseData = "eraseData",
   AuditLogOf = "auditLogOf",
+  WatchExecution = "watchExecution",
   OutboundCallsOf = "outboundCallsOf",
   PendingOutboundCallsOf = "pendingOutboundCallsOf",
   /** `app.runAction` / `runAgent` / `runArbiter` / `runRouter` / `runTool` of a test app (#1328). */

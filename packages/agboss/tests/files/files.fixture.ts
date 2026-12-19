@@ -1,4 +1,4 @@
-import { hours, Ttl, seconds } from "../../src/units/index.js";
+import { hours, Ttl, seconds, days } from "../../src/units/index.js";
 /**
  * #899: an agent that reads a document its start gives it and a tool that returns another file —
  * the same application with and without a PII policy; a code router in front of the agent; an
@@ -128,6 +128,7 @@ export class ReaderFilePolicy {}
   name: "reader-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   filePolicy: ReaderFilePolicy,
   flow: [

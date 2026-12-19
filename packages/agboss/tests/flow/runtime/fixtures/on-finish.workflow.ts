@@ -10,7 +10,7 @@ import {
 import { Application } from "../../../../src/application/application.js";
 import { onStart, toAction, toFinish } from "../../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, days } from "../../../../src/units/index.js";
 
 /**
  * #1275b: a child workflow with three finishes, two of them (`kyc-fraud`, `kyc-expired`) giving
@@ -122,7 +122,7 @@ export class KycExpiredFinish {}
 @Workflow({
   name: "kyc-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(KycStart)
       .toAction(KycCheckAction)
@@ -202,7 +202,7 @@ export class TurnedAwayFinish {}
 @Workflow({
   name: "onboard-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(OnboardStart)
       .toWorkflow(KycWorkflow)

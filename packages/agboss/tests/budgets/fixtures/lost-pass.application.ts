@@ -32,7 +32,7 @@ import type { Usd } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /**
  * #853 — a step whose pass is lost mid model call: one agent (its model scripted, the first call
@@ -187,6 +187,7 @@ export class HoldReportAction {
 @Workflow({
   name: "lost-pass-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 } },
   flow: [
@@ -260,6 +261,7 @@ export class MergeReportAction {
 @Workflow({
   name: "lost-branch-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 } },
   flow: [

@@ -46,6 +46,7 @@ import { Application } from "../../src/application/application.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { jsonSchemaOf } from "../../src/dto/schema.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { days } from "../../src/units/index.js";
 
 function offline(book: ScriptBook, stubs = new McpStubs(book)): BuildApplicationOptions {
   return {
@@ -109,6 +110,7 @@ class Clerk {}
 @Workflow({
   name: "clerk-desk-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(Clerk).toFinish(Reply)],
   defaults: {

@@ -3,6 +3,7 @@ import { type ExecutionStreamEvent } from "@agboss/core/internal";
 import { styleText } from "node:util";
 import { type CommandContext, type CommandHandler } from "./cli/context.js";
 import { KeptText } from "./cli/kept-text.js";
+import { dryRunOptionsOf } from "./cli/run-dry-run.js";
 import { runContextOf } from "./cli/run-context.js";
 import { builtForPlan } from "./cli/run-built.js";
 import { runPlanOf, runPlanned } from "./cli/run-execute.js";
@@ -35,6 +36,7 @@ function streamTo(context: CommandContext, kept: KeptText): (event: ExecutionStr
  * a worker and the command answers at once with its ids.
  */
 export const handle: CommandHandler = async (context) => {
+  const dryRun = dryRunOptionsOf(context);
   const runCtx = runContextOf(context);
   assertEnqueueStarts(context);
   const plan = await runPlanOf(context, pauseResumeCallOf(context, runCtx));
@@ -52,7 +54,15 @@ export const handle: CommandHandler = async (context) => {
       return { result: queued, warnings: app.warnings };
     }
     const kept = new KeptText();
-    const result = await runPlanned(context, built, plan, runCtx, kept, streamTo(context, kept));
+    const result = await runPlanned(
+      context,
+      built,
+      plan,
+      runCtx,
+      kept,
+      streamTo(context, kept),
+      dryRun,
+    );
     verifyState();
     return { result, warnings: app.warnings };
   } finally {

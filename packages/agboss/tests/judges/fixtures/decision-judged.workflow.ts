@@ -13,6 +13,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
 import { LocalModelProvider, TestDecisionsProvider } from "../../models/providers.fixture.js";
+import { days } from "../../../src/units/index.js";
 
 /** The decision model judges run on (OpenRouter Decisions API, images supported). */
 export const LUNA = "openai/gpt-6-luna-decisions";
@@ -102,7 +103,7 @@ export class Illustrator {}
 @Workflow({
   name: "decision-judged-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(Writer)
     .toFinish(Reply)],
@@ -124,7 +125,7 @@ export class DecisionDeskApplication {}
 @Workflow({
   name: "image-judged-desk-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskStart)
     .toAgent(Illustrator)
     .toFinish(Reply)],

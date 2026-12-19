@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { relative } from "node:path";
 import { applicationPathOf } from "./cli/application-path.js";
-import { textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
+import { flagOption, textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
 import { roleOption } from "./cli/execution-role-option.js";
 import { startedInstance } from "./cli/dev-instance.js";
+import { startedInspector } from "./live/inspector-start.js";
 import { checkCommandOf, watchedFolderOf, type PassOptions } from "./cli/dev.js";
 import type { CommandLine } from "./cli/studio.js";
 import { stopSignal } from "./cli/stop-signal.js";
@@ -52,6 +53,10 @@ export const handle: CommandHandler = async (context) => {
   const { signal, release } = stopSignal();
   const instance = role === undefined ? undefined : await startedInstance(context, role);
   if (role !== undefined) context.say(`dev: running an instance with the role ${role}`);
+  // opt-in: `agboss dev` opens no port unless `--inspect` is given (#1613)
+  const inspector = flagOption(context.values, "inspect")
+    ? await startedInspector(context, "dev")
+    : undefined;
   try {
     await watchSources({
       folder,
@@ -65,8 +70,14 @@ export const handle: CommandHandler = async (context) => {
   } finally {
     release();
     await instance?.close();
+    await inspector?.close();
   }
   return {
-    result: { application: path.shown, watched, ...(role === undefined ? {} : { role }) },
+    result: {
+      application: path.shown,
+      watched,
+      ...(role === undefined ? {} : { role }),
+      inspector: inspector?.port ?? null,
+    },
   };
 };

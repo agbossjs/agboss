@@ -1354,6 +1354,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
@@ -1445,6 +1446,7 @@ export abstract class ExecutionRecordRepository {
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract ping(): Promise<void>;
+    abstract pruneThreadTurns(tenantId: string, threadId: string, keepLatest: number, compactions?: readonly string[], isPinned?: PinnedRun): Promise<number>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -1502,6 +1504,124 @@ export interface ExecutionStepRecord {
     readonly startedAt: string;
     readonly step: StepRecord;
 }
+
+// @public
+export interface ExecutionStreamAppendOptions {
+    readonly expiresAt?: Date | undefined;
+    readonly isTerminal?: boolean | undefined;
+    readonly maxEventsPerTree: number;
+}
+
+// @public
+export abstract class ExecutionStreamRepository {
+    abstract appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
+    abstract deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
+    abstract ping(): Promise<void>;
+    abstract readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
+    watchTree?(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch>;
+}
+
+// @public
+export interface ExecutionStreamSlice {
+    readonly events: readonly SequencedExecutionEvent[];
+    readonly firstAvailableSequence: number;
+    readonly isTerminal: boolean;
+    readonly lastSequence: number;
+}
+
+// @public
+export interface ExecutionStreamTreeKey {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
+export interface ExecutionStreamWatch {
+    // (undocumented)
+    close(): Promise<void>;
+}
+
+// @public
+export type ExecutionTimelineEvent = {
+    readonly kind: "cursor-expired";
+    readonly requestedAfterSequence: number;
+    readonly firstAvailableSequence: number;
+} | {
+    readonly kind: "execution-started";
+    readonly start: string;
+    readonly threadId: string;
+} | {
+    readonly kind: "text-delta";
+    readonly step: StreamStep;
+    readonly delta: string;
+} | {
+    readonly kind: "discarded";
+    readonly step: StreamStep;
+    readonly reason: StreamDiscardReason;
+} | {
+    readonly kind: "tool-call";
+    readonly step: StreamStep;
+    readonly tool: string;
+} | {
+    readonly kind: "execution-paused";
+    readonly isHeld?: boolean;
+    readonly holdReason?: HoldReason;
+    readonly pendingCount: number;
+} | {
+    readonly kind: "execution-resumed";
+    readonly reason: ResumeReason;
+} | {
+    readonly kind: "execution-ended";
+    readonly status: "finished" | "stopped" | "cancelled" | "failed";
+    readonly finish?: string;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "step-started";
+    readonly step: StepRecord;
+} | {
+    readonly kind: "step-ended";
+    readonly step: StepRecord;
+    readonly decision?: string;
+    readonly costUsd?: number;
+    readonly durationMs: number;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "tool-ended";
+    readonly step: StepRecord;
+    readonly status: ToolCallStatus;
+    readonly isResultTruncated: boolean;
+} | {
+    readonly kind: "rag-retrieved";
+    readonly step: StepRecord;
+    readonly rag: string;
+    readonly mode: "lexical" | "dense" | "hybrid";
+    readonly resultsCount: number;
+} | {
+    readonly kind: "lease-takeover";
+    readonly leaseExecutionId: string;
+    readonly token: number;
+    readonly previousToken?: number;
+    readonly holderInstanceId: string;
+    readonly reason: LeaseTakeoverReason;
+} | {
+    readonly kind: "step-handed-over";
+    readonly step: AuditEventStep;
+    readonly token: number;
+    readonly holderInstanceId: string;
+    readonly reason: HandOverReason;
+    readonly site: HandOverSite;
+} | {
+    readonly kind: "execution-steered";
+    readonly steerId: string;
+    readonly outcome: SteerOutcome;
+    readonly targetAgent?: string;
+};
 
 // @public
 export interface ExecutionTree {
@@ -2843,6 +2963,12 @@ export enum PiiKeyPurpose {
 }
 
 // @public
+export type PinnedRun = (tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+}) => Promise<boolean>;
+
+// @public
 export interface PlannedNotice {
     // (undocumented)
     readonly at: Date;
@@ -3172,6 +3298,24 @@ export const seenOf: (pause: PauseRecord) => PauseSeen;
 export function selectorKeyOf(selector: ErasureSelector): string;
 
 // @public
+export interface SequencedExecutionEvent {
+    readonly at: string;
+    // (undocumented)
+    readonly event: ExecutionTimelineEvent;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly parentExecutionId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    readonly sequence: number;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export interface SetAsideMailbox {
     // (undocumented)
     readonly pauseId: string;
@@ -3284,6 +3428,8 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    // (undocumented)
+    deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
@@ -3498,7 +3644,7 @@ export const storedKeyFactsOf: (key: EffectKey) => {
 };
 
 // @public
-export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout;
+export type StoreError = StoreError.OutcomeUnknown | StoreError.CallTimeout | StoreError.UnreadableRecord | StoreError.Mismatch | StoreError.LiveLeases | StoreError.SchemaMissing | StoreError.SchemaTooNew | StoreError.MigrationChanged | StoreError.SettingsInvalid | StoreError.DeploymentUnsupported | StoreError.DurabilityInsufficient | StoreError.CollationInvalid | StoreError.LedgerMarkMissing | StoreError.LeaseKeyConflict | StoreError.ObjectStorage | StoreError.LedgerCutoffInvalid | StoreError.LedgerEntryExpired | StoreError.LedgerEntryInvalid | StoreError.ClusterLeaseBehind | StoreError.LockTimeout | StoreError.PayloadTooLarge | StoreError.UnknownCompressionCodec;
 
 // @public
 export namespace StoreError {
@@ -3535,6 +3681,10 @@ export namespace StoreError {
         readonly operation: string;
         readonly source: StoreOutcomeSource;
     };
+    export type PayloadTooLarge = ErrorVariant<StoreErrorKind.PayloadTooLarge, "store.payload-too-large"> & {
+        readonly codec: string;
+        readonly maxDecompressedBytes: number;
+    };
     export type SchemaMissing = ErrorVariant<StoreErrorKind.SchemaMissing, "store.schema-missing">;
     export type SchemaTooNew = ErrorVariant<StoreErrorKind.SchemaTooNew, "store.schema-too-new"> & {
         readonly applied?: number | undefined;
@@ -3542,6 +3692,9 @@ export namespace StoreError {
         readonly store?: string | undefined;
     };
     export type SettingsInvalid = ErrorVariant<StoreErrorKind.SettingsInvalid, "store.settings-invalid">;
+    export type UnknownCompressionCodec = ErrorVariant<StoreErrorKind.UnknownCompressionCodec, "store.unknown-compression-codec"> & {
+        readonly codec: string;
+    };
     export type UnreadableRecord = ErrorVariant<StoreErrorKind.UnreadableRecord, "store.unreadable-record"> & {
         readonly record?: string | undefined;
         readonly ids?: string | undefined;
@@ -3573,6 +3726,8 @@ export const StoreError: FamilyConstructor<StoreError, {
     LedgerEntryInvalid: StoreError.LedgerEntryInvalid;
     ClusterLeaseBehind: StoreError.ClusterLeaseBehind;
     LockTimeout: StoreError.LockTimeout;
+    PayloadTooLarge: StoreError.PayloadTooLarge;
+    UnknownCompressionCodec: StoreError.UnknownCompressionCodec;
 }> & StoreErrorStatics;
 
 // @public
@@ -3610,11 +3765,15 @@ export enum StoreErrorKind {
     // (undocumented)
     OutcomeUnknown = "outcome-unknown",
     // (undocumented)
+    PayloadTooLarge = "payload-too-large",
+    // (undocumented)
     SchemaMissing = "schema-missing",
     // (undocumented)
     SchemaTooNew = "schema-too-new",
     // (undocumented)
     SettingsInvalid = "settings-invalid",
+    // (undocumented)
+    UnknownCompressionCodec = "unknown-compression-codec",
     // (undocumented)
     UnreadableRecord = "unreadable-record"
 }
@@ -3943,26 +4102,28 @@ export interface WrittenTree {
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "OutcomeUnknown".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "CallTimeout".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "UnreadableRecord".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "Mismatch".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LiveLeases".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "SchemaMissing".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "SchemaTooNew".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "MigrationChanged".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "SettingsInvalid".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "DeploymentUnsupported".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "DurabilityInsufficient".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "CollationInvalid".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LedgerMarkMissing".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LeaseKeyConflict".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "ObjectStorage".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LedgerCutoffInvalid".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LedgerEntryExpired".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LedgerEntryInvalid".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "ClusterLeaseBehind".
-// src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "LockTimeout".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "OutcomeUnknown".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "CallTimeout".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "UnreadableRecord".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "Mismatch".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LiveLeases".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "SchemaMissing".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "SchemaTooNew".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "MigrationChanged".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "SettingsInvalid".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "DeploymentUnsupported".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "DurabilityInsufficient".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "CollationInvalid".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LedgerMarkMissing".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LeaseKeyConflict".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "ObjectStorage".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LedgerCutoffInvalid".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LedgerEntryExpired".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LedgerEntryInvalid".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "ClusterLeaseBehind".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "LockTimeout".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "PayloadTooLarge".
+// src/core/error-families/store-error-kind.ts - (ae-undocumented) Missing documentation for "UnknownCompressionCodec".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-record.ts - (ae-undocumented) Missing documentation for "name".
@@ -4171,6 +4332,17 @@ export interface WrittenTree {
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/execution-record-status-page.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "parentExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "event".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "close".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "fingerprint".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "withoutFingerprint".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "withoutFingerprint".
@@ -4314,6 +4486,7 @@ export interface WrittenTree {
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "mirroredLeaseOf".
 // src/infrastructure/sqlite/sqlite-erase-select.ts - (ae-undocumented) Missing documentation for "roots".
 // src/infrastructure/sqlite/sqlite-erase-select.ts - (ae-undocumented) Missing documentation for "threads".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "deleteEndedTreeMetadataBefore".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "openErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "erasureJobOf".

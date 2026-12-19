@@ -18,3 +18,10 @@ export {
   HttpSecuritySchemeKind,
   type HttpSecurityScheme,
 } from "../http/http-security.js";
+
+// An execution's stream as server-sent events (#1613).
+export {
+  writeExecutionSse,
+  executionSseResponse,
+  type ExecutionSseOptions,
+} from "../http/execution-sse.js";

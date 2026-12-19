@@ -72,6 +72,8 @@ export type ComponentMeta =
         /** What the service says it does (#1459); none: pure unless the check finds a reason it must say. */
         readonly effect?: ServiceEffectClass;
         readonly reason?: string;
+        /** The file that declares it (#1620): a dry run refuses a project service that says nothing of its effect. */
+        readonly source?: string;
       };
     }
   | {

@@ -77,7 +77,7 @@ function handleGuardCall(
   scope: Scope | undefined,
   locals: Locals,
 ): void {
-  if (walk.mode === "poll" || walk.mode === "read-only") {
+  if (walk.mode === "poll" || walk.mode === "read-only" || walk.mode === "simulate") {
     const holder = thisMember(callee.expression) ?? "idempotency";
     report(walk, call, `this.${holder}.${callee.name.text}`, "writes-idempotent");
     return;
@@ -181,7 +181,7 @@ function visit(walk: Walk, node: ts.Node, scope: Scope | undefined, locals: Loca
   });
 }
 
-function runWalk(
+export function runWalk(
   project: SourceProject,
   component: SourceComponent,
   target: WalkTarget | undefined,

@@ -12,8 +12,9 @@ import {
   movedRetentionViolations,
   retentionOf,
   retentionViolations,
+  StreamRetention,
 } from "../../src/application/retention.js";
-import { hours, minutes, seconds, Ttl } from "../../src/units/index.js";
+import { hours, minutes, ms, seconds, Ttl } from "../../src/units/index.js";
 
 const CODE = "application.retention-invalid";
 const DEFAULT_HINT =
@@ -39,7 +40,11 @@ describe("#1366: the retentions with their defaults", () => {
       costLedgerEntries: hours(4),
     };
 
-    expect(retentionOf(given)).toEqual(given);
+    expect(retentionOf(given)).toEqual({
+      ...given,
+      sweepBudgetPerTick: DEFAULT_RETENTION.sweepBudgetPerTick,
+      maxStreamEventsPerTree: 10_000,
+    });
   });
 
   it("idleThreadTtl (#1030) is kept only as a duration: Ttl.Forever, its default, leaves it unset", () => {
@@ -98,8 +103,52 @@ describe("#1366: the retentions with their defaults", () => {
       executionRecordRetention: hours(2),
       auditLogRetention: DEFAULT_RETENTION.auditLog,
       ledgerEntryRetention: DEFAULT_RETENTION.costLedgerEntries,
+      sweepBudgetPerTick: DEFAULT_RETENTION.sweepBudgetPerTick,
+      maxStreamEventsPerTree: 10_000,
     });
     expect(Object.keys(none)).not.toContain("executionRecordRetention");
+  });
+});
+
+describe("#1613: the execution stream's retentions", () => {
+  it("executionStream is opt-in: unset records nothing; a duration or WhenTreeEnds is kept and read by the sweep's names", () => {
+    expect(Object.keys(retentionOf(undefined))).not.toContain("executionStream");
+    expect(retentionOf({ executionStream: hours(1) }).executionStream).toBe(hours(1));
+    expect(retentionOf({ executionStream: StreamRetention.WhenTreeEnds }).executionStream).toBe(
+      StreamRetention.WhenTreeEnds,
+    );
+    expect(
+      assembledRetentionsOf(retentionOf({ executionStream: hours(1) })).executionStreamRetention,
+    ).toBe(hours(1));
+    expect(Object.keys(assembledRetentionsOf(retentionOf(undefined)))).not.toContain(
+      "executionStreamRetention",
+    );
+    expect(retentionViolations("app", { executionStream: StreamRetention.WhenTreeEnds })).toEqual(
+      [],
+    );
+    expect(retentionViolations("app", { executionStream: hours(1) })).toEqual([]);
+  });
+
+  it("executionStream is no zero, no Ttl.None and no Ttl.Forever: a positive duration or WhenTreeEnds", () => {
+    for (const value of [0, Ttl.None, Ttl.Forever, "never"])
+      expect(messagesOf("app", { executionStream: value })).toHaveLength(1);
+    expect(messagesOf("app", { executionStream: 0 })).toEqual([
+      `its retention.executionStream is 0, not a positive duration — ${hint("executionStream")}`,
+    ]);
+  });
+
+  it("maxStreamEventsPerTree is a whole number from 100 to 100,000, 10,000 when not given", () => {
+    expect(retentionOf({ maxStreamEventsPerTree: 250 }).maxStreamEventsPerTree).toBe(250);
+    expect(assembledRetentionsOf(retentionOf(undefined)).maxStreamEventsPerTree).toBe(10_000);
+    for (const ok of [100, 100_000, 5000])
+      expect(retentionViolations("app", { maxStreamEventsPerTree: ok })).toEqual([]);
+    for (const bad of [99, 100_001, 1.5, 100.5, "many", "500", -5, Number.NaN])
+      expect(messagesOf("app", { maxStreamEventsPerTree: bad })).toEqual([
+        expect.stringContaining("its retention.maxStreamEventsPerTree is "),
+      ]);
+    expect(messagesOf("app", { maxStreamEventsPerTree: 99 })).toEqual([
+      `its retention.maxStreamEventsPerTree is 99, not a whole number from 100 to 100000 — ${hint("maxStreamEventsPerTree")}`,
+    ]);
   });
 });
 
@@ -179,7 +228,7 @@ describe("#1366: what a retention may not be", () => {
         pauseRecords: -1,
       }),
     ).toEqual([
-      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow) — ${DEFAULT_HINT}`,
+      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree) — ${DEFAULT_HINT}`,
       `its retention.leaseEvents is renamed: the audit log's rows are kept for retention.auditLog — ${DEFAULT_HINT}`,
       `its retention.meshAnswers is renamed: how long a trusted request's answer is kept is @Mesh({ deduplicationTtl }) — ${DEFAULT_HINT}`,
       `its retention.pauseRecords is -1, not a positive duration — ${hint("pauseRecords")}`,
@@ -242,5 +291,49 @@ describe("#1366: an option of before #834", () => {
     expect(movedRetentionViolations("desk", { pauseRecords: null, costLedgerEntries: 4 })).toEqual(
       [],
     );
+  });
+});
+
+describe("#1661: runTtl and sweepBudgetPerTick", () => {
+  it("runTtl is a duration, Ttl.None or Ttl.Forever; idleThreadTtl, its older name, answers where it is not set", () => {
+    expect(retentionOf({ runTtl: Ttl.None }).runTtl).toBe(Ttl.None);
+    expect(retentionOf({ runTtl: hours(1), idleThreadTtl: hours(2) }).runTtl).toBe(hours(1));
+    expect(retentionOf({ idleThreadTtl: hours(2) }).runTtl).toBe(hours(2));
+    expect(Object.keys(retentionOf({}))).not.toContain("runTtl");
+    for (const runTtl of [hours(1), Ttl.None, Ttl.Forever])
+      expect(retentionViolations("app", { runTtl })).toEqual([]);
+  });
+
+  it("sweepBudgetPerTick is from 100 ms to 10 s, and nothing else", () => {
+    for (const ok of [ms(100), seconds(2), seconds(10)])
+      expect(retentionViolations("app", { sweepBudgetPerTick: ok })).toEqual([]);
+    for (const bad of [ms(99), ms(10_001), Number.NaN, 0, -5])
+      expect(
+        retentionViolations("app", { sweepBudgetPerTick: bad as never }).map(
+          ({ message }) => message,
+        )[0],
+      ).toContain("retention.sweepBudgetPerTick");
+  });
+
+  it("the words of a sweep budget out of range say its figure and the range", () => {
+    expect(messagesOf("app", { sweepBudgetPerTick: ms(99) })).toEqual([
+      `its retention.sweepBudgetPerTick is 99 ms, outside 100 ms to 10000 ms — ${hint("sweepBudgetPerTick")}`,
+    ]);
+  });
+
+  it("Ttl.None is for runTtl alone, and a number is checked by its own field's rule, not the sweep's", () => {
+    expect(retentionViolations("app", { runTtl: Ttl.None })).toEqual([]);
+    expect(messagesOf("app", { auditLog: Ttl.None as never })).toHaveLength(1);
+    expect(messagesOf("app", { runTtl: "soon" as never })).toHaveLength(1);
+    expect(messagesOf("app", { auditLog: -5 as never })).toHaveLength(1);
+    expect(messagesOf("app", { auditLog: hours(2) })).toEqual([]);
+    expect(messagesOf("app", { auditLog: -5 as never })[0]).not.toContain("outside");
+    expect(messagesOf("app", { sweepBudgetPerTick: ms(99) })[0]).toContain("outside");
+    expect(messagesOf("app", { sweepBudgetPerTick: "soon" as never })[0]).not.toContain("outside");
+  });
+
+  it("a runTtl given reaches the assembled retentions, and none given leaves no key", () => {
+    expect(assembledRetentionsOf(retentionOf({ runTtl: hours(3) })).runTtl).toBe(hours(3));
+    expect(Object.keys(assembledRetentionsOf(retentionOf({})))).not.toContain("runTtl");
   });
 });

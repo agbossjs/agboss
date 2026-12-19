@@ -13,7 +13,7 @@ import { WorkflowStartTextDto } from "../../src/dto/index.js";
 import { onStart } from "../helpers/flow.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { testUnit, testWith } from "../../src/testing/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, days } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { resetRecovery } from "../infrastructure/fixtures/recovery.workflow.js";
 import {
@@ -131,6 +131,7 @@ describe("#505 AC4: an operator reads a stored result masked", () => {
 @Workflow({
   name: "masked-charge-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(MaskedChargeWorkflowStart).toAction(ChargeOrderAction).toFinish(ChargedWorkflowFinish),

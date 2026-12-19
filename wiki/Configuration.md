@@ -167,6 +167,17 @@ prompt-injection-guardrail has no model and no modelProvider — set model or de
 `@Workflow({ historyTtl })` is required (#1318): a duration such as `days(90)`, `Ttl.Forever` or `Ttl.None`; a workflow
 without it is `[limits.history-ttl-required]`.
 
+`@Workflow({ runTtl })` is required of a workflow with no `@Memory` (#1661): how long its finished runs, and the rows of its tree
+that nothing else keeps (its lease, fence, execution ids and build identity), stay in the `@DatabaseStorage` — a duration such
+as `days(7)`, `Ttl.None` (the run's record goes with its tree; its metadata after the lease's safety grace) or an explicit
+`Ttl.Forever`. It may be set for the whole application by `@Application({ retention: { runTtl } })`; a workflow that has
+neither and no `@Memory` is `[limits.run-ttl-required]`, an invalid value `[limits.run-ttl-invalid]`, `Ttl.None` beside a
+`@Memory` `[limits.run-ttl-conflicts-with-memory]` (the memory's own `ttl` decides how long its thread stays). `Ttl.Forever`
+with no memory, or a memory that keeps its threads and every turn for ever (`@Memory({ ttl: Ttl.Forever, maxKeptTurns:
+Ttl.Forever })`), is the warning `[retention.unbounded-storage]` (an error under `language: { warnings: error }`): every run
+adds rows that nothing removes. A workflow with no `@Memory` stores a short descriptor in `Turn.task`
+(`start <name> [stateless]`) instead of its start input, since nothing reads it.
+
 `@Workflow({ executionLimits: { maxSteps } })` — visits of agents and routers in one execution (default (agents +
 routers) × 3, checked at assembly: `[limits.max-steps-too-low]`, `[limits.branch-exceeds-max-steps]`,
 `[limits.max-steps-unused]`, `[limits.max-steps-below-worst-case]` (an error since 0.1.2) — #643, [FinOps](FinOps)); `maxVisits` on a router or an agent — its visits in one execution.
@@ -314,7 +325,7 @@ the application's `Clock`:
 
 <!-- snippet-context
 import { Application } from "@agboss/core";
-import { hours, minutes } from "@agboss/core/units";
+import { days, hours, minutes, seconds } from "@agboss/core/units";
 export class ClaimsWorkflow {} // a @Workflow of its own
 -->
 
@@ -330,10 +341,22 @@ export class ClaimsWorkflow {} // a @Workflow of its own
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))
     idleThreadTtl: hours(24 * 90), // a memory thread idle this long, where its workflow has no @Memory of its own (default Ttl.Forever)
     fullPayloadGraceWindow: hours(72), // strip unflagged heavy payloads of ended execution records after 72 h (opt-in; default Ttl.Forever, #865)
+    runTtl: days(7), // a workflow with no @Memory and no runTtl of its own (#1661; the older idleThreadTtl names the duration form)
+    sweepBudgetPerTick: seconds(2), // how long one look of the 30 s sweep keeps draining rows past their retention (100 ms to 10 s, default 2 s)
+    executionStream: hours(1), // record each tree's stream for app.watchExecution, kept this long once it ended (opt-in; unset: nothing recorded, #1613)
   },
 })
 export class ClaimsApplication {}
 ```
+
+`executionStream` also takes `StreamRetention.WhenTreeEnds` (removed as the tree ends) and turns the recording on, with
+`maxStreamEventsPerTree` (a whole number from 100 to 100,000, default 10,000) its ring buffer ([Observability](Observability#the-execution-stream-1613)).
+The sweep drains the rows past their retention in batches (250 ended trees, 100 idle threads of a workflow, 500 payloads), asking
+again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
+spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry
+retentions (never less than two leases), its lease row and its build identity are removed — never while the tree is held or
+live, never an erased tree. Its fence row (the owner and thread keys, the `erased_at` tombstone) and its execution ids stay: they
+are how `eraseData` by owner, thread or tenant finds a tree's data, which other stores may still hold.
 
 Each is a positive, finite duration (`idleThreadTtl` and `fullPayloadGraceWindow` may also be `Ttl.Forever`, their default: a workflow's own
 `@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are

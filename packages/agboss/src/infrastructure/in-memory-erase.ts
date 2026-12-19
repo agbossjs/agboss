@@ -120,6 +120,25 @@ export function erasedHistory(database: InMemoryDatabase, scope: ErasureScope): 
   return { ...none(), erased: { execution_history: erased } };
 }
 
+/** The execution streams (#1613): a head and its events go together, so the two counts are the one. */
+export function erasedExecutionStreams(
+  database: InMemoryDatabase,
+  scope: ErasureScope,
+): StoreErasure {
+  const isIn = inScopeOf(database, scope);
+  const gone = [...database.executionStreams].filter(([, stream]) => isIn(stream.key));
+  for (const [key] of gone) {
+    database.executionStreams.delete(key);
+    // a reader waiting on the tree learns it was erased: its next read is refused
+    for (const wake of database.executionStreamWatchers.get(key) ?? []) wake();
+  }
+  const events = gone.reduce((sum, [, stream]) => sum + stream.events.length, 0);
+  return {
+    ...none(),
+    erased: { execution_stream_heads: gone.length, execution_stream_events: events },
+  };
+}
+
 /** The queued children. */
 export function erasedChildQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
   const isIn = inScopeOf(database, scope);

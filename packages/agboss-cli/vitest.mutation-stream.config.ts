@@ -21,6 +21,7 @@ export default defineConfig({
     include: [
       "tests/cli/run-answer.test.ts",
       "tests/cli/run-pause.test.ts",
+      "tests/cli/run-dry-run.test.ts",
       "tests/cli/run-headless-pause.test.ts",
       "tests/cli/run-headless-units.test.ts",
       "tests/cli/run-headless-refusals.test.ts",

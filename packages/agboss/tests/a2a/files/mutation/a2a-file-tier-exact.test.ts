@@ -14,7 +14,7 @@ import { WorkflowFinish } from "../../../../src/flow/decorators/workflow-finish.
 import { WorkflowStart } from "../../../../src/flow/decorators/workflow-start.js";
 import { listOf, oneOf } from "../../../../src/flow/dto-wrappers.js";
 import { FilePolicy } from "../../../../src/files/file-policy.js";
-import { hours, minutes, Ttl, type Bytes, seconds } from "../../../../src/units/index.js";
+import { hours, minutes, Ttl, type Bytes, seconds, days } from "../../../../src/units/index.js";
 import { onStart, toFinish } from "../../../helpers/flow.js";
 
 class TextOnlyDto {
@@ -64,6 +64,7 @@ class ExactPolicy {}
 @Workflow({
   name: "tier-exact-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   filePolicy: ExactPolicy,
   flow: [
@@ -77,6 +78,7 @@ class ExactWorkflow {}
 @Workflow({
   name: "tier-exact-lists-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(ExactStart).toFinish(ExactListFinish)],
 })

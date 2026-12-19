@@ -11,7 +11,7 @@ import {
   type Tracked,
   Ttl,
 } from "../../../../src/index.js";
-import { hours, seconds } from "../../../../src/units/index.js";
+import { hours, seconds, days } from "../../../../src/units/index.js";
 import { onStart } from "../../../helpers/flow.js";
 
 /**
@@ -132,7 +132,7 @@ export class TaskDoneWorkflowFinish {}
 @Workflow({
   name: "task-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(TaskWorkflowStart)
     .toAction(WorkAction)
     .toFinish(TaskDoneWorkflowFinish)],

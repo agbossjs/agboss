@@ -41,7 +41,7 @@ import {
 } from "../fixtures/support.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, days } from "../../../src/units/index.js";
 
 /** The path scope (#270 AC4) on the data-flow engine (#272 S10). */
 
@@ -49,6 +49,7 @@ import { seconds } from "../../../src/units/index.js";
   defaults: { models: { maxTokens: 1000 } },
   name: "overwrite-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -76,6 +77,7 @@ class DraftsKitAgent {}
   defaults: { models: { maxTokens: 1000 } },
   name: "list-is-not-single-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -120,6 +122,7 @@ class StrictRouter {}
   defaults: { models: { maxTokens: 1000 } },
   name: "witness-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(SupportWorkflowStart)
@@ -166,6 +169,7 @@ class ContractWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "contract-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(ContractWorkflowStart).toAgent(ContractSummaryAgent).toFinish(ContractWorkflowFinish),
@@ -219,6 +223,7 @@ class WideWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "wide-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [onStart(WideWorkflowStart).toAction(WideAction).toFinish(WideWorkflowFinish)],
 })
@@ -278,6 +283,7 @@ class ScreenedWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "screen-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)
@@ -292,6 +298,7 @@ class ScreenWorkflow {}
   defaults: { models: { maxTokens: 1000 } },
   name: "filtered-screen-workflow",
   version: "1.0.0",
+  runTtl: days(7),
   historyTtl: Ttl.Forever,
   flow: [
     onStart(KitWorkflowStart)

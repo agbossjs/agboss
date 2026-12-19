@@ -24,6 +24,15 @@ const tenantIdOf = (options: unknown): unknown =>
 /** What the gate refuses a call for: the operation, and the tenant it names. */
 type Need = (operation: TenantOperation, named: unknown) => void;
 
+/** `app.simulate` (#1620) is an execution as far as the tenant goes. */
+const simulateOf = (app: AnyTenantApp, need: Need): Pick<AnyTenantApp, "simulate"> => ({
+  simulate: async (start, input, ...options) => {
+    const given = options[0] as { readonly tenant?: unknown } | undefined;
+    need(TenantOperation.Execute, tenantIdOfValues(given?.tenant));
+    return app.simulate(start, input, ...options);
+  },
+});
+
 /** The calls of `app` on one thing, gated. */
 const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
   execute: async (start, input, ...options) => {
@@ -131,6 +140,11 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));
     return app.auditLogOf(tree);
   },
+  // an iterable: the tenant is checked when the first event is asked for, as a rejection of that read
+  watchExecution: async function* (rootExecutionId, options) {
+    need(TenantOperation.WatchExecution, tenantIdOf(options));
+    yield* app.watchExecution(rootExecutionId, options);
+  },
   outboundCallsOf: async (tree) => {
     need(TenantOperation.OutboundCallsOf, tenantIdOf(tree));
     return app.outboundCallsOf(tree);
@@ -150,6 +164,7 @@ export function tenantGated(tenanted: boolean, app: AnyTenantApp): AnyTenantApp 
   return {
     ...app,
     ...pointCallsOf(app, need),
+    ...simulateOf(app, need),
     ...steerOf(app, need),
     ...readsOf(app, need),
     ...intakeOf(app, need),

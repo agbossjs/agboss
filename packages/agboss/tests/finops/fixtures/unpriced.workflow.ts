@@ -10,7 +10,7 @@ import {
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { Application } from "../../../src/application/application.js";
 import { ModelCost, ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds, minutes } from "../../../src/units/index.js";
+import { seconds, minutes, days } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 
@@ -81,7 +81,7 @@ const defaults = { actions: { timeout: seconds(30) }, models: { temperature: 0, 
 @Workflow({
   name: "unpriced-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(UnpricedStart)
     .toAgent(FreeAgent)
     .toFinish(UnpricedFinish)],
@@ -93,7 +93,7 @@ export class UnpricedWorkflow {}
 @Workflow({
   name: "paid-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(PaidStart)
     .toAgent(PaidAgent)
     .toFinish(PaidFinish)],

@@ -373,6 +373,10 @@ kubectl apply -f deployment.yaml   # the new image, replicas: N
 
 With Helm, run the Job as a release of its own (or a pipeline step) between a scale-to-zero and the
 chart's upgrade; with Argo CD, a sync wave that sets the replicas to zero before the migration Job.
+`agboss db check --online-only` (#1624) is the hook's gate: it exits 0 when every pending step is `online-safe` — the previous
+build can run beside the migration — and 6 (`db.stop-required`) when one needs the instances stopped, so the pipeline picks
+stop → migrate → deploy or a rolling upgrade from the schema itself; `agboss db status --json` lists the steps and their safety,
+and `agboss db migrate` is the Job's command (`agboss migrate db` still works, with a deprecation warning).
 A `pre-upgrade` / `PreSync` hook stays right for an upgrade that changes no schema: `migrate` prints
 `nothing to apply` and exits 0. What `migrate` can check is the leases of running executions (it refuses with
 `StoreError.LiveLeases` — thrown by the store package as `PostgresLiveLeasesError` / `MongoLiveLeasesError`; `--allow-live-leases` overrides); an idle

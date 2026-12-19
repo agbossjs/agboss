@@ -9,6 +9,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { ChargeResultDto } from "./credit-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #1271b — a router that names the finish and the agent declared BELOW it: the thunk `() => Target`
@@ -73,7 +74,7 @@ const desk = onStart(LazyWorkflowStart)
   defaults: { models: { maxTokens: 1000 } },
   name: "lazy-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     desk
       .onRoute(toAgent(LazyIntakeAgent)

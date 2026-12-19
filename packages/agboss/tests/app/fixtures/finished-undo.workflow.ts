@@ -16,7 +16,7 @@ import { RecordingLogger } from "../../helpers/log.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { GatedItemAction, YieldLog } from "./remote-child-yield.workflow.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
-import { seconds, hours } from "../../../src/units/index.js";
+import { seconds, hours, days } from "../../../src/units/index.js";
 
 /**
  * #520 acceptance — a compensated `AnyWorker` child: it books its item (undone by a cancel), then
@@ -110,7 +110,7 @@ export class UndoChildWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "undo-child-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UndoChildWorkflowStart)
       .toAction(BookItemAction)
@@ -138,7 +138,7 @@ export class UndoOneWorkflowFinish {}
 @Workflow({
   name: "undo-one-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(UndoOneWorkflowStart)
       .toWorkflow(UndoChildWorkflow)

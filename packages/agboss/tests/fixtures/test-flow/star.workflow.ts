@@ -9,6 +9,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestAnswer, TestChat, testPaths } from "./test.flow.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { PricedTestModelProvider } from "../priced-test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * The star test workflow (tests/fixtures/test-flow): chat → main-router ("test/router", a chat
@@ -18,7 +19,7 @@ import { PricedTestModelProvider } from "../priced-test-model-provider.js";
   name: "test-bundle-workflow",
   modelProvider: PricedTestModelProvider,
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: testPaths,
   defaults: {
     models: { temperature: 0, maxTokens: 1000, cache: true },
@@ -64,7 +65,7 @@ export function toolWorkflowOf(options: ToolWorkflowOptions): Class {
     name: "tools-workflow",
     modelProvider: PricedTestModelProvider,
     version: "1.0.0",
-    historyTtl: Ttl.Forever,
+    runTtl: days(7), historyTtl: Ttl.Forever,
     flow: [onStart(TestChat)
       .toAgent(ToolAlpha)
       .toFinish(TestAnswer)],

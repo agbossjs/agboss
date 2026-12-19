@@ -16,6 +16,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { days } from "../../../src/units/index.js";
 
 /**
  * #727 — a takeover in the middle of an agent's loop on a child on any instance: the loop's first
@@ -97,7 +98,7 @@ export class LoopPaidWorkflowFinish {}
   placement: ChildPlacement.AnyWorker,
   name: "loop-pay-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [onStart(LoopPayWorkflowStart)
     .toAgent(LoopPayAgent)
     .toFinish(LoopPaidWorkflowFinish)],
@@ -114,7 +115,7 @@ export class LoopParentWorkflowFinish {}
   defaults: { models: { maxTokens: 1000 } },
   name: "loop-parent-workflow",
   version: "1.0.0",
-  historyTtl: Ttl.Forever,
+  runTtl: days(7), historyTtl: Ttl.Forever,
   flow: [
     onStart(LoopParentWorkflowStart)
       .toWorkflow(LoopPayWorkflow)

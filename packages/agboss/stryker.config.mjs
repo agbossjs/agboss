@@ -2,6 +2,7 @@ import process from "node:process";
 import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
+import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -9,6 +10,7 @@ import * as expectations from "../../scripts/stryker-ranges-expectations.mjs";
 import * as models from "../../scripts/stryker-ranges-models.mjs";
 import * as gemini from "../../scripts/stryker-ranges-gemini.mjs";
 import * as embeddings from "../../scripts/stryker-ranges-embeddings.mjs";
+import * as compression from "../../scripts/stryker-ranges-compression.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -74,6 +76,8 @@ export const SHARDS = {
   resume: ranges.resumeShard(),
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
+  // #1620: a dry run answers every write instead of making it; the seam list that fails closed
+  "dry-run": dryRun.dryRunShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
@@ -101,6 +105,20 @@ export const SHARDS = {
       "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
       "src/pii/masked-logger.ts",
       "src/pii/detector-timeout.ts",
+    ],
+  },
+  // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
+  "execution-stream": {
+    configFile: "vitest.mutation-execution-stream.config.ts",
+    mutate: [
+      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository,sqlite/sqlite-execution-stream-rows}.ts",
+      "src/app/{watch-execution,execution-stream-view,stream-recorder,stream-recording,stream-observer}.ts",
+      "src/infrastructure/retention-streams.ts",
+      "src/application/stream-recording-setup.ts",
+      "src/application/retention-stream.ts",
+      "src/application/instance-watch.ts",
+      "src/run/stream/{stream-observability-masker,stream-mask-window}.ts",
+      "src/http/{execution-sse-frames,execution-sse-serve}.ts",
     ],
   },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
@@ -134,6 +152,8 @@ export const SHARDS = {
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
   erasure: ranges.erasureShard(),
+  // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
+  "storage-compression": compression.storageCompressionShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
   // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it

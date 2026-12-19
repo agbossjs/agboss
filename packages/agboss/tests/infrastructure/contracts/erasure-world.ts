@@ -22,6 +22,7 @@ import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure
 import { SqliteExecutionHistoryRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { SqliteExecutionRecordRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-record.repository.js";
+import { SqliteExecutionStreamRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
 import { SqliteExecutionTreeRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-tree.repository.js";
 import { SqliteFencedEffectRepository } from "../../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 import { SqliteMeshRequestRepository } from "../../../src/infrastructure/sqlite/sqlite-mesh-request.repository.js";
@@ -111,6 +112,7 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           executionHistory: new SqliteExecutionHistoryRepository(connection),
           childQueue: new SqliteChildExecutionQueueRepository(connection, clock, application),
           rootQueue: new SqliteRootExecutionQueueRepository(connection, clock, application),
+          executionStreams: new SqliteExecutionStreamRepository(connection),
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
         },

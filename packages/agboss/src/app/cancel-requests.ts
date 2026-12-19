@@ -20,6 +20,8 @@ import { treeOf, WITHOUT_RECOVERY_KEY } from "./tree-ends.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
 import { rootTakeOf } from "./execution-leases.js";
 import { recordEndedOf } from "./recovery-pass.js";
+import { ExecutionLeaseLostError } from "./lease-lost.js";
+import { isFencedHolder } from "./fenced-holder.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
 import type { CancelWatch } from "./cancel-watch.js";
@@ -165,8 +167,31 @@ export async function endIfCancelledAtRest(
 ): Promise<ExecutionOutput | undefined> {
   const { result, watch, lease, undo } = rest;
   if (result.status !== ExecutionStatus.Paused || !(await watch.isRequested())) return undefined;
-  const ended = await endCancelled(parts, state, lease, undo);
+  // #1694: a holder whose token a pause or a hold fenced (it is parking) undoes nothing under it —
+  // every write of its undo would be refused as the pause: the tree ends on a lease taken anew
+  const ended = (await isFencedHolder(parts.leases, treeOf(state), lease.token, true))
+    ? await endedAnew(parts, state, lease, undo)
+    : await endCancelled(parts, state, lease, undo);
   if (ended instanceof Error) throw ended;
+  return ended;
+}
+
+/**
+ * A parking holder's tree with a request, ended on a lease taken anew (#1341c, #1694): at a token
+ * above the fence, which its own token is under — the stale step stays fenced, the undo is not. Its
+ * own lease is released first, then the tree's is waited for: an instance that ended the tree
+ * meanwhile forgot its checkpoint with it, so the end here undoes nothing again. A take that gives
+ * no lease hands the tree over (`ExecutionLeaseLostError`).
+ */
+export async function endedAnew(
+  parts: CancelParts,
+  state: TreeState,
+  held: Pick<HeldExecutionLease, "release">,
+  undo?: EndedTreeUndo,
+): Promise<ExecutionOutput | Error> {
+  await held.release();
+  const ended = await endHeld(parts, state, undefined, undo);
+  if (ended === undefined) throw new ExecutionLeaseLostError({ rootExecutionId: state.runId });
   return ended;
 }
 
@@ -184,6 +209,7 @@ export async function endHeld(
   parts: CancelParts,
   state: TreeState,
   sweep?: SweptRoot,
+  undo?: EndedTreeUndo,
 ): Promise<ExecutionOutput | Error | undefined> {
   const tree = treeOf(state);
   const isWaiting = sweep === undefined;
@@ -198,7 +224,7 @@ export async function endHeld(
     : await parts.leases.tryHold(tree, take);
   if (lease === undefined) return undefined;
   try {
-    return await endCancelled(parts, state, lease);
+    return await endCancelled(parts, state, lease, undo);
   } finally {
     await lease.release();
   }

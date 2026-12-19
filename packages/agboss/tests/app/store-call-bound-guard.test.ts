@@ -108,6 +108,7 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
       "compactPayloadsBefore",
       "deleteByMadeAtBefore",
       "deleteByResolvedAtBefore",
+      "deleteEndedTreeMetadataBefore",
       "deleteExpired",
       "deleteExpiredBefore",
     ]);
