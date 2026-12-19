@@ -27,6 +27,8 @@ import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
 import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
+import type { DryRunHost } from "./dry-run-host.js";
+import { dryRunCallsOf } from "./dry-run-execute.js";
 import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
@@ -70,6 +72,8 @@ export interface InstanceSurface
   readonly outboundCalls: OutboundCallRepository;
   /** `app.executionExpectations` (#1550): the instance's window of ended executions. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** What answers a dry run (#1620): its stores' overlays; absent for an instance that has none. */
+  readonly dryRun?: DryRunHost | undefined;
   /** The instance's log pipeline (#1610): `app.flushLogs()`, and what a call settles before it returns. */
   readonly logs?: LogPipeline | undefined;
 }
@@ -151,8 +155,7 @@ export function composeApp(
     // the start a plain text goes to: the first listed workflow's that has one
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
-    execute: async (start, input, ...options) =>
-      settled(async () => (starts.get(start) ?? first).app.execute(start, input, ...options)),
+    ...dryRunCallsOf(surface, (start) => (starts.get(start) ?? first).app, settled),
     resume: async (request, options) =>
       settled(async () =>
         (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
@@ -191,6 +194,8 @@ export interface InstanceAppParts extends InstanceParts {
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
   readonly build?: StartedBuild | undefined;
+  /** What answers a dry run (#1620). */
+  readonly dryRun?: DryRunHost | undefined;
   /** The instance's window of ended executions (#1550). */
   readonly expectations?: ExpectationRecorder | undefined;
 }
@@ -211,6 +216,7 @@ export function instanceAppOf(
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    dryRun: parts.dryRun,
     logs: parts.logs,
     ...infrastructure,
   };

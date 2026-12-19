@@ -1,4 +1,5 @@
 import { expectationsProbeOf } from "./test-app-expectations.js";
+import { simulatesOf } from "./test-app-simulate.js";
 import { rememberExecutionControl } from "../app/execution-control.js";
 import { LeaseGate, rememberLeaseGate } from "./leases.js";
 import type { BuiltApplication } from "../application/create-app.js";
@@ -36,6 +37,7 @@ import { watchOf } from "./test-app-watch.js";
 export interface TestApp extends Pick<
   AnyTenantApp,
   | "execute"
+  | "simulate"
   | "resume"
   | "setPauseTimeout"
   | "reassignPause"
@@ -194,6 +196,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     clock: environment.clock,
     settings: settingsOf(environment),
     ...runsOf(environment, built),
+    ...simulatesOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
     watchExecution: watchOf(probed),

@@ -114,6 +114,7 @@ export interface EffectFinding {
     | "effect.ambient-io"
     | "effect.read-only-kind"
     | "effect.read-only-reaches-write"
+    | "effect.simulate-writes"
     | "effect.unprotected-write";
   readonly component: SourceComponent;
   readonly file: string;

@@ -19,6 +19,7 @@ import { EXECUTION_LEASE } from "./lease-fence.js";
 import type { IdempotencyRunOptions } from "./idempotency-types.js";
 import { boundedWork } from "./idempotency-work.js";
 import { callKeyIn } from "./idempotency-keys.js";
+import { dryFenced, dryRunOnce, drySendOnce } from "./dry-run-seams.js";
 import { assertNotNested, assertOutsideRunOnce, inRunOnce } from "./idempotency-scope.js";
 import { checkedRecovery } from "./outbound-call-contract.js";
 import { expiryOf, type LiveCall } from "./outbound-call-parts.js";
@@ -45,6 +46,16 @@ const DEFAULT_RUN_TIMEOUT: Milliseconds = seconds(15);
 
 /** The default largest request or result of a call: 64 KB. */
 const DEFAULT_PAYLOAD_SIZE: Bytes = kilobytes(64);
+
+/** The `operation` (the call's name) and the payload bound (`kilobytes(64)`) of a call that names none. */
+const sendDefaultsOf = (options: {
+  readonly name: string;
+  readonly operation?: string | undefined;
+  readonly maxPayloadSize?: Bytes | undefined;
+}): { readonly operation: string; readonly maxPayloadSize: Bytes } => ({
+  operation: options.operation ?? options.name,
+  maxPayloadSize: options.maxPayloadSize ?? DEFAULT_PAYLOAD_SIZE,
+});
 
 /** A refusal of the call's own options, before anything is recorded or run. */
 function refused(method: string, problem: string): ConfigError.Option {
@@ -118,6 +129,9 @@ export class Idempotency {
     assertNotNested(name);
     assertNoEffectScope(`Idempotency.runOnce "${name}"`);
     const context = liveExecutionContextOf(undefined, "Idempotency");
+    // #1620: a dry run answers the call itself — `execute` never runs, no key reaches a store
+    const dryRun = dryRunOnce<TResult>(name, key, options.simulate);
+    if (dryRun !== undefined) return dryRun;
     const expiresAt = expiryOf(this.clock, ttl);
     const parts = { ...options, key, expiresAt, maxResultSize };
     const effectKey = callKeyIn(context, name, parts, "runOnce");
@@ -137,11 +151,18 @@ export class Idempotency {
    * value unless the target checks a version or an ETag. In `fn` only a `writes-idempotent` service
    * may write (the effect guard).
    */
-  async fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult): Promise<TResult> {
+  async fenced<TResult>(
+    name: string,
+    fn: () => Promise<TResult> | TResult,
+    options?: { readonly simulate?: () => Promise<TResult> | TResult },
+  ): Promise<TResult> {
     assertNoEffectScope(`Idempotency.fenced "${name}"`);
     if (typeof fn !== "function") throw refused("fenced", "fn is not a function");
     const context = liveExecutionContextOf(undefined, "Idempotency");
     context.signal.throwIfAborted();
+    // #1620: a dry run answers the call itself — `fn` never runs
+    const dryRun = dryFenced<TResult>(name, options?.simulate);
+    if (dryRun !== undefined) return dryRun;
     // Stryker disable next-line OptionalChaining: equivalent: context.signal above already threw ExecutionContextUnavailableError when no frame is open
     const lease = currentFrame()?.execution.lease;
     await lease?.renewNow();
@@ -166,8 +187,7 @@ export class Idempotency {
     const { name, key, target, request, timeout, ttl, send, recovery, isDefiniteFailure } = options;
     assertOutsideRunOnce(`Idempotency.sendOnce "${name}"`);
     assertNoEffectScope(`Idempotency.sendOnce "${name}"`);
-    const operation = options.operation ?? name;
-    const maxPayloadSize = options.maxPayloadSize ?? DEFAULT_PAYLOAD_SIZE;
+    const { operation, maxPayloadSize } = sendDefaultsOf(options);
     const timeoutProblem = timeoutProblemOf(timeout);
     if (timeoutProblem !== undefined) throw refused("sendOnce", timeoutProblem);
     const ttlProblem = ttl === Ttl.Forever ? undefined : ttlProblemOf(ttl, true);
@@ -177,6 +197,9 @@ export class Idempotency {
       throw refused("sendOnce", "target is not a name");
     const checked = checkedRecovery(name, recovery, { timeout, ttl });
     const context = liveExecutionContextOf(undefined, "Idempotency");
+    // #1620: a dry run answers the call itself — `send` never runs, no intent reaches a store
+    const dryRun = drySendOnce(options);
+    if (dryRun !== undefined) return dryRun;
     // the scope's mark lives as long as the longest ttl written under it (`null`: for good)
     const expiresAt = expiryOf(this.clock, ttl);
     // Stryker disable next-line StringLiteral: equivalent: the method names the call in the refusal of a fingerprint with no key, and this call passes no fingerprint
