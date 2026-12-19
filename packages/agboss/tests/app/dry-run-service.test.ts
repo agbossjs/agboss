@@ -376,13 +376,13 @@ describe("#1620 AC1 the backstop: an undeclared service refuses its calls in a d
 
     refusedUnderDryRun(wide);
 
-    expect(wide.poke).toBe(double);
+    expect(Reflect.get(wide, "poke")).toBe(double);
     expect(inRun(() => wide.poke())).toBe("double");
     expect(double.mock.calls).toHaveLength(1);
     expect(() => inRun(() => wide.inherited())).toThrow(SimulationError.Refused);
   });
 
-  it("AC1: a service whose prototypes end in no Object is wrapped as any other", () => {
+  it("AC1: a service whose prototypes end in no Object is wrapped like the rest", () => {
     @Injectable()
     class Orphan {
       poke(): string {
