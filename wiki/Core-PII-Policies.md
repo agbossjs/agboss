@@ -24,6 +24,17 @@ would change (at any depth, a question id or a choice's option too) refuses the 
 (`PiiError.Refused`), and an image's `detail` other than `auto`, `low` or `high` is refused as an
 unknown shape.
 
+What `Embeddings.embed` sends reads through the same policies (#1713): those of the agent whose tool embeds,
+or, for an `@Action`, its undo, or a service either calls, the workflow's with the application's (an
+action belongs to no agent). Every value is its kind's placeholder (`<email>`), never a run's token, so the
+same text masks to the same input in every run and on every instance: what one run indexes, a later run's
+query finds. A detector that fails or times out refuses the call, a block rule refuses it with
+`PiiError.Refused`; nothing is embedded unmasked. An agent opts out with `excludePiiPolicies` only. An
+action's `DecisionModel` reads as a tool's does, through the workflow's and the application's policies. An
+undo the recovery sweep finishes on another instance reads through the workflow its tree's record names, as
+loaded there. Outside any execution (a `@Rag` indexed or searched from `onInit`, a schedule,
+`agboss rag index`), the application's own policies apply.
+
 <!-- snippet-context
 import {
   Injectable,

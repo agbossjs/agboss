@@ -24,6 +24,8 @@ import { timeoutOn, type Clock, type ClockTimeout } from "../../../infrastructur
 import type { Milliseconds } from "../../../units/index.js";
 import { ComponentKind } from "../records.js";
 
+import { actionReadingOf } from "../../../pii/action-reading.js";
+import { withModelReading } from "../../../pii/model-boundary.js";
 /** What an action is: `execute(input)` (`implements ActionHandler<Self>`). */
 interface ActionInstance {
   execute(input: Readonly<Record<string, unknown>>): unknown;
@@ -202,8 +204,14 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
     // a holder past its lease runs nothing (a hand-over: the new holder runs it)
     currentFrame()?.execution.lease?.assertHeld();
     const recorded = recordingOf(input.fields, extractRunContext(config, state.runId).clock);
+    // #1713: a DecisionModel or Embeddings the action (or a service of it) uses reads through the
+    // workflow's policies with the application's
+    const reading = actionReadingOf(deps.pii, state);
     const result = await executed(
-      () => inComponent(name, declaration.options.effect, () => instance.execute(input.fields)),
+      () =>
+        withModelReading(reading, async () =>
+          inComponent(name, declaration.options.effect, () => instance.execute(input.fields)),
+        ),
       node.id,
       timeout,
       deps.clock,

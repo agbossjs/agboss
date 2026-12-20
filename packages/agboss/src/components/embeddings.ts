@@ -12,6 +12,7 @@ import type { ModelPrice } from "../models/cost.js";
 import type { EmbeddingTask } from "../models/handler.js";
 import type { Usd } from "../units/index.js";
 import type { Class } from "./injection.js";
+import type { PiiPolicySet } from "../pii/policy-set.js";
 
 /**
  * The injectable `Embeddings` (#1519): `deps: [Embeddings]` in a `@Rag`, a `@Tool`, an `@Action` or a service
@@ -115,6 +116,11 @@ export interface EmbeddingService {
   /** Its price per million input tokens; none for an unpriced provider (0 USD, tokens counted). */
   readonly priceOf: (target: EmbeddingTarget) => ModelPrice | undefined;
   readonly call: (spec: EmbedSpec) => Promise<EmbeddingOutcome>;
+  /**
+   * The application's own PII policies (#1713): what texts embedded outside any execution read
+   * through (a `@Rag` indexed or searched from `onInit`, a schedule, `agboss rag index`); none known yet: none.
+   */
+  readonly outsidePolicies?: () => PiiPolicySet | undefined;
 }
 
 /**
@@ -125,6 +131,7 @@ export function embeddingServiceOf(
   providers: readonly ModelProviderType[],
   gateway: ModelGateway,
   pricing: ModelPricing,
+  outsidePolicies?: () => PiiPolicySet | undefined,
 ): EmbeddingService | undefined {
   const { embed, embeddingBatchSize } = gateway;
   if (embed === undefined) return undefined;
@@ -149,6 +156,7 @@ export function embeddingServiceOf(
       return pricing(use).price;
     },
     call: embed,
+    ...(outsidePolicies === undefined ? {} : { outsidePolicies }),
   };
 }
 
@@ -157,8 +165,9 @@ export function embeddingServicesOf(
   providers: readonly ModelProviderType[],
   gateway: ModelGateway,
   pricing: ModelPricing,
+  outsidePolicies?: () => PiiPolicySet | undefined,
 ): { readonly embed?: EmbeddingService } {
-  const embed = embeddingServiceOf(providers, gateway, pricing);
+  const embed = embeddingServiceOf(providers, gateway, pricing, outsidePolicies);
   return embed === undefined ? {} : { embed };
 }
 

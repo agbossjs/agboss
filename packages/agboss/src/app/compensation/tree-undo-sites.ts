@@ -13,6 +13,7 @@ import { systemClock } from "../../infrastructure/clock.js";
 import type { AppDeps } from "../app-deps.js";
 import { contextsOf, type TreeState as CheckpointState } from "../pause-frame.js";
 import type { TreeState } from "../tree-move-types.js";
+import type { ActionRun } from "../../pii/action-reading.js";
 
 /**
  * Where each entry of a tree undoes when the tree ends without a finish (#340 PR 3): its
@@ -93,5 +94,16 @@ export function undoSiteOf(sites: TreeUndoSites, entry: CompensationEntry): Undo
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
     stepEntries: deps.stepEntries,
     reason: sites.reason,
+    // #1713: the workflow the tree's record names, as loaded here (the version it started on, else the
+    // current one); its checkpoint gives the run's contexts, key and tokens
+    pii: own.pii,
+    run: runOf(sites),
   };
 }
+
+/** What the checkpoint keeps of the run for its undo's reading (#1713). */
+const runOf = ({ checkpoint, state }: TreeUndoSites): ActionRun => ({
+  contexts: contextsOf(checkpoint, state.tenantId),
+  piiKey: checkpoint.piiKey,
+  piiTokens: checkpoint.piiTokens,
+});

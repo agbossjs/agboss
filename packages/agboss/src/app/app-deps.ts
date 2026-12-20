@@ -73,6 +73,7 @@ import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { PauseNoticeHub } from "../application/pause-notice-hub.js";
 import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 
+import type { PiiPolicySet } from "../pii/policy-set.js";
 /** Run dependencies, eval dependencies, and resources to release after the run. */
 export interface AppDeps extends AgentExecutionDeps<string> {
   /** Where its agents read an operator's directive and `app.steer` records one (#1529): always set for a workflow of an application. */
@@ -244,12 +245,17 @@ export async function createWorkflowDeps(
   const started = await appModelsFor(bundle, options, parts);
   const { gateway, evalGateway, pricing, ...models } = started;
   const lifecycle = lifecycleOf(options.container, parts.infrastructure, parts.created);
-  const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
+  // #1713: an embedding outside any execution reads through the application's policies, known once built
+  const outside: { policies?: PiiPolicySet } = {};
+  const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock, () => {
+    return outside.policies;
+  });
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
   const connect = options.connectMcp ?? connectConfigured(options.transport);
   const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));
   throwIfViolated(redactorValuesViolations(bundle, config, contexts));
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
+  outside.policies = pii.applicationPolicies;
   const tracing = await tracingFor(options, pii.observability, config.name, parts);
   const components = componentsAtStart(bundle, services);
   const budgets = await lazyBudgetsOf(parts.budgets, components.container, parts.infrastructure);

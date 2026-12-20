@@ -39,6 +39,11 @@ export interface PiiRuntime {
    * channel role's) and a compaction's (#120 PR 3, shared by its readers).
    */
   readonly workflowPolicies: PiiPolicySet;
+  /**
+   * The application's own list (#1713): what a model or an embedding called outside any execution
+   * (a `@Rag` indexed or searched from `onInit`, a schedule, `agboss rag index`) reads through.
+   */
+  readonly applicationPolicies?: PiiPolicySet;
   /** The values of an execution's contexts marked `sensitive` (#120 AC13). */
   readonly contextValuesOf: (contexts: ExecutionContextValues) => readonly SensitiveValue[];
   /** The key of the tokens of `sensitive` fields. */
@@ -146,6 +151,7 @@ interface OwnPii {
   readonly elementSet: (element: string) => PiiPolicySet | undefined;
   readonly observed: PiiPolicySet;
   readonly model: PiiPolicySet;
+  readonly application: PiiPolicySet;
   readonly none: PiiPolicySet;
   readonly isDeclared: boolean;
   /** The names an element (or, `undefined`, the workflow) removes at its models. */
@@ -197,6 +203,7 @@ function runtimeOf(
     observability: observabilityMaskOf(observed, parts.contexts, parts.clock),
     observed,
     workflowPolicies,
+    applicationPolicies: own.application,
     fieldKey: parts.fieldKey,
     previousFieldKey: parts.previousFieldKey,
     isInstanceKey: parts.isInstanceKey === true,
@@ -238,6 +245,7 @@ function ownPiiOf(pii: AssembledPii, parts: PiiRuntimeParts): OwnPii {
     elementSet: (element) => sets.get(element),
     observed: setOf(pii.observability),
     model: setOf(pii.model),
+    application: setOf(pii.application ?? []),
     none: setOf([]),
     isDeclared: true,
     excludedAt: (element) =>

@@ -74,6 +74,9 @@ function undoSiteOf(site: JoinUnwindSite): UndoSite & { readonly tree: Execution
         ? CompensationReason.JoinFailed
         : CompensationReason.QuorumExcluded,
     tree,
+    // #1713: an undo's DecisionModel / Embeddings read through the workflow's policies
+    pii: deps.pii,
+    run: { contexts: state.contexts, piiKey: state.piiKey, piiTokens: state.piiTokens },
   };
 }
 

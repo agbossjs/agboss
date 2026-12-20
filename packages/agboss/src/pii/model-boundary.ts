@@ -160,13 +160,16 @@ export interface MaskedReading {
 /** Masks texts for a model read on behalf of an agent; throws `PiiError.Refused` on a block rule. */
 export type ModelReadingMask = (texts: readonly string[]) => Promise<MaskedReading>;
 
+/** The policies each reading masks through (#1713): what an embedding of the same work reads by. */
+const readingSets = new WeakMap<ModelReadingMask, PiiPolicySet>();
+
 /** The reading through `set` (`known`: the execution's tokens so far); none without policies. */
 export function modelReadingMaskOf(
   set: PiiPolicySet | undefined,
   known: PiiTokenMap = {},
 ): ModelReadingMask | undefined {
   if (set === undefined || set.isEmpty) return undefined;
-  return async (texts) => {
+  const mask: ModelReadingMask = async (texts) => {
     const usage: UsageRecord[] = [];
     const masked: string[] = [];
     let tokens: PiiTokenMap = known;
@@ -180,6 +183,36 @@ export function modelReadingMaskOf(
     }
     return { texts: masked, tokens, usage };
   };
+  readingSets.set(mask, set);
+  return mask;
+}
+
+/** Texts masked with placeholders only, and what masking them cost. */
+export interface PlaceholderReading {
+  readonly texts: readonly string[];
+  readonly usage: readonly UsageRecord[];
+}
+
+/**
+ * Texts as an embedding of the agent's work reads them (#1713): through the same policies as its
+ * model, every value its kind's placeholder (`<email>`), never a token — the same text masks the same
+ * way in every run and on every instance, so what was indexed is found again. A block rule refuses
+ * (`PiiError.Refused`); a detector that fails or times out throws: nothing is embedded unmasked.
+ */
+export async function placeholderReadingOf(
+  set: PiiPolicySet,
+  texts: readonly string[],
+): Promise<PlaceholderReading> {
+  const usage: UsageRecord[] = [];
+  const masked: string[] = [];
+  for (const text of texts) {
+    const one = await set.mask(text, {}, DetectionMode.WithModel, true);
+    usage.push(...one.usage);
+    const refused = await set.refusalError(one.masked.blocked, usage);
+    if (refused !== undefined) throw refused;
+    masked.push(one.masked.text);
+  }
+  return { texts: masked, usage };
 }
 
 /**
@@ -197,3 +230,9 @@ export const withModelReading = <TResult>(
 
 /** The reading of the agent whose work runs now; none outside one (a unit runner, a contract). */
 export const modelReadingNow = (): ModelReadingMask | undefined => currentReading.getStore();
+
+/** The policies of the reading of the work that runs now, for an embedding of it (#1713); none outside one. */
+export const readingPoliciesNow = (): PiiPolicySet | undefined => {
+  const mask = currentReading.getStore();
+  return mask === undefined ? undefined : readingSets.get(mask);
+};

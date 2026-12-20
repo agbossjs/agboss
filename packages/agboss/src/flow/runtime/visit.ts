@@ -14,6 +14,7 @@ import { compensationsOfVisit } from "../compensation.js";
 import type { CompensationParts } from "./compensation/registry.js";
 import type { Class } from "../../components/injection.js";
 import type { GraphDeps } from "../../graph/deps.js";
+import type { PiiRuntime } from "../../pii/runtime.js";
 import type { StepEntries } from "./step-entries.js";
 import type { Milliseconds } from "../../units/index.js";
 import { reportOutdating } from "./outdating-report.js";
@@ -57,6 +58,8 @@ export interface VisitDeps extends StepFrameDeps {
   readonly stepEntries?: StepEntries | undefined;
   /** The deps of the child workflows a node runs (#1281): where a child's held entry is undone. */
   readonly childDepsOf?: ((workflow: Class) => GraphDeps<string> | undefined) | undefined;
+  /** The workflow's PII runtime (#1713): what an undo's DecisionModel / Embeddings read through. */
+  readonly pii?: PiiRuntime | undefined;
 }
 
 /** A visit that succeeded: its bookkeeping, its way out and what its write did to the scope. */

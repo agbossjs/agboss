@@ -84,6 +84,7 @@ export function nodeDepsOf(
     container: deps.container,
     ...(deps.stepEntries === undefined ? {} : { stepEntries: deps.stepEntries }),
     ...(deps.childDepsOf === undefined ? {} : { childDepsOf: deps.childDepsOf }),
+    ...(deps.pii === undefined ? {} : { pii: deps.pii }),
   };
   const launchDeps = launchDepsOf(deps, visitDeps, checkpointer);
   return { visitDeps, launchDeps };

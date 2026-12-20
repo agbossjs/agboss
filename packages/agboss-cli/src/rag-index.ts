@@ -31,17 +31,22 @@ function knowledgeBasesOf(
   env: NodeJS.ProcessEnv,
 ): readonly KnowledgeBase[] {
   // no router runs here; the sources read the application's contexts
-  const bases = workflows.flatMap(
-    (workflow) =>
+  const bases = workflows.flatMap((workflow) => {
+    const base = {
+      router: describeServices.router,
+      contexts: contextsOutsideExecution(workflow.config),
+      // a real run: the profile's configureEnv over the process's variables, an unset one a failure
+      container: { envOf: envResolverOf(profileEnvOf(workflow), env) },
+    };
+    // a source that embeds its chunks (#1519) reaches the application's embeddings providers, its
+    // texts read through the application's PII policies (#1713)
+    return (
       workflow.knowledgeBases?.({
-        router: describeServices.router,
-        contexts: contextsOutsideExecution(workflow.config),
-        // a real run: the profile's configureEnv over the process's variables, an unset one a failure
-        container: { envOf: envResolverOf(profileEnvOf(workflow), env) },
-        // a source that embeds its chunks (#1519) reaches the application's embeddings providers
-        ...indexEmbeddingServicesOf(workflow.modelProviders, env),
-      }) ?? [],
-  );
+        ...base,
+        ...indexEmbeddingServicesOf(workflow.modelProviders, env, { workflow, base }),
+      }) ?? []
+    );
+  });
   return [...new Map(bases.map((base) => [base.name, base])).values()];
 }
 

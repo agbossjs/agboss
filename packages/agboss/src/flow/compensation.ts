@@ -225,10 +225,12 @@ export interface HeldVisitSite extends VisitCompensationSite {
   readonly clock: Clock;
   readonly deps: Pick<
     UndoSite,
-    "graph" | "container" | "components" | "observer" | "stepEntries"
+    "graph" | "container" | "components" | "observer" | "stepEntries" | "pii"
   > & {
     readonly limits: ExecutionLimits;
   };
+  /** What of the run the owed undo's reading knows (#1713). */
+  readonly run?: UndoSite["run"];
 }
 
 /** What the owed undo of a held-back visit writes: its entry closed, and the undo's spend. */

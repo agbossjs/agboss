@@ -12,6 +12,7 @@ import {
 } from "../../components/embeddings.js";
 import { usd } from "../../units/index.js";
 import type { EmbedSpec } from "../../llm/gateway.js";
+import { placeholderReadingOf, readingPoliciesNow } from "../../pii/model-boundary.js";
 
 /**
  * One `Embeddings.embed` call (#1519): the texts split into requests of the provider's batch size, each
@@ -128,6 +129,27 @@ function plus(a: Spent, b: Spent): Spent {
   return { usd: a.usd + b.usd, tokens: a.tokens + b.tokens };
 }
 
+/**
+ * The texts as the embedding model reads them (#1713): through the PII policies of the work the call runs
+ * in — an agent's tool (its agent's), an action or its undo (its workflow's with the application's) —, or,
+ * outside any execution, the application's own; every value its kind's placeholder (`<email>`), no token, so
+ * a text masks the same way in every run and on every instance and what was indexed is found again. A block
+ * rule refuses the call (`PiiError.Refused`), a detector that fails or times out throws: nothing is sent
+ * unmasked. What the masking cost (a model detector) is the call's, reported as the embeddings are.
+ */
+async function readTexts(
+  texts: readonly string[],
+  service: EmbeddingService,
+  sink: Pick<Sink, "report">,
+): Promise<readonly string[]> {
+  const isOutside = currentFrame()?.isClosed() !== false;
+  const policies = readingPoliciesNow() ?? (isOutside ? service.outsidePolicies?.() : undefined);
+  if (policies === undefined || policies.isEmpty) return texts;
+  const read = await placeholderReadingOf(policies, texts);
+  for (const record of read.usage) sink.report(record);
+  return read.texts;
+}
+
 export async function runEmbeddings(
   caller: EmbeddingCaller,
   model: string,
@@ -144,9 +166,11 @@ export async function runEmbeddings(
     throw new TypeError(`${consumer}: this application has no model gateway for embeddings`);
   const target = service.target(model, options.modelProvider);
   const signal = options.signal ?? sink.signal;
+  // #1713: what the model reads, masked as the work it runs in reads — never the texts as given
+  const read = await readTexts(texts, service, sink);
   const vectors: Float32Array[] = [];
   const usage: UsageRecord[] = [];
-  for (const batch of batchesOf(texts, service.batchSize(target))) {
+  for (const batch of batchesOf(read, service.batchSize(target))) {
     signal?.throwIfAborted();
     // the request's worst case on top of what was spent and is not tallied yet: never past a budget, batch after batch
     const breach = sink.breachIf?.(plus(sink.pending(), worstCaseOf(batch, service, target)));

@@ -32,6 +32,9 @@ import { readInput } from "../scope.js";
 import { inStepEntry, type StepEntries } from "../step-entries.js";
 import { recordOfComponent } from "../workflow-keys.js";
 
+import type { PiiRuntime } from "../../../pii/runtime.js";
+import { actionReadingOf, type ActionRun } from "../../../pii/action-reading.js";
+import { withModelReading } from "../../../pii/model-boundary.js";
 /**
  * One automatic undo (#340): the undo action of an open entry runs in its own frame — its step the
  * undo action's, its key `<compensated key>:compensation`, `step.compensates` the step it undoes —
@@ -53,6 +56,13 @@ export interface UndoSite {
   readonly timeout: Milliseconds;
   readonly stepEntries?: StepEntries | undefined;
   readonly reason: CompensationReason;
+  /**
+   * The PII runtime of the workflow the undo action belongs to, and what of the run is known (#1713): a
+   * `DecisionModel` or `Embeddings` the undo uses reads through its workflow's policies with the
+   * application's. None: no PII runtime (a unit runner).
+   */
+  readonly pii?: PiiRuntime | undefined;
+  readonly run?: ActionRun | undefined;
 }
 
 /** An undo that ran: its entry, closed, and what its services cost. */
@@ -162,8 +172,11 @@ async function ranUndo(
   assertUndoing(site, frame);
   let error: ErrorRecord | undefined;
   try {
-    const update: unknown = await inComponent(name, declaration.options.effect, () =>
-      racedWith(Promise.resolve(instance.execute(input)), expired),
+    const reading = actionReadingOf(site.pii, site.run ?? {});
+    const update: unknown = await withModelReading(reading, () =>
+      inComponent(name, declaration.options.effect, () =>
+        racedWith(Promise.resolve(instance.execute(input)), expired),
+      ),
     );
     await reportNodeEvent((base) => site.observer?.onActionEnd({ ...base, name, output: update }));
   } catch (thrown) {

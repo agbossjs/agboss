@@ -106,6 +106,9 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
     stepEntries: deps.stepEntries,
     reason: reasonOfCause(thrown),
+    // #1713: the child's undo reads through the child workflow's policies (its run's context values
+    // are not at hand here: the policies mask on their own)
+    pii: deps.pii,
   };
   // its own entries, and the ones its children's finishes moved up to it (#1281b)
   const covers = (entry: CompensationEntry): boolean => isChildsEntry(entry, executionId);
