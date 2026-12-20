@@ -230,7 +230,7 @@ export interface HeldVisitSite extends VisitCompensationSite {
     readonly limits: ExecutionLimits;
   };
   /** What of the run the owed undo's reading knows (#1713). */
-  readonly run?: UndoSite["run"];
+  readonly run: UndoSite["run"];
 }
 
 /** What the owed undo of a held-back visit writes: its entry closed, and the undo's spend. */

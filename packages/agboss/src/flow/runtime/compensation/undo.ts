@@ -62,7 +62,7 @@ export interface UndoSite {
    * application's. None: no PII runtime (a unit runner).
    */
   readonly pii?: PiiRuntime | undefined;
-  readonly run?: ActionRun | undefined;
+  readonly run: ActionRun;
 }
 
 /** An undo that ran: its entry, closed, and what its services cost. */
@@ -172,7 +172,7 @@ async function ranUndo(
   assertUndoing(site, frame);
   let error: ErrorRecord | undefined;
   try {
-    const reading = actionReadingOf(site.pii, site.run ?? {});
+    const reading = actionReadingOf(site.pii, site.run);
     const update: unknown = await withModelReading(reading, () =>
       inComponent(name, declaration.options.effect, () =>
         racedWith(Promise.resolve(instance.execute(input)), expired),
