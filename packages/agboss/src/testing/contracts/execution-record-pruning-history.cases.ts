@@ -3,6 +3,7 @@ import {
   ExecutionRecordStatus,
   type ExecutionRecordRepository,
 } from "../../infrastructure/execution-record.repository.js";
+import type { VirtualClock } from "../clock.js";
 import { minutes, usd } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
@@ -13,17 +14,12 @@ import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
  * continues. No count of rows is set: the window is the records'.
  */
 
-/** What the cases move: the suite's clock. */
-interface Moving {
-  advance(milliseconds: number): Promise<void>;
-}
-
 /** A thread that went through `runs` runs of two status changes each (`running`, then `answered`), a minute apart: `2 * runs` rows of status history. */
 async function ticked(
   store: ExecutionRecordRepository,
   thread: string,
   runs: number,
-  clock: Moving,
+  clock: VirtualClock,
 ) {
   for (let run = 1; run <= runs; run += 1) {
     const running = await store.append(

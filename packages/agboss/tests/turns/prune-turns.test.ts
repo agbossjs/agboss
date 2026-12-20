@@ -2,6 +2,7 @@
  * #1661 AC3: `pruneThreadTurns` removes the ended Turns older than the newest `keepLatest` of a thread, and only those:
  * never a `running`, `paused` or `queued` one, never a Turn a compaction has not summarised yet, never another thread's.
  */
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { usd } from "../../src/units/index.js";
 import { memoryStatusLog } from "../../src/turns/status-log.js";
@@ -203,9 +204,15 @@ describe("#1661 AC3: a run something else still reads its outcome from is pinned
 
 type Store = Awaited<ReturnType<typeof threadOf>>["store"];
 
+/** The store's SQLite handle, which the SQLite turn store these tests run on always gives. */
+function onDatabaseOf<T>(store: Store, work: (database: DatabaseSync) => T): T {
+  if (store.onDatabase === undefined) throw new Error("the turn store has no database handle");
+  return store.onDatabase(work);
+}
+
 /** Writes a pause answer of `run` straight into the store's table, the record's content being no concern of a prune. */
 const answered = (store: Store, run: string, step = "s1", tenant = "default"): void => {
-  store.onDatabase((db) => {
+  onDatabaseOf(store, (db) => {
     db.prepare(
       `INSERT INTO pause_answers (tenant_id, root_execution_id, step_key, asked_at, record) VALUES (?, ?, ?, ?, ?)`,
     ).run(tenant, run, step, "2026-01-01T00:00:00.000Z", "{}");
@@ -213,7 +220,7 @@ const answered = (store: Store, run: string, step = "s1", tenant = "default"): v
 };
 
 const answersOf = (store: Store): string[] =>
-  store.onDatabase((db) =>
+  onDatabaseOf(store, (db) =>
     db
       .prepare(
         "SELECT tenant_id || '/' || root_execution_id || '/' || step_key AS k FROM pause_answers ORDER BY 1",
@@ -270,7 +277,7 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
 
   it("a Turn that is removed with its answers in one step: an answers table that fails leaves the Turn where it was", async () => {
     const { store, thread } = await threadOf(["answered", "answered"]);
-    store.onDatabase((db) => {
+    onDatabaseOf(store, (db) => {
       db.exec("DROP TABLE pause_answers");
     });
 
@@ -278,7 +285,7 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
 
     expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);
     // no transaction was left open: the store still answers
-    expect(store.onDatabase((db) => db.isTransaction)).toBe(false);
+    expect(onDatabaseOf(store, (db) => db.isTransaction)).toBe(false);
   });
 });
 
@@ -411,7 +418,7 @@ describe("#1689: removing a Turn and its answers is one step", () => {
     answered(store, "run-t1");
     answered(store, "run-t2");
     // the first Turn is running again when the prune reaches it: the delete matches nothing
-    store.onDatabase((db) => {
+    onDatabaseOf(store, (db) => {
       db.prepare("UPDATE terns SET status = 'running' WHERE run_id = 'run-t1'").run();
     });
 
@@ -423,7 +430,7 @@ describe("#1689: removing a Turn and its answers is one step", () => {
 
   it("a failure in the step ends its transaction with the failure's own error, and the Turn stays", async () => {
     const { store, thread } = await threadOf(["answered", "answered"]);
-    const { db } = store.onDatabase((database) => ({ db: database }));
+    const { db } = onDatabaseOf(store, (database) => ({ db: database }));
     // a statement that fails after SQLite already ended the transaction (as an interrupted or a full database does)
     const failing = new Proxy(db, {
       get: (target, key) => {
