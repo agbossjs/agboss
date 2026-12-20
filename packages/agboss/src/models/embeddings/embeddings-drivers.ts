@@ -29,8 +29,8 @@ export const MOST_BATCH_SIZE = 2048;
 /** What every embeddings driver takes besides its connection. */
 export interface EmbeddingsDriverLimits {
   /**
-   * The most texts sent in one request; a longer list is split into requests of at most this many. Default 100,
-   * whatever the model: a model that takes fewer is refused by the provider, a typed error; set this to its ceiling.
+   * The most texts sent in one request; a longer list is split into requests of at most this many. No default: without it
+   * all the texts go in one request and a provider that takes fewer refuses it, a typed error; set its ceiling here.
    */
   readonly maxBatchSize?: number;
   /** The models the server serves; a `@Rag({ embeddingModel })` outside it is `[model.unserved-embedding-model]`. Omit: any. */

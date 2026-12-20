@@ -1,6 +1,6 @@
 /**
- * #1732: Vertex AI's embeddings driver names no batch ceiling by model. `maxBatchSize` is the user's, the default
- * is the one every driver has, and a model that takes fewer texts is refused by the provider: the typed error.
+ * #1732: Vertex AI's embeddings driver names no batch ceiling, by model or at all. `maxBatchSize` is the user's, without it all
+ * the texts go in one request, and a model that takes fewer texts is refused by the provider: the typed error.
  */
 import { describe, expect, it } from "vitest";
 import { LiveEmbeddings } from "../../../src/components/embeddings.js";
@@ -69,20 +69,20 @@ function vertexServer(most = Infinity) {
 }
 
 describe("#1732: Vertex AI embeddings, no per-model batch ceiling", () => {
-  it("a gemini-embedding model gets the same default as any model, not one text a request", async () => {
+  it("a gemini-embedding model gets no ceiling: all its texts go in one request", async () => {
     const server = vertexServer();
     const embeddings = new LiveEmbeddings("docs", serviceOver([VertexOpenProvider], server.fetch));
     await inStepFrame(() => embeddings.embedDocuments("gemini-embedding-001", texts(250)));
 
-    expect(server.seen).toStrictEqual([100, 100, 50]);
+    expect(server.seen).toStrictEqual([250]);
   });
 
-  it("a model that is not gemini-embedding gets no 250 either", async () => {
+  it("a model that is not gemini-embedding gets no 250 either: one request", async () => {
     const server = vertexServer();
     const embeddings = new LiveEmbeddings("docs", serviceOver([VertexOpenProvider], server.fetch));
     await inStepFrame(() => embeddings.embedDocuments("text-embedding-005", texts(250)));
 
-    expect(server.seen).toStrictEqual([100, 100, 50]);
+    expect(server.seen).toStrictEqual([250]);
   });
 
   it("the user's maxBatchSize is the ceiling, for a gemini-embedding model too", async () => {

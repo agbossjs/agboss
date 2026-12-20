@@ -304,10 +304,13 @@ export class EmbeddingsModelProvider {}
   `[model.unserved-embedding-model]`; a chat or decisions provider named for embeddings is
   `[model.incompatible-provider]`. So a profile that lists a local Ollama in place of the cloud provider
   changes no code.
-- **Batches.** A list of texts goes in requests of the driver's `maxBatchSize` (1–2048; default 100, whatever the model:
-  no model name lowers it, a model that takes fewer texts is refused by the provider as a typed error (`GeminiApiError` on Vertex AI) with its
-  HTTP `status`, and a user who needs a ceiling, such as 1 text a request for Vertex AI's `gemini-embedding-001`, sets
-  `maxBatchSize`). Every request goes through the provider's `fetch`:
+- **Batches.** A list of texts goes in one request, whatever the model or the count (#1732): the framework sets no
+  ceiling of its own, so a model that takes fewer texts is refused by the provider, as a typed error
+  (`EmbeddingsApiError` for OpenAI-compatible endpoints, `GeminiApiError` on AI Studio and Vertex AI) with its HTTP
+  `status`. Set the driver's `maxBatchSize` (1–2048, on every batch-capable driver) to the ceiling of your model, such
+  as 1 for Vertex AI's `gemini-embedding-001` or 96 for Cohere on Bedrock, and a longer list is split into requests of
+  at most that many; a bulk `@Rag` index build over thousands of chunks wants it set to the provider's published limit.
+  Every request goes through the provider's `fetch`:
   its timeout, its retry policy with `Retry-After` on the runtime clock, its rate limit (`perMinute.tokens` reads
   the answer's `total_tokens` / `token_count`) and its breaker.
 - **Answers.** The vectors are read in the order of the texts (OpenAI's `index`, which must be 0 to n − 1, each
