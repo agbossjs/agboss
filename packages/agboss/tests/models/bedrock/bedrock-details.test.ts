@@ -152,9 +152,8 @@ describe("#1618 AC1: reasoning on the wire, by family", () => {
       sampled: false,
     });
     expect(thinkingFieldsOf(CLAUDE, budget(1024), 1, true).maxTokens).toBe(1025);
-    expect(() => thinkingFieldsOf(CLAUDE, budget(1023), 1000, true)).toThrow(
-      /1024 tokens or more, got 1023/,
-    );
+    // no floor of the driver's own: a small budget goes as asked, for Bedrock to take or refuse
+    expect(thinkingFieldsOf(CLAUDE, budget(1), 1000, true).maxTokens).toBe(1001);
     expect(() =>
       thinkingFieldsOf(CLAUDE, Reasoning.on({ effort: ReasoningEffort.Low }), 1000, true),
     ).toThrow(ConfigError.Reasoning);

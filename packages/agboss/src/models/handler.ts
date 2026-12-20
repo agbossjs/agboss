@@ -1,3 +1,4 @@
+import type { ProviderFetch } from "./calls/model-call.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
 import type { Clock } from "../infrastructure/clock.js";
@@ -32,6 +33,11 @@ export interface ProviderConnection {
   readonly environment?: NodeJS.ProcessEnv;
   /** The application's runtime clock (retry waits, a token's expiry); absent: the system's. */
   readonly clock?: Clock;
+  /**
+   * The raw transport, with none of the provider's timeout, retries, rate limit or breaker: a driver's credential
+   * and token requests only (#1618), which have their own timeouts and must never open a model's breaker.
+   */
+  readonly send: ProviderFetch;
   /** `fetch` with the provider's timeout, retry policy and circuit breaker. */
   readonly fetch: typeof fetch;
 }

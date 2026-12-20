@@ -141,6 +141,7 @@ export function fakeConnection(
       baseUrl: "https://api.anthropic.test",
       apiKey: "sk-ant-test",
       fetch: fetchFake,
+      send: fetchFake,
     },
   };
 }

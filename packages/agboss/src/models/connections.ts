@@ -67,6 +67,7 @@ export function connectionOf(
   const headers = providerHeadersOf(options, connection);
   const parameters = providerParametersOf(options, connection);
   const secrets = providerSecretsOf(options, connection, connection.requireKeys);
+  const send = connection.send ?? ((input, init) => fetch(input, init));
   return {
     provider: options.name,
     baseUrl: providerBaseUrlOf(options, connection),
@@ -76,9 +77,7 @@ export function connectionOf(
     ...(secrets === undefined ? {} : { secrets }),
     environment: connection.env,
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
-    fetch: resilientFetch(
-      resilienceOf(options, connection),
-      connection.send ?? ((input, init) => fetch(input, init)),
-    ),
+    send,
+    fetch: resilientFetch(resilienceOf(options, connection), send),
   };
 }

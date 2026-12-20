@@ -394,14 +394,20 @@ describe("#1618 AC1: extended thinking", () => {
     expect(sent[0]?.body.inferenceConfig).toEqual({ maxTokens: 1000, temperature: 0.2 });
   });
 
-  it("refuses a budget under the 1024 tokens Claude takes", async () => {
-    const { connection } = fakeConnection([converse([text("x")])]);
+  it("sends any budget as asked: the smallest Claude takes is Bedrock's to say, and its refusal is a typed error", async () => {
+    const { connection, sent } = fakeConnection([apiError(400, "ValidationException")]);
 
-    await expect(
-      chatOn(connection, { reasoning: Reasoning.on({ budget: { tokens: 100 } }) }).invoke([
-        new HumanMessage("hi"),
-      ]),
-    ).rejects.toBeInstanceOf(ConfigError.Reasoning);
+    const failure = await chatOn(connection, {
+      reasoning: Reasoning.on({ budget: { tokens: 100 } }),
+    })
+      .invoke([new HumanMessage("hi")])
+      .catch((error: unknown) => error);
+
+    expect(sent[0]?.body).toMatchObject({
+      additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: 100 } },
+    });
+    expect(failure).toBeInstanceOf(BedrockError);
+    expect(failure).toMatchObject({ status: 400, type: "ValidationException" });
   });
 });
 

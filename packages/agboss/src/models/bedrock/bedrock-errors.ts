@@ -1,3 +1,4 @@
+import { awsErrorTextOf } from "../../cloud/aws-error-text.js";
 import { statusOfException } from "../../cloud/aws-exception-status.js";
 import { isRecord } from "./bedrock-types.js";
 
@@ -9,14 +10,6 @@ import { isRecord } from "./bedrock-types.js";
 
 const MAX_MESSAGE = 500;
 
-/**
- * A refused signature's message goes on with the canonical request AWS expected — its signed headers,
- * `x-amz-security-token` among them: a message is kept only up to there, so no key reaches an error,
- * a span or a record.
- */
-// Stryker disable next-line Regex: equivalent: the greedy `[\s\S]*` reaches the end of the text with or without its `$`
-const CANONICAL = /\s*The Canonical String for this request should have been[\s\S]*$/;
-
 export class BedrockError extends Error {
   override name = "BedrockError";
 
@@ -25,7 +18,8 @@ export class BedrockError extends Error {
     readonly type: string,
     message: string,
   ) {
-    super(message.replace(CANONICAL, "").slice(0, MAX_MESSAGE));
+    // its first line, never the canonical request a refused signature quotes (it holds the session token)
+    super(awsErrorTextOf(message, MAX_MESSAGE));
   }
 }
 

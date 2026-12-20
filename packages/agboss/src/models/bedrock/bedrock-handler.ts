@@ -1,4 +1,6 @@
 import { credentialSourceOf, regionOf } from "./bedrock-connection.js";
+import type { AwsAuth } from "../../cloud/auth-descriptors.js";
+import { secureEndpointOf } from "../../cloud/secure-endpoint.js";
 import type { BaseChatModel } from "../../langchain-adapter/models.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
@@ -8,7 +10,8 @@ import { BedrockTransport } from "./bedrock-transport.js";
 
 /** What a Bedrock driver tells its handler. */
 export interface BedrockProtocol {
-  readonly auth: "iam" | "credentials";
+  /** How the driver authenticates: the descriptor, with its timeouts (`AwsAuth.iam({ metadataTimeout, exchangeTimeout })`). */
+  readonly auth: AwsAuth;
   readonly knownModels?: readonly string[] | undefined;
 }
 
@@ -18,10 +21,10 @@ export function transportOf(
   connection: ProviderConnection,
 ): BedrockTransport {
   return new BedrockTransport({
-    baseUrl: connection.baseUrl,
+    baseUrl: secureEndpointOf(connection.baseUrl, `${connection.provider}: baseUrl`).href,
     region: regionOf(connection),
     fetch: connection.fetch,
-    source: credentialSourceOf(protocol.auth, connection),
+    source: credentialSourceOf(protocol, connection),
     headers: connection.headers,
     clock: connection.clock,
   });

@@ -352,8 +352,11 @@ class BedrockClaude {}
 The driver speaks Bedrock's runtime API itself — no `@aws-sdk/*` — over the provider's connection, so every
 call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and `circuitBreakerPolicy`:
 `POST /model/{id}/converse` and `/converse-stream`, signed with SigV4 (service `bedrock`; the session token as
-`x-amz-security-token`). The model id is one path segment, its ARN colons and slashes encoded. `baseUrl`
-defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise. The role needs
+`x-amz-security-token`), following no redirect. The model id is one path segment, its ARN colons and slashes
+encoded (`.` and `..` are refused: they would be resolved away). `baseUrl` defaults to
+`https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise — `https:`, or `http:` only
+to `localhost`, `127.0.0.1` or `[::1]` (LocalStack). The keys of `AwsAuth.iam()` come over the connection's raw
+transport, never the model's: their requests have their own timeouts and never open the model's breaker. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.
 
@@ -369,7 +372,8 @@ defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or 
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
   text or a `reasoningContent`.
 - **Extended thinking.** A budget on Claude is `additionalModelRequestFields.thinking: { type: "enabled",
-  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`. The
+  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`; the budget
+  is sent as asked (the smallest Claude takes is Bedrock's to say: its refusal is a `BedrockError` of status 400). The
   `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
   with the tool results of the same turn; a tool turn another provider began is continued without thinking.
 - **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a

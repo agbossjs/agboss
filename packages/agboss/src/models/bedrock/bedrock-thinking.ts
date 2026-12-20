@@ -10,9 +10,6 @@ import type { WireMessage } from "./bedrock-types.js";
  * DeepSeek-R1 reasons always and is asked nothing.
  */
 
-/** The smallest budget Claude takes. */
-export const MIN_BUDGET_TOKENS = 1024;
-
 /** What reasoning adds to a request. */
 export interface ThinkingFields {
   readonly maxTokens: number;
@@ -45,10 +42,6 @@ function claudeFields(
   const { budget, effort } = reasoning;
   if (budget === undefined || effort !== undefined)
     throw refused("a Claude model on Bedrock takes a thinking budget (and no effort)");
-  if (budget.tokens < MIN_BUDGET_TOKENS)
-    throw refused(
-      `Claude takes a thinking budget of ${String(MIN_BUDGET_TOKENS)} tokens or more, got ${String(budget.tokens)}`,
-    );
   return {
     maxTokens: maxTokens + budget.tokens,
     additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: budget.tokens } },
