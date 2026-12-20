@@ -1,3 +1,4 @@
+import type { ExecutionRole } from "../app/execution-role.js";
 import type { ExpectationRecorder } from "../application/expectation-reservoir.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -44,4 +45,6 @@ export interface HealthSources {
   readonly build?: StartedBuild | undefined;
   /** The instance's window of ended executions (#1550); absent or empty = no `execution-expectations` component. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** Which duties the instance runs (#1614); absent = `All`. An `Ingress` or `Api` one has no `recovery-loop` or `pause-timers` component. */
+  readonly role?: ExecutionRole | undefined;
 }

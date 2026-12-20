@@ -2,6 +2,7 @@ import type { ChildClaimEligibility, ChildClaimEntry } from "../../infrastructur
 import { ResumeProblemCode } from "../../resume/resume-problems.js";
 import { childEntriesOf, compatibleEntryKeys, entryKeyOf } from "../../resume/child-entries.js";
 import { RANK_REFRESH_EVERY, type OwnBuild } from "../own-build.js";
+import { isFirstLeftToNewer } from "./newer-format-once.js";
 
 /**
  * What this build may claim of the child queue (#1465, ADR-0043): the `(snapshotHash, entryKey)` pairs of every snapshot
@@ -72,7 +73,7 @@ export class ChildEligibility {
   #leftToNewer(snapshotHash: string, format: number): void {
     if (this.#newer.has(snapshotHash)) return;
     this.#newer.add(snapshotHash);
-    this.own.sources.onNewerFormat?.();
+    if (isFirstLeftToNewer(this.own, snapshotHash)) this.own.sources.onNewerFormat?.();
     this.own.log.warn(
       ResumeProblemCode.NewerSnapshotFormat,
       `queued children under snapshot ${snapshotHash} (format ${String(format)}) are left to a newer build: this build reads an older format`,

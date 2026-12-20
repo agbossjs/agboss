@@ -39,6 +39,9 @@ export const SHARDS = {
       "src/cli/run-context.ts",
       "src/cli/run-pause.ts",
       "src/cli/run-pause-flags.ts",
+      "src/cli/run-enqueue.ts",
+      "src/cli/execution-role-option.ts",
+      "src/cli/dev-instance.ts",
       // #1620: the flags of a dry run and the summary line it prints
       "src/cli/run-dry-run.ts",
       "src/cli/shell-quote.ts",
@@ -231,15 +234,7 @@ export const SHARDS = {
   // #1477: `agboss eval shadow-replay` — the cap it refuses to run without, the report (the breakdown, the groups, the totals)
   // and its budget failure, the lines a person reads: a mutant no test kills is a replay that runs uncapped, a cut replay
   // that exits 0, or a report that miscounts a divergence (the engine's frozen world is the core's shard `shadow`)
-  "eval-shadow": {
-    configFile: "vitest.mutation-eval-shadow.config.ts",
-    mutate: [
-      "src/eval/shadow-judges.ts",
-      "src/eval/shadow-lines.ts",
-      "src/eval/shadow-options.ts",
-      "src/eval/shadow-report.ts",
-    ],
-  },
+  "eval-shadow": evalShards.evalShadowShard(),
   // #1624: the operator commands — scripts/stryker-ranges-cli-operator.mjs
   operator: operatorShards.operatorShard(),
   // #726 and #1558: the eval gates and the eval triage — scripts/stryker-ranges-cli-eval.mjs

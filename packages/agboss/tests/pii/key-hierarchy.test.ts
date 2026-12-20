@@ -57,6 +57,7 @@ describe("#1269: one key per purpose, derived by HKDF-SHA256", () => {
       "agboss/pii/actor-anonymisation/v1",
       "agboss/pii/erasure-job-seal/v1",
       "agboss/pii/steer-seal/v1",
+      "agboss/pii/root-queue-seal/v1",
     ]);
   });
 

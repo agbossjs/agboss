@@ -2,6 +2,7 @@
 import { CHECK_COMMANDS } from "./check-command.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { DEV_COMMAND } from "./dev-command.js";
 import { GATE_COMMAND } from "./gate-command.js";
 import { HOLDOUT_COMMAND } from "./holdout-commands.js";
 import { HOLDS_COMMAND } from "./holds-commands.js";
@@ -16,14 +17,7 @@ import { ERASE_COMMAND } from "./erase-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
 import { OBSERVABILITY_COMMAND } from "./observability-commands.js";
 import { SIGNERS_COMMAND } from "./signers-commands.js";
-import {
-  APPLICATION,
-  flag,
-  HEADLESS,
-  PROFILE_OPTIONS,
-  RAG_INDEX_OPTIONS,
-  text,
-} from "./options.js";
+import { APPLICATION, HEADLESS, PROFILE_OPTIONS, RAG_INDEX_OPTIONS, text } from "./options.js";
 
 export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   describe: {
@@ -66,38 +60,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   ...CHECK_COMMANDS,
   gate: GATE_COMMAND,
-  dev: {
-    category: "Language & Verification",
-    summary: "watch mode: the types regenerated and the problems printed on every change",
-    description:
-      "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. Requires a terminal unless --headless is given. Stops on SIGINT.",
-    usage:
-      "agboss dev [--inspect [--port N]] [--headless] [--profile <list>] [--application <path>]",
-    options: [
-      APPLICATION,
-      HEADLESS,
-      flag(
-        "inspect",
-        "also serve the live timeline inspector on 127.0.0.1 behind a token printed once (opens a port; without it dev opens none)",
-      ),
-      text("port", "N", "inspect: the inspector's port (default 4318, 0 for a free one)"),
-      ...PROFILE_OPTIONS,
-    ],
-    examples: [
-      { command: "agboss dev --application src/desk.application.ts" },
-      {
-        command: "agboss dev --inspect --port 4318",
-        description: "follow the executions' streams live in the browser",
-      },
-    ],
-    layer: "language",
-    cost: "free",
-    network: "optional",
-    mutates: "writes-repo",
-    interactive: "tty-optional",
-    exitCodes: [EXIT.ok, EXIT.usage],
-    seeAlso: ["agboss check", "agboss studio"],
-  },
+  dev: DEV_COMMAND,
   studio: {
     category: "Runtime & Operations",
     summary: "LangGraph Studio on every workflow of the application, children inside their parent",

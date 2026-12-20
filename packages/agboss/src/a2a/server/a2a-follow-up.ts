@@ -1,5 +1,6 @@
 import type { Message } from "@a2a-js/sdk";
 import { DurableExecutionStatus } from "../../app/execution-control.js";
+import { isIngressApp } from "../a2a-caller.js";
 import type { ResumeRequest } from "../../app/types.js";
 import {
   isTerminalA2ATaskState,
@@ -34,7 +35,7 @@ import { invalidParams, taskNotFound } from "./a2a-wire-errors.js";
  * A follow-up message — one naming its `taskId` — answers one of the task's pauses (#808, design
  * §4.1.4): the caller's task (another's is "not found"), its message deduplicated like a new one, its
  * pause the one it names or the only one waiting — one of this task's pending pauses, else `-32602`
- * (never a pause of another task) —, then `app.resume` as the caller, detached from the request. The
+ * (never a pause of another task) —, then `app.resume` as the caller (an ingress instance: `app.enqueueResume`, a worker continues it), detached from the request. The
  * pause's atomic `Pending → Resolved` decides a race with a cancel or another answer: the one that
  * loses is `-32004` and changes nothing. A reply
  * its interpreter cannot read is `-32602`, the pause still pending. A resend of the message replays
@@ -84,11 +85,10 @@ async function resumed(
   let failure: { readonly error: unknown } | undefined;
   await parts.runs.start(key, async (onStream) => {
     try {
-      return await parts.app.resume(request, {
-        tenantId: caller.tenantId,
-        ownerId: caller.ownerId,
-        onStream,
-      });
+      const asCaller = { tenantId: caller.tenantId, ownerId: caller.ownerId };
+      // an ingress instance (#1614) records the answer and leaves the continuing to a worker: no lease, no step here
+      if (isIngressApp(parts.app)) return await parts.app.enqueueResume(request, asCaller);
+      return await parts.app.resume(request, { ...asCaller, onStream });
     } catch (error) {
       failure = { error };
       throw error;

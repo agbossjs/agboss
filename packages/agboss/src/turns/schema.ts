@@ -51,6 +51,8 @@ const MIGRATIONS: readonly string[] = [
   BUILD_TABLES,
   // #1471: the actor index of the two tables above that name actors, and the triggers that keep it
   `${ACTOR_TABLES_SCHEMA}\n${TURN_ACTOR_TRIGGERS}`,
+  // #1614: which liveness rows are workers (an `Api` instance's is not); a row written before it is one
+  `ALTER TABLE agboss_build_instances ADD COLUMN is_worker INTEGER NOT NULL DEFAULT 1;`,
 ];
 
 const TurnRow = z.object({
