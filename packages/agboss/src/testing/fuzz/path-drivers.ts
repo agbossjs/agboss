@@ -1,15 +1,20 @@
 import type { Class } from "../../components/injection.js";
-import { routesOf, isCodeRouter } from "../../flow/decorators/router.js";
-import { declarationOf } from "../../flow/decorators/declaration.js";
+import { routesOf } from "../../flow/decorators/router.js";
+import { declarationOf, type RouterDeclaration } from "../../flow/decorators/declaration.js";
 import { outputOf, type FlowNode } from "../../flow/analyse/flow-graph.js";
-import type { RuntimeGraph, RuntimeNode } from "../../flow/runtime/graph-model.js";
+import {
+  isCodeRouterNode,
+  type RuntimeGraph,
+  type RuntimeNode,
+} from "../../flow/runtime/graph-model.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { replyWith, routeTo } from "../script.js";
 import type { ScriptedTurn } from "../turns.js";
 import { fuzzedErrorOf } from "./fuzzed-errors.js";
 import type { FuzzRng } from "./fuzz-rng.js";
-import type { NodeOrder } from "./path-director.js";
+import type { GiveOrder, NodeOrder } from "./path-director.js";
 import { outputValueOf, type ShapedValue, type ValueOptions } from "./shape-values.js";
+import { defined } from "../defined.js";
 
 /**
  * How a fuzzed path drives the application's nodes at `$0` (#1623): an action's and a code router's
@@ -33,39 +38,29 @@ function nodeOfClass(graphs: readonly RuntimeGraph[], component: unknown): Runti
   return undefined;
 }
 
-/** The class of a node id in any of the graphs. */
-function classOfNode(graphs: readonly RuntimeGraph[], nodeId: string): Class | undefined {
-  for (const graph of graphs) {
-    const node = graph.nodes.get(nodeId);
-    if (node !== undefined) return node.component;
-  }
-  return undefined;
-}
-
 /** The value a node gives under `order` (an order to throw throws). */
 function givenBy(
   node: Pick<FlowNode, "component" | "declaration" | "recursionOf">,
-  order: NodeOrder,
+  order: NodeOrder | undefined,
   driving: Driving,
 ): ShapedValue {
-  if (order.kind === "throw") throw fuzzedErrorOf(order.error);
-  const wanted = order.kind === "give" ? { variant: order.variant, items: order.items } : {};
-  return outputValueOf(outputOf(node as FlowNode), driving.rng, driving.dto, wanted);
+  if (order?.kind === "throw") throw fuzzedErrorOf(order.error);
+  // a route is ordered of a router only, which `routeOf` answers; no order: any value
+  return outputValueOf(
+    outputOf(node as FlowNode),
+    driving.rng,
+    driving.dto,
+    order as GiveOrder | undefined,
+  );
 }
 
-const orderOf = (driving: Driving, nodeId: string): NodeOrder =>
-  driving.orderFor(nodeId) ?? { kind: "give" };
-
 /** The route a router takes under `order`: its target, else a seeded one of its routes. */
-function routeOf(node: RuntimeNode, order: NodeOrder, driving: Driving): Class {
-  if (order.kind === "throw") throw fuzzedErrorOf(order.error);
-  if (order.kind === "route") {
-    const target = classOfNode(driving.graphs, order.target);
-    if (target !== undefined) return target;
-  }
-  const options =
-    node.declaration.kind === ComponentKind.Router ? node.declaration.options : undefined;
-  if (options === undefined) throw new TypeError(`${node.id} is not a router`);
+function routeOf(node: RuntimeNode, order: NodeOrder | undefined, driving: Driving): Class {
+  if (order?.kind === "throw") throw fuzzedErrorOf(order.error);
+  // a route order names a node of the fuzzed graph, the first
+  if (order?.kind === "route")
+    return defined(defined(driving.graphs[0]).nodes.get(order.target)).component;
+  const options = (node.declaration as RouterDeclaration).options;
   return driving.rng.pick(routesOf(options).map((route) => route.target));
 }
 
@@ -84,8 +79,7 @@ function patchCompensator(instance: Patched, component: Class, driving: Driving)
  * `route` answer by the path's orders; a class of `real` keeps its own.
  */
 export function patchInstance(instance: unknown, driving: Driving, real: ReadonlySet<Class>): void {
-  if (typeof instance !== "object" || instance === null) return;
-  const component = instance.constructor as Class;
+  const component = (instance as object).constructor as Class;
   if (real.has(component)) return;
   const patched = instance as Patched;
   const node = nodeOfClass(driving.graphs, component);
@@ -93,17 +87,17 @@ export function patchInstance(instance: unknown, driving: Driving, real: Readonl
     patchCompensator(patched, component, driving);
     return;
   }
-  const { declaration } = node;
-  if (declaration.kind === ComponentKind.Action)
+  // a node the container creates is a code router or an action
+  if (isCodeRouterNode(node))
+    patched.route = () => routeOf(node, driving.orderFor(node.id), driving);
+  else
     patched.execute = () =>
-      Promise.resolve(givenBy(node, orderOf(driving, node.id), driving).value);
-  if (declaration.kind === ComponentKind.Router && isCodeRouter(declaration.options))
-    patched.route = () => routeOf(node, orderOf(driving, node.id), driving);
+      Promise.resolve(givenBy(node, driving.orderFor(node.id), driving).value);
 }
 
 /** An agent's or a model router's answer for one model call. */
 export function scriptedTurnOf(node: RuntimeNode, driving: Driving): ScriptedTurn {
-  const order = orderOf(driving, node.id);
+  const order = driving.orderFor(node.id);
   if (node.declaration.kind === ComponentKind.Router) return routeTo(routeOf(node, order, driving));
   const given = givenBy(node, order, driving);
   if (given.dto === undefined) return replyWith("a reply the path fuzzer gave (#1623)");
@@ -115,4 +109,4 @@ export function scriptedTurnOf(node: RuntimeNode, driving: Driving): ScriptedTur
 /** Whether a node's answers come from a model script: an agent, a model router. */
 export const isModelNode = (node: RuntimeNode): boolean =>
   node.declaration.kind === ComponentKind.Agent ||
-  (node.declaration.kind === ComponentKind.Router && !isCodeRouter(node.declaration.options));
+  (node.declaration.kind === ComponentKind.Router && !isCodeRouterNode(node));

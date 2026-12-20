@@ -1,19 +1,23 @@
-import { ExecutionStatus, type ExecutionOutput } from "../../app/types.js";
+import type { ExecutionOutput } from "../../app/types.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
+import type { FuzzDtoOptions } from "./dto-generator.js";
 import { FuzzRng } from "./fuzz-rng.js";
 import type { ExploredFuzzPath, GraphFuzzViolation } from "./fuzz-types.js";
 import { traversedEdgesOf, undoViolations, type PathPlace } from "./path-checks.js";
 import { PathDirector } from "./path-director.js";
 import { runPath, type PathRunOutcome, type PathRunSetup } from "./path-run.js";
+import { defined } from "../defined.js";
 
 /** One path of a workflow (#1623): run, its edges read, its invariants checked. */
 
 /** What a workflow's paths share. */
 export interface WorkflowFuzzSetup extends Omit<
   PathRunSetup,
-  "graph" | "start" | "rng" | "orderFor"
+  "graph" | "start" | "rng" | "orderFor" | "dto"
 > {
   readonly graph: RuntimeGraph;
+  /** The generator's options; each path adds its cursor. */
+  readonly dto: FuzzDtoOptions;
   readonly seed: number;
   readonly maxLoopVisits: number;
 }
@@ -24,17 +28,9 @@ export interface FuzzedPath {
   readonly violations: readonly GraphFuzzViolation[];
 }
 
-const codeOf = (error: unknown): string =>
-  typeof error === "object" &&
-  error !== null &&
-  typeof (error as { code?: unknown }).code === "string"
-    ? (error as { code: string }).code
-    : error instanceof Error
-      ? error.name
-      : "unknown";
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+/** What a rejected run rejected with: the framework's error, with its code (a component's own throw is wrapped in one). */
+const codeOf = (error: unknown): string => String((error as { readonly code?: unknown }).code);
+const messageOf = (error: unknown): string => (error as Error).message;
 
 /** Runs path `pathIndex` of the workflow, steering towards edges `covered` does not hold yet. */
 export async function fuzzOnePath(
@@ -43,13 +39,14 @@ export async function fuzzOnePath(
   covered: ReadonlySet<string>,
 ): Promise<FuzzedPath> {
   const { graph, seed } = setup;
-  const start = graph.starts[pathIndex % graph.starts.length] ?? "";
+  // a workflow has a start
+  const start = defined(graph.starts[pathIndex % graph.starts.length]);
   const rng = new FuzzRng(seed).fork(`${graph.workflow}:${String(pathIndex)}`);
-  const director = new PathDirector(graph, covered, rng.fork("orders"), setup.maxLoopVisits);
+  const director = new PathDirector(graph, covered, rng, setup.maxLoopVisits);
   const outcome = await runPath({
     ...setup,
     start,
-    rng: rng.fork("values"),
+    rng,
     dto: { ...setup.dto, cursor: pathIndex },
     orderFor: (nodeId) => director.orderFor(nodeId),
   });
@@ -69,8 +66,10 @@ export async function fuzzOnePath(
           },
         ]
       : [];
-  const isUnfinished = output === undefined || output.status === ExecutionStatus.Cancelled;
-  return { path, violations: [...failure, ...undoViolations(outcome.ledger, isUnfinished, place)] };
+  return {
+    path,
+    violations: [...failure, ...undoViolations(outcome.ledger, path.status, place)],
+  };
 }
 
 /** What every explored path reports: where, its seed and its undos. */
@@ -102,7 +101,7 @@ function endedPathOf(
     visitedNodes: output.path,
     traversedEdges: traversedEdgesOf(director.graph, output.path, director.chosen),
     status: output.status,
-    ...(output.finish === undefined ? {} : { finish: output.finish.name }),
+    finish: output.finish?.name,
   };
 }
 

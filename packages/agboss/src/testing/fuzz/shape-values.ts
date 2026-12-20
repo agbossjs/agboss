@@ -1,7 +1,6 @@
 import type { DtoClass } from "../../dto/types.js";
 import {
   isListWrapper,
-  isOneOfWrapper,
   isOptionalWrapper,
   type OutputShape,
   type ValueShape,
@@ -31,42 +30,16 @@ const isClass = (shape: unknown): shape is DtoClass => typeof shape === "functio
 
 /**
  * How a path picks among a DTO's generated values: `cursor` — the path's index — walks them in
- * order, so the paths of a run meet every boundary value in turn; without it a seeded pick.
+ * order, so the paths of a run meet every boundary value in turn.
  */
 export interface ValueOptions extends FuzzDtoOptions {
-  readonly cursor?: number | undefined;
+  readonly cursor: number;
 }
 
-/** The value at `cursor` (cycled), else a seeded one. */
-function pickOf<T>(values: readonly T[], rng: FuzzRng, cursor: number | undefined): T {
-  const at = cursor === undefined ? rng.int(0, values.length - 1) : cursor % values.length;
-  const value = values[at];
-  if (value === undefined) throw new RangeError("no value to pick");
-  return value;
-}
-
-/** One value of `dto` among its generated ones. */
-function oneValueOf(dto: DtoClass, rng: FuzzRng, options: ValueOptions): unknown {
-  return pickOf(dtoValuesWith(dto, rng, options), rng, options.cursor);
-}
-
-/** `length` values of `dto` (the generated ones cycled, from a seeded offset). */
-function listValuesOf(
-  dto: DtoClass,
-  length: number,
-  rng: FuzzRng,
-  options: ValueOptions,
-): unknown[] {
+/** `length` values of `dto`, its generated ones cycled from the cursor. */
+function valuesAt(dto: DtoClass, length: number, rng: FuzzRng, options: ValueOptions): unknown[] {
   const values = dtoValuesWith(dto, rng, options);
-  const offset = options.cursor ?? rng.int(0, values.length - 1);
-  return Array.from({ length }, (_, at) => values[(at + offset) % values.length]);
-}
-
-/** The class of `shape` a step answers with: the `variant` asked for, else a seeded one. */
-function classOf(shape: OutputShape, rng: FuzzRng, variant?: string): DtoClass {
-  if (isClass(shape)) return shape;
-  const variants = shape.variants;
-  return variants.find((dto) => dto.name === variant) ?? rng.pick(variants);
+  return Array.from({ length }, (_, at) => values[(at + options.cursor) % values.length]);
 }
 
 /**
@@ -81,12 +54,13 @@ export function outputValueOf(
 ): ShapedValue {
   if (shape === undefined) return { dto: undefined, value: undefined, isList: false };
   if (isListWrapper(shape)) {
-    const dto = classOf(isOneOfWrapper(shape.element) ? shape.element : shape.variants[0], rng);
-    const value = listValuesOf(dto, wanted.items ?? DEFAULT_ITEMS, rng, options);
-    return { dto, value, isList: true };
+    const dto = rng.pick(shape.variants);
+    return { dto, value: valuesAt(dto, wanted.items ?? DEFAULT_ITEMS, rng, options), isList: true };
   }
-  const dto = classOf(shape, rng, wanted.variant);
-  return { dto, value: oneValueOf(dto, rng, options), isList: false };
+  const dto = isClass(shape)
+    ? shape
+    : (shape.variants.find((one) => one.name === wanted.variant) ?? rng.pick(shape.variants));
+  return { dto, value: valuesAt(dto, 1, rng, options)[0], isList: false };
 }
 
 /** A value of a field of a start's map input. */

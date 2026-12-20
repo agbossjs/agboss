@@ -1,28 +1,27 @@
 /**
- * An instance of the error class an `.onError(E, …)` catches (#1623), for the path that takes it: the
- * framework's errors take an options object, a project's own usually a message. A class neither
- * builds is still matched by the cause chain — the fuzzer throws a plain error caused by an
- * instance made without its constructor.
+ * An instance of the error class an `.onError(E, …)` catches (#1623), for the path that takes it:
+ * built with no arguments (the framework's errors and most of a project's take none), its message the
+ * fuzzer's. A class that refuses that, or builds no `Error`, is still matched by the cause chain — the
+ * fuzzer throws a plain error caused by an instance made without its constructor.
  */
 
 /** The message every fuzzed failure carries. */
-const FUZZED_FAILURE = "a failure the path fuzzer injected (#1623)";
+export const FUZZED_FAILURE = "a failure the path fuzzer injected (#1623)";
 
 type AnyErrorClass = abstract new (...args: never[]) => unknown;
 
-/** Builds `error` with `args`, or `undefined` when its constructor refuses them. */
-function tryBuild(error: AnyErrorClass, args: readonly unknown[]): unknown {
-  try {
-    return Reflect.construct(error, args) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+/** The plain error a class that builds no `Error` of its own is thrown as: caused by an instance of it. */
+const causedBy = (error: AnyErrorClass): Error =>
+  new Error(FUZZED_FAILURE, { cause: Object.create(error.prototype as object) as unknown });
 
-/** An instance of `error` to throw. */
-export function fuzzedErrorOf(error: AnyErrorClass): unknown {
-  const built = tryBuild(error, [{ message: FUZZED_FAILURE }]) ?? tryBuild(error, [FUZZED_FAILURE]);
-  if (built instanceof Error) return built;
-  const bare = Object.create(error.prototype as object) as Error;
-  return new Error(FUZZED_FAILURE, { cause: bare });
+/** An instance of `error` to throw, its message the fuzzer's. */
+export function fuzzedErrorOf(error: AnyErrorClass): Error {
+  try {
+    const built: unknown = new (error as unknown as new () => unknown)();
+    if (!(built instanceof Error)) return causedBy(error);
+    built.message = FUZZED_FAILURE;
+    return built;
+  } catch {
+    return causedBy(error);
+  }
 }

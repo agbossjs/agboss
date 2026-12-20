@@ -13,8 +13,13 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/testing/fuzz/dto-generator.test.ts",
+      "tests/testing/fuzz/dto-regex.test.ts",
+      "tests/testing/fuzz/dto-values.test.ts",
+      "tests/testing/fuzz/fuzz-errors.test.ts",
       "tests/testing/fuzz/fuzz-workflow-paths.test.ts",
       "tests/testing/fuzz/path-checks.test.ts",
+      "tests/testing/fuzz/path-director.test.ts",
+      "tests/testing/fuzz/path-units.test.ts",
     ],
   },
 });
