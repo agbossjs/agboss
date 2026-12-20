@@ -21,6 +21,14 @@ vi.mock("../../src/flow/context/frame.js", async (original) => ({
   ...(await original<typeof import("../../src/flow/context/frame.js")>()),
   runInFrame: vi.fn((_frame: unknown, work: () => unknown) => work()),
 }));
+// the spans the reading makes, told with the work they wrap (#1611)
+const spans = vi.hoisted(() => ({ made: [] as unknown[] }));
+vi.mock("../../src/tracing/internal-spans.js", () => ({
+  withSpan: (spec: unknown, work: (handle: unknown) => Promise<unknown>) => {
+    spans.made.push(spec);
+    return work({});
+  },
+}));
 vi.mock("../../src/channels/reply-code.js", async (original) => ({
   ...(await original<typeof import("../../src/channels/reply-code.js")>()),
   readByCode: vi.fn(),
@@ -88,6 +96,7 @@ function callOf(changes: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  spans.made.length = 0;
   vi.clearAllMocks();
   vi.mocked(parts.gateway.kindOf).mockReturnValue(ModelKind.Chat);
 });
@@ -244,6 +253,23 @@ describe("#1366: a model interpreter's call is checked first", () => {
         costUsd: usd(0.25),
       }),
     );
+  });
+
+  it("#1611: the reading is an internal span of the interpreter, its reply and question to be masked, only its name in the attributes", async () => {
+    const { call } = callOf();
+    vi.mocked(readByModel).mockResolvedValue({ kind: "answered", answer: 1, usage: [] });
+
+    await readReplyBy(interpreterOf("m") as never, call, parts as never);
+
+    expect(spans.made).toStrictEqual([
+      {
+        name: "channel-interpreter:boss-reply-interpreter",
+        operation: "channel-interpreter",
+        kind: "internal",
+        safeAttributes: { "agboss.interpreter": "boss-reply-interpreter" },
+        input: { ask: { q: "?" }, reply: "yes" },
+      },
+    ]);
   });
 
   it("the reading runs in the call's frame", async () => {
