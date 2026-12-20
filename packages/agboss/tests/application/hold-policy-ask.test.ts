@@ -12,6 +12,10 @@ import {
 } from "../../src/application/hold-policy.js";
 import { askChannelIgnoredWarnings } from "../../src/application/start-log.js";
 import { describedHoldAskOf, holdAskLine } from "../../src/describe/hold-ask.js";
+import {
+  askChannelProblems,
+  askDurationProblems,
+} from "../../src/flow/analyse/rules/hold-policy-ask-rules.js";
 import { holdPolicyViolations } from "../../src/flow/analyse/rules/hold-policy-rules.js";
 import {
   Channel,
@@ -212,5 +216,115 @@ describe("#1571 AC1: [hold-policy.invalid-channel] and [hold-policy.invalid-dura
     expect(
       problemsOf({ holdPolicy: policy({ channel: OpsChannel, timeout: seconds(1) }) }),
     ).toEqual([]);
+  });
+});
+
+describe("#1571: the ask on the edges of its levels", () => {
+  it("a level with other reasons but none for the ask says nothing of it", () => {
+    expect(
+      resolvedAskMissingInput({ escalation: false } as HoldPolicy, {} as HoldPolicy),
+    ).toStrictEqual({ enabled: false, channel: undefined, assignees: [], timeout: undefined });
+  });
+
+  it("an ask that is off tells no channel, no wait and no ignored level — keys and all", () => {
+    const off = describedHoldAskOf(resolvedAskMissingInput(policy(false), undefined));
+    const bare = describedHoldAskOf(
+      resolvedAskMissingInput(policy({ channel: OpsChannel }), undefined),
+    );
+
+    expect(off).toStrictEqual({ enabled: false, assignees: [] });
+    expect(bare).toStrictEqual({ enabled: true, channel: "ops-ask-channel", assignees: [] });
+    expect(holdAskLine(resolvedAskMissingInput(policy(false), undefined))).toBe("hold ask: off");
+  });
+
+  it("agboss describe: no assignees and no wait are not told; several are joined with a comma and a space", () => {
+    const bare = resolvedAskMissingInput(policy({ channel: OpsChannel }), undefined);
+    const many = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, enabled: false }),
+      policy({ channel: OpsChannel, enabled: false, assignees: ["ops", "desk"] }),
+    );
+
+    expect(holdAskLine(bare)).toBe("hold ask: on via ops-ask-channel");
+    expect(holdAskLine(many)).toBe(
+      "hold ask: off (channel ignored at application, workflow: enabled: false)",
+    );
+    expect(
+      holdAskLine(
+        resolvedAskMissingInput(
+          policy({ channel: OpsChannel, assignees: ["ops", "desk"] }),
+          undefined,
+        ),
+      ),
+    ).toBe("hold ask: on via ops-ask-channel · assignees ops, desk");
+    expect(describedHoldAskOf(many)).toStrictEqual({
+      enabled: false,
+      channel: "ops-ask-channel",
+      assignees: ["ops", "desk"],
+      channelIgnoredAt: [AskLevel.Application, AskLevel.Workflow],
+    });
+  });
+});
+
+describe("#1571: the rules of the ask on their edges", () => {
+  const level = (holdPolicy?: HoldPolicy) => ({ options: { holdPolicy } });
+  const anonymous = (() => class {})();
+
+  it("a wait is a finite number of at least a second: a string, infinity, NaN and 999 are refused", () => {
+    for (const timeout of ["5000", Infinity, NaN, 999, -5000, null])
+      expect(askDurationProblems(policy({ timeout }))).toHaveLength(1);
+    for (const timeout of [1000, 86_400_000, undefined])
+      expect(askDurationProblems(policy({ timeout }))).toEqual([]);
+    expect(askDurationProblems(policy(true))).toEqual([]);
+    expect(askDurationProblems(policy({ timeout: "x" }))[0]).toBe(
+      "required-input-missing.ask.timeout is no duration of at least seconds(1)",
+    );
+  });
+
+  it("only the level that turns the ask on is told it has no channel — once", () => {
+    const listed = new Set([OpsChannel]);
+    const quiet = [
+      policy({ assignees: ["a"] }),
+      policy({ timeout: seconds(5) }),
+      policy({ enabled: false }),
+    ];
+
+    for (const on of [policy(true), policy({ enabled: true })]) {
+      expect(askChannelProblems(on, listed, [], on)).toHaveLength(1);
+      // the workflow's own level says nothing of turning it on: only the application's is told
+      for (const own of quiet)
+        expect(askChannelProblems(own, listed, [level(own)], on)).toEqual([]);
+    }
+    expect(askChannelProblems(policy(false), listed, [], policy(false))).toEqual([]);
+  });
+
+  it("it is told when any workflow it reaches has no channel, and not when each one has", () => {
+    const listed = new Set([OpsChannel]);
+    const on = policy({ enabled: true });
+    const named = level(policy({ channel: OpsChannel }));
+
+    expect(askChannelProblems(on, listed, [named, level(undefined)], on)).toHaveLength(1);
+    expect(askChannelProblems(on, listed, [level(undefined), named], on)).toHaveLength(1);
+    // the channel is the workflow's own: the application's level is satisfied there
+    expect(askChannelProblems(on, listed, [named], on)).toEqual([]);
+    expect(askChannelProblems(on, listed, [named, named], on)).toEqual([]);
+    // a workflow that turns the ask off needs none
+    expect(askChannelProblems(on, listed, [level(policy({ enabled: false }))], on)).toEqual([]);
+    // an application with no workflow listed is read on its own
+    expect(askChannelProblems(on, listed, [], on)).toHaveLength(1);
+    expect(askChannelProblems(on, listed, [], policy({ channel: OpsChannel }))).toEqual([]);
+  });
+
+  it("a channel is named in the problem, an anonymous class by a label", () => {
+    const listed = new Set([OpsChannel]);
+
+    expect(askChannelProblems(policy({ channel: PagerChannel }), listed, [], undefined)).toEqual([
+      "required-input-missing.ask.channel PagerChannel is no @Channel({ target: HoldMissingInputTask })",
+    ]);
+    expect(askChannelProblems(policy({ channel: anonymous }), listed, [], undefined)).toEqual([
+      "required-input-missing.ask.channel (anonymous class) is no @Channel({ target: HoldMissingInputTask })",
+    ]);
+    expect(askChannelProblems(policy({ channel: OpsChannel }), new Set(), [], undefined)).toEqual([
+      "required-input-missing.ask.channel OpsChannel is not listed in @Application({ channels })",
+    ]);
   });
 });

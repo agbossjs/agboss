@@ -4,7 +4,13 @@
  * whole cycle through an application is `tests/app/missing-input-ask.test.ts`.
  */
 import { describe, expect, it } from "vitest";
-import { keptScope, withAskedUsage } from "../../../src/flow/runtime/missing-input-visit.js";
+import {
+  askedVisitOf,
+  keptScope,
+  withAskedUsage,
+} from "../../../src/flow/runtime/missing-input-visit.js";
+import type { RuntimeGraph, RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
+import { testFrame } from "../../helpers/frame.js";
 import type { UsageRecord } from "../../../src/finops/usage.js";
 
 const usage = (label: string): UsageRecord => ({ label }) as unknown as UsageRecord;
@@ -29,5 +35,25 @@ describe("#1571: the visit with what the ask supplied", () => {
     const written = { scope: { c: 3 } };
     expect(keptScope(written, state, effective)).toBe(written);
     expect(keptScope(nothing, state, state)).toBe(nothing);
+  });
+});
+
+describe("#1571: a visit that was asked nothing", () => {
+  const deps = {
+    graph: { nodes: new Map() } as unknown as RuntimeGraph,
+    missingInput: undefined,
+    limits: { budgets: {} as never },
+  } as never;
+  const node = { id: "n", fields: [] } as unknown as RuntimeNode;
+
+  it("goes on with its state as it is — never a copy — with or without a config, and no spend", async () => {
+    const state = { scope: { a: 1 }, usage: [], path: [] } as never;
+
+    for (const config of [undefined, {}, { signal: new AbortController().signal }]) {
+      const asked = await askedVisitOf(deps, node, state, config, testFrame());
+
+      expect(asked.state).toBe(state);
+      expect(asked.usage).toEqual([]);
+    }
   });
 });

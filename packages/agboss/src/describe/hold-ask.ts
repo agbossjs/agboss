@@ -40,7 +40,7 @@ export function holdAskLine(ask: ResolvedAskMissingInput | undefined): string {
       : ` (channel ignored at ${told.channelIgnoredAt.join(", ")}: enabled: false)`;
   if (!told.enabled) return `hold ask: off${ignored}`;
   const parts = [
-    `on via ${told.channel ?? "?"}`,
+    ["on via", told.channel].join(" "),
     ...(told.assignees.length === 0 ? [] : [`assignees ${told.assignees.join(", ")}`]),
     ...(told.timeout === undefined ? [] : [`timeout ${spanLabel(told.timeout)}`]),
   ];

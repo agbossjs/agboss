@@ -49,21 +49,18 @@ const isSameAsk = (pause: PauseRecord, identity: AskIdentity): boolean =>
   JSON.stringify(pause.input.fields) === JSON.stringify(identity.fields);
 
 /**
- * When an operator last lifted a hold of the tree — `app.liftHold`, `agboss holds lift`, the control API; never the hold
- * policy's own lift. Only the newest row is read: a retention that prunes the history keeps it.
+ * When an operator last lifted a hold of the tree, in ms — `app.liftHold`, `agboss holds lift`, the control API; never
+ * the hold policy's own lift; `-Infinity` when none did. Only the newest row is read: a retention that prunes the
+ * history keeps it.
  */
-async function lastLiftOf(
-  ask: AskEpochSeam,
-  tenantId: string,
-  threadId: string,
-): Promise<Date | undefined> {
-  const history = (await ask.history?.statusHistory(tenantId, threadId)) ?? [];
-  const lifts = history.filter(
+async function lastLiftOf(ask: AskEpochSeam, tenantId: string, threadId: string): Promise<number> {
+  const history = await ask.history?.statusHistory(tenantId, threadId);
+  const lifts = history?.filter(
     (row) => row.trigger === StatusTrigger.LiftHold && row.actor !== HOLD_POLICY_ACTOR,
   );
-  return lifts.reduce<Date | undefined>(
-    (last, row) => (last === undefined || row.at > last ? row.at : last),
-    undefined,
+  return (
+    lifts?.reduce((last, row) => Math.max(last, row.at.getTime()), Number.NEGATIVE_INFINITY) ??
+    Number.NEGATIVE_INFINITY
   );
 }
 
@@ -75,7 +72,7 @@ async function isLiftedAfter(
 ): Promise<boolean> {
   const root = rootFactsOf(frame.execution);
   const lift = await lastLiftOf(ask, frame.execution.tenant.tenantId, root.threadId);
-  return lift !== undefined && pause.resolvedAt !== undefined && lift > pause.resolvedAt;
+  return pause.resolvedAt !== undefined && lift > pause.resolvedAt.getTime();
 }
 
 /** The step key of the visit's ask for `identity` (see above). */

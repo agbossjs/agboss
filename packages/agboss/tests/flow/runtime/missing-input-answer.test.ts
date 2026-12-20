@@ -78,6 +78,37 @@ describe("#1571 AC2: the answer is the field's own value", () => {
   });
 });
 
+describe("#1571 AC2: what a refused list answer tells", () => {
+  const refused = (shape: Parameters<typeof missingInputValueOf>[0], decision: unknown) => {
+    try {
+      missingInputValueOf(shape, decision);
+    } catch (error) {
+      return error;
+    }
+    throw new Error("the answer was accepted");
+  };
+
+  it("a polymorphic item of no class names the list, the item's index and every class", () => {
+    const error = refused(listOf(AmountDto, NoteDto), [{ amount: 1 }, { note: "x" }, { other: 1 }]);
+
+    expect(error).toBeInstanceOf(ValidationError.DtoInvalid);
+    expect(error).toMatchObject({
+      dto: "listOf(AmountDto, NoteDto)",
+      issues: [{ path: "[2]", reason: "is none of AmountDto, NoteDto" }],
+    });
+  });
+
+  it("an answer that is no list names the list's one class, or all of them, and says why", () => {
+    expect(refused(listOf(AmountDto), "x")).toMatchObject({
+      dto: "listOf(AmountDto)",
+      issues: [{ path: "(root)", reason: "must be a list" }],
+    });
+    expect(refused(listOf(AmountDto, NoteDto), {})).toMatchObject({
+      dto: "listOf(AmountDto, NoteDto)",
+    });
+  });
+});
+
 describe("#1571 HIGH 1: the answer names every missing field, each validated as its live shape", () => {
   const fields = [
     { name: "limit", shape: AmountDto },

@@ -22,7 +22,7 @@ function recordsById(view: ScopeView): ReadonlyMap<string, ScopeValueRecord> {
  */
 function visitOf(record: ScopeValueRecord): number {
   const after = record.valueId.slice(record.producer.length);
-  const rest = after.slice(after.startsWith("@") ? after.indexOf(":") + 1 : 1);
+  const rest = after.slice(after.indexOf(":") + 1);
   const visit = Number.parseInt(rest, 10);
   return Number.isInteger(visit) ? visit : 1;
 }

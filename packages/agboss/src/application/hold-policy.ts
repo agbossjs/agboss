@@ -279,7 +279,7 @@ export function resolvedAskMissingInput(
   const told = mergedAskMissingInput(application, workflow);
   const ignored = askChannelIgnoredAt(application, workflow);
   return {
-    enabled: told.channel !== undefined && (told.enabled ?? true),
+    enabled: told.channel !== undefined && told.enabled === true,
     channel: told.channel,
     assignees: told.assignees ?? [],
     timeout: told.timeout,

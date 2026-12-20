@@ -37,7 +37,7 @@ const askBagOf = (policy: HoldPolicy): AskMissingInputPolicy | undefined => {
 /** The ask's `timeout` of a level when it is shorter than a second. */
 export function askDurationProblems(policy: HoldPolicy): readonly string[] {
   const timeout: unknown = askBagOf(policy)?.timeout;
-  const isDuration = typeof timeout === "number" && Number.isFinite(timeout) && timeout >= 1000;
+  const isDuration = Number.isFinite(timeout) && Number(timeout) >= 1000;
   return timeout === undefined || isDuration
     ? []
     : [`${HoldReason.RequiredInputMissing}.ask.timeout is no duration of at least seconds(1)`];

@@ -6,7 +6,7 @@
  * epoch; a holder past its lease asks nobody; no ask configured is the 0.1.3 hold. Outside a graph the pause step stops
  * at LangGraph's `interrupt()`, which throws `INTERRUPTED` — the end-to-end cycle is `tests/app/missing-input-ask.test.ts`.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChannelOutcome } from "../../../src/channels/channel-outcome.js";
 import type { ChannelSenderAsk } from "../../../src/channels/channel-sender.js";
 import {
@@ -38,6 +38,9 @@ import { VirtualClock } from "../../../src/testing/clock.js";
 import { days, hours } from "../../../src/units/index.js";
 import { Channel, HoldMissingInputTask } from "../../../src/index.js";
 import { testFrame } from "../../helpers/frame.js";
+import { runInFrame } from "../../../src/flow/context/frame.js";
+import { LimitError } from "../../../src/core/error-families/limit-errors.js";
+import { PauseExpiryBound } from "../../../src/infrastructure/pause-record.js";
 import { targetOfChannel, type FlatChannel } from "../../helpers/pause-target.js";
 import { listOf } from "../../../src/flow/dto-wrappers.js";
 import { slotOfField } from "../../../src/flow/analyse/scope.js";
@@ -555,5 +558,223 @@ describe("#1571 LOW 5: a supplied value's metadata", () => {
 
     expect(own).toMatchObject({ createdBy: AskTask, visitNumber: 3, valueId: asked.valueId });
     expect(child?.parents.map((parent) => parent.valueId)).toEqual([asked.valueId]);
+  });
+});
+
+class PagerChannel {}
+
+describe("#1571: the target the ask is sent to", () => {
+  /** A target of two channels, the pager's first, with the target's own wait and assignees. */
+  function twoChannels() {
+    const sentBy: string[] = [];
+    const sender = (name: string) => ({
+      send: () => {
+        sentBy.push(name);
+        return Promise.resolve(ChannelOutcome.awaitReply());
+      },
+    });
+    const flat: FlatChannel = {
+      name: "ops-ask-channel",
+      target: HOLD_MISSING_INPUT_TARGET,
+      respondent: PauseRespondent.Delegate,
+      sender: sender("ops"),
+      expiresIn: hours(5),
+    };
+    const one = targetOfChannel(flat);
+    const target = {
+      ...one,
+      assign: () => Promise.resolve(["owner"]),
+      channels: new Map([
+        ["pager-channel", { name: "pager-channel", sender: sender("pager"), cls: PagerChannel }],
+        ["ops-ask-channel", { name: "ops-ask-channel", sender: sender("ops"), cls: OpsChannel }],
+      ]),
+    };
+    return { target, sentBy };
+  }
+
+  /** The ask as `setup()` has it, the target and the policy given. */
+  function askWith(
+    target: ReturnType<typeof twoChannels>["target"],
+    policy: Partial<MissingInputAsk["policy"]>,
+  ) {
+    const made = setup();
+    const { ask } = made.site();
+    if (ask === undefined) throw new Error("the setup asks");
+    const own = { ...ask, policy: { ...ask.policy, ...policy }, targetOf: () => target as never };
+    return { ...made, own };
+  }
+
+  it("of several channels the policy's own is the one asked; one the policy does not name leaves them as they are", async () => {
+    const { target, sentBy } = twoChannels();
+    const named = askWith(target, {});
+    await expect(suppliedInputsOf(named.site({ ask: named.own }))).rejects.toThrow(INTERRUPTED);
+
+    expect(sentBy).toEqual(["ops"]);
+    expect((await allOf(named.pauses))[0]?.channel).toBe("ops-ask-channel");
+
+    // a channel the target does not list narrows nothing: two channels and no selector is the target's own refusal
+    const other = askWith(target, { channel: class Elsewhere {} });
+    await expect(suppliedInputsOf(other.site({ ask: other.own }))).rejects.toThrow(
+      /2 channels and no @ChannelSelector/,
+    );
+    expect(sentBy).toEqual(["ops"]);
+  });
+
+  it("a policy with no wait and no assignees leaves the target's own wait and assignees", async () => {
+    const { target } = twoChannels();
+    const { site, pauses, own } = askWith(target, { timeout: undefined, assignees: [] });
+
+    await expect(suppliedInputsOf(site({ ask: own }))).rejects.toThrow(INTERRUPTED);
+
+    const [pause] = await allOf(pauses);
+    expect(pause?.expiresAt?.getTime()).toBe(clock.now().getTime() + hours(5));
+    expect(pause?.assignees).toEqual(["owner"]);
+  });
+
+  it("the policy's wait and assignees win over the target's", async () => {
+    const { target } = twoChannels();
+    const { site, pauses, own } = askWith(target, {
+      timeout: hours(1),
+      assignees: ["desk", "ops"],
+    });
+
+    await expect(suppliedInputsOf(site({ ask: own }))).rejects.toThrow(INTERRUPTED);
+
+    const [pause] = await allOf(pauses);
+    expect(pause?.expiresAt?.getTime()).toBe(clock.now().getTime() + hours(1));
+    expect(pause?.assignees).toEqual(["desk", "ops"]);
+  });
+
+  it("the pause tells which nodes produce each missing field", async () => {
+    const { site, pauses } = setup();
+
+    await expect(suppliedInputsOf(site({ graph: nextBuild }))).rejects.toThrow(INTERRUPTED);
+
+    const [pause] = await allOf(pauses);
+    expect(pause?.input.expected).toMatchObject([
+      { field: "limit", producers: ["limit-action"] },
+      { field: "items", producers: [] },
+    ]);
+  });
+
+  it("a re-entry that finds the key's pause asking another question is refused, whichever part differs", async () => {
+    const first = setup();
+    await expect(suppliedInputsOf(first.site())).rejects.toThrow(INTERRUPTED);
+    const frame = testFrame();
+    const elsewhere = {
+      ...frame,
+      execution: {
+        ...frame.execution,
+        workflow: { ...frame.execution.workflow, name: "other-workflow" },
+      },
+    };
+    const state = {
+      scope: { [limit.slot]: { value: {} } },
+      usage: [],
+      path: [],
+    } as never;
+    // the stale read of a store that does not show the pause yet: the key is the visit's own
+    const stale = (): MissingInputAsk => {
+      const { ask } = first.site();
+      if (ask === undefined) throw new Error("the setup asks");
+      return {
+        ...ask,
+        pause: {
+          ...ask.pause,
+          pauses: new Proxy(first.pauses, {
+            get: (target, name) =>
+              name === "findAllByTenantIdAndRootExecutionId"
+                ? () => Promise.resolve([])
+                : Reflect.get(target, name).bind(target),
+          }),
+        },
+      };
+    };
+
+    for (const over of [
+      { frame: elsewhere },
+      { node: { ...node, id: "other-action" } as never },
+      { state },
+    ])
+      await expect(suppliedInputsOf(first.site({ ask: stale(), ...over }))).rejects.toThrow(
+        /asks another question/,
+      );
+  });
+});
+
+describe("#1571: the ask inside a step tells the observers", () => {
+  it("the channel's start names the target and the missing fields, its end the answer", async () => {
+    const { site, pauses } = setup();
+    const onChannelStart = vi.fn();
+    const onChannelEnd = vi.fn();
+    const { ask } = site();
+    if (ask === undefined) throw new Error("the setup asks");
+    const observed = { ...ask, observer: { onChannelStart, onChannelEnd } as never };
+    const frame = testFrame();
+    const run = () => runInFrame(frame, () => suppliedInputsOf(site({ ask: observed, frame })));
+
+    await expect(run()).rejects.toThrow(INTERRUPTED);
+    const [pause] = await allOf(pauses);
+    await answered(pauses, BOTH);
+    await run();
+
+    expect(onChannelStart).toHaveBeenCalledTimes(1);
+    expect(onChannelStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: HOLD_MISSING_INPUT_TARGET,
+        input: pause?.input,
+        executionId: frame.execution.executionId,
+        step: expect.objectContaining({ nodeId: frame.step.nodeId }),
+      }),
+    );
+    expect(onChannelEnd).toHaveBeenCalledTimes(1);
+    expect(onChannelEnd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: HOLD_MISSING_INPUT_TARGET,
+        output: BOTH,
+        executionId: frame.execution.executionId,
+      }),
+    );
+  });
+
+  it("with no observer the ask goes on all the same", async () => {
+    const { site, pauses } = setup();
+    const frame = testFrame();
+    const run = () => runInFrame(frame, () => suppliedInputsOf(site({ frame })));
+
+    await expect(run()).rejects.toThrow(INTERRUPTED);
+    await answered(pauses, BOTH);
+
+    expect((await run()).scope.AmountDto).toMatchObject({ value: { amount: 5 } });
+  });
+});
+
+describe("#1571: an ask the run's deadline bound", () => {
+  it("expired, it fails the step with the run's deadline — after the budgets are refreshed, never held", async () => {
+    const { site, pauses } = setup();
+    const base = testFrame();
+    const at = new Date(clock.now().getTime() + hours(1));
+    const frame = {
+      ...base,
+      execution: { ...base.execution, deadline: { at: at.toISOString(), deadline: hours(1) } },
+    };
+    const refresh = vi.fn(() => Promise.resolve());
+    const check = vi.fn();
+    const budgets = { refresh, check } as never;
+    const state = { scope: {}, usage: [], path: ["pay-flow"] } as never;
+    const run = () =>
+      runInFrame(frame, () => suppliedInputsOf(site({ frame, budgets, state }))).catch(
+        (e: unknown) => e,
+      );
+    await expect(run()).resolves.toMatchObject({ message: expect.stringContaining("interrupt") });
+    expect((await allOf(pauses))[0]?.expiryBound).toBe(PauseExpiryBound.RunDeadline);
+    await expired(pauses);
+
+    const failed = await run();
+
+    expect(failed).toBeInstanceOf(LimitError.Deadline);
+    expect(failed).toMatchObject({ path: ["pay-flow", "pay-action"] });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledWith([], ["pay-flow", "pay-action"], []);
   });
 });

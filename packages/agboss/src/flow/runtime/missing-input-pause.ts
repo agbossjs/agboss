@@ -86,7 +86,7 @@ function askedTarget(ask: MissingInputAsk): PauseTarget {
   const { channel, assignees, timeout } = ask.policy;
   // one listed channel is the target's only one; several (a `@ChannelSelector` of the application) are narrowed to the policy's
   const named = [...base.channels].filter(([, one]) => one.cls === channel);
-  const channels = base.channels.size > 1 && named.length > 0 ? new Map(named) : base.channels;
+  const channels = named.length > 0 ? new Map(named) : base.channels;
   return {
     ...base,
     channels,
