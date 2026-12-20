@@ -19,6 +19,12 @@ describe("#1569 checkedCandidateId", () => {
     for (const id of [null, 7, {}, ["a"]]) expect(() => checkedCandidateId(id)).toThrow(TypeError);
   });
 
+  it("says what a candidateId is when it refuses one", () => {
+    expect(() => checkedCandidateId("a b")).toThrow(
+      new TypeError("a candidateId is 1 to 256 printable ASCII characters without a space"),
+    );
+  });
+
   it("names the caps", () => {
     expect([MAX_CANDIDATE_ID_LENGTH, MAX_REFUSED_CANDIDATES]).toEqual([256, 64]);
   });

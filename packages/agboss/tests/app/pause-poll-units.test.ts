@@ -421,6 +421,20 @@ describe("#1492 a poll that fails", () => {
     );
   });
 
+  it("a candidateId that is no printable ASCII text is an invalid outcome, told by its own code", async () => {
+    const unit = setup();
+    unit.poll.mockResolvedValue({ ...ChannelOutcome.decided({ approved: true }), candidateId: "a b" });
+
+    await run(unit);
+
+    expect(unit.decide).not.toHaveBeenCalled();
+    expect(unit.warn).toHaveBeenCalledWith(
+      "pause.poll-invalid-outcome",
+      expect.stringContaining("(invalid-outcome)"),
+      { tenantId: "default", executionId: "run-1" },
+    );
+  });
+
   it("an instance that stopped gives its claim back and counts nothing as failed", async () => {
     const stop = new AbortController();
     const unit = setup();

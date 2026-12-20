@@ -28,7 +28,7 @@ export const MAX_REFUSED_CANDIDATES = 64;
 /** The longest candidate id a channel may name (#1569). */
 export const MAX_CANDIDATE_ID_LENGTH = 256;
 
-const CANDIDATE_ID = new RegExp(`^[\\x21-\\x7e]{1,${String(MAX_CANDIDATE_ID_LENGTH)}}$`, "u");
+const CANDIDATE_ID = new RegExp(`^[\\x21-\\x7e]{1,${String(MAX_CANDIDATE_ID_LENGTH)}}$`);
 
 /** A candidate id a channel named, or `undefined` for none; throws on one that is no `1..256` printable ASCII text without a space (#1569). */
 export function checkedCandidateId(candidateId: unknown): string | undefined {
