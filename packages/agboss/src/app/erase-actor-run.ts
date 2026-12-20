@@ -13,7 +13,7 @@ import { latePausesNotice, openPausesOf } from "./erase-actor-pauses.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
 import { EraseStatus, type EraseReport } from "./erase-types.js";
 import { SYSTEM_ERASURE_ACTOR } from "./erase-system-actor.js";
-import { RUNNER_LEASE, anonymisablesOf, save, type EraseSurface } from "./erase-surface.js";
+import { claimedJob, anonymisablesOf, save, type EraseSurface } from "./erase-surface.js";
 
 /** Running an actor job, and reading it back (#1471): any instance that holds the key can finish it. */
 
@@ -95,7 +95,7 @@ export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Pr
     throw new ErasureError(
       "the actor of this request cannot be read: the key it was sealed under is not this instance's",
     );
-  const job = await surface.leases.claimErasure(opened.jobId, RUNNER_LEASE);
+  const job = await claimedJob(surface, opened.jobId);
   if (job === undefined)
     return actorReported({ jobId: opened.jobId, status: EraseStatus.Running }, at, {
       progress: progressOf(opened.state),

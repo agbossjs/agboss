@@ -6,6 +6,7 @@ import { cancelCauseOf } from "./cancelled-output.js";
 import { isHandedOver } from "./handed-over.js";
 import { leaseScope } from "./lease-scope.js";
 import { forgetTree, passEnded } from "./tree-ends.js";
+import { isTreeEndedWith } from "./deferred-end.js";
 import { withPauseAnswers } from "./result.js";
 import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { EndedTreeUndo } from "./tree-unwind.js";
@@ -48,11 +49,12 @@ export async function drainTree(
     // who answered each pause (#267 S107): read once the pauses were taken and withdrawn
     return await withPauseAnswers(result, deps);
   } catch (error) {
-    if (!isHandedOver(error)) {
+    // #1700: a tree ended at rest without a pass (a deferred failure, #1694) kept its record there
+    if (!isHandedOver(error) && !isTreeEndedWith(error)) {
       await keepExecutionRecord(deps, state, historyEndOf(error, undo.compensations));
       await forgetTree(parts, state, error);
-      isEnded = true;
     }
+    if (!isHandedOver(error)) isEnded = true;
     throw error;
   } finally {
     leaveWatch?.();

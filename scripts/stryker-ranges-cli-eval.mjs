@@ -59,3 +59,19 @@ export function observabilityShard() {
     mutate: ["src/observability/*.ts", "src/observability.ts"],
   };
 }
+
+/**
+ * The `eval-shadow` shard (#1477): the cap `agboss eval shadow-replay` refuses to run without, the report and its budget
+ * failure, the lines a person reads.
+ */
+export function evalShadowShard() {
+  return {
+    configFile: "vitest.mutation-eval-shadow.config.ts",
+    mutate: [
+      "src/eval/shadow-judges.ts",
+      "src/eval/shadow-lines.ts",
+      "src/eval/shadow-options.ts",
+      "src/eval/shadow-report.ts",
+    ],
+  };
+}

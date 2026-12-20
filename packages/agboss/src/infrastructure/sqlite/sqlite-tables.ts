@@ -35,6 +35,51 @@ export const CHILD_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS child_execution_qu
 CREATE INDEX IF NOT EXISTS child_execution_queue_claims
   ON child_execution_queue (status, depth DESC, queued_at);`;
 
+/**
+ * The durable queue of root executions (#1614, `RootExecutionQueueRepository`): one row per accepted root, its payload
+ * (input, contexts) sealed when a `piiSecret` is set. A business key is unique per tenant while its digest is kept, and a
+ * schedule slot (#1615) once.
+ */
+export const ROOT_QUEUE_SCHEMA = `CREATE TABLE IF NOT EXISTS root_execution_queue (
+  tenant_id TEXT NOT NULL, execution_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner_id TEXT,
+  workflow TEXT NOT NULL, start_name TEXT NOT NULL, status TEXT NOT NULL, payload TEXT,
+  tenant_weight INTEGER NOT NULL, queued_at INTEGER NOT NULL,
+  instance_id TEXT, claimed_at INTEGER, ended_at INTEGER,
+  build_id TEXT, snapshot_hash TEXT, build_sequence INTEGER,
+  idempotency_key_digest TEXT, fingerprint TEXT, idempotency_expires_at INTEGER,
+  schedule_slot_key TEXT, target_build_id TEXT, target_profile TEXT, experiment_id TEXT,
+  variant_id TEXT, is_shadow_dry_run INTEGER, erased INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, execution_id));
+CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_key
+  ON root_execution_queue (tenant_id, idempotency_key_digest) WHERE idempotency_key_digest IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS root_execution_queue_slot
+  ON root_execution_queue (schedule_slot_key) WHERE schedule_slot_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS root_execution_queue_claims
+  ON root_execution_queue (status, tenant_id, queued_at);
+CREATE INDEX IF NOT EXISTS root_execution_queue_thread
+  ON root_execution_queue (tenant_id, thread_id, status);`;
+
+/**
+ * The execution streams (#1613): a head per tree (the ring buffer's first and last sequence, whether the tree ended, when its
+ * stream may go) and its events, the event as JSON beside the columns it is read and erased by. Pure additions to a file a
+ * 0.1.3 build opens: `CREATE … IF NOT EXISTS`, no stamp change, a build that does not know them never touches them.
+ */
+export const EXECUTION_STREAM_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_stream_heads (
+  tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner_id TEXT,
+  first_seq INTEGER NOT NULL, last_seq INTEGER NOT NULL, is_terminal INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL, expires_at INTEGER,
+  PRIMARY KEY (tenant_id, root_execution_id));
+CREATE INDEX IF NOT EXISTS execution_stream_heads_expiry ON execution_stream_heads (expires_at);
+CREATE INDEX IF NOT EXISTS execution_stream_heads_thread ON execution_stream_heads (tenant_id, thread_id);
+CREATE INDEX IF NOT EXISTS execution_stream_heads_owner ON execution_stream_heads (tenant_id, owner_id);
+CREATE TABLE IF NOT EXISTS execution_stream_events (
+  tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, thread_id TEXT NOT NULL, owner_id TEXT,
+  seq INTEGER NOT NULL, execution_id TEXT NOT NULL, parent_execution_id TEXT, workflow TEXT NOT NULL,
+  at TEXT NOT NULL, event TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, root_execution_id, seq));
+CREATE INDEX IF NOT EXISTS execution_stream_events_thread ON execution_stream_events (tenant_id, thread_id);
+CREATE INDEX IF NOT EXISTS execution_stream_events_owner ON execution_stream_events (tenant_id, owner_id);`;
+
 export const MESH_REQUESTS_SCHEMA = `CREATE TABLE IF NOT EXISTS mesh_requests (
   tenant_id TEXT NOT NULL, peer TEXT NOT NULL, idempotency_key TEXT NOT NULL,
   tool TEXT NOT NULL, request_hash TEXT NOT NULL, attempt_id TEXT NOT NULL,

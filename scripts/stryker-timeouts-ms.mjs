@@ -53,6 +53,7 @@ export const TIMEOUTS_MS = {
   anthropic: 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
+  "dry-run": 120_000,
   "flow-compensation": 120_000,
   "scope-runtime": 120_000,
   dto: 120_000,
@@ -69,6 +70,7 @@ export const TIMEOUTS_MS = {
   "fence-config": 120_000,
   "hold-policy": 120_000,
   logging: 120_000,
+  "execution-stream": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,
@@ -92,12 +94,15 @@ export const TIMEOUTS_MS = {
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
   steer: 120_000,
+  // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
+  "root-queue": 120_000,
   shadow: 120_000,
   gemini: 120_000,
   embeddings: 120_000,
   "rag-hybrid": 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
+  "cli-executions-watch": 120_000,
   "cli-observability": 120_000,
   "cli-supply-chain": 120_000,
   "cli-source-digest": 120_000,

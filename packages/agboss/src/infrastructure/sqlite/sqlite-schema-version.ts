@@ -7,7 +7,7 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * The schema version of a SQLite file (#1104), kept in the table `agboss_schema` — not in
  * `PRAGMA user_version`, which the turn store already counts its own migrations in on this very file
  * (`src/turns/schema.ts`). `102` is the 0.1.2 baseline (`100` was 0.1.1's, #1321c; #1336 moved the trees' marks onto their own
- * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`): the whole schema in one place
+ * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`; #1471 added the keys of `agboss_tree_fences`, the erasure tables and the keys of the fenced effects and outbound calls, `103` → `104`; #1471 added `execution_ids.root_execution_id`, `104` → `105`; #1471 let an erasure be cancelled in phase 1, so the active-job index leaves a cancelled job out, `105` → `106`; #1471 added the actor index, the actor rewrites and the sealed actor id of an erasure job, `106` → `107`, the released 0.1.2 baseline; #1529 added `agboss_tree_fences.pending_steer`, `107` → `108` — the first stamp a file is migrated to, `MIGRATED_FROM`; #1614 added `root_execution_queue`, `108` → `109`): the whole schema in one place
  * (`sqlite-baseline-schema.ts`). It is above every number a 0.1.0 or development build ever wrote
  * (`1`, then `2` from #1117; `0` is "no stamp"), so no older stamp can pass for it. Only a file
  * with no table of the baseline is stamped; a 0.1.0 or development file (any older stamp, or
@@ -16,7 +16,7 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
  * variant when that store is ported to 0.1.1).
  */
-export const SQLITE_SCHEMA_VERSION = 108;
+export const SQLITE_SCHEMA_VERSION = 109;
 
 /**
  * The stamp of the released 0.1.2 baseline (#1529): a file at it is migrated, not refused — its stamp moves
@@ -103,7 +103,7 @@ function stampedOrRefused(database: DatabaseSync): void {
     const applied = stampOf(database);
     if (applied > SQLITE_SCHEMA_VERSION) throw schemaTooNew(applied, SQLITE_SCHEMA_VERSION);
     if (applied < SQLITE_SCHEMA_VERSION) {
-      const isMigrated = applied === MIGRATED_FROM;
+      const isMigrated = applied >= MIGRATED_FROM;
       if (!isMigrated && (applied !== 0 || holdsAgbossTables(database))) throw predatesBaseline();
       database.exec(STAMP_TABLE);
       database

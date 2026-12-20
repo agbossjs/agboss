@@ -77,6 +77,7 @@ export const retentionSourcesOf = (
   fullPayloadGraceWindow: assembled.fullPayloadGraceWindow,
   fencedEffects: infrastructure.fencedEffects,
   auditLog: infrastructure.auditLog,
+  executionStreams: infrastructure.executionStreams,
   treeRecords: infrastructure.records,
   auditLogRetention: assembled.auditLogRetention,
   threadRecords: infrastructure.records,
@@ -84,6 +85,12 @@ export const retentionSourcesOf = (
   endedTrees: endedTreesOf(infrastructure, assembled),
   sweepBudgetPerTick: assembled.sweepBudgetPerTick,
   expiries: [
+    // the ended roots of the durable queue (#1614), as long as the pause records stay: an unkeyed row then, a keyed one once its business key ran out too
+    {
+      what: "the ended roots of the root queue",
+      remove: (cutoff) => infrastructure.rootQueue.deleteExpiredBefore(cutoff),
+      retention: assembled.pauseRecordRetention,
+    },
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
     fileExpiryOf({
       files: infrastructure.a2aFiles,

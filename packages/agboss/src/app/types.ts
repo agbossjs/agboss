@@ -25,10 +25,6 @@ import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.j
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
-import type { BuildCommands } from "./build-types.js";
-import type { HoldCommands } from "./hold-types.js";
-import type { SteerCommands } from "./steer-types.js";
-import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -38,6 +34,7 @@ import type {
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
+import type { DryRunOptions } from "./simulate-types.js";
 export type * from "./reassign-types.js";
 export type * from "./timeout-types.js";
 import type { HealthReport } from "../health/health-check.js";
@@ -52,6 +49,9 @@ import type {
  * `result.finish`), paused (`result.pending`), stopped (kept as it stood, nothing undone) or
  * cancelled (what it had left undoable was undone). A failure is never a status — the call rejects.
  */
+import type { ExecutionRole } from "./execution-role.js";
+import type { AppCommands } from "./app-commands.js";
+
 export enum ExecutionStatus {
   Finished = "finished",
   Paused = "paused",
@@ -110,6 +110,13 @@ export interface ExecutionOptions extends CallOptions {
    * caller's remaining time sets it too — the smaller wins. Omitted → none. At most 24 days (#1141).
    */
   readonly deadline?: Milliseconds;
+  /**
+   * Runs the execution as a dry run (#1620, ADR-0046): live reads, no write. Every `@Tool`, `@Action`,
+   * `Idempotency` call, MCP server and A2A agent that would write is answered instead (by `mocks`,
+   * the component's `simulate(input)`, or a value of its output DTO), the stores are overlays dropped
+   * with the run and every `@Channel` is silent. The result carries `simulation`. `true` takes the defaults.
+   */
+  readonly dryRun?: boolean | DryRunOptions | undefined;
 }
 
 /**
@@ -225,8 +232,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, SteerCommands<TApp> {
+export interface App<TApp = unknown> extends AppCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
@@ -235,6 +241,8 @@ export interface App<TApp = unknown>
   readonly models: readonly string[];
   /** The workflow start a plain text goes to (input `WorkflowStartTextDto`), if the graph has one. */
   readonly textStart: Class | undefined;
+  /** Which execution duties this instance runs (#1614, `CreateAppOptions.role`). */
+  readonly role: ExecutionRole;
   /**
    * Runs the workflow from a `@WorkflowStart` class; `input` is typed by the generated
    * `.agboss/types.d.ts` (`agboss check`) and checked against the start's `input` at run time.

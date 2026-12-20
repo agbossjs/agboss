@@ -2,6 +2,7 @@
 import { CHECK_COMMANDS } from "./check-command.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { DEV_COMMAND } from "./dev-command.js";
 import { GATE_COMMAND } from "./gate-command.js";
 import { HOLDOUT_COMMAND } from "./holdout-commands.js";
 import { HOLDS_COMMAND } from "./holds-commands.js";
@@ -59,22 +60,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   ...CHECK_COMMANDS,
   gate: GATE_COMMAND,
-  dev: {
-    category: "Language & Verification",
-    summary: "watch mode: the types regenerated and the problems printed on every change",
-    description:
-      "Runs the language check (agboss check) in a loop: after every change to the project's files it regenerates .agboss/types.d.ts and prints the problems. Requires a terminal unless --headless is given. Stops on SIGINT.",
-    usage: "agboss dev [--headless] [--profile <list>] [--application <path>]",
-    options: [APPLICATION, HEADLESS, ...PROFILE_OPTIONS],
-    examples: [{ command: "agboss dev --application src/desk.application.ts" }],
-    layer: "language",
-    cost: "free",
-    network: "offline",
-    mutates: "writes-repo",
-    interactive: "tty-optional",
-    exitCodes: [EXIT.ok, EXIT.usage],
-    seeAlso: ["agboss check", "agboss studio"],
-  },
+  dev: DEV_COMMAND,
   studio: {
     category: "Runtime & Operations",
     summary: "LangGraph Studio on every workflow of the application, children inside their parent",

@@ -44,13 +44,24 @@ describe("#834 AC1: one retention group", () => {
       | "fullPayloadGraceWindow"
       | "runTtl"
       | "sweepBudgetPerTick"
+      | "executionStream"
+      | "maxStreamEventsPerTree"
     >();
     expectTypeOf<
       Required<RetentionOptions>[Exclude<
         keyof RetentionOptions,
-        "idleThreadTtl" | "fullPayloadGraceWindow" | "runTtl"
+        | "idleThreadTtl"
+        | "fullPayloadGraceWindow"
+        | "runTtl"
+        | "executionStream"
+        | "maxStreamEventsPerTree"
       >]
     >().toEqualTypeOf<Units.Milliseconds>();
+    // #1613: the stream is kept for a duration or until its tree ends; its cap is a count of events
+    expectTypeOf<RetentionOptions["executionStream"]>().toEqualTypeOf<
+      Units.Milliseconds | Root.StreamRetention | undefined
+    >();
+    expectTypeOf<RetentionOptions["maxStreamEventsPerTree"]>().toEqualTypeOf<number | undefined>();
     // #1030, #865: the idle-thread fallback and payload grace window are a duration or Ttl.Forever
     expectTypeOf<RetentionOptions["idleThreadTtl"]>().toEqualTypeOf<
       Units.Milliseconds | Units.Ttl.Forever | undefined
@@ -65,8 +76,8 @@ describe("#834 AC1: one retention group", () => {
   });
 });
 
-describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, handleSignals and processEnv only", () => {
-  it("its options are those six", () => {
+describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, handleSignals, processEnv and the role only", () => {
+  it("its options are those seven", () => {
     expectTypeOf<keyof CreateAppOptions>().toEqualTypeOf<
       | "profile"
       | "meterProvider"
@@ -74,6 +85,7 @@ describe("#834 AC4 / #1324f / #1324e: createApp takes profile, the providers, ha
       | "loggerProvider"
       | "handleSignals"
       | "processEnv"
+      | "role"
     >();
     expectTypeOf<CreateAppOptions["handleSignals"]>().toEqualTypeOf<boolean | undefined>();
     expectTypeOf<CreateAppOptions["processEnv"]>().toEqualTypeOf<NodeJS.ProcessEnv | undefined>();

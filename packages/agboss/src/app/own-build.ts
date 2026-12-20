@@ -1,4 +1,5 @@
 import { ApplicationStoppingError } from "../core/errors.js";
+import { currentDryRunScope } from "./dry-run-scope.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionBuildStamp } from "../run/build-stamp.js";
@@ -14,6 +15,7 @@ import type {
 } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
 import { deploymentOf, type ApplicationDeployment } from "../application/deployment.js";
+import { beatsLiveness, runsBackground, type ExecutionRole } from "./execution-role.js";
 
 /**
  * The build this instance runs, as the store knows it (#1465, ADR-0043): its resume snapshot saved once, its rank, its
@@ -48,6 +50,8 @@ export interface OwnBuildSources {
   readonly log: FrameworkLog;
   /** `false`: the instance is an operator's read of the store, not a build: it registers nothing and is never alive. */
   readonly registers?: boolean | undefined;
+  /** The instance's execution role (#1614): an `Ingress` registers its build but beats no liveness row; an `Api` beats one that is no worker's. Default `All`. */
+  readonly role?: ExecutionRole | undefined;
   /** Called each time an execution is left to a newer build for its snapshot's format (`agboss.instance.resume.skipped_newer_format`). */
   readonly onNewerFormat?: (() => void) | undefined;
 }
@@ -159,6 +163,8 @@ export class OwnBuild {
   async beat(force = false): Promise<void> {
     const ref = this.#ref;
     if (ref === undefined || this.#isRetired) return;
+    // an ingress front has no liveness row (#1614): it registers its build — the roots it queues carry its stamp — and is never alive
+    if (!beatsLiveness(this.sources.role)) return;
     const now = this.sources.clock.now().getTime();
     if (!force && now - this.#beatAt < this.deployment.heartbeatInterval) return;
     const rank = await this.sources.records.heartbeatBuild({
@@ -167,6 +173,8 @@ export class OwnBuild {
       buildId: ref.buildId,
       snapshotHash: ref.snapshotHash,
       at: now,
+      // an `Api` instance is alive but no background worker: `liveBuilds` never counts it as a sweeper (#1614)
+      isWorker: this.sources.role === undefined || runsBackground(this.sources.role),
     });
     this.#beatAt = now;
     this.#rank(rank);
@@ -205,6 +213,8 @@ export class OwnBuild {
   async stamp(tenantId: string, rootExecutionId: string): Promise<StampOutcome> {
     const ref = this.#ref;
     if (ref === undefined) throw new ApplicationStoppingError({ message: UNREGISTERED_BUILD });
+    // #1620: a dry run takes the execution for this build and keeps nothing of it
+    if (currentDryRunScope() !== undefined) return { isStamped: true, latest: ref };
     return this.sources.records.stampExecution({
       tenantId,
       rootExecutionId,

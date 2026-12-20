@@ -22,6 +22,7 @@ import {
 } from "../../src/index.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
 import { buildLabelsOf } from "../../src/metrics/instance-metrics.js";
@@ -46,6 +47,8 @@ const DOCUMENTED = {
   "agboss.cluster.children.queued": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.running": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
+  "agboss.cluster.roots.queued": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.cluster.roots.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
   "agboss.instance.step_slots.limit": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.busy": [MetricKind.ObservableGauge, "{slot}", []],
   "agboss.instance.step_slots.free": [MetricKind.ObservableGauge, "{slot}", []],
@@ -217,9 +220,12 @@ const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
 
 const meter = instanceMeter();
 const metered = testWith(MetricsApplication, { instances: [{ meterProvider: meter.provider }] });
-const unmetered = testWith(MetricsApplication);
+// an Api instance runs no background claimer: a read of the child queue is the metrics' (the root claimer of an All one reads it too, #1614)
+const unmetered = testWith(MetricsApplication, { instances: [{ role: ExecutionRole.Api }] });
 const closing = instanceMeter();
-const closed = testWith(MetricsApplication, { instances: [{ meterProvider: closing.provider }] });
+const closed = testWith(MetricsApplication, {
+  instances: [{ meterProvider: closing.provider, role: ExecutionRole.Api }],
+});
 
 beforeEach(resetRemoteLog);
 afterEach(() => {

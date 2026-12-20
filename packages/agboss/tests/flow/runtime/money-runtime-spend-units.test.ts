@@ -799,6 +799,7 @@ describe("#1366: what a router's visit spends", () => {
       base: true,
       name: "r",
       output: { route: "yes", reason: "because" },
+      costUsd: 0.5,
     });
   });
 
@@ -808,7 +809,7 @@ describe("#1366: what a router's visit spends", () => {
     vi.mocked(modelRouterLaunch).mockResolvedValue({
       launch: ["a", "b"],
       reason: "both",
-      usage: [],
+      usage: [record(0.5, "launch")],
     });
 
     await run(state, undefined);
@@ -817,6 +818,7 @@ describe("#1366: what a router's visit spends", () => {
       base: true,
       name: "r",
       output: { route: "a, b", reason: "both" },
+      costUsd: 0.5,
     });
   });
 });

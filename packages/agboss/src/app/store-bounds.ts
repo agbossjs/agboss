@@ -11,8 +11,16 @@ import { boundedStoreOf, type StoreCallParts } from "./store-call-bound.js";
 export class StoreBounds implements StoreCallParts {
   log: FrameworkLog | undefined;
   timedOut: StoreCallParts["timedOut"];
+  /** Set for the application's own stores: a dry run (#1620) answers them from overlays. */
+  routesDryRun = false;
 
   constructor(readonly clock: Clock) {}
+
+  /** The instance's log and counter of another bound, shared: an overlay's calls are reported alike. */
+  adopt(other: StoreBounds): void {
+    this.log = other.log;
+    this.timedOut = other.timedOut;
+  }
 
   /** The instance's log and counter: from now on a timeout is reported. */
   attach(log: FrameworkLog, timedOut: StoreCallParts["timedOut"]): void {

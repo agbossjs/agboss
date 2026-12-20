@@ -21,9 +21,11 @@ implementations
   A2ADirectMessageRepository → SqliteA2ADirectMessageRepository (provided by the storage's driver)
   ExecutionHistoryRepository → SqliteExecutionHistoryRepository (provided by the storage's driver)
   ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository (provided by the storage's driver)
+  RootExecutionQueueRepository → SqliteRootExecutionQueueRepository (provided by the storage's driver)
   FencedEffectRepository → SqliteFencedEffectRepository (provided by the storage's driver)
   ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository (provided by the storage's driver)
   OutboundCallRepository → SqliteOutboundCallRepository (provided by the storage's driver)
+  ExecutionStreamRepository → SqliteExecutionStreamRepository (provided by the storage's driver)
   FileTranscriber → ModelFileTranscriber (built-in default: none listed)
   FileRedactor → ModelImageRedactor (built-in default: none listed)
 data map
@@ -77,6 +79,8 @@ data map
     execution_history: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=execution_id; actor record
   ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository
     child_execution_queue: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id
+  RootExecutionQueueRepository → SqliteRootExecutionQueueRepository
+    root_execution_queue: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=execution_id, owner=owner_id, thread=thread_id
   FencedEffectRepository → SqliteFencedEffectRepository
     fenced_effect_marks: holds none; erasure keep; keys none
     fenced_effect_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
@@ -85,6 +89,9 @@ data map
     execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, root=root_execution_id
   OutboundCallRepository → SqliteOutboundCallRepository
     outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
+  ExecutionStreamRepository → SqliteExecutionStreamRepository
+    execution_stream_heads: holds none; erasure delete; keys tenant=tenant_id, root=root_execution_id, thread=thread_id, owner=owner_id
+    execution_stream_events: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id, thread=thread_id, owner=owner_id
   RagSource → ShippingPolicyRag
     shipping-policy-rag: holds none; erasure keep; keys none
 model providers

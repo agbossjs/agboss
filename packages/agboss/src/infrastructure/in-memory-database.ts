@@ -21,7 +21,9 @@ import type { FileOwnerCompletion, NewFile } from "./file.repository.js";
 import type { A2ADirectMessageRecord } from "./a2a-direct-message.repository.js";
 import type { ExecutionHistoryRecord } from "./execution-history.repository.js";
 import type { QueuedChildExecution } from "./child-execution-queue.repository.js";
+import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
+import type { InMemoryStream } from "./execution-stream.repository.js";
 import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 import type { PendingSteer } from "./execution-steer.js";
@@ -80,12 +82,20 @@ export class InMemoryDatabase {
   readonly executionHistory = new Map<string, ExecutionHistoryRecord>();
   /** The queued children by `tenantId` + `executionId` (#333 PR 2), in the order queued. */
   readonly childQueue = new Map<string, QueuedChildExecution>();
+  /** The queued roots by `tenantId` + `executionId` (#1614), in the order queued. */
+  readonly rootQueue = new Map<string, QueuedRootExecution>();
+  /** The wake-ups of the root queue's watchers (#1614): every instance of the test's one database hears an `enqueue`. */
+  readonly rootQueueWatchers = new Set<() => void>();
   /** The high-water mark of each lease scope (#500), by `scopeKey`. */
   readonly fencedEffectMarks = new Map<string, FencedEffectMarkRow>();
   /** The stored results of fenced effects (#500), by scope, idempotency key and name. */
   readonly fencedEffectResults = new Map<string, FencedEffectResultRow>();
   /** The tail of each scope's fenced-effect transactions (#500): one at a time per scope. */
   readonly fencedEffectLocks = new Map<string, Promise<void>>();
+  /** The execution streams (#1613) by `tenantId` + `rootExecutionId`: the head and the ring buffer of each tree. */
+  readonly executionStreams = new Map<string, InMemoryStream>();
+  /** Who is woken when a tree's stream moves (#1613, `watchTree`), by `tenantId` + `rootExecutionId`. */
+  readonly executionStreamWatchers = new Map<string, Set<() => void>>();
   /** The audit log (#501), in the order saved. */
   readonly executionAuditLog: ExecutionAuditEventRecord[] = [];
   /** The intents of calls that leave the system (#505), by scope, idempotency key and name, in the order recorded. */

@@ -31,6 +31,8 @@ export default defineConfig({
       "tests/app/{drain-rest-mark,answered-wake-units}.test.ts",
       // #1694: the end a fenced holder defers to its rest
       "tests/app/deferred-end-units.test.ts",
+      // #1700: a failure before an Immediate pause, ended at rest once, its record kept once
+      "tests/app/pause-failed-step.test.ts",
       // #1356: the wake of a parked root an `app.unpause` died on
       "tests/app/parked-wake-units.test.ts",
       // #1090: a new run handed over before its first checkpoint write is told it did not start
@@ -54,6 +56,8 @@ export default defineConfig({
       // #1624: an operator interrupts a user-owned thread as a named actor
       "tests/app/thread-actor-override.test.ts",
       "tests/app/operator-caller-units.test.ts",
+      // #1614: cancel and stop of queued roots, and what an Ingress instance may do to a tree it never holds
+      "tests/app/{ingress-controls,execution-roles,enqueue-cancel-and-crash,enqueue-cancel-corners,enqueue-cancel-bound}.test.ts",
       "tests/app/{external-pause*,parked-units,stop*,pause-parked-orphan,pause-cancel-fence,unpause*,interrupt-*,list-pauses,pause-answer-guarded}.test.ts",
     ],
   },

@@ -11,6 +11,8 @@ import { ValidationError } from "../core/error-families/effect-errors.js";
 export enum TenantOperation {
   Execute = "execute",
   Resume = "resume",
+  Enqueue = "enqueue",
+  EnqueueResume = "enqueueResume",
   Cancel = "cancel",
   Stop = "stop",
   Pause = "pause",
@@ -28,6 +30,7 @@ export enum TenantOperation {
   CancelHeld = "cancelHeld",
   EraseData = "eraseData",
   AuditLogOf = "auditLogOf",
+  WatchExecution = "watchExecution",
   OutboundCallsOf = "outboundCallsOf",
   PendingOutboundCallsOf = "pendingOutboundCallsOf",
   /** `app.runAction` / `runAgent` / `runArbiter` / `runRouter` / `runTool` of a test app (#1328). */

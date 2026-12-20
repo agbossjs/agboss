@@ -1,3 +1,4 @@
+import type { StreamRecording } from "../app/stream-recording.js";
 import type { CompensationEntry } from "../flow/compensation.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
 import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
@@ -46,6 +47,8 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
   readonly ownFileRedactor?: Class | undefined;
   /** Its application's own `FileTranscriber` (#899): part of its `configHash` (#1269). */
   readonly ownFileTranscriber?: Class | undefined;
+  /** What records the run's stream for `app.watchExecution` (#1613): only when the application opted in. */
+  readonly streamRecording?: StreamRecording | undefined;
   /** Its reply interpreters (#267): a model one's rendered instructions are part of its prompt version (#1347c). */
   readonly replyInterpreters?: readonly AssembledReplyInterpreter[] | undefined;
   /** Its model rerankers' prompts, as assembly read them: part of its prompt version (#1347). */
@@ -124,6 +127,11 @@ export type ExecutionStreamEvent =
 export interface AgentExecutionOptions {
   /** The execution's id, made once by the app (its observer events use it too); default: a new one. */
   readonly executionId?: string;
+  /**
+   * The id of the root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a
+   * second one — its steps, its end and its failure complete this record.
+   */
+  readonly queuedTurn?: string | undefined;
   /** Id of the Turn this run replays (eval). */
   readonly replayOf?: string;
   /** Aborts the run (graph and in-flight model calls), e.g. when the user presses Esc. */

@@ -2,6 +2,7 @@ import process from "node:process";
 import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
+import * as dryRun from "../../scripts/stryker-ranges-dry-run.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
 import * as replay from "../../scripts/stryker-ranges-replay.mjs";
@@ -75,6 +76,8 @@ export const SHARDS = {
   resume: ranges.resumeShard(),
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
+  // #1620: a dry run answers every write instead of making it; the seam list that fails closed
+  "dry-run": dryRun.dryRunShard(),
   // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
   // hydration), the DTOs, the flow's worst-case bounds
   "scope-runtime": language.scopeRuntimeShard(),
@@ -102,6 +105,20 @@ export const SHARDS = {
       "src/logging/{log-pipeline,call-site,log-payload,step-logger,json-logger,otel-logs}.ts",
       "src/pii/masked-logger.ts",
       "src/pii/detector-timeout.ts",
+    ],
+  },
+  // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
+  "execution-stream": {
+    configFile: "vitest.mutation-execution-stream.config.ts",
+    mutate: [
+      "src/infrastructure/{execution-stream.repository,sqlite/sqlite-execution-stream.repository,sqlite/sqlite-execution-stream-rows}.ts",
+      "src/app/{watch-execution,execution-stream-view,stream-recorder,stream-recording,stream-observer}.ts",
+      "src/infrastructure/retention-streams.ts",
+      "src/application/stream-recording-setup.ts",
+      "src/application/retention-stream.ts",
+      "src/application/instance-watch.ts",
+      "src/run/stream/{stream-observability-masker,stream-mask-window}.ts",
+      "src/http/{execution-sse-frames,execution-sse-serve}.ts",
     ],
   },
   // #1552: the hold policy — its defaults, the proof before an automatic lift, the notices once across the cluster, the timed cancel
@@ -147,6 +164,8 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
+  // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
+  "root-queue": ranges.rootQueueShard(),
   // #1477: the shadow replay — the frozen world (the cassette, the boundaries, the network block) and the verdict: a mutant no
   // test kills is a replay that reaches a live tool, a webhook or a store, or a divergence told as a match
   shadow: {

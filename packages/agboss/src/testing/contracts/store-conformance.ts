@@ -1,8 +1,10 @@
 import { it } from "vitest";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
+import type { RootExecutionQueueRepository } from "../../infrastructure/root-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
 import type { ExecutionHistoryRepository } from "../../infrastructure/execution-history.repository.js";
+import type { ExecutionStreamRepository } from "../../infrastructure/execution-stream.repository.js";
 import type { ExecutionAuditLogRepository } from "../../infrastructure/execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import type { ExecutionRecordRepository } from "../../infrastructure/execution-record.repository.js";
@@ -13,9 +15,11 @@ import type { PausedExecutionRepository } from "../../infrastructure/paused-exec
 import type { RateLimitRepository } from "../../infrastructure/rate-limit.repository.js";
 import { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 import { childExecutionQueueContract } from "./child-execution-queue.contract.js";
+import { rootExecutionQueueContract } from "./root-execution-queue.contract.js";
 import { costLedgerContract } from "./cost-ledger.contract.js";
 import { executionHistoryContract } from "./execution-history.contract.js";
 import { executionAuditLogContract } from "./execution-audit-log.contract.js";
+import { executionStreamContract } from "./execution-stream.contract.js";
 import { executionLeaseContract } from "./execution-lease.contract.js";
 import { executionRecordContract } from "./execution-record.contract.js";
 import { executionTreeContract } from "./execution-tree.contract.js";
@@ -61,11 +65,14 @@ export type StoreEntry<TStore> =
 export interface StoreSet {
   readonly checkpointSaver?: StoreEntry<BaseCheckpointSaver>;
   readonly childExecutionQueue?: StoreEntry<ChildExecutionQueueRepository>;
+  /** The durable root queue (#1614). */
+  readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
   readonly costLedger?: StoreEntry<CostLedgerRepository>;
   readonly executionHistory?: StoreEntry<ExecutionHistoryRepository>;
   readonly executionLease?: StoreEntry<ExecutionLeaseRepository>;
   readonly executionAuditLog?: StoreEntry<ExecutionAuditLogRepository>;
   readonly executionRecord?: StoreEntry<ExecutionRecordRepository>;
+  readonly executionStream?: StoreEntry<ExecutionStreamRepository>;
   readonly executionTree?: StoreEntry<ExecutionTreeRepository>;
   readonly fencedEffect?: StoreEntry<FencedEffectTarget>;
   readonly meshRequest?: StoreEntry<MeshRequestRepository>;
@@ -171,19 +178,20 @@ const each = <TStore>(
  */
 export function storeConformance(options: StoreConformanceOptions): void {
   const set = options;
-  const { stores } = set;
+  const { stores, without = [] } = set;
   const claimed = Object.entries(stores).flatMap(([key, store]) =>
     store === undefined ? [] : [key],
   );
-  const without = set.without ?? [];
   checkStoreSet({ name: set.name, claimed, without, interleavings: set.interleavings });
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);
+  each(set, stores.rootExecutionQueue, rootExecutionQueueContract);
   each(set, stores.costLedger, costLedgerContract);
   each(set, stores.executionHistory, executionHistoryContract);
   const executionLease = each(set, stores.executionLease, executionLeaseContract);
   each(set, stores.executionAuditLog, executionAuditLogContract);
   each(set, stores.executionRecord, executionRecordContract);
+  each(set, stores.executionStream, executionStreamContract);
   each(set, stores.executionTree, executionTreeContract);
   // the set's own suite shows an opt-out (#543): its contracts do not show it again
   const fencing = optOutOf(set, false);

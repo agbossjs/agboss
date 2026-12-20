@@ -4,6 +4,7 @@ import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import type { ExecutionRole } from "./execution-role.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
@@ -60,6 +61,7 @@ import { piiFor } from "./pii-parts.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
+import type { StreamRecording } from "./stream-recording.js";
 import type { AuditLogWriter } from "./execution-leases.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
 import type { Class } from "../components/injection.js";
@@ -105,6 +107,14 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   readonly close: (executionsDone?: () => Promise<void>) => Promise<void>;
 }
 
+/** The instance's parts a workflow takes only when it has them: its expectations (#1550) and its stream recording (#1613). */
+const optionalPartsOf = (
+  parts: Pick<WorkflowDepsParts, "expectations" | "streamRecording">,
+): Pick<AppDeps, "expectations" | "streamRecording"> => ({
+  ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
+  ...(parts.streamRecording === undefined ? {} : { streamRecording: parts.streamRecording }),
+});
+
 /** How the MCP servers of a workflow get connected (default: their configured transports). */
 export type McpConnect = (
   bundle: AssembledWorkflow,
@@ -117,6 +127,8 @@ export type McpConnect = (
 export interface AppDepsOptions {
   /** The process environment: model provider keys, MCP servers, stores. Default: process.env. */
   readonly processEnv?: NodeJS.ProcessEnv;
+  /** Which execution duties the instance runs (#1614, `CreateAppOptions.role`); default `ExecutionRole.All`. */
+  readonly role?: ExecutionRole | undefined;
   /**
    * Every model call goes through it. Default: the workflow's model providers, credentials from
    * `processEnv`, each model's settings checked against what its provider says it supports.
@@ -181,6 +193,8 @@ export interface WorkflowDepsParts {
   readonly ownBuild?: OwnBuild;
   /** The instance's window of ended executions and its soft limits (#1550). */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** What records the execution streams (#1613): only an application that opted in has one. */
+  readonly streamRecording?: StreamRecording | undefined;
   readonly infrastructure: Infrastructure;
   /** The application's instances in creation order; absent = this workflow runs its own hooks. */
   readonly created?: unknown[];
@@ -268,7 +282,7 @@ export async function createWorkflowDeps(
     pii,
     budgets,
     ...buildDepsOf(parts),
-    ...(parts.expectations === undefined ? {} : { expectations: parts.expectations }),
+    ...optionalPartsOf(parts),
     turns,
     evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway, pricing),
     tracing,

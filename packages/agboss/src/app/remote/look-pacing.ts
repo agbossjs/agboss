@@ -30,6 +30,11 @@ export class LookPacing {
     private readonly stopped: AbortSignal,
   ) {}
 
+  /** Whether a refused take's backoff is running: a claim loop takes no further row now (#1614: it would claim the row it just put back). */
+  get isHeldOff(): boolean {
+    return this.#holdOff !== undefined;
+  }
+
   /** The take of the lease of tree `key` was refused: no look before the backoff has passed. */
   refused(key: string): void {
     if (this.#holdOff !== undefined) return;

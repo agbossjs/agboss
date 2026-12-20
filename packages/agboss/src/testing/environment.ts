@@ -15,7 +15,7 @@ import type { NetworkPolicy } from "./network-guard.js";
 import { SkewedClock } from "./clock-skew.js";
 import { onlyWorkflows } from "./only-workflows.js";
 import { branchSchedulerOf } from "./branch-scheduler.js";
-import { testInstancesOf, type TestInstanceOptions } from "./instances.js";
+import { runtimeOptionsOf, testInstancesOf, type TestInstanceOptions } from "./instances.js";
 import { StoreClock, StoreTimeSource, type Clock } from "../infrastructure/clock.js";
 import type { Milliseconds } from "../units/index.js";
 import { SequentialIdGenerator } from "./id-generator.js";
@@ -240,10 +240,9 @@ export class TestEnvironment {
     return building;
   }
 
-  /** The build options of the instance built `index`-th: its meter provider (#485), if any. */
+  /** The build options of the instance built `index`-th: its meter provider (#485) and role (#1614), if any. */
   #optionsOf(index: number): BuildOptions {
-    const meterProvider = this.#instances[index]?.meterProvider;
-    return meterProvider === undefined ? this.#options : { ...this.#options, meterProvider };
+    return { ...this.#options, ...runtimeOptionsOf(this.#instances[index]) };
   }
 
   /** The clock of the instance built `index`-th: the test's, skewed as its `clockSkew` says (#533). */

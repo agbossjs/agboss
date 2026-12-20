@@ -44,7 +44,7 @@ function targetOf(line: string): { name: string; spec: CommandSpec; argv: readon
 }
 
 const flagsIn = (text: string): string[] =>
-  [...text.matchAll(/(?<![\w-])--([a-z][a-z-]*)/gu)].map((match) => match[1] ?? "");
+  [...text.matchAll(/(?<![\w-])--([a-z][a-z0-9-]*)/gu)].map((match) => match[1] ?? "");
 
 describe("#1494: every command documents itself", () => {
   it("every command and subcommand has a category, a summary and a description", () => {

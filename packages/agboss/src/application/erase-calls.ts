@@ -1,3 +1,4 @@
+import { DEFAULT_EXECUTION_ROLE, runsForeground } from "../app/execution-role.js";
 import type { Class } from "../components/injection.js";
 import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
@@ -26,8 +27,10 @@ export type EraseStores = Pick<
   | "a2aFiles"
   | "a2aDirectMessages"
   | "childQueue"
+  | "rootQueue"
   | "fencedEffects"
   | "outboundCalls"
+  | "executionStreams"
   | "actorKeyring"
 >;
 
@@ -66,8 +69,10 @@ const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): Eras
     a2aDirectMessages: surface.a2aDirectMessages,
     executionHistory: surface.executionHistory,
     childQueue: surface.childQueue,
+    rootQueue: surface.rootQueue,
     fencedEffects: surface.fencedEffects,
     outboundCalls: surface.outboundCalls,
+    executionStreams: surface.executionStreams,
     auditLog: surface.auditLog,
   },
   control: executionControlOf(app()),
@@ -84,6 +89,8 @@ const erasureSurfaceOf = (
   ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
 ): EraseSurface => ({
   ...eraseSurfaceOf(surface, app),
+  // an ingress opens the request and leaves its run to a worker's sweep (#1614)
+  runsJobs: runsForeground(surface.role ?? DEFAULT_EXECUTION_ROLE),
   reassign: async (tenantId, pauseId, assignee) => {
     await (await ofPause(pauseId, tenantId)).reassignForErasure({ tenantId, pauseId, assignee });
   },

@@ -116,6 +116,7 @@ export type {
 } from "../app/tenant-args.js";
 export type { Page, PageQuery } from "../app/page.js";
 export type * from "../app/execution-output.js";
+export type * from "../app/simulate-types.js";
 export {
   ExecutionStatus,
   type App,
@@ -146,6 +147,7 @@ export {
   type OwnerResumeOptions,
 } from "../app/types.js";
 export type { ExecutionId } from "../core/run-context.js";
+export type { OperatorCommands, WatchCommands, WatchExecutionOptions } from "../app/watch-types.js";
 export {
   ExecutionContext,
   type ComponentDescriptor,

@@ -55,9 +55,11 @@ import { SqliteMeshRequestRepository } from "../../src/infrastructure/sqlite/sql
 import { SqliteA2ATaskRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteA2ADirectMessageRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteExecutionHistoryRepository } from "../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { SqliteFencedEffectRepository } from "../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 import { SqliteExecutionAuditLogRepository } from "../../src/infrastructure/sqlite/sqlite-execution-audit-log.repository.js";
+import { SqliteExecutionStreamRepository } from "../../src/infrastructure/sqlite/sqlite-execution-stream.repository.js";
 import { SqliteOutboundCallRepository } from "../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
 import { RandomIdGenerator, SystemClock } from "../../src/infrastructure/clock.js";
 import type { Class } from "../../src/components/injection.js";
@@ -78,8 +80,10 @@ const SQLITE_STORES: readonly Class[] = [
   SqliteA2ADirectMessageRepository,
   SqliteExecutionHistoryRepository,
   SqliteChildExecutionQueueRepository,
+  SqliteRootExecutionQueueRepository,
   SqliteFencedEffectRepository,
   SqliteExecutionAuditLogRepository,
+  SqliteExecutionStreamRepository,
   SqliteOutboundCallRepository,
 ];
 

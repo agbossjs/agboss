@@ -28,6 +28,9 @@ export default defineConfig({
       // the spend of the loops a pause leaves, found in the checkpoints of a run that waits (src/run/paused.ts)
       "tests/pause.test.ts",
       "tests/run/ledger-run-finish.test.ts",
+      // the failure a run had before an `Immediate` pause aborted it (src/flow/runtime/run-failure.ts, #1700)
+      "tests/flow/runtime/run-failure-units.test.ts",
+      "tests/app/pause-failed-step.test.ts",
     ],
   },
 });

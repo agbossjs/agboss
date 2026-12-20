@@ -284,6 +284,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/data-map-builders.ts",
       "src/infrastructure/store-data-maps.ts",
       "src/infrastructure/service-data-maps.ts",
+      "src/infrastructure/execution-stream-data-map.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
       "src/rag/sqlite-fts-data-map.ts",
@@ -383,6 +384,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/app/tree-origin.ts",
       "src/app/tree-resume.ts",
       "src/app/types.ts",
+      "src/app/watch-types.ts",
       "src/app/workflow-lifecycle.ts",
     ],
   ),
@@ -994,6 +996,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("default store implementations per contract and the Infrastructure type; DI wiring", [
     "src/infrastructure/contracts.ts",
+    "src/infrastructure/reusable-infrastructure.ts",
   ]),
   ...reviewed("audit event record types, enums and an in-memory audit log repository", [
     "src/infrastructure/execution-audit-log.repository.ts",
@@ -1157,6 +1160,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the metrics: read-only", ["src/metrics/pause-metrics.ts"]),
   ...reviewed(
+    "the version of the framework the meter names, moved out of `instance-metrics.ts` as it was (#1614) to keep that file under the line limit; covered by tests/sweep-1366h/metrics/instance-metrics-version-1366h.test.ts",
+    ["src/metrics/framework-version.ts"],
+  ),
+  ...reviewed(
+    "the root queue's gauges (#1614): the queued roots and the longest wait, read from the queue at collection; observability only, no rule of money, lease or cancel; covered by tests/metrics/root-queue-metrics.test.ts",
+    ["src/metrics/root-queue-gauges.ts"],
+  ),
+  ...reviewed(
     "#1612: declares the names, units, labels and bounds of the model, RAG and channel metrics, and the types of what reports to them; the facts the generated artifacts are made of are read from the assembly, covered by tests/metrics/model-provider-metrics.test.ts and the CLI's tests/cli/observability-*.test.ts",
     [
       "src/metrics/model-metric-specs.ts",
@@ -1287,10 +1298,13 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
     "src/public/build-store-types.ts",
+    "src/public/execution-roles.ts",
+    "src/public/root-queue.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
     "src/public/dsl-types.ts",
     "src/public/error-types.ts",
+    "src/public/execution-stream.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
     "src/public/flow-types.ts",
@@ -2011,5 +2025,31 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/langchain-adapter/testing.ts",
       "src/stores/checkpoint-saver.ts",
     ],
+  ),
+  ...reviewed(
+    "the types and the abstract contract of the durable root queue (#1614): interfaces, a type alias, an abstract class whose methods have no body, and the one-line bundle of command interfaces; no logic — the compiler checks every use, and the contract suites run on both stores (shard `root-queue` mutates the stores)",
+    [
+      "src/app/app-commands.ts",
+      "src/app/enqueue-types.ts",
+      "src/app/enqueue-parts.ts",
+      "src/infrastructure/root-execution-queue.repository.ts",
+      "src/infrastructure/root-queue-results.ts",
+    ],
+  ),
+  ...reviewed(
+    "the instance's stop composed (#1614), moved out of `graceful-stop.ts` as it was to keep it under the line limit: the sweep, the claimers and the timers stopped together within the steps' wait, and the orphan look's wake maps by workflow; no rule of money, lease or cancel of its own — covered by tests/application/shutdown.test.ts and tests/app/execution-roles.test.ts",
+    ["src/application/stopping-sweep.ts"],
+  ),
+  ...reviewed(
+    "the wiring of `app.enqueue`, `app.enqueueResume` and `app.resume` out of the parts of the workflow's deps (#1614): an object of calls, each built by a file the shard `root-queue` mutates; no branch of its own — the compiler checks every part's name",
+    ["src/app/intake-calls.ts", "src/app/cancel-parts.ts"],
+  ),
+  ...reviewed(
+    "the execution stream's declarations (#1613): the events' types and the server-sent events' entry that loads its server on first use; the stream's store, its reader, its masker, its recorder and the serving of it are mutated by the shard `execution-stream`; no spend, lease or deadline of a step is decided here; covered by tests/execution-stream/watch-execution.test.ts and tests/execution-stream/execution-sse.test.ts",
+    ["src/infrastructure/execution-stream-types.ts", "src/http/execution-sse.ts"],
+  ),
+  ...reviewed(
+    "the opening of an application's execution streams for reading (#1613): it assembles the application and creates its stores as `openExecutionHistory` does and hands the CLI the reader `watchExecutionOf` (mutated by the shard `execution-stream`) over them; nothing runs, no step, spend, lease or deadline; covered by tests/execution-stream/open-execution-stream.test.ts and, through the CLI, the executions-watch test of its package",
+    ["src/application/execution-stream-open.ts"],
   ),
 ]);

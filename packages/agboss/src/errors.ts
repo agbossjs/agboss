@@ -48,9 +48,20 @@ export {
 } from "./app/sealed-checkpointer.js";
 export { cancelFencedErrorOf } from "./app/handed-over.js";
 export type {
+  AlreadyTerminalVariant,
   CancelFencedFacts,
+  ContextUnavailableVariant,
+  ExternallyPausedVariant,
+  FencedVariant,
   HeldVariant,
   HoldUndoBlockedVariant,
+  IncompatibleResumeVariant,
+  InvalidMintedIdVariant,
+  InvalidThreadIdVariant,
+  RoleForbiddenVariant,
+  ThreadOwnerMismatchVariant,
+  UnknownExecutionVariant,
+  UnknownThreadVariant,
 } from "./core/error-families/run-error-facts.js";
 export type { DefaultedOptions } from "./core/error-families/family.js";
 export type {

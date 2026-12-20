@@ -2,6 +2,8 @@ import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { randomUUID } from "node:crypto";
 import type { Message } from "@a2a-js/sdk";
 import { executeWithoutInputCheck } from "../../app/execute-without-input-check.js";
+import { isIngressApp } from "../a2a-caller.js";
+import { enqueuedTask } from "./a2a-enqueued-task.js";
 import { DurableExecutionStatus } from "../../app/execution-control.js";
 import { claimedUnstarted } from "../tasks/a2a-task-claim.js";
 import { failedStatusOf, rejectedStatusOf } from "../tasks/task-status.js";
@@ -85,6 +87,11 @@ function started(
   // its end is its task's status: the projection writes it, or — refused before it began — below
   void parts.runs.start(taskKeyOf(task), async (onStream) => {
     try {
+      // an ingress instance (#1614) queues the task's root for a worker and runs nothing: its status is the worker's
+      if (isIngressApp(parts.app)) {
+        await enqueuedTask(parts.app, sent, options);
+        return undefined;
+      }
       return await executeWithoutInputCheck(parts.app, sent.skill.start, sent.input, {
         ...options,
         onStream,

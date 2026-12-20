@@ -1,6 +1,4 @@
 import { Command } from "../../langchain-adapter/graph.js";
-import { isHandedOver } from "../handed-over.js";
-import { isPause } from "../lease-stopped.js";
 import type { HeldExecutionLease } from "../execution-leases.js";
 import { leasedDeps, leasedGraphDeps } from "../tree-ends.js";
 import { runIdOf, type RunContext } from "../../core/run-context.js";
@@ -15,7 +13,6 @@ import {
 } from "../../flow/runtime/child-thread.js";
 import { decodedRun, parentOfRecord } from "../../flow/runtime/remote/remote-child-run.js";
 import type { RemoteChildRun } from "../../flow/runtime/remote/remote-child-run.js";
-import { failureTextOf } from "../../flow/runtime/remote/remote-failure.js";
 import {
   contextsOutsideExecution,
   tenantOfExecution,
@@ -24,15 +21,18 @@ import type { GraphDeps } from "../../graph/deps.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
 import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
 import type { QueuedChildExecution } from "../../infrastructure/child-execution-queue.repository.js";
-import { drainRun, outcomeError } from "../../run/execute.js";
+import { drainRun } from "../../run/execute.js";
+import { failedPassOf } from "./queued-child-failure.js";
 import { hasGraphEnded } from "../../run/graph-end.js";
 import { continuedExecutionBudgets, recorder } from "../../run/run-budgets.js";
 import { piiKeysOf } from "../../run/stream-config.js";
+import { RunStream } from "../../run/stream/run-stream.js";
+import { NO_OBSERVABILITY_MASK } from "../../pii/observability-mask.js";
 import type { AppDeps } from "../app-deps.js";
 import { childStreamConfig } from "./queued-child-stream-config.js";
 import type { ChildRegistry } from "./child-registry.js";
 import { interruptIdsOf, resumedSpendOf } from "./queued-child-spend.js";
-import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-event.js";
+import type { AnnouncedPass, ClaimedChild } from "./child-end-event.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "../../flow/runtime/state.js";
 
 /**
@@ -91,6 +91,25 @@ function runContextOf(
     observability: pii?.observability,
     ...piiKeysOf(pii),
     fingerprintKeys,
+    // the text of a child on another instance is recorded in its tree's stream like its parent's (#1613): the tree's root, not its own id
+    ...(deps.streamRecording === undefined
+      ? {}
+      : {
+          stream: new RunStream(
+            () => undefined,
+            deps.log,
+            {},
+            deps.streamRecording.tapOf(
+              {
+                tenantId: row.tenantId,
+                rootExecutionId: row.rootExecutionId,
+                threadId: run.threadId,
+                workflow: row.rootWorkflow,
+              },
+              pii?.observability ?? NO_OBSERVABILITY_MASK,
+            ),
+          ),
+        }),
   };
 }
 
@@ -172,10 +191,6 @@ export interface QueuedChildParts {
   readonly serde: Parameters<typeof decodedRun>[0];
 }
 
-/** Whether the pass ended because its tree was paused (#1341c): the error says so, or so does the abort of the worker's watch. */
-const isParked = (error: unknown, signal: AbortSignal): boolean =>
-  isPause(error) || (signal.aborted && isPause(signal.reason));
-
 /** Runs one claimed child pass under `lease`; `undefined` when handed over (row stays `Running`). */
 export async function runQueuedChild(
   parts: QueuedChildParts,
@@ -184,6 +199,7 @@ export async function runQueuedChild(
   signal: AbortSignal,
 ): Promise<AnnouncedPass | undefined> {
   let claimed: ClaimedChild | undefined;
+  let context: RunContext | undefined;
   try {
     const root = parts.registry.rootOf(row.rootWorkflow);
     const rawChildDeps = parts.registry.depsOf(row.workflow);
@@ -199,18 +215,12 @@ export async function runQueuedChild(
     claimed = { deps: childDeps, row, run };
     // its steps store what they store masked by the child's chain of policies (#505, #1150)
     const site = { signal, lease, pii: chained.pii, fingerprintKeys: chained.fingerprintKeys };
-    const context = runContextOf(run, row, parts.registry, rootDeps, site);
+    context = runContextOf(run, row, parts.registry, rootDeps, site);
     const { rests, last } = await streamed(childDeps, rootDeps, row, run, context);
     if (rests) return { end: { status: ExecutionRecordStatus.Paused } };
     const finished = last === undefined ? undefined : { ...claimed, last };
     return { end: { status: ExecutionRecordStatus.Answered }, finished };
   } catch (error) {
-    const cause = outcomeError(error, signal);
-    if (isHandedOver(cause)) return undefined;
-    // parked by the tree's pause (#1341c): nothing is ended or recorded — the row stays `Running`,
-    // its lease is released, and the unpaused parent's wait has a worker take it from its checkpoint
-    if (isParked(error, signal)) return undefined;
-    const end = { status: ExecutionRecordStatus.Failed, failure: failureTextOf(cause) } as const;
-    return { end, cancelled: claimed === undefined ? undefined : cancelledOf(claimed, cause) };
+    return failedPassOf(error, signal, { claimed, context });
   }
 }

@@ -5,6 +5,7 @@
  */
 import type { MeterProvider } from "@opentelemetry/api";
 import { describe, expect, expectTypeOf, it } from "vitest";
+import type { ExecutionRole } from "../../src/app/execution-role.js";
 import { testInstancesOf } from "../../src/testing/instances.js";
 import {
   callTool,
@@ -99,6 +100,7 @@ describe("#831 AC3: instances: [{ clockSkew, meterProvider }] — one entry per 
     expectTypeOf<TestInstanceOptions>().toEqualTypeOf<{
       readonly clockSkew?: ClockSkew;
       readonly meterProvider?: MeterProvider;
+      readonly role?: ExecutionRole;
     }>();
   });
 });

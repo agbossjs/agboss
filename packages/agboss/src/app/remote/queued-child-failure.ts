@@ -1,0 +1,41 @@
+import { isHandedOver } from "../handed-over.js";
+import { isPause } from "../lease-stopped.js";
+import type { RunContext } from "../../core/run-context.js";
+import { failureBeforePauseIn } from "../../flow/runtime/run-failure.js";
+import { failureTextOf } from "../../flow/runtime/remote/remote-failure.js";
+import { ExecutionRecordStatus } from "../../infrastructure/execution-record.repository.js";
+import { outcomeError } from "../../run/execute.js";
+import { cancelledOf, type AnnouncedPass, type ClaimedChild } from "./child-end-event.js";
+
+/** How a queued child's pass that threw ends (#333 PR 2, #1341c, #1700). */
+
+/** Whether the pass ended because its tree was paused (#1341c): the error says so, or so does the abort of the worker's watch. */
+const isParked = (error: unknown, signal: AbortSignal): boolean =>
+  isPause(error) || (signal.aborted && isPause(signal.reason));
+
+/** The run context of a child whose pass failed before it ran: it kept no failure. */
+const NOT_RUN: object = Object.freeze({});
+
+/**
+ * How a child pass that threw ends: `undefined` when it was handed over or parked by its tree's pause
+ * (the row stays `Running`); else failed — with the failure its run had before a pause aborted it
+ * (#1700), never parked to run that step again.
+ */
+export function failedPassOf(
+  error: unknown,
+  signal: AbortSignal,
+  ran: { readonly claimed: ClaimedChild | undefined; readonly context: RunContext | undefined },
+): AnnouncedPass | undefined {
+  const isPaused = isParked(error, signal);
+  // #1700: a step that failed before the tree's pause aborted the run: the child ends with that
+  // failure, never parked (an unpaused parent's wait would have the failed step run again)
+  const failed = failureBeforePauseIn(ran.context ?? NOT_RUN, isPaused);
+  const cause = outcomeError(error, signal, failed);
+  if (isHandedOver(cause)) return undefined;
+  // parked by the tree's pause (#1341c): nothing is ended or recorded — the row stays `Running`,
+  // its lease is released, and the unpaused parent's wait has a worker take it from its checkpoint
+  if (isPaused && failed === undefined) return undefined;
+  const end = { status: ExecutionRecordStatus.Failed, failure: failureTextOf(cause) } as const;
+  const { claimed } = ran;
+  return { end, cancelled: claimed === undefined ? undefined : cancelledOf(claimed, cause) };
+}
