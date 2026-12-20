@@ -150,11 +150,14 @@ describe("#1708 the JSON-Schema generator", () => {
 /** Spies on the two ways the generator could allocate a count of items: `repeat` and `Array.from({ length })`. */
 function spyOnAllocations() {
   const counts: number[] = [];
-  const repeat = String.prototype.repeat;
+  const repeat = Function.prototype.call.bind(String.prototype.repeat) as (
+    text: string,
+    count?: number,
+  ) => string;
   const from = Array.from.bind(Array) as (...args: unknown[]) => unknown[];
   vi.spyOn(String.prototype, "repeat").mockImplementation(function (this: string, count?: number) {
     counts.push(Number(count));
-    return repeat.call(this, count);
+    return repeat(this, count);
   });
   vi.spyOn(Array, "from").mockImplementation(((...args: unknown[]) => {
     const length = (args[0] as { length?: unknown } | null)?.length;
