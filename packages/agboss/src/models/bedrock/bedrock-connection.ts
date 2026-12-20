@@ -1,19 +1,20 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ProviderConnection } from "../handler.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
+import type { AwsAuth } from "../../cloud/auth-descriptors.js";
+import type { BedrockProtocol } from "./bedrock-handler.js";
 
 /** The auth a connection was made with, read: its secrets and settings are in the connection. */
-export function resolvedAwsAuthOf(
-  kind: "iam" | "credentials",
-  connection: ProviderConnection,
-): ResolvedAwsAuth {
+export function resolvedAwsAuthOf(auth: AwsAuth, connection: ProviderConnection): ResolvedAwsAuth {
   const { parameters = {}, secrets = {} } = connection;
-  if (kind === "iam")
+  if (auth.kind === "iam")
     return {
       kind: "iam",
       roleArn: parameters.roleArn,
       externalId: parameters.externalId,
       roleSessionName: parameters.roleSessionName,
+      metadataTimeout: auth.metadataTimeout,
+      exchangeTimeout: auth.exchangeTimeout,
     };
   const { accessKeyId, secretAccessKey, sessionToken } = secrets;
   if (accessKeyId === undefined || secretAccessKey === undefined)
@@ -34,16 +35,17 @@ export function regionOf(connection: ProviderConnection): string {
   return region;
 }
 
-/** The credential source of a connection. */
+/** The credential source of a connection: its requests on the connection's raw transport, never the model's `fetch`. */
 export function credentialSourceOf(
-  kind: "iam" | "credentials",
+  protocol: Pick<BedrockProtocol, "auth">,
   connection: ProviderConnection,
 ): AwsCredentialSource {
   return new AwsCredentialSource({
-    auth: resolvedAwsAuthOf(kind, connection),
+    auth: resolvedAwsAuthOf(protocol.auth, connection),
     region: regionOf(connection),
     environment: connection.environment ?? {},
-    fetch: connection.fetch,
+    // the raw transport: credential requests have their own timeouts, never the model's retries or breaker
+    fetch: connection.send,
     clock: connection.clock,
   });
 }

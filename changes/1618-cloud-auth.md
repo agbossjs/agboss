@@ -9,7 +9,9 @@ workload's role: environment keys, EKS Pod Identity, IRSA, the ECS task role, EC
 `AssumeRole`) or `AwsAuth.credentials(...)`; `AzureAuth.apiKey(...)` or `AzureAuth.entraId()` (a service principal,
 AKS Workload Identity or a managed identity); `GcpAuth.serviceAccount(...)` or `GcpAuth.workloadIdentity()`. Under
 them, loaded only when a call is made: SigV4 (header and presigned URL, checked against AWS's published test
-vectors), single-flight credential and token renewal on the runtime clock, metadata addresses refused unless they are
-the identity agent's own, and the binary `application/vnd.amazon.eventstream` guarded like a server-sent stream —
+vectors), credential and token renewal behind the keys in hand (single flight, a failed exchange backed off), on a
+`fetch` of their own — no model retry or breaker, no redirect, `metadataTimeout` and `exchangeTimeout` settings —,
+header-bound secrets checked when read, token files read only when regular, metadata addresses refused unless they
+are the identity agent's own, and the binary `application/vnd.amazon.eventstream` guarded like a server-sent stream —
 corrupt frames, throttles before content, stalls and trickles. No `@aws-sdk/*`, `@azure/*` or Google SDK is installed
 or loaded. No migration.

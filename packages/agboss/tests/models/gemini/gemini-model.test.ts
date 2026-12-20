@@ -56,7 +56,7 @@ describe("#1518: what the model says of itself", () => {
       settings: settingsOf("p"),
       reasoning: Reasoning.off(),
       promptCaching: PromptCaching.off(),
-      connection: { provider: "p", baseUrl: "https://x.test", apiKey: "K", fetch },
+      connection: { provider: "p", baseUrl: "https://x.test", apiKey: "K", fetch, send: fetch },
     });
 
     expect(real._llmType()).toBe("gemini");

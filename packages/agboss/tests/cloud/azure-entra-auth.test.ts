@@ -3,6 +3,7 @@
  * AKS Workload Identity, a managed identity (App Service / Container Apps, and the instance metadata service) —
  * renewed single-flight five minutes early, and never fetched from an address that is no identity endpoint.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_ENTRA_SCOPE,
@@ -12,6 +13,11 @@ import {
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { milliseconds } from "../models/time.js";
 import { files, newClock, on, routed, type Route } from "./cloud.fixture.js";
+
+/** Lets an exchange started behind a caller finish: a few turns of the event loop. */
+const settled = async (): Promise<void> => {
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+};
 
 const TENANT = "11111111-2222-3333-4444-555555555555";
 const CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -284,7 +290,11 @@ describe("#1618 AC2: renewal", () => {
     expect(new Set(all)).toEqual(new Set(["t1"]));
     await clock.advance(milliseconds(55 * 60_000 - 1));
     expect(await source.token()).toBe("t1");
+    expect(stub.asked).toHaveLength(1);
     await clock.advance(milliseconds(1));
+    // renewed behind the token in hand, which still holds
+    expect(await source.token()).toBe("t1");
+    await settled();
     expect(await source.token()).toBe("t2");
     expect(stub.asked).toHaveLength(2);
   });

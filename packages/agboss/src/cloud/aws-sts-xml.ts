@@ -1,5 +1,7 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
+import { awsErrorTextOf } from "./aws-error-text.js";
 import type { AwsTemporaryCredentials } from "./aws-sigv4.js";
+import { headerValueOf } from "./credential-fetch.js";
 
 /**
  * What STS answers, read with no XML library (#1618): its responses are flat and its tag names fixed, so
@@ -35,12 +37,20 @@ export function credentialsOfStsXml(xml: string): AwsTemporaryCredentials {
   if (accessKeyId === undefined || secretAccessKey === undefined || sessionToken === undefined)
     throw refused("the STS answer holds no credentials");
   if (Number.isNaN(expiration)) throw refused("the STS answer holds no usable Expiration");
-  return { accessKeyId, secretAccessKey, sessionToken, expiresAt: expiration };
+  return {
+    accessKeyId: headerValueOf(accessKeyId, "the STS answer's AccessKeyId"),
+    secretAccessKey,
+    sessionToken: headerValueOf(sessionToken, "the STS answer's SessionToken"),
+    expiresAt: expiration,
+  };
 }
 
-/** What a refused STS call says: its error code and message, cut short. */
+/** The most of a refusal's message quoted. */
+const MOST_SHOWN = 200;
+
+/** What a refused STS call says: its error code and its message's first line, never a canonical request it quotes. */
 export function refusalOfStsXml(status: number, xml: string): ConfigError.ModelProvider {
   const code = tagOf(xml, "Code") ?? "no error code";
-  const message = (tagOf(xml, "Message") ?? "").slice(0, 200);
+  const message = awsErrorTextOf(tagOf(xml, "Message") ?? "", MOST_SHOWN);
   return refused(`STS answered ${String(status)} (${code}${message === "" ? "" : `: ${message}`})`);
 }

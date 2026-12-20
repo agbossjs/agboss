@@ -12,5 +12,7 @@ inference profiles included; application inference profile ARNs are served when 
 counts cache reads and writes into the input, so the ledger and `@Budget` price them exactly.
 `BedrockEmbeddingsDriver` speaks Titan Text Embeddings v2, Cohere Embed v3 and v4 and Amazon Nova; a text too long
 fails the call, and the driver sets no batch ceiling of its own (`maxBatchSize` does). `agboss check` asks for no
-`AWS_ACCESS_KEY_ID` under `AwsAuth.iam()`, and `agboss describe` prints the declared auth. No `@aws-sdk/*` is
+`AWS_ACCESS_KEY_ID` under `AwsAuth.iam()`, and `agboss describe` prints the declared auth. The keys come over the
+connection's raw transport (never the model's retries or breaker); Converse follows no redirect, goes only to an
+`https:` `baseUrl` (or `http:` to this machine), never to a `.` or `..` model id; a thinking budget is sent as asked. No `@aws-sdk/*` is
 installed or loaded. No migration.

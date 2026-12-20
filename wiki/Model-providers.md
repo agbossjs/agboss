@@ -276,11 +276,11 @@ until a call is made, and every `env(…)` and `secret(…)` in it is found by `
 
 | Descriptor | What it is | What `agboss check` asks of the process |
 | --- | --- | --- |
-| `AwsAuth.iam({ roleArn?, externalId?, roleSessionName? })` | the role the workload runs as (the default of `BedrockDriver`) | nothing: no `AWS_ACCESS_KEY_ID` |
+| `AwsAuth.iam({ roleArn?, externalId?, roleSessionName?, metadataTimeout?, exchangeTimeout? })` | the role the workload runs as (the default of `BedrockDriver`) | nothing: no `AWS_ACCESS_KEY_ID` |
 | `AwsAuth.credentials({ accessKeyId, secretAccessKey, sessionToken? })` | keys held in `secret(…)`s; never looked for on the machine | each secret (`sessionToken` may be `secret.optional`) |
 | `AzureAuth.apiKey(secret("…"))` | an Azure OpenAI key, sent as `api-key` | the secret |
-| `AzureAuth.entraId({ clientId?, tenantId?, clientSecret?, scope?, authorityHost? })` | a Microsoft Entra ID bearer token | `clientSecret` only when given |
-| `GcpAuth.serviceAccount(secret("…"), { tokenUrl?, scopes? })`, `GcpAuth.workloadIdentity({ serviceAccountEmail?, scopes? })` | a service-account key, or the metadata server's identity | the secret, if any |
+| `AzureAuth.entraId({ clientId?, tenantId?, clientSecret?, scope?, authorityHost?, metadataTimeout?, exchangeTimeout? })` | a Microsoft Entra ID bearer token | `clientSecret` only when given |
+| `GcpAuth.serviceAccount(secret("…"), { tokenUrl?, scopes?, exchangeTimeout? })`, `GcpAuth.workloadIdentity({ serviceAccountEmail?, scopes?, metadataTimeout? })` | a service-account key, or the metadata server's identity | the secret, if any |
 
 `AwsAuth.iam()` finds its keys the way the SDKs do, in this order: `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY` of the process; EKS Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI` and
@@ -293,10 +293,16 @@ profile (IMDSv2). A `roleArn` then assumes that role over the keys found (a SigV
 (`IDENTITY_ENDPOINT` and `IDENTITY_HEADER` on App Service and Container Apps, else the instance metadata
 service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
 
-- **Renewed before they end.** Temporary keys and tokens are exchanged one at a time for every caller
-  (single-flight), on the runtime clock, five minutes before they expire; a renewal that fails while the keys in
-  hand still hold does not drop the call. A key the service refuses (`ExpiredToken`, a `401`) is dropped and the
-  call is made once more with a new one.
+`AWS_ACCESS_KEY_ID` set without `AWS_SECRET_ACCESS_KEY`, or the other way round, fails closed, naming the two
+variables: it never falls through to a metadata service.
+
+- **Renewed before they end.** Temporary keys and tokens are renewed on the runtime clock five minutes before
+  they expire, behind the ones in hand: a call that has valid keys never waits for STS or Entra ID, and one
+  exchange runs for every caller (single flight). With no valid keys the callers wait for that one exchange
+  together. An exchange that fails is not tried again for a backoff — one second, doubled after each failure in
+  a row up to a minute — during which a caller with valid keys keeps using them and one without gets the same
+  failure at once. A key the service refuses (`ExpiredToken`, a `401`) is dropped and the call is made once more
+  with a new one.
 - **Never anywhere else.** A credential is fetched from the URL a variable names only when it is the identity
   agent's own address: EKS Pod Identity's `AWS_CONTAINER_CREDENTIALS_FULL_URI` (`169.254.170.23`,
   `[fd00:ec2::23]`, `127.0.0.1`, `[::1]`, `localhost`) and Azure's `IDENTITY_ENDPOINT` (a loopback or an IPv4
@@ -305,8 +311,19 @@ service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
   variable and never the URL. Every other service is at its fixed address — ECS `169.254.170.2`
   (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` is only a path on it), EC2 and Azure IMDS `169.254.169.254`, Google's
   `metadata.google.internal` — and a refused exchange names its error code, never a key, a token or a signature.
-- **Through the provider.** Every token and metadata request goes through the provider's own `fetch`: its
-  timeout, retry policy and breaker.
+- **A fetch of their own.** Token and metadata requests never go through the model provider's `fetch`: no model
+  retry, rate limit or breaker — a credential that fails never opens the breaker of the model it was for. They
+  follow no redirect, and each — its body included — is bounded by `metadataTimeout` (a metadata service, default
+  `seconds(1)`) or `exchangeTimeout` (STS, Entra ID, Google's token endpoint, default `seconds(10)`), settings of
+  `AwsAuth.iam`, `AzureAuth.entraId` and `GcpAuth`, on the runtime clock. A request that fails names the service,
+  never what it sent.
+- **Header values checked when read.** A secret or token that goes into a header — an access key id, a session
+  token, `AWS_CONTAINER_AUTHORIZATION_TOKEN` (trimmed), `IDENTITY_HEADER`, a bearer a token endpoint answers — is
+  printable ASCII or refused naming its setting, never its value.
+- **Token files.** A token file a variable names (`AWS_WEB_IDENTITY_TOKEN_FILE`,
+  `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AZURE_FEDERATED_TOKEN_FILE`) is followed through its symbolic links,
+  as Kubernetes projects it, and read only when it is a regular file of at most 64 KiB: a FIFO or a device is
+  refused, never read.
 
 ### AWS Bedrock: `BedrockDriver` (#1618)
 
@@ -337,8 +354,11 @@ class BedrockClaude {}
 The driver speaks Bedrock's runtime API itself — no `@aws-sdk/*` — over the provider's connection, so every
 call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and `circuitBreakerPolicy`:
 `POST /model/{id}/converse` and `/converse-stream`, signed with SigV4 (service `bedrock`; the session token as
-`x-amz-security-token`). The model id is one path segment, its ARN colons and slashes encoded. `baseUrl`
-defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise. The role needs
+`x-amz-security-token`), following no redirect. The model id is one path segment, its ARN colons and slashes
+encoded (`.` and `..` are refused: they would be resolved away). `baseUrl` defaults to
+`https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise — `https:`, or `http:` only
+to `localhost`, `127.0.0.1` or `[::1]` (LocalStack). The keys of `AwsAuth.iam()` come over the connection's raw
+transport, never the model's: their requests have their own timeouts and never open the model's breaker. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.
 
@@ -354,7 +374,8 @@ defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or 
   system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
   text or a `reasoningContent`.
 - **Extended thinking.** A budget on Claude is `additionalModelRequestFields.thinking: { type: "enabled",
-  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`. The
+  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`; the budget
+  is sent as asked (the smallest Claude takes is Bedrock's to say: its refusal is a `BedrockError` of status 400). The
   `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
   with the tool results of the same turn; a tool turn another provider began is continued without thinking.
 - **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a

@@ -1,7 +1,22 @@
 import type { AwsCredentialSource } from "../../cloud/aws-credentials.js";
 import { signAwsRequest } from "../../cloud/aws-sigv4.js";
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
 import { errorOfResponse, isExpiredToken } from "./bedrock-errors.js";
+
+/**
+ * The headers as the platform takes them. A value it refuses (a line break) would be quoted in its error: the
+ * refusal names none of them, and keeps no cause.
+ */
+function wireHeadersOf(headers: Readonly<Record<string, string>>): Headers {
+  try {
+    return new Headers(headers);
+  } catch {
+    throw new ConfigError.ModelProvider({
+      message: "Bedrock: a request header holds a character a header cannot carry",
+    });
+  }
+}
 
 /** What a Bedrock transport is made of. */
 export interface BedrockTransportParts {
@@ -51,6 +66,11 @@ export class BedrockTransport {
   async #send(request: ModelRequest): Promise<{ response: Response; accessKeyId: string }> {
     const { baseUrl, region, source } = this.#parts;
     const base = new URL(baseUrl);
+    // a dot segment would be resolved away: the request would reach another path than the model's
+    if (request.model === "." || request.model === "..")
+      throw new ConfigError.ModelProvider({
+        message: `Bedrock: "${request.model}" is no model id`,
+      });
     const path = `${base.pathname.replace(/\/$/, "")}/model/${encodeURIComponent(request.model)}/${request.operation}`;
     const credentials = await source.credentials();
     const headers: Record<string, string> = {
@@ -76,9 +96,11 @@ export class BedrockTransport {
     );
     const response = await this.#parts.fetch(`${base.origin}${path}`, {
       method: "POST",
-      headers: { ...headers, ...signed },
+      headers: wireHeadersOf({ ...headers, ...signed }),
       body: request.body,
       signal: request.signal,
+      // a signed request goes where it was signed for, never on to another host
+      redirect: "error",
     });
     return { response, accessKeyId: credentials.accessKeyId };
   }

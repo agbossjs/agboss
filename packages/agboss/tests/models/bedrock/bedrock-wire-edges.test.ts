@@ -40,6 +40,15 @@ import type { ProviderConnection } from "../../../src/models/handler.js";
 import { CachedPart, CacheRetention, PromptCaching, Reasoning } from "../../../src/models/index.js";
 import { encodeAwsFrame } from "../../cloud/aws-event-stream-encoder.js";
 import { BASE_URL, MODEL, eventStream, drain } from "./bedrock.fixture.js";
+import { AwsAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/index.js";
+
+import { seconds } from "../../../src/units/index.js";
+/** Keys held in secrets: the descriptor of a driver that signs with keys. */
+const KEYS_AUTH = AwsAuth.credentials({
+  accessKeyId: secret("AWS_ACCESS_KEY_ID"),
+  secretAccessKey: secret("AWS_SECRET_ACCESS_KEY"),
+});
 
 const POINT = { cachePoint: { type: "default" } };
 const bodyOf = (fields: Partial<ConverseBody>): ConverseBody => ({
@@ -175,19 +184,28 @@ describe("#1618 AC1: the connection's settings", () => {
     baseUrl: BASE_URL,
     apiKey: undefined,
     fetch,
+    send: fetch,
     ...fields,
   });
 
   it("an IAM auth is the role's settings, none needed from the connection", () => {
-    expect(resolvedAwsAuthOf("iam", connection())).toStrictEqual({
+    expect(resolvedAwsAuthOf(AwsAuth.iam(), connection())).toStrictEqual({
       kind: "iam",
       roleArn: undefined,
       externalId: undefined,
       roleSessionName: undefined,
+      metadataTimeout: undefined,
+      exchangeTimeout: undefined,
     });
     expect(
       resolvedAwsAuthOf(
-        "iam",
+        AwsAuth.iam({ metadataTimeout: seconds(2), exchangeTimeout: seconds(20) }),
+        connection(),
+      ),
+    ).toMatchObject({ metadataTimeout: 2_000, exchangeTimeout: 20_000 });
+    expect(
+      resolvedAwsAuthOf(
+        AwsAuth.iam(),
         connection({ parameters: { roleArn: "r", externalId: "e", roleSessionName: "s" } }),
       ),
     ).toEqual({ kind: "iam", roleArn: "r", externalId: "e", roleSessionName: "s" });
@@ -195,11 +213,11 @@ describe("#1618 AC1: the connection's settings", () => {
 
   it("keys need both the access key and the secret, each missing one refused", () => {
     const keys = (secrets: Record<string, string>) =>
-      resolvedAwsAuthOf("credentials", connection({ secrets }));
+      resolvedAwsAuthOf(KEYS_AUTH, connection({ secrets }));
 
     expect(() => keys({ accessKeyId: "K" })).toThrow(/AwsAuth.credentials has no access key/);
     expect(() => keys({ secretAccessKey: "S" })).toThrow(/AwsAuth.credentials has no access key/);
-    expect(() => resolvedAwsAuthOf("credentials", connection())).toThrow(ConfigError.ModelProvider);
+    expect(() => resolvedAwsAuthOf(KEYS_AUTH, connection())).toThrow(ConfigError.ModelProvider);
     expect(keys({ accessKeyId: "K", secretAccessKey: "S" })).toEqual({
       kind: "credentials",
       keys: { accessKeyId: "K", secretAccessKey: "S" },

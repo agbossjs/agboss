@@ -33,6 +33,7 @@ const connectionOf = (
   baseUrl: BASE,
   apiKey: "KEY",
   fetch: send,
+  send,
   ...extra,
 });
 

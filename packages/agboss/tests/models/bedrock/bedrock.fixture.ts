@@ -33,6 +33,8 @@ export interface Sent {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Json;
   readonly bodyText: string;
+  /** How the request treats a redirect (`"error"`: it follows none). */
+  readonly redirect: RequestInit["redirect"];
 }
 
 export const usageOf = (fields: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -152,6 +154,20 @@ export function eventStream(frames: readonly Uint8Array[], size?: number): Respo
   );
 }
 
+/** What a request sent, as the tests read it. */
+function sentOf(input: Parameters<typeof fetch>[0], init: RequestInit | undefined): Sent {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const bodyText = typeof init?.body === "string" ? init.body : "";
+  return {
+    url,
+    method: init?.method,
+    headers: Object.fromEntries(new Headers(init?.headers).entries()),
+    body: bodyText === "" ? {} : (JSON.parse(bodyText) as Json),
+    bodyText,
+    redirect: init?.redirect,
+  };
+}
+
 /** A connection whose `fetch` answers `replies` in order (the last repeats) and records every request. */
 export function fakeConnection(
   replies: readonly (Response | (() => Response))[],
@@ -160,15 +176,7 @@ export function fakeConnection(
   const sent: Sent[] = [];
   let next = 0;
   const fetchFake = (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const bodyText = typeof init?.body === "string" ? init.body : "";
-    sent.push({
-      url,
-      method: init?.method,
-      headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      body: bodyText === "" ? {} : (JSON.parse(bodyText) as Json),
-      bodyText,
-    });
+    sent.push(sentOf(input, init));
     const reply = replies[Math.min(next, replies.length - 1)];
     next += 1;
     return Promise.resolve(
@@ -183,6 +191,7 @@ export function fakeConnection(
       apiKey: undefined,
       parameters: options.parameters ?? { region: REGION },
       fetch: fetchFake,
+      send: fetchFake,
     },
   };
 }

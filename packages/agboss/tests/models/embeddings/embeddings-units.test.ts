@@ -176,6 +176,7 @@ describe("#1519: what each driver factory keeps", () => {
           baseUrl: driver.settings.baseUrl as string,
           apiKey: "k",
           fetch: stub.fetch,
+          send: stub.fetch,
         },
       });
       expect(stub.seen[0]?.url).toBe(url);
@@ -189,6 +190,7 @@ describe("#1519: what each driver factory keeps", () => {
         baseUrl: "https://o.test",
         apiKey: undefined,
         fetch: stub.fetch,
+        send: stub.fetch,
       },
     });
     expect(stub.seen[0]?.body).toMatchObject({ f: 1 });
@@ -200,6 +202,7 @@ describe("#1519: what each driver factory keeps", () => {
         baseUrl: "u",
         apiKey: "k",
         fetch,
+        send: fetch,
       }),
     ).toBeUndefined();
   });
@@ -608,7 +611,13 @@ describe("#1519: the last edges", () => {
     );
     await expect(
       Promise.resolve().then(() =>
-        handler.capabilities?.("m", { provider: "p", baseUrl: "u", apiKey: "not a key", fetch }),
+        handler.capabilities?.("m", {
+          provider: "p",
+          baseUrl: "u",
+          apiKey: "not a key",
+          fetch,
+          send: fetch,
+        }),
       ),
     ).rejects.toThrow();
   });
@@ -622,6 +631,7 @@ describe("#1519: the last edges", () => {
       baseUrl: "https://o.test",
       apiKey: undefined,
       fetch: scripted([json(body)]).fetch,
+      send: scripted([json(body)]).fetch,
     });
     await expect(
       handler.embed?.({ model: "m", texts: ["a"], connection: connection({ data: [null] }) }),
@@ -682,6 +692,7 @@ describe("#1519: what each embedding violation names", () => {
           baseUrl: "https://g.test",
           apiKey: "k",
           fetch: scripted([new Response("<html>")]).fetch,
+          send: scripted([new Response("<html>")]).fetch,
         },
       }),
     ).rejects.toThrow("gemini-embeddings: the embeddings API sent an answer that is no JSON");

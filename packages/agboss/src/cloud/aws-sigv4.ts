@@ -132,7 +132,7 @@ export function signAwsRequest(
 
 /**
  * `request` as a URL that carries its own signature in its query (`X-Amz-Signature`): what a database's
- * IAM token and an S3 presigned URL are. Only `host` is signed.
+ * IAM token and an S3 presigned URL are. `host` is signed, and the headers given, named in `X-Amz-SignedHeaders`.
  */
 export function presignAwsUrl(
   request: AwsPresignRequest,
@@ -140,19 +140,20 @@ export function presignAwsUrl(
 ): URL {
   const stamp = amzDateOf(request.now);
   const scope = scopeOf(stamp, request.region, request.service);
+  // the headers signed are named in the query the signature covers
+  const headers = signedHeadersOf({ host: request.host, ...request.headers });
   const query: Record<string, string | readonly string[]> = {
     ...request.query,
     "X-Amz-Algorithm": ALGORITHM,
     "X-Amz-Credential": `${credentials.accessKeyId}/${scope}`,
     "X-Amz-Date": stamp,
     "X-Amz-Expires": String(request.expiresInSeconds),
-    "X-Amz-SignedHeaders": "host",
+    "X-Amz-SignedHeaders": headers.map(([name]) => name).join(";"),
     ...(credentials.sessionToken === undefined
       ? {}
       : { "X-Amz-Security-Token": credentials.sessionToken }),
   };
   const payload = request.unsignedPayload === true ? UNSIGNED_PAYLOAD : bodyHashOf(undefined);
-  const headers = signedHeadersOf({ host: request.host, ...request.headers });
   const canonical = canonicalRequestOf({ request: { ...request, query }, headers, payload });
   const signature = signatureOf(canonical, credentials, stamp, request);
   const signed = `${canonicalQueryOf(query)}&X-Amz-Signature=${signature}`;

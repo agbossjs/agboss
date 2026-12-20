@@ -104,6 +104,7 @@ function setup(clock: VirtualClock, scripts: readonly (readonly Step[])[], opens
     parameters: { region: "us-east-1" },
     clock,
     fetch: fetchOf,
+    send: fetchOf,
   };
   const run = (): Promise<unknown> =>
     chatOn(connection, { clock })

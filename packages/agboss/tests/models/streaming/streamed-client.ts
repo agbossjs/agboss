@@ -32,6 +32,7 @@ export async function clientOn(server: SseServer): Promise<BaseChatModel> {
       baseUrl: "http://primary-1005.test/v1",
       apiKey: "key",
       fetch: server.send,
+      send: server.send,
     },
   });
 }

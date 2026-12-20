@@ -12,6 +12,14 @@ import { BedrockTransport } from "../../../src/models/bedrock/bedrock-transport.
 import { ModelProviderInputError } from "../../../src/models/transport/input-error.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { BASE_URL, KEYS, REGION, apiError, converse, fakeConnection } from "./bedrock.fixture.js";
+import { AwsAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/index.js";
+
+/** Keys held in secrets: the descriptor of a driver that signs with keys. */
+const KEYS_AUTH = AwsAuth.credentials({
+  accessKeyId: secret("AWS_ACCESS_KEY_ID"),
+  secretAccessKey: secret("AWS_SECRET_ACCESS_KEY"),
+});
 
 const part = (
   kind: ModelBlobPart["kind"],
@@ -226,7 +234,7 @@ describe("#1618 AC3: the embeddings' dialects, edge by edge", () => {
   ) => {
     const { connection, sent } = fakeConnection(replies);
     const handler = new BedrockEmbeddingsHandler(
-      { auth: "credentials" },
+      { auth: KEYS_AUTH },
       options.models,
       options.normalize ?? true,
     );

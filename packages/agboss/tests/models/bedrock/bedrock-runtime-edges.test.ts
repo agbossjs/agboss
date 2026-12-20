@@ -42,6 +42,13 @@ import {
   textFrames,
   toolFrames,
 } from "./bedrock.fixture.js";
+import { secret } from "../../../src/environments/index.js";
+
+/** Keys held in secrets: the descriptor of a driver that signs with keys. */
+const KEYS_AUTH = AwsAuth.credentials({
+  accessKeyId: secret("AWS_ACCESS_KEY_ID"),
+  secretAccessKey: secret("AWS_SECRET_ACCESS_KEY"),
+});
 
 const hi = [new HumanMessage("hi")];
 const runManager = () => ({ handleLLMNewToken: vi.fn(() => Promise.resolve()) });
@@ -172,12 +179,13 @@ describe("#1618 AC1: a transport a connection", () => {
       parameters: { region: REGION },
       secrets: KEYS,
       fetch: fetchOf ?? connection.fetch,
+      send: fetchOf ?? connection.fetch,
     };
   };
 
   it("the chat models of one connection share one transport, those of another do not", () => {
     const reads = { n: 0 };
-    const handler = new BedrockHandler({ auth: "credentials" });
+    const handler = new BedrockHandler({ auth: KEYS_AUTH });
     const one = counted(reads);
 
     handler.chat(request(one));
@@ -192,7 +200,7 @@ describe("#1618 AC1: a transport a connection", () => {
     const answer = () => Response.json({ embedding: [1, 0], inputTextTokenCount: 1 });
     const { connection } = fakeConnection([answer]);
     const one = counted(reads, connection.fetch);
-    const handler = new BedrockEmbeddingsHandler({ auth: "credentials" }, undefined, true);
+    const handler = new BedrockEmbeddingsHandler({ auth: KEYS_AUTH }, undefined, true);
     const embed = () =>
       handler.embed({ model: "amazon.titan-embed-text-v2:0", texts: ["a"], connection: one });
 
@@ -204,7 +212,7 @@ describe("#1618 AC1: a transport a connection", () => {
 
   it("no texts is no request for any model: Cohere and a model of no family answer nothing too", async () => {
     const { connection, sent } = fakeConnection([]);
-    const handler = new BedrockEmbeddingsHandler({ auth: "credentials" }, undefined, true);
+    const handler = new BedrockEmbeddingsHandler({ auth: KEYS_AUTH }, undefined, true);
     const empty = (model: string) =>
       handler.embed({ model, texts: [], connection: { ...connection, secrets: KEYS } });
 
@@ -216,7 +224,7 @@ describe("#1618 AC1: a transport a connection", () => {
   it("a guardrail is sent only when its identifier and its version are both named", async () => {
     const send = async (parameters: Record<string, string>) => {
       const { connection, sent } = fakeConnection([() => converse([{ text: "x" }])]);
-      await new BedrockHandler({ auth: "credentials" })
+      await new BedrockHandler({ auth: KEYS_AUTH })
         .chat(
           request({ ...connection, parameters: { region: REGION, ...parameters }, secrets: KEYS }),
         )
@@ -234,7 +242,7 @@ describe("#1618 AC1: a transport a connection", () => {
 
   it("the lazy chat model carries the labels of its call", () => {
     const { connection } = fakeConnection([]);
-    const model = new LazyBedrockHandler({ auth: "credentials" }).chat(request(connection));
+    const model = new LazyBedrockHandler({ auth: KEYS_AUTH }).chat(request(connection));
 
     expect(model.getLsParams({})).toEqual({
       ls_provider: "bedrock-test",
