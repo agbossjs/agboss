@@ -23,6 +23,13 @@ const tags = (prefix: string): RegExp =>
     "u",
   );
 
+/** A package of a repository of its own, `agbossjs/<repository>`, released by its `release.yml` from tags `<repository>-v<semver>`. */
+const satellite = (repository: string): FrameworkOrigin => ({
+  repository: `https://github.com/agbossjs/${repository}`,
+  workflow: RELEASE,
+  ref: tags(`${repository}-`),
+});
+
 /** Every package of the scope the framework publishes, by name; made on each look, so that nothing can change the table a look reads. */
 const frameworkProvenance = (): Readonly<Record<string, FrameworkOrigin>> => ({
   "@agboss/core": { repository: CORE, workflow: RELEASE, ref: tags("") },
@@ -37,42 +44,16 @@ const frameworkProvenance = (): Readonly<Record<string, FrameworkOrigin>> => ({
     workflow: ".github/workflows/release-skills.yml",
     ref: tags("skills-"),
   },
-  "@agboss/postgres": {
-    repository: "https://github.com/agbossjs/postgres",
-    workflow: RELEASE,
-    ref: tags("postgres-"),
-  },
-  "@agboss/mongodb": {
-    repository: "https://github.com/agbossjs/mongodb",
-    workflow: RELEASE,
-    ref: tags("mongodb-"),
-  },
-  "@agboss/redis": {
-    repository: "https://github.com/agbossjs/redis",
-    workflow: RELEASE,
-    ref: tags("redis-"),
-  },
+  "@agboss/postgres": satellite("postgres"),
+  "@agboss/mongodb": satellite("mongodb"),
+  "@agboss/redis": satellite("redis"),
   // #1520, #1535: the 0.1.3 cars — a store and the three channel transports
-  "@agboss/mysql": {
-    repository: "https://github.com/agbossjs/mysql",
-    workflow: RELEASE,
-    ref: tags("mysql-"),
-  },
-  "@agboss/github": {
-    repository: "https://github.com/agbossjs/github",
-    workflow: RELEASE,
-    ref: tags("github-"),
-  },
-  "@agboss/telegram": {
-    repository: "https://github.com/agbossjs/telegram",
-    workflow: RELEASE,
-    ref: tags("telegram-"),
-  },
-  "@agboss/slack": {
-    repository: "https://github.com/agbossjs/slack",
-    workflow: RELEASE,
-    ref: tags("slack-"),
-  },
+  "@agboss/mysql": satellite("mysql"),
+  "@agboss/github": satellite("github"),
+  "@agboss/telegram": satellite("telegram"),
+  "@agboss/slack": satellite("slack"),
+  // #701: the 0.1.4 OpenSearch knowledge-base car
+  "@agboss/opensearch": satellite("opensearch"),
 });
 
 /** The origin of `name` when it is a package of the framework; undefined for any other name (own properties only). */
