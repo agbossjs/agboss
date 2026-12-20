@@ -487,7 +487,7 @@ describe("#1708 a typed A2A call in a dry run", () => {
       inStep(() => new ReadingPeer().execute({ question: "q" })),
     );
 
-    expect((answered).count).toBeGreaterThanOrEqual(3);
+    expect(answered.count).toBeGreaterThanOrEqual(3);
     expect(fetched).not.toHaveBeenCalled();
     expect((await run.report()).effects).toMatchObject([
       { kind: "a2a", seamName: "reading-peer", resolution: "schema-synthesized", effect: "read" },
