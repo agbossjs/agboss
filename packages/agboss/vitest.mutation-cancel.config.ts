@@ -57,7 +57,7 @@ export default defineConfig({
       "tests/app/thread-actor-override.test.ts",
       "tests/app/operator-caller-units.test.ts",
       // #1614: cancel and stop of queued roots, and what an Ingress instance may do to a tree it never holds
-      "tests/app/{ingress-controls,execution-roles,enqueue-cancel-and-crash,enqueue-cancel-corners}.test.ts",
+      "tests/app/{ingress-controls,execution-roles,enqueue-cancel-and-crash,enqueue-cancel-corners,enqueue-cancel-bound}.test.ts",
       "tests/app/{external-pause*,parked-units,stop*,pause-parked-orphan,pause-cancel-fence,unpause*,interrupt-*,list-pauses,pause-answer-guarded}.test.ts",
     ],
   },
