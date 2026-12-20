@@ -120,8 +120,7 @@ export function claimableIn(
   codecs: RootClaimCodecs | undefined,
 ): QueuedRootExecution[] {
   const rows = [...database.rootQueue.values()];
-  const { unread, waiting } =
-    codecs === undefined ? { unread: [], waiting: [] } : skippedForCodecs(rows, codecs);
+  const { unread, waiting } = skippedForCodecs(rows, codecs);
   return rows.filter(
     (root) =>
       root.status === ExecutionRecordStatus.Queued &&

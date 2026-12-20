@@ -76,7 +76,7 @@ export const isQueuedBefore = (a: QueuedRootExecution, b: QueuedRootExecution): 
  */
 export function skippedForCodecs(
   rows: readonly QueuedRootExecution[],
-  codecs: RootClaimCodecs,
+  codecs: RootClaimCodecs | undefined,
 ): {
   readonly unread: readonly QueuedRootExecution[];
   readonly waiting: readonly QueuedRootExecution[];

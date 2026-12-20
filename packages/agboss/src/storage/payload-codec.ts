@@ -78,16 +78,19 @@ export class PayloadCodec {
     return envelopeOf(stored)?.codecId;
   }
 
-  /** The most a payload this codec writes may expand to when read (the compressor's `maxDecompressedBytes`, else the default); `undefined` when nothing is compressed. */
-  get maxDecompressedBytes(): number | undefined {
-    return this.#compression === undefined
-      ? undefined
-      : (this.#compression.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES);
-  }
-
-  /** The id of the compressor in use; `undefined` when nothing is compressed. */
-  get compressorId(): string | undefined {
-    return this.#compression?.codecId;
+  /**
+   * Refuses a payload of `size` bytes that no reader would expand: past the compressor's `maxDecompressedBytes` (#1689), so it
+   * is turned away where it is written, not stored to be refused by every reader. Nothing is compressed, nothing is refused.
+   */
+  assertFits(size: number): void {
+    const compression = this.#compression;
+    if (compression === undefined) return;
+    const max = compression.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
+    if (size > max)
+      throw new StoreError.PayloadTooLarge({
+        codec: compression.codecId,
+        maxDecompressedBytes: max,
+      });
   }
 
   /** `plain` as it is stored: compressed when a compressor is set, the payload reaches its `minBytes` and it shrinks. */

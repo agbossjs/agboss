@@ -744,15 +744,33 @@ describe("#1689: what a codec says of itself", () => {
     expect(new PayloadCodec().knownIds).toHaveLength(4);
   });
 
-  it("maxDecompressedBytes and compressorId: the compressor's own, its default of 32 MB, and none when nothing is compressed", () => {
-    expect(new PayloadCodec().maxDecompressedBytes).toBeUndefined();
-    expect(new PayloadCodec().compressorId).toBeUndefined();
-    expect(new PayloadCodec(Compression.gzip()).maxDecompressedBytes).toBe(megabytes(32));
-    expect(new PayloadCodec(Compression.gzip()).compressorId).toBe("gzip");
-    expect(
-      new PayloadCodec(Compression.zstd({ maxDecompressedBytes: kilobytes(8) }))
-        .maxDecompressedBytes,
-    ).toBe(kilobytes(8));
+  it("assertFits: nothing is refused when nothing is compressed; else a payload past the compressor's limit, 32 MB by default", () => {
+    expect(() => {
+      new PayloadCodec().assertFits(Number.MAX_SAFE_INTEGER);
+    }).not.toThrow();
+    const gzip = new PayloadCodec(Compression.gzip());
+    expect(() => {
+      gzip.assertFits(megabytes(32));
+    }).not.toThrow();
+    expect(() => {
+      gzip.assertFits(megabytes(32) + 1);
+    }).toThrow(
+      new StoreError.PayloadTooLarge({ codec: "gzip", maxDecompressedBytes: megabytes(32) }),
+    );
+    const small = new PayloadCodec(Compression.zstd({ maxDecompressedBytes: kilobytes(8) }));
+    expect(() => {
+      small.assertFits(kilobytes(8));
+    }).not.toThrow();
+    const refused = (() => {
+      try {
+        small.assertFits(kilobytes(8) + 1);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    })();
+    expect(refused).toBeInstanceOf(StoreError.PayloadTooLarge);
+    expect(refused).toMatchObject({ codec: "zstd", maxDecompressedBytes: kilobytes(8) });
   });
 
   it("codecIdOf reads the codec of an envelope — text or binary — and none from a payload stored as it was", async () => {

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, vi } from "vitest";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { openedQueuedPayload, queuedPayloadOf } from "../../src/app/root-queue-payload.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
+import { FileRepository } from "../../src/infrastructure/file.repository.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
 import type { PayloadCompressor } from "../../src/storage/compression.js";
@@ -67,6 +68,25 @@ describe("#1689: a payload past the limit is refused at the enqueue", () => {
     const queue = ingress.resolve(RootExecutionQueueRepository);
     expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
   });
+
+  appOf()(
+    "the blobs it offloaded are deleted for the root that was refused, in its tenant",
+    async ({ apps }) => {
+      const [ingress] = apps;
+      if (ingress === undefined) throw new Error("an instance");
+      await ingress.ready();
+      const files = ingress.resolve(FileRepository);
+      const deleted = vi.spyOn(files, "deleteByOwner");
+
+      await ingress.enqueue(SearchStart, BIG as never).catch(() => undefined);
+
+      expect(deleted).toHaveBeenCalledTimes(1);
+      expect(deleted).toHaveBeenCalledWith({
+        tenantId: "default",
+        ownerId: expect.stringMatching(/^execution-/u),
+      });
+    },
+  );
 });
 
 /** A row an older build wrote with no limit, past this build's. */

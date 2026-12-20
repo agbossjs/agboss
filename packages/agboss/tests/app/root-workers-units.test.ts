@@ -676,7 +676,11 @@ describe("#1689: what a root worker skips for a codec it cannot read", () => {
     });
 
     expect(made.queue.claimNextQueued.mock.calls[0]?.[1]).toBeUndefined();
-    expect((made.queue as { codecBlocked?: { mock: unknown } }).codecBlocked).toBeDefined();
+    // no codec, no codecs to claim with: the store is never asked what it skipped
+    expect(
+      (made.queue as unknown as { codecBlocked: { mock: { calls: unknown[] } } }).codecBlocked.mock
+        .calls,
+    ).toEqual([]);
     expect(made.warnings.filter(([code]) => code === "root-queue.codec-skipped")).toEqual([]);
   });
 
@@ -736,7 +740,10 @@ describe("#1689: what a root worker skips for a codec it cannot read", () => {
       ).toBeGreaterThan(0);
     });
 
-    // the first claim ran a root; the look went on, found nothing and then told what it passed over
+    // the first claim ran a root; the look went on, found nothing and then told what it passed over — once, not after the claim
     expect(made.runner).toHaveBeenCalledTimes(1);
+    const calls = (made.queue as unknown as { codecBlocked: { mock: { calls: unknown[] } } })
+      .codecBlocked.mock.calls;
+    expect(calls.length).toBe(claimed(made) - 1);
   });
 });

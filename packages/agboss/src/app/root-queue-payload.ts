@@ -92,12 +92,7 @@ export async function storedQueuePayload(
 ): Promise<StoredQueuePayload> {
   const json = Buffer.from(JSON.stringify(payload));
   // a payload no reader would expand is refused here, not queued to be refused by every worker that claims it (#1689)
-  const max = codec?.maxDecompressedBytes;
-  if (max !== undefined && json.byteLength > max)
-    throw new StoreError.PayloadTooLarge({
-      codec: codec?.compressorId ?? "",
-      maxDecompressedBytes: max,
-    });
+  codec?.assertFits(json.byteLength);
   const stored =
     codec === undefined ? json : await codec.encode(json, { isBinary: keys !== undefined });
   return {
@@ -153,10 +148,13 @@ export const isUndecodable = (
   error instanceof StoreError.UnknownCompressionCodec ||
   error instanceof StoreError.PayloadTooLarge;
 
-/** The JSON text of bytes that may be a compression envelope, expanded by `codec`; `undefined` for corrupt compressed bytes. */
-async function expandedText(codec: PayloadCodec, bytes: Uint8Array): Promise<string | undefined> {
+/** The envelope bytes that may be a compression envelope hold, expanded by `codec`; `undefined` for corrupt compressed bytes. */
+async function expandedEnvelope(
+  codec: PayloadCodec,
+  bytes: Uint8Array,
+): Promise<RootQueuePayload | undefined> {
   try {
-    return Buffer.from(await codec.decode(bytes)).toString("utf8");
+    return parsedEnvelope(Buffer.from(await codec.decode(bytes)).toString("utf8"));
   } catch (error) {
     // corrupt bytes or a lying size: this row is refused. An unknown codec or a payload past `maxDecompressedBytes` is the
     // application's own setting (`additionalDecoders`, the limit): it surfaces, the row stays queued for a fixed build
@@ -178,12 +176,12 @@ export async function openedQueuedPayload(
   stored: string,
   codec?: PayloadCodec,
 ): Promise<RootQueuePayload | undefined> {
-  // JSON starts with `{`, a base64 seal never does; with keys configured a plain text is a downgrade (anyone with store
-  // write access could inject an input and contexts): refused, like a seal no key opens
-  if (stored.startsWith("{")) return keys === undefined ? parsedEnvelope(stored) : undefined;
+  // with keys configured a plain text is a downgrade (anyone with store write access could inject an input and contexts):
+  // it is no seal, so no key opens it — refused, like a seal moved to another row
   const bytes = keys === undefined ? Buffer.from(stored) : openedBytes(keys, site, stored);
   if (bytes === undefined) return undefined;
   // an unsealed text that is no envelope reads as itself and fails the JSON parse
-  const json = codec === undefined ? bytes.toString("utf8") : await expandedText(codec, bytes);
-  return json === undefined ? undefined : parsedEnvelope(json);
+  return codec === undefined
+    ? parsedEnvelope(bytes.toString("utf8"))
+    : await expandedEnvelope(codec, bytes);
 }
