@@ -180,6 +180,23 @@ describe("AC3: without a tracerProvider the span is derived and nothing of OpenT
     expect(handle.traceHeaders).toEqual({ traceparent: handle.traceparent, tracestate: "v=1" });
   });
 
+  it("a frame a unit runner built, with no execution id or step key, still runs its work: a span never fails a call", async () => {
+    const base = testFrame();
+    const bare = {
+      ...base,
+      execution: { ...base.execution, executionId: undefined },
+      step: { ...base.step, idempotencyKey: undefined },
+    } as never as typeof base;
+
+    const handle = await runInFrame(bare, () =>
+      withSpan({ name: "n", operation: "embeddings", kind: "client" }, (inner) =>
+        Promise.resolve(inner),
+      ),
+    );
+
+    expect(parseTraceparent(handle.traceparent)).toBeDefined();
+  });
+
   it("the work sees the span as its frame's trace; the frame outside is the step's", async () => {
     const { currentFrame } = await import("../../src/flow/context/frame.js");
     const frame = testFrame();

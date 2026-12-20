@@ -83,12 +83,15 @@ export function plainHandle(trace: FrameTrace): SpanHandle {
   };
 }
 
+/** The id text of a frame's field: a frame a unit runner builds may have none, and a span never fails the call. */
+const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
+
 /** The trace a derived span has: its frame's trace id, a span id made of the step and the call's name. */
 function derivedTraceOf(frame: FrameSpec, name: string): FrameTrace {
   const parent = frame.trace;
   return {
-    traceId: parent?.traceId ?? traceIdOfRoot(frame.execution.executionId),
-    spanId: spanIdOfStep(frame.step.idempotencyKey, name),
+    traceId: parent?.traceId ?? traceIdOfRoot(textOf(frame.execution.executionId)),
+    spanId: spanIdOfStep(textOf(frame.step.idempotencyKey), name),
     traceFlags: parent?.traceFlags ?? 1,
     ...(parent?.tracestate === undefined ? {} : { tracestate: parent.tracestate }),
   };
