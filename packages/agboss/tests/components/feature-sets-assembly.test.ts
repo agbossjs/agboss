@@ -29,15 +29,20 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { fakeDeps, testDefaults } from "../helpers.js";
 import { onStart, toAgent, toFinish } from "../helpers/flow.js";
 import { NoAnswer, TestAnswer, TestChat } from "../fixtures/test-flow/test.flow.js";
+import { memo } from "../helpers/memo.js";
 
-const tone = defineFeatures({
-  group: "tone",
-  features: {
-    angry: Decision.boolean("Is the customer angry?"),
-    topic: Decision.boolean("A topic?"),
-  },
-});
-const intent = defineFeatures({ features: { refund: Decision.boolean("Does it ask a refund?") } });
+const makeTone = () =>
+  defineFeatures({
+    group: "tone",
+    features: {
+      angry: Decision.boolean("Is the customer angry?"),
+      topic: Decision.boolean("A topic?"),
+    },
+  });
+const tone = memo(makeTone);
+const makeIntent = () =>
+  defineFeatures({ features: { refund: Decision.boolean("Does it ask a refund?") } });
+const intent = memo(makeIntent);
 
 /** An application whose one workflow lists `features`. */
 function applicationWith(features: readonly unknown[] | undefined) {
@@ -98,9 +103,9 @@ const assembledWith = async (features: readonly unknown[] | undefined) =>
 
 describe("#1703 AC1/AC6: assembly collects the sets a workflow lists", () => {
   it("AC6: the listed sets are on the assembled workflow, a set listed twice is one", async () => {
-    const workflow = await assembledWith([tone, intent, tone]);
+    const workflow = await assembledWith([tone(), intent(), tone()]);
 
-    expect(workflow?.featureSets).toEqual([tone, intent]);
+    expect(workflow?.featureSets).toEqual([tone(), intent()]);
   });
 
   it("AC6: a workflow that lists none has none (and its hashes stay as they were)", async () => {
@@ -114,16 +119,16 @@ describe("#1703 AC1/AC6: assembly collects the sets a workflow lists", () => {
   it("AC1: an id in two of the sets fails assembly, naming both", async () => {
     const other = defineFeatures({ features: { angry: Decision.boolean("Is it furious?") } });
 
-    await expect(assembledWith([tone, other])).rejects.toThrow(
+    await expect(assembledWith([tone(), other])).rejects.toThrow(
       /\[feature-set\.duplicate-id\] features-workflow: feature "angry" is in two of its feature sets \(features\[0\] and features\[1\]\)/u,
     );
   });
 
   it("AC1: a catalog joined from sets is one set: its ids are checked against the others", async () => {
-    await expect(assembledWith([joinFeatures(tone, intent)])).resolves.toMatchObject({
+    await expect(assembledWith([joinFeatures(tone(), intent())])).resolves.toMatchObject({
       featureSets: [expect.objectContaining({ ids: ["angry", "refund", "topic"] }) as unknown],
     });
-    await expect(assembledWith([joinFeatures(tone, intent), intent])).rejects.toThrow(
+    await expect(assembledWith([joinFeatures(tone(), intent()), intent()])).rejects.toThrow(
       /\[feature-set\.duplicate-id\].*"refund"/u,
     );
   });
@@ -149,13 +154,13 @@ describe("#1703 AC2: the sets' versions are part of the workflow's versions", ()
 
   it("AC2: a set changes the prompt version and the config hash; a changed feature changes them again", async () => {
     const none = await versionsWith(undefined);
-    const withTone = await versionsWith([tone]);
+    const withTone = await versionsWith([tone()]);
     const changed = await versionsWith([
       defineFeatures({
         group: "tone",
         features: {
           angry: Decision.boolean("Is the customer furious?"),
-          topic: tone.questions.topic,
+          topic: tone().questions.topic,
         },
       }),
     ]);
@@ -168,14 +173,14 @@ describe("#1703 AC2: the sets' versions are part of the workflow's versions", ()
   });
 
   it("AC2: moving a feature to another group or other tags, or sets in another order, change nothing", async () => {
-    const base = await versionsWith([tone, intent]);
+    const base = await versionsWith([tone(), intent()]);
     const moved = defineFeatures({
       group: "elsewhere",
       tags: ["new"],
-      features: { topic: tone.questions.topic, angry: tone.questions.angry },
+      features: { topic: tone().questions.topic, angry: tone().questions.angry },
     });
 
-    expect(await versionsWith([moved, intent])).toEqual(base);
-    expect(await versionsWith([intent, tone])).toEqual(base);
+    expect(await versionsWith([moved, intent()])).toEqual(base);
+    expect(await versionsWith([intent(), tone()])).toEqual(base);
   });
 });

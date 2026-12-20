@@ -12,33 +12,38 @@ import {
 } from "../../src/llm/decisions.js";
 import { diffFeatures, featureHashOf } from "../../src/llm/features/feature-hash.js";
 import { defineFeatures, joinFeatures } from "../../src/llm/features/feature-set.js";
+import { memo } from "../helpers/memo.js";
 
-const tone = defineFeatures({
-  group: "tone",
-  tags: ["safety", "support"],
-  features: {
-    angry: Decision.boolean("Is the customer angry?"),
-    topic: Decision.choice("What is it about?", { billing: "money", tech: null }),
-    urgency: Decision.score("How urgent?", ["none", "low", "high"]),
-  },
-});
+const makeTone = () =>
+  defineFeatures({
+    group: "tone",
+    tags: ["safety", "support"],
+    features: {
+      angry: Decision.boolean("Is the customer angry?"),
+      topic: Decision.choice("What is it about?", { billing: "money", tech: null }),
+      urgency: Decision.score("How urgent?", ["none", "low", "high"]),
+    },
+  });
+const tone = memo(makeTone);
 
-const intent = defineFeatures({
-  group: "intent",
-  tags: ["support"],
-  features: { refund: Decision.boolean("Does it ask for a refund?") },
-});
+const makeIntent = () =>
+  defineFeatures({
+    group: "intent",
+    tags: ["support"],
+    features: { refund: Decision.boolean("Does it ask for a refund?") },
+  });
+const intent = memo(makeIntent);
 
 describe("#1703 AC1: a feature set is a frozen catalog", () => {
   it("AC1: holds its features as questions by id, frozen", () => {
-    expect(tone.ids).toEqual(["angry", "topic", "urgency"]);
-    expect(tone.questions.angry).toEqual({
+    expect(tone().ids).toEqual(["angry", "topic", "urgency"]);
+    expect(tone().questions.angry).toEqual({
       type: "boolean",
       instructions: "Is the customer angry?",
     });
-    expect(Object.isFrozen(tone)).toBe(true);
-    expect(Object.isFrozen(tone.questions)).toBe(true);
-    expect(Object.isFrozen(tone.hashes)).toBe(true);
+    expect(Object.isFrozen(tone())).toBe(true);
+    expect(Object.isFrozen(tone().questions)).toBe(true);
+    expect(Object.isFrozen(tone().hashes)).toBe(true);
   });
 
   it("AC1: an empty set is refused", () => {
@@ -55,13 +60,13 @@ describe("#1703 AC1: a feature set is a frozen catalog", () => {
   });
 
   it("AC1: sets split across files join into one; an id in two of them is refused", () => {
-    const all = joinFeatures(tone, intent);
+    const all = joinFeatures(tone(), intent());
     expect(all.ids).toEqual(["angry", "refund", "topic", "urgency"]);
-    expect(() => joinFeatures(tone, tone)).toThrow(/feature "angry" is in two sets/u);
+    expect(() => joinFeatures(tone(), tone())).toThrow(/feature "angry" is in two sets/u);
   });
 
   it("AC1: a feature keeps the group and tags of the set that declared it", () => {
-    const all = joinFeatures(tone, intent);
+    const all = joinFeatures(tone(), intent());
     expect(all.placementOf("angry")).toEqual({ group: "tone", tags: ["safety", "support"] });
     expect(all.placementOf("refund")).toEqual({ group: "intent", tags: ["support"] });
     expect(all.placementOf("nope")).toBeUndefined();
@@ -113,73 +118,78 @@ describe("#1703 AC2: every feature has its own version", () => {
       group: "elsewhere",
       tags: [],
       features: {
-        angry: tone.questions.angry,
-        topic: tone.questions.topic,
-        urgency: tone.questions.urgency,
+        angry: tone().questions.angry,
+        topic: tone().questions.topic,
+        urgency: tone().questions.urgency,
       },
     });
-    expect(moved.hashes).toEqual(tone.hashes);
-    expect(moved.hash).toBe(tone.hash);
+    expect(moved.hashes).toEqual(tone().hashes);
+    expect(moved.hash).toBe(tone().hash);
   });
 
   it("AC2: the set's version is the hash of its members, whatever order they were declared in", () => {
     const reordered = defineFeatures({
       features: {
-        urgency: tone.questions.urgency,
-        angry: tone.questions.angry,
-        topic: tone.questions.topic,
+        urgency: tone().questions.urgency,
+        angry: tone().questions.angry,
+        topic: tone().questions.topic,
       },
     });
-    expect(reordered.hash).toBe(tone.hash);
+    expect(reordered.hash).toBe(tone().hash);
     const changed = defineFeatures({
-      features: { ...tone.questions, angry: Decision.boolean("Is the customer furious?") },
+      features: { ...tone().questions, angry: Decision.boolean("Is the customer furious?") },
     });
-    expect(changed.hash).not.toBe(tone.hash);
-    expect(changed.hashes.topic).toBe(tone.hashes.topic);
-    expect(changed.hashes.angry).not.toBe(tone.hashes.angry);
+    expect(changed.hash).not.toBe(tone().hash);
+    expect(changed.hashes.topic).toBe(tone().hashes.topic);
+    expect(changed.hashes.angry).not.toBe(tone().hashes.angry);
   });
 
   it("AC2: the diff of two versions: added, removed, changed; a renamed id is removed and added", () => {
     const after = defineFeatures({
       features: {
-        furious: tone.questions.angry,
+        furious: tone().questions.angry,
         topic: Decision.choice("What is it about?", { billing: "money", tech: "a fault" }),
-        urgency: tone.questions.urgency,
-        refund: intent.questions.refund,
+        urgency: tone().questions.urgency,
+        refund: intent().questions.refund,
       },
     });
-    expect(diffFeatures(tone.hashes, after.hashes)).toEqual({
+    expect(diffFeatures(tone().hashes, after.hashes)).toEqual({
       added: ["furious", "refund"],
       removed: ["angry"],
       changed: ["topic"],
     });
-    expect(diffFeatures(tone.hashes, tone.hashes)).toEqual({ added: [], removed: [], changed: [] });
+    expect(diffFeatures(tone().hashes, tone().hashes)).toEqual({
+      added: [],
+      removed: [],
+      changed: [],
+    });
   });
 });
 
 describe("#1703 AC4: a caller asks a part of the set", () => {
-  const all = joinFeatures(tone, intent);
+  const joinAll = () => joinFeatures(tone(), intent());
+  const all = memo(joinAll);
 
   it("AC4: by group, by tag, by ids", () => {
-    expect(all.pick({ groups: ["intent"] }).ids).toEqual(["refund"]);
-    expect(all.pick({ tags: ["safety"] }).ids).toEqual(["angry", "topic", "urgency"]);
-    expect(all.pick({ tags: ["support"] }).ids).toEqual(["angry", "refund", "topic", "urgency"]);
-    expect(all.pick({ ids: ["angry", "refund"] }).ids).toEqual(["angry", "refund"]);
+    expect(all().pick({ groups: ["intent"] }).ids).toEqual(["refund"]);
+    expect(all().pick({ tags: ["safety"] }).ids).toEqual(["angry", "topic", "urgency"]);
+    expect(all().pick({ tags: ["support"] }).ids).toEqual(["angry", "refund", "topic", "urgency"]);
+    expect(all().pick({ ids: ["angry", "refund"] }).ids).toEqual(["angry", "refund"]);
   });
 
   it("AC4: the selections narrow each other", () => {
-    expect(all.pick({ groups: ["tone"], ids: ["angry", "refund"] }).ids).toEqual(["angry"]);
-    expect(all.pick({ groups: ["tone"], tags: ["nope"] }).ids).toEqual([]);
+    expect(all().pick({ groups: ["tone"], ids: ["angry", "refund"] }).ids).toEqual(["angry"]);
+    expect(all().pick({ groups: ["tone"], tags: ["nope"] }).ids).toEqual([]);
   });
 
   it("AC4: a picked feature keeps its version; a pick by ids is typed by them", () => {
-    const part = all.pick({ ids: ["angry"] });
-    expect(part.hashes).toEqual({ angry: tone.hashes.angry });
+    const part = all().pick({ ids: ["angry"] });
+    expect(part.hashes).toEqual({ angry: tone().hashes.angry });
     expect(Object.isFrozen(part)).toBe(true);
   });
 
   it("AC4: a pick that finds none is an empty set (a decision refuses it: no question)", () => {
-    expect(all.pick({ groups: ["none"] }).questions).toEqual({});
+    expect(all().pick({ groups: ["none"] }).questions).toEqual({});
   });
 });
 
@@ -201,7 +211,7 @@ describe("#1703 AC1: the refusals of a catalog say exactly what is wrong", () =>
     expect(refused(() => joinFeatures()).message).toBe(
       "[feature-set.invalid] a feature set needs at least one feature",
     );
-    expect(refused(() => joinFeatures(tone, tone)).message).toBe(
+    expect(refused(() => joinFeatures(tone(), tone())).message).toBe(
       '[feature-set.invalid] feature "angry" is in two sets',
     );
   });
@@ -251,14 +261,14 @@ describe("#1703 AC1/AC4: what a set keeps of how it was made", () => {
     expect(part.origin).toBe(named.hash);
     expect(part.hash).not.toBe(named.hash);
     expect(part.pick({ ids: ["a"] }).origin).toBe(named.hash);
-    const joined = joinFeatures(named, intent);
+    const joined = joinFeatures(named, intent());
     expect(joined.name).toBeUndefined();
     expect(joined.origin).toBe(joined.hash);
-    expect(tone.name).toBeUndefined();
+    expect(tone().name).toBeUndefined();
   });
 
   it("AC4: groups and tags pick by any of them, a feature with another group or no tag matching is left out", () => {
-    const all = joinFeatures(tone, intent);
+    const all = joinFeatures(tone(), intent());
 
     expect(all.pick({ groups: ["intent", "nope"] }).ids).toEqual(["refund"]);
     expect(all.pick({ tags: ["safety", "nope"] }).ids).toEqual(["angry", "topic", "urgency"]);

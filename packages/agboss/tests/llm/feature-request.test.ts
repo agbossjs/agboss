@@ -15,9 +15,12 @@ import {
 } from "../../src/llm/features/feature-request.js";
 import { defineFeatures } from "../../src/llm/features/feature-set.js";
 import { usd } from "../../src/units/index.js";
+import { memo } from "../helpers/memo.js";
 
-const named = defineFeatures({ name: "tone", features: { a: Decision.boolean("a?") } });
-const unnamed = defineFeatures({ features: { b: Decision.boolean("b?") } });
+const makeNamed = () => defineFeatures({ name: "tone", features: { a: Decision.boolean("a?") } });
+const named = memo(makeNamed);
+const makeUnnamed = () => defineFeatures({ features: { b: Decision.boolean("b?") } });
+const unnamed = memo(makeUnnamed);
 const ad = { q: Decision.boolean("?") };
 
 const answer: DecisionAnswer = { type: "boolean", probability: 0.5 };
@@ -39,18 +42,23 @@ describe("#1703 AC1: questionsOf", () => {
   });
 
   it("AC1: a set goes as its questions with its name, versions and origin", () => {
-    expect(questionsOf({ state: "s", features: named })).toEqual({
+    expect(questionsOf({ state: "s", features: named() })).toEqual({
       state: "s",
-      questions: named.questions,
-      featureSet: { name: "tone", hash: named.hash, origin: named.origin, hashes: named.hashes },
+      questions: named().questions,
+      featureSet: {
+        name: "tone",
+        hash: named().hash,
+        origin: named().origin,
+        hashes: named().hashes,
+      },
     });
   });
 
   it.each([
-    ["neither", { state: "s" }],
-    ["both", { state: "s", questions: ad, features: named }],
+    ["neither", () => ({ state: "s" })],
+    ["both", () => ({ state: "s", questions: ad, features: named() })],
   ])("AC1: %s is [feature-set.questions-xor-features], an InvalidRequest", (_name, request) => {
-    const failure = (): unknown => questionsOf(request as never);
+    const failure = (): unknown => questionsOf(request() as never);
 
     expect(failure).toThrow(DecisionError.InvalidRequest);
     expect(failure).toThrow(
@@ -71,37 +79,37 @@ describe("#1703 AC1: questionsOf", () => {
 
 describe("#1703 AC2: featuresKept and withFeatureAnswers", () => {
   it("AC2: what the model read gets the set back; a request of no set stays as it was read", () => {
-    const resolved = questionsOf({ state: "s", features: named });
-    const read = { state: "masked", questions: named.questions };
+    const resolved = questionsOf({ state: "s", features: named() });
+    const read = { state: "masked", questions: named().questions };
 
     expect(featuresKept(read, resolved)).toEqual({ ...read, featureSet: resolved.featureSet });
     expect(featuresKept(read, { state: "s", questions: ad })).toBe(read);
   });
 
   it("AC2: the decision is the set's name, version, the model that answered and each answer with its feature's version", () => {
-    const answered = withFeatureAnswers(outcome, questionsOf({ state: "s", features: named }));
+    const answered = withFeatureAnswers(outcome, questionsOf({ state: "s", features: named() }));
 
     expect(answered.usage.decision).toEqual({
       set: "tone",
-      setHash: named.hash,
+      setHash: named().hash,
       model: "served-model",
-      answers: { a: { hash: named.hashes.a, answer: outcome.answers.a } },
+      answers: { a: { hash: named().hashes.a, answer: outcome.answers.a } },
     });
     expect(answered.answers).toBe(outcome.answers);
   });
 
   it("AC2: a set with no name is called set: and the first 12 characters of its version", () => {
     const own = { ...outcome, answers: { b: answer } };
-    const answered = withFeatureAnswers(own, questionsOf({ state: "s", features: unnamed }));
+    const answered = withFeatureAnswers(own, questionsOf({ state: "s", features: unnamed() }));
 
-    expect(answered.usage.decision?.set).toBe(`set:${unnamed.hash.slice(0, 12)}`);
+    expect(answered.usage.decision?.set).toBe(`set:${unnamed().hash.slice(0, 12)}`);
     expect(answered.usage.decision?.set).toHaveLength(16);
   });
 
   it("AC2: an answer to a feature the set has not is a defect, named", () => {
     const ghost = { ...outcome, answers: { ghost: answer } };
 
-    expect(() => withFeatureAnswers(ghost, questionsOf({ state: "s", features: named }))).toThrow(
+    expect(() => withFeatureAnswers(ghost, questionsOf({ state: "s", features: named() }))).toThrow(
       "unreachable: an answered feature has its version",
     );
   });

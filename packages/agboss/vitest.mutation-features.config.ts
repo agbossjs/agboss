@@ -16,7 +16,6 @@ export default defineConfig({
       "tests/llm/feature-sets.test.ts",
       "tests/llm/feature-request.test.ts",
       "tests/llm/declared-gateway.test.ts",
-      "tests/llm/feature-record.test.ts",
       "tests/llm/score-level.test.ts",
       "tests/flow/runtime/feature-arbiter.test.ts",
       "tests/llm/feature-decide.test.ts",

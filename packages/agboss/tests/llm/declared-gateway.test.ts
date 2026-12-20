@@ -13,12 +13,16 @@ import { declaredFeaturesGateway } from "../../src/llm/features/declared-gateway
 import { questionsOf } from "../../src/llm/features/feature-request.js";
 import { defineFeatures, joinFeatures } from "../../src/llm/features/feature-set.js";
 import type { DecideSpec, ModelGateway } from "../../src/llm/gateway.js";
+import { memo } from "../helpers/memo.js";
 
-const tone = defineFeatures({
-  name: "tone",
-  features: { a: Decision.boolean("a?"), b: Decision.boolean("b?") },
-});
-const other = defineFeatures({ features: { c: Decision.boolean("c?") } });
+const makeTone = () =>
+  defineFeatures({
+    name: "tone",
+    features: { a: Decision.boolean("a?"), b: Decision.boolean("b?") },
+  });
+const tone = memo(makeTone);
+const makeOther = () => defineFeatures({ features: { c: Decision.boolean("c?") } });
+const other = memo(makeOther);
 
 const outcome: DecisionOutcome = {
   answers: {},
@@ -46,10 +50,10 @@ const specOf = (features: Parameters<typeof questionsOf>[0]): DecideSpec => ({
 describe("#1703: declaredFeaturesGateway", () => {
   it("a declared set, a pick of it and ad hoc questions go through", async () => {
     const { decide, gateway } = gatewayOf();
-    const guarded = declaredFeaturesGateway(gateway, [tone]);
+    const guarded = declaredFeaturesGateway(gateway, [tone()]);
 
-    await guarded.decide?.(specOf({ state: "x", features: tone }));
-    await guarded.decide?.(specOf({ state: "x", features: tone.pick({ ids: ["a"] }) }));
+    await guarded.decide?.(specOf({ state: "x", features: tone() }));
+    await guarded.decide?.(specOf({ state: "x", features: tone().pick({ ids: ["a"] }) }));
     await guarded.decide?.(specOf({ state: "x", questions: { q: Decision.boolean("?") } }));
 
     expect(decide).toHaveBeenCalledTimes(3);
@@ -60,23 +64,25 @@ describe("#1703: declaredFeaturesGateway", () => {
 
     const rest =
       "which its workflow does not declare — list it in @Workflow({ features }) (every workflow, a child too, declares its own)";
-    const refused = declaredFeaturesGateway(gateway, [tone]).decide?.(
-      specOf({ state: "x", features: other }),
+    const refused = declaredFeaturesGateway(gateway, [tone()]).decide?.(
+      specOf({ state: "x", features: other() }),
     );
     await expect(refused).rejects.toThrow(DecisionError.InvalidRequest);
     // an unnamed set is told by the first 12 characters of its version
     await expect(refused).rejects.toThrow(
-      `[feature-set.not-declared] judge:j asked the feature set ${other.origin.slice(0, 12)}, ${rest}`,
+      `[feature-set.not-declared] judge:j asked the feature set ${other().origin.slice(0, 12)}, ${rest}`,
     );
     await expect(
-      declaredFeaturesGateway(gateway, undefined).decide?.(specOf({ state: "x", features: tone })),
+      declaredFeaturesGateway(gateway, undefined).decide?.(
+        specOf({ state: "x", features: tone() }),
+      ),
     ).rejects.toThrow(`[feature-set.not-declared] judge:j asked the feature set tone, ${rest}`);
     expect(decide).not.toHaveBeenCalled();
   });
 
   it("a joined set is declared as the join, not through its parts", async () => {
     const { gateway } = gatewayOf();
-    const all = joinFeatures(tone, other);
+    const all = joinFeatures(tone(), other());
 
     await expect(
       declaredFeaturesGateway(gateway, [all]).decide?.(
@@ -84,12 +90,12 @@ describe("#1703: declaredFeaturesGateway", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      declaredFeaturesGateway(gateway, [all]).decide?.(specOf({ state: "x", features: tone })),
+      declaredFeaturesGateway(gateway, [all]).decide?.(specOf({ state: "x", features: tone() })),
     ).rejects.toThrow(/not-declared/u);
   });
 
   it("a gateway that decides nothing is left as it is", () => {
     const bare: ModelGateway = { chatModel: vi.fn(), routeTo: vi.fn() };
-    expect(declaredFeaturesGateway(bare, [tone])).toBe(bare);
+    expect(declaredFeaturesGateway(bare, [tone()])).toBe(bare);
   });
 });

@@ -9,14 +9,17 @@ import { createArbiterModels } from "../../../src/flow/runtime/launch/arbiter-ca
 import { Decision } from "../../../src/llm/decisions.js";
 import { defineFeatures } from "../../../src/llm/features/feature-set.js";
 import { usd } from "../../../src/units/index.js";
+import { memo } from "../../helpers/memo.js";
 
-const features = defineFeatures({
-  name: "panel",
-  features: {
-    fit: Decision.boolean("A fit?"),
-    risk: Decision.choice("The risk?", { low: null, high: null }),
-  },
-});
+const makeFeatures = () =>
+  defineFeatures({
+    name: "panel",
+    features: {
+      fit: Decision.boolean("A fit?"),
+      risk: Decision.choice("The risk?", { low: null, high: null }),
+    },
+  });
+const features = memo(makeFeatures);
 
 const record: UsageRecord = {
   provider: "p",
@@ -53,7 +56,7 @@ describe("#1703 AC6: an arbiter asks a feature set", () => {
   it("AC6: the set's questions go out with their versions; the answers are returned and kept on the usage", async () => {
     const { decide, spent, call, model } = setup();
 
-    const read = await model.metered(call).decide({ state: "s", features });
+    const read = await model.metered(call).decide({ state: "s", features: features() });
 
     expect(read).toBe(answers);
     expect(decide).toHaveBeenCalledWith({
@@ -61,22 +64,22 @@ describe("#1703 AC6: an arbiter asks a feature set", () => {
       model: "typesafe/jev-1.13",
       request: {
         state: "s",
-        questions: features.questions,
+        questions: features().questions,
         featureSet: {
           name: "panel",
-          hash: features.hash,
-          origin: features.origin,
-          hashes: features.hashes,
+          hash: features().hash,
+          origin: features().origin,
+          hashes: features().hashes,
         },
       },
     });
     expect(spent[0]?.decision).toEqual({
       set: "panel",
-      setHash: features.hash,
+      setHash: features().hash,
       model: "typesafe/jev-1.13",
       answers: {
-        fit: { hash: features.hashes.fit, answer: answers.fit },
-        risk: { hash: features.hashes.risk, answer: answers.risk },
+        fit: { hash: features().hashes.fit, answer: answers.fit },
+        risk: { hash: features().hashes.risk, answer: answers.risk },
       },
     });
   });
@@ -86,11 +89,11 @@ describe("#1703 AC6: an arbiter asks a feature set", () => {
     const metered = model.metered(call);
 
     // @ts-expect-error -- a decision takes one of the two
-    await expect(metered.decide({ state: "s" })).rejects.toThrow(/questions-xor-features/u);
+    await expect(metered.decide({ state: "s" })).rejects.toThrow(/questions-xor-features()/u);
     await expect(
       // @ts-expect-error -- a decision takes one of the two
-      metered.decide({ state: "s", features, questions: { q: Decision.boolean("?") } }),
-    ).rejects.toThrow(/questions-xor-features/u);
+      metered.decide({ state: "s", features: features(), questions: { q: Decision.boolean("?") } }),
+    ).rejects.toThrow(/questions-xor-features()/u);
     expect(decide).not.toHaveBeenCalled();
   });
 });

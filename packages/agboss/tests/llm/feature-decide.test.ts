@@ -18,24 +18,29 @@ import { usd } from "../../src/units/index.js";
 import { ScriptedChatModel, type Reply } from "../fakes/scripted-model.js";
 import { toolWorkflowOf } from "../fixtures/test-flow/star.workflow.js";
 import { fakeDeps, runText } from "../helpers.js";
+import { memo } from "../helpers/memo.js";
 
-const features = defineFeatures({
-  group: "tone",
-  features: {
-    angry: Decision.boolean("Is the customer angry?"),
-    topic: Decision.choice("What is it about?", { billing: "money", tech: null }),
-  },
-});
+const makeFeatures = () =>
+  defineFeatures({
+    group: "tone",
+    features: {
+      angry: Decision.boolean("Is the customer angry?"),
+      topic: Decision.choice("What is it about?", { billing: "money", tech: null }),
+    },
+  });
+const features = memo(makeFeatures);
 
 /** A set of 150 features: one call, nothing chunked. */
-const many = defineFeatures({
-  features: Object.fromEntries(
-    Array.from({ length: 150 }, (_, at) => [
-      `f${String(at)}`,
-      Decision.boolean(`Is ${String(at)} true?`),
-    ]),
-  ),
-});
+const makeMany = () =>
+  defineFeatures({
+    features: Object.fromEntries(
+      Array.from({ length: 150 }, (_, at) => [
+        `f${String(at)}`,
+        Decision.boolean(`Is ${String(at)} true?`),
+      ]),
+    ),
+  });
+const many = memo(makeMany);
 
 const answerFor = (question: { readonly type: string }): DecisionAnswer =>
   question.type === "boolean"
@@ -110,7 +115,7 @@ async function runTool(run: (model: DecisionModel) => Promise<unknown>, declared
       workflow: toolWorkflowOf({
         tools: [FeatureTool],
         maxToolCalls: 3,
-        features: declared ? [features, many] : [],
+        features: declared ? [features(), many()] : [],
       }),
       jevClient: decisionsApi,
       chatModel: (settings) =>
@@ -122,7 +127,7 @@ async function runTool(run: (model: DecisionModel) => Promise<unknown>, declared
 
 describe("#1703 AC6: a component with a decision model asks a feature set", () => {
   it("AC6: a tool's DecisionModel takes `features`: one call, the set's questions, answers typed by id", async () => {
-    await runTool((model) => model.decide({ state: "hello", features }));
+    await runTool((model) => model.decide({ state: "hello", features: features() }));
 
     expect(asked).toHaveLength(1);
     expect(Object.keys(asked[0]?.questions ?? {})).toEqual(["angry", "topic"]);
@@ -131,32 +136,32 @@ describe("#1703 AC6: a component with a decision model asks a feature set", () =
 
   it("AC4: a pick asks only its features", async () => {
     await runTool((model) =>
-      model.decide({ state: "hello", features: features.pick({ ids: ["topic"] }) }),
+      model.decide({ state: "hello", features: features().pick({ ids: ["topic"] }) }),
     );
 
     expect(Object.keys(asked[0]?.questions ?? {})).toEqual(["topic"]);
   });
 
   it("AC1: `questions` and `features` together, or neither, is a validation error", async () => {
-    const both = { state: "x", features, questions: { q: Decision.boolean("?") } };
+    const both = { state: "x", features: features(), questions: { q: Decision.boolean("?") } };
     await runTool((model) =>
       // @ts-expect-error -- a decision takes one of the two
       model.decide(both).catch((error: unknown) => error),
     );
-    expect(String(got)).toMatch(/\[feature-set\.questions-xor-features\]/u);
+    expect(String(got)).toMatch(/\[feature-set\.questions-xor-features()\]/u);
     expect(asked).toHaveLength(0);
 
     await runTool((model) =>
       // @ts-expect-error -- a decision takes one of the two
       model.decide({ state: "x" }).catch((error: unknown) => error),
     );
-    expect(String(got)).toMatch(/\[feature-set\.questions-xor-features\]/u);
+    expect(String(got)).toMatch(/\[feature-set\.questions-xor-features()\]/u);
   });
 
   it("AC1: a pick that found no feature is a decision with no question", async () => {
     await runTool((model) =>
       model
-        .decide({ state: "x", features: features.pick({ groups: ["none"] }) })
+        .decide({ state: "x", features: features().pick({ groups: ["none"] }) })
         .catch((error: unknown) => error),
     );
     expect(String(got)).toMatch(/at least one question/u);
@@ -165,7 +170,8 @@ describe("#1703 AC6: a component with a decision model asks a feature set", () =
 
   it("AC6/AC2: a tool asks a set its workflow does not declare: [feature-set.not-declared], no request made", async () => {
     await runTool(
-      (model) => model.decide({ state: "x", features }).catch((error: unknown) => error),
+      (model) =>
+        model.decide({ state: "x", features: features() }).catch((error: unknown) => error),
       false,
     );
 
@@ -181,7 +187,7 @@ describe("#1703 AC6: a component with a decision model asks a feature set", () =
   });
 
   it("AC3/AC6: a set of 150 features goes in one call, not chunked", async () => {
-    await runTool((model) => model.decide({ state: "x", features: many }));
+    await runTool((model) => model.decide({ state: "x", features: many() }));
 
     expect(asked).toHaveLength(1);
     expect(Object.keys(asked[0]?.questions ?? {})).toHaveLength(150);
@@ -227,33 +233,33 @@ describe("#1703 AC6: a judge's decision model asks a feature set", () => {
     const spent: UsageRecord[] = [];
     const { seen, model } = request(spent);
 
-    const answers = await model.decide({ state: "hi", features });
+    const answers = await model.decide({ state: "hi", features: features() });
 
     expect(answers.angry.probability).toBe(0.1);
     expect(seen).toEqual([
       {
         state: "hi",
-        questions: features.questions,
+        questions: features().questions,
         featureSet: {
           name: undefined,
-          hash: features.hash,
-          origin: features.origin,
-          hashes: features.hashes,
+          hash: features().hash,
+          origin: features().origin,
+          hashes: features().hashes,
         },
       },
     ]);
-    expect(spent[0]?.decision?.answers.topic?.hash).toBe(features.hashes.topic);
+    expect(spent[0]?.decision?.answers.topic?.hash).toBe(features().hashes.topic);
     expect(spent[0]?.decision?.answers.angry?.answer).toEqual({
       type: "boolean",
       probability: 0.1,
     });
-    expect(spent[0]?.decision?.setHash).toBe(features.hash);
+    expect(spent[0]?.decision?.setHash).toBe(features().hash);
   });
 
   it("AC1: both or neither is a validation error before any call", async () => {
     const { seen, model } = request([]);
     // @ts-expect-error -- a decision takes one of the two
-    await expect(model.decide({ state: "x" })).rejects.toThrow(/questions-xor-features/u);
+    await expect(model.decide({ state: "x" })).rejects.toThrow(/questions-xor-features()/u);
     expect(seen).toHaveLength(0);
   });
 });
