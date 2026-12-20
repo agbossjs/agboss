@@ -53,6 +53,7 @@ export const TIMEOUTS_MS = {
   anthropic: 120_000,
   "cloud-auth": 120_000,
   "models-bedrock": 120_000,
+  "models-azure": 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
   "dry-run": 120_000,

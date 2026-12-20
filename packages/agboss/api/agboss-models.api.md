@@ -87,6 +87,9 @@ export const AzureAuth: {
 };
 
 // @public
+export type AzureEndpointMode = "deployments" | "v1" | "foundry";
+
+// @public
 export interface AzureEntraOptions {
     // (undocumented)
     readonly authorityHost?: TextSetting;
@@ -98,6 +101,41 @@ export interface AzureEntraOptions {
     readonly scope?: TextSetting;
     // (undocumented)
     readonly tenantId?: TextSetting;
+}
+
+// @public
+export function AzureOpenAIDriver(options: AzureOpenAIDriverOptions): ChatModelDriver;
+
+// @public
+export interface AzureOpenAIDriverOptions {
+    readonly apiVersion?: string;
+    // (undocumented)
+    readonly auth: AzureAuth;
+    readonly deployments?: Readonly<Record<string, TextSetting>>;
+    readonly endpoint: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly knownModels?: readonly string[];
+    readonly mode?: AzureEndpointMode;
+}
+
+// @public
+export function AzureOpenAIEmbeddingsDriver(options: AzureOpenAIEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface AzureOpenAIEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
+    // (undocumented)
+    readonly apiVersion?: string;
+    // (undocumented)
+    readonly auth: AzureAuth;
+    // (undocumented)
+    readonly deployments?: Readonly<Record<string, TextSetting>>;
+    // (undocumented)
+    readonly endpoint: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    // (undocumented)
+    readonly mode?: AzureEndpointMode;
 }
 
 // @public
@@ -1274,6 +1312,14 @@ export interface WireTool {
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/llm/jev-client.ts - (ae-undocumented) Missing documentation for "model".
 // src/llm/jev-client.ts - (ae-undocumented) Missing documentation for "questions".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "auth".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "headers".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "endpoint".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "auth".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "mode".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "apiVersion".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "deployments".
+// src/models/azure/azure-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "region".
 // src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "headers".

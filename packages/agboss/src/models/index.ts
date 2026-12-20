@@ -133,6 +133,13 @@ export {
   type BedrockEmbeddingsDriverOptions,
 } from "./bedrock/bedrock-drivers.js";
 export {
+  AzureOpenAIDriver,
+  AzureOpenAIEmbeddingsDriver,
+  type AzureEndpointMode,
+  type AzureOpenAIDriverOptions,
+  type AzureOpenAIEmbeddingsDriverOptions,
+} from "./azure/azure-drivers.js";
+export {
   AwsAuth,
   AzureAuth,
   GcpAuth,

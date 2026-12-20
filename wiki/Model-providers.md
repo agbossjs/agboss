@@ -109,6 +109,8 @@ never asked at startup.
 | `AnthropicDriver({ apiKey, baseUrl?, anthropicVersion?, betas?, headers? })` | Anthropic's own API, no SDK (#1517): `POST /v1/messages` (JSON and SSE) and `GET /v1/models`, native `cache_control`, `thinking` blocks, image and PDF blocks |
 | `BedrockDriver({ region, auth?, baseUrl?, headers?, guardrail?, knownModels? })` | Claude, Nova, Llama, Mistral, DeepSeek on Amazon Bedrock, with no AWS SDK (#1618): `Converse` and `ConverseStream`, SigV4-signed by the workload's IAM role or by keys — [below](#aws-bedrock-bedrockdriver-1618) |
 | `BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })` | Titan Text Embeddings v2, Cohere Embed v3 and v4, Amazon Nova's, by `InvokeModel` — [Embeddings](#embeddings-1519) |
+| `AzureOpenAIDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, knownModels? })` | Azure OpenAI and Azure AI Foundry with no SDK (#1618): Chat Completions and SSE over `fetch`, an `api-key` or a Microsoft Entra ID bearer — [below](#azure-openai-azureopenaidriver-1618) |
+| `AzureOpenAIEmbeddingsDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, maxBatchSize?, knownModels? })` | Azure OpenAI's `…/embeddings` in the same three modes — [Embeddings](#embeddings-1519) |
 | a transport class                                                         | `complete(request)`, below — an SDK, a corporate gateway                                                                                                                                                  |
 
 `baseUrl`, `apiKey` and header values are text, `env(…)` or `secret(…)` references read from the process
@@ -370,6 +372,53 @@ defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or 
   breaker counts it; what the stream had used (Converse reports usage only at the end: the request's own estimate
   of the input, the output counted from what came) is charged (#1399).
 
+### Azure OpenAI: `AzureOpenAIDriver` (#1618)
+
+```ts file=src/model-providers/azure.driver-provider.ts
+import { env } from "@agboss/core";
+import { AzureAuth, AzureOpenAIDriver, ModelCost, ModelProvider, Reasoning } from "@agboss/core/models";
+import { minutes, seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  driver: AzureOpenAIDriver({
+    endpoint: env("AZURE_OPENAI_ENDPOINT"),
+    auth: AzureAuth.entraId(),
+    // canonical model names keep the checks; the resource names its deployments as it likes
+    deployments: { "gpt-4.1": env("AZURE_DEPLOYMENT") },
+  }),
+  model: "gpt-4.1",
+  timeout: seconds(60),
+  maxStreamDuration: minutes(5),
+  reasoning: Reasoning.off(),
+  cost: ModelCost.fromPrices({
+    "gpt-4.1": { inputPerMillion: usd(2), outputPerMillion: usd(8), cacheReadPerMillion: usd(0.5) },
+  }),
+})
+class AzureGpt {}
+```
+
+Chat Completions and its server-sent events over `fetch`: no `openai`, no `@azure/identity`. `mode` says how a
+model is addressed: `"deployments"` (default) `POST {endpoint}/openai/deployments/{deployment}/chat/completions?api-version=…`
+(the deployment is one URL segment, checked), `"v1"` `POST {endpoint}/openai/v1/chat/completions` with the
+deployment as the body's `model`, `"foundry"` `POST {endpoint}/models/chat/completions?api-version=…`. `apiVersion`
+defaults to `2025-04-01-preview` (the `v1` API takes none). `deployments` maps a canonical model name to a
+deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is `o4-mini` behind `corp-o4`.
+
+- **Capabilities, by the canonical name.** `gpt-4.1`, `gpt-4o`: `temperature`, `max_tokens`, images and files,
+  caching of five minutes or a day. `o1`, `o3`, `o4-mini`, `gpt-5`: `max_completion_tokens` and `Reasoning.on({
+  effort })` (low, medium, high; gpt-5 also minimal), no `temperature` — a use that sets one is
+  `model.unsupported-setting`. A catalog model (Llama, Phi, DeepSeek) is served in `foundry` mode or when
+  `knownModels` lists it.
+- **Caching and reasoning.** `PromptCaching.on({ key })` sends `prompt_cache_key`, a day's retention
+  `prompt_cache_retention: "24h"`; the reported `cached_tokens` are the cache reads, exact. A reasoning model's
+  effort is `reasoning_effort`, its answer bounded by `max_completion_tokens`.
+- **Streams.** `stream_options: { include_usage: true }`; the first chunk Azure sends can carry no choice, only the
+  prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
+  kept as `FinishReason.ContentFilter`. A stream that ends before its usage is an incomplete call, charged what
+  it had.
+- **Entra tokens.** A bearer is read for each request and renewed before it ends; a `401` drops it, one new token
+  is exchanged for every request in flight and the call is made again once. An `api-key` is not renewed.
+
 ### Embeddings (#1519)
 
 `ModelKind.Embeddings` is a third kind of provider: texts in, vectors out. Three zero-SDK drivers speak it —
@@ -378,7 +427,8 @@ defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or 
 baseUrl?, headers?, maxBatchSize?, knownModels? })` (AI Studio's `:batchEmbedContents`) and
 `VertexGeminiEmbeddingsDriver({ project, location, credentials, tokenUrl?, headers?, maxBatchSize?, knownModels? })`
 (Vertex AI's `:predict`, signed in as #1518's Gemini driver is), and, on the clouds (#1618),
-`BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })`.
+`BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })` and
+`AzureOpenAIEmbeddingsDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, maxBatchSize?, knownModels? })`.
 
 ```ts file=src/model-providers/embeddings.model-provider.ts
 import { secret } from "@agboss/core";
@@ -429,6 +479,8 @@ export class EmbeddingsModelProvider {}
   text a request (`SINGLE_EMBEDDING`, `truncationMode: "NONE"`, `embeddingPurpose` `TEXT_RETRIEVAL` for a query,
   `GENERIC_INDEX` for a document). A text too long is the service's refusal, never a cut text; a vector of
   another length than asked is `ConfigError.ModelProvider`.
+- **Azure OpenAI** (#1618) takes `…/embeddings` in the three modes of its chat driver, `input` a list of at most
+  `maxBatchSize` texts, `dimensions` when asked, the tokens of `usage.prompt_tokens`.
 - **Spend.** Each request is one `UsageRecord`: its input tokens (reported by OpenAI and Vertex AI; AI Studio
   reports none, so one token per three UTF-8 bytes of each text is billed) at the table's input price, or 0 USD
   with its tokens for a provider with no `cost`. A model the table does not price, or a provider priced from its

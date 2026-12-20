@@ -37,3 +37,15 @@ export function bedrockShard() {
     mutate: ["src/models/bedrock/*.ts"],
   };
 }
+
+/**
+ * #1618: the native Azure OpenAI drivers — the URL of each mode and its deployment, the completion's wire, the stream it
+ * reads (past the prompt-filter chunk), the usage with its cached tokens, the Entra bearer's retry, the capabilities by
+ * the canonical name, the embeddings. What it sends and counts is what is billed: no mutant lives.
+ */
+export function azureShard() {
+  return {
+    configFile: "vitest.mutation-azure.config.ts",
+    mutate: ["src/models/azure/*.ts"],
+  };
+}
