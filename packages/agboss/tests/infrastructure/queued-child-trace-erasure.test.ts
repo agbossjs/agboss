@@ -7,7 +7,11 @@ import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
 import { keysOf } from "../../src/app/erase-scope.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
-import { decodedRun, encodedRun, type RemoteChildRun } from "../../src/flow/runtime/remote/remote-child-run.js";
+import {
+  decodedRun,
+  encodedRun,
+  type RemoteChildRun,
+} from "../../src/flow/runtime/remote/remote-child-run.js";
 import { InMemoryChildExecutionQueueRepository } from "../../src/infrastructure/child-execution-queue.repository.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
@@ -33,6 +37,12 @@ describe("#1611: the queued child's tracestate is erased with its row", () => {
     const leases = new InMemoryExecutionLeaseRepository(storeClockOf(clock), context, database);
     const { serde } = new MemorySaver();
     const run = {
+      thread: "t/child/c",
+      threadId: "t",
+      input: {},
+      initial: {},
+      parent: {},
+      piiPolicies: [],
       traceContext: {
         traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
         tracestate: TRACESTATE,
