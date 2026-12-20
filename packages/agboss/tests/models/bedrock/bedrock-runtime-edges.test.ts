@@ -144,19 +144,19 @@ describe("#1618 AC1: the chat model tells what it is and what it spent", () => {
 
   it("a failure before the message started is the failure itself, whatever was thrown", async () => {
     const { connection } = fakeConnection([]);
+    const boom = new Error("boom");
     const thrown = {
       ...connection,
-      fetch: (() => {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error -- a thrown value that is no error is the case
-        throw "boom";
-      }) as unknown as typeof fetch,
+      fetch: (): Promise<Response> => {
+        throw boom;
+      },
     };
 
     const failure = await drain(chatOn(thrown)._streamResponseChunks(hi, {})).catch(
       (error: unknown) => error,
     );
 
-    expect(failure).toBe("boom");
+    expect(failure).toBe(boom);
   });
 });
 
