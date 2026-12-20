@@ -35,6 +35,8 @@ import {
   ChildExecutionQueueRepository,
   InMemoryChildExecutionQueueRepository,
 } from "./child-execution-queue.repository.js";
+import { RootExecutionQueueRepository } from "./root-execution-queue.repository.js";
+import { InMemoryRootExecutionQueueRepository } from "./in-memory-root-execution-queue.repository.js";
 import { FencedEffectRepository } from "./fenced-effect.repository.js";
 import { InMemoryFencedEffectRepository } from "./in-memory-fenced-effect.repository.js";
 import {
@@ -47,7 +49,6 @@ import {
 } from "./execution-stream.repository.js";
 import { OutboundCallRepository } from "./outbound-call.repository.js";
 import { InMemoryOutboundCallRepository } from "./in-memory-outbound-call.repository.js";
-import { isSqliteImplementation } from "./sqlite/sqlite-connection.js";
 import { Idempotency } from "../app/idempotency.js";
 import { FileRedactor, ModelImageRedactor } from "../files/file-redactor.js";
 import { FileTranscriber, ModelFileTranscriber } from "../files/file-transcriber.js";
@@ -55,8 +56,6 @@ import { Files } from "../a2a/files/files.service.js";
 import { StepLogger } from "../logging/step-logger.js";
 import { LogPipeline } from "../logging/log-pipeline.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
-import { unwrappedSaverOf } from "../app/compressing-checkpointer.js";
-import { targetOf } from "../app/store-call-bound.js";
 
 /**
  * The infrastructure an application consumes (#261, S28; the shared contracts #265): a framework
@@ -82,6 +81,7 @@ export const INFRASTRUCTURE_DEFAULTS: ReadonlyMap<Class, Class> = new Map<Class,
   [A2ADirectMessageRepository, InMemoryA2ADirectMessageRepository],
   [ExecutionHistoryRepository, InMemoryExecutionHistoryRepository],
   [ChildExecutionQueueRepository, InMemoryChildExecutionQueueRepository],
+  [RootExecutionQueueRepository, InMemoryRootExecutionQueueRepository],
   [FencedEffectRepository, InMemoryFencedEffectRepository],
   [ExecutionAuditLogRepository, InMemoryExecutionAuditLogRepository],
   [OutboundCallRepository, InMemoryOutboundCallRepository],
@@ -205,6 +205,8 @@ export interface Infrastructure {
   readonly executionHistory: ExecutionHistoryRepository;
   /** The children queued for any instance (#333 PR 2, `ChildPlacement.AnyWorker`). */
   readonly childQueue: ChildExecutionQueueRepository;
+  /** The roots `app.enqueue` accepted, waiting for a worker (#1614, ADR-0045): durable, in `@DatabaseStorage`. */
+  readonly rootQueue: RootExecutionQueueRepository;
   /** The protected writes of steps (#500): their results and the scopes' marks. */
   readonly fencedEffects: FencedEffectRepository;
   /** The audit log (#501): takeovers and hand-overs, always written. */
@@ -257,36 +259,14 @@ export const infrastructureOf = (
   a2aDirectMessages: resolve(A2ADirectMessageRepository) as A2ADirectMessageRepository,
   executionHistory: resolve(ExecutionHistoryRepository) as ExecutionHistoryRepository,
   childQueue: resolve(ChildExecutionQueueRepository) as ChildExecutionQueueRepository,
+  rootQueue: resolve(RootExecutionQueueRepository) as RootExecutionQueueRepository,
   fencedEffects: resolve(FencedEffectRepository) as FencedEffectRepository,
   auditLog: resolve(ExecutionAuditLogRepository) as ExecutionAuditLogRepository,
   outboundCalls: resolve(OutboundCallRepository) as OutboundCallRepository,
   executionStreams: resolve(ExecutionStreamRepository) as ExecutionStreamRepository,
 });
 
-/**
- * The parts a later app of the same test reuses as they are (`recoverApp()`, a second instance):
- * the stores of #261. The shared contracts are created per instance — their in-memory defaults
- * keep their rows in the test's one `InMemoryDatabase`, each instance with its own id — and so is
- * every SQLite implementation: its rows are in the file, each instance opens its own connection.
- */
-const REUSED_PARTS = ["checkpointer", "records", "costLedger", "pausedExecutions"] as const;
-
-/** The instances a later app of the same test reuses, by their class. */
-export const reusableInfrastructure = (
-  infrastructure: Infrastructure,
-): ReadonlyMap<Class, unknown> =>
-  new Map(
-    REUSED_PARTS.flatMap((part) => {
-      // the listed checkpointer itself, under the ordered one the instance reads through (#682)
-      const reused = infrastructure[part];
-      // …and under the proxy that bounded it: the next instance bounds it with its own clock (#928)
-      const ordered = unwrappedSaverOf(reused);
-      const instance = targetOf(
-        ordered instanceof OrderedCheckpointSaver ? ordered.saver : ordered,
-      );
-      return isSqliteImplementation(instance) ? [] : [[instance.constructor as Class, instance]];
-    }),
-  );
+export { reusableInfrastructure } from "./reusable-infrastructure.js";
 
 export { InMemoryCheckpointSaver };
 

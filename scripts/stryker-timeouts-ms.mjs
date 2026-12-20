@@ -95,6 +95,8 @@ export const TIMEOUTS_MS = {
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
   steer: 120_000,
+  // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
+  "root-queue": 120_000,
   shadow: 120_000,
   gemini: 120_000,
   embeddings: 120_000,

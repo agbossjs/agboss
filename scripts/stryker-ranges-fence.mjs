@@ -9,6 +9,8 @@ export function takeoverShard() {
       "src/app/execution-leases.ts",
       "src/app/head-checkpoint.ts",
       "src/app/handed-over.ts",
+      // #1614: the hand-over and fenced-refusal guards, a leaf the interrupt cleanups import without a cycle
+      "src/app/handed-over-error.ts",
       // #1325a: a hand-over is no failure (its kinds, codes and the record guard) and the families' classes
       "src/core/error-families/hand-over.ts",
       "src/core/error-families/family.ts",

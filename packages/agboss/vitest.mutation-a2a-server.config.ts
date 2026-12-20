@@ -15,6 +15,8 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/a2a/server/*.test.ts",
+      // #1614: an Ingress instance queues a task's root and records a follow-up's answer
+      "tests/a2a/ingress-task-enqueue.test.ts",
       "tests/a2a/a2a-task-store-rule*.test.ts",
       // #810: the mesh end to end
       "tests/a2a/mesh/*.test.ts",

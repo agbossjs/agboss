@@ -121,7 +121,12 @@ function partsOf(
       : {}),
   };
   const clock = { now: () => new Date("2026-11-20T10:00:00.000Z") };
-  const parts = { deps, trees, leases, clock, paused } as never;
+  // the durable root queue (#1614) holds nothing here: no root waits to be withdrawn
+  const rootQueue = {
+    withdrawQueuedByThread: vi.fn(() => Promise.resolve([])),
+    findByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(undefined)),
+  };
+  const parts = { deps, trees, leases, clock, paused, rootQueue } as never;
   return { parts, trees, leases, turns, lease, paused, deps };
 }
 

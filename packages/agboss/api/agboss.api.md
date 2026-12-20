@@ -625,7 +625,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
+export interface App<TApp = unknown> extends AppCommands<TApp> {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -649,6 +649,7 @@ export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, 
     recordFeedback(...request: TenantRequestArgs<TApp, ExecutionFeedbackRequest>): Promise<boolean>;
     resolve<T>(token: Class<T>): T;
     resume(request: ResumeRequest, ...options: TenantPointArgs<TApp, ResumeOptions>): Promise<ExecutionOutput>;
+    readonly role: ExecutionRole;
     setPauseTimeout(request: SetPauseTimeoutRequest, ...options: TenantPointArgs<TApp, PauseCallerOptions>): Promise<PauseTimeoutChangeResult>;
     stop(threadId: string, ...options: TenantPointArgs<TApp, StopOptions>): Promise<StopOutput>;
     readonly textStart: Class | undefined;
@@ -656,6 +657,10 @@ export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, 
     // (undocumented)
     readonly version: string;
     readonly warnings: readonly string[];
+}
+
+// @public
+export interface AppCommands<TApp> extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp>, EnqueueCommands<TApp> {
 }
 
 // @public (undocumented)
@@ -1096,6 +1101,7 @@ export interface BuildBeat {
     readonly buildId: string;
     // (undocumented)
     readonly instanceId: string;
+    readonly isWorker?: boolean | undefined;
     // (undocumented)
     readonly snapshotHash: string;
 }
@@ -2531,6 +2537,7 @@ export interface CreateAppOptions {
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
+    readonly role?: ExecutionRole | undefined;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
 }
 
@@ -2916,6 +2923,70 @@ export interface EndEvent<U> extends NodeEvent {
     // (undocumented)
     readonly output: U;
 }
+
+// @public
+export interface EnqueueCommands<TApp> {
+    enqueue<TStart extends Class>(start: TStart, input: ExecutionInputOf<InstanceType<TStart>>, ...options: EnqueueOptionsArgs<InstanceType<TStart>>): Promise<EnqueuedExecution>;
+    enqueueResume(request: ResumeRequest, ...options: TenantPointArgs<TApp, PauseCallerOptions>): Promise<EnqueuedResume>;
+}
+
+// @public
+export interface EnqueuedExecution {
+    readonly deduplicated: boolean;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly queuedAt: Date;
+    // (undocumented)
+    readonly start: string;
+    readonly status: ExecutionRecordStatus;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+    readonly workflow: string;
+}
+
+// @public
+export interface EnqueuedResume {
+    // (undocumented)
+    readonly pauseId: string;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly status: "recorded";
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
+export interface EnqueueOptions extends Pick<ExecutionOptions, "threadId" | "ownerId" | "tenant" | "execution" | "deadline"> {
+    readonly idempotencyKey?: string | undefined;
+    readonly idempotencyTtl?: Milliseconds | Ttl.Forever | undefined;
+}
+
+// @public
+export type EnqueueOptionsArgs<TInstance> = [
+StartTenantOf<TInstance> | StartExecutionOf<TInstance>
+] extends [never] ? [options?: EnqueueOptionsOf<TInstance>] : [options: EnqueueOptionsOf<TInstance>];
+
+// @public
+export type EnqueueOptionsOf<TInstance> = Omit<EnqueueOptions, "tenant" | "execution"> & TenantOptionOf<TInstance> & ExecutionOptionOf<TInstance>;
+
+// @public
+export type EnqueueRootOutcome = {
+    readonly kind: "enqueued";
+    readonly row: QueuedRootExecution;
+} | {
+    readonly kind: "replayed";
+    readonly row: QueuedRootExecution;
+} | {
+    readonly kind: "conflict";
+} | {
+    readonly kind: "erased";
+};
 
 // @public
 export const env: EnvReaders;
@@ -3453,7 +3524,7 @@ export interface ExecutionEndEvent extends ExecutionEvent {
 }
 
 // @public
-export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.Held | ExecutionError.HoldUndoBlocked | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.UnknownExecution | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
+export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.Held | ExecutionError.HoldUndoBlocked | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.UnknownExecution | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost | ExecutionError.RoleForbidden;
 
 // @public
 export namespace ExecutionError {
@@ -3468,31 +3539,16 @@ export namespace ExecutionError {
     };
     export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> & CancelFencedFacts;
     export type ExternallyPaused = ExternallyPausedVariant;
-    export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
-        readonly scopeKey: string;
-        readonly token: number;
-        readonly observedToken?: number | undefined;
-        readonly tenantId: string;
-        readonly leaseExecutionId: string;
-    };
+    export type Fenced = FencedVariant;
     export type Held = HeldVariant;
     export type HoldUndoBlocked = HoldUndoBlockedVariant;
-    export type IncompatibleResume = ErrorVariant<ExecutionErrorKind.IncompatibleResume, "execution.incompatible-resume"> & {
-        readonly threadId: string;
-        readonly executionId: string;
-        readonly paused: ResumeVersions;
-        readonly current: ResumeVersions;
-        readonly problems?: readonly string[];
-    };
-    export type InvalidMintedId = ErrorVariant<ExecutionErrorKind.InvalidMintedId, "execution.invalid-minted-id"> & {
-        readonly generator: string;
-        readonly method: "newThreadId" | "newExecutionId";
-        readonly rule: KeyTextRule;
-    };
+    export type IncompatibleResume = IncompatibleResumeVariant;
+    export type InvalidMintedId = InvalidMintedIdVariant;
     export type InvalidThreadId = InvalidThreadIdVariant;
     export type NothingToRecover = ErrorVariant<ExecutionErrorKind.NothingToRecover, "execution.nothing-to-recover">;
     export type OutputInvalid = ErrorVariant<ExecutionErrorKind.OutputInvalid, "execution.output-invalid">;
     export type RemoteChildLost = ErrorVariant<ExecutionErrorKind.RemoteChildLost, "execution.remote-child-lost">;
+    export type RoleForbidden = RoleForbiddenVariant;
     export type SpendOutsideStep = ErrorVariant<ExecutionErrorKind.SpendOutsideStep, "execution.spend-outside-step">;
     export type ThreadIdsExhausted = ErrorVariant<ExecutionErrorKind.ThreadIdsExhausted, "execution.thread-ids-exhausted"> & {
         readonly generator: string;
@@ -3526,6 +3582,7 @@ export const ExecutionError: FamilyConstructor<ExecutionError, {
     OutputInvalid: ExecutionError.OutputInvalid;
     NothingToRecover: ExecutionError.NothingToRecover;
     RemoteChildLost: ExecutionError.RemoteChildLost;
+    RoleForbidden: ExecutionError.RoleForbidden;
 }>;
 
 // @public
@@ -3569,6 +3626,8 @@ export enum ExecutionErrorKind {
     OutputInvalid = "output-invalid",
     // (undocumented)
     RemoteChildLost = "remote-child-lost",
+    // (undocumented)
+    RoleForbidden = "role-forbidden",
     // (undocumented)
     SpendOutsideStep = "spend-outside-step",
     // (undocumented)
@@ -3892,6 +3951,8 @@ export interface ExecutionObserver extends SteerObserverHooks {
 export enum ExecutionOperation {
     // (undocumented)
     Cancel = "cancel",
+    Enqueue = "enqueue",
+    EnqueueResume = "enqueue-resume",
     // (undocumented)
     Execute = "execute",
     Pause = "pause",
@@ -3999,6 +4060,10 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
     abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
+        readonly turn: Turn;
+        readonly isNew: boolean;
+    }>;
     abstract before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
     abstract readonly builds: BuildStore;
     // (undocumented)
@@ -4067,6 +4132,14 @@ export interface ExecutionResumeEvent extends ExecutionEvent {
 }
 
 // @public
+export enum ExecutionRole {
+    All = "all",
+    Api = "api",
+    Ingress = "ingress",
+    Worker = "worker"
+}
+
+// @public
 export interface ExecutionSoftLimitExceededEvent extends ExecutionEvent {
     readonly basis: "p99" | "static";
     readonly dimension: "duration" | "output-tokens" | "usd";
@@ -4108,7 +4181,7 @@ export function executionSseResponse(app: AnyTenantApp, rootExecutionId: string,
 // @public
 export type ExecutionStartEvent = ExecutionEvent;
 
-// @public
+// @public (undocumented)
 export enum ExecutionStatus {
     // (undocumented)
     Cancelled = "cancelled",
@@ -4518,6 +4591,15 @@ export type FencedEffectWork<TResult> = () => (TResult & JsonValue<TResult>) | P
 
 // @public
 export function fencedRefusalOf(refusal: FencedWriteRefusal): ExecutionError.Fenced;
+
+// @public
+export type FencedVariant = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
+    readonly scopeKey: string;
+    readonly token: number;
+    readonly observedToken?: number | undefined;
+    readonly tenantId: string;
+    readonly leaseExecutionId: string;
+};
 
 // @public
 export interface FencedWriteRefusal {
@@ -5898,6 +5980,15 @@ export interface IncompatibleResume {
 export type IncompatibleResumePolicy = (resume: IncompatibleResume) => ResumeDecision;
 
 // @public
+export type IncompatibleResumeVariant = ErrorVariant<ExecutionErrorKind.IncompatibleResume, "execution.incompatible-resume"> & {
+    readonly threadId: string;
+    readonly executionId: string;
+    readonly paused: ResumeVersions;
+    readonly current: ResumeVersions;
+    readonly problems?: readonly string[];
+};
+
+// @public
 export type InferEnv<TContract> = TContract extends {
     readonly [envContractBrand]: infer TSpec;
 } ? {
@@ -6055,6 +6146,13 @@ export enum InterruptReason {
     Stopped = "stopped",
     TimedOut = "timed-out"
 }
+
+// @public
+export type InvalidMintedIdVariant = ErrorVariant<ExecutionErrorKind.InvalidMintedId, "execution.invalid-minted-id"> & {
+    readonly generator: string;
+    readonly method: "newThreadId" | "newExecutionId";
+    readonly rule: KeyTextRule;
+};
 
 // @public
 export type InvalidThreadIdVariant = ErrorVariant<ExecutionErrorKind.InvalidThreadId, "execution.invalid-thread-id"> & {
@@ -8997,6 +9095,49 @@ export interface QueuedChildExecution {
     readonly workflow: string;
 }
 
+// @public
+export interface QueuedRootExecution {
+    readonly buildId?: string | undefined;
+    // (undocumented)
+    readonly buildSequence?: number | undefined;
+    // (undocumented)
+    readonly claimedAt?: Date | undefined;
+    // (undocumented)
+    readonly endedAt?: Date | undefined;
+    readonly erased?: boolean | undefined;
+    readonly executionId: string;
+    // (undocumented)
+    readonly experimentId?: string | undefined;
+    readonly fingerprint?: string | undefined;
+    readonly idempotencyExpiresAt?: Date | null | undefined;
+    readonly idempotencyKeyDigest?: string | undefined;
+    readonly instanceId?: string | undefined;
+    // (undocumented)
+    readonly isShadowDryRun?: boolean | undefined;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    readonly payload: string | null;
+    // (undocumented)
+    readonly previousFingerprint?: string | undefined;
+    readonly previousKeyDigest?: string | undefined;
+    // (undocumented)
+    readonly queuedAt: Date;
+    readonly scheduleSlotKey?: string | undefined;
+    // (undocumented)
+    readonly snapshotHash?: string | undefined;
+    readonly start: string;
+    readonly status: ExecutionRecordStatus;
+    readonly targetBuildId?: string | undefined;
+    // (undocumented)
+    readonly targetProfile?: string | undefined;
+    readonly tenantId: string;
+    readonly tenantWeight: number;
+    readonly threadId: string;
+    // (undocumented)
+    readonly variantId?: string | undefined;
+    readonly workflow: string;
+}
+
 // @public (undocumented)
 export type Quorum = CountQuorum | GroupsQuorum;
 
@@ -9560,6 +9701,53 @@ export interface RetrievalTree {
 export type ReturnedShape = ValueShape | OneOfWrapper;
 
 // @public
+export type RoleForbiddenVariant = ErrorVariant<ExecutionErrorKind.RoleForbidden, "execution.role-forbidden"> & {
+    readonly role: ExecutionRole;
+    readonly operation: "execute" | "simulate" | "resume" | "unpause";
+};
+
+// @public
+export interface RootClaimEligibility {
+    readonly buildSequence: number;
+    // (undocumented)
+    readonly entries: readonly RootClaimEntry[];
+    readonly selfBuildId?: string | undefined;
+}
+
+// @public
+export interface RootClaimEntry {
+    readonly entryKey: string;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
+export interface RootExecutionQueueCounts {
+    readonly oldestQueuedAt: Date | undefined;
+    readonly queued: number;
+    readonly running: number;
+}
+
+// @public
+export abstract class RootExecutionQueueRepository {
+    abstract claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
+    abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+    abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+    abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
+    abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    notifyWorkAvailable?(): Promise<void>;
+    abstract ping(): Promise<void>;
+    abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
+    watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+    abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+}
+
+// @public
 export type Route<TInstance> = GeneratedEntry<AGBossTypes.Routes, TInstance>;
 
 // @public
@@ -9657,6 +9845,14 @@ export interface RuleViolation {
     readonly message: string;
     // (undocumented)
     readonly nodes: readonly string[];
+}
+
+// @public
+export interface RunningRootPage {
+    // (undocumented)
+    readonly items: readonly QueuedRootExecution[];
+    // (undocumented)
+    readonly nextCursor?: string;
 }
 
 // @public
@@ -10218,6 +10414,11 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     // (undocumented)
     append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
     // (undocumented)
+    appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
+        readonly turn: Turn;
+        readonly isNew: boolean;
+    }>;
+    // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
     readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
@@ -10498,6 +10699,40 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 }
 
 // @public
+export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
+    constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
+    // (undocumented)
+    claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
+    // (undocumented)
+    completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    countByStatus(): Promise<RootExecutionQueueCounts>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    deleteExpiredBefore(cutoff: Date): Promise<number>;
+    // (undocumented)
+    enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    // (undocumented)
+    requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
+    watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+    // (undocumented)
+    withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    // (undocumented)
+    withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+}
+
+// @public
 export interface StampOutcome {
     // (undocumented)
     readonly isStamped: boolean;
@@ -10574,6 +10809,7 @@ export type StatusContext = Partial<Pick<NewStatusTransition, "toStatus" | "trig
 export enum StatusTrigger {
     Ask = "ask",
     Cancel = "cancel",
+    Enqueue = "enqueue",
     Fail = "fail",
     Finish = "finish",
     Hold = "hold",
@@ -11279,6 +11515,7 @@ export enum ThreadStatus {
     Held = "held",
     Paused = "paused",
     Pausing = "pausing",
+    Queued = "queued",
     Running = "running",
     Stopped = "stopped",
     Stopping = "stopping"
@@ -12344,6 +12581,16 @@ export interface ZlibCodecOptions {
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "snapshots".
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "dryRun".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "start".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "queuedAt".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "pauseId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/enqueue-types.ts - (ae-undocumented) Missing documentation for "status".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "actorId".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "ownerId".
@@ -12444,6 +12691,7 @@ export interface ZlibCodecOptions {
 // src/app/steer-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/types.ts - (ae-undocumented) Missing documentation for "ExecutionStatus".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Finished".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Paused".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Stopped".
@@ -12860,6 +13108,7 @@ export interface ZlibCodecOptions {
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "OutputInvalid".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "NothingToRecover".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "RemoteChildLost".
+// src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "RoleForbidden".
 // src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "UnstubbedWrite".
 // src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "InvalidMock".
 // src/core/error-families/simulation-errors.ts - (ae-undocumented) Missing documentation for "Refused".
@@ -13595,6 +13844,21 @@ export interface ZlibCodecOptions {
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "TreeEnded".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "Reassigned".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "queuedAt".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimedAt".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "previousFingerprint".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "targetProfile".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
 // src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
@@ -13650,6 +13914,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "hasThread".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "threadOwner".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "append".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "appendIfRunAbsent".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "complete".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "statusHistory".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "forgetStatusHistory".
@@ -13751,6 +14016,18 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "clearWindow".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimNextQueued".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByThread".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByExecutionId".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Auto".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Low".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "High".

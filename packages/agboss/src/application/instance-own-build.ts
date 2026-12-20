@@ -15,6 +15,7 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { AssembledApplication } from "./assemble.js";
 import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
+import type { ExecutionRole } from "../app/execution-role.js";
 
 /**
  * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
@@ -34,6 +35,8 @@ export function ownBuildOf(
     readonly onNewerFormat?: (() => void) | undefined;
     /** `false`: an operator's read of the store: the instance registers no build. */
     readonly registers?: boolean | undefined;
+    /** The instance's execution role (#1614). */
+    readonly role?: ExecutionRole | undefined;
   },
 ): OwnBuild | undefined {
   const { records, clock } = parts.infrastructure;
@@ -61,6 +64,7 @@ export function ownBuildOf(
     clock,
     log: parts.log,
     registers: parts.registers,
+    role: parts.role,
     ...(parts.onNewerFormat === undefined ? {} : { onNewerFormat: parts.onNewerFormat }),
   });
 }

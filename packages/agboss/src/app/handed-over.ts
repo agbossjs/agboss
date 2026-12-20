@@ -8,25 +8,11 @@ import { currentFrame, type FrameLease, type FrameSpec } from "../flow/context/f
 import { nodeEventOf } from "../flow/observers/execution-event.js";
 import type { HandOverSite } from "../infrastructure/execution-audit-log.repository.js";
 import { ApplicationStoppingError } from "../core/errors.js";
-import { isHandOverError } from "../core/error-families/hand-over.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { ExecutionLeaseLostError } from "./lease-lost.js";
+import { errorOfClass, fencedErrorOf, type FencedRefusalError } from "./handed-over-error.js";
 
-/**
- * Work that stopped without failing (#265): its instance lost the tree's lease
- * (`ExecutionLeaseLostError`), or stopped and interrupted it (`ApplicationStoppingError`, the
- * shutdown timeout passed), or an external system fenced one of its writes (`ExecutionError.Fenced`,
- * #471 — found anywhere in the error's cause chain). Another instance continues the tree: it reaches
- * neither `.onError` nor the record (which stays `running`), and the tree keeps its keys.
- */
-export const isHandedOver = (error: unknown): boolean =>
-  error instanceof ExecutionLeaseLostError ||
-  error instanceof ApplicationStoppingError ||
-  isHandOverError(error) ||
-  fencedErrorOf(error) !== undefined;
-
-/** A write an external system refused (#471): a store's `ExecutionError.Fenced`, or the family's (#1317c). */
-export type FencedRefusalError = ExecutionError.Fenced;
+export { fencedErrorOf, isHandedOver, type FencedRefusalError } from "./handed-over-error.js";
 
 /** The ways work is handed over: its lease lost, its instance stopping, a write of it fenced. */
 export type HandedOver = ExecutionLeaseLostError | ApplicationStoppingError | ExecutionError.Fenced;
@@ -40,15 +26,6 @@ export function handedOverReason(signal: AbortSignal | undefined): HandedOver | 
     ? reason
     : undefined;
 }
-
-/**
- * The fenced refusal behind `error` (#471): the error itself, or one in its `cause` chain or an
- * `AggregateError`'s `errors` (a driver that wraps it, `Promise.any`) — cycles are walked once. The
- * error found is returned as it is: `fence.fencedError()`'s `ExecutionError.Fenced` (#1317c) stays
- * the family's, never rebuilt as another class.
- */
-export const fencedErrorOf = (error: unknown): FencedRefusalError | undefined =>
-  errorOfClass(error, ExecutionError.Fenced);
 
 /**
  * The cancel's, a stop's or a pause's fenced refusal behind `error` (#909): the error itself, or one in its `cause`
@@ -75,25 +52,6 @@ export function cancelMet(
   if (cancelled === undefined) return;
   tell();
   lease.cancelFound?.(cancelled);
-}
-
-/** The first error of `type` in `error`'s cause chain (an `AggregateError`'s too); cycles are walked once. */
-function errorOfClass<T extends Error>(
-  error: unknown,
-  type: abstract new (...args: never[]) => T,
-): T | undefined {
-  const seen = new Set<unknown>();
-  const pending: unknown[] = [error];
-  while (pending.length > 0) {
-    const next = pending.shift();
-    // `undefined` and `null` are neither errors nor of `type`: they fall through every check below
-    if (seen.has(next)) continue;
-    seen.add(next);
-    if (next instanceof type) return next;
-    if (next instanceof AggregateError) pending.push(...(next.errors as unknown[]));
-    if (next instanceof Error) pending.push(next.cause);
-  }
-  return undefined;
 }
 
 /** What stops the lease a fenced write ran under (`execution-leases.ts` registers each held one). */

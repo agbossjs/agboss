@@ -351,6 +351,10 @@ export enum ExecutionOperation {
   Unpause = "unpause",
   /** `app.steer` (#1529). */
   Steer = "steer",
+  /** `app.enqueue` (#1614). */
+  Enqueue = "enqueue",
+  /** `app.enqueueResume` (#1614). */
+  EnqueueResume = "enqueue-resume",
 }
 
 /**

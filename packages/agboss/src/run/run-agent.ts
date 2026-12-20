@@ -72,7 +72,13 @@ async function warnIfStateless<TName extends string>(
 ): Promise<void> {
   if (deps.memories === undefined || deps.memories.memories.length > 0) return;
   const { threadId, ...logged } = subject;
-  if ((await deps.turns.lastTurns(subject.tenantId, threadId, 1)).length === 0) return;
+  const [latest] = await deps.turns.lastTurns(subject.tenantId, threadId, 1);
+  if (latest === undefined) return;
+  // the run's own record (a queued root's, #1614) is no earlier turn: the one before it is
+  if (latest.runId === subject.executionId) {
+    const earlier = await deps.turns.lastTurns(subject.tenantId, threadId, 2);
+    if (earlier.every((turn) => turn.runId === subject.executionId)) return;
+  }
   deps.log?.warn(
     "memory.thread-reuse-without-memory",
     `${deps.config.name} has no memory: this execution reuses a thread with turns, but no agent reads its earlier turns — set memory on the workflow or an agent`,
@@ -107,7 +113,13 @@ async function openedRecord<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
   runId: string,
+  queued?: string,
 ): Promise<string> {
+  // a queued root's record is `running` already (#1614): the run completes it, never appends another — the build that runs it names itself
+  if (queued !== undefined) {
+    await deps.buildStamp?.stamp(turn.tenantId, runId);
+    return queued;
+  }
   const { id } = await deps.turns.append(turn);
   await deps.buildStamp?.stamp(turn.tenantId, runId);
   return id;
@@ -138,7 +150,7 @@ async function runOnce<TName extends string>(
     { runId, threadId, tenantId, task: await turnTaskOf(deps, start, input) },
     options,
   );
-  let turnId: string | undefined;
+  let turnId: string | undefined = options.queuedTurn;
   let config: ReturnType<typeof streamConfig> | undefined;
   try {
     config = streamConfig(deps, { threadId, tenantId, runId, input }, options);
@@ -150,7 +162,7 @@ async function runOnce<TName extends string>(
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
     const read = await memoryBeforeRun(deps, before);
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) }, runId);
+    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) }, runId, turnId);
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
     const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };

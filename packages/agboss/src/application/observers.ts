@@ -142,10 +142,18 @@ export async function instanceMetricsOf(
 ): Promise<InstanceMetrics | undefined> {
   if (meterProvider === undefined) return undefined;
   const { InstanceMetrics: Metrics } = await lazyLoad(import("../metrics/instance-metrics.js"));
-  const { childQueue: queue, clock } = infrastructure;
+  const { childQueue: queue, rootQueue, clock } = infrastructure;
   const pauses = infrastructure.pausedExecutions;
   const metrics = new Metrics({
-    ...{ meterProvider, queue, pauses, clock, log, holds: infrastructure.executionLeases },
+    ...{
+      meterProvider,
+      queue,
+      rootQueue,
+      pauses,
+      clock,
+      log,
+      holds: infrastructure.executionLeases,
+    },
     stepSlots: instance.stepSlots,
     build,
     declared,

@@ -53,10 +53,15 @@ class TreeMover implements TreeMoves {
 
   constructor(private readonly parts: TreeMoveParts) {}
 
-  async first(state: TreeState, call: TreeCall, pass: TreePass): Promise<ExecutionOutput> {
+  async first(
+    state: TreeState,
+    call: TreeCall,
+    pass: TreePass,
+    held?: HeldExecutionLease,
+  ): Promise<ExecutionOutput> {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
-    const lease = await this.parts.leases.hold(treeOf(state));
+    const lease = held ?? (await this.parts.leases.hold(treeOf(state)));
     // #1030: the history's header row, before the first step — feedback finds the execution from now on
     await keepRunningHeader(this.parts.deps, state);
     return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
