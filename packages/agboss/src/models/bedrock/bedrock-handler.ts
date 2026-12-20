@@ -57,8 +57,7 @@ export class BedrockHandler implements ProviderHandler {
       promptCaching,
       connection,
       transport: this.#transportOf(connection),
-      // Stryker disable next-line ConditionalExpression: equivalent: a guardrail key holding undefined is read as none
-      ...(guardrail === undefined ? {} : { guardrail }),
+      guardrail,
     });
   }
 

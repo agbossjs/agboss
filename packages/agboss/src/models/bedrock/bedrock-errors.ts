@@ -37,10 +37,9 @@ export async function errorOfResponse(response: Response): Promise<BedrockError>
   const header = response.headers.get("x-amzn-errortype");
   const type =
     header !== null && header !== ""
-      ? (header.split(":")[0] ?? header)
+      ? String(header.split(":", 1))
       : isRecord(body) && typeof body.__type === "string"
-        ? // Stryker disable next-line StringLiteral: equivalent: split always yields a last element; the fallback is for the type checker alone
-          (body.__type.split("#").at(-1) ?? "UnknownError")
+        ? String(body.__type.split("#").slice(-1))
         : "UnknownError";
   const raw = isRecord(body) ? (body.message ?? body.Message) : undefined;
   const message = typeof raw === "string" ? raw : `the API answered ${String(response.status)}`;

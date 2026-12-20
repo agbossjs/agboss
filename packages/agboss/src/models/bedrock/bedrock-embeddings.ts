@@ -122,8 +122,8 @@ export class BedrockEmbeddingsHandler implements ProviderHandler {
       input_type: request.taskType === "query" ? "search_query" : "search_document",
       embedding_types: ["float"],
       truncate: "NONE",
-      // Stryker disable next-line ConditionalExpression: equivalent: the body is JSON.stringify'd, which drops a field whose value is undefined
-      ...(request.dimensions === undefined ? {} : { output_dimension: request.dimensions }),
+      // JSON.stringify leaves out a dimension that is not asked for
+      output_dimension: request.dimensions,
     };
     const response = await this.#invoke(request, body);
     const answer = await jsonOf(response);
@@ -152,8 +152,7 @@ function titanBodyOf(
   return {
     inputText: text,
     ...(v2 ? { normalize } : {}),
-    // Stryker disable next-line ConditionalExpression: equivalent: the body is JSON.stringify'd, which drops a field whose value is undefined
-    ...(request.dimensions === undefined ? {} : { dimensions: request.dimensions }),
+    dimensions: request.dimensions,
   };
 }
 
@@ -173,8 +172,7 @@ function novaBodyOf(request: DriverEmbeddingRequest, text: string): Record<strin
     taskType: "SINGLE_EMBEDDING",
     singleEmbeddingParams: {
       embeddingPurpose: request.taskType === "query" ? "TEXT_RETRIEVAL" : "GENERIC_INDEX",
-      // Stryker disable next-line ConditionalExpression: equivalent: the body is JSON.stringify'd, which drops a field whose value is undefined
-      ...(request.dimensions === undefined ? {} : { embeddingDimension: request.dimensions }),
+      embeddingDimension: request.dimensions,
       text: { truncationMode: "NONE", value: text },
     },
   };

@@ -20,7 +20,7 @@ export interface ThinkingFields {
 
 const refused = (message: string): ConfigError.Reasoning => new ConfigError.Reasoning({ message });
 
-const NOVA_EFFORTS: ReadonlyMap<ReasoningEffort, string> = new Map([
+const NOVA_EFFORTS: ReadonlyMap<ReasoningEffort | undefined, string> = new Map([
   [ReasoningEffort.Low, "low"],
   [ReasoningEffort.Medium, "medium"],
   [ReasoningEffort.High, "high"],
@@ -53,8 +53,8 @@ function novaFields(
   reasoning: Extract<Reasoning, { kind: "on" }>,
   maxTokens: number,
 ): ThinkingFields {
-  // Stryker disable next-line ConditionalExpression: equivalent: the map has no key undefined, so both ways give none
-  const effort = reasoning.effort === undefined ? undefined : NOVA_EFFORTS.get(reasoning.effort);
+  // no effort is no key of the map
+  const effort = NOVA_EFFORTS.get(reasoning.effort);
   if (reasoning.budget !== undefined || effort === undefined)
     throw refused("a Nova model takes a reasoning effort of low, medium or high (and no budget)");
   return {

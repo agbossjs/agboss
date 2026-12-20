@@ -1,4 +1,5 @@
 import { AwsAuth } from "../../cloud/auth-descriptors.js";
+import { isRegionName } from "./bedrock-region.js";
 import { awsSettingsOf } from "../../cloud/auth-settings.js";
 import { recordOptionKeys, type OptionKeys } from "../../components/option-keys.js";
 import {
@@ -50,14 +51,11 @@ export interface BedrockEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
 const describesSetting = (setting: TextSetting): string =>
   typeof setting === "string" ? setting : `$${setting.variable}`;
 
-const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
-
 /** The runtime endpoint of a region (the China partition's has its own suffix), or the base URL the driver was given. */
 export function bedrockEndpointOf(parameters: Readonly<Record<string, string>>): string {
   if (parameters.baseUrl !== undefined) return parameters.baseUrl;
   const { region } = parameters;
-  // Stryker disable next-line ConditionalExpression: equivalent: an undefined region fails the pattern too (RegExp.test reads it as "undefined"); the check narrows the type
-  if (region === undefined || !REGION.test(region))
+  if (!isRegionName(region))
     throw new ConfigError.ModelProvider({
       message: "BedrockDriver: region is not a region name (us-east-1)",
     });

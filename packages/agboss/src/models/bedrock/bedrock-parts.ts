@@ -33,8 +33,8 @@ const VIDEO_FORMATS: Readonly<Record<string, string>> = {
 
 const bytesOf = (part: ModelBlobPart) => ({ source: { bytes: part.data } });
 
-// Stryker disable next-line Regex: equivalent: a run of characters or each one of them becomes spaces, and the next step joins them
-const UNSAFE_NAME_CHARACTERS = /[^A-Za-z0-9\-()[\] ]+/g;
+/** Each character a document's name may not hold: it becomes a space, and the runs of spaces one. */
+const UNSAFE_NAME_CHARACTERS = /[^A-Za-z0-9\-()[\] ]/g;
 
 /** A document's name: Converse takes letters, digits, single spaces, hyphens and brackets only. */
 const documentName = (filename: string | undefined): string =>
