@@ -87,8 +87,12 @@ function checkedInput(consumer: string, texts: unknown, options: EmbedOptions): 
   return texts;
 }
 
-/** The requests of `texts`, `size` texts each, in order. */
-function batchesOf(texts: readonly string[], size: number): readonly (readonly string[])[] {
+/** The requests of `texts`, `size` texts each, in order; no `size` (no `maxBatchSize`): one request of all. */
+function batchesOf(
+  texts: readonly string[],
+  size: number | undefined,
+): readonly (readonly string[])[] {
+  if (size === undefined) return [texts];
   const batches: string[][] = [];
   for (let at = 0; at < texts.length; at += size) batches.push(texts.slice(at, at + size));
   return batches;
