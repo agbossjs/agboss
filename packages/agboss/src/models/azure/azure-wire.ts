@@ -2,6 +2,7 @@ import type { BaseMessage } from "../../langchain-adapter/messages.js";
 import { type BindToolsInput, convertToOpenAITool } from "../../langchain-adapter/models.js";
 import { CacheRetention, type PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
+import { EPHEMERAL } from "../openai-compatible.provider.js";
 import { toWireRequest, type WireRequest, type WireTool } from "../wire.js";
 import { isReasoningModel } from "./azure-capabilities.js";
 import { chatMessagesOf } from "./azure-messages.js";
@@ -39,11 +40,11 @@ function toolChoiceOf(choice: unknown): unknown {
 
 /** `prompt_cache_key` and the day's retention, which Azure takes as OpenAI does; none when caching is off. */
 function cachingFieldsOf(caching: PromptCaching): Readonly<Record<string, unknown>> {
-  // Stryker disable next-line ConditionalExpression,StringLiteral: equivalent: `PromptCaching.off()` carries no key and no retention, so reading them gives the same `{}` (the check narrows the type)
-  if (caching.kind === "off") return {};
+  // caching that is off has neither: read as none, with no branch on the kind
+  const { key, retention } = { key: undefined, retention: undefined, ...caching };
   return {
-    ...(caching.key === undefined ? {} : { prompt_cache_key: caching.key }),
-    ...(caching.retention === CacheRetention.OneDay ? { prompt_cache_retention: "24h" } : {}),
+    ...(key === undefined ? {} : { prompt_cache_key: key }),
+    ...(retention === CacheRetention.OneDay ? { prompt_cache_retention: "24h" } : {}),
   };
 }
 
@@ -52,13 +53,11 @@ function samplingFieldsOf(input: ChatWireInput): Readonly<Record<string, unknown
   if (!isReasoningModel(input.model)) {
     return { max_tokens: input.maxTokens, temperature: input.temperature };
   }
-  const { reasoning } = input;
+  // reasoning that is off has no effort: read as none, with no branch on the kind
+  const { effort } = { effort: undefined, ...input.reasoning };
   return {
     max_completion_tokens: input.maxTokens,
-    // Stryker disable next-line ConditionalExpression: equivalent: reasoning that is off has no effort, so `kind === "on"` true reads the same (the check narrows the type)
-    ...(reasoning.kind === "on" && reasoning.effort !== undefined
-      ? { reasoning_effort: reasoning.effort }
-      : {}),
+    ...(effort === undefined ? {} : { reasoning_effort: effort }),
   };
 }
 
@@ -88,8 +87,8 @@ export function chatBodyOf(input: ChatWireInput): Readonly<Record<string, unknow
   const { model, ...request } = toWireRequest(source, {
     fields: {},
     cacheMarkers: [],
-    // Stryker disable next-line ObjectLiteral,StringLiteral: equivalent: with no cache marker (`cacheMarkers` is empty) no message or tool is stamped with the cache control
-    cacheControl: { type: "ephemeral" },
+    // no cache marker: no message or tool is stamped with it
+    cacheControl: EPHEMERAL,
   });
   // `deployments` mode names the model in the URL: a body that names none
   return input.bodyModel === undefined ? request : { model, ...request };

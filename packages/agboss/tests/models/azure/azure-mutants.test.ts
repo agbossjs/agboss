@@ -55,6 +55,7 @@ import {
   toolDelta,
   usageChunk,
   usageOf,
+  aiOf,
 } from "./azure.fixture.js";
 
 const failureOf = async (run: () => Promise<unknown>): Promise<unknown> => {
@@ -132,12 +133,18 @@ describe("#1618 AC2: what a call that fails mid-stream had used", () => {
     expect((ended as Error).message).toBe("the stream ended before its usage");
     expect(partialSpendOf(ended)).toBeUndefined();
 
+    // a body that fails with a value that is no error object: it is the call's failure as it is
     const refused = "refused, not an error object";
     const thrown = fakeConnection([
-      () => {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error -- a fetch of a project may throw any value
-        throw refused;
-      },
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(refused);
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
     ]);
     const failure = await failureOf(() =>
       drain(chatOn(thrown.connection)._streamResponseChunks([new HumanMessage("a")], {})),
@@ -374,7 +381,7 @@ describe("#1618 AC2: a stream assembled chunk by chunk", () => {
     expect(call?.message).toMatchObject({
       tool_call_chunks: [{ type: "tool_call_chunk", index: 1, args: "" }],
     });
-    const [only] = (call?.message as unknown as AIMessageChunk).tool_call_chunks ?? [];
+    const [only] = aiOf(call)?.tool_call_chunks ?? [];
     expect(Object.keys(only ?? {}).sort()).toEqual(["args", "index", "type"]);
     expect(stream.spent?.usage.outputTokens).toBe(0);
   });
@@ -383,7 +390,7 @@ describe("#1618 AC2: a stream assembled chunk by chunk", () => {
     const stream = assembly();
     const call = stream.handle(toolDelta(0, { id: 7, function: { name: 8, arguments: 9 } }));
 
-    const [only] = (call?.message as unknown as AIMessageChunk).tool_call_chunks ?? [];
+    const [only] = aiOf(call)?.tool_call_chunks ?? [];
     expect(only).toEqual({ type: "tool_call_chunk", index: 0, args: "" });
     expect(stream.spent?.usage.outputTokens).toBe(0);
   });
@@ -393,7 +400,7 @@ describe("#1618 AC2: a stream assembled chunk by chunk", () => {
 
     const text = stream.handle(delta("hello"));
 
-    expect((text?.message as unknown as AIMessageChunk).tool_call_chunks).toEqual([]);
+    expect(aiOf(text)?.tool_call_chunks).toEqual([]);
     expect(stream.handle({ choices: [], model: SERVED })).toBeUndefined();
   });
 
