@@ -1,6 +1,6 @@
 /** #1614 AC5: `enqueueStart` hands the app exactly the options the call named, says what it queued and maps a refusal as `agboss run` does. */
 import { describe, expect, it, vi } from "vitest";
-import { ValidationError, type AnyTenantApp } from "@agboss/core";
+import { ValidationError } from "@agboss/core";
 import type { ApplicationStart } from "@agboss/core/internal";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { assertEnqueueStarts, enqueueStart } from "../../src/cli/run-enqueue.js";
@@ -37,7 +37,7 @@ describe("#1614 AC5: enqueueStart", () => {
 
     const result = await enqueueStart(context, { enqueue } as never, START, "in", {});
 
-    expect(enqueue.mock.calls).toEqual([[START.component, "in", {}]]);
+    expect(enqueue.mock.calls).toStrictEqual([[START.component, "in", {}]]);
     expect(said).toEqual(["queued: execution e-1 on thread t-1 (queued)"]);
     expect(result).toEqual({ start: "echo-start", ...queuedOf });
   });
@@ -49,7 +49,7 @@ describe("#1614 AC5: enqueueStart", () => {
 
     await enqueueStart(context, { enqueue } as never, START, "in", runCtx);
 
-    expect(enqueue.mock.calls[0]?.[2]).toEqual({ threadId: "t-9", ...runCtx });
+    expect(enqueue.mock.calls[0]?.[2]).toStrictEqual({ threadId: "t-9", ...runCtx });
   });
 
   it("AC5: a refusal of the app is told as a run's: a tenant that is missing is a usage error", async () => {
@@ -65,12 +65,26 @@ describe("#1614 AC5: enqueueStart", () => {
     ).rejects.toMatchObject({ code: "run.tenant-required" });
   });
 
+  it("AC5: a refusal of the app that is a context's is a run's context error, not a decision's", async () => {
+    const refusal = new ValidationError.DtoInvalid({
+      message: "invalid SearchContext",
+      dto: "SearchContext",
+      issues: [],
+    });
+    const enqueue = vi.fn((..._args: unknown[]) => Promise.reject(refusal));
+    const { context } = contextOf({});
+
+    await expect(
+      enqueueStart(context, { enqueue } as never, START, "in", {}),
+    ).rejects.toMatchObject({ code: "run.context-invalid" });
+  });
+
   it("AC5: --enqueue with --pause is refused, either alone is not", () => {
     const refused = () => {
       assertEnqueueStarts(contextOf({ enqueue: true, pause: "p" }).context);
     };
 
-    expect(refused).toThrow(/--enqueue queues a new run/);
+    expect(refused).toThrow(/--enqueue queues a new run.*see agboss help run$/);
     expect(() => {
       assertEnqueueStarts(contextOf({ enqueue: true }).context);
     }).not.toThrow();
