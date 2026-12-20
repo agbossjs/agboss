@@ -33,7 +33,10 @@ export function queuedChildOriginOf(
   // a child continued after a pause: the resumed parent's span is its parent, linked to its pause, not to the queue
   if (isResumed) {
     const links = pauseLinks.filter((link) => parseTraceparent(link.traceparent) !== undefined);
-    return { parent: { traceparent: parsed.traceparent, tracestate }, ...(links.length === 0 ? {} : { links }) };
+    return {
+      parent: { traceparent: parsed.traceparent, tracestate },
+      ...(links.length === 0 ? {} : { links }),
+    };
   }
   return {
     parent: { traceparent: parsed.traceparent, tracestate },
@@ -58,6 +61,12 @@ export function claimedPassTraceOf(
   clock: Clock | undefined,
 ): PassTrace {
   const now = (clock ?? systemClock).now();
-  const origin = queuedChildOriginOf(run.traceContext, row, now, run.resume !== undefined, run.pauseLinks);
+  const origin = queuedChildOriginOf(
+    run.traceContext,
+    row,
+    now,
+    run.resume !== undefined,
+    run.pauseLinks,
+  );
   return passTraceOf(run.initial.child.rootExecutionId, origin);
 }

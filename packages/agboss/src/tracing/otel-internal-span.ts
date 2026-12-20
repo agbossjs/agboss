@@ -1,4 +1,12 @@
-import { context, createTraceState, SpanKind, trace, type Span } from "@opentelemetry/api";
+import {
+  context,
+  createTraceState,
+  SpanKind,
+  trace,
+  type Context,
+  type Span,
+  type Tracer,
+} from "@opentelemetry/api";
 import { runInFrame, type FrameSpec } from "../flow/context/frame.js";
 import type { FrameTrace } from "../flow/context/frame-trace.js";
 import type { AppTrace, OpenSpan } from "./app-trace.js";
@@ -46,22 +54,37 @@ const numbersOf = (usage: SpanUsage): Record<string, number> => ({
   ...(usage.costUsd === undefined ? {} : { "agboss.cost.usd": usage.costUsd }),
 });
 
-/**
- * The span of a call that is no LangChain run (#1611): started under the frame's span, its input masked by
- * the workflow chain's policies (#1150) before it is set, its output, usage and error recorded the same
- * way, and ended only once all of that settled. The work runs with the span active (OpenTelemetry's
- * context) and as the frame's trace.
- */
-export async function runInternalSpan<T>(
+/** What a call tells its span while it runs, kept until the span ends. */
+interface Told {
+  output?: unknown;
+  error?: unknown;
+  numbers?: Record<string, number>;
+}
+
+/** The handle a call gets: where it is in the trace, and what it may tell its span. */
+function handleOf(inner: FrameTrace, told: Told): SpanHandle {
+  const traceparent = formatTraceparent(inner);
+  return {
+    traceparent,
+    traceHeaders: headersOf({ traceparent, tracestate: inner.tracestate }),
+    setOutput: (value) => {
+      told.output = value;
+    },
+    setUsage: (usage) => {
+      told.numbers = { ...told.numbers, ...numbersOf(usage) };
+    },
+  };
+}
+
+/** The span a call starts under `parent`, with the masks of its frame's workflow chain (#1150). */
+function startedSpan(
   app: AppTrace,
-  tracer: ReturnType<AppTrace["provider"]["getTracer"]>,
+  tracer: Tracer,
   frame: FrameSpec,
   spec: InternalSpanSpec,
-  work: (handle: SpanHandle) => Promise<T>,
-): Promise<T> {
+  parent: Context,
+): OpenSpan {
   const chain = chainOfFrame(frame);
-  const masks = app.masksOf(chain);
-  const parent = parentContextOf(frame.trace);
   const span = tracer.startSpan(
     spec.name,
     {
@@ -76,38 +99,46 @@ export async function runInternalSpan<T>(
     },
     parent,
   );
-  const open: OpenSpan = { span, ready: Promise.resolve(), masks };
+  return { span, ready: Promise.resolve(), masks: app.masksOf(chain) };
+}
+
+/**
+ * The span of a call that is no LangChain run (#1611): started under the frame's span, its input masked by
+ * the workflow chain's policies (#1150) before it is set, its output, usage and error recorded the same
+ * way, and ended only once all of that settled. The work runs with the span active (OpenTelemetry's
+ * context) and as the frame's trace.
+ */
+export async function runInternalSpan<T>(
+  app: AppTrace,
+  tracer: Tracer,
+  frame: FrameSpec,
+  spec: InternalSpanSpec,
+  work: (handle: SpanHandle) => Promise<T>,
+): Promise<T> {
+  const parent = parentContextOf(frame.trace);
+  const open = startedSpan(app, tracer, frame, spec, parent);
   const settle = (step: () => Promise<void>): void => {
     open.ready = open.ready.then(step).catch(() => undefined);
     app.track(open.ready);
   };
   if (spec.input !== undefined)
     settle(async () => {
-      span.setAttributes(await maskedAttributes({ "input.value": textOf(spec.input) }, masks));
+      const shown = await maskedAttributes({ "input.value": textOf(spec.input) }, open.masks);
+      open.span.setAttributes(shown);
     });
-  const inner = frameTraceOfSpan(span);
-  const end: { output?: unknown; error?: unknown; numbers?: Record<string, number> } = {};
-  const handle: SpanHandle = {
-    traceparent: formatTraceparent(inner),
-    traceHeaders: headersOf({ traceparent: formatTraceparent(inner), tracestate: inner.tracestate }),
-    setOutput: (value) => {
-      end.output = value;
-    },
-    setUsage: (usage) => {
-      end.numbers = { ...end.numbers, ...numbersOf(usage) };
-    },
-  };
+  const inner = frameTraceOfSpan(open.span);
+  const told: Told = {};
   try {
-    return await context.with(trace.setSpan(parent, span), () =>
-      runInFrame({ ...frame, trace: inner }, () => work(handle)),
+    return await context.with(trace.setSpan(parent, open.span), () =>
+      runInFrame({ ...frame, trace: inner }, () => work(handleOf(inner, told))),
     );
   } catch (error) {
-    end.error = error;
+    told.error = error;
     throw error;
   } finally {
-    settle(() => recordEnd(open, end));
+    settle(() => recordEnd(open, told));
     settle(() => {
-      span.end();
+      open.span.end();
       return Promise.resolve();
     });
   }

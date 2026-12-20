@@ -1,3 +1,4 @@
+import type { LeaseTaken } from "./head-checkpoint.js";
 import { ResumeReason } from "../core/observability.js";
 import { recordEndedOf, recoveryPassOf, RootCalls, takenPassOf } from "./recovery-pass.js";
 import type {
@@ -116,11 +117,11 @@ class TreeMover implements TreeMoves {
     const { runId, threadId, tenantId, startedVersion } = interrupted;
     const state = { runId, threadId, tenantId, startedVersion };
     const { Recovered } = LeaseTakeoverReason;
-    const taken: { at?: { readonly token: number; readonly previousToken?: number } } = {};
+    const taken: { at?: LeaseTaken } = {};
     const take = {
       ...rootTakeOf(this.parts.deps.pause, state, Recovered, true),
       isOver: recordEndedOf(this.parts.deps.turns, interrupted.turnId),
-      onTaken: (at: { readonly token: number; readonly previousToken?: number }) => {
+      onTaken: (at: LeaseTaken) => {
         taken.at = at;
       },
     };
@@ -131,14 +132,12 @@ class TreeMover implements TreeMoves {
     const recovery = await recoveryPassOf(this.parts, interrupted, call, {
       reason: Recovered,
       ...taken.at,
-    }).catch(
-      async (error: unknown) => {
-        held = await heldAtPlan(this.parts, state, lease, error);
-        if (held !== undefined) return undefined;
-        await lease.release();
-        throw error;
-      },
-    );
+    }).catch(async (error: unknown) => {
+      held = await heldAtPlan(this.parts, state, lease, error);
+      if (held !== undefined) return undefined;
+      await lease.release();
+      throw error;
+    });
     if (held !== undefined) return held;
     if (recovery === undefined) {
       await lease.release();

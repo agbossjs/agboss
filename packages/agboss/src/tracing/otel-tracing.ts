@@ -24,8 +24,10 @@ export function otelTracing(
   let isClosed = false;
   return {
     callbacks: (context) => [new OtelCallbackHandler(app, tracer, context)],
-    span: (frame, spec, work) => runInternalSpan(app, tracer, frame, spec, work),
-    bind: bindTrace,
+    emitter: {
+      span: (frame, spec, work) => runInternalSpan(app, tracer, frame, spec, work),
+      bind: bindTrace,
+    },
     traceUrl: (ctx) => app.traceUrl(ctx),
     close: async () => {
       if (isClosed) return;

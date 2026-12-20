@@ -63,7 +63,10 @@ describe("AC2: a takeover's row keeps the traceparent of the span the lost pass 
     });
 
     expect(heard[0]?.traceparent).toBe(TRACEPARENT);
-    expect(rows[0]).toMatchObject({ kind: ExecutionAuditEventKind.Takeover, traceparent: TRACEPARENT });
+    expect(rows[0]).toMatchObject({
+      kind: ExecutionAuditEventKind.Takeover,
+      traceparent: TRACEPARENT,
+    });
     expect(JSON.stringify(rows)).not.toContain("tracestate");
   });
 
@@ -119,13 +122,26 @@ describe("AC2: a hand-over's event and row carry the stopped step's traceparent"
         ...base.execution,
         lease: { ...lease, recordHandOver: (report) => void reports.push(report) },
       },
-      trace: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", spanId: "00f067aa0ba902b7", traceFlags: 1, tracestate: "v=1" },
+      trace: {
+        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+        spanId: "00f067aa0ba902b7",
+        traceFlags: 1,
+        tracestate: "v=1",
+      },
     };
 
-    recordedHandOver(new ExecutionLeaseLostError({ rootExecutionId: "execution-1" }), HandOverSite.Step, frame);
+    recordedHandOver(
+      new ExecutionLeaseLostError({ rootExecutionId: "execution-1" }),
+      HandOverSite.Step,
+      frame,
+    );
 
     expect(reports[0]?.traceparent).toBe(TRACEPARENT);
-    const event = handOverEventOf(reports[0] as never, { scopeKey: "s", holderInstanceId: "i", token: 1 });
+    const event = handOverEventOf(reports[0] as never, {
+      scopeKey: "s",
+      holderInstanceId: "i",
+      token: 1,
+    });
     expect(event.traceparent).toBe(TRACEPARENT);
     expect(JSON.stringify(event)).not.toContain("v=1");
   });
@@ -135,10 +151,17 @@ describe("AC2: a hand-over's event and row carry the stopped step's traceparent"
     const base = testFrame();
     const frame: FrameSpec = {
       ...base,
-      execution: { ...base.execution, lease: { ...lease, recordHandOver: (r) => void reports.push(r) } },
+      execution: {
+        ...base.execution,
+        lease: { ...lease, recordHandOver: (r) => void reports.push(r) },
+      },
     };
 
-    recordedHandOver(new ExecutionLeaseLostError({ rootExecutionId: "execution-1" }), HandOverSite.Step, frame);
+    recordedHandOver(
+      new ExecutionLeaseLostError({ rootExecutionId: "execution-1" }),
+      HandOverSite.Step,
+      frame,
+    );
 
     expect(reports[0]?.traceparent).toBeUndefined();
   });
@@ -177,7 +200,9 @@ describe("AC2: the audit rows of a history read back with a valid traceparent, n
   });
 
   it("the takeover link names why, the new token and the one it took over from", () => {
-    expect(takeoverLinkOf(TRACEPARENT, { reason: "recovered", token: 3, previousToken: 2 })).toEqual({
+    expect(
+      takeoverLinkOf(TRACEPARENT, { reason: "recovered", token: 3, previousToken: 2 }),
+    ).toEqual({
       traceparent: TRACEPARENT,
       kind: "lease-takeover",
       attributes: {
@@ -189,6 +214,9 @@ describe("AC2: the audit rows of a history read back with a valid traceparent, n
   });
 
   it("a link with no facts has no attributes", () => {
-    expect(takeoverLinkOf(TRACEPARENT)?.attributes).toEqual({});
+    expect(takeoverLinkOf(TRACEPARENT)).toEqual({
+      traceparent: TRACEPARENT,
+      kind: "lease-takeover",
+    });
   });
 });

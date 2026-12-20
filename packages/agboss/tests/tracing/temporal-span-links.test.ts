@@ -91,6 +91,23 @@ describe("AC2: a resumed pass never continues the pausing step's old trace", () 
   });
 });
 
+describe("AC2: a follow-up of an A2A task links the previous turn's last span", () => {
+  it("the pausing span is linked twice: as the pause answered and as the previous turn", () => {
+    const origin = resumeOriginOf([pausedAt(PAUSING)], NOW, { isNextTurn: true });
+
+    expect(origin?.links?.map((link) => link.kind)).toEqual(["pause-resume", "a2a-previous-turn"]);
+    expect(new Set(origin?.links?.map((link) => link.traceparent))).toEqual(new Set([PAUSING]));
+    expect(origin?.isNextTurn).toBe(true);
+  });
+
+  it("an ordinary resume carries no previous-turn link; a follow-up with nothing to link carries none", () => {
+    expect(resumeOriginOf([pausedAt(PAUSING)], NOW, undefined)?.links?.map((l) => l.kind)).toEqual([
+      "pause-resume",
+    ]);
+    expect(resumeOriginOf([pausedAt(undefined)], NOW, { isNextTurn: true })?.links).toBeUndefined();
+  });
+});
+
 describe("AC2: the pause's traceparent is a durable record", () => {
   const roundTrip = (pause: PauseRecord): PauseRecord =>
     pauseRecordOfJson(JSON.parse(JSON.stringify(pause)));

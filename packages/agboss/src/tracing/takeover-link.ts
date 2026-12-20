@@ -20,7 +20,11 @@ export function takeoverLinkOf(
       ? {}
       : { "agboss.lease.previous_token": facts.previousToken }),
   };
-  return { traceparent: parsed.traceparent, kind: "lease-takeover", attributes };
+  return {
+    traceparent: parsed.traceparent,
+    kind: "lease-takeover",
+    ...(Object.keys(attributes).length === 0 ? {} : { attributes }),
+  };
 }
 
 /** What the take that gave the pass the execution says: why, the new lease's token and the one before it (#1611). */

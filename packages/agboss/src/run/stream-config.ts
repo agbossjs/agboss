@@ -39,7 +39,7 @@ const runContextOf = (
 ): RunContext => ({
   // the trace its steps' frames carry (#1611): its remote parent's, else derived from the run
   trace: passTraceOf(identity.runId, options.traceOrigin),
-  ...(tracing === undefined ? {} : { tracing }),
+  ...(tracing?.emitter === undefined ? {} : { tracing: tracing.emitter }),
   ...newRunContext({
     lease,
     runId: identity.runId,

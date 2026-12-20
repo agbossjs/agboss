@@ -235,12 +235,12 @@ export const runOptionsOf = (call: TreeCall, signal: AbortSignal): AgentExecutio
 });
 
 /** The caller's trace context, validated, as the remote parent of the pass (#1611); an invalid one gives none. */
-function traceOptionsOf(
-  call: TraceCallOptions,
-): Pick<AgentExecutionOptions, "traceOrigin"> {
+function traceOptionsOf(call: TraceCallOptions): Pick<AgentExecutionOptions, "traceOrigin"> {
   const parent = call.traceContext === undefined ? undefined : traceContextOf(call.traceContext);
   if (parent === undefined && call.isNextTurn !== true) return {};
-  return { traceOrigin: { ...(parent === undefined ? {} : { parent }), isNextTurn: call.isNextTurn } };
+  return {
+    traceOrigin: { ...(parent === undefined ? {} : { parent }), isNextTurn: call.isNextTurn },
+  };
 }
 
 /** What a caller whose run the stop gave up at its end is told (#954). */

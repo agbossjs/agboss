@@ -61,6 +61,15 @@ checkpoint (`lastPassTraceparent`) and in a queued child's run — never persona
 `tracerProvider` the ids are derived from the execution and the step, and a `traceContext` given to
 `app.execute`, `app.resume` or `app.unpause` still travels on over the mesh.
 
+### What else is a span
+
+Besides the LangChain runs, a step makes a span of its own for: a decision (`decide`, a router's `routeTo`), a batch of
+embeddings, a channel's `send` and `poll`, a `@ChannelInterpreter`'s reading, the PII detection model, a file's transcription
+or redaction, and each attempt of `Idempotency.sendOnce` (`outbound.<target>.<operation>`, a client span). Every text on them
+goes through the workflow chain's PII policies first; the PII detector's span holds the policy, the kinds searched and the length
+of its text, a file's its media type and size. Inside a step `trace.getActiveSpan()` is the step's span (register an OpenTelemetry
+context manager, as an SDK does), and the `call` that `send` gets has `traceparent` and `traceHeaders` to put on the request.
+
 ## Find the trace of an answer
 
 The first line under every answer (CLI and chat) names the conversation and links to it:

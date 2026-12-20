@@ -32,7 +32,10 @@ export function childStreamConfig(
     configurable: {
       ...base.configurable,
       // its steps make spans on the application's tracing too (#1611)
-      run: { ...(rootDeps.tracing === undefined ? {} : { tracing: rootDeps.tracing }), ...context },
+      run: {
+        ...(rootDeps.tracing?.emitter === undefined ? {} : { tracing: rootDeps.tracing.emitter }),
+        ...context,
+      },
       thread_id: run.thread,
       // its checkpoints belong to the root's tree (#1321d), not to a tree of its own id
       [ROOT_EXECUTION_ID_KEY]: initial.child.rootExecutionId,

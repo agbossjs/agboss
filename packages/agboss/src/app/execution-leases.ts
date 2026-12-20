@@ -1,4 +1,12 @@
-import { parseTraceparent } from "../tracing/w3c-trace-context.js";
+import {
+  headOf,
+  type LeaseTaken,
+  traceparentOfHead,
+  type HeadCheckpoint,
+  type HeadCheckpointReader,
+  type RootCheckpoints,
+  type RootThreadConfig,
+} from "./head-checkpoint.js";
 import { leaseMarksOf } from "./lease-marks.js";
 import type { TreeMarkOps } from "./hold-marks.js";
 import { scopeKeyOf } from "./lease-lost.js";
@@ -170,8 +178,7 @@ async function takeLease(
     return undefined;
   }
   const held = new HeldLease(taking, tree, initial, { sentAt, take });
-  const previousToken = initial.takenOverFrom?.token;
-  take?.onTaken?.({ token: initial.token, ...(previousToken === undefined ? {} : { previousToken }) });
+  take?.onTaken?.({ token: initial.token, previousToken: initial.takenOverFrom?.token });
   await reportTake(events, initial, take);
   return held;
 }
@@ -242,7 +249,7 @@ export interface LeaseTake {
   /** The `traceparent` of the span the lost pass got to (#1611), read from the head checkpoint only when the take is reported. */
   readonly traceparentOf?: () => Promise<string | undefined>;
   /** Told the lease's token and the one it took over from when the take succeeded (#1611): what the pass links its trace to the lost one with. */
-  readonly onTaken?: (taken: { readonly token: number; readonly previousToken?: number }) => void;
+  readonly onTaken?: (taken: LeaseTaken) => void;
   /**
    * Whether the work the lease would move is already over (#520) — a child's queue row no longer
    * the claim taken over, a root's record no longer running: asked before the store and again once
@@ -304,39 +311,7 @@ export const reclaimedOf = (take: LeaseTake | undefined): LeaseTake => ({
   ...(take?.rootExecutionId === undefined ? {} : { rootExecutionId: take.rootExecutionId }),
 });
 
-/** A root thread's checkpoint config, as the head checkpoint is read with it. */
-export interface RootThreadConfig {
-  readonly configurable: { readonly thread_id: string; readonly tenant_id: string };
-}
-
-/** The part of a checkpoint tuple a takeover reads: the checkpoint's id. */
-export interface HeadCheckpoint {
-  readonly checkpoint: {
-    readonly id: string;
-    /** The tree's state channels as the checkpoint holds them (`lastPassTraceparent` among them, #1611). */
-    readonly channel_values?: Readonly<Record<string, unknown>> | undefined;
-  };
-  /** The writes its tasks made, `[taskId, channel, value]` (#853: a task with one is not lost). */
-  readonly pendingWrites?: readonly (readonly [string, string, unknown])[] | undefined;
-}
-
-/** What reads a root's head checkpoint: a `BaseCheckpointSaver`. */
-export interface HeadCheckpointReader {
-  getTuple(config: RootThreadConfig): Promise<HeadCheckpoint | undefined>;
-}
-
-/** Where a root's head checkpoint is read (`AppDeps.pause`); absent = not read. */
-export interface RootCheckpoints {
-  readonly checkpointer: HeadCheckpointReader;
-}
-
-const headOf = (
-  checkpoints: RootCheckpoints,
-  tree: { readonly runId: string; readonly tenantId: string },
-): Promise<HeadCheckpoint | undefined> =>
-  checkpoints.checkpointer.getTuple({
-    configurable: { thread_id: tree.runId, tenant_id: tree.tenantId },
-  });
+export type { HeadCheckpoint, HeadCheckpointReader, RootCheckpoints, RootThreadConfig };
 
 /**
  * The take of a root's lease for `reason`, its head checkpoint read only when the take is reported
@@ -354,8 +329,6 @@ export const rootTakeOf = (
     ? {}
     : {
         checkpointIdOf: async () => (await headOf(checkpoints, tree))?.checkpoint.id,
-        traceparentOf: async () =>
-          parseTraceparent((await headOf(checkpoints, tree))?.checkpoint.channel_values?.lastPassTraceparent)
-            ?.traceparent,
+        traceparentOf: async () => traceparentOfHead(await headOf(checkpoints, tree)),
       }),
 });

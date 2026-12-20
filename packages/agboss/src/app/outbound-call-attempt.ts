@@ -1,11 +1,10 @@
-import { withSpan } from "../tracing/internal-spans.js";
+import { sentInSpan } from "./outbound-call-span.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
 import { failedOrPending, leftPending } from "./outbound-call-ambiguity.js";
 import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
 import {
-  callOf,
   endExpiryOf,
   outcomeOf,
   storedResultOf,
@@ -105,17 +104,7 @@ export async function sendNow<TRequest, TResult>(
   // nothing leaves after the holder's fence (#533): checked on its monotonic clock right before
   lease.assertHeld();
   let answer: TResult;
-  // a span of its own, a client one (#1611): the call carries its `traceparent` to the other system
-  const sending = withSpan(
-    {
-      name: `outbound.${run.options.target}.${run.options.operation}`,
-      operation: "outbound",
-      kind: "client",
-      safeAttributes: { "agboss.outbound.attempt": attempt },
-      input: run.options.request,
-    },
-    async (span) => run.options.send(callOf(run, attempt, signal, span)),
-  );
+  const sending = sentInSpan(run, attempt, signal);
   try {
     answer = await Promise.race([sending, timedOut.promise]);
   } catch (error) {

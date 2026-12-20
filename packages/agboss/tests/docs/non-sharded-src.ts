@@ -394,7 +394,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "writes takeover, hand-over and fenced-effect events to the audit log; it records what happened and enforces nothing",
-    ["src/app/audit-log.ts"],
+    ["src/app/audit-log.ts", "src/app/hand-over-event.ts"],
   ),
   ...reviewed(
     "builds the app object per workflow and wires leases, cancel and budgets to the helpers that enforce them",
@@ -990,6 +990,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/recovery.ts",
       "src/infrastructure/store-call-timeout.ts",
       "src/infrastructure/stored-history.ts",
+      "src/infrastructure/stored-audit-event.ts",
       "src/infrastructure/stored-run.ts",
       "src/infrastructure/stored-step.ts",
     ],
@@ -1106,6 +1107,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/llm/decisions-failover.ts",
     "src/llm/decisions.ts",
     "src/llm/gateway.ts",
+    "src/llm/gateway-spans.ts",
     "src/llm/jev-client.ts",
     "src/llm/provider-chat-of.ts",
     "src/llm/provider-chat.ts",
@@ -1414,6 +1416,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/tracing/app-trace.ts",
       "src/tracing/index.ts",
       "src/tracing/otel-handler.ts",
+      "src/tracing/internal-spans.ts",
+      "src/tracing/otel-internal-span.ts",
       "src/tracing/otel-origin.ts",
       "src/tracing/otel-tracing.ts",
       "src/tracing/span-values.ts",
@@ -1482,7 +1486,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (outbound payload >=) - not mutated: covered by tests/application/outbound-calls.acceptance.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/app/outbound-call-parts.ts"],
+    ["src/app/outbound-call-parts.ts", "src/app/outbound-call-span.ts"],
   ),
   ...reviewed(
     "which workflows keep their history (#1318): a workflow whose `historyTtl` under the profiles is `Ttl.None` gets no history store, so no record of its trees is saved; a retention choice that decides no spend, lease, fence or cancel (the sweep that removes the kept rows is sharded with the retention); covered by tests/config/workflow-limits-shelf.test.ts",

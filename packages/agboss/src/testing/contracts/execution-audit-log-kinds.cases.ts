@@ -47,7 +47,12 @@ const TAKEOVERS: readonly ExecutionAuditEventRecord[] = Object.values(LeaseTakeo
     kind: ExecutionAuditEventKind.Takeover,
     reason,
     ...(index === 0
-      ? { previousHolderInstanceId: "instance-1", previousToken: 1, checkpointId: "checkpoint-7", traceparent: TRACEPARENT }
+      ? {
+          previousHolderInstanceId: "instance-1",
+          previousToken: 1,
+          checkpointId: "checkpoint-7",
+          traceparent: TRACEPARENT,
+        }
       : {}),
   }),
 );

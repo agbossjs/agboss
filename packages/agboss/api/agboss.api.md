@@ -3813,6 +3813,7 @@ export interface ExecutionLeaseTakeoverEvent {
     // (undocumented)
     readonly tenantId: string;
     readonly token: number;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -6405,6 +6406,7 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
     readonly previousToken?: number;
     // (undocumented)
     readonly reason: LeaseTakeoverReason;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -7610,6 +7612,8 @@ export interface OutboundCall<TRequest> {
     readonly signal: AbortSignal;
     // (undocumented)
     readonly target: string;
+    readonly traceHeaders: Readonly<Record<string, string>>;
+    readonly traceparent: string;
 }
 
 // @public
@@ -10883,6 +10887,7 @@ export interface StepHandedOverEvent extends NodeEvent {
     // (undocumented)
     readonly site: HandOverSite;
     readonly token: number;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -10896,6 +10901,7 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     readonly site: HandOverSite;
     // (undocumented)
     readonly step: AuditEventStep;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -11648,6 +11654,7 @@ export function toWorkflow<const TRef extends TargetRef>(target: TRef & TargetCh
 
 // @public
 export interface TraceCallOptions {
+    readonly isNextTurn?: boolean | undefined;
     readonly traceContext?: W3CTraceContext | undefined;
 }
 

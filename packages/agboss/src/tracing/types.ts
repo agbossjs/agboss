@@ -53,7 +53,9 @@ export interface TracingAdapter {
  * Optional tracing of runs (LangChain callbacks that emit OpenTelemetry spans). Off unless a
  * `tracerProvider` is given — the core runs the same either way; spend and Turns never depend on it.
  */
-export interface ExecutionTracing extends SpanEmitter {
+export interface ExecutionTracing {
+  /** Makes the spans of calls that are no LangChain run, and binds the OpenTelemetry context (#1611). */
+  readonly emitter?: SpanEmitter;
   readonly callbacks: (context: TraceContext) => BaseCallbackHandler[];
   /** Link to the execution in the tracing UI, when the backend knows how to build one. */
   readonly traceUrl: (ctx: TraceLinkContext) => string | undefined;

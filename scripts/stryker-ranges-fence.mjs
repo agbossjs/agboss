@@ -7,6 +7,7 @@ export function takeoverShard() {
     mutate: [
       "src/app/lease-yields.ts",
       "src/app/execution-leases.ts",
+      "src/app/head-checkpoint.ts",
       "src/app/handed-over.ts",
       // #1325a: a hand-over is no failure (its kinds, codes and the record guard) and the families' classes
       "src/core/error-families/hand-over.ts",

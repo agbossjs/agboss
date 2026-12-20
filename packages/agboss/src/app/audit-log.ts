@@ -6,19 +6,14 @@ import type {
 } from "../flow/observers/audit-log.js";
 import {
   ExecutionAuditEventKind,
-  HandOverReason,
   type IdempotencyRunEventOutcome,
   type IdempotencyRunRecord,
   type ExecutionAuditEventRecord,
-  type HandOverSite,
   type LeaseTakeoverRecord,
   type StepHandedOverRecord,
 } from "../infrastructure/execution-audit-log.repository.js";
 import type { FencedEffectOrigin } from "../infrastructure/fenced-effect.repository.js";
-import { ApplicationStoppingError } from "../core/errors.js";
-import type { HandedOver } from "./handed-over.js";
 import {} from "./lease-lost.js";
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { AuditLogWriter } from "./execution-leases.js";
 
 /**
@@ -86,48 +81,8 @@ export async function recordTakeover(
   }
 }
 
-/** The lease a handed-over step held: what its row names when no fenced write says otherwise. */
-export interface HandedOverLease {
-  readonly scopeKey: string;
-  readonly holderInstanceId: string;
-  /** Its token when the step stopped (the last one held, when it was yielded). */
-  readonly token: number;
-}
-
-/** What a site saw of a hand-over: the step's event, the error, where it was found. */
-export interface HandOverReport {
-  readonly event: NodeEvent;
-  readonly error: HandedOver;
-  readonly site: HandOverSite;
-  /** The `traceparent` of the step that stopped (#1611). */
-  readonly traceparent?: string | undefined;
-}
-
-/** Why the step was handed over, and the scope and tokens its event names. */
-function causeOf(error: HandedOver, lease: HandedOverLease) {
-  if (error instanceof ExecutionError.Fenced || error instanceof ExecutionError.Fenced) {
-    const { scopeKey, token, observedToken } = error;
-    const observed = observedToken === undefined ? {} : { observedToken };
-    return { reason: HandOverReason.Fenced, scopeKey, token, ...observed };
-  }
-  const reason =
-    error instanceof ApplicationStoppingError
-      ? HandOverReason.ApplicationStopping
-      : HandOverReason.LeaseLost;
-  return { reason, scopeKey: lease.scopeKey, token: lease.token };
-}
-
-/** The event of a hand-over: the step's own event (as every node event), why, where, the lease. */
-export const handOverEventOf = (
-  report: HandOverReport,
-  lease: HandedOverLease,
-): StepHandedOverEvent => ({
-  ...report.event,
-  ...(report.traceparent === undefined ? {} : { traceparent: report.traceparent }),
-  ...causeOf(report.error, lease),
-  site: report.site,
-  holderInstanceId: lease.holderInstanceId,
-});
+import { handOverEventOf, type HandedOverLease, type HandOverReport } from "./hand-over-event.js";
+export { handOverEventOf, type HandedOverLease, type HandOverReport };
 
 /** The row of a hand-over. */
 const handOverRowOf = (event: StepHandedOverEvent, at: Date): StepHandedOverRecord =>

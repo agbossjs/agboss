@@ -72,11 +72,20 @@ async function traced(mask: TraceMask | undefined) {
   if (tracing === undefined) throw new Error("no tracing");
   const frame: FrameSpec = {
     ...base,
-    execution: { ...base.execution, tracing },
-    trace: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", spanId: "00f067aa0ba902b7", traceFlags: 1 },
+    execution: { ...base.execution, tracing: tracing.emitter },
+    trace: {
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      spanId: "00f067aa0ba902b7",
+      traceFlags: 1,
+    },
   };
   const everything = (): string =>
-    [...spy.seen, ...exporter.getFinishedSpans().map((s) => JSON.stringify([s.name, s.attributes, s.events, s.status]))].join("\n");
+    [
+      ...spy.seen,
+      ...exporter
+        .getFinishedSpans()
+        .map((s) => JSON.stringify([s.name, s.attributes, s.events, s.status])),
+    ].join("\n");
   return { frame, tracing, exporter, everything };
 }
 
@@ -121,9 +130,8 @@ describe("AC4: an internal call's span is masked before the provider sees it", (
     const { frame, tracing, exporter, everything } = await traced(failing);
 
     await runInFrame(frame, () =>
-      withSpan(
-        { name: "embed", operation: "embeddings", kind: "client", input: SECRET },
-        () => Promise.resolve(),
+      withSpan({ name: "embed", operation: "embeddings", kind: "client", input: SECRET }, () =>
+        Promise.resolve(),
       ),
     );
     await tracing.close();
@@ -174,7 +182,9 @@ describe("AC4: the PII detector's span never holds its text", () => {
 
     expect(everything()).not.toContain(SECRET);
     expect(everything()).not.toContain("write to");
-    const span = exporter.getFinishedSpans().find((s) => s.name === "pii-detector:names-pii-policy");
+    const span = exporter
+      .getFinishedSpans()
+      .find((s) => s.name === "pii-detector:names-pii-policy");
     expect(span?.attributes).toMatchObject({
       "agboss.operation": "pii-detector",
       "agboss.pii.policy": "names-pii-policy",
@@ -189,14 +199,23 @@ describe("AC4: a channel's send is a client span of the step that paused", () =>
   it("channel.<name>.send, under a traced run", async () => {
     resetAsked();
     const exporter = new InMemorySpanExporter();
-    const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    const provider = new BasicTracerProvider({
+      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    });
     const app = await createTestAppWith(ListingApplication, { tracerProvider: provider });
 
-    const paused = await execute(app, managerFlow.start, { orderId: "a", note: "n" }, { threadId: "ch-1" });
+    const paused = await execute(
+      app,
+      managerFlow.start,
+      { orderId: "a", note: "n" },
+      { threadId: "ch-1" },
+    );
     await app.close();
 
     expect(paused.status).toBe(ExecutionStatus.Paused);
-    const send = exporter.getFinishedSpans().find((span) => span.name === "channel.list-manager-channel.send");
+    const send = exporter
+      .getFinishedSpans()
+      .find((span) => span.name === "channel.list-manager-channel.send");
     expect(send?.kind).toBe(SpanKind.CLIENT);
     expect(send?.attributes["agboss.operation"]).toBe("channel");
     const roots = new Set(exporter.getFinishedSpans().map((span) => span.spanContext().traceId));

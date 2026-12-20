@@ -55,7 +55,10 @@ export class ModelFileTranscriber extends FileTranscriber {
         name: "file-transcriber",
         operation: "file-transform",
         kind: "client",
-        safeAttributes: { "agboss.file.media_type": file.mediaType, "agboss.file.bytes": file.bytes.length },
+        safeAttributes: {
+          "agboss.file.media_type": file.mediaType,
+          "agboss.file.bytes": file.bytes.length,
+        },
       },
       async (span) => {
         const result = await (await work()).transcribed(binding, file, options);

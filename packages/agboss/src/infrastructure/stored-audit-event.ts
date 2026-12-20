@@ -1,0 +1,84 @@
+import { z } from "zod";
+import {
+  ExecutionAuditEventKind,
+  IdempotencyRunEventOutcome,
+  HandOverReason,
+  HandOverSite,
+  LeaseTakeoverReason,
+  OutboundCallEventOutcome,
+  type ExecutionAuditEventRecord,
+} from "./execution-audit-log.repository.js";
+import { OutboundCallStatus } from "./outbound-call.repository.js";
+import { parseTraceparent } from "../tracing/w3c-trace-context.js";
+
+const text = z.string();
+const count = z.number();
+
+const eventBase = {
+  occurredAt: text,
+  tenantId: text,
+  rootExecutionId: text,
+  executionId: text,
+  scopeKey: text,
+  token: count,
+  holderInstanceId: text,
+};
+// #1611: the hex `traceparent` only; a value that is none is read as absent, never a refusal of the row
+const traceparent = z
+  .unknown()
+  .optional()
+  .transform((value) => parseTraceparent(value)?.traceparent);
+const auditStep = z.object({ nodeId: text, visitNumber: count, idempotencyKey: text });
+const origin = z.object({ executionId: text, nodeId: text, visitNumber: count });
+
+/** A row of the audit log (#501): who took a lease over, what was handed over, the effects. */
+export const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discriminatedUnion("kind", [
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.Takeover),
+    reason: z.enum(LeaseTakeoverReason),
+    previousHolderInstanceId: text.optional(),
+    previousToken: count.optional(),
+    checkpointId: text.optional(),
+    traceparent: traceparent,
+  }),
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.HandedOver),
+    reason: z.enum(HandOverReason),
+    site: z.enum(HandOverSite),
+    step: auditStep,
+    observedToken: count.optional(),
+    traceparent: traceparent,
+  }),
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.IdempotencyRun),
+    name: text,
+    outcome: z.enum(IdempotencyRunEventOutcome),
+    step: auditStep,
+    writtenToken: count.optional(),
+    replayedFrom: origin.optional(),
+    observedToken: count.optional(),
+  }),
+  z.object({
+    ...eventBase,
+    kind: z.literal(ExecutionAuditEventKind.OutboundCall),
+    name: text,
+    target: text,
+    operation: text,
+    status: z.enum(OutboundCallStatus),
+    attempt: count,
+    outcome: z.enum(OutboundCallEventOutcome),
+    step: auditStep,
+    replayedFrom: origin.optional(),
+    supersededBy: count.optional(),
+    closedLease: z
+      .object({ rootExecutionId: text, leaseExecutionId: text, token: count })
+      .optional(),
+  }),
+]);
+
+/** One audit-log row as a store kept it (parsed JSON), read as the history reads it (#1611: its `traceparent` is the hex or none). */
+export const auditEventRecordOfJson = (value: unknown): ExecutionAuditEventRecord =>
+  StoredAuditEvent.parse(value);

@@ -83,7 +83,10 @@ export class ModelImageRedactor extends FileRedactor {
         name: "file-redactor",
         operation: "file-transform",
         kind: "client",
-        safeAttributes: { "agboss.file.media_type": file.mediaType, "agboss.file.bytes": file.bytes.length },
+        safeAttributes: {
+          "agboss.file.media_type": file.mediaType,
+          "agboss.file.bytes": file.bytes.length,
+        },
       },
       async () => (await work()).redacted(binding, agent, file, options, undefined, log),
     );

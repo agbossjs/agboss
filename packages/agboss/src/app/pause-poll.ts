@@ -93,19 +93,19 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
           safeAttributes: { "agboss.channel": channel.name },
         },
         () =>
-      polling.poll({
-        pauseId: pause.pauseId,
-        input: pause.input,
-        ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
-        ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
-        askedAt: pause.askedAt,
-        ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
-        attempt: pause.pollAttempts ?? 1,
-        ...(pause.lastPolledAt === undefined ? {} : { lastPolledAt: pause.lastPolledAt }),
-        // the frame's own signal: it aborts at the timeout and at the instance's stop
-        signal: currentFrame()?.execution.signal ?? signal,
-      }),
-        ),
+          polling.poll({
+            pauseId: pause.pauseId,
+            input: pause.input,
+            ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
+            ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
+            askedAt: pause.askedAt,
+            ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
+            attempt: pause.pollAttempts ?? 1,
+            ...(pause.lastPolledAt === undefined ? {} : { lastPolledAt: pause.lastPolledAt }),
+            // the frame's own signal: it aborts at the timeout and at the instance's stop
+            signal: currentFrame()?.execution.signal ?? signal,
+          }),
+      ),
     ),
   );
 }
