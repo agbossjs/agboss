@@ -12,6 +12,8 @@ import type { DtoClass } from "../dto/types.js";
 import { toolDtosOf } from "./start-log.js";
 import { newPiiKey } from "../pii/tokens.js";
 import type { AssembledApplication } from "./assemble.js";
+import { variableOfSecretRef } from "../environments/secret.js";
+import type { SecretRef } from "../environments/env-ref.js";
 
 /** The key an instance makes PII tokens with, and whether it is its own (S94). */
 export interface ApplicationPiiKey {
@@ -23,6 +25,11 @@ export interface ApplicationPiiKey {
   readonly isInstanceKey: boolean;
   /** The key `key` rotates from (`@DatabaseStorage({ previousPiiSecret })`): none when not rotating. */
   readonly previousKey?: string;
+  /**
+   * What a summarised field's digest is keyed from (#1689): the `anonymisationSecret`, else the `piiSecret`; none when neither is
+   * named, and no digest is shown.
+   */
+  readonly summaryRoot?: string;
 }
 
 /** The DTOs that may carry a `sensitive` field: the contexts, the workflows' paths and the tools'. */
@@ -47,6 +54,22 @@ const tokenizingOf = (assembled: AssembledApplication): readonly string[] => {
 };
 
 /**
+ * What a summarised field's digest is keyed from (#1689): the `anonymisationSecret`'s value when it names one that is set, else
+ * the application's PII key; none when neither is (no `anonymisationSecret`, and the PII key is the instance's own).
+ */
+function summaryRootOf(
+  named: SecretRef | undefined,
+  env: NodeJS.ProcessEnv,
+  piiKey: string | undefined,
+): string | undefined {
+  const anonymisation = named === undefined ? undefined : env[variableOfSecretRef(named)];
+  return anonymisation === undefined || anonymisation === "" ? piiKey : anonymisation;
+}
+
+const rootOf = (summaryRoot: string | undefined): { readonly summaryRoot?: string } =>
+  summaryRoot === undefined ? {} : { summaryRoot };
+
+/**
  * The application's PII key (#120, #1301): `@DatabaseStorage({ piiSecret })` (and the key it rotates
  * from), the test's key under `testWith` (never in production), else
  * a key of the instance for the logs — unless something tokenizes, which fails the start
@@ -64,11 +87,13 @@ export function applicationPiiKeyOf(
     previousSecret: meta?.previousPiiSecret,
     tokenizing: tokenizingOf(assembled),
   });
+  const summaryRoot = summaryRootOf(meta?.anonymisationSecret, source.env, keys?.key);
   return keys === undefined
-    ? { key: newPiiKey(), isInstanceKey: true }
+    ? { key: newPiiKey(), isInstanceKey: true, ...rootOf(summaryRoot) }
     : {
         key: keys.key,
         isInstanceKey: false,
+        ...rootOf(summaryRoot),
         ...(keys.previousKey === undefined ? {} : { previousKey: keys.previousKey }),
       };
 }
@@ -101,18 +126,22 @@ const unionOf = (sets: readonly PiiPolicySet[]): PiiPolicySet => {
   );
 };
 
+/** What the application's mask is made of: its keys (the digest key of a summarised field, #1689, among them), contexts and clock. */
+export interface ApplicationMaskParts {
+  readonly processEnv: NodeJS.ProcessEnv;
+  readonly fieldKey: string;
+  readonly previousFieldKey?: string | undefined;
+  readonly summaryKey?: Buffer | undefined;
+  readonly contexts: RuntimeContexts;
+  readonly clock?: Clock | undefined;
+}
+
 /** The application's mask (#1130): its own `piiPolicies` at first, the union once workflows are added. */
 export function applicationPiiMaskOf(
   assembled: AssembledApplication,
   application: ApplicationContainer,
   options: ContainerOptions,
-  parts: {
-    readonly processEnv: NodeJS.ProcessEnv;
-    readonly fieldKey: string;
-    readonly previousFieldKey?: string | undefined;
-    readonly contexts: RuntimeContexts;
-    readonly clock?: Clock | undefined;
-  },
+  parts: ApplicationMaskParts,
 ): ApplicationPiiMask {
   const classes = assembled.piiPolicies;
   const created = resolveListed(application, options, classes);
@@ -129,6 +158,7 @@ export function applicationPiiMaskOf(
     contexts: parts.contexts,
     fieldKey: parts.fieldKey,
     previousFieldKey: parts.previousFieldKey,
+    summaryKey: parts.summaryKey,
     ...(parts.clock === undefined ? {} : { clock: parts.clock }),
   });
   const sets: PiiPolicySet[] = [own.observed];
@@ -149,7 +179,7 @@ export function applicationPiiMaskOf(
       if (workflow === undefined) return;
       // its observability set: never less for a workflow's excludes (#1150)
       sets.push(workflow.observed);
-      mask = observabilityMaskOf(unionOf(sets), parts.contexts, parts.clock);
+      mask = observabilityMaskOf(unionOf(sets), parts.contexts, parts.clock, parts.summaryKey);
     },
   };
 }

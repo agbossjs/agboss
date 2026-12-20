@@ -1,7 +1,9 @@
-import { redactedFilesIn } from "../a2a/files/a2a-file-scrub.js";
 import { isWalkable, likeOriginal } from "../dto/plain.js";
 import { displayMask, maskedDtoValue } from "../dto/redact.js";
-import { shownOf } from "./observed-value.js";
+import { observerScopeOf, shownOf } from "./observed-value.js";
+import { parsedJson } from "./parsed-json.js";
+
+export { NO_OBSERVABILITY_MASK } from "./no-observability-mask.js";
 import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
@@ -129,14 +131,6 @@ async function withMaskedMessages(
   return likeOriginal(data, Object.fromEntries(entries));
 }
 
-const parsedJson = (text: string): { readonly value: unknown } | undefined => {
-  try {
-    return { value: JSON.parse(text) as unknown };
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * The text mask of one walk over a value (#1685): one deadline for the whole walk, not one per string. Once it
  * passes, or a detector throws, every string still to mask is `MASK_FAILED` at once — the shape of the value
@@ -191,11 +185,13 @@ export function observabilityMaskOf(
   set: PiiPolicySet,
   contexts?: ObservedContexts,
   clock: Clock = SYSTEM_CLOCK,
+  summaryKey?: Buffer,
 ): ObservabilityMask {
+  const scope = observerScopeOf(summaryKey);
   const text = (line: string): string => set.maskNow(line);
   // a file's bytes are never shown, whatever the policies (#899 §0)
   const walked = async (data: unknown): Promise<{ value: unknown; hasFailed: boolean }> => {
-    const shown = shownOf(data);
+    const shown = shownOf(data, scope());
     if (set.isEmpty) return { value: shown, hasFailed: false };
     const walk = boundedWalk(set, clock);
     try {
@@ -223,7 +219,8 @@ export function observabilityMaskOf(
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     isEmpty: set.isEmpty,
     detectorTimeout: detectorTimeoutOf(set),
-    valueNow: (data) => (set.isEmpty ? shownOf(data) : mappedStrings(shownOf(data), text)),
+    valueNow: (data) =>
+      set.isEmpty ? shownOf(data, scope()) : mappedStrings(shownOf(data, scope()), text),
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);
@@ -232,24 +229,3 @@ export function observabilityMaskOf(
     },
   };
 }
-
-/** A trace attribute's JSON text with its files shown as `redactedFileOf` shows them; unchanged when it holds none. */
-function filesShownInText(text: string): string {
-  const json = parsedJson(text);
-  if (json === undefined) return text;
-  const shown = JSON.stringify(redactedFilesIn(json.value));
-  return shown === JSON.stringify(json.value) ? text : shown;
-}
-
-/**
- * A mask that keeps everything but a file's bytes (a workflow without policies and without an
- * application): those are never shown (#899 §0).
- */
-export const NO_OBSERVABILITY_MASK: ObservabilityMask = {
-  value: (data) => Promise.resolve(shownOf(data)),
-  text: (line) => line,
-  isSyncOnly: true,
-  valueNow: (data) => shownOf(data),
-  traceData: (data) =>
-    Promise.resolve(typeof data === "string" ? filesShownInText(data) : shownOf(data)),
-};

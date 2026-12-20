@@ -100,12 +100,16 @@ line, an observer event and an operator stream show it as its summary in place o
 ```ts no-check: a fragment of a DTO, not a program
 @List(CandleDto, { prompt: "the bars", observability: "summary" })
 candles!: CandleDto[];
-// the record holds: { "$summary": "list", "itemType": "CandleDto", "count": 10080, "bytes": 1048576, "sha256": "…" }
+// the record holds: { "$summary": "list", "itemType": "CandleDto", "count": 10080, "bytes": 1048576, "hmac": "…" }
 ```
 
-`bytes` is the UTF-8 size of the value's JSON and `sha256` its hash, so two runs' fields can be told equal without keeping either. Only the copy an
+`bytes` is the UTF-8 size of the value's canonical JSON (keys in order) and `hmac` its HMAC-SHA256, so two runs' fields of one tenant can be told equal
+without keeping either — and nobody without the key can test a guess at a value (a plain hash of an email or a phone number is a dictionary away). The
+key is HKDF-SHA256 (label `agboss-field-summary-v1`) of the application's `@DatabaseStorage({ anonymisationSecret })`, else its `piiSecret`, never the raw secret;
+the digest covers the tenant too, so the same value in another tenant has another `hmac`. With neither secret there is no `hmac`: the summary is its kind,
+`count` and `bytes` only. A span's attribute carries no `hmac` either (the trace's masks hold no key). Only the copy an
 observer keeps changes: the scope a node reads, the checkpoint, the model's input, a stored output, an A2A task and a channel's request keep the field
-whole, so a downstream node reads every bar. A field that is also `sensitive` is masked, never summarised, and a summary of DTOs is made from their masked copy (a `sensitive` field inside is its placeholder), so neither the count, the bytes nor the hash tells of a value a mask hides. It works on
+whole, so a downstream node reads every bar. A field that is also `sensitive` is masked, never summarised — no `bytes`, no `count`, no `hmac`, for a length leaks too — and a summary of DTOs is made from their masked copy (a `sensitive` field inside is its placeholder), so neither the count, the bytes nor the hash tells of a value a mask hides. It works on
 `@List`, `@Text` and nested fields, at any depth, in a list or beside a `oneOf`.
 
 ## The store: `ExecutionHistoryRepository`

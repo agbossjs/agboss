@@ -1,6 +1,7 @@
 import { fieldsOf } from "./metadata.js";
 import { isDtoOrPlainObject, isWalkable, likeOriginal } from "./plain.js";
 import { displayMask, maskedDtoValue } from "./redact.js";
+import type { SummaryScope } from "./summary-value.js";
 import type { DtoClass } from "./types.js";
 
 /**
@@ -29,8 +30,8 @@ function summaryBelow(dto: DtoClass, seen: Set<DtoClass>): boolean {
  * also summarised only a placeholder); a copy: a hydrated value keeps its prototype and the original is never changed.
  * Anything but an object stays.
  */
-export const summarisedDto = (dto: DtoClass, value: unknown): unknown =>
-  maskedDtoValue(dto, value, displayMask, undefined, true);
+export const summarisedDto = (dto: DtoClass, value: unknown, scope: SummaryScope): unknown =>
+  maskedDtoValue(dto, value, displayMask, undefined, scope);
 
 /** The class of a hydrated DTO (#1288): its prototype's `constructor`, when the prototype is marked as a DTO's. */
 function dtoClassOf(value: Record<string, unknown>): DtoClass | undefined {
@@ -43,13 +44,14 @@ function dtoClassOf(value: Record<string, unknown>): DtoClass | undefined {
 /** A hydrated DTO's entries and every other walkable object's, each walked: what an object holds may be a DTO of its own. */
 function walkedEntries(
   data: Record<string, unknown>,
+  scope: SummaryScope,
   seen: WeakSet<object>,
 ): Record<string, unknown> {
   seen.add(data);
   return likeOriginal(
     data,
     Object.fromEntries(
-      Object.entries(data).map(([key, item]) => [key, summarisedForObservers(item, seen)]),
+      Object.entries(data).map(([key, item]) => [key, summarisedForObservers(item, scope, seen)]),
     ),
   );
 }
@@ -60,15 +62,19 @@ function walkedEntries(
  * classes say which fields are heavy, with no wiring by the caller. A copy: the run's values are never changed. What is no DTO
  * (a plain value of the stored record, a message, a file) passes through for the walks that mask it.
  */
-export function summarisedForObservers(data: unknown, seen = new WeakSet<object>()): unknown {
+export function summarisedForObservers(
+  data: unknown,
+  scope: SummaryScope,
+  seen = new WeakSet<object>(),
+): unknown {
   if (typeof data !== "object" || data === null || seen.has(data)) return data;
   if (Array.isArray(data)) {
     seen.add(data);
-    return (data as readonly unknown[]).map((item) => summarisedForObservers(item, seen));
+    return (data as readonly unknown[]).map((item) => summarisedForObservers(item, scope, seen));
   }
   if (!isWalkable(data) || !isDtoOrPlainObject(data)) return data;
   const dto = dtoClassOf(data);
   return dto !== undefined && hasSummaryFields(dto)
-    ? summarisedDto(dto, data)
-    : walkedEntries(data, seen);
+    ? summarisedDto(dto, data, scope)
+    : walkedEntries(data, scope, seen);
 }

@@ -266,7 +266,12 @@ describe("#1301b: the application's key from the storage", () => {
       env: { PII_STORAGE_SECRET: NEW, PII_STORAGE_PREVIOUS: OLD },
     });
 
-    expect(keys).toEqual({ key: NEW, isInstanceKey: false, previousKey: OLD });
+    expect(keys).toEqual({
+      key: NEW,
+      isInstanceKey: false,
+      summaryRoot: NEW,
+      previousKey: OLD,
+    });
   });
 
   it("an optional previous key unset: no previous key; a required piiSecret unset fails naming the variable", async () => {
@@ -276,6 +281,7 @@ describe("#1301b: the application's key from the storage", () => {
     expect(applicationPiiKeyOf(assembled, { env })).toEqual({
       key: NEW,
       isInstanceKey: false,
+      summaryRoot: NEW,
     });
     expect(() => applicationPiiKeyOf(assembled, { env: {} })).toThrow(
       "@DatabaseStorage({ piiSecret }) has no value — PII_STORAGE_SECRET is not set",
@@ -293,6 +299,7 @@ describe("#1301b: the application's key from the storage", () => {
     ).toEqual({
       key: TEST_PSEUDONYM_KEY,
       isInstanceKey: false,
+      summaryRoot: TEST_PSEUDONYM_KEY,
       previousKey: TEST_PREVIOUS_PSEUDONYM_KEY,
     });
   });
@@ -366,6 +373,7 @@ describe("#1301b: [pii.secret-required]", () => {
     expect(applicationPiiKeyOf(assembled, { ...source, env: {} })).toEqual({
       key: TEST_PSEUDONYM_KEY,
       isInstanceKey: false,
+      summaryRoot: TEST_PSEUDONYM_KEY,
     });
     expect(() =>
       applicationPiiKeyOf(assembled, { ...source, env: { NODE_ENV: "production" } }),

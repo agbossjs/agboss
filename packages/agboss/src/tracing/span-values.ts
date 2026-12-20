@@ -41,13 +41,16 @@ export async function maskedAttributes(
   return shown;
 }
 
+/** A span carries no digest of a heavy field (its masks hold no key): its kind, count and bytes only. */
+const NO_DIGEST = { key: undefined, tenantId: "" } as const;
+
 /** A value as the text a backend shows; one that cannot be written shows as such, never as itself. */
 export function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   try {
     // `JSON.stringify(undefined)` is undefined at run time, whatever its type says
     // a hydrated DTO of the run shows its heavy fields as their summary (#1689): the text is written from the copy
-    const written: unknown = JSON.stringify(summarisedForObservers(value));
+    const written: unknown = JSON.stringify(summarisedForObservers(value, NO_DIGEST));
     return typeof written === "string" ? written : "";
   } catch {
     return "[unserializable]";

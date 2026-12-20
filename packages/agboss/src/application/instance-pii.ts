@@ -15,6 +15,7 @@ import {
   type ApplicationPiiKey,
   type ApplicationPiiMask,
 } from "./application-pii.js";
+import { summaryKeyOf } from "../pii/key-hierarchy.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
 
@@ -61,7 +62,8 @@ export function instancePiiOf(
   });
   const { processEnv, contexts, clock } = sources;
   const { key: fieldKey, previousKey: previousFieldKey } = piiKey;
-  const piiParts = { processEnv, fieldKey, previousFieldKey, contexts, clock };
+  const summaryKey = summaryKeyOf(piiKey.summaryRoot);
+  const piiParts = { processEnv, fieldKey, previousFieldKey, summaryKey, contexts, clock };
   const mask = applicationPiiMaskOf(assembled, shared, sources.container, piiParts);
   const text = (message: string): string => mask.text(message);
   const logs = new LogPipeline();

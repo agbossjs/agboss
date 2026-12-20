@@ -1,16 +1,17 @@
 /**
  * #1689 AC5: `{ observability: "summary" }` on a heavy DTO field. A week of minute bars reaches every node whole — the scope, the
  * checkpoint, the action's input — while the execution history, a span, a log line and an observer's value show the field as
- * `{ $summary, itemType, count, bytes, sha256 }`. The projection is made on a copy: nothing the run holds changes.
+ * `{ $summary, itemType, count, bytes, hmac }`. The projection is made on a copy: nothing the run holds changes.
  */
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { DTO_PROTOTYPE } from "../../src/dto/metadata.js";
 import { Float, List, Text } from "../../src/dto/index.js";
 import { maskedDtoValue, displayMask } from "../../src/dto/redact.js";
 import { hasSummaryFields, summarisedDto, summarisedForObservers } from "../../src/dto/summary.js";
-import { summaryOf } from "../../src/dto/summary-value.js";
+import { canonicalJsonOf, summaryOf, type SummaryScope } from "../../src/dto/summary-value.js";
+import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
 import { fieldsOf } from "../../src/dto/metadata.js";
 import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { PiiAction } from "../../src/index.js";
@@ -35,8 +36,19 @@ const candles = (): CandleDto[] =>
     v: 1_000 + (minute % 29),
   }));
 
-const sha = (value: unknown): string =>
-  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/** The key of a test's summaries and the scope they are made under: tenant `t-1` unless a test says. */
+const KEY = purposeKeyOf("test-root", PiiKeyPurpose.FieldSummary);
+const scopeOf = (tenantId = "t-1", key: Buffer | undefined = KEY): SummaryScope => ({
+  key,
+  tenantId,
+});
+const SCOPE = scopeOf();
+
+/** What the digest of `value` is: HMAC-SHA256 of the tenant-scoped canonical JSON, under the derived key. */
+const hmacOf = (value: unknown, tenantId = "t-1"): string =>
+  createHmac("sha256", KEY)
+    .update(`agboss:summary:v1\0${tenantId}\0${canonicalJsonOf(value)}`)
+    .digest("hex");
 
 const fieldOf = (name: string) => {
   const field = fieldsOf(CandleSeriesDto).find((one) => one.name === name);
@@ -49,32 +61,34 @@ describe("#1689 AC5: the summary of a field", () => {
     const bars = candles();
     const json = JSON.stringify(bars);
 
-    const summary = summaryOf(fieldOf("candles"), bars);
+    const summary = summaryOf(fieldOf("candles"), bars, SCOPE);
 
     expect(summary).toEqual({
       $summary: "list",
       itemType: "CandleDto",
       count: 10_080,
       bytes: Buffer.byteLength(json),
-      sha256: sha(bars),
+      hmac: hmacOf(bars),
     });
     expect(summary.bytes).toBeGreaterThan(300_000);
   });
 
   it("a text and an object: no count, bytes counted as UTF-8; the same value has the same hash", () => {
-    const text = summaryOf(fieldOf("symbol"), "Привет");
-    const object = summaryOf(fieldOf("note"), { a: 1 });
+    const text = summaryOf(fieldOf("symbol"), "Привет", SCOPE);
+    const object = summaryOf(fieldOf("note"), { a: 1 }, SCOPE);
 
     expect(text).toEqual({
       $summary: "text",
       bytes: Buffer.byteLength('"Привет"'),
-      sha256: sha("Привет"),
+      hmac: hmacOf("Привет"),
     });
     expect(object).toMatchObject({ $summary: "object", bytes: 7 });
     expect(object).not.toHaveProperty("count");
-    expect(summaryOf(fieldOf("candles"), [1])).toEqual(summaryOf(fieldOf("candles"), [1]));
-    expect(summaryOf(fieldOf("candles"), [1]).sha256).not.toBe(
-      summaryOf(fieldOf("candles"), [2]).sha256,
+    expect(summaryOf(fieldOf("candles"), [1], SCOPE)).toEqual(
+      summaryOf(fieldOf("candles"), [1], SCOPE),
+    );
+    expect(summaryOf(fieldOf("candles"), [1], SCOPE).hmac).not.toBe(
+      summaryOf(fieldOf("candles"), [2], SCOPE).hmac,
     );
   });
 
@@ -86,12 +100,12 @@ describe("#1689 AC5: the summary of a field", () => {
     const [field] = fieldsOf(Series);
     if (field === undefined) throw new Error("field");
 
-    expect(summaryOf(field, [1.5, 2])).toMatchObject({
+    expect(summaryOf(field, [1.5, 2], SCOPE)).toMatchObject({
       $summary: "list",
       itemType: "decimal",
       count: 2,
     });
-    expect(summaryOf(field, undefined)).toMatchObject({ $summary: "object", bytes: 4 });
+    expect(summaryOf(field, undefined, SCOPE)).toMatchObject({ $summary: "object", bytes: 4 });
   });
 
   it("hasSummaryFields: a DTO with a marked field, one that nests such a DTO, none else; a cycle is walked once", () => {
@@ -120,7 +134,7 @@ describe("#1689 AC5: summarisedDto and summarisedForObservers work on a copy", (
   it("shows the marked field as its summary and every other field whole; the original keeps its bars", () => {
     const original = series();
 
-    const shown = summarisedDto(CandleSeriesDto, original) as Record<string, unknown>;
+    const shown = summarisedDto(CandleSeriesDto, original, SCOPE) as Record<string, unknown>;
 
     expect(shown).toMatchObject({
       symbol: "BTCUSDT",
@@ -138,7 +152,10 @@ describe("#1689 AC5: summarisedDto and summarisedForObservers work on a copy", (
       configurable: true,
     });
 
-    const shown = summarisedForObservers({ run: { series: hydrated }, list: [hydrated] }) as {
+    const shown = summarisedForObservers(
+      { run: { series: hydrated }, list: [hydrated] },
+      SCOPE,
+    ) as {
       run: { series: object };
       list: object[];
     };
@@ -154,7 +171,10 @@ describe("#1689 AC5: summarisedDto and summarisedForObservers work on a copy", (
     const cycle: Record<string, unknown> = { a: 1 };
     cycle.self = cycle;
 
-    const shown = summarisedForObservers({ when, text: "x", nested: { n: [1, 2] }, cycle }) as {
+    const shown = summarisedForObservers(
+      { when, text: "x", nested: { n: [1, 2] }, cycle },
+      SCOPE,
+    ) as {
       when: Date;
       cycle: { a: number; self: unknown };
     };
@@ -162,8 +182,8 @@ describe("#1689 AC5: summarisedDto and summarisedForObservers work on a copy", (
     expect(shown.when).toBe(when);
     expect(shown).toMatchObject({ text: "x", nested: { n: [1, 2] } });
     expect(shown.cycle.a).toBe(1);
-    expect(summarisedForObservers("text")).toBe("text");
-    expect(summarisedForObservers(null)).toBeNull();
+    expect(summarisedForObservers("text", SCOPE)).toBe("text");
+    expect(summarisedForObservers(null, SCOPE)).toBeNull();
   });
 
   it("a span's text is written from the copy: a hydrated series is its summary, not a megabyte", () => {
@@ -211,7 +231,7 @@ describe("#1689 AC5: where the summary is, and is not, applied", () => {
   });
 
   it("an observer's copy: sensitive wins over summary (the hash of a secret is never shown), the rest is summarised", () => {
-    const shown = maskedDtoValue(Secret, value, displayMask, undefined, true) as Record<
+    const shown = maskedDtoValue(Secret, value, displayMask, undefined, SCOPE) as Record<
       string,
       unknown
     >;
@@ -226,7 +246,7 @@ describe("#1689 AC5: where the summary is, and is not, applied", () => {
     const dtos = new Map<string, new () => object>([["Secret", Secret]]);
     const record = { calls: [{ input: { x: value }, status: "ok" }], other: { prices: [9] } };
 
-    const shown = maskedSensitiveValue(dtos, record, displayMask, true) as {
+    const shown = maskedSensitiveValue(dtos, record, displayMask, SCOPE) as {
       calls: [{ input: { x: { prices: unknown } } }];
       other: { prices: number[] };
     };
@@ -266,7 +286,12 @@ describe("#1689 AC5: a week of minute bars through a workflow", () => {
       series: {
         symbol: "BTCUSDT",
         note: "keep me",
-        candles: { $summary: "list", itemType: "CandleDto", count: 10_080, sha256: sha(bars) },
+        candles: {
+          $summary: "list",
+          itemType: "CandleDto",
+          count: 10_080,
+          hmac: expect.stringMatching(/^[0-9a-f]{64}$/u),
+        },
       },
     });
     // the scope's copy of the series and the action's call hold it as a summary too
@@ -290,13 +315,13 @@ describe("#1689 AC5: a week of minute bars through a workflow", () => {
     const [one, two, three] = await Promise.all(
       [first, second, third].map(async (run) => {
         const record = await history.findByTenantIdAndExecutionId("default", run.executionId);
-        return (record?.input as { series: { candles: { sha256: string; count: number } } }).series
+        return (record?.input as { series: { candles: { hmac: string; count: number } } }).series
           .candles;
       }),
     );
 
-    expect(one?.sha256).toBe(two?.sha256);
-    expect(three?.sha256).not.toBe(one?.sha256);
+    expect(one?.hmac).toBe(two?.hmac);
+    expect(three?.hmac).not.toBe(one?.hmac);
     expect(three?.count).toBe(10_079);
   });
 });
@@ -330,26 +355,26 @@ describe("#1689 AC5 (security): the summary never carries what a mask hides", ()
   };
 
   it("a field that is sensitive and summarised shows the mask, on a live value and on a stored one, never a hash", () => {
-    const live = summarisedForObservers(hydrated(Vault, { token: "s3cret" }));
-    const stored = maskedDtoValue(Vault, { token: "s3cret" }, displayMask, undefined, true);
+    const live = summarisedForObservers(hydrated(Vault, { token: "s3cret" }), SCOPE);
+    const stored = maskedDtoValue(Vault, { token: "s3cret" }, displayMask, undefined, SCOPE);
 
     expect(live).toEqual({ token: "<token>" });
     expect(stored).toEqual({ token: "<token>" });
-    expect(JSON.stringify([live, stored])).not.toContain(sha("s3cret"));
+    expect(JSON.stringify([live, stored])).not.toContain(hmacOf("s3cret"));
     expect(JSON.stringify([live, stored])).not.toContain("$summary");
   });
 
   it("a list of DTOs with a sensitive field is summarised from the masked copy: only that value changing leaves the hash alone", () => {
-    const one = maskedDtoValue(Book, book("acct-AAA"), displayMask, undefined, true) as {
+    const one = maskedDtoValue(Book, book("acct-AAA"), displayMask, undefined, SCOPE) as {
       orders: Record<string, unknown>;
     };
-    const two = maskedDtoValue(Book, book("acct-BBB"), displayMask, undefined, true) as {
+    const two = maskedDtoValue(Book, book("acct-BBB"), displayMask, undefined, SCOPE) as {
       orders: Record<string, unknown>;
     };
-    const liveOne = summarisedForObservers(hydrated(Book, book("acct-AAA"))) as {
+    const liveOne = summarisedForObservers(hydrated(Book, book("acct-AAA")), SCOPE) as {
       orders: Record<string, unknown>;
     };
-    const liveTwo = summarisedForObservers(hydrated(Book, book("acct-BBB"))) as {
+    const liveTwo = summarisedForObservers(hydrated(Book, book("acct-BBB")), SCOPE) as {
       orders: Record<string, unknown>;
     };
 
@@ -363,9 +388,9 @@ describe("#1689 AC5 (security): the summary never carries what a mask hides", ()
       { orders: [{ account: "acct-AAA", amount: 9 }] },
       displayMask,
       undefined,
-      true,
-    ) as { orders: { sha256: string } };
-    expect(other.orders.sha256).not.toBe((one.orders as { sha256: string }).sha256);
+      SCOPE,
+    ) as { orders: { hmac: string } };
+    expect(other.orders.hmac).not.toBe((one.orders as { hmac: string }).hmac);
     expect(JSON.stringify([one, liveOne])).not.toContain("acct-");
   });
 

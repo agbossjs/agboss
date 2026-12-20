@@ -11,10 +11,11 @@ import type { RecordedState } from "./execution-history.js";
 export const finishPartOf = (
   deps: AppDeps,
   values: RecordedState,
+  tenantId: string,
 ): Partial<Pick<ExecutionHistoryRecord, "finish" | "output">> =>
   values.finish === ""
     ? {}
     : {
         finish: nodeRecordIn(deps, values.finish),
-        output: historyOutputOf(deps, values.finish, values.output),
+        output: historyOutputOf(deps, values.finish, values.output, tenantId),
       };

@@ -2953,6 +2953,7 @@ export enum PiiKeyPurpose {
     ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
     CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
     ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
+    FieldSummary = "agboss-field-summary-v1",
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",

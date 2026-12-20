@@ -33,6 +33,8 @@ export enum PiiKeyPurpose {
   ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
   /** What seals an operator's directive on its tree's fence row (#1529): AES-256-GCM, for as long as it is pending. */
   SteerSeal = "agboss/pii/steer-seal/v1",
+  /** What a summarised field's digest is made with (#1689): HMAC-SHA256 under it, bound to the tenant, never the raw secret. */
+  FieldSummary = "agboss-field-summary-v1",
   /** What seals a queued root's payload — its input and contexts — in the root queue until a worker claims it (#1614): AES-256-GCM. */
   RootQueueSeal = "agboss/pii/root-queue-seal/v1",
 }
@@ -45,6 +47,10 @@ const KEY_BYTES = 32;
 /** The key of one purpose under `root`: HKDF-SHA256, 32 bytes. Derived on every use, never kept. */
 export const purposeKeyOf = (root: string, purpose: PiiKeyPurpose): Buffer =>
   Buffer.from(hkdfSync("sha256", root, SALT, purpose, KEY_BYTES));
+
+/** The key a summarised field's digest is made under (#1689), derived from `root` (`anonymisationSecret`, else `piiSecret`); none without one. */
+export const summaryKeyOf = (root: string | undefined): Buffer | undefined =>
+  root === undefined ? undefined : purposeKeyOf(root, PiiKeyPurpose.FieldSummary);
 
 /** The HMAC-SHA256 of `text` under the key of `purpose` below `root`, in hex. */
 export const purposeDigestOf = (root: string, purpose: PiiKeyPurpose, text: string): string =>
