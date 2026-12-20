@@ -147,11 +147,33 @@ describe("#1708 the JSON-Schema generator", () => {
   });
 });
 
+/** Spies on the two ways the generator could allocate a count of items: `repeat` and `Array.from({ length })`. */
+function spyOnAllocations() {
+  const counts: number[] = [];
+  const repeat = String.prototype.repeat;
+  const from = Array.from.bind(Array) as (...args: unknown[]) => unknown[];
+  vi.spyOn(String.prototype, "repeat").mockImplementation(function (this: string, count?: number) {
+    counts.push(Number(count));
+    return repeat.call(this, count);
+  });
+  vi.spyOn(Array, "from").mockImplementation(((...args: unknown[]) => {
+    const length = (args[0] as { length?: unknown } | null)?.length;
+    if (typeof length === "number") counts.push(length);
+    return from(...args);
+  }) as never);
+  return {
+    expectNoneAbove: (bound: number) => {
+      // refused before any allocation: no count above the bound was ever asked for
+      expect(counts.filter((count) => !(count <= bound))).toEqual([]);
+    },
+  };
+}
+
 describe("#1708 a schema of a remote server cannot make a dry run allocate without bound", () => {
   const of = (schema: object, bound = BOUND) => synthesizedFromJsonSchema(schema, NOW, bound);
 
   it("refuses a huge minLength, naming the keyword, before it allocates", () => {
-    const started = performance.now();
+    const allocations = spyOnAllocations();
 
     expect(of({ type: "string", minLength: 1e9 })).toEqual({
       keyword: "minLength",
@@ -161,7 +183,7 @@ describe("#1708 a schema of a remote server cannot make a dry run allocate witho
       keyword: "minLength",
       isTooLarge: true,
     });
-    expect(performance.now() - started).toBeLessThan(250);
+    allocations.expectNoneAbove(BOUND);
   });
 
   it("refuses minItems that multiply through nesting", () => {
@@ -174,10 +196,10 @@ describe("#1708 a schema of a remote server cannot make a dry run allocate witho
         items: { type: "array", minItems: 1e4, items: { type: "string" } },
       },
     };
-    const started = performance.now();
+    const allocations = spyOnAllocations();
 
     expect(of(nested)).toEqual({ keyword: "minItems", isTooLarge: true });
-    expect(performance.now() - started).toBeLessThan(250);
+    allocations.expectNoneAbove(BOUND);
   });
 
   it("refuses a huge minItems of a scalar, and a huge object of required properties", () => {
