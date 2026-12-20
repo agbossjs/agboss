@@ -136,6 +136,9 @@ describe("#1614 AC5: agboss dev --role", () => {
       "worker",
     ]);
     expect(() => roleOption(of("boss"))).toThrow(/all, ingress, api, worker.*"boss"/);
+    expect(() => roleOption(of("boss"))).toThrow(
+      expect.objectContaining({ code: "usage.option-value" }),
+    );
   });
 });
 
@@ -158,5 +161,16 @@ describe("#1614 AC5: the instance of agboss dev", () => {
     );
     await ephemeral.close();
     expect(open()).toBe(before);
+  });
+
+  it("AC5: reads the profile the call selected: one the application has none of is refused by name", async () => {
+    const cwd = project();
+
+    await expect(
+      startedInstance(
+        contextOf(cwd, { application: APP, profile: "staging", ephemeral: true }),
+        ExecutionRole.Api,
+      ),
+    ).rejects.toThrow(/no profile "staging"/);
   });
 });
