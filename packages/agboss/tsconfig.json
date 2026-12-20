@@ -66,6 +66,7 @@
     "vitest.mutation-holdout.config.ts",
     "vitest.mutation-storage-compression.config.ts",
     "vitest.mutation-anthropic.config.ts",
+    "vitest.mutation-cloud-auth.config.ts",
     "vitest.mutation-replay.config.ts",
     "vitest.mutation-shadow.config.ts",
     "vitest.mutation-gemini.config.ts",
