@@ -134,6 +134,31 @@ describe("AC6: JSON-RPC framing", () => {
     ]);
   });
 
+  it("AC6: a number id too large for a double (1e400, -1e400) parses as an infinity and is no id: refused, nothing runs", async () => {
+    let ran = 0;
+    const replies = await lines(
+      ['{"jsonrpc":"2.0","method":"x","id":1e400}', '{"jsonrpc":"2.0","method":"x","id":-1e400}'],
+      () => {
+        ran += 1;
+        return Promise.resolve({});
+      },
+    );
+
+    expect(replies).toEqual([
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: INVALID_REQUEST, message: "invalid request: id is a string or a number" },
+      },
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: INVALID_REQUEST, message: "invalid request: id is a string or a number" },
+      },
+    ]);
+    expect(ran).toBe(0);
+  });
+
   it("AC6: a string id and a number id are echoed with the result; blank lines are skipped; a padded line is read", async () => {
     const replies = await lines(
       [
@@ -248,6 +273,12 @@ describe("AC6: the tools read from a command", () => {
       "agboss_group_ui",
       "agboss_long_name",
       "agboss_paid",
+    ]);
+  });
+
+  it("AC6: chat is never a tool, even when its spec forgets to say it needs a terminal (the second guard)", () => {
+    expect(toolSchemasOf({ chat: leaf(), check: leaf() }).map((one) => one.name)).toEqual([
+      "agboss_check",
     ]);
   });
 

@@ -153,6 +153,18 @@ describe("AC4: the names of a provenance line are tool names", () => {
     expect(() => provenanceOf(line(name))).toThrowError(/no tool name/);
   });
 
+  it.each([
+    [["get-pet-tool"], '["get-pet-tool"]'],
+    [{ name: "get-pet-tool" }, '{"name":"get-pet-tool"}'],
+  ])(
+    "AC4: a name that only reads as a tool name once made text (%j) is no tool name: refused",
+    (name, shown) => {
+      expect(() => provenanceOf(line(name))).toThrowError(
+        `the @agboss-openapi line names an operation ${shown}, which is no tool name`,
+      );
+    },
+  );
+
   it("AC4: a name that is no text is refused too; get-pet-tool and a-1-tool are tool names", () => {
     expect(() => provenanceOf(line(5))).toThrowError(/names an operation 5, which is no tool name/);
     expect(provenanceOf(line("get-pet-tool"))?.operations[0]?.name).toBe("get-pet-tool");
@@ -311,6 +323,28 @@ describe("AC4: the options a person put on a tool", () => {
       ["$guard"],
       ["guard"],
     ]);
+  });
+
+  it("AC4: only an import declaration is an import: a re-export of the module before it is not joined, the import is", () => {
+    const kept = [{ key: "a", property: "a: one", imports: [{ module: "m", name: "one" }] }];
+    const generated = written("", 'export { z } from "m";\nimport { zero } from "m";');
+
+    const next = withToolOptions(FILE, generated, kept);
+
+    expect(next).toContain('export { z } from "m";\nimport { zero, one } from "m";');
+    expect(next).not.toContain('import { one } from "m";');
+  });
+
+  it("AC4: an import whose module is no string (a parse error) names no module: nothing of it is carried", () => {
+    const kept = keptToolOptions(
+      FILE,
+      written(
+        "  approval: Broken,\n  maxResultSize: fine(),\n",
+        'import { Broken } from broken;\nimport { fine } from "f";',
+      ),
+    );
+
+    expect(kept.map((one) => one.imports)).toEqual([[], [{ module: "f", name: "fine" }]]);
   });
 
   it("AC4: an @Tool whose argument is no object literal (a variable, a call, nothing) has no options to keep or to put back", () => {

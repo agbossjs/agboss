@@ -80,7 +80,7 @@ function readLine(text: string): Provenance | undefined {
 export function provenanceOf(text: string): Provenance | undefined {
   const provenance = readLine(text);
   const bad = provenance?.operations.find(
-    (one) => !TOOL_NAME.test(String((one as { name?: string | number }).name)),
+    (one) => typeof (one as { name?: unknown }).name !== "string" || !TOOL_NAME.test(one.name),
   );
   if (bad !== undefined)
     throw new ScaffoldUsageError(

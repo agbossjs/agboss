@@ -9,7 +9,14 @@ import type { OptionSpec } from "../cli/options.js";
  */
 
 /** A command that never returns on its own (a server or a watcher) or needs a terminal: no tool. */
-const LONG_LIVED: ReadonlySet<string> = new Set(["dev", "studio", "mcp-cli", "eval ui", "hub ui"]);
+const LONG_LIVED: ReadonlySet<string> = new Set([
+  "chat",
+  "dev",
+  "studio",
+  "mcp-cli",
+  "eval ui",
+  "hub ui",
+]);
 
 /**
  * Commands that stay in a `--read-only` server although they can write: `test` records cassettes (a model call,

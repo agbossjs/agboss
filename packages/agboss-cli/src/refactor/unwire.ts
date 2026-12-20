@@ -105,7 +105,6 @@ function importSpanOf(
   statement: ts.ImportDeclaration,
   name: string,
 ): readonly [number, number] | undefined {
-  // a statement that is no import has no import clause, so none of it is read as one
   const { name: defaultName, namedBindings } = statement.importClause ?? {};
   if (namedBindings === undefined || !ts.isNamedImports(namedBindings)) return undefined;
   const { elements } = namedBindings;
@@ -121,9 +120,10 @@ function importSpanOf(
 export function withoutUnusedImport(file: string, text: string, name: string): string {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   if (isMentioned(source, name)) return text;
-  const spans = source.statements.map((statement) =>
-    importSpanOf(text, statement as ts.ImportDeclaration, name),
-  );
+  // Stryker disable next-line MethodExpression: equivalent — only an import declaration has an import clause, so importSpanOf finds no span in any other statement
+  const spans = source.statements
+    .filter(ts.isImportDeclaration)
+    .map((statement) => importSpanOf(text, statement, name));
   const span = spans.find((one) => one !== undefined);
   return span === undefined ? text : `${text.slice(0, span[0])}${text.slice(span[1])}`;
 }

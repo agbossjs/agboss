@@ -50,17 +50,26 @@ function keyOf(property: ts.ObjectLiteralElementLike): string | undefined {
     : undefined;
 }
 
-/** The named imports of a file: each name with its module. A statement that is no import has no import clause, so it has none. */
+/** The module an import names: its string; an import whose specifier is no string (a parse error) names none. */
+function moduleOf(statement: ts.ImportDeclaration): string | undefined {
+  return ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
+}
+
+/** The import declarations of a file. */
+function importsOf(source: ts.SourceFile): readonly ts.ImportDeclaration[] {
+  return source.statements.filter(ts.isImportDeclaration);
+}
+
+/** The named imports of a file: each name with its module. */
 function namedImports(source: ts.SourceFile): readonly KeptImport[] {
-  return source.statements.flatMap((statement) => {
-    const { importClause, moduleSpecifier } = statement as ts.ImportDeclaration;
-    const bindings = importClause?.namedBindings;
-    const elements = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements : [];
-    return elements.map((one) => ({
-      module: (moduleSpecifier as ts.StringLiteral).text,
-      name: one.name.text,
-    }));
-  });
+  return importsOf(source)
+    .flatMap((statement) => {
+      const bindings = statement.importClause?.namedBindings;
+      const elements =
+        bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements : [];
+      return elements.map((one) => ({ module: moduleOf(statement), name: one.name.text }));
+    })
+    .filter((one): one is KeptImport => one.module !== undefined);
 }
 
 /** Whether a text writes `name` as a word: where the kept property uses a name it imports. */
@@ -98,12 +107,7 @@ function importEdits(
   const modules = [...new Set(missing.map((one) => one.module))];
   return modules.map((module) => {
     const names = missing.filter((one) => one.module === module).map((one) => one.name);
-    const existing = source.statements.find(
-      (statement) =>
-        (statement as { moduleSpecifier?: ts.Node }).moduleSpecifier
-          ?.getText(source)
-          .slice(1, -1) === module,
-    ) as ts.ImportDeclaration | undefined;
+    const existing = importsOf(source).find((statement) => moduleOf(statement) === module);
     const bindings = existing?.importClause?.namedBindings;
     const last =
       bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements.at(-1) : undefined;

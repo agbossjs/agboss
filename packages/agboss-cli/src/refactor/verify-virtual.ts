@@ -91,6 +91,7 @@ export async function verifyVirtualProject(
         },
       );
   } finally {
-    rmSync(made ? join(root, ".agboss") : stage, { recursive: true });
+    // force: a stage already gone must not mask the error the try threw
+    rmSync(made ? join(root, ".agboss") : stage, { recursive: true, force: true });
   }
 }

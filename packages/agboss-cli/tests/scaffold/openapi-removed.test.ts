@@ -1,5 +1,5 @@
 /** #1625 AC4, the security review: `--sync` deletes the files of the tools a document dropped, at the paths the generator makes, nothing else. */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ScaffoldUsageError } from "../../src/scaffold/errors.js";
@@ -73,4 +73,55 @@ describe("AC4: what --sync deletes", () => {
       expect(existsSync(join(root, "victim.tool.ts"))).toBe(true);
     },
   );
+});
+
+describe("AC4: nothing outside the project is deleted, whatever the project's test config says", () => {
+  /** A project in a folder of its own, so that `..` from it is this test's folder too. */
+  function project(prefix: string, include: string): { root: string; outer: string } {
+    const outer = freshRoot(prefix);
+    const root = join(outer, "project");
+    mkdirSync(root);
+    writeFiles(root, {
+      "vitest.config.ts": `export default { test: { include: [${JSON.stringify(include)}] } };\n`,
+      "src/tools/gone.tool.ts": "",
+    });
+    return { root, outer };
+  }
+
+  it("AC4: a test config that looks in ../shared puts the test there: the sync is refused and the shared test stays", () => {
+    const { root, outer } = project("removed-shared", "../shared/**/*.test.ts");
+    writeFiles(outer, { "shared/tools/gone.tool.test.ts": "S" });
+
+    expect(() => removedFiles(root, "src", diff(["gone-tool"]))).toThrowError(
+      '"../shared/tools/gone.tool.test.ts" is not a file inside the project: nothing is synced',
+    );
+    expect(existsSync(join(outer, "shared/tools/gone.tool.test.ts"))).toBe(true);
+  });
+
+  it("AC4: a test config that looks under an absolute folder is refused the same way", () => {
+    const { root } = project("removed-absolute", "/abs/**/*.test.ts");
+    writeFiles(root, { "abs/tools/gone.tool.test.ts": "A" });
+
+    expect(() => removedFiles(root, "src", diff(["gone-tool"]))).toThrowError(
+      '"/abs/tools/gone.tool.test.ts" is not a file inside the project: nothing is synced',
+    );
+  });
+
+  it("AC4: a test config whose folder climbs out with a backslash (..\\shared) is refused too", () => {
+    const { root } = project("removed-backslash", "..\\shared/**/*.test.ts");
+    writeFiles(root, { "..\\shared/tools/gone.tool.test.ts": "B" });
+
+    expect(() => removedFiles(root, "src", diff(["gone-tool"]))).toThrowError(
+      /is not a file inside the project: nothing is synced/,
+    );
+  });
+
+  it("AC4: a folder written from the disk's root (/src) is no folder the generator writes in", () => {
+    const root = freshRoot("removed-leading-slash");
+    writeFiles(root, { "src/tools/gone.tool.ts": "" });
+
+    expect(() => removedFiles(root, "/src", diff(["gone-tool"]))).toThrowError(
+      '"/src" is not a folder this generator writes in: nothing is synced',
+    );
+  });
 });

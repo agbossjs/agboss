@@ -9,15 +9,16 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { runCli } from "../../src/cli/run-cli.js";
 import type { CliError } from "../../src/cli/errors.js";
 import { applyEdits, byFile } from "../../src/refactor/edits.js";
-import { isInside, realOf } from "../../src/refactor/inside.js";
+import { isInside, isUnder, realOf } from "../../src/refactor/inside.js";
 import { moveCandidates, planMoves, renamedPath } from "../../src/refactor/moves.js";
 import { pascalOf, stemOf, suffixOf, validNewName } from "../../src/refactor/names.js";
 import { specifierEdits } from "../../src/refactor/specifiers.js";
@@ -242,6 +243,24 @@ describe("AC3: the check of the edited project, the corners", () => {
 
     expect(existsSync(join(root, "package.json"))).toBe(true);
     expect(existsSync(join(root, ".agboss"))).toBe(false);
+  });
+
+  it("AC3: a stage that is already gone when the cleanup runs does not mask the check's own error", async () => {
+    const root = freshRoot("verify-gone");
+    writeFiles(root, { "package.json": "{}", ".agboss/keep.txt": "K" });
+    const run: Run = (_argv, io) => {
+      rmSync(io.cwd, { recursive: true });
+      return Promise.resolve(1);
+    };
+
+    const error = (await verifyVirtualProject(
+      new VirtualWorkspace(root),
+      { ...baseIo, cwd: root },
+      run,
+    ).catch((one: unknown) => one)) as CliError;
+
+    expect(error.code).toBe("refactor.breaks-graph");
+    expect(readdirSync(join(root, ".agboss"))).toEqual(["keep.txt"]);
   });
 
   it("AC3: when the copy cannot be made the error is the reason, not a second one from the cleanup", async () => {
@@ -613,5 +632,84 @@ describe("AC3: the corners of unwiring", () => {
       ),
     ).toBe('import { U } from "./t.js";\nimport { V } from "./v.js";\nexport const x = [U, V];\n');
     expect(unwired('const first = 1;\nimport { T } from "./t.js";\n')).toBe("const first = 1;\n");
+  });
+});
+
+describe("AC3: confinement by the rules of each platform's paths", () => {
+  it.each([
+    ["C:\\p", "D:\\x", false, "another drive: relative() answers the absolute target"],
+    ["C:\\p", "\\\\srv\\share\\x", false, "a UNC share: relative() answers the absolute target"],
+    ["C:\\p", "C:\\", false, "the drive's root climbs out"],
+    ["C:\\p", "C:\\x", false, "a sibling: ..\\x, split on the backslash"],
+    ["C:\\p", "C:\\p\\..x", true, "a name that starts with two dots is no climb"],
+    ["C:\\p", "C:\\p\\a\\b", true, "a folder under the root"],
+    ["C:\\p", "C:\\p", true, "the root itself"],
+  ] as const)("AC3: win32 %s vs %s is %s (%s)", (root, target, inside, _why) => {
+    expect(isUnder(win32, root, target)).toBe(inside);
+  });
+
+  it.each([
+    ["/p", "/x", false, "a sibling"],
+    ["/p", "/", false, "the root of the disk climbs out"],
+    ["/p", "/px", false, "a name that only starts like the root"],
+    ["/p", "/p/..x", true, "a name that starts with two dots is no climb"],
+    ["/p", "/p/a/b", true, "a folder under the root"],
+    ["/p", "/p", true, "the root itself"],
+  ] as const)("AC3: posix %s vs %s is %s (%s)", (root, target, inside, _why) => {
+    expect(isUnder(posix, root, target)).toBe(inside);
+  });
+});
+
+describe("AC3: a dangling symlink is judged by its target", () => {
+  it("AC3: a dangling link to a file outside is outside, so a write through it is refused", () => {
+    const root = freshRoot("dangling-out");
+    const other = freshRoot("dangling-out-target");
+    symlinkSync(join(other, "x.json"), join(root, "out.json"));
+
+    expect(realOf(join(root, "out.json"))).toBe(join(realOf(other), "x.json"));
+    expect(isInside(root, join(root, "out.json"))).toBe(false);
+    const workspace = new VirtualWorkspace(root);
+    expect(() => {
+      workspace.write("out.json", "{}");
+    }).toThrow(expect.objectContaining({ code: "refactor.path-outside" }) as Error);
+  });
+
+  it("AC3: a dangling link to a place inside is inside (a write through it stays in the project): allowed", () => {
+    const root = freshRoot("dangling-in");
+    mkdirSync(join(root, "a"));
+    symlinkSync("../b/later.json", join(root, "a/in.json"));
+
+    expect(realOf(join(root, "a/in.json"))).toBe(join(realOf(root), "b/later.json"));
+    expect(isInside(root, join(root, "a/in.json"))).toBe(true);
+  });
+
+  it("AC3: a dangling link's relative target is read from the folder the link really is in, not from the path's text", () => {
+    const root = freshRoot("dangling-via");
+    const other = freshRoot("dangling-via-target");
+    symlinkSync(other, join(root, "via"));
+    symlinkSync("../y.json", join(other, "l.json"));
+
+    expect(realOf(join(root, "via/l.json"))).toBe(join(dirname(realOf(other)), "y.json"));
+  });
+
+  it("AC3: a chain of dangling links is followed to its end: one that ends outside is outside", () => {
+    const root = freshRoot("dangling-chain");
+    const other = freshRoot("dangling-chain-target");
+    symlinkSync(join(other, "gone.json"), join(root, "second.json"));
+    symlinkSync("second.json", join(root, "first.json"));
+
+    expect(isInside(root, join(root, "first.json"))).toBe(false);
+    expect(realOf(join(root, "first.json"))).toBe(join(realOf(other), "gone.json"));
+  });
+
+  it("AC3: a loop of links has no real path (ELOOP) and is never inside", () => {
+    const root = freshRoot("loop");
+    symlinkSync("b", join(root, "a"));
+    symlinkSync("a", join(root, "b"));
+
+    expect(() => realOf(join(root, "a"))).toThrow(
+      expect.objectContaining({ code: "ELOOP" }) as Error,
+    );
+    expect(isInside(root, join(root, "a"))).toBe(false);
   });
 });

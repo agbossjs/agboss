@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { ScaffoldUsageError } from "../scaffold/errors.js";
 import { placeTests } from "../scaffold/test-location.js";
 import { filesUnder, textOf } from "./files.js";
@@ -7,8 +7,13 @@ import { TOOL_NAME, toolStem, type diffOf } from "./provenance.js";
 
 type Diff = ReturnType<typeof diffOf>;
 
-/** The folders the generator writes in: plain names of letters, digits, `.`, `_` and `-`, never one that climbs. */
-const SAFE_DIR = /^[\w./-]+$/u;
+/** The folders the generator writes in: plain relative names of letters, digits, `.`, `_` and `-`, never one that climbs. */
+const SAFE_DIR = /^[\w.-][\w./-]*$/u;
+
+/** Whether a path the sync would delete is a relative one that never climbs: the last guard before anything is deleted. */
+function staysInside(path: string): boolean {
+  return !isAbsolute(path) && !path.split(/[\\/]/u).includes("..");
+}
 
 /** The stems a text names as DTO files: `<prefix><stem>.dto.js`. */
 function stemsIn(text: string, prefix: RegExp): string[] {
@@ -59,5 +64,15 @@ export function removedFiles(root: string, dir: string, diff: Diff): string[] {
     root,
     stems.map((stem) => ({ path: `${toolsDir}/${stem}.tool.test.ts`, content: stem })),
   ).map((file) => file.path);
-  return [...tools, ...there([...tests, ...orphans.map((stem) => `${dir}/dto/${stem}.dto.ts`)])];
+  const all = [
+    ...tools,
+    ...there([...tests, ...orphans.map((stem) => `${dir}/dto/${stem}.dto.ts`)]),
+  ];
+  // a test path comes from the project's test config: whatever it says, nothing outside the project is deleted
+  const outside = all.find((path) => !staysInside(path));
+  if (outside !== undefined)
+    throw new ScaffoldUsageError(
+      `${JSON.stringify(outside)} is not a file inside the project: nothing is synced`,
+    );
+  return all;
 }

@@ -48,9 +48,12 @@ const errorResponse = (id: JsonRpcId, code: number, message: string, data?: unkn
   error: { code, message, data },
 });
 
-/** JSON has no number that is not finite: a string or a number is an id. */
+/**
+ * A string or a finite number is an id; a number too large for a double (`1e400`) parses as Infinity and is none.
+ * `Number.isFinite` is true of finite numbers only (never of a numeric string).
+ */
 const isId = (value: unknown): value is string | number =>
-  typeof value === "string" || typeof value === "number";
+  typeof value === "string" || Number.isFinite(value);
 
 /** The request a line says: its id (`undefined` for a notification), method and params; or the error response it is. */
 function requestOf(
