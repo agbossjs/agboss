@@ -235,14 +235,8 @@ const hashedProvidersOf = (
   bundle: AssembledWorkflow,
 ): Pick<
   AppDeps,
-  | "modelProviders"
-  | "ownFileRedactor"
-  | "ownFileTranscriber"
-  | "replyInterpreters"
-  | "rerankers"
-  | "featureSets"
+  "modelProviders" | "ownFileRedactor" | "ownFileTranscriber" | "replyInterpreters" | "rerankers"
 > => ({
-  featureSets: bundle.featureSets,
   modelProviders: bundle.modelProviders,
   replyInterpreters: bundle.replyInterpreters,
   rerankers: bundle.rerankers,
