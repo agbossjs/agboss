@@ -2,6 +2,8 @@ import type { ChildPlacement } from "../flow/child-placement.js";
 import type { RemoteChildRun } from "../flow/runtime/remote/remote-child-run.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { QueuedChildExecution } from "../infrastructure/child-execution-queue.repository.js";
+import type { SpanEmitter } from "./internal-spans.js";
+import type { ExecutionTracing } from "./types.js";
 import { passTraceOf, type PassTrace } from "./frame-trace-of.js";
 import type { AgbossSpanLink, TraceOrigin } from "./trace-origin.js";
 import { parseTraceparent, sanitizeTracestate } from "./w3c-trace-context.js";
@@ -53,6 +55,12 @@ export function queuedChildOriginOf(
     ],
   };
 }
+
+/** The tracing a child's steps make spans with (#1611): the application's emitter, when it has a `tracerProvider`. */
+export const emitterOf = (deps: {
+  readonly tracing?: ExecutionTracing | undefined;
+}): { readonly tracing?: SpanEmitter } =>
+  deps.tracing?.emitter === undefined ? {} : { tracing: deps.tracing.emitter };
 
 /** The trace a claimed queued child's steps run in: its launching step's (the worker's clock gives the wait), else its tree's. */
 export function claimedPassTraceOf(

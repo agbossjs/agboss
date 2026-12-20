@@ -85,7 +85,11 @@ describe("#501 AC1: a takeover is told and kept", () => {
         previousToken: 1,
         reason: LeaseTakeoverReason.Recovered,
       };
-      expect(leaseSeen.takeovers).toEqual([{ ...expected, checkpointId: expect.any(String) }]);
+      // the span the lost pass got to, from the checkpoint (#1611)
+      const traceparent = expect.stringMatching(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/u);
+      expect(leaseSeen.takeovers).toEqual([
+        { ...expected, checkpointId: expect.any(String), traceparent },
+      ]);
       expect(rows).toEqual([
         {
           kind: ExecutionAuditEventKind.Takeover,
@@ -100,6 +104,7 @@ describe("#501 AC1: a takeover is told and kept", () => {
           previousToken: 1,
           reason: LeaseTakeoverReason.Recovered,
           checkpointId: leaseSeen.takeovers[0]?.checkpointId,
+          traceparent,
         },
       ]);
       expect(fromZombie).toEqual(rows);
