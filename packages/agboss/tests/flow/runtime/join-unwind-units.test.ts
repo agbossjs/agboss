@@ -159,7 +159,7 @@ describe("#633: the join's unwind", () => {
     const piiTokens = { "<email:1>": "a@b.c" };
     const state = { ...site.state, contexts, piiKey: "run-key", piiTokens };
 
-    await unwoundJoin({ ...site, state } as JoinUnwindSite);
+    await unwoundJoin({ ...site, state } as never);
 
     expect(unwindAsked().undoSiteOf(entryOf("x")).run).toStrictEqual({
       contexts,
