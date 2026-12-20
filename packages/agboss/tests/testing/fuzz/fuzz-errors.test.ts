@@ -26,7 +26,7 @@ describe("GraphFuzzError", () => {
       violation("fuzz.dangling-compensation", 5),
       violation("fuzz.uncovered-edges"),
     ];
-    const error = new GraphFuzzError(violations, report(violations));
+    const error = new GraphFuzzError({ violations, report: report(violations) });
     expect(error.message).toBe(
       [
         "fuzzWorkflowPaths: 3 violation(s) after 7 path(s) — 2 × fuzz.dangling-compensation, 1 × fuzz.uncovered-edges; reproduce with { seed: 42 } (or AGBOSS_FUZZ_SEED=42)",
@@ -45,7 +45,12 @@ describe("GraphFuzzError", () => {
 describe("DtoFuzzError", () => {
   it("names the DTO, the constraint and the seed, and keeps its cause", () => {
     const cause = new RangeError("no text value keeps its constraints");
-    const error = new DtoFuzzError("OrderDto", 'field "id": nothing', 7, cause);
+    const error = new DtoFuzzError({
+      dto: "OrderDto",
+      constraint: 'field "id": nothing',
+      seed: 7,
+      cause,
+    });
     expect(error.message).toBe('[fuzz.dto-unsatisfiable] OrderDto: field "id": nothing (seed 7)');
     expect(error.code).toBe("fuzz.dto-unsatisfiable");
     expect(DtoFuzzError.code).toBe("fuzz.dto-unsatisfiable");
@@ -56,6 +61,6 @@ describe("DtoFuzzError", () => {
       7,
     ]);
     expect(error.cause).toBe(cause);
-    expect(new DtoFuzzError("A", "b", 1).cause).toBeUndefined();
+    expect(new DtoFuzzError({ dto: "A", constraint: "b", seed: 1 }).cause).toBeUndefined();
   });
 });

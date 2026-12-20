@@ -16,19 +16,27 @@ export class DtoFuzzError extends Error {
   /** `DtoFuzzError`. */
   override name = "DtoFuzzError";
 
-  constructor(
-    /** The DTO class's name. */
-    readonly dto: string,
-    /** What could not be satisfied: a field's constraint, or a `@Validate` check. */
-    readonly constraint: string,
-    /** The seed that reproduces it. */
-    readonly seed: number,
-    cause?: unknown,
-  ) {
+  /** The DTO class's name. */
+  readonly dto: string;
+  /** What could not be satisfied: a field's constraint, or a `@Validate` check. */
+  readonly constraint: string;
+  /** The seed that reproduces it. */
+  readonly seed: number;
+
+  constructor(options: {
+    readonly dto: string;
+    readonly constraint: string;
+    readonly seed: number;
+    readonly cause?: unknown;
+  }) {
+    const { dto, constraint, seed, cause } = options;
     super(
       `[${DtoFuzzError.code}] ${dto}: ${constraint} (seed ${String(seed)})`,
       causeOptionOf(cause),
     );
+    this.dto = dto;
+    this.constraint = constraint;
+    this.seed = seed;
   }
 }
 
@@ -53,18 +61,23 @@ export class GraphFuzzError extends Error {
   /** `GraphFuzzError`. */
   override name = "GraphFuzzError";
 
-  constructor(
-    /** What was found wrong, each with its seed and path. */
-    readonly violations: readonly GraphFuzzViolation[],
-    /** The whole run's report. */
-    readonly report: GraphFuzzReport,
-  ) {
-    super(summaryOf(violations, report));
-  }
-
+  /** What was found wrong, each with its seed and path. */
+  readonly violations: readonly GraphFuzzViolation[];
+  /** The whole run's report. */
+  readonly report: GraphFuzzReport;
   /** The code of the first violation. */
-  get code(): GraphFuzzViolation["code"] {
-    // thrown only with violations
-    return defined(this.violations[0]).code;
+  readonly code: GraphFuzzViolation["code"];
+
+  /** `violations`: at least one — thrown only for what was found wrong. */
+  constructor(options: {
+    readonly violations: readonly GraphFuzzViolation[];
+    readonly report: GraphFuzzReport;
+    readonly cause?: unknown;
+  }) {
+    const { violations, report, cause } = options;
+    super(summaryOf(violations, report), causeOptionOf(cause));
+    this.violations = violations;
+    this.report = report;
+    this.code = defined(violations[0]).code;
   }
 }

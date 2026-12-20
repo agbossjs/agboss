@@ -166,6 +166,6 @@ export async function fuzzWorkflowPaths<TApplication extends Class>(
   const totalPathsRun = workflows.reduce((sum, one) => sum + one.paths.length, 0);
   const report: GraphFuzzReport = { seed, totalPathsRun, workflows, violations };
   if (violations.length > 0 && (options.throwOnViolation ?? true))
-    throw new GraphFuzzError(violations, report);
+    throw new GraphFuzzError({ violations, report });
   return report;
 }

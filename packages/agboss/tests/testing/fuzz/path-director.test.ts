@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defined } from "../../../src/testing/defined.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { EdgeKind, edgeKey, type FlowEdge } from "../../../src/flow/analyse/flow-graph.js";
+import type { ErrorClass } from "../../../src/flow/ast.js";
 import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { FuzzRng } from "../../../src/testing/fuzz/fuzz-rng.js";
@@ -154,34 +155,30 @@ describe("PathDirector", () => {
   });
 });
 
-/** A graph of one launcher whose join's handler catches `error`, over a launch of `launch`. */
-const launchGraphOf = (error: unknown, launch: Record<string, unknown>): RuntimeGraph =>
-  ({
-    nodes: new Map([
-      ["launcher-action", {}],
-      ["branch-action", {}],
-    ]),
-    branchNodes: new Set(["branch-action"]),
-    analysis: {
-      graph: {
-        edges: [
-          {
-            from: "launcher-action",
-            to: "handler-finish",
-            kind: EdgeKind.JoinError,
-            error,
-            launch: { form: "for-each-item", ...launch },
-            writes: [],
-          },
-        ],
-      },
-    },
-  }) as unknown as RuntimeGraph;
+/** A launch's bound: none, a strict `maxItems` or a slicing `takeFirst`. */
+interface Bound {
+  readonly maxItems?: number;
+  readonly takeFirst?: number;
+}
+
+/** The shop's graph cut to its launcher's join error, which catches `error`, over a launch of `bound`. */
+function launchGraphOf(error: ErrorClass, bound: Bound): RuntimeGraph {
+  const joinError = edgeOf(
+    shop,
+    "list-lines-action",
+    "rejected-workflow-finish",
+    EdgeKind.JoinError,
+  );
+  const { launcher, call, form, branches, listed, isRouterLaunch } = defined(joinError.launch);
+  const launch = { launcher, call, form, branches, listed, isRouterLaunch, ...bound };
+  const edges = [{ ...joinError, error, launch }];
+  return { ...shop, analysis: { ...shop.analysis, graph: { ...shop.analysis.graph, edges } } };
+}
 
 describe("PathDirector over a launch's bounds", () => {
-  const orderOfLauncher = (error: unknown, launch: Record<string, unknown>) =>
-    new PathDirector(launchGraphOf(error, launch), new Set(), new FuzzRng(1), 1).orderFor(
-      "launcher-action",
+  const orderOfLauncher = (error: ErrorClass, bound: Bound) =>
+    new PathDirector(launchGraphOf(error, bound), new Set(), new FuzzRng(1), 1).orderFor(
+      "list-lines-action",
     );
 
   it("fails a join through its last branch, of at most three, or of the launch's bound", () => {

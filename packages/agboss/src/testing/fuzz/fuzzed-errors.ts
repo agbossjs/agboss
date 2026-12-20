@@ -17,7 +17,8 @@ const causedBy = (error: AnyErrorClass): Error =>
 /** An instance of `error` to throw, its message the fuzzer's. */
 export function fuzzedErrorOf(error: AnyErrorClass): Error {
   try {
-    const built: unknown = new (error as unknown as new () => unknown)();
+    // a class is constructed by `Reflect`, whatever its declared parameters
+    const built: unknown = Reflect.construct(error, []);
     if (!(built instanceof Error)) return causedBy(error);
     built.message = FUZZED_FAILURE;
     return built;

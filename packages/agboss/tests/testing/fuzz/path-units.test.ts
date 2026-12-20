@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { Class } from "../../../src/components/injection.js";
 import { defined } from "../../../src/testing/defined.js";
 import { Tool } from "../../../src/index.js";
 import { EdgeKind, edgeKey, type FlowEdge } from "../../../src/flow/analyse/flow-graph.js";
 import { listOf, oneOf, optional } from "../../../src/flow/dto-wrappers.js";
-import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import type { RuntimeGraph, RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { generateDtoValues } from "../../../src/testing/fuzz/dto-generator.js";
@@ -20,6 +20,7 @@ import {
 import { outputValueOf, startInputOf } from "../../../src/testing/fuzz/shape-values.js";
 import { seconds } from "../../../src/units/index.js";
 import { CodeReviewApplication, CodeDto, ReviewGate } from "../fixtures/code-review.workflow.js";
+import { FuzzNoteApplication } from "./fixtures/fuzz-family.application.js";
 import {
   ChargeDto,
   FuzzShopApplication,
@@ -46,6 +47,7 @@ const graphOf = async (
 
 const shop = await graphOf(FuzzShopApplication);
 const review = await graphOf(CodeReviewApplication);
+const note = await graphOf(FuzzNoteApplication);
 
 const edgeOf = (graph: RuntimeGraph, from: string, to: string): FlowEdge =>
   defined(graph.analysis.graph.edges.find((edge) => edge.from === from && edge.to === to));
@@ -120,17 +122,23 @@ const drivingOf = (
   graphs,
 });
 
-type Patchable = Record<string, (...args: unknown[]) => unknown>;
-
 /** An instance of `component` patched under `driving`. */
 function patched(
   component: new () => object,
   driving: Driving,
-  real: readonly unknown[] = [],
-): Patchable {
-  const instance = new component() as unknown as Patchable;
-  patchInstance(instance, driving, new Set(real as never[]));
+  real: readonly Class[] = [],
+): object {
+  const instance = new component();
+  patchInstance(instance, driving, new Set(real));
   return instance;
+}
+
+/** What `instance`'s method `name` answers, called with no arguments. */
+function callOn(instance: object, name: "execute" | "route"): unknown {
+  const method: unknown = Reflect.get(instance, name);
+  if (typeof method !== "function") throw new TypeError(`no ${name}`);
+  const answer: unknown = Reflect.apply(method, instance, []);
+  return answer;
 }
 
 @Tool({
@@ -151,24 +159,24 @@ describe("patchInstance", () => {
   it("answers an action with a value of its output, or throws the order's error", async () => {
     const reserve = patched(ReserveStockAction, drivingOf({ kind: "give" }));
     const [first] = generateDtoValues(ReservationDto, { seed: 3 });
-    await expect(reserve.execute?.()).resolves.toEqual(first);
+    await expect(callOn(reserve, "execute")).resolves.toEqual(first);
     const charge = patched(
       ReserveStockAction,
       drivingOf({ kind: "throw", error: PaymentDeclinedError }),
     );
-    expect(() => charge.execute?.()).toThrow(PaymentDeclinedError);
-    expect(() => charge.execute?.()).toThrow(FUZZED_FAILURE);
+    expect(() => callOn(charge, "execute")).toThrow(PaymentDeclinedError);
+    expect(() => callOn(charge, "execute")).toThrow(FUZZED_FAILURE);
   });
 
   it("answers an action no node is — an undo — with a value of its output; leaves other classes and real ones alone", async () => {
     const unpack = patched(UnpackLineAction as never, drivingOf(undefined));
-    await expect(unpack.execute?.()).resolves.toBeUndefined();
+    await expect(callOn(unpack, "execute")).resolves.toBeUndefined();
     const lookup = patched(LookupTool, drivingOf(undefined));
-    await expect(lookup.execute?.()).resolves.toEqual({ sku: "own", quantity: 1 });
+    await expect(callOn(lookup, "execute")).resolves.toEqual({ sku: "own", quantity: 1 });
     const real = patched(ReleaseStockAction as never, drivingOf({ kind: "give" }), [
       ReleaseStockAction,
     ]);
-    expect(real.execute).toBe(Reflect.get(ReleaseStockAction.prototype, "execute"));
+    expect(Reflect.get(real, "execute")).toBe(Reflect.get(ReleaseStockAction.prototype, "execute"));
   });
 
   it("routes a code router to the order's target, else to a seeded route of its own", () => {
@@ -176,26 +184,23 @@ describe("patchInstance", () => {
       ShipGateRouter,
       drivingOf({ kind: "route", target: "ship-parcel-action" }),
     );
-    expect(toShip.route?.()).toBe(ShipParcelAction);
+    expect(callOn(toShip, "route")).toBe(ShipParcelAction);
     const anyRoute = [1, 2, 3, 4, 5, 6].map((seed) => {
       const driving = { ...drivingOf({ kind: "give" }), rng: new FuzzRng(seed) };
-      return patched(ShipGateRouter, driving).route?.();
+      return callOn(patched(ShipGateRouter, driving), "route");
     });
     expect(new Set(anyRoute)).toEqual(new Set([ShipParcelAction, HeldWorkflowFinish]));
     const failing = patched(
       ShipGateRouter,
       drivingOf({ kind: "throw", error: PaymentDeclinedError }),
     );
-    expect(() => failing.route?.()).toThrow(PaymentDeclinedError);
+    expect(() => callOn(failing, "route")).toThrow(PaymentDeclinedError);
   });
 });
 
 describe("scriptedTurnOf", () => {
   it("answers a text agent with a reply", () => {
-    const textAgent = {
-      id: "text-agent",
-      declaration: { kind: ComponentKind.Agent, options: {} },
-    } as unknown as RuntimeNode;
+    const textAgent = nodeOf(note, "family-note-agent");
     expect(scriptedTurnOf(textAgent, drivingOf(undefined))).toEqual({
       kind: "reply",
       text: "a reply the path fuzzer gave (#1623)",
@@ -309,10 +314,17 @@ describe("outputValueOf and startInputOf", () => {
 });
 
 describe("fuzzedErrorOf", () => {
-  it("builds the class from an options object, else throws a plain error caused by one", () => {
+  it("builds the class with no arguments, else throws a plain error caused by one", () => {
     const declined = fuzzedErrorOf(PaymentDeclinedError);
     expect(declined).toBeInstanceOf(PaymentDeclinedError);
     expect(declined.message).toBe(FUZZED_FAILURE);
+    class Argumentless extends Error {
+      constructor(...args: readonly unknown[]) {
+        super("built");
+        if (args.length > 0) throw new TypeError("takes no arguments");
+      }
+    }
+    expect(fuzzedErrorOf(Argumentless)).toBeInstanceOf(Argumentless);
     class Refusing extends Error {
       constructor() {
         super("never");

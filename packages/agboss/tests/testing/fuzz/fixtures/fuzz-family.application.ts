@@ -1,6 +1,12 @@
-import { Enum, KeyText } from "../../../../src/dto/index.js";
+import {
+  Enum,
+  KeyText,
+  WorkflowFinishTextDto,
+  WorkflowStartTextDto,
+} from "../../../../src/dto/index.js";
 import {
   Action,
+  Agent,
   ExecutionContext,
   ExternalTask,
   Injectable,
@@ -11,7 +17,9 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
+  inline,
 } from "../../../../src/index.js";
+import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
@@ -238,3 +246,48 @@ export class FamilyStampWorkflow {}
   budgets: TEST_BUDGETS,
 })
 export class FuzzContextApplication {}
+
+/** A text agent: it answers with a reply, no DTO. */
+@Agent({
+  name: "family-note-agent",
+  description: "Writes a note",
+  prompt: inline("Write a note."),
+  model: "test/note",
+})
+export class FamilyNoteAgent {}
+
+@WorkflowStart({
+  name: "family-note-workflow-start",
+  description: "A request for a note",
+  input: WorkflowStartTextDto,
+})
+export class FamilyNoteWorkflowStart {}
+
+@WorkflowFinish({
+  name: "family-note-workflow-finish",
+  description: "The note",
+  output: WorkflowFinishTextDto,
+})
+export class FamilyNoteWorkflowFinish {}
+
+@Workflow({
+  name: "family-note-workflow",
+  version: "1.0.0",
+  modelProvider: TestModelProvider,
+  defaults: { models: { maxTokens: 1000 } },
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(FamilyNoteWorkflowStart).toAgent(FamilyNoteAgent).toFinish(FamilyNoteWorkflowFinish),
+  ],
+})
+export class FamilyNoteWorkflow {}
+
+@Application({
+  name: "fuzz-note-application",
+  version: "1.0.0",
+  modelProvider: TestModelProvider,
+  workflows: [FamilyNoteWorkflow],
+  budgets: TEST_BUDGETS,
+})
+export class FuzzNoteApplication {}

@@ -72,12 +72,12 @@ function candidatesOf(dto: DtoClass, field: FieldSpec, rng: FuzzRng, nested: Nes
   try {
     return fieldCandidates(field, rng.fork(`field:${field.name}`), nested);
   } catch (error) {
-    throw new DtoFuzzError(
-      dto.name,
-      `field "${field.name}": ${(error as Error).message}`,
-      rng.seed,
-      error,
-    );
+    throw new DtoFuzzError({
+      dto: dto.name,
+      constraint: `field "${field.name}": ${(error as Error).message}`,
+      seed: rng.seed,
+      cause: error,
+    });
   }
 }
 
@@ -139,12 +139,12 @@ function valuesOf(dto: DtoClass, rng: FuzzRng, options: FuzzDtoOptions): readonl
   const refusal = collector.lastRefusal as Error;
   const why = refusal.message;
   const attempts = options.maxValidateAttempts ?? DEFAULT_ATTEMPTS;
-  throw new DtoFuzzError(
-    dto.name,
-    `no value passes its checks after ${String(attempts)} attempts — ${why}`,
-    rng.seed,
-    refusal,
-  );
+  throw new DtoFuzzError({
+    dto: dto.name,
+    constraint: `no value passes its checks after ${String(attempts)} attempts — ${why}`,
+    seed: rng.seed,
+    cause: refusal,
+  });
 }
 
 /**
