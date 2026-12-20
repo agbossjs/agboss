@@ -121,7 +121,10 @@ export interface ModelGateway {
   /** One batch of texts embedded (#1519), priced by its provider; absent: the gateway embeds nothing. */
   readonly embed?: (spec: EmbedSpec) => Promise<EmbeddingOutcome>;
   /** The most texts one embeddings request of a provider carries (#1519): its driver's `maxBatchSize`. */
-  readonly embeddingBatchSize?: (modelProvider: string | undefined, model: string) => number;
+  readonly embeddingBatchSize?: (
+    modelProvider: string | undefined,
+    model: string,
+  ) => number | undefined;
 }
 
 /** A gateway that also decides (the default, scripted and recording gateways). */
