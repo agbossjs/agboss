@@ -56,6 +56,18 @@ export class PayloadCodec {
     this.#compression = compression;
   }
 
+  /** The most a payload this codec writes may expand to when read (the compressor's `maxDecompressedBytes`, else the default); `undefined` when nothing is compressed. */
+  get maxDecompressedBytes(): number | undefined {
+    return this.#compression === undefined
+      ? undefined
+      : (this.#compression.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES);
+  }
+
+  /** The id of the compressor in use; `undefined` when nothing is compressed. */
+  get compressorId(): string | undefined {
+    return this.#compression?.codecId;
+  }
+
   /** `plain` as it is stored: compressed when a compressor is set, the payload reaches its `minBytes` and it shrinks. */
   async encode(
     plain: Uint8Array,

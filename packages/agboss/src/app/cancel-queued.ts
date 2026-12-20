@@ -1,4 +1,3 @@
-import { StoreError } from "../core/error-families/store-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type {
   QueuedRootExecution,
@@ -13,7 +12,7 @@ import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { InterruptKind, STOPPED_STOP_REASON } from "./interrupt-requests.js";
 import type { ThreadKey } from "./live-runs.js";
 import { queuedTurnOf } from "./queued-record.js";
-import { openedQueuedPayload } from "./root-queue-payload.js";
+import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
 
 /**
  * `app.cancel` and `app.stop` of the roots that wait in the durable queue (#1614, ADR-0045). A root nobody claimed has run no
@@ -64,11 +63,7 @@ async function inputOf(deps: AppDeps, row: QueuedRootExecution): Promise<unknown
     return opened?.input ?? {};
   } catch (error) {
     // a codec this build has no decoder for: the cancel needs no input, only the task line of a record does
-    if (
-      error instanceof StoreError.UnknownCompressionCodec ||
-      error instanceof StoreError.PayloadTooLarge
-    )
-      return {};
+    if (isUndecodable(error)) return {};
     throw error;
   }
 }

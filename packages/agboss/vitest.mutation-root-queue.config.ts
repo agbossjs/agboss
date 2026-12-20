@@ -27,6 +27,7 @@ export default defineConfig({
       "tests/app/cancel-tree-units.test.ts",
       "tests/app/cancel-queued-units.test.ts",
       "tests/app/cancel-queued-codec.test.ts",
+      "tests/app/root-worker-undecodable.test.ts",
       "tests/application/sealed-infrastructure.test.ts",
       "tests/app/interrupt-thread-units.test.ts",
       "tests/infrastructure/root-queue-erasure.test.ts",

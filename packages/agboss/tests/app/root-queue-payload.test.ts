@@ -6,7 +6,11 @@
 import { randomBytes } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { openedQueuedPayload, queuedPayloadOf } from "../../src/app/root-queue-payload.js";
+import {
+  isUndecodable,
+  openedQueuedPayload,
+  queuedPayloadOf,
+} from "../../src/app/root-queue-payload.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
 import type { PayloadCompressor } from "../../src/storage/compression.js";
 import { PayloadCodec } from "../../src/storage/payload-codec.js";
@@ -299,5 +303,53 @@ describe("#1689: the compressed root-queue payload", () => {
         codec,
       ),
     ).toBeUndefined();
+  });
+
+  it("refuses a payload past the compressor's maxDecompressedBytes up front, with the typed error, writing nothing", async () => {
+    const strict = new PayloadCodec(
+      Compression.zstd({ minBytes: bytes(1), maxDecompressedBytes: kilobytes(8) }),
+    );
+
+    for (const keys of [undefined, { key: "k" }]) {
+      const refused = await queuedPayloadOf(keys, SITE, LARGE, strict).catch(
+        (error: unknown) => error,
+      );
+
+      expect(refused).toBeInstanceOf(StoreError.PayloadTooLarge);
+      expect(refused).toMatchObject({ codec: "zstd", maxDecompressedBytes: kilobytes(8) });
+    }
+    // exactly at the limit is taken, and it reads back
+    const size = Buffer.byteLength(JSON.stringify(PAYLOAD));
+    const exact = new PayloadCodec(Compression.zstd({ maxDecompressedBytes: bytes(size) }));
+    expect(
+      await openedQueuedPayload(
+        undefined,
+        SITE,
+        await queuedPayloadOf(undefined, SITE, PAYLOAD, exact),
+        exact,
+      ),
+    ).toEqual(PAYLOAD);
+    const under = new PayloadCodec(Compression.zstd({ maxDecompressedBytes: bytes(size - 1) }));
+    await expect(queuedPayloadOf(undefined, SITE, PAYLOAD, under)).rejects.toBeInstanceOf(
+      StoreError.PayloadTooLarge,
+    );
+  });
+
+  it("a codec that compresses nothing has no limit to refuse by: a large payload is queued as it always was", async () => {
+    const stored = await queuedPayloadOf(undefined, SITE, LARGE, new PayloadCodec());
+
+    expect(JSON.parse(stored)).toEqual(LARGE);
+  });
+
+  it("isUndecodable is true for an unknown codec and an over-limit payload, and for nothing else", () => {
+    expect(isUndecodable(new StoreError.UnknownCompressionCodec({ codec: "x" }))).toBe(true);
+    expect(
+      isUndecodable(new StoreError.PayloadTooLarge({ codec: "x", maxDecompressedBytes: 1 })),
+    ).toBe(true);
+    expect(isUndecodable(new StoreError.UnreadableRecord({ record: "r", fields: "f" }))).toBe(
+      false,
+    );
+    expect(isUndecodable(new Error("x"))).toBe(false);
+    expect(isUndecodable(undefined)).toBe(false);
   });
 });

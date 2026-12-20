@@ -428,8 +428,10 @@ compressed or summarised: only what the store keeps is smaller.
 
 The same codec compresses the payload of a root queued with `app.enqueue` (`root_execution_queue.payload`: the input and the
 contexts), before it is sealed and expanded after it is opened, so a worker runs exactly the input that was queued. A payload under
-`minBytes` is stored as it was before. A build that knows no codec of a queued row's envelope leaves the row queued
-(`StoreError.UnknownCompressionCodec`, name it in `additionalDecoders`), a corrupt one is refused like any unreadable payload.
+`minBytes` is stored as it was before. An enqueue whose payload is past the compressor's `maxDecompressedBytes` is refused up front (`StoreError.PayloadTooLarge`, nothing
+queued). A row a worker can never read — a codec it has no decoder for (`StoreError.UnknownCompressionCodec`, name it in
+`additionalDecoders`) or a payload past its limit — ends its root `failed`, recorded, and is not claimed again; a corrupt one is
+refused like any unreadable payload.
 
 A profile may set the codec per environment, in TypeScript (a codec is code; a `.config.yaml` refuses it): `dev` stays plain
 readable JSON, `prod` compresses.

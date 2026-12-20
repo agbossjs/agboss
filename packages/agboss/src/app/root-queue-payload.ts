@@ -84,6 +84,13 @@ export async function queuedPayloadOf(
   codec?: PayloadCodec,
 ): Promise<string> {
   const json = Buffer.from(JSON.stringify(payload));
+  // a payload no reader would expand is refused here, not queued to be refused by every worker that claims it (#1689)
+  const max = codec?.maxDecompressedBytes;
+  if (max !== undefined && json.byteLength > max)
+    throw new StoreError.PayloadTooLarge({
+      codec: codec?.compressorId ?? "",
+      maxDecompressedBytes: max,
+    });
   const stored =
     codec === undefined ? json : await codec.encode(json, { isBinary: keys !== undefined });
   return keys === undefined ? Buffer.from(stored).toString() : sealedBytes(keys, site, stored);
@@ -119,6 +126,13 @@ function openedBytes(keys: SealKeys, site: RootQueueSite, stored: string): Buffe
   return undefined;
 }
 
+/** Whether `error` says a payload can never be read by this build: its codec has no decoder here, or it expands past the limit. */
+export const isUndecodable = (
+  error: unknown,
+): error is StoreError.UnknownCompressionCodec | StoreError.PayloadTooLarge =>
+  error instanceof StoreError.UnknownCompressionCodec ||
+  error instanceof StoreError.PayloadTooLarge;
+
 /** The JSON text of bytes that may be a compression envelope, expanded by `codec`; `undefined` for corrupt compressed bytes. */
 async function expandedText(codec: PayloadCodec, bytes: Uint8Array): Promise<string | undefined> {
   try {
@@ -136,7 +150,7 @@ async function expandedText(codec: PayloadCodec, bytes: Uint8Array): Promise<str
  * only when the application seals nothing; expanded when it is a compression envelope (any codec `codec` knows). `undefined`
  * when no key opens it — lost, rotated out, or moved to another row (the AAD differs) — the text is no envelope, or its
  * compressed bytes are corrupt: the caller refuses the row, never guesses. A codec the application has no decoder for, or a
- * payload past its `maxDecompressedBytes`, throws its `StoreError`.
+ * payload past its `maxDecompressedBytes`, throws its `StoreError` (`isUndecodable`): the worker ends such a root failed, once.
  */
 export async function openedQueuedPayload(
   keys: SealKeys | undefined,

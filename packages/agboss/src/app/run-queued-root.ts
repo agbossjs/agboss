@@ -16,7 +16,7 @@ import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
 import { queuedTurnOf } from "./queued-record.js";
-import { openedQueuedPayload } from "./root-queue-payload.js";
+import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
@@ -113,6 +113,29 @@ interface PreparedRoot {
 const isEnd = (prepared: PreparedRoot | QueuedRootEnd): prepared is QueuedRootEnd =>
   "kind" in prepared;
 
+/**
+ * The payload of a claimed row, `undefined` when it cannot be opened here, `"failed"` once its root was ended for a payload no
+ * worker can ever read — a codec this build has no decoder for, one past its limit (#1689): retrying cannot change it, so the
+ * root ends failed, recorded, and the row with it, never a row every worker claims and puts back.
+ */
+async function openedPayloadOf(
+  parts: QueuedRootParts,
+  row: QueuedRootExecution,
+): Promise<Awaited<ReturnType<typeof openedQueuedPayload>> | "failed"> {
+  const { deps } = parts;
+  try {
+    return row.payload === null
+      ? undefined
+      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
+  } catch (error) {
+    if (!isUndecodable(error)) throw error;
+    const { tenantId, executionId, threadId } = row;
+    const state = { runId: executionId, threadId, tenantId, startedVersion: deps.config.version };
+    await failedStart(parts, state, error);
+    return "failed";
+  }
+}
+
 /** Steps 1 and 2: the payload opened, the input valid, the thread (never another owner's) and the `queued` record in place. */
 async function preparedRoot(
   parts: QueuedRootParts,
@@ -120,10 +143,8 @@ async function preparedRoot(
 ): Promise<PreparedRoot | QueuedRootEnd> {
   const { deps } = parts;
   const { tenantId, executionId, threadId, ownerId } = row;
-  const opened =
-    row.payload === null
-      ? undefined
-      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
+  const opened = await openedPayloadOf(parts, row);
+  if (opened === "failed") return failed;
   if (opened === undefined) return { kind: "unreadable" };
   const { contexts } = opened;
   const state: TreeState = {

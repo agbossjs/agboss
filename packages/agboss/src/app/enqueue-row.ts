@@ -1,3 +1,4 @@
+import { FileRepository } from "../infrastructure/file.repository.js";
 import { mintedThreadIdsOf } from "../infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import { businessKeyDigestsUnder } from "../infrastructure/business-key-digest.js";
@@ -153,7 +154,16 @@ export async function openedRoot(
     input: plainOf(checked.input),
   });
   await parts.inline.offloadNew(checked.input, { tenantId, ownerId: executionId });
-  const row = await queuedRowOf(parts, checked, { executionId, threadId }, keyed);
+  const row = await queuedRowOf(parts, checked, { executionId, threadId }, keyed).catch(
+    async (error: unknown) => {
+      // a payload no worker could read (past the codec's limit, #1689) is refused here, and its blobs go with it (best effort)
+      await deps.container
+        .get(FileRepository)
+        .deleteByOwner({ tenantId, ownerId: executionId })
+        .catch(() => undefined);
+      throw error;
+    },
+  );
   return {
     tenantId,
     executionId,
