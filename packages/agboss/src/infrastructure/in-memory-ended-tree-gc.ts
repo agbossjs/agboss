@@ -5,7 +5,7 @@ import type { InMemoryDatabase } from "./in-memory-database.js";
 /**
  * The lease rows of ended trees (#1661), in memory: what `sqlite-ended-tree-gc.ts` does on a file — a tree whose lease was
  * released before the cutoff, neither erased nor held, loses its lease row; a retired lease stays. Its fence row and execution
- * ids stay: they are what an erasure finds the tree's data by (owner, thread, tenant).
+ * ids stay; the fence row is stamped with when the lease ended and goes only by the GC of fence rows (#1689).
  */
 export async function deleteInMemoryEndedTrees(
   database: InMemoryDatabase,
@@ -33,6 +33,9 @@ export async function deleteInMemoryEndedTrees(
     const fence = database.treeFences.get(key);
     if (now !== row || fence?.erasedAt !== undefined || fence?.hold !== undefined) continue;
     database.executionLeases.delete(key);
+    // #1689: the fence row learns when its lease ended — what the GC of fence rows counts its horizon from
+    if (fence !== undefined)
+      database.treeFences.set(key, { ...fence, leaseEndedAt: row.lease.expiresAt.getTime() });
     gone.push(tree);
   }
   return gone;

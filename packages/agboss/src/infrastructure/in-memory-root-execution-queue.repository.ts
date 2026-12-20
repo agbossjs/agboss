@@ -1,3 +1,4 @@
+import { inMemoryProbing, rootQueueRows } from "./in-memory-tree-probe.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
@@ -216,4 +217,7 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedRootQueue);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, rootQueueRows);
 }

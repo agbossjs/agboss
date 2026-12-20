@@ -123,11 +123,32 @@ async function schema(context: CommandContext): Promise<readonly Finding[]> {
   ];
 }
 
-/** The readiness of the application booted as an operator's read. */
+/** Whether the GC of ended trees' fence rows can run (#1689): every store an erasure reaches answers `holdsDataOf`. */
+function fenceGc(blockers: readonly string[]): Finding {
+  if (blockers.length === 0)
+    return found(
+      "retention",
+      "ok",
+      "every store says whether it holds an ended tree's data: fence rows are collected",
+    );
+  return found(
+    "retention",
+    "warn",
+    `the fence rows of ended trees are never collected: ${blockers.join(", ")} has no holdsDataOf`,
+    {
+      code: "retention.fence-gc-blocked-by-store",
+      fix: "give the store a holdsDataOf(tree) (Wiki → Your-own-store), or upgrade its package",
+    },
+  );
+}
+
+/** The readiness of the application booted as an operator's read, and whether its fence rows are collected. */
 async function readiness(context: CommandContext): Promise<readonly Finding[]> {
   const surface = await openLocalOperatorSurface(context, { registersBuild: false });
   try {
     const report = await surface.checkHealth("readiness");
+    const retention =
+      surface.fenceGcBlockers === undefined ? [] : [fenceGc(surface.fenceGcBlockers())];
     return report.components
       .filter((component) => component.status !== HealthStatus.Healthy)
       .map((component) =>
@@ -141,7 +162,8 @@ async function readiness(context: CommandContext): Promise<readonly Finding[]> {
         report.status === HealthStatus.Healthy
           ? [found("readiness", "ok", "every store and model provider answers")]
           : [],
-      );
+      )
+      .concat(retention);
   } finally {
     await surface.close();
   }

@@ -1,4 +1,4 @@
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import type { DataMap } from "../data-map.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
@@ -206,6 +206,9 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): a keyed row is tombstoned, any other deleted. */
   readonly eraseData = erasingOn(() => this.connection, ROOT_EXECUTION_QUEUE_DATA_MAP);
+
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, ROOT_EXECUTION_QUEUE_DATA_MAP);
 
   /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
   readonly scrubStorage = scrubbingOn(() => this.connection);

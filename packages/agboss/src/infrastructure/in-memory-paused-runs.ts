@@ -1,3 +1,4 @@
+import type { ProbedRow } from "./in-memory-tree-probe.js";
 import type { DataMap } from "./data-map.js";
 import { PAUSED_EXECUTION_DATA_MAP } from "./store-data-maps.js";
 import type { PausedExecution } from "../app/paused-runs.js";
@@ -74,6 +75,15 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
   }
 
   /** Forgets the paused runs of the tenant's threads `isIn` names (an erasure, #1471); how many. */
+  /** The paused runs as the probe of a tree reads them (#1689): by their thread and their run (an execution of the tree). */
+  protected pausedRunRows(): readonly ProbedRow[] {
+    return [...this.#paused.values()].map(({ run }) => ({
+      tenantId: run.tenantId,
+      threadId: run.threadId,
+      executionId: run.runId,
+    }));
+  }
+
   protected erasedRuns(tenantId: string, isIn: (threadId: string) => boolean): number {
     let count = 0;
     for (const [key, paused] of [...this.#paused])

@@ -1,5 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
-import { DataKind, ErasureAction, type DataMap, type DataMapCollection } from "../data-map.js";
+import {
+  DataKey,
+  DataKind,
+  ErasureAction,
+  type DataMap,
+  type DataMapCollection,
+} from "../data-map.js";
+import type { ProbedTree } from "../tree-data-probe.js";
 import {
   ErasureKind,
   type ErasureScope,
@@ -176,3 +183,69 @@ export const erasingOn =
   (connection: () => Parameters<typeof erasedOnSqlite>[0], map: DataMap) =>
   (target: ErasureTarget): Promise<StoreErasure> =>
     erasedOnSqlite(connection(), map, target);
+
+/**
+ * The tree-data probe of a SQLite store (#1689), derived from its data map: for each collection an erasure acts on, a row of
+ * the tree's tenant whose `Root` column is the root, whose `Execution` column is one of the tree's executions, or (asked with
+ * a thread) whose `Thread` column is the thread. A collection without a tenant key cannot be selected by an erasure of a
+ * tree's owner or thread, so it is never the tree's data; a table the file does not have holds no row.
+ */
+
+/** The alternatives of `collection` that reach the tree, as SQL with its values; none when its keys reach no tree. */
+function reachOf(
+  collection: DataMapCollection,
+  tree: ProbedTree,
+): { readonly sql: string; readonly values: readonly string[] } | undefined {
+  const { keys } = collection;
+  const tenant = keys[DataKey.Tenant];
+  if (tenant === undefined || collection.erasure === ErasureAction.Keep) return undefined;
+  const alternatives: { sql: string; values: string[] }[] = [];
+  const root = keys[DataKey.Root];
+  if (root !== undefined) alternatives.push({ sql: `${root} = ?`, values: [tree.rootExecutionId] });
+  const execution = keys[DataKey.Execution];
+  if (execution !== undefined)
+    alternatives.push({
+      sql: `${execution} IN (SELECT value FROM json_each(?))`,
+      values: [JSON.stringify([tree.rootExecutionId, ...tree.executionIds])],
+    });
+  const thread = keys[DataKey.Thread];
+  if (thread !== undefined && tree.threadId !== undefined)
+    alternatives.push({ sql: `${thread} = ?`, values: [tree.threadId] });
+  if (alternatives.length === 0) return undefined;
+  return {
+    sql: `${tenant} = ? AND (${alternatives.map((one) => one.sql).join(" OR ")})`,
+    values: [tree.tenantId, ...alternatives.flatMap((one) => one.values)],
+  };
+}
+
+const hasTable = (database: DatabaseSync, name: string): boolean =>
+  database
+    .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name) !== undefined;
+
+/** Whether `database` holds a row of `map`'s collections that is data of the tree (or of the thread asked). */
+export function sqliteHoldsDataOf(database: DatabaseSync, map: DataMap, tree: ProbedTree): boolean {
+  for (const [name, collection] of Object.entries(map.collections)) {
+    const reach = reachOf(collection, tree);
+    if (reach === undefined || !hasTable(database, name)) continue;
+    const found = database
+      .prepare(`SELECT 1 AS found FROM ${name} WHERE ${reach.sql} LIMIT 1`)
+      .get(...reach.values);
+    if (found !== undefined) return true;
+  }
+  return false;
+}
+
+/** A store's `holdsDataOf` on its connection: one read, served by the connection like every operation of the file. */
+export const probingOn =
+  (
+    connection: () => {
+      readonly database: DatabaseSync;
+      serve<T>(work: () => T): Promise<Awaited<T>>;
+    },
+    map: DataMap,
+  ) =>
+  (tree: ProbedTree): Promise<boolean> => {
+    const opened = connection();
+    return opened.serve(() => sqliteHoldsDataOf(opened.database, map, tree));
+  };

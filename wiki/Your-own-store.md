@@ -1049,6 +1049,54 @@ Every case comes back with its describe path, its state, its errors and a skip's
 that does not load, or one that registers no case, rejects: never an empty run that reads as
 "nothing failed".
 
+## Ended trees' fence rows: `holdsDataOf` (#1689)
+
+A tree's fence row (`agboss_tree_fences`) is the locator an erasure by owner or thread finds the tree's rows by — and, for
+an owner, the threads its trees ran in. The retention sweep removes the fence row of an ended tree only when removing it
+changes nothing an erasure finds, so it asks **every store an erasure reaches** first:
+
+```ts
+import type { ProbedTree, TreeDataProbe } from "@agboss/core/stores";
+
+// ProbedTree = { tenantId, rootExecutionId, executionIds, threadId? }
+export class MyFileStore implements TreeDataProbe {
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    return Promise.resolve(tree.executionIds.includes("kept-by-my-store"));
+  }
+}
+```
+
+Answer `true` while the store keeps a row an erasure would act on (deleted, tombstoned or cleared — never a `Keep`
+collection) of the tenant whose `Root` key is the tree's root, whose `Execution` key is one of `executionIds` (or the
+root), or — when `threadId` is given — whose `Thread` key is that thread. The thread is asked only when the fence row is
+the last one of its owner and thread: a thread that outlives its trees (a `@Memory` thread, a ticker thread) keeps its
+last fence row while any store holds its data. When in doubt answer `true`: a wrong `true` keeps a small row, a wrong
+`false` lets an owner's erasure miss data.
+
+- The core's SQLite stores derive it from their data map (`probingOn(connection, MAP)` from `@agboss/core/stores`'
+  SQLite helpers: one `SELECT 1 … LIMIT 1` per collection keyed below the tenant). A SQL store does the same over its own
+  tables; a MongoDB store one `findOne` per collection; an object store one listing per execution id (the core's S3 and
+  local-disk file stores do that).
+- **A store without `holdsDataOf` counts as holding.** It stops the GC of fence rows for the whole application: the sweep
+  says so once (`retention.fence-gc-blocked-by-store`, naming the store) and `agboss doctor` shows it under `retention`.
+  Every store package (#1628: PostgreSQL, MySQL, MongoDB, Redis) needs the probe before its users' fence rows are
+  collected.
+- A lease store collects with `deleteCollectableFencesBefore(cutoff, limit, holdsData)` (optional: a lease store
+  without it keeps every fence row). It removes a row only when its lease ended before the cutoff (stamped as
+  `lease_ended_at` by `deleteEndedTreeMetadataBefore`) and its lease row is gone, it is neither erased nor held (P9:
+  those stay for good), no unfinished erasure blocks its keys, `holdsData` answered `false` — and, checked again in the
+  removal's own transaction, the row is still what was looked at, no lease was taken since, and the other row of the
+  thread the look relied on is still there. The execution ids are never removed.
+- **A fenced write of a tree whose lease row or fence row is gone is refused** (`ExecutionError.Fenced`), never let
+  through for want of a row: a missing lease row is no lease.
+
+`storeConformance` proves it: with an `erasure` target the set runs `tree data probe (<name>)` — each store says it holds
+every planted tree's data (asked with its thread) and nothing of a tree never planted, and `eraseData({ ownerId })` /
+`eraseData({ threadId })` act on the same rows of every store after a GC pass as without it; the lease store runs the GC's
+cases in `ended trees' lease rows (<name>)` (erased and held rows kept, the thread locator, a takeover and the sibling row
+racing the removal, the last holder's calls after it), and the fenced-effect and outbound-call contracts each run `a late
+write after the GC of the tree's rows`. Broken stores fail them (`tests/testing/contracts/fence-gc-sabotage.test.ts`).
+
 ## Checklist
 
 - [ ] A lease's expiry is decided by the store's time (#533): the database's, read inside each
@@ -1094,6 +1142,10 @@ that does not load, or one that registers no case, rejects: never an empty run t
       which counts a pruned entry saved again twice (#798).
 - [ ] Every text and JSON value comes back as it was handed over, a NUL character included.
 - [ ] `ping()` is one fast round trip.
+- [ ] Every store an erasure reaches answers `holdsDataOf(tree)` (#1689) — `true` while it keeps a row an erasure would act
+      on of the tree's root, its executions or the thread asked; without it the application's fence rows are never
+      collected. A lease store that collects them (`deleteCollectableFencesBefore`) never removes an erased or held row,
+      re-checks the row in its removal, and every fenced write of a tree with no lease row is refused.
 - [ ] `storeConformance` passes with every store the set has; the ones it lacks are in `without`.
       A store that opts out of the lease check passes only with
       `acceptWithoutDoubleChargeProtection: true`, its fencing cases skipped: it is not conformant

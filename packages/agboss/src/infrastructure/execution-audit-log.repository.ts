@@ -1,3 +1,4 @@
+import { holdsNoTreeData } from "./in-memory-tree-probe.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_AUDIT_LOG_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
@@ -297,6 +298,9 @@ export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 export class InMemoryExecutionAuditLogRepository extends ExecutionAuditLogRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
+
+  /** Whether the log holds data of an ended tree (#1689): never — its rows are kept as they are (`ErasureAction.Keep`). */
+  readonly holdsDataOf = holdsNoTreeData;
 
   constructor(private readonly database: InMemoryDatabase) {
     super();

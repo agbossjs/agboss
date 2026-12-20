@@ -308,6 +308,8 @@ export interface TreeFenceRow {
   readonly holdEpoch?: number;
   /** The operator's pending directive (#1529, `app.steer`): no actor; cleared by an erasure of the tree. */
   readonly pendingSteer?: PendingSteer;
+  /** When the tree's lease ended (#1689, ms), stamped as the sweep removed its lease row: the GC of fence rows counts from it. */
+  readonly leaseEndedAt?: number;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

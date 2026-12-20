@@ -1989,6 +1989,9 @@ export interface FederationReport {
 }
 
 // @public
+export const fenceGcBlockersOfInstance: (infrastructure: ErasureStoreSources) => readonly string[];
+
+// @public
 export type FieldSurrogateGenerator = (facts: {
     readonly dto: string;
     readonly field: string;
@@ -4650,6 +4653,7 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     latestByStep(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
     // (undocumented)

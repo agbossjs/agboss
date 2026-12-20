@@ -17,6 +17,7 @@ import { textCases } from "./fenced-effect-text.cases.js";
 import { unknownOutcomeCases } from "./fenced-effect-unknown.cases.js";
 import { refusalCases, writeCases } from "./fenced-effect-write.cases.js";
 import { zombieCases } from "./fenced-effect-zombie.cases.js";
+import { fencedEffectLateWriteCases } from "./late-write-after-gc.cases.js";
 import type { ContractTarget } from "./instance-context.js";
 
 export type { FencedEffectBusinessRows, FencedEffectTarget } from "./fenced-effect-data.js";
@@ -68,6 +69,7 @@ export function registerFencedEffectContract(
       cancelEdgeCases(),
       cancelPermanentCases(),
       cancelRaceCases(),
+      fencedEffectLateWriteCases(),
     ],
     (stores) => stores.effects.ping(),
     { storeOf: (stores) => stores.effects, ...optOut },

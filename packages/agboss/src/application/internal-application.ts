@@ -7,3 +7,5 @@ export {
   serveExecutionSse,
   type OpenedExecutionStream,
 } from "./execution-stream-open.js";
+// #1689: the stores that stop the GC of fence rows, what `agboss doctor` shows
+export { fenceGcBlockersOfInstance } from "./fence-gc-blockers.js";

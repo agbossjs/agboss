@@ -1,3 +1,4 @@
+import { inMemoryProbing, fencedEffectRows } from "./in-memory-tree-probe.js";
 import { EffectErasedError } from "../core/erasure-errors.js";
 import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
@@ -166,6 +167,9 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, tombstonedFencedEffects);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, fencedEffectRows);
 }
 
 /**

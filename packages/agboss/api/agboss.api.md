@@ -3821,6 +3821,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
+    deleteCollectableFencesBefore?(cutoff: Date, limit: number, holdsData: HoldsData): Promise<readonly ExecutionTree[]>;
     deleteEndedTreeMetadataBefore(cutoff: Date, limit: number, isEnded: EndedTree): Promise<readonly ExecutionTree[]>;
     abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
     abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
@@ -5582,6 +5583,9 @@ export interface HoldReasonPolicy {
 }
 
 // @public
+export type HoldsData = (tree: ProbedTree) => Promise<boolean>;
+
+// @public
 export interface HoldShift {
     readonly delta: number;
     readonly heldAt: Date;
@@ -6046,6 +6050,7 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -6069,6 +6074,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     // (undocumented)
@@ -9005,6 +9011,14 @@ export interface PreviousLeaseHolder {
 }
 
 // @public
+export interface ProbedTree {
+    readonly executionIds: readonly string[];
+    readonly rootExecutionId: string;
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
 type ProducerOutputOf<TInstance> = GeneratedEntry<AGBossTypes.ProducerOutputs, TInstance>;
 
 // @public
@@ -10268,6 +10282,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
     findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10318,6 +10333,7 @@ export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogReposito
     deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
     // (undocumented)
     findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(tenantId: string, rootExecutionId: string): Promise<readonly ExecutionAuditEventRecord[]>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10347,6 +10363,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     // (undocumented)
@@ -10441,6 +10458,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     forgetStatusHistory(tenantId: string, threadId: string): Promise<void>;
     // (undocumented)
     hasThread(workflow: string, tenantId: string, threadId: string): Promise<boolean>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
     // (undocumented)
@@ -10479,6 +10497,7 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
     // (undocumented)
     deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10495,6 +10514,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10509,6 +10529,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10529,6 +10550,7 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByKey(key: MeshRequestKey): Promise<MeshRequestRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -10552,6 +10574,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
     // (undocumented)
     findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     leaseStateOf(lease: OutboundCallLease): Promise<OutboundCallLeaseState>;
     // (undocumented)
@@ -10624,6 +10647,7 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     findPendingByRemindAtBefore(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     // (undocumented)
     findPendingUnsentReassignedBefore(...args: Parameters<PausedExecutionRepository["findPendingUnsentReassignedBefore"]>): Promise<readonly PauseRecord[]>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     markSentByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["markSentByTenantIdAndPauseId"]>): Promise<boolean>;
     // (undocumented)
@@ -10713,6 +10737,7 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    readonly holdsDataOf: (tree: ProbedTree) => Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -11934,6 +11959,11 @@ export interface Transitions<THead extends PathHead> {
     // (undocumented)
     toRouter<const TClass extends Class>(target: TClass & TargetCheck<TClass, ComponentKind.Router, KindLabel<ComponentKind.Router>>): AfterStep<InstanceType<TClass>, NextHead<THead, InstanceType<TClass>>>;
     toWorkflow<const TRef extends TargetRef>(target: TRef & TargetCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, NextHead<THead, InstanceType<ClassOf<TRef>>>>;
+}
+
+// @public
+export interface TreeDataProbe {
+    holdsDataOf(tree: ProbedTree): Promise<boolean>;
 }
 
 // @public

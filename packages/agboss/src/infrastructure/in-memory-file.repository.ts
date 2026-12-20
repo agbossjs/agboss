@@ -1,3 +1,4 @@
+import { inMemoryProbing } from "./in-memory-tree-probe.js";
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
@@ -120,6 +121,16 @@ export class InMemoryFileRepository extends FileRepository {
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): the files of its trees, by their owner. */
+  /** Whether the store holds a file of an ended tree (#1689): one whose owner is an execution of the tree. */
+  readonly holdsDataOf = inMemoryProbing(
+    () => this.database,
+    (database) =>
+      [...database.a2aFiles.values()].map((file) => ({
+        tenantId: file.tenantId,
+        executionId: file.ownerId,
+      })),
+  );
+
   async eraseData(target: ErasureTarget): Promise<StoreErasure> {
     const { scope } = target;
     const owners = new Set(

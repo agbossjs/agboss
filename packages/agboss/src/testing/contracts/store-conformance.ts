@@ -43,6 +43,7 @@ import { checkStoreSet, type LeftOutContract } from "./store-conformance-check.j
 import { registerInterleavings, type InterleavingOptions } from "./explorer/register.js";
 import { registerInterleavingsOff } from "./explorer/floor.js";
 import { erasureContract } from "./erasure.contract.js";
+import { treeDataProbeContract } from "./tree-data-probe.contract.js";
 import type { ErasureContractTarget } from "./erasure-data.js";
 import { registerStoreSet } from "./store-set.cases.js";
 import type { StoreCapability } from "./store-capability.js";
@@ -153,6 +154,8 @@ function targetOf<TStore>(
 function registerErasure(target: ErasureContractTarget | undefined): void {
   if (target !== undefined) {
     erasureContract(target);
+    // #1689: the same world proves every store's tree-data probe and the GC of fence rows built on it
+    treeDataProbeContract(target);
     return;
   }
   it("erasure is not proven: no erasure target given", (context) => {

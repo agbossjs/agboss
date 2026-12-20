@@ -534,6 +534,9 @@ export interface TransportWebhookRequest {
 }
 
 // @public
+export function treeDataProbeContract(target: ErasureContractTarget): void;
+
+// @public
 export class VirtualClock extends Clock {
     constructor(start?: Date, options?: VirtualClockOptions);
     advance(duration: ClockDuration | Milliseconds): Promise<void>;

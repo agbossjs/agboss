@@ -1,3 +1,4 @@
+import { probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_AUDIT_LOG_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
@@ -36,6 +37,9 @@ const recordOf = (row: unknown): ExecutionAuditEventRecord => {
 export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogRepository {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
+
+  /** Whether the file holds data of an ended tree (#1689): never — its rows are kept as they are (`ErasureAction.Keep`). */
+  readonly holdsDataOf = probingOn(() => this.connection, EXECUTION_AUDIT_LOG_DATA_MAP);
 
   constructor(private readonly connection: SqliteConnection) {
     super();

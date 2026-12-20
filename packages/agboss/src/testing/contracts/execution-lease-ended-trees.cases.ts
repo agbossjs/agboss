@@ -7,6 +7,7 @@ import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import { days, seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import type { ContractTarget } from "./instance-context.js";
+import { LEASE_FENCE_GC_CASES } from "./execution-lease-fence-gc-races.cases.js";
 import type { ContractInstances } from "./instance-context.js";
 
 /**
@@ -122,9 +123,17 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
 ];
 
 /**
- * The contract of a lease store that sweeps the lease rows of ended trees (#1661, `deleteEndedTreeMetadataBefore`): a store
- * with the default (it keeps every row) does not run it. A lease store's own `executionLeaseContract` runs beside it.
+ * The contract of a lease store that sweeps the lease rows of ended trees (#1661, `deleteEndedTreeMetadataBefore`) and their
+ * fence rows (#1689, `deleteCollectableFencesBefore`): a store with the defaults (it keeps every row) does not run it. A lease store's own `executionLeaseContract` runs beside it.
  */
 export function endedTreeMetadataContract(target: ContractTarget<ExecutionLeaseRepository>): void {
-  registerContract("ended trees' lease rows", target, [{ cases: LEASE_ENDED_TREE_CASES }], pingOf);
+  registerContract(
+    "ended trees' lease rows",
+    target,
+    [
+      { cases: LEASE_ENDED_TREE_CASES },
+      { title: "the GC of their fence rows (#1689)", cases: LEASE_FENCE_GC_CASES },
+    ],
+    pingOf,
+  );
 }

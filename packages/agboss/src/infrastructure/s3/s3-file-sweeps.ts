@@ -182,6 +182,13 @@ export class S3FileSweeps {
    * Every file of an owner removed, each its object first and its index entry after: a sweep cut
    * short finds it again. The owner's completion goes with them; the number of files that were there.
    */
+  /** Whether any file of `owner` is indexed (#1689): an index entry whose object is gone still counts — the probe fails closed. */
+  async holdsOwner(owner: FileOwner): Promise<boolean> {
+    for await (const key of this.#client.keys(`${this.#prefix}${ownerFolderOf(owner)}`))
+      if (indexEntryOf(key.slice(this.#prefix.length)) !== undefined) return true;
+    return false;
+  }
+
   async removedOwner(completion: FileOwnerCompletion, isCompletion = true): Promise<number> {
     let removed = 0;
     for await (const key of this.#client.keys(`${this.#prefix}${ownerFolderOf(completion)}`)) {

@@ -1,3 +1,4 @@
+import { inMemoryProbing, streamRows } from "./in-memory-tree-probe.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_STREAM_DATA_MAP } from "./execution-stream-data-map.js";
 import { Injectable } from "../components/decorators.js";
@@ -214,4 +215,7 @@ export class InMemoryExecutionStreamRepository extends ExecutionStreamRepository
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasing(() => this.database, erasedExecutionStreams);
+
+  /** Whether the store holds data of an ended tree (#1689): the rows its erasure selects, by the same keys. */
+  readonly holdsDataOf = inMemoryProbing(() => this.database, streamRows);
 }

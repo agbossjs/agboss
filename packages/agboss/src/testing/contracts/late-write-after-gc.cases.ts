@@ -1,0 +1,111 @@
+import { expect } from "vitest";
+import { ExecutionError } from "../../core/error-families/run-errors.js";
+import { ErasureKind } from "../../infrastructure/execution-erasure.js";
+import type {
+  ExecutionLease,
+  ExecutionLeaseRepository,
+} from "../../infrastructure/execution-lease.repository.js";
+import { days } from "../../units/index.js";
+import type { ContractGroup } from "./define.js";
+import {
+  keyOf,
+  leaseOf,
+  rejectionOf,
+  writing,
+  type FencedEffectTarget,
+  type WriteCount,
+} from "./fenced-effect-data.js";
+import type { OutboundCallTarget } from "./outbound-call-data.js";
+import { fencedCalls } from "./outbound-call-refusal.cases.js";
+import { collect } from "./execution-lease-fence-gc.cases.js";
+import type { VirtualClock } from "../clock.js";
+
+/**
+ * A late write after the GC of an ended tree's rows (#1689, decision C): once the tree's lease row and its fence row are gone,
+ * a fenced write of the tree at the token its last holder had — a retried call, a zombie that slept through the horizon — is
+ * refused (`ExecutionError.Fenced`) and writes nothing, never let through for want of a row to refuse it. A lease store that
+ * collects nothing (the default) keeps both rows, and the write is refused all the same.
+ */
+
+const OWNER = "owner-late";
+const THREAD = "thread-late";
+
+/** The tree claimed with an owner and a thread (so it has a fence row), its lease taken. */
+export async function claimedAndTaken(
+  leases: ExecutionLeaseRepository,
+  root: string,
+): Promise<ExecutionLease> {
+  await leases.claimExecutionId({
+    tenantId: "default",
+    executionId: root,
+    rootExecutionId: root,
+    ownerId: OWNER,
+    threadId: THREAD,
+  });
+  return leaseOf({ leases }, root);
+}
+
+/**
+ * The lease released, then a day later the ended tree's lease row and fence row collected (no store asked holds data: the
+ * case is about the rows, not the probes). Whether the fence row went: a store that collects nothing says `false`.
+ */
+export async function releasedAndCollected(
+  leases: ExecutionLeaseRepository,
+  clock: VirtualClock,
+  lease: ExecutionLease,
+): Promise<boolean> {
+  await leases.release(lease);
+  await clock.advance(days(1));
+  await leases.deleteEndedTreeMetadataBefore(clock.now(), 10, () => Promise.resolve(true));
+  const gone = await collect(leases, clock.now(), 10, () => Promise.resolve(false));
+  const found = await leases.treesOfScope(
+    { kind: ErasureKind.Owner, tenantId: "default", ownerId: OWNER },
+    { limit: 10 },
+  );
+  // what went is not found by the owner any more; what stayed still is
+  expect(found.items.map(({ rootExecutionId }) => rootExecutionId)).toEqual(
+    gone.length === 0 ? [lease.rootExecutionId] : [],
+  );
+  return gone.length > 0;
+}
+
+/** The fenced-effect contract's late write after the GC. */
+export const fencedEffectLateWriteCases = (): ContractGroup<FencedEffectTarget> => ({
+  title: "a late write after the GC of the tree's rows (#1689)",
+  isFencing: true,
+  cases: [
+    {
+      name: "#1689: once the ended tree's lease row and fence row are collected, a write at its last token is refused and writes nothing",
+      run: async ({ clock, first, second }) => {
+        const lease = await claimedAndTaken(first.leases, "late-effect");
+        await releasedAndCollected(second.leases, clock, lease);
+        const count: WriteCount = { runs: 0 };
+
+        const refused = await rejectionOf(
+          first.effects.runOnce(keyOf(lease), writing(first.rows, "late", count)),
+        );
+
+        expect(refused).toBeInstanceOf(ExecutionError.Fenced);
+        expect(count.runs).toBe(0);
+        expect(await second.rows.committed()).toEqual([]);
+      },
+    },
+  ],
+});
+
+/** The outbound-call contract's late writes after the GC: every fenced method. */
+export const outboundLateWriteCases = (): ContractGroup<OutboundCallTarget> => ({
+  title: "a late write after the GC of the tree's rows (#1689)",
+  isFencing: true,
+  cases: fencedCalls().map(([method, call]) => ({
+    name: `#1689: once the ended tree's lease row and fence row are collected, ${method} at its last token is refused`,
+    run: async ({ clock, first, second }) => {
+      const lease = await claimedAndTaken(first.leases, `late-${method}`);
+      await releasedAndCollected(second.leases, clock, lease);
+
+      const refused = await rejectionOf(call(first, keyOf(lease)));
+
+      expect(refused).toBeInstanceOf(ExecutionError.Fenced);
+    },
+  })),
+});

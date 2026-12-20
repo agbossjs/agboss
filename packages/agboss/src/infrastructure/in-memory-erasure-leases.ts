@@ -13,6 +13,8 @@ import type {
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { deleteInMemoryEndedTrees } from "./in-memory-ended-tree-gc.js";
+import { lazyLoad } from "./clock.js";
+import type { HoldsData } from "./tree-data-probe.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
 import { cancelledInMemoryErasure, markedInMemoryErased } from "./in-memory-erasure-reach.js";
 import {
@@ -31,6 +33,17 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     isEnded: EndedTree,
   ): Promise<readonly ExecutionTree[]> {
     return deleteInMemoryEndedTrees(this.database, { cutoff, limit, isEnded });
+  }
+
+  /** The GC of ended trees' fence rows in memory (#1689, `in-memory-fence-gc.ts`). */
+  override deleteCollectableFencesBefore(
+    cutoff: Date,
+    limit: number,
+    holdsData: HoldsData,
+  ): Promise<readonly ExecutionTree[]> {
+    return lazyLoad(import("./in-memory-fence-gc.js")).then(({ deleteInMemoryCollectableFences }) =>
+      deleteInMemoryCollectableFences(this.database, { cutoff, limit, holdsData }),
+    );
   }
 
   openErasure(request: ErasureOpen): Promise<ErasureJob> {

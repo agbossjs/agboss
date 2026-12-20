@@ -79,6 +79,8 @@ const BASELINE_DDL: readonly string[] = [
 function addedColumns(database: DatabaseSync): void {
   const added: readonly (readonly [table: string, column: string, type: string])[] = [
     ["agboss_tree_fences", "pending_steer", "TEXT"],
+    // #1689: a pure addition, online-safe — an older build neither reads nor writes it, so its fences are never collected
+    ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();

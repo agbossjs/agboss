@@ -1,3 +1,4 @@
+import type { ProbedTree } from "./tree-data-probe.js";
 import type { ErasureTarget, StoreErasure } from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { CHECKPOINT_DATA_MAP } from "./store-data-maps.js";
@@ -124,6 +125,21 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
     namespaces.set(namespace, index);
     index.note(checkpoint.id, stepOf(metadata));
     return { configurable: { ...stored.configurable, ...named } };
+  }
+
+  /**
+   * Whether the saver holds a checkpoint of an ended tree (#1689): a thread its erasure would take for the tree — rooted at
+   * it, or named by its root or the thread asked. It keeps no tenant per thread, so another tenant's same ids count too: the
+   * answer errs on holding.
+   */
+  holdsDataOf(tree: ProbedTree): Promise<boolean> {
+    const named = new Set([
+      tree.rootExecutionId,
+      ...(tree.threadId === undefined ? [] : [tree.threadId]),
+    ]);
+    return Promise.resolve(
+      [...this.#roots].some(([thread, root]) => root === tree.rootExecutionId || named.has(thread)),
+    );
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): the threads of its trees, whole. */

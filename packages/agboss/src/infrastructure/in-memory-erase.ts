@@ -137,10 +137,8 @@ export function erasedExecutionStreams(
 /** The queued children. */
 export function erasedChildQueue(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
   const isIn = inScopeOf(database, scope);
-  return {
-    ...none(),
-    erased: { child_execution_queue: deleted(database.childQueue, (_key, row) => row, isIn) },
-  };
+  const erased = deleted(database.childQueue, (_key, row) => row, isIn);
+  return { ...none(), erased: { child_execution_queue: erased } };
 }
 
 /** The mesh requests: tenant-keyed, so a tenant erasure reaches them and an owner's or a thread's does not. */
@@ -246,3 +244,5 @@ export const erasing =
   ) =>
   (target: ErasureTarget): Promise<StoreErasure> =>
     Promise.resolve(erase(database(), target.scope));
+// #1689: the probes of the stores whose erasure lives here, beside it
+export { childQueueProbe, directMessageProbe } from "./in-memory-tree-probe.js";

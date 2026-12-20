@@ -6,6 +6,7 @@ import { outboundCancelRetentionCases } from "./outbound-call-cancel-retention.c
 import { outboundExpiryCases } from "./outbound-call-expiry.cases.js";
 import { outboundKeyTextCases } from "./outbound-call-key-text.cases.js";
 import { outboundLeaseRaceCases } from "./outbound-call-lease.cases.js";
+import { outboundLateWriteCases } from "./late-write-after-gc.cases.js";
 import { outboundBusinessKeyCases } from "./outbound-call-business.cases.js";
 import { outboundRaceCases } from "./outbound-call-race.cases.js";
 import type { OutboundCallTarget } from "./outbound-call-data.js";
@@ -61,6 +62,7 @@ export function registerOutboundCallContract(
       outboundTimeCases(),
       outboundCancelCases(),
       outboundCancelRetentionCases(),
+      outboundLateWriteCases(),
     ],
     (stores) => stores.calls.ping(),
     { storeOf: (stores) => stores.calls, ...optOut },

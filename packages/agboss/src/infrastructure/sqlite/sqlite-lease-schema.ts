@@ -18,12 +18,12 @@ export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fe
  * The trees' fences (#1336, ADR-0037): one row per tree, written by the marks' own operations
  * (`requestCancel`, `requestStop`, `requestPause`, `unpause`, and — in 0.1.2's erasure and hold — the
  * erasure and the framework hold) and by no operation of a lease, so a root's renewal never meets a
- * check of the fence. Never pruned. `cancel_requested_at` (#909) is set once, never cleared; the
+ * check of the fence. Pruned only by the GC of ended trees (#1689). `cancel_requested_at` (#909) is set once, never cleared; the
  * stop (#1341b) and the external pause (#1341c, with its free-text reason) are marks of the tree;
  * `fenced_through_token` only ever rises; `erased_at` (#1471) is irreversible and refuses every
  * write of the tree; the `held_at` .. `hold_build` columns are the framework hold's slot (#1458),
  * laid here so the schema changes once; `pending_steer` (#1529) is an operator's directive as JSON, no actor,
- * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step). A tree marked before its first acquire has this row and no
+ * cleared by an erasure of the tree (added to a 0.1.2 file by the baseline's shape-keyed step). `lease_ended_at` (#1689) is when the tree's lease ended, stamped by the sweep that removed its lease row: the fence row goes once no store holds data it locates (`sqlite-fence-gc.ts`), never an erased or held one (added to an older file by the same step, no stamp change). A tree marked before its first acquire has this row and no
  * lease row.
  */
 export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences (
@@ -32,7 +32,7 @@ export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences
   is_externally_paused INTEGER NOT NULL DEFAULT 0, external_pause_reason TEXT,
   external_pause_mode TEXT, fenced_through_token INTEGER, erased_at INTEGER,
   held_at INTEGER, lift_at INTEGER, hold_epoch INTEGER NOT NULL DEFAULT 0,
-  hold_reason TEXT, hold_build TEXT, owner_id TEXT, thread_id TEXT, pending_steer TEXT,
+  hold_reason TEXT, hold_build TEXT, owner_id TEXT, thread_id TEXT, pending_steer TEXT, lease_ended_at INTEGER,
   PRIMARY KEY (tenant_id, root_execution_id));
 CREATE INDEX IF NOT EXISTS agboss_tree_fences_owner
   ON agboss_tree_fences (tenant_id, owner_id, root_execution_id) WHERE owner_id IS NOT NULL;

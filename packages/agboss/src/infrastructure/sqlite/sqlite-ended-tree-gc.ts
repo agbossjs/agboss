@@ -8,9 +8,10 @@ import type { SqliteConnection } from "./sqlite-connection.js";
  * than the cutoff and its root's record ended (or gone with its run's `runTtl`), the tree neither erased nor held. A retired
  * lease (3) stays: it is what a stale holder of finished work meets.
  *
- * The fence row (`agboss_tree_fences`: the owner and thread keys, the erasure mark) and the execution ids stay: they are what an
- * erasure by owner, thread or tenant finds a tree by, and other stores (checkpoints, memory, history, A2A records, files) may
- * still hold that tree's personal data after its lease is long gone — removing them would let `eraseData` miss it.
+ * The execution ids stay for good (an id is never handed out again). The fence row (`agboss_tree_fences`: the owner and thread
+ * keys, the erasure mark) stays here and is stamped with when the lease ended (`lease_ended_at`): it is what an erasure by
+ * owner or thread finds the tree's data by, so only the GC of fence rows (`sqlite-fence-gc.ts`, #1689) removes it, once no store
+ * holds data it locates.
  */
 
 /** A page of candidates: read in one group, decided by `isEnded` (which awaits), removed in another. */
@@ -76,6 +77,14 @@ function removed(connection: SqliteConnection, tree: ExecutionTree, cutoff: numb
       )
       .get(tree.tenantId, tree.rootExecutionId, cutoff);
     if (still === undefined) return false;
+    // #1689: the fence row learns when its lease ended — what the GC of fence rows counts its horizon from
+    database
+      .prepare(
+        `UPDATE agboss_tree_fences SET lease_ended_at = (SELECT l.expires_at FROM execution_leases l
+           WHERE l.tenant_id = agboss_tree_fences.tenant_id AND l.root_execution_id = agboss_tree_fences.root_execution_id)
+         WHERE tenant_id = ? AND root_execution_id = ?`,
+      )
+      .run(tree.tenantId, tree.rootExecutionId);
     database
       .prepare("DELETE FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
       .run(tree.tenantId, tree.rootExecutionId);

@@ -1,4 +1,4 @@
-import { erasingOn } from "./sqlite-erase-by-map.js";
+import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { A2A_DIRECT_MESSAGE_DATA_MAP } from "../service-data-maps.js";
 import { Injectable } from "../../components/decorators.js";
@@ -163,9 +163,8 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
         const { database } = this.connection;
         const most = checkedDirectMessageLimit(limit);
         const remove = database.prepare(`DELETE FROM a2a_direct_messages WHERE ${MESSAGE_KEY}`);
-        const unclaim = database.prepare(
-          `DELETE FROM a2a_messages WHERE ${MESSAGE_KEY} AND task_id = ?`,
-        );
+        const unclaimSql = `DELETE FROM a2a_messages WHERE ${MESSAGE_KEY} AND task_id = ?`;
+        const unclaim = database.prepare(unclaimSql);
         let removed = 0;
         for (const [endpoint, cutoff] of cutoffsByEndpoint) {
           const gone = database
@@ -221,6 +220,8 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, A2A_DIRECT_MESSAGE_DATA_MAP);
+  /** Whether the file still holds data of an ended tree (#1689): its data map's keys, one read. */
+  readonly holdsDataOf = probingOn(() => this.connection, A2A_DIRECT_MESSAGE_DATA_MAP);
 }
 
 sqliteImplementation(SqliteA2ADirectMessageRepository);
