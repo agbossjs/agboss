@@ -163,6 +163,23 @@ describe("#1366: the pass an expiry starts", () => {
       parts,
       { ...STATE, turnId: "turn-1" },
       { signal: undefined },
+      undefined,
+    );
+  });
+
+  it("#1611: the facts of the take are handed to the rest the expiry falls back to: the link says why and under which token", async () => {
+    const { parts } = partsOf();
+    mocks.duePausesOf.mockResolvedValue([{ pauseId: "p-1" }]);
+    mocks.recoveryPassOf.mockResolvedValue({ pass: "rest" });
+    const takeover = { reason: "expired", token: 4, previousToken: 3 };
+
+    await expiredPassOf(parts, STATE, {}, { tried: new Set(), takeover });
+
+    expect(mocks.recoveryPassOf).toHaveBeenCalledWith(
+      parts,
+      { ...STATE, turnId: "turn-1" },
+      {},
+      takeover,
     );
   });
 
@@ -347,6 +364,25 @@ describe("#1366: the expiry look's move", () => {
       expect((lease as { release: () => void }).release).toHaveBeenCalledOnce();
     },
   );
+
+  it("#1611: the lease the move took (its token and the one before) is what the pass's takeover link names", async () => {
+    const { parts, tryHold } = partsOf({ turns: [record(ExecutionRecordStatus.Paused)] });
+    tryHold.mockImplementation((_tree: unknown, take: unknown) => {
+      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 4, previousToken: 3 });
+      return Promise.resolve({ release: vi.fn(() => Promise.resolve()) });
+    });
+    mocks.duePausesOf.mockResolvedValue([{ pauseId: "p-1" }]);
+    mocks.recoveryPassOf.mockResolvedValue({ pass: "rest" });
+
+    await expiredMove(parts, hooksOf() as never, interrupted, {});
+
+    expect(mocks.recoveryPassOf).toHaveBeenCalledWith(
+      parts,
+      { ...STATE, turnId: "turn-1" },
+      {},
+      { reason: LeaseTakeoverReason.Expired, token: 4, previousToken: 3 },
+    );
+  });
 
   it("a resting root with nothing due: counted as taken, nothing announced, the lease released", async () => {
     const { parts, lease } = partsOf({ turns: [record(ExecutionRecordStatus.Paused)] });

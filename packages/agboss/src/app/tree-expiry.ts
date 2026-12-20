@@ -1,3 +1,5 @@
+import type { LeaseTaken } from "./head-checkpoint.js";
+import type { TakeoverFacts } from "../tracing/takeover-link.js";
 import { isExternallyPaused } from "./external-pause.js";
 import { ResumeReason } from "../core/observability.js";
 import { LeaseTakeoverReason } from "../infrastructure/execution-audit-log.repository.js";
@@ -31,7 +33,11 @@ export async function expiredPassOf(
   parts: TreeMoveParts,
   state: TreeState,
   call: TreeCall,
-  track: { readonly tried: Set<string>; readonly passed?: ReadonlySet<string> },
+  track: {
+    readonly tried: Set<string>;
+    readonly passed?: ReadonlySet<string>;
+    readonly takeover?: TakeoverFacts;
+  },
 ): Promise<PlannedPass | undefined> {
   const { deps, paused, clock } = parts;
   const stored = await paused.find(state);
@@ -51,7 +57,7 @@ export async function expiredPassOf(
   if (answered !== undefined) return answered;
   // nothing to take (the checkpoint moved on, a store refused): rest the tree again, as recovery does
   const interrupted = { ...state, turnId: run.turnId };
-  return recoveryPassOf(parts, interrupted, call);
+  return recoveryPassOf(parts, interrupted, call, track.takeover);
 }
 
 /** The status of a root that rests (a record's status is text: it may be compared with this). */
@@ -149,7 +155,13 @@ export async function expiredMove(
 ): Promise<void> {
   const { runId, threadId, tenantId, startedVersion } = interrupted;
   const state = { runId, threadId, tenantId, startedVersion };
-  const take = rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Expired);
+  const taken: { at?: LeaseTaken } = {};
+  const take = {
+    ...rootTakeOf(parts.deps.pause, state, LeaseTakeoverReason.Expired),
+    onTaken: (at: LeaseTaken) => {
+      taken.at = at;
+    },
+  };
   const lease = await parts.leases.tryHold(treeOf(state), take);
   if (lease === undefined) return;
   try {
@@ -165,7 +177,10 @@ export async function expiredMove(
     // for this decision, never for the work
     if (resting) onTaken?.();
     const planned = resting
-      ? await expiredPassOf(parts, state, call, { tried: new Set() })
+      ? await expiredPassOf(parts, state, call, {
+          tried: new Set(),
+          takeover: { reason: LeaseTakeoverReason.Expired, ...taken.at },
+        })
       : undefined;
     if (planned === undefined) {
       await lease.release();
