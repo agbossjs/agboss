@@ -47,8 +47,8 @@ describe("#1611: the queued child's tracestate is erased with its row", () => {
         traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
         tracestate: TRACESTATE,
       },
-    } as unknown as RemoteChildRun;
-    const text = await encodedRun(serde, run);
+    };
+    const text = await encodedRun(serde, run as never);
     await queue.saveIfAbsent(queuedChild("c-1", { tenantId: "gone", run: text }));
     await queue.saveIfAbsent(queuedChild("c-2", { tenantId: "kept", run: text }));
     const before = await queue.findByTenantIdAndExecutionId("gone", "c-1");
