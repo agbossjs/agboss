@@ -10,6 +10,7 @@ import {
 import { POLL_CLAIM_GRACE, pollingOf } from "../channels/channel-polling.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { DEFAULT_CHANNEL_TIMEOUT } from "../flow/runtime/pause-channel.js";
+import { checkedCandidateId } from "../infrastructure/pause-poll-fields.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import type { PauseRecord } from "../infrastructure/pause-record.js";
 import { executionVersions } from "../run/versions.js";
@@ -82,6 +83,7 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
   const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause));
   const frame = pauseFrameOf(deps, pause, tree, signal);
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
+  const refused = pause.refusedCandidateIds ?? [];
   return callInFrame({ frame, timeout, clock, interruption: signal }, () =>
     inEffectScope("poll", channel.name, () =>
       polling.poll({
@@ -93,6 +95,8 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
         ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
         attempt: pause.pollAttempts ?? 1,
         ...(pause.lastPolledAt === undefined ? {} : { lastPolledAt: pause.lastPolledAt }),
+        refusedCandidateIds: refused,
+        ...(refused.length === 0 ? {} : { lastRefusedCandidateId: refused[refused.length - 1] }),
         // the frame's own signal: it aborts at the timeout and at the instance's stop
         signal: currentFrame()?.execution.signal ?? signal,
       }),
@@ -125,15 +129,21 @@ async function polled(parts: PollParts, claim: Claimed): Promise<void> {
   }
   if (!isChannelPollOutcome(outcome)) return failed(parts, claim, "invalid-outcome");
   if (outcome.kind === ChannelOutcomeKind.AwaitReply) return waitingOn(parts, claim, outcome);
+  let candidateId: string | undefined;
+  try {
+    candidateId = checkedCandidateId((outcome as { readonly candidateId?: unknown }).candidateId);
+  } catch {
+    return failed(parts, claim, "invalid-outcome");
+  }
   let answer: PolledAnswer | undefined;
   try {
     answer = polledAnswerOf(claim.pause, outcome);
   } catch (error) {
     // who the channel says answered cannot be kept: refused before anything is read or written
-    return rejected(parts, claim, error);
+    return rejected(parts, claim, error, candidateId);
   }
   if (answer === undefined) return failed(parts, claim, "invalid-outcome");
-  return answeredOn(parts, claim, answer);
+  return answeredOn(parts, claim, answer, candidateId);
 }
 
 /** A polled answer with its checked actor: `undefined` for a reply that is no text (an invalid outcome); throws when the actor is refused. */

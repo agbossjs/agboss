@@ -264,7 +264,20 @@ describe("#1492 the claim and the ask", () => {
       expiresAt: at(50),
       attempt: 2,
       lastPolledAt: at(3),
+      refusedCandidateIds: [],
       signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("hands on the candidates the pause's earlier polls refused, oldest first, and the newest as the last", async () => {
+    const unit = setup();
+    unit.pauses.claimPoll.mockResolvedValue(claimed({ refusedCandidateIds: ["c-1", "c-2"] }));
+
+    await run(unit);
+
+    expect(askOf(unit)).toMatchObject({
+      refusedCandidateIds: ["c-1", "c-2"],
+      lastRefusedCandidateId: "c-2",
     });
   });
 
@@ -276,7 +289,14 @@ describe("#1492 the claim and the ask", () => {
     await run(unit);
 
     const ask = askOf(unit);
-    expect(Object.keys(ask).sort()).toEqual(["askedAt", "attempt", "input", "pauseId", "signal"]);
+    expect(Object.keys(ask).sort()).toEqual([
+      "askedAt",
+      "attempt",
+      "input",
+      "pauseId",
+      "refusedCandidateIds",
+      "signal",
+    ]);
     expect(ask.attempt).toBe(1);
   });
 });

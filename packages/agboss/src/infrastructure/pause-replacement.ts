@@ -87,7 +87,7 @@ const ALWAYS_DROPPED: readonly string[] = [
   ...["externalRef", "assignees", "channel"],
   // #1492: the replacement is unsent: it is polled only once its own send returned, never on the old pause's schedule
   ...["nextPollAt", "pollClaimedUntil", "pollClaimToken", "pollAttempts"],
-  ...["pollConsecutiveFailures", "lastPolledAt"],
+  ...["pollConsecutiveFailures", "lastPolledAt", "refusedCandidateIds"],
 ];
 
 /** What a replacement that sets a deadline does not keep either: the old deadline, its source and its reminder. */

@@ -134,6 +134,7 @@ export const StoredPause = z
     pollAttempts: z.number().int().nonnegative().optional(),
     pollConsecutiveFailures: z.number().int().nonnegative().optional(),
     lastPolledAt: StoredInstant.optional(),
+    refusedCandidateIds: z.array(z.string().min(1).max(256)).max(64).optional(),
     answer: StoredAnswer.optional(),
   })
   .transform((stored, context): PauseRecord => {

@@ -7,6 +7,7 @@ import {
 } from "./pause-record.js";
 import type { PauseRecipients } from "./pause-record.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
+import { MAX_REFUSED_CANDIDATES } from "./pause-poll-fields.js";
 import { unclaimed } from "./pause-poll-state.js";
 import type { PauseTransition } from "./pause-transitions.js";
 import { closing, isOpenAt, withExternalRef } from "./pause-transitions.js";
@@ -73,7 +74,22 @@ export interface PollSchedule {
   readonly failures: number;
   /** What the channel's system calls the pause, when the poll said it; absent: the stored one stays. */
   readonly externalRef?: string | undefined;
+  /** The candidate id this poll's refusal names (#1569); appended, deduplicated, to the pause's refused ids (newest last, at most 64); absent: they stay. */
+  readonly refusedCandidateId?: string | undefined;
 }
+
+/** The candidate ids after `id` is refused: it moves to the newest place, and the oldest go past the cap. */
+const refusedWith = (
+  refused: readonly string[] | undefined,
+  id: string | undefined,
+): { readonly refusedCandidateIds?: readonly string[] } =>
+  id === undefined
+    ? {}
+    : {
+        refusedCandidateIds: [...(refused ?? []).filter((known) => known !== id), id].slice(
+          -MAX_REFUSED_CANDIDATES,
+        ),
+      };
 
 /**
  * `reschedulePoll`: the poll ended without an answer — the next one is due at `nextPollAt`, the claim is given back,
@@ -95,6 +111,7 @@ export function reschedulePollChange(
       nextPollAt: schedule.nextPollAt,
       lastPolledAt: schedule.at,
       pollConsecutiveFailures: schedule.failures,
+      ...refusedWith(pause.refusedCandidateIds, schedule.refusedCandidateId),
     },
     notices: [],
   };

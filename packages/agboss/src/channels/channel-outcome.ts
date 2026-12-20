@@ -42,6 +42,12 @@ export interface AwaitReplyOutcome {
 export interface ChannelOutcomeOptions {
   /** Absent (the default): no person answered — a CI run, a batch job. Ignored on an outcome `send` returns. */
   readonly actor?: PauseActor;
+  /**
+   * Opaque id of the external candidate this outcome came from (a GitHub comment id, `"24819201"`): `1..256` printable
+   * non-whitespace ASCII characters, never free text (#1569). When the core refuses the candidate, the id is kept on the
+   * pause and handed back on later polls as `ask.refusedCandidateIds`. Ignored on an outcome `send` returns.
+   */
+  readonly candidateId?: string;
 }
 
 /** The answer given now (validated against the target's output DTO like a reply). */
@@ -50,6 +56,8 @@ export interface DecidedOutcome<TDecision> {
   readonly decision: TDecision;
   /** Who gave it, as `poll` found it (#1520); absent: no person. */
   readonly actor?: PauseActor;
+  /** The candidate it came from (#1569); absent: none named. */
+  readonly candidateId?: string;
 }
 
 /** A person's free-text reply `poll` found (#1520): read by the pause's `@ChannelInterpreter`, as `app.resume({ reply })`. */
@@ -59,6 +67,8 @@ export interface RepliedOutcome {
   readonly reply: string;
   /** Who wrote it, as the channel's system verified it; absent: no person. */
   readonly actor?: PauseActor;
+  /** The candidate it came from (#1569); absent: none named. */
+  readonly candidateId?: string;
 }
 
 /** What `send` of a channel of `TTarget` returns: `ChannelOutcome.awaitReply()` or `.decided(…)`. */
@@ -69,9 +79,11 @@ export type ChannelPollOutcome<TTarget> = ChannelOutcome<TTarget> | RepliedOutco
 
 const AWAIT_REPLY: AwaitReplyOutcome = Object.freeze({ kind: ChannelOutcomeKind.AwaitReply });
 
-/** `{ actor }` when one is given, nothing otherwise (an outcome with no person has no `actor` key). */
-const actorField = (options: ChannelOutcomeOptions | undefined): ChannelOutcomeOptions =>
-  options?.actor === undefined ? {} : { actor: options.actor };
+/** `{ actor }` and `{ candidateId }` when given, nothing otherwise (an outcome with no person has no `actor` key). */
+const optionFields = (options: ChannelOutcomeOptions | undefined): ChannelOutcomeOptions => ({
+  ...(options?.actor === undefined ? {} : { actor: options.actor }),
+  ...(options?.candidateId === undefined ? {} : { candidateId: options.candidateId }),
+});
 
 export const ChannelOutcome = {
   /**
@@ -102,14 +114,14 @@ export const ChannelOutcome = {
     decision: TDecision,
     options?: ChannelOutcomeOptions,
   ): DecidedOutcome<TDecision> {
-    return { kind: ChannelOutcomeKind.Decided, decision, ...actorField(options) };
+    return { kind: ChannelOutcomeKind.Decided, decision, ...optionFields(options) };
   },
   /**
    * A person's free-text reply `poll` found (#1520): read by the pause's `@ChannelInterpreter` exactly as
    * `app.resume({ reply })` reads one, `actor` checked the same way. Not an outcome of `send`.
    */
   replied(reply: string, options?: ChannelOutcomeOptions): RepliedOutcome {
-    return { kind: ChannelOutcomeKind.Replied, reply, ...actorField(options) };
+    return { kind: ChannelOutcomeKind.Replied, reply, ...optionFields(options) };
   },
 } as const;
 

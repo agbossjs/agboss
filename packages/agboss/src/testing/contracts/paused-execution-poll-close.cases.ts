@@ -32,6 +32,7 @@ const NO_POLL = [
   "pollAttempts",
   "pollConsecutiveFailures",
   "lastPolledAt",
+  "refusedCandidateIds",
 ];
 
 /** What a reassignment must have seen of a pause: its trail, whether it was sent and its deadline. */
@@ -53,6 +54,13 @@ export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
         await first.markSentByTenantIdAndPauseId(DEFAULT, id, RECIPIENTS, undefined, minute(5));
       }
       await first.claimPoll(DEFAULT, "r", minute(6), minute(9), "t");
+      await first.reschedulePoll(DEFAULT, "r", "t", {
+        at: minute(6),
+        nextPollAt: minute(6),
+        failures: 0,
+        refusedCandidateId: "c-1",
+      });
+      await first.claimPoll(DEFAULT, "r", minute(6), minute(9), "t3");
       await first.resolveByTenantIdAndPauseId(
         DEFAULT,
         "r",
@@ -83,7 +91,8 @@ export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
           next: stored.nextPollAt,
           until: stored.pollClaimedUntil,
           token: stored.pollClaimToken,
-        }).toEqual({ id, next: undefined, until: undefined, token: undefined });
+          refused: stored.refusedCandidateIds,
+        }).toEqual({ id, next: undefined, until: undefined, token: undefined, refused: undefined });
       }
       expect(await second.findDuePolls(minute(59), 10)).toEqual([]);
     },
@@ -99,6 +108,7 @@ export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
         at: minute(6),
         nextPollAt: minute(6),
         failures: 2,
+        refusedCandidateId: "c-1",
       });
       await first.claimPoll(DEFAULT, "moved", minute(6), minute(9), "t2");
       const moved = await read(first, "moved");
@@ -106,6 +116,7 @@ export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
         pollAttempts: 2,
         pollConsecutiveFailures: 2,
         lastPolledAt: minute(6),
+        refusedCandidateIds: ["c-1"],
       });
       const seen = seenOfPause(moved);
 

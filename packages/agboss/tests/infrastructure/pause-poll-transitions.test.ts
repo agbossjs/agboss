@@ -110,6 +110,38 @@ describe("#1492 claimPollChange", () => {
   });
 });
 
+describe("#1569 reschedulePollChange: the refused candidates", () => {
+  const schedule = { at: at(7), nextPollAt: at(17), failures: 0 };
+  const refusing = (
+    pause: PauseRecord,
+    refusedCandidateId?: string,
+  ): readonly string[] | undefined =>
+    reschedulePollChange(pause, "mine", { ...schedule, refusedCandidateId })?.pause
+      .refusedCandidateIds;
+
+  it("starts the list, appends newest last, moves a repeat to the end and leaves them when none is given", () => {
+    expect(refusing(claimed(), "a")).toEqual(["a"]);
+    expect(refusing(claimed({ refusedCandidateIds: ["a", "b"] }), "c")).toEqual(["a", "b", "c"]);
+    expect(refusing(claimed({ refusedCandidateIds: ["a", "b"] }), "a")).toEqual(["b", "a"]);
+    expect(refusing(claimed({ refusedCandidateIds: ["a", "b"] }))).toEqual(["a", "b"]);
+    expect(refusing(claimed())).toBeUndefined();
+  });
+
+  it("keeps at most 64, the oldest dropped first", () => {
+    const full = Array.from({ length: 64 }, (_, n) => `c-${String(n)}`);
+    const next = refusing(claimed({ refusedCandidateIds: full }), "new") ?? [];
+    expect(next).toHaveLength(64);
+    expect(next[0]).toBe("c-1");
+    expect(next.at(-1)).toBe("new");
+  });
+
+  it("is cleared with the rest of the poll state", () => {
+    expect(withoutPoll(claimed({ refusedCandidateIds: ["a"] }))).not.toHaveProperty(
+      "refusedCandidateIds",
+    );
+  });
+});
+
 describe("#1492 reschedulePollChange", () => {
   const schedule = { at: at(7), nextPollAt: at(17), failures: 2 };
 

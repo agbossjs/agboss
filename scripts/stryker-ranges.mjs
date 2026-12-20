@@ -166,7 +166,7 @@ export function pausePollShard() {
       "src/application/pause-poll-look.ts",
       "src/flow/runtime/pause-first-poll.ts",
       "src/channels/{channel-polling,channel-poll-rules}.ts",
-      "src/infrastructure/{pause-poll-state,pause-poll-transitions}.ts",
+      "src/infrastructure/{pause-poll-state,pause-poll-transitions,pause-poll-fields}.ts",
     ],
   };
 }

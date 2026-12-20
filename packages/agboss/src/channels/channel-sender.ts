@@ -42,6 +42,8 @@ export interface ChannelSenderPoll extends ChannelSenderAsk {
   readonly expiresAt?: Date;
   readonly attempt: number;
   readonly lastPolledAt?: Date;
+  readonly refusedCandidateIds: readonly string[];
+  readonly lastRefusedCandidateId?: string;
   readonly signal: AbortSignal;
 }
 

@@ -1542,6 +1542,7 @@ export enum ChannelOutcomeKind {
 // @public
 export interface ChannelOutcomeOptions {
     readonly actor?: PauseActor;
+    readonly candidateId?: string;
 }
 
 // @public
@@ -1643,7 +1644,9 @@ export interface ChannelPollAsk<TTarget> {
     readonly externalRef?: string;
     readonly input: PauseInputOf<TTarget>;
     readonly lastPolledAt?: Date;
+    readonly lastRefusedCandidateId?: string;
     readonly pauseId: string;
+    readonly refusedCandidateIds: readonly string[];
     readonly signal: AbortSignal;
     readonly toolCall?: PauseToolCallSummary;
 }
@@ -2635,6 +2638,7 @@ export enum DecidedBy {
 // @public
 export interface DecidedOutcome<TDecision> {
     readonly actor?: PauseActor;
+    readonly candidateId?: string;
     // (undocumented)
     readonly decision: TDecision;
     // (undocumented)
@@ -8455,6 +8459,7 @@ export interface PausePollFields {
     readonly pollClaimedUntil?: Date;
     readonly pollClaimToken?: string;
     readonly pollConsecutiveFailures?: number;
+    readonly refusedCandidateIds?: readonly string[];
 }
 
 // @public
@@ -8971,6 +8976,7 @@ export interface PollSchedule {
     readonly externalRef?: string | undefined;
     readonly failures: number;
     readonly nextPollAt: Date;
+    readonly refusedCandidateId?: string | undefined;
 }
 
 // @public
@@ -9476,6 +9482,7 @@ export interface ReplayRecovery {
 // @public
 export interface RepliedOutcome {
     readonly actor?: PauseActor;
+    readonly candidateId?: string;
     // (undocumented)
     readonly kind: ChannelOutcomeKind.Replied;
     readonly reply: string;

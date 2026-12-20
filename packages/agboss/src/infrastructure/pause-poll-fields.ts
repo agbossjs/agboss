@@ -18,4 +18,22 @@ export interface PausePollFields {
   readonly pollConsecutiveFailures?: number;
   /** When the last poll ended and wrote its schedule; absent: none yet. */
   readonly lastPolledAt?: Date;
+  /** Opaque candidate ids refused on earlier polls of this pause, oldest first, at most 64 (#1569). No free text, no personal data. */
+  readonly refusedCandidateIds?: readonly string[];
+}
+
+/** How many refused candidate ids a pause keeps: the oldest is dropped first (#1569). */
+export const MAX_REFUSED_CANDIDATES = 64;
+
+/** The longest candidate id a channel may name (#1569). */
+export const MAX_CANDIDATE_ID_LENGTH = 256;
+
+const CANDIDATE_ID = new RegExp(`^[\\x21-\\x7e]{1,${String(MAX_CANDIDATE_ID_LENGTH)}}$`, "u");
+
+/** A candidate id a channel named, or `undefined` for none; throws on one that is no `1..256` printable ASCII text without a space (#1569). */
+export function checkedCandidateId(candidateId: unknown): string | undefined {
+  if (candidateId === undefined) return undefined;
+  if (typeof candidateId !== "string" || !CANDIDATE_ID.test(candidateId))
+    throw new TypeError("a candidateId is 1 to 256 printable ASCII characters without a space");
+  return candidateId;
 }
