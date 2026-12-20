@@ -35,10 +35,9 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { ReplyReaderParts } from "../channels/reply-reader.js";
 import type { Class } from "../components/injection.js";
 import { decisionServiceOf } from "../components/decision-target.js";
-import { embeddingServicesOf } from "../components/embeddings.js";
+import { embeddingServicesOf, heldOutsidePolicies } from "../components/embeddings.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 
-import type { PiiPolicySet } from "../pii/policy-set.js";
 /** The lookup's miss: only this is "no such tool" — any other `ConfigError.Component` is a real failure (#1413 M4). */
 export class UnknownToolError extends ConfigError.Component {}
 
@@ -82,12 +81,12 @@ export const servicesFor = (
   container: ContainerOptions,
   pricing: ModelPricing,
   clock?: Clock,
-  outsidePolicies?: () => PiiPolicySet | undefined,
 ): WorkflowServices => ({
   ...(clock === undefined ? {} : { clock }),
   router: (name) => defaultRouterOf(name, bundle.config, gateway),
   decide: decisionServiceOf(bundle, gateway),
-  ...embeddingServicesOf(bundle.modelProviders, gateway, pricing, outsidePolicies),
+  // #1713: an embedding with no reading takes the application's policies, which `piiFor` gives later
+  ...embeddingServicesOf(bundle.modelProviders, gateway, pricing, heldOutsidePolicies(bundle.pii)),
   contexts,
   container,
   rerankModel: rerankerBindingOf(bundle.config, gateway, pricing),

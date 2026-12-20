@@ -12,6 +12,7 @@ import {
   DecisionModel,
   ExecutionContext,
   Injectable,
+  PiiAction,
   PiiKind,
   PiiPolicy,
   Workflow,
@@ -66,6 +67,14 @@ vi.mock("../../src/testing/scripted-decisions.js", async (importOriginal) => {
 
 /** The instance of the undo running now (read by the decision's recorder). */
 const currentInstance = { id: "" };
+
+const CUSTOMER = "CUST-5512";
+
+/** The execution's context: who it is for, sensitive. */
+class CustomerContext extends ExecutionContext {
+  @Text({ optional: true, sensitive: PiiAction.mask() })
+  customer?: string;
+}
 
 @PiiPolicy({
   name: "address-pii-policy",
@@ -174,6 +183,7 @@ class NoteUndoWorkflow {}
   version: "1.0.0",
   workflows: [NoteUndoWorkflow],
   piiPolicies: [AddressPiiPolicy],
+  executionContext: CustomerContext,
   providers: [
     TestModelProvider,
     TestDecisionsModelProvider,
@@ -198,10 +208,10 @@ describe("#1713: an undo the recovery sweep finishes on another instance", () =>
     "#1713 reads through the workflow's and the application's policies: the decision holds no address",
     async ({ apps, clock, mockService }) => {
       const gate = mockService(ReleaseGate);
-      let isFirst = true;
+      const passes: string[] = [];
       gate.pass.mockImplementation((signal: AbortSignal) => {
-        if (!isFirst) return Promise.resolve();
-        isFirst = false;
+        passes.push("pass");
+        if (passes.length > 1) return Promise.resolve();
         // the dying holder's undo waits here until its run is stopped
         return new Promise<void>((_resolve, reject) => {
           signal.addEventListener("abort", () => {
@@ -213,10 +223,15 @@ describe("#1713: an undo the recovery sweep finishes on another instance", () =>
       if (first === undefined || second === undefined) throw new Error("two instances");
       await first.ready();
       await second.ready();
-      const run = execute(first, NoteUndoStart, { text: `hold for ${EMAIL}` }, { threadId: "t-1" });
+      const run = execute(
+        first,
+        NoteUndoStart,
+        { text: `hold for ${CUSTOMER} at ${EMAIL}` },
+        { threadId: "t-1", execution: { customer: CUSTOMER } },
+      );
       run.catch(() => undefined);
       await vi.waitFor(() => {
-        expect(gate.pass).toHaveBeenCalledOnce();
+        expect(passes).toHaveLength(1);
       });
 
       kill("instance-1");
@@ -226,11 +241,13 @@ describe("#1713: an undo the recovery sweep finishes on another instance", () =>
         await clock.advance(seconds(10));
         await new Promise((resolve) => setImmediate(resolve));
       }
-      expect(gate.pass).toHaveBeenCalledTimes(2);
+      expect(passes).toHaveLength(2);
       expect(asked).toHaveLength(1);
 
       expect(asked[0]?.instanceId).not.toBe("instance-1");
       expect(asked[0]?.request).not.toContain(EMAIL);
+      // the run's sensitive context value, read from the tree's checkpoint on that instance
+      expect(asked[0]?.request).not.toContain(CUSTOMER);
       expect(asked[0]?.request).toContain("<email>");
     },
   );

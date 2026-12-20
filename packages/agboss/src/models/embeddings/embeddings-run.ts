@@ -12,7 +12,9 @@ import {
 } from "../../components/embeddings.js";
 import { usd } from "../../units/index.js";
 import type { EmbedSpec } from "../../llm/gateway.js";
-import { placeholderReadingOf, readingPoliciesNow } from "../../pii/model-boundary.js";
+import { readingPoliciesNow } from "../../pii/model-boundary.js";
+import { placeholderReadingOf } from "../../pii/placeholder-reading.js";
+import { PiiError } from "../../core/error-families/guardrail-errors.js";
 
 /**
  * One `Embeddings.embed` call (#1519): the texts split into requests of the provider's batch size, each
@@ -142,9 +144,21 @@ async function readTexts(
   service: EmbeddingService,
   sink: Pick<Sink, "report">,
 ): Promise<readonly string[]> {
-  const isOutside = currentFrame()?.isClosed() !== false;
-  const policies = readingPoliciesNow() ?? (isOutside ? service.outsidePolicies?.() : undefined);
-  if (policies === undefined || policies.isEmpty) return texts;
+  const reading = readingPoliciesNow();
+  // the work reads under no policy (its agent excluded them all): as given
+  if (reading === null) return texts;
+  // no reading (outside any execution, or a hook inside one): the application's own policies, never none
+  const policies = reading ?? service.outsidePolicies?.();
+  if (policies === undefined) {
+    if (service.declaresPolicies === true)
+      throw new PiiError.DetectionFailed({
+        message:
+          "the application's PII policies are not known here: the texts are not embedded unmasked",
+        usage: [],
+      });
+    return texts;
+  }
+  if (policies.isEmpty) return texts;
   const read = await placeholderReadingOf(policies, texts);
   for (const record of read.usage) sink.report(record);
   return read.texts;

@@ -31,7 +31,10 @@ export function indexEmbeddingServicesOf(
   const outside =
     application === undefined
       ? undefined
-      : applicationPoliciesOf(application, { gateway, pricing, env }, () => own);
+      : {
+          policies: applicationPoliciesOf(application, { gateway, pricing, env }, () => own),
+          isDeclared: (application.workflow.pii?.application?.length ?? 0) > 0,
+        };
   Object.assign(own, embeddingServicesOf(providers, gateway, pricing, outside));
   return own;
 }

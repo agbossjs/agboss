@@ -13,7 +13,7 @@ import {
   type ResolvedDetector,
   type RuntimePiiPolicy,
 } from "./runtime-policy.js";
-import { sensitiveValuesOf } from "./sensitive-values.js";
+import { contextPiiOf } from "./sensitive-values.js";
 import { observabilityMaskOf, type ObservabilityMask } from "./observability-mask.js";
 
 /**
@@ -39,11 +39,10 @@ export interface PiiRuntime {
    * channel role's) and a compaction's (#120 PR 3, shared by its readers).
    */
   readonly workflowPolicies: PiiPolicySet;
-  /**
-   * The application's own list (#1713): what a model or an embedding called outside any execution
-   * (a `@Rag` indexed or searched from `onInit`, a schedule, `agboss rag index`) reads through.
-   */
+  /** The application's own list (#1713): what an embedding with no reading of its work reads through. */
   readonly applicationPolicies?: PiiPolicySet;
+  /** Whether a context declares a `sensitive` field (#1713): a call that cannot read the run's refuses. */
+  readonly hasSensitiveContexts?: boolean;
   /** The values of an execution's contexts marked `sensitive` (#120 AC13). */
   readonly contextValuesOf: (contexts: ExecutionContextValues) => readonly SensitiveValue[];
   /** The key of the tokens of `sensitive` fields. */
@@ -207,11 +206,7 @@ function runtimeOf(
     fieldKey: parts.fieldKey,
     previousFieldKey: parts.previousFieldKey,
     isInstanceKey: parts.isInstanceKey === true,
-    contextValuesOf: (contexts) =>
-      sensitiveValuesOf([
-        { type: parts.contexts.tenantContext, values: contexts.tenant },
-        { type: parts.contexts.executionContext, values: contexts.execution },
-      ]),
+    ...contextPiiOf(parts.contexts),
     inChain: (more) => runtimeOf(own, [...inherited, ...more], declared ?? runtime),
     get declared() {
       return declared ?? runtime;

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { LiveEmbeddings, type EmbeddingService } from "../../src/components/embeddings.js";
 import { withEmbeddingSpend } from "../../src/components/rag-retrieval.js";
 import { PiiError } from "../../src/core/error-families/limit-errors.js";
-import { PiiAction } from "../../src/index.js";
+import { PiiAction, PiiKind } from "../../src/index.js";
 import { modelReadingMaskOf, withModelReading } from "../../src/pii/model-boundary.js";
 import type { PiiMatch, PiiPolicyMeta } from "../../src/pii/pii-policy.decorator.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
@@ -23,7 +23,6 @@ import {
 } from "../models/embeddings/embeddings.fixture.js";
 
 const EMAIL = "alice@example.com";
-const CARD = "4111 1111 1111 1111";
 const MODEL = "text-embedding-3-small";
 
 type Finder = (text: string) => readonly PiiMatch[] | Promise<readonly PiiMatch[]>;
@@ -43,14 +42,12 @@ function setOf(
   find: Finder,
   options: {
     readonly key?: string;
-    readonly name?: string;
-    readonly action?: PiiPolicyMeta["action"];
     readonly clock?: VirtualClock;
   } = {},
 ): PiiPolicySet {
   const meta: PiiPolicyMeta = {
-    name: options.name ?? "email-pii-policy",
-    action: options.action ?? PiiAction.tokenize(),
+    name: "email-pii-policy",
+    action: PiiAction.tokenize(),
     deps: [],
     timeout: seconds(3),
   };
@@ -163,10 +160,16 @@ describe("#1713 AC1: fail closed — nothing is embedded unmasked", () => {
 
   it("#1713 a block rule refuses with PiiError.Refused; the provider is never asked", async () => {
     const { fetch, sent } = server();
-    const blocking = setOf(finderOf(CARD), { name: "card-pii-policy", action: PiiAction.block() });
+    const meta: PiiPolicyMeta = {
+      name: "block-pii-policy",
+      rules: [PiiKind.Email.block()],
+      deps: [],
+    };
+    const policy = runtimePolicyOf({ meta, instance: {}, key: "k", clock: new VirtualClock() });
+    const blocking = new PiiPolicySet([policy], "k");
 
     const error = await embedUnder(serviceOver([OpenAiEmbeddingsProvider], fetch), blocking, [
-      `pay with ${CARD}`,
+      `write to ${EMAIL}`,
     ]).then(
       () => undefined,
       (caught: unknown) => caught,
@@ -203,11 +206,41 @@ describe("#1713: without policies, and outside any execution", () => {
     expect(sent).toStrictEqual([["owner <email>"]]);
   });
 
-  it("#1713 inside a step with no reading, the application's policies are not taken: the step's own policies decide", async () => {
+  it("#1713 inside a step with no reading, the application's policies mask: never none", async () => {
     const { fetch, sent } = server();
     const service = {
       ...serviceOver([OpenAiEmbeddingsProvider], fetch),
       outsidePolicies: () => setOf(finderOf(EMAIL)),
+      declaresPolicies: true,
+    };
+    const embeddings = new LiveEmbeddings("hook", service);
+
+    await inStepFrame(() => embeddings.embed(MODEL, [EMAIL]));
+
+    expect(sent).toStrictEqual([["<email>"]]);
+  });
+
+  it("#1713 application policies declared but not known here: the call refuses, nothing sent", async () => {
+    const { fetch, sent } = server();
+    const service = {
+      ...serviceOver([OpenAiEmbeddingsProvider], fetch),
+      outsidePolicies: () => undefined,
+      declaresPolicies: true,
+    };
+    const embeddings = new LiveEmbeddings("hook", service);
+
+    await expect(inStepFrame(() => embeddings.embed(MODEL, [EMAIL]))).rejects.toMatchObject({
+      kind: "detection-failed",
+    });
+    expect(sent).toStrictEqual([]);
+  });
+
+  it("#1713 a work read under no policy (an agent that excluded them all) embeds as given, the application's set not taken", async () => {
+    const { fetch, sent } = server();
+    const service = {
+      ...serviceOver([OpenAiEmbeddingsProvider], fetch),
+      outsidePolicies: () => setOf(finderOf(EMAIL)),
+      declaresPolicies: true,
     };
 
     await embedUnder(service, undefined, [EMAIL]);

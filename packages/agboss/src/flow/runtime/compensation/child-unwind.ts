@@ -24,6 +24,8 @@ import {
   type UnwindMarks,
 } from "./unwinding-marks.js";
 
+import type { ActionRun } from "../../../pii/action-reading.js";
+import type { ExecutionStateType } from "../state.js";
 /**
  * A child execution that ends without a finish undoes its own open entries before its error reaches
  * its parent (#340 Q2, PR 3): failed (`CompensationReason.ExecutionFailed`), cancelled or aborted by
@@ -53,6 +55,8 @@ export interface ChildUnwindSite {
   readonly last: readonly CompensationEntry[];
   /** The child's own error, before its parent's boundary wrapped it: what its mark keeps. */
   readonly error: unknown;
+  /** The child's last state streamed in process (#1713: its contexts, key and tokens), if any. */
+  readonly state?: Pick<ExecutionStateType, "contexts" | "piiKey" | "piiTokens"> | undefined;
 }
 
 /** What the child's unwind made of its error: the error to raise, the entries it closed. */
@@ -89,6 +93,16 @@ async function checkpointed(site: ChildUnwindSite, root: string) {
   return found.flatMap((each) => each.entries);
 }
 
+/** What of the child's run its undo's reading knows: its last state, else nothing (#1713). */
+const childRunOf = ({ state, run }: ChildUnwindSite): ActionRun =>
+  state === undefined
+    ? {}
+    : {
+        contexts: state.contexts,
+        piiKey: state.piiKey ?? run.correlationKey,
+        piiTokens: state.piiTokens,
+      };
+
 /** Undoes the child's open entries; the error its parent gets. */
 export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Promise<ChildUnwound> {
   const { deps, executionId } = site;
@@ -106,9 +120,10 @@ export async function unwoundChild(site: ChildUnwindSite, thrown: unknown): Prom
     timeout: deps.compensation?.timeout ?? COMPENSATION_TIMEOUT,
     stepEntries: deps.stepEntries,
     reason: reasonOfCause(thrown),
-    // #1713: the child's undo reads through the child workflow's policies (its run's context values
-    // are not at hand here: the policies mask on their own)
+    // #1713: the child's undo reads through the child workflow's policies, with its run's context
+    // values, key and tokens — unknown (no state of it here): a call refuses when they may be sensitive
     pii: deps.pii,
+    run: childRunOf(site),
   };
   // its own entries, and the ones its children's finishes moved up to it (#1281b)
   const covers = (entry: CompensationEntry): boolean => isChildsEntry(entry, executionId);

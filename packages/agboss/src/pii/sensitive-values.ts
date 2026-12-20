@@ -1,8 +1,10 @@
-import { fieldLabelOf } from "../dto/redact.js";
+import { fieldLabelOf, hasSensitiveFields } from "../dto/redact.js";
 import { fieldsOf } from "../dto/metadata.js";
 import type { DtoClass } from "../dto/types.js";
 import type { SensitiveValue } from "./policy-set.js";
 
+import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import type { ExecutionContextValues } from "../flow/context/context-values.js";
 /**
  * The identity fields of an execution's contexts marked `sensitive: PiiAction.…` (#120 AC13): their
  * values are masked like a DTO field's wherever they appear — in what a model reads, in logs, traces
@@ -27,3 +29,28 @@ export function sensitiveValuesOf(levels: readonly ContextLevel[]): SensitiveVal
     }),
   );
 }
+
+/**
+ * What a PII runtime knows of the application's contexts: the sensitive values of an execution's, and whether
+ * either declares a `sensitive` field (#1713) — a context type that is not given declares none.
+ */
+export const contextPiiOf = (
+  contexts: Partial<Pick<RuntimeContexts, "tenantContext" | "executionContext">>,
+): {
+  readonly contextValuesOf: (values: ExecutionContextValues) => readonly SensitiveValue[];
+  readonly hasSensitiveContexts: boolean;
+} => {
+  const { tenantContext, executionContext } = contexts;
+  return {
+    contextValuesOf: (values) =>
+      sensitiveValuesOf([
+        ...(tenantContext === undefined ? [] : [{ type: tenantContext, values: values.tenant }]),
+        ...(executionContext === undefined
+          ? []
+          : [{ type: executionContext, values: values.execution }]),
+      ]),
+    hasSensitiveContexts:
+      (tenantContext !== undefined && hasSensitiveFields(tenantContext)) ||
+      (executionContext !== undefined && hasSensitiveFields(executionContext)),
+  };
+};

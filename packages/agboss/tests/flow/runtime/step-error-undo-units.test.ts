@@ -111,6 +111,9 @@ describe("undoneHeldEntries: what the unwind is given", () => {
       timeout: 77,
       stepEntries: { tag: "stepEntries" },
       reason: CompensationReason.StepFailed,
+      // #1713: the workflow's PII runtime and the run's facts the undo's model calls read with
+      pii: undefined,
+      run: { contexts: undefined, piiKey: undefined, piiTokens: undefined },
     });
   });
 

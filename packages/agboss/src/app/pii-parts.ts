@@ -8,6 +8,7 @@ import { resolveSettings } from "../llm/registry.js";
 import { modelDetectionOf } from "../pii/detectors/model.js";
 import { piiRuntimeOf, type PiiRuntime } from "../pii/runtime.js";
 import { newPiiKey } from "../pii/tokens.js";
+import { knowOutsidePolicies } from "../components/embeddings.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import type { ApplicationPiiKey } from "../application/application-pii.js";
 
@@ -66,7 +67,7 @@ export function piiFor(
   const key = instance.piiKey ?? { key: newPiiKey(), isInstanceKey: false };
   const log = frameworkLogOf(instance.infrastructure.logger, instance.infrastructure.clock);
   const resolve = bundle.resolve(parts.services);
-  return piiRuntimeOf(bundle.pii, {
+  const runtime = piiRuntimeOf(bundle.pii, {
     resolve,
     processEnv: parts.env,
     contexts: parts.contexts,
@@ -84,4 +85,7 @@ export function piiFor(
       );
     },
   });
+  // #1713: the embeddings of these services take the application's policies from now on
+  knowOutsidePolicies(parts.services.embed, runtime.applicationPolicies);
+  return runtime;
 }

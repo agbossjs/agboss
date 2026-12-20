@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   Action,
   Agent,
+  DecidedBy,
+  Router,
   Application,
   Decision,
   DecisionModel,
@@ -33,7 +35,7 @@ import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { days, hours, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
-import { execute, onStart } from "../helpers/flow.js";
+import { execute, onStart, toFinish } from "../helpers/flow.js";
 import { usageRecord } from "../helpers.js";
 import { requestText, tokensIn } from "./boundary.helpers.js";
 import { CardPiiPolicy, ContactPiiPolicy, PII_KEY_VARIABLE, PiiAppStorage } from "./pii.fixture.js";
@@ -145,6 +147,34 @@ class ClassifyNote {
   }
 }
 
+@WorkflowFinish({
+  name: "routed-workflow-finish",
+  description: "Routed",
+  output: WorkflowStartTextDto,
+})
+class RoutedFinish {}
+
+/** Code inside an execution that embeds with no reading set (#1713 review): the application's policies apply. */
+@Router({
+  name: "note-code-router",
+  description: "Embeds the note, then routes to the end",
+  decidedBy: DecidedBy.Code,
+  input: { message: WorkflowStartTextDto },
+  routes: [RoutedFinish],
+  deps: [Embeddings],
+})
+class NoteCodeRouter {
+  constructor(private readonly embeddings: Embeddings) {}
+
+  async route(input: { readonly message: Tracked<WorkflowStartTextDto> }): Promise<unknown> {
+    await this.embeddings.embedDocuments(MODEL, [`router saw ${input.message.text}`]);
+    return RoutedFinish;
+  }
+}
+
+@WorkflowStart({ name: "route-workflow-start", description: "A note", input: WorkflowStartTextDto })
+class RouteStart {}
+
 @WorkflowStart({
   name: "note-workflow-start",
   description: "A message",
@@ -198,11 +228,21 @@ class NoteWorkflow {}
 })
 class ClassifyWorkflow {}
 
+@Workflow({
+  name: "route-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [onStart(RouteStart).toRouter(NoteCodeRouter).onRoute(toFinish(RoutedFinish))],
+  defaults,
+})
+class RouteWorkflow {}
+
 @Application({
   name: "embed-application",
   modelProvider: TestModelProvider,
   version: "1.0.0",
-  workflows: [NoteWorkflow, ClassifyWorkflow],
+  workflows: [NoteWorkflow, ClassifyWorkflow, RouteWorkflow],
   providers: [TestModelProvider, OpenAiEmbeddingsProvider],
   piiPolicies: [ContactPiiPolicy],
   budgets: TEST_BUDGETS,
@@ -218,8 +258,11 @@ function refusalIn(error: unknown): unknown {
 }
 
 /** A vector of a text: equal texts, equal vectors. */
-const vectorOf = (text: string): Float32Array =>
-  Float32Array.from([text.length, [...text].reduce((sum, char) => sum + char.charCodeAt(0), 0)]);
+function vectorOf(text: string): Float32Array {
+  let sum = 0;
+  for (let at = 0; at < text.length; at += 1) sum += text.charCodeAt(at);
+  return Float32Array.from([text.length, sum]);
+}
 
 /** The application on scripted models; what its embeddings and decisions were sent. */
 async function embedApp(book: ScriptBook) {
@@ -306,6 +349,17 @@ describe("#1713 AC2: an action's DecisionModel and Embeddings read through the w
     expect(JSON.stringify(error)).not.toContain(CARD);
     expect(decided).toStrictEqual([]);
     expect(embedded).toStrictEqual([]);
+    await app.close();
+  });
+});
+
+describe("#1713 review: an embedding with no reading inside an execution reads through the application's policies", () => {
+  it("#1713 a code router's embedding masks the address with the application's policies, never sends it", async () => {
+    const { app, embedded } = await embedApp(new ScriptBook());
+
+    await execute(app, RouteStart, { text: `note from ${EMAIL}` });
+
+    expect(embedded).toStrictEqual(["router saw note from <email>"]);
     await app.close();
   });
 });
