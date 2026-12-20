@@ -5,14 +5,18 @@ import { OutboundRecovery, Reconciliation } from "../../../src/app/outbound-reco
 import { ExecutionStatus } from "../../../src/app/types.js";
 import { CompensationReason, CompensationStatus } from "../../../src/flow/compensation.js";
 import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-memory-outbound-call.repository.js";
-import { checkScenario, type Baseline } from "../../../src/testing/chaos/chaos-checks.js";
+import {
+  checkScenario,
+  type Baseline,
+  type CheckedRun,
+} from "../../../src/testing/chaos/chaos-checks.js";
 import { CrashRecoveryViolationError } from "../../../src/testing/chaos/chaos-errors.js";
 import { ChaosObserver } from "../../../src/testing/chaos/chaos-observer.js";
-import { openRun, settle, until, type ChaosRun } from "../../../src/testing/chaos/chaos-run.js";
+import { openRun, settle, until } from "../../../src/testing/chaos/chaos-run.js";
 import { systemClock } from "../../../src/infrastructure/clock.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import { ChaosShopApplication, LookOrderAction } from "./fixtures/chaos-shop.application.js";
-import { isFenced, type ScenarioRun } from "../../../src/testing/chaos/chaos-scenario.js";
+import { isFenced, type ZombieEnd } from "../../../src/testing/chaos/chaos-scenario.js";
 import { CHAOS_ENV_VARIABLE, type DiscoveredSeam } from "../../../src/testing/chaos/chaos-types.js";
 import { SeamGate, type ArmedSeam } from "../../../src/testing/chaos/seam-gate.js";
 import { SeamInterceptor, type SeamCounts } from "../../../src/testing/chaos/seam-interceptor.js";
@@ -44,19 +48,21 @@ interface RunParts {
 }
 
 /** A run as the checks read it. */
-const runOf = (parts: RunParts = {}): ChaosRun =>
-  ({
-    interceptor: { counts: new Map(Object.entries(parts.counts ?? { reserve: counts() })) },
-    sideEffects: new Map(Object.entries(parts.sideEffects ?? { "reserve:o-1": 1 })),
-    observer: {
-      undone: new Map(Object.entries(parts.undone ?? {})),
-      ends: parts.ends ?? [{ finish: "paid-finish", output: { id: "o-1" } }],
-      failures: parts.failures ?? [],
-      takeovers: parts.takeovers ?? [{ token: 2, previousToken: 1 }],
-    },
-  }) as unknown as ChaosRun;
+const runOf = (parts: RunParts = {}): CheckedRun => ({
+  interceptor: { counts: new Map(Object.entries(parts.counts ?? { reserve: counts() })) },
+  sideEffects: new Map(Object.entries(parts.sideEffects ?? { "reserve:o-1": 1 })),
+  observer: {
+    undone: new Map(Object.entries(parts.undone ?? {})),
+    ends: parts.ends ?? [{ finish: "paid-finish", output: { id: "o-1" } }],
+    failures: parts.failures ?? [],
+    takeovers: parts.takeovers ?? [{ token: 2, previousToken: 1 }],
+  },
+});
 
-const baselineOf = (run: ChaosRun = runOf(), status = ExecutionStatus.Finished): Baseline => ({
+const baselineOf = (
+  run: CheckedRun = runOf(),
+  status = ExecutionStatus.Finished,
+): Baseline<CheckedRun> => ({
   run,
   status,
   output:
@@ -67,13 +73,13 @@ const baselineOf = (run: ChaosRun = runOf(), status = ExecutionStatus.Finished):
 
 const fenced = new ExecutionLeaseLostError({ message: "lost" } as never);
 
-const scenarioOf = (
-  run: ChaosRun,
-  zombie: ScenarioRun["zombie"] = { isSettled: true, error: fenced },
-) => ({ run, zombie }) as ScenarioRun;
+const scenarioOf = (run: CheckedRun, zombie: ZombieEnd = { isSettled: true, error: fenced }) => ({
+  run,
+  zombie,
+});
 
 /** What `checkScenario` throws for `run`, as its message. */
-function failureOf(run: ChaosRun, baseline = baselineOf(), zombie?: ScenarioRun["zombie"]): string {
+function failureOf(run: CheckedRun, baseline = baselineOf(), zombie?: ZombieEnd): string {
   try {
     checkScenario(baseline, scenarioOf(run, zombie), armedAt);
   } catch (error) {
@@ -318,20 +324,29 @@ describe("SeamGate", () => {
   });
 });
 
+/** `instance`'s own method `name`, as a patch sets it. */
+function own(instance: object, name: string, method: (...args: never[]) => unknown): void {
+  Object.defineProperty(instance, name, { value: method, writable: true, configurable: true });
+}
+
 /** An `Idempotency` whose calls run their callbacks at once, as a fresh store would. */
 function fakeIdempotency(): Idempotency {
-  const idempotency = Object.create(Idempotency.prototype) as Record<string, unknown>;
-  idempotency.runOnce = async (options: { execute: () => unknown }) => ({
+  const idempotency = Object.create(Idempotency.prototype) as Idempotency;
+  own(idempotency, "runOnce", async (options: { execute: () => unknown }) => ({
     result: await options.execute(),
-  });
-  idempotency.sendOnce = async (options: {
-    send: (call: unknown) => unknown;
-    recovery: { reconcile?: (lookup: unknown) => unknown };
-  }) => {
-    await options.recovery.reconcile?.({ idempotencyKey: "k" });
-    return { result: await options.send({ idempotencyKey: "k" }) };
-  };
-  return idempotency as unknown as Idempotency;
+  }));
+  own(
+    idempotency,
+    "sendOnce",
+    async (options: {
+      send: (call: unknown) => unknown;
+      recovery: { reconcile?: (lookup: unknown) => unknown };
+    }) => {
+      await options.recovery.reconcile?.({ idempotencyKey: "k" });
+      return { result: await options.send({ idempotencyKey: "k" }) };
+    },
+  );
+  return idempotency;
 }
 
 describe("SeamInterceptor", () => {
@@ -368,15 +383,15 @@ describe("SeamInterceptor", () => {
   it("keeps a recovery's kind and key retention when it counts its lookups", async () => {
     const interceptor = new SeamInterceptor("instance-1", () => "instance-1");
     const kinds: unknown[] = [];
-    const idempotency = Object.create(Idempotency.prototype) as Record<string, unknown>;
-    idempotency.runOnce = () => Promise.resolve();
-    idempotency.sendOnce = (options: { recovery: OutboundRecovery<unknown> }) => {
+    const idempotency = Object.create(Idempotency.prototype) as Idempotency;
+    own(idempotency, "runOnce", () => Promise.resolve());
+    own(idempotency, "sendOnce", (options: { recovery: OutboundRecovery<unknown> }) => {
       kinds.push([options.recovery.kind, options.recovery.keyTtl]);
       return Promise.resolve();
-    };
+    });
     interceptor.patch(idempotency);
     const send = (recovery: OutboundRecovery<unknown>) =>
-      (idempotency as unknown as Idempotency).sendOnce({
+      idempotency.sendOnce({
         name: "c",
         target: "t",
         request: {},

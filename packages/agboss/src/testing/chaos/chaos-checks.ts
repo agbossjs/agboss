@@ -1,7 +1,10 @@
 import { ExecutionStatus } from "../../app/types.js";
 import { CrashRecoveryViolationError, type CrashRecoverySite } from "./chaos-errors.js";
 import type { ChaosRun } from "./chaos-run.js";
-import { isFenced, type ScenarioRun } from "./chaos-scenario.js";
+import { isFenced, type ZombieEnd } from "./chaos-scenario.js";
+import type { RootEnd } from "./chaos-observer.js";
+import type { SeamCounts } from "./seam-interceptor.js";
+import type { ExecutionLeaseTakeoverEvent } from "../../flow/observers/audit-log.js";
 import type { RecoveredOutput, SeamFaultReport } from "./chaos-types.js";
 import type { ArmedSeam } from "./seam-gate.js";
 import { defined } from "../defined.js";
@@ -13,11 +16,23 @@ import { defined } from "../defined.js";
  * refused. The first broken one throws `CrashRecoveryViolationError` naming the seam and the phase.
  */
 
-/** What the clean run left to compare with. */
-export interface Baseline {
+/** What the checks read of a run: its seams' counts, its side effects, what its observer heard. */
+export interface CheckedRun {
+  readonly interceptor: { readonly counts: ReadonlyMap<string, SeamCounts> };
+  readonly sideEffects: ReadonlyMap<string, number>;
+  readonly observer: {
+    readonly undone: ReadonlyMap<string, number>;
+    readonly ends: readonly RootEnd[];
+    readonly failures: readonly Error[];
+    readonly takeovers: readonly Pick<ExecutionLeaseTakeoverEvent, "token" | "previousToken">[];
+  };
+}
+
+/** What the clean run left to compare with: its run whole by default, what the checks read of it at the least. */
+export interface Baseline<TRun extends CheckedRun = ChaosRun> {
   readonly output: RecoveredOutput | undefined;
   readonly status: ExecutionStatus;
-  readonly run: ChaosRun;
+  readonly run: TRun;
 }
 
 const fail = (
@@ -29,7 +44,7 @@ const fail = (
 };
 
 /** Every seam's `execute` (runOnce) and, under a lookup recovery, `send` (sendOnce): no more than in the clean run. */
-function checkSeams(baseline: ChaosRun, run: ChaosRun, site: CrashRecoverySite): void {
+function checkSeams(baseline: CheckedRun, run: CheckedRun, site: CrashRecoverySite): void {
   for (const [name, counts] of run.interceptor.counts) {
     const before = baseline.interceptor.counts.get(name);
     const executes = before?.executes ?? 0;
@@ -50,7 +65,7 @@ function checkSeams(baseline: ChaosRun, run: ChaosRun, site: CrashRecoverySite):
 }
 
 /** Every `recordSideEffect` key no more than in the clean run; no undo ended twice. */
-function checkEffects(baseline: ChaosRun, run: ChaosRun, site: CrashRecoverySite): void {
+function checkEffects(baseline: CheckedRun, run: CheckedRun, site: CrashRecoverySite): void {
   for (const [key, count] of run.sideEffects) {
     const before = baseline.sideEffects.get(key) ?? 0;
     if (count > before)
@@ -67,8 +82,8 @@ function checkEffects(baseline: ChaosRun, run: ChaosRun, site: CrashRecoverySite
 
 /** The tree ended once, by the other instance, as the clean run did. */
 function checkEnd(
-  baseline: Baseline,
-  run: ChaosRun,
+  baseline: Baseline<CheckedRun>,
+  run: CheckedRun,
   site: CrashRecoverySite,
 ): RecoveredOutput | undefined {
   if (baseline.status !== ExecutionStatus.Finished) return undefined;
@@ -96,7 +111,7 @@ function checkEnd(
 }
 
 /** The thawed primary was refused. */
-function checkZombie(scenario: ScenarioRun, site: CrashRecoverySite): void {
+function checkZombie(scenario: { readonly zombie: ZombieEnd }, site: CrashRecoverySite): void {
   const { zombie } = scenario;
   if (!zombie.isSettled) fail(site, "chaos.zombie-not-fenced", "the thawed primary never ended");
   if (!isFenced(zombie.error)) {
@@ -106,7 +121,7 @@ function checkZombie(scenario: ScenarioRun, site: CrashRecoverySite): void {
 }
 
 /** The scenario's report from its counts and its takeover (both there: its seam was reached, its tree taken over). */
-function reportOf(run: ChaosRun, armed: ArmedSeam, isMatched: boolean): SeamFaultReport {
+function reportOf(run: CheckedRun, armed: ArmedSeam, isMatched: boolean): SeamFaultReport {
   const takeover = defined(run.observer.takeovers[0]);
   const counts = defined(run.interceptor.counts.get(armed.seam.name));
   return {
@@ -125,8 +140,8 @@ function reportOf(run: ChaosRun, armed: ArmedSeam, isMatched: boolean): SeamFaul
 
 /** Checks one scenario; its report and the output it recovered. */
 export function checkScenario(
-  baseline: Baseline,
-  scenario: ScenarioRun,
+  baseline: Baseline<CheckedRun>,
+  scenario: { readonly run: CheckedRun; readonly zombie: ZombieEnd },
   armed: ArmedSeam,
 ): { readonly report: SeamFaultReport; readonly recovered: RecoveredOutput | undefined } {
   const { run } = scenario;
