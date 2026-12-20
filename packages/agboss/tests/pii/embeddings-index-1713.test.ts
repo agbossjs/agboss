@@ -12,14 +12,26 @@ import {
 } from "../../src/components/embeddings.js";
 import { indexEmbeddingServicesOf } from "../../src/components/index-embeddings.js";
 import { withEmbeddingSpend } from "../../src/components/rag-retrieval.js";
-import { Application, Workflow, WorkflowFinish, WorkflowStart, Ttl } from "../../src/index.js";
+import {
+  Application,
+  PiiAction,
+  PiiPolicy,
+  Workflow,
+  WorkflowFinish,
+  WorkflowStart,
+  Ttl,
+  type PiiPolicyHandler,
+} from "../../src/index.js";
+import type { PiiMatch } from "../../src/pii/pii-policy.decorator.js";
+import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { WorkflowStartTextDto } from "../../src/dto/index.js";
 import { workflowInApplication } from "../../src/application/workflow-application.js";
 import { describeServices } from "../../src/describe/describe-workflow.js";
 import { contextsOutsideExecution } from "../../src/flow/context/runtime-contexts.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
+import type { Class } from "../../src/components/injection.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { days } from "../../src/units/index.js";
+import { days, ms } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { PII_KEY_VARIABLE, PiiApplication, PiiWorkflow } from "./pii.fixture.js";
@@ -65,6 +77,44 @@ class PlainWorkflow {}
 })
 export class PlainApplication {}
 
+/** A detector that never answers: its own `timeout` ends it, on the index's clock. */
+@PiiPolicy({ name: "stuck-index-pii-policy", action: PiiAction.mask(), timeout: ms(50) })
+class StuckPiiPolicy implements PiiPolicyHandler {
+  findMatches(): Promise<readonly PiiMatch[]> {
+    return new Promise(() => undefined);
+  }
+}
+@WorkflowStart({
+  name: "stuck-index-workflow-start",
+  description: "A text",
+  input: WorkflowStartTextDto,
+})
+class StuckStart {}
+@WorkflowFinish({
+  name: "stuck-index-workflow-finish",
+  description: "The text",
+  output: WorkflowStartTextDto,
+})
+class StuckFinish {}
+@Workflow({
+  name: "stuck-index-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [onStart(StuckStart).toFinish(StuckFinish)],
+})
+class StuckWorkflow {}
+@Application({
+  name: "stuck-index-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  workflows: [StuckWorkflow],
+  providers: [TestModelProvider],
+  piiPolicies: [StuckPiiPolicy],
+  budgets: TEST_BUDGETS,
+})
+export class StuckApplication {}
+
 /** A provider's fetch that answers a vector per text and keeps every request's texts. */
 function server() {
   const sent: (readonly string[])[] = [];
@@ -85,7 +135,7 @@ function server() {
 }
 
 /** `agboss rag index`'s services of `workflow`'s application. */
-async function indexServicesOf(workflowClass: typeof PiiWorkflow) {
+async function indexServicesOf(workflowClass: Class) {
   const workflow = await workflowInApplication(workflowClass);
   const base = {
     router: describeServices.router,
@@ -157,6 +207,44 @@ describe("#1713: `agboss rag index` embeds through the application's own policie
 
     expect(embed.declaresPolicies).toBe(false);
     expect(embed.outsidePolicies?.()?.isEmpty).toBe(true);
+  });
+
+  it("a workflow with no PII part, or none of the application's: not declared", async () => {
+    const workflow = await workflowInApplication(PiiWorkflow);
+    const base = {
+      router: describeServices.router,
+      contexts: contextsOutsideExecution(workflow.config),
+    };
+    const declaredOf = (pii: typeof workflow.pii) =>
+      present(
+        indexEmbeddingServicesOf([OpenAiEmbeddingsProvider], PII_ENV, {
+          workflow: { ...workflow, pii },
+          base,
+        }).embed,
+      ).declaresPolicies;
+
+    expect(declaredOf(undefined)).toBe(false);
+    expect(declaredOf({ ...present(workflow.pii), application: undefined })).toBe(false);
+  });
+
+  it("a detector of the application's that never answers refuses the index after its timeout; nothing is sent", async () => {
+    const services = await indexServicesOf(StuckWorkflow);
+    const { fetch, sent } = server();
+    const embeddings = new LiveEmbeddings("docs-rag", {
+      ...present(services.embed),
+      call: serviceOver([OpenAiEmbeddingsProvider], fetch).call,
+    });
+    const index = withEmbeddingSpend(async () => {
+      await embeddings.embedDocuments(MODEL, [`owner ${EMAIL}`]);
+      return { results: [] };
+    });
+
+    const refused = await index("q", { topK: 1, signal: new AbortController().signal }).catch(
+      (error: unknown) => error,
+    );
+
+    expect(refused).toBeInstanceOf(PiiError.DetectionFailed);
+    expect(sent).toStrictEqual([]);
   });
 });
 

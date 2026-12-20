@@ -27,16 +27,14 @@ export function indexEmbeddingServicesOf(
   if (embedding.length === 0) return {};
   const gateway = createProviderGateway(directory, { env, connectAtStart: embedding });
   const pricing = modelPricingOf(directory);
-  const own: { embed?: EmbeddingService } = {};
   const outside =
     application === undefined
       ? undefined
       : {
-          policies: applicationPoliciesOf(application, { gateway, pricing, env }, () => own),
+          policies: applicationPoliciesOf(application, { gateway, pricing, env }),
           isDeclared: (application.workflow.pii?.application?.length ?? 0) > 0,
         };
-  Object.assign(own, embeddingServicesOf(providers, gateway, pricing, outside));
-  return own;
+  return embeddingServicesOf(providers, gateway, pricing, outside);
 }
 
 /** Whose application policies an index reads through: a workflow of it and the services it is built with. */
@@ -49,7 +47,6 @@ export interface IndexPiiSource {
 function applicationPoliciesOf(
   { workflow, base }: IndexPiiSource,
   models: Pick<PiiParts, "gateway" | "pricing" | "env">,
-  embed: () => Pick<WorkflowServices, "embed">,
 ): () => PiiPolicySet | undefined {
   const built: { once?: { readonly policies: PiiPolicySet | undefined } } = {};
   return () => {
@@ -57,7 +54,9 @@ function applicationPoliciesOf(
       policies: piiFor(
         workflow,
         workflow.config,
-        { ...models, services: { ...base, ...embed() }, contexts: base.contexts },
+        { ...models, services: base, contexts: base.contexts },
+        // Stryker disable next-line ObjectLiteral: only a model detector's warning of a kind it cannot place is
+        // logged here, to a log nobody reads; the detectors' clock, left out, is the system's as well
         { infrastructure: { logger: new SilentLogger(), clock: systemClock } },
       ).applicationPolicies,
     };
