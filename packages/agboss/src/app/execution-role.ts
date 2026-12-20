@@ -26,4 +26,5 @@ export const runsBackground = (role: ExecutionRole): boolean =>
 export const runsForeground = (role: ExecutionRole): boolean => role !== ExecutionRole.Ingress;
 
 /** Whether the role's instance beats a liveness row, and whether it counts as a worker in it. */
-export const beatsLiveness = (role: ExecutionRole): boolean => role !== ExecutionRole.Ingress;
+export const beatsLiveness = (role: ExecutionRole | undefined): boolean =>
+  role !== ExecutionRole.Ingress;

@@ -164,7 +164,7 @@ export class OwnBuild {
     const ref = this.#ref;
     if (ref === undefined || this.#isRetired) return;
     // an ingress front has no liveness row (#1614): it registers its build — the roots it queues carry its stamp — and is never alive
-    if (this.sources.role !== undefined && !beatsLiveness(this.sources.role)) return;
+    if (!beatsLiveness(this.sources.role)) return;
     const now = this.sources.clock.now().getTime();
     if (!force && now - this.#beatAt < this.deployment.heartbeatInterval) return;
     const rank = await this.sources.records.heartbeatBuild({
