@@ -21,3 +21,15 @@ export function rawConsoleShard() {
     mutate: ["src/analysis/console-check.ts", "src/cli/check-raw-console.ts"],
   };
 }
+
+/** The `features` shard (#1703): the decision feature sets read as data, `[feature-set.not-literal]` and `[feature-set.not-declared]`. */
+export function featuresShard() {
+  return {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/analysis/feature-{declarations,literals}.ts",
+      "src/cli/check-feature{-declarations,s}.ts",
+      "src/features{,/*}.ts",
+    ],
+  };
+}

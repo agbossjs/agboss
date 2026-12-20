@@ -57,14 +57,7 @@ export const SHARDS = {
   "raw-console": checkShards.rawConsoleShard(),
   // #1703: the feature sets read as data (`agboss features diff`, `[feature-set.not-literal]`): a mutant no test kills is
   // a feature that changed and kept its version, or a call that reads the environment and passes
-  features: {
-    configFile: "vitest.mutation-features.config.ts",
-    mutate: [
-      "src/analysis/feature-{declarations,literals}.ts",
-      "src/cli/check-feature{-declarations,s}.ts",
-      "src/features{,/*}.ts",
-    ],
-  },
+  features: checkShards.featuresShard(),
   // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
   // way to change what a case reaches and keep its digest
   "source-digest-closure": {
