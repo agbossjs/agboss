@@ -17,9 +17,9 @@ export function sealedInfrastructureOf(
   assembled: AssembledApplication,
 ): Infrastructure {
   const meta = assembled.storage?.database?.meta;
-  const { compression, additionalDecoders } = meta ?? {};
+  const { compression, additionalDecoders, unknownCodecWait } = meta ?? {};
   const isCompressing = compression !== undefined || additionalDecoders !== undefined;
-  const codec = new PayloadCodec(compression, additionalDecoders);
+  const codec = new PayloadCodec(compression, additionalDecoders, unknownCodecWait);
   if (piiKey.isInstanceKey || meta?.piiSecret === undefined)
     // no seal: a value is compressed (or only read) by a wrapper of its own (#1661)
     return isCompressing

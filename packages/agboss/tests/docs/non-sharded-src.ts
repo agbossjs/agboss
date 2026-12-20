@@ -1190,6 +1190,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
     "src/metrics/metric-spec.ts",
     "src/metrics/metric-catalog-holds.ts",
+    "src/metrics/metric-catalog-roots.ts",
   ]),
   ...reviewed("counts takeovers, hand-overs and ended executions into OpenTelemetry counters", [
     "src/metrics/metrics-observer.ts",

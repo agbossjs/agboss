@@ -2,7 +2,8 @@ import type { ChildExecutionQueueRepository } from "../../infrastructure/child-e
 import type { Clock } from "../../infrastructure/clock.js";
 import { treeKeyOf } from "../../infrastructure/in-memory-database.js";
 import type { FrameworkLog } from "../../infrastructure/logger.js";
-import type { RootClaimEligibility } from "../../infrastructure/root-claim.js";
+import { claimCodecsOf, type RootClaimEligibility } from "../../infrastructure/root-claim.js";
+import type { PayloadCodec } from "../../storage/payload-codec.js";
 import type {
   QueuedRootExecution,
   RootExecutionQueueRepository,
@@ -13,6 +14,7 @@ import type { QueuedRootEnd, RunQueuedRoot } from "../run-queued-root.js";
 import { claimRoomOf, type StepCapacity } from "../step-slots.js";
 import { ChildQueueWatch } from "./child-queue-watch.js";
 import { LookPacing } from "./look-pacing.js";
+import { skipsLogged } from "./root-skips.js";
 import { requeuedStuckRoots, type StuckRootParts } from "./root-stuck.js";
 
 /**
@@ -45,6 +47,11 @@ export interface RootWorkerParts {
    * "${workflow}:${start}")` and its rank, which the store's atomic claim keeps to. Absent: no filter.
    */
   readonly eligibility?: (() => Promise<RootClaimEligibility>) | undefined;
+  /**
+   * What this instance reads of a queued payload (#1689): the claim skips a row whose compression codec it has no decoder for,
+   * and the later rows of that row's thread, until the codec's `unknownWait` has passed; every look logs what it skipped.
+   */
+  readonly codec?: PayloadCodec | undefined;
   // TODO(#1616): the tenant-fair claim (`fairness`) — until then the longest-waiting eligible root goes first
 }
 
@@ -147,7 +154,11 @@ class Workers implements RootWorkers {
 
   async #claim(): Promise<QueuedRootExecution | undefined> {
     try {
-      return await this.parts.queue.claimNextQueued(await this.parts.eligibility?.());
+      const eligibility = await this.parts.eligibility?.();
+      const codecs = claimCodecsOf(this.parts.codec, this.parts.clock);
+      const claimed = await this.parts.queue.claimNextQueued(eligibility, codecs);
+      if (claimed === undefined && codecs !== undefined) await skipsLogged(this.parts, codecs);
+      return claimed;
     } catch (error) {
       this.parts.log.warn(
         "root-queue.failed",

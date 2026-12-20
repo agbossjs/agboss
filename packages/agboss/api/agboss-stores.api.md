@@ -724,6 +724,14 @@ export interface ClusterOutage {
 }
 
 // @public
+export interface CodecBlocked {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly rows: readonly QueuedRootExecution[];
+}
+
+// @public
 export interface Compacted {
     readonly fromTurn: number;
     readonly memory: string;
@@ -3051,6 +3059,7 @@ export interface QueuedRootExecution {
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
+    readonly payloadCodec?: string | undefined;
     // (undocumented)
     readonly previousFingerprint?: string | undefined;
     readonly previousKeyDigest?: string | undefined;
@@ -3196,6 +3205,12 @@ export interface RewriteRow {
 export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap): unknown;
 
 // @public
+export interface RootClaimCodecs {
+    readonly giveUpBefore: Date;
+    readonly known: readonly string[];
+}
+
+// @public
 export interface RootClaimEligibility {
     readonly buildSequence: number;
     // (undocumented)
@@ -3222,7 +3237,8 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
@@ -4448,6 +4464,8 @@ export interface WrittenTree {
 // src/infrastructure/pause-transitions.ts - (ae-undocumented) Missing documentation for "notices".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "count".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "rows".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "queuedAt".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimedAt".

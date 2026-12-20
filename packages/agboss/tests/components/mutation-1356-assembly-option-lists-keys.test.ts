@@ -494,6 +494,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "anonymisationSecret",
       "compression",
       "additionalDecoders",
+      "unknownCodecWait",
     ],
   },
   DECISIONS_DRIVER_KEYS: {

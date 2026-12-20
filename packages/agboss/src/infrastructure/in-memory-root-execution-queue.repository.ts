@@ -6,8 +6,14 @@ import { erasing } from "./in-memory-erase.js";
 import { erasedRootQueue } from "./in-memory-erase-root-queue.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { stepOf } from "./in-memory-step.js";
-import { enqueuedIn, withdrawnOfThreadIn, withdrawnRootIn } from "./in-memory-root-queue-ops.js";
-import { mayClaimRoot, type RootClaimEligibility } from "./root-claim.js";
+import {
+  claimableIn,
+  codecBlockedIn,
+  enqueuedIn,
+  withdrawnOfThreadIn,
+  withdrawnRootIn,
+} from "./in-memory-root-queue-ops.js";
+import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   claimedRoot,
   isKeyExpired,
@@ -28,11 +34,6 @@ import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 /** Two texts as a store compares them: by their UTF-8 bytes, the order of the cursor and of the page alike. */
 const byBytes = (first: string, second: string): number =>
   Buffer.compare(Buffer.from(first), Buffer.from(second));
-
-const isClaimable = (root: QueuedRootExecution, eligibility: RootClaimEligibility | undefined) =>
-  root.status === ExecutionRecordStatus.Queued &&
-  root.erased !== true &&
-  mayClaimRoot(root, eligibility);
 
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous step, so it is atomic.
@@ -72,16 +73,21 @@ export class InMemoryRootExecutionQueueRepository extends RootExecutionQueueRepo
     return Promise.resolve(this.database.rootQueue.get(treeKeyOf(tenantId, executionId)));
   }
 
-  claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined> {
+  claimNextQueued(
+    eligibility?: RootClaimEligibility,
+    codecs?: RootClaimCodecs,
+  ): Promise<QueuedRootExecution | undefined> {
     return stepOf(() => {
-      const [first] = [...this.database.rootQueue.values()]
-        .filter((root) => isClaimable(root, eligibility))
-        .sort(rootClaimOrder);
+      const [first] = claimableIn(this.database, eligibility, codecs).sort(rootClaimOrder);
       if (first === undefined) return undefined;
       const claimed = claimedRoot(first, this.applicationContext.instanceId, this.clock.now());
       this.database.rootQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
       return claimed;
     });
+  }
+
+  override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {
+    return stepOf(() => codecBlockedIn(this.database, codecs, limit));
   }
 
   requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {

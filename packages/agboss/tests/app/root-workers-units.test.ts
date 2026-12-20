@@ -34,6 +34,16 @@ const rowOf = (
 
 type Warning = readonly [code: string, text: string, subject: unknown];
 
+/** The queue's `codecBlocked`, when a test gives it something to answer. */
+const blockedOf = (blocked: { count: number; rows: QueuedRootExecution[] } | undefined) =>
+  blocked === undefined
+    ? {}
+    : { codecBlocked: vi.fn((_codecs: unknown, _limit: number) => Promise.resolve(blocked)) };
+
+/** The payload codec a worker is given, when a test gives one. */
+const codecOf = (codec: { knownIds: readonly string[]; unknownWait: number } | undefined) =>
+  codec === undefined ? {} : { codec: codec as never };
+
 /** The fakes of a worker: what the queue was asked, what it answers, what the log heard. */
 function rig(
   over: {
@@ -44,17 +54,24 @@ function rig(
     eligibility?: () => Promise<never>;
     watch?: (onQueued: () => void) => void;
     watchRejects?: boolean;
+    codec?: { knownIds: readonly string[]; unknownWait: number };
+    blocked?: { count: number; rows: QueuedRootExecution[] };
   } = {},
 ) {
   const clock = new VirtualClock();
   const warnings: Warning[] = [];
   const claims = [...(over.claims ?? [])];
   const queue = {
-    claimNextQueued: vi.fn((_eligibility?: unknown) => {
+    claimNextQueued: vi.fn((_eligibility?: unknown, _codecs?: unknown) => {
       const next = claims.shift();
       if (next instanceof Error) return Promise.reject(next);
       return Promise.resolve(next);
     }),
+    ...(over.blocked === undefined
+      ? {}
+      : {
+          codecBlocked: vi.fn((_codecs: unknown, _limit: number) => Promise.resolve(over.blocked)),
+        }),
     completeByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(true)),
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
@@ -101,6 +118,7 @@ function rig(
     interruption: stopped.signal,
     runners: new Map([["wf", runner as never]]),
     ...(over.eligibility === undefined ? {} : { eligibility: over.eligibility }),
+    ...codecOf(over.codec),
   });
   return { clock, warnings, queue, childQueue, runner, workers, claims };
 }
@@ -148,7 +166,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(filtered)).toBeGreaterThan(0);
     });
-    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter);
+    expect(filtered.queue.claimNextQueued).toHaveBeenCalledWith(filter, undefined);
     await filtered.workers.stop();
     live = undefined;
 
@@ -156,7 +174,7 @@ describe("#1614 AC3: what a root worker claims and runs", () => {
     await vi.waitFor(() => {
       expect(claimed(plain)).toBeGreaterThan(0);
     });
-    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined);
+    expect(plain.queue.claimNextQueued).toHaveBeenCalledWith(undefined, undefined);
   });
 
   it("AC3: with one free slot it claims one root at a time, and the next as soon as the first has ended", async () => {
@@ -623,5 +641,102 @@ describe("#1614 AC1: the stop of the timers", () => {
     await stoppedTimersOf(timers as never, { notices: notices as never })();
 
     expect(order).toEqual(["timers", "notices", "retired", "timers", "notices"]);
+  });
+});
+
+describe("#1689: what a root worker skips for a codec it cannot read", () => {
+  const WAIT = 600_000;
+  const unread = (id: string) =>
+    rowOf(id, {
+      status: ExecutionRecordStatus.Queued,
+      payloadCodec: "foreign-1",
+      claimedAt: undefined,
+      queuedAt: new Date(T0.getTime() - 5_000),
+    });
+
+  it("claims with the codecs it knows and the instant the wait ends: now less the wait", async () => {
+    const made = started(rig({ codec: { knownIds: ["zstd", "gzip"], unknownWait: WAIT } }));
+
+    await vi.waitFor(() => {
+      expect(claimed(made)).toBeGreaterThan(0);
+    });
+
+    const [, codecs] = made.queue.claimNextQueued.mock.calls[0] ?? [];
+    expect(codecs).toEqual({
+      known: ["zstd", "gzip"],
+      giveUpBefore: new Date(made.clock.now().getTime() - WAIT),
+    });
+  });
+
+  it("passes no codecs without a codec, and asks the store for no skips", async () => {
+    const made = started(rig({ blocked: { count: 1, rows: [unread("r-1")] } }));
+
+    await vi.waitFor(() => {
+      expect(claimed(made)).toBeGreaterThan(0);
+    });
+
+    expect(made.queue.claimNextQueued.mock.calls[0]?.[1]).toBeUndefined();
+    expect((made.queue as { codecBlocked?: { mock: unknown } }).codecBlocked).toBeDefined();
+    expect(made.warnings.filter(([code]) => code === "root-queue.codec-skipped")).toEqual([]);
+  });
+
+  it("tells every unread root a look passed over, with its codec, thread, how long it has waited and how many were skipped", async () => {
+    const made = started(
+      rig({
+        codec: { knownIds: ["zstd"], unknownWait: WAIT },
+        blocked: { count: 3, rows: [unread("r-1"), unread("r-2")] },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(made.warnings.filter(([code]) => code === "root-queue.codec-skipped")).toHaveLength(2);
+    });
+
+    const [first] = made.warnings.filter(([code]) => code === "root-queue.codec-skipped");
+    expect(first?.[1]).toContain("r-1");
+    expect(first?.[1]).toContain("foreign-1");
+    expect(first?.[2]).toEqual({
+      executionId: "r-1",
+      tenantId: "default",
+      attributes: { codec: "foreign-1", threadId: "thread-r-1", waitedMs: 5_000, skipped: 3 },
+    });
+  });
+
+  it("tells nothing when nothing was skipped, and a store with no `codecBlocked` is no matter", async () => {
+    const none = started(
+      rig({ codec: { knownIds: ["zstd"], unknownWait: WAIT }, blocked: { count: 0, rows: [] } }),
+    );
+    await vi.waitFor(() => {
+      expect(claimed(none)).toBeGreaterThan(0);
+    });
+    await flush();
+    expect(none.warnings.filter(([code]) => code === "root-queue.codec-skipped")).toEqual([]);
+    await none.workers.stop();
+
+    const plain = started(rig({ codec: { knownIds: ["zstd"], unknownWait: WAIT } }));
+    await vi.waitFor(() => {
+      expect(claimed(plain)).toBeGreaterThan(0);
+    });
+    await flush();
+    expect(plain.warnings.filter(([code]) => code === "root-queue.codec-skipped")).toEqual([]);
+  });
+
+  it("tells the skips only when the claim found nothing: a root it claimed is not the look's skip", async () => {
+    const made = started(
+      rig({
+        claims: [rowOf("r-run")],
+        codec: { knownIds: ["zstd"], unknownWait: WAIT },
+        blocked: { count: 1, rows: [unread("r-1")] },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(
+        made.warnings.filter(([code]) => code === "root-queue.codec-skipped").length,
+      ).toBeGreaterThan(0);
+    });
+
+    // the first claim ran a root; the look went on, found nothing and then told what it passed over
+    expect(made.runner).toHaveBeenCalledTimes(1);
   });
 });

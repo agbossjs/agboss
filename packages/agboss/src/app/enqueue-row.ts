@@ -13,7 +13,7 @@ import { hours, Ttl } from "../units/index.js";
 import type { CheckedEnqueue } from "./enqueue-checks.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
-import { queuedPayloadOf } from "./root-queue-payload.js";
+import { storedQueuePayload } from "./root-queue-payload.js";
 import type { ExecutionRequest } from "./run-events.js";
 
 /** The retention of a business key's entry when the call names none. */
@@ -99,6 +99,15 @@ async function queuedRowOf(
   const { tenantId, ownerId } = checked.access;
   const { executionId } = ids;
   const ref = parts.ownBuild?.ref;
+  const stored = await storedQueuePayload(
+    deps.steering.seal,
+    {
+      ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
+      ...{ workflow: deps.config.name, start: checked.name },
+    },
+    { input: plainOf(checked.input), contexts: checked.contexts },
+    deps.steering.codec,
+  );
   return {
     tenantId,
     ...ids,
@@ -106,15 +115,8 @@ async function queuedRowOf(
     workflow: deps.config.name,
     start: checked.name,
     status: ExecutionRecordStatus.Queued,
-    payload: await queuedPayloadOf(
-      deps.steering.seal,
-      {
-        ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
-        ...{ workflow: deps.config.name, start: checked.name },
-      },
-      { input: plainOf(checked.input), contexts: checked.contexts },
-      deps.steering.codec,
-    ),
+    payload: stored.text,
+    payloadCodec: stored.codecId,
     tenantWeight: 1,
     queuedAt: parts.clock.now(),
     buildId: ref?.buildId,

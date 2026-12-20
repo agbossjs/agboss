@@ -1,7 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { RootExecutionQueueCounts, RunningRootPage } from "../root-queue-results.js";
-import { CountRow, dateOf, rootOf } from "./sqlite-root-queue-rows.js";
+import { z } from "zod";
+import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
+import type { RootClaimCodecs } from "../root-claim.js";
+import {
+  CountRow,
+  dateOf,
+  rootOf,
+  unreadOnlySql,
+  unreadRootSql,
+} from "./sqlite-root-queue-rows.js";
 
 /** What the SQLite root queue reads of its rows without changing them (#1614). */
 
@@ -40,4 +49,27 @@ export function countsOf(database: DatabaseSync): RootExecutionQueueCounts {
     .get(Queued, Running, Queued, Queued, Running);
   const { queued, running, oldest } = CountRow.parse(row);
   return { queued, running, oldestQueuedAt: dateOf(oldest) };
+}
+
+/** What a claim with `codecs` skips (#1689): how many `Queued` roots, and the oldest `limit` unread ones. */
+export function codecBlockedOf(
+  database: DatabaseSync,
+  codecs: RootClaimCodecs,
+  limit: number,
+): { readonly count: number; readonly rows: readonly QueuedRootExecution[] } {
+  const skipped = unreadRootSql(codecs, "q");
+  const counted = database
+    .prepare(
+      `SELECT COUNT(*) AS n FROM root_execution_queue q WHERE status = ? AND erased = 0 AND ${skipped.sql}`,
+    )
+    .get(ExecutionRecordStatus.Queued, ...skipped.params);
+  const unread = unreadOnlySql(codecs, "u");
+  const rows = database
+    .prepare(
+      `SELECT * FROM root_execution_queue u WHERE status = ? AND erased = 0 AND ${unread.sql}
+       ORDER BY queued_at, execution_id LIMIT ?`,
+    )
+    .all(ExecutionRecordStatus.Queued, ...unread.params, limit)
+    .map(rootOf);
+  return { count: z.object({ n: z.number() }).parse(counted).n, rows };
 }

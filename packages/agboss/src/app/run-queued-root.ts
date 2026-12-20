@@ -1,5 +1,6 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { unreadableFor } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
@@ -16,7 +17,7 @@ import { endCancelled, type CancelParts } from "./cancel-requests.js";
 import { rootRecordOf } from "./ended-tree.js";
 import { isHandedOver } from "./handed-over.js";
 import { queuedTurnOf } from "./queued-record.js";
-import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
+import { openedQueuedPayload } from "./root-queue-payload.js";
 import { executionEventAt } from "./run-events.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoves, TreeState } from "./tree-move-types.js";
@@ -128,10 +129,12 @@ async function openedPayloadOf(
       ? undefined
       : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
   } catch (error) {
-    if (!isUndecodable(error)) throw error;
+    const reason = unreadableFor(deps, row, error);
+    // an unknown codec within its wait: the row goes back to the queue, for a worker that reads it
+    if (reason === undefined) return undefined;
     const { tenantId, executionId, threadId } = row;
     const state = { runId: executionId, threadId, tenantId, startedVersion: deps.config.version };
-    await failedStart(parts, state, error);
+    await failedStart(parts, state, reason);
     return "failed";
   }
 }

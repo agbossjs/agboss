@@ -727,3 +727,40 @@ describe("#1661 AC1: the compressing checkpointer, the whole contract", () => {
     expect(unwrappedSaverOf(new CompressingCheckpointSaver(sealing, codecOf()))).toBe(inner);
   });
 });
+
+describe("#1689: what a codec says of itself", () => {
+  it("knownIds: the built-ins, the rotated-out decoders and its own; unknownWait: given, else ten minutes", () => {
+    const mine = reversing("mine-1");
+    const old = reversing("old-1");
+
+    const codec = new PayloadCodec(mine, [old], 5_000);
+
+    expect(codec.knownIds).toEqual(
+      expect.arrayContaining(["zstd", "gzip", "brotli", "deflate", "old-1", "mine-1"]),
+    );
+    expect(codec.knownIds).toHaveLength(6);
+    expect(codec.unknownWait).toBe(5_000);
+    expect(new PayloadCodec().unknownWait).toBe(600_000);
+    expect(new PayloadCodec().knownIds).toHaveLength(4);
+  });
+
+  it("maxDecompressedBytes and compressorId: the compressor's own, its default of 32 MB, and none when nothing is compressed", () => {
+    expect(new PayloadCodec().maxDecompressedBytes).toBeUndefined();
+    expect(new PayloadCodec().compressorId).toBeUndefined();
+    expect(new PayloadCodec(Compression.gzip()).maxDecompressedBytes).toBe(megabytes(32));
+    expect(new PayloadCodec(Compression.gzip()).compressorId).toBe("gzip");
+    expect(
+      new PayloadCodec(Compression.zstd({ maxDecompressedBytes: kilobytes(8) }))
+        .maxDecompressedBytes,
+    ).toBe(kilobytes(8));
+  });
+
+  it("codecIdOf reads the codec of an envelope — text or binary — and none from a payload stored as it was", async () => {
+    const codec = new PayloadCodec(Compression.brotli());
+
+    expect(codec.codecIdOf(await codec.encode(repeated))).toBe("brotli");
+    expect(codec.codecIdOf(await codec.encode(repeated, { isBinary: true }))).toBe("brotli");
+    expect(codec.codecIdOf(text("{}"))).toBeUndefined();
+    expect(codec.codecIdOf(await codec.encode(text("small")))).toBeUndefined();
+  });
+});

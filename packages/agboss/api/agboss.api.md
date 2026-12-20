@@ -2576,6 +2576,7 @@ export interface DatabaseStorageOptions {
     readonly piiSecret?: SecretRef;
     readonly previousIdempotencySecret?: SecretRef | OptionalSecretRef;
     readonly previousPiiSecret?: SecretRef | OptionalSecretRef;
+    readonly unknownCodecWait?: Milliseconds | undefined;
 }
 
 // @public
@@ -9114,6 +9115,7 @@ export interface QueuedRootExecution {
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
+    readonly payloadCodec?: string | undefined;
     // (undocumented)
     readonly previousFingerprint?: string | undefined;
     readonly previousKeyDigest?: string | undefined;
@@ -9727,7 +9729,8 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
@@ -10699,7 +10702,9 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
-    claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     // (undocumented)
@@ -14003,6 +14008,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimNextQueued".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "codecBlocked".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".

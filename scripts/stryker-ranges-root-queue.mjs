@@ -22,6 +22,10 @@ export function rootQueueShard() {
       "src/app/root-moves.ts",
       "src/app/run-queued-root.ts",
       "src/app/cancel-queued.ts",
+      // #1689: a payload codec no worker reads — the row waits, then its root fails `queue.codec-unknown`; what a look tells of the rows it skipped
+      "src/app/queue-codec-unknown.ts",
+      "src/app/queued-unreadable.ts",
+      "src/app/remote/root-skips.ts",
       "src/app/cancel-marked.ts",
       "src/a2a/server/a2a-enqueued-task.ts",
       "src/app/remote/root-workers.ts",

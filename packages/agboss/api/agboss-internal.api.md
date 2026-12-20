@@ -3097,6 +3097,9 @@ export const METRICS: {
     readonly modelCircuitState: MetricSpec;
     readonly modelCircuitTransitions: MetricSpec;
     readonly modelFallbacks: MetricSpec;
+    readonly rootsQueued: MetricSpec;
+    readonly rootsCodecSkipped: MetricSpec;
+    readonly rootsOldestQueued: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -3128,8 +3131,6 @@ export const METRICS: {
     readonly childrenQueued: MetricSpec;
     readonly childrenRunning: MetricSpec;
     readonly childrenOldestQueued: MetricSpec;
-    readonly rootsQueued: MetricSpec;
-    readonly rootsOldestQueued: MetricSpec;
     readonly slotLimit: MetricSpec;
     readonly slotsBusy: MetricSpec;
     readonly slotsFree: MetricSpec;

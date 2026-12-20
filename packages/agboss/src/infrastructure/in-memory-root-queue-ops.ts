@@ -1,5 +1,11 @@
 import { ExecutionRecordStatus } from "./execution-record-status.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import {
+  mayClaimRoot,
+  skippedForCodecs,
+  type RootClaimCodecs,
+  type RootClaimEligibility,
+} from "./root-claim.js";
 import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
 import {
   isKeyExpired,
@@ -102,4 +108,36 @@ export function withdrawnRootIn(
   if (stored?.status !== ExecutionRecordStatus.Queued) return false;
   withdrawnRow(database, now, stored);
   return true;
+}
+
+/**
+ * The `Queued` roots a claim may take: not erased, within what the claiming build may start (`eligibility`), and — with `codecs`
+ * (#1689) — neither unread by the claimer nor behind an unread root of their thread.
+ */
+export function claimableIn(
+  database: InMemoryDatabase,
+  eligibility: RootClaimEligibility | undefined,
+  codecs: RootClaimCodecs | undefined,
+): QueuedRootExecution[] {
+  const rows = [...database.rootQueue.values()];
+  const { unread, waiting } =
+    codecs === undefined ? { unread: [], waiting: [] } : skippedForCodecs(rows, codecs);
+  return rows.filter(
+    (root) =>
+      root.status === ExecutionRecordStatus.Queued &&
+      root.erased !== true &&
+      mayClaimRoot(root, eligibility) &&
+      !unread.includes(root) &&
+      !waiting.includes(root),
+  );
+}
+
+/** What a claim with `codecs` skips: how many roots, and the oldest `limit` unread ones (#1689). */
+export function codecBlockedIn(
+  database: InMemoryDatabase,
+  codecs: RootClaimCodecs,
+  limit: number,
+): { readonly count: number; readonly rows: readonly QueuedRootExecution[] } {
+  const { unread, waiting } = skippedForCodecs([...database.rootQueue.values()], codecs);
+  return { count: unread.length + waiting.length, rows: unread.slice(0, limit) };
 }

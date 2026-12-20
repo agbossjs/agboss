@@ -1,3 +1,4 @@
+import { minutes } from "../units/index.js";
 import { StoreError } from "../core/error-families/store-errors.js";
 import {
   DEFAULT_MAX_DECOMPRESSED_BYTES,
@@ -15,6 +16,12 @@ import { Compression } from "./zlib-codecs.js";
 const PREFIX = Buffer.from("agboss:cmp:v1:");
 /** The same envelope with the compressed bytes as they are, for a place that holds bytes (the AEAD seal's input): no base64's third more. */
 const BINARY_PREFIX = Buffer.from("agboss:cmp:v1b:");
+
+/**
+ * How long a queued root whose payload codec no worker knows waits for one that does, by default (#1689): twenty claim
+ * timeouts (the 30 s lease a claim is held by), ten minutes — a rolling deployment's span. `@DatabaseStorage({ unknownCodecWait })`.
+ */
+export const DEFAULT_UNKNOWN_CODEC_WAIT: number = minutes(10);
 
 /** A codec id: 1 to 32 of `[a-z0-9-]`, and never the reserved `none`. */
 const CODEC_ID = /^[a-z0-9-]{1,32}$/u;
@@ -34,10 +41,15 @@ export class PayloadCodec {
   readonly #compression: PayloadCompressor | undefined;
   readonly #decoders = new Map<string, PayloadCompressor>();
 
+  /** How long a queued row whose codec no worker knows waits before its root fails (`unknownCodecWait`). */
+  readonly unknownWait: number;
+
   constructor(
     compression?: PayloadCompressor,
     additionalDecoders: readonly PayloadCompressor[] = [],
+    unknownWait: number = DEFAULT_UNKNOWN_CODEC_WAIT,
   ) {
+    this.unknownWait = unknownWait;
     for (const decoder of [
       Compression.zstd(),
       Compression.gzip(),
@@ -54,6 +66,16 @@ export class PayloadCodec {
       this.#decoders.set(codec.codecId, codec);
     }
     this.#compression = compression;
+  }
+
+  /** The ids of every codec this one reads: the built-ins, the rotated-out ones and its own. */
+  get knownIds(): readonly string[] {
+    return [...this.#decoders.keys()];
+  }
+
+  /** The codec id a payload `encode` made is written with, read from its envelope; `undefined` when it is stored as it was. */
+  codecIdOf(stored: Uint8Array): string | undefined {
+    return envelopeOf(stored)?.codecId;
   }
 
   /** The most a payload this codec writes may expand to when read (the compressor's `maxDecompressedBytes`, else the default); `undefined` when nothing is compressed. */

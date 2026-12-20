@@ -73,16 +73,23 @@ function sealedBytes(keys: SealKeys, site: RootQueueSite, bytes: Uint8Array): st
   return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64");
 }
 
+/** What a queue row keeps of a payload: its text, and the id of the codec it was compressed with (`undefined`: not compressed). */
+export interface StoredQueuePayload {
+  readonly text: string;
+  readonly codecId: string | undefined;
+}
+
 /**
- * The text the queue row keeps for `payload`: sealed under the current key, or plain JSON when the application seals nothing;
- * compressed first (`compress → encrypt`) when `codec` compresses and the JSON reaches its `minBytes` and shrinks.
+ * The text the queue row keeps for `payload` and the codec id it names: sealed under the current key, or plain JSON when the
+ * application seals nothing; compressed first (`compress → encrypt`) when `codec` compresses and the JSON reaches its
+ * `minBytes` and shrinks. The id is kept beside the text, in the clear, so a claim reads it without decoding (#1689).
  */
-export async function queuedPayloadOf(
+export async function storedQueuePayload(
   keys: SealKeys | undefined,
   site: RootQueueSite,
   payload: RootQueuePayload,
   codec?: PayloadCodec,
-): Promise<string> {
+): Promise<StoredQueuePayload> {
   const json = Buffer.from(JSON.stringify(payload));
   // a payload no reader would expand is refused here, not queued to be refused by every worker that claims it (#1689)
   const max = codec?.maxDecompressedBytes;
@@ -93,7 +100,20 @@ export async function queuedPayloadOf(
     });
   const stored =
     codec === undefined ? json : await codec.encode(json, { isBinary: keys !== undefined });
-  return keys === undefined ? Buffer.from(stored).toString() : sealedBytes(keys, site, stored);
+  return {
+    text: keys === undefined ? Buffer.from(stored).toString() : sealedBytes(keys, site, stored),
+    codecId: codec?.codecIdOf(stored),
+  };
+}
+
+/** The text of `storedQueuePayload`: what the row's `payload` holds. */
+export async function queuedPayloadOf(
+  keys: SealKeys | undefined,
+  site: RootQueueSite,
+  payload: RootQueuePayload,
+  codec?: PayloadCodec,
+): Promise<string> {
+  return (await storedQueuePayload(keys, site, payload, codec)).text;
 }
 
 /** The envelope a text holds, or `undefined` for a text that is none or a seal no key opens for this site. */

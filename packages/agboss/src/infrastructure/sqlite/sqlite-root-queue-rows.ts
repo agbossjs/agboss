@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import type { QueuedRootExecution } from "../root-execution-queue.repository.js";
-import type { RootClaimEligibility } from "../root-claim.js";
+import type { RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 
 /** The rows of `root_execution_queue`, as `SqliteRootExecutionQueueRepository` reads them (#1614). */
 
@@ -37,6 +37,7 @@ const RootRow = z.object({
   variant_id: z.string().nullable(),
   is_shadow_dry_run: z.number().nullable(),
   erased: z.number(),
+  payload_codec: z.string().nullable().optional(),
 });
 
 export const dateOf = (millis: number | null): Date | undefined =>
@@ -74,6 +75,7 @@ export function rootOf(row: unknown): QueuedRootExecution {
     start: parsed.start_name,
     status: parsed.status,
     payload: parsed.payload,
+    payloadCodec: unnull(parsed.payload_codec),
     tenantWeight: parsed.tenant_weight,
     queuedAt: new Date(parsed.queued_at),
     instanceId: unnull(parsed.instance_id),
@@ -119,6 +121,7 @@ export function valuesOf(root: QueuedRootExecution): readonly (string | number |
     orNull(root.experimentId),
     orNull(root.variantId),
     shadowColumnOf(root.isShadowDryRun),
+    orNull(root.payloadCodec),
   ];
 }
 
@@ -126,7 +129,7 @@ export function valuesOf(root: QueuedRootExecution): readonly (string | number |
 export const INSERT_SQL = `INSERT INTO root_execution_queue (tenant_id, execution_id, thread_id, owner_id, workflow,
   start_name, status, payload, tenant_weight, queued_at, build_id, snapshot_hash, build_sequence,
   idempotency_key_digest, fingerprint, idempotency_expires_at, schedule_slot_key, target_build_id, target_profile,
-  experiment_id, variant_id, is_shadow_dry_run) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  experiment_id, variant_id, is_shadow_dry_run, payload_codec) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 export const CountRow = z.object({
   queued: z.number(),
@@ -155,5 +158,37 @@ export function eligibleRootSql(eligibility: RootClaimEligibility | undefined): 
       eligibility.buildSequence,
       JSON.stringify(eligibility.entries.map((entry) => [entry.snapshotHash, entry.entryKey])),
     ],
+  };
+}
+
+/** The condition of a row (`alias`) whose payload codec the claimer cannot read and that was queued within the wait (#1689), and its parameters. */
+export function unreadOnlySql(
+  codecs: RootClaimCodecs,
+  alias: string,
+): { readonly sql: string; readonly params: readonly (string | number)[] } {
+  return {
+    sql: `(${alias}.payload_codec IS NOT NULL AND ${alias}.queued_at >= ?
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) AS known WHERE known.value = ${alias}.payload_codec))`,
+    params: [codecs.giveUpBefore.getTime(), JSON.stringify(codecs.known)],
+  };
+}
+
+/**
+ * The condition and its parameters of the rows a claim with `codecs` passes over (#1689): an unread `Queued` row (`alias`), and
+ * every later `Queued` row of its thread (after it by `queued_at`, then `execution_id`), which waits behind it.
+ */
+export function unreadRootSql(
+  codecs: RootClaimCodecs,
+  alias: string,
+): { readonly sql: string; readonly params: readonly (string | number)[] } {
+  const own = unreadOnlySql(codecs, alias);
+  const head = unreadOnlySql(codecs, "head");
+  return {
+    sql: `(${own.sql} OR EXISTS (SELECT 1 FROM root_execution_queue head
+      WHERE head.tenant_id = ${alias}.tenant_id AND head.thread_id = ${alias}.thread_id AND head.status = 'queued'
+        AND head.erased = 0 AND ${head.sql}
+        AND (head.queued_at < ${alias}.queued_at
+          OR (head.queued_at = ${alias}.queued_at AND head.execution_id < ${alias}.execution_id))))`,
+    params: [...own.params, ...head.params],
   };
 }

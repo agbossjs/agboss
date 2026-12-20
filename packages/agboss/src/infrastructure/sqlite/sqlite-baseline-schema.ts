@@ -79,6 +79,8 @@ const BASELINE_DDL: readonly string[] = [
 function addedColumns(database: DatabaseSync): void {
   const added: readonly (readonly [table: string, column: string, type: string])[] = [
     ["agboss_tree_fences", "pending_steer", "TEXT"],
+    // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
+    ["root_execution_queue", "payload_codec", "TEXT"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();

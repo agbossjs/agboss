@@ -76,6 +76,12 @@ export interface DatabaseStorageOptions {
    * ones are always known; a custom codec you stop writing with goes here, or its rows are `StoreError.UnknownCompressionCodec`.
    */
   readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
+  /**
+   * How long a queued root whose payload names a compression codec no worker of the application has a decoder for waits before
+   * it fails with `queue.codec-unknown` (#1689): a worker that does not know the codec skips the row (and the later rows of its
+   * thread) and another that does claims it, as in a rolling deployment. Default twenty claim timeouts (ten minutes).
+   */
+  readonly unknownCodecWait?: Milliseconds | undefined;
 }
 
 /** `@ClusterStorage` options. */

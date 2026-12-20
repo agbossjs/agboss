@@ -15,13 +15,13 @@ import type {
   RootExecutionQueueCounts,
   RunningRootPage,
 } from "../root-queue-results.js";
-import type { RootClaimEligibility } from "../root-claim.js";
+import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "../root-claim.js";
 import type { ChildExecutionQueueWatch } from "../child-queue-results.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
-import { eligibleRootSql, rootOf } from "./sqlite-root-queue-rows.js";
+import { eligibleRootSql, rootOf, unreadRootSql } from "./sqlite-root-queue-rows.js";
 import { savedRoot } from "./sqlite-root-queue-save.js";
-import { countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
+import { codecBlockedOf, countsOf, runningPageOf } from "./sqlite-root-queue-reads.js";
 import { withdrawnOfThread, withdrawnRoot } from "./sqlite-root-queue-withdraw.js";
 
 /**
@@ -66,18 +66,23 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
     return Promise.resolve(row === undefined ? undefined : rootOf(row));
   }
 
-  claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined> {
+  claimNextQueued(
+    eligibility?: RootClaimEligibility,
+    codecs?: RootClaimCodecs,
+  ): Promise<QueuedRootExecution | undefined> {
     const { database } = this.connection;
     const eligible = eligibleRootSql(eligibility);
+    const skipped = codecs === undefined ? undefined : unreadRootSql(codecs, "q");
     const at = this.clock.now().getTime();
     const { instanceId } = this.applicationContext;
     const claimed = this.connection.transaction((): QueuedRootExecution | undefined => {
       const row = database
         .prepare(
-          `SELECT * FROM root_execution_queue WHERE status = ? AND erased = 0${eligible.sql}
-           ORDER BY queued_at, execution_id LIMIT 1`,
+          `SELECT * FROM root_execution_queue q WHERE status = ? AND erased = 0${eligible.sql}${
+            skipped === undefined ? "" : ` AND NOT ${skipped.sql}`
+          } ORDER BY queued_at, execution_id LIMIT 1`,
         )
-        .get(ExecutionRecordStatus.Queued, ...eligible.params);
+        .get(ExecutionRecordStatus.Queued, ...eligible.params, ...(skipped?.params ?? []));
       if (row === undefined) return undefined;
       const root = rootOf(row);
       database
@@ -94,6 +99,10 @@ export class SqliteRootExecutionQueueRepository extends RootExecutionQueueReposi
       };
     });
     return Promise.resolve(claimed);
+  }
+
+  override codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked> {
+    return Promise.resolve(codecBlockedOf(this.connection.database, codecs, limit));
   }
 
   requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean> {
