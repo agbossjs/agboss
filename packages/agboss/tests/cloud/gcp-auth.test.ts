@@ -3,12 +3,18 @@
  * asked, as `VertexGeminiDriver`'s) and the identity the metadata server gives GKE and Compute Engine.
  */
 import { verify } from "node:crypto";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { GcpTokenSource, type GcpTokenSourceOptions } from "../../src/cloud/gcp-auth.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { milliseconds } from "../models/time.js";
 import { PUBLIC_KEY, TOKEN_URL, serviceAccountJson } from "../models/gemini/gemini.fixture.js";
 import { newClock, on, routed, type Route } from "./cloud.fixture.js";
+
+/** Lets an exchange started behind a caller finish: a few turns of the event loop. */
+const settled = async (): Promise<void> => {
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+};
 
 const ok = (value: string, expiresIn = 3600): Response =>
   Response.json({ access_token: value, expires_in: expiresIn, token_type: "Bearer" });
@@ -158,6 +164,9 @@ describe("#1618: GcpAuth.workloadIdentity", () => {
 
     expect(new Set(await Promise.all([source.token(), source.token()]))).toEqual(new Set(["m1"]));
     await clock.advance(milliseconds(55 * 60_000));
+    // renewed behind the token in hand, which still holds
+    expect(await source.token()).toBe("m1");
+    await settled();
     expect(await source.token()).toBe("m2");
     expect(stub.asked).toHaveLength(2);
     down = true;

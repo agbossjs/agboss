@@ -2,13 +2,23 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
 
 /**
  * One credential or token that is renewed before it expires (#1618): the same rules for AWS keys,
- * Entra tokens and Google tokens. One exchange at a time for every caller (single-flight), measured on the
- * clock's monotonic time so a step of the wall clock moves nothing, renewed five minutes before the
- * end, and a renewal that fails while the one in hand still has time does not drop the call.
+ * Entra tokens and Google tokens, measured on the clock's monotonic time so a step of the wall clock moves
+ * nothing.
+ * - A value with more than `REFRESH_AHEAD_MS` left is used as it is.
+ * - A value that is still valid but within `REFRESH_AHEAD_MS` of its end is used as it is too, while one
+ *   exchange renews it in the background: a slow token service never delays a call that has a valid token.
+ * - With no valid value, the callers wait for one exchange together (single flight).
+ * - An exchange that fails is not tried again before its backoff ends — `FIRST_BACKOFF_MS`, doubled after each
+ *   failure in a row up to `MOST_BACKOFF_MS`: until then a caller with no valid value gets the same failure at
+ *   once, and a caller with one keeps using it.
  */
 
-/** A token with less than this left is exchanged anew. */
+/** A token with less than this left is renewed. */
 export const REFRESH_AHEAD_MS = 5 * 60_000;
+/** How long after a failed exchange the next one waits. */
+export const FIRST_BACKOFF_MS = 1_000;
+/** The longest wait between failed exchanges. */
+export const MOST_BACKOFF_MS = 60_000;
 
 /** What an exchange gives: the value and how long it lives from now (`Infinity`: never). */
 export interface Fresh<T> {
@@ -22,28 +32,36 @@ interface Held<T> {
   readonly expiresAt: number;
 }
 
+interface Failed {
+  readonly error: unknown;
+  /** When the next exchange may be tried, on the clock's monotonic time. */
+  readonly until: number;
+  readonly backoff: number;
+}
+
 export class RefreshingCache<T> {
   readonly #exchange: () => Promise<Fresh<T>>;
   readonly #clock: Clock;
   #held: Held<T> | undefined;
   #refreshing: Promise<Held<T>> | undefined;
+  #failed: Failed | undefined;
 
   constructor(exchange: () => Promise<Fresh<T>>, clock: Clock = systemClock) {
     this.#exchange = exchange;
     this.#clock = clock;
   }
 
-  /** A value with more than five minutes left: the one in hand, else one exchange that all callers wait for. */
+  /** A valid value: the one in hand (renewed behind it when it nears its end), else one exchange all callers wait for. */
   async get(): Promise<T> {
     const held = this.#held;
-    if (held !== undefined && this.#remaining(held) > REFRESH_AHEAD_MS) return held.value;
-    try {
-      return (await this.#refresh()).value;
-    } catch (error) {
-      // an exchange that fails while the value in hand is still good does not drop the call
-      if (held !== undefined && this.#remaining(held) > 0) return held.value;
-      throw error;
+    if (held !== undefined && this.#remaining(held) > 0) {
+      if (this.#remaining(held) <= REFRESH_AHEAD_MS && this.#backingOff() === undefined)
+        this.#refresh().catch(() => undefined);
+      return held.value;
     }
+    const failed = this.#backingOff();
+    if (failed !== undefined) throw failed.error;
+    return (await this.#refresh()).value;
   }
 
   /** The server refused `value`: it is not used again; one exchange follows the first caller that asks. */
@@ -55,16 +73,33 @@ export class RefreshingCache<T> {
     return held.expiresAt - this.#clock.monotonicNow();
   }
 
+  /** The failed exchange whose backoff is running; none when the next exchange may be tried. */
+  #backingOff(): Failed | undefined {
+    const failed = this.#failed;
+    return failed !== undefined && this.#clock.monotonicNow() < failed.until ? failed : undefined;
+  }
+
   #refresh(): Promise<Held<T>> {
     this.#refreshing ??= this.#exchange()
-      .then((fresh) => {
-        const held = {
-          value: fresh.value,
-          expiresAt: this.#clock.monotonicNow() + fresh.lifetimeMs,
-        };
-        this.#held = held;
-        return held;
-      })
+      .then(
+        (fresh) => {
+          const held = {
+            value: fresh.value,
+            expiresAt: this.#clock.monotonicNow() + fresh.lifetimeMs,
+          };
+          this.#held = held;
+          this.#failed = undefined;
+          return held;
+        },
+        (error: unknown) => {
+          const backoff =
+            this.#failed === undefined
+              ? FIRST_BACKOFF_MS
+              : Math.min(this.#failed.backoff * 2, MOST_BACKOFF_MS);
+          this.#failed = { error, until: this.#clock.monotonicNow() + backoff, backoff };
+          throw error;
+        },
+      )
       .finally(() => {
         this.#refreshing = undefined;
       });

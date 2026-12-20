@@ -8,6 +8,8 @@ export {
   type AwsCredentialsOptions,
   type AwsIamOptions,
   type AzureEntraOptions,
+  type ExchangeTimeoutOption,
   type GcpServiceAccountOptions,
   type GcpWorkloadIdentityOptions,
+  type MetadataTimeoutOption,
 } from "../cloud/auth-descriptors.js";

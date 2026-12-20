@@ -2,6 +2,7 @@
  * #1618 AC1 and AC5: the edges of the cloud foundation's small pieces — the canonical request's encodings, the
  * metadata services' answers, STS's XML, the renewing cache, the link-local hosts, the stream's signals.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import {
   bodyHashOf,
@@ -19,7 +20,12 @@ import {
 } from "../../src/cloud/aws-metadata.js";
 import { credentialsOfStsXml, refusalOfStsXml, tagOf } from "../../src/cloud/aws-sts-xml.js";
 import { metadataUrlOf } from "../../src/cloud/metadata-hosts.js";
-import { REFRESH_AHEAD_MS, RefreshingCache } from "../../src/cloud/refreshing-cache.js";
+import {
+  FIRST_BACKOFF_MS,
+  MOST_BACKOFF_MS,
+  REFRESH_AHEAD_MS,
+  RefreshingCache,
+} from "../../src/cloud/refreshing-cache.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { AwsSignalScanner } from "../../src/models/calls/aws-event-stream-signals.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -438,25 +444,39 @@ describe("#1618: the renewing cache", () => {
     return { cache, clock, exchanges: () => n };
   };
 
-  it("renews five minutes before the end and no earlier", async () => {
-    const { cache, clock } = cacheOf(10 * 60_000);
+  it("renews five minutes before the end and no earlier: behind the value in hand, which is served at once", async () => {
+    const { cache, clock, exchanges } = cacheOf(10 * 60_000);
     expect(REFRESH_AHEAD_MS).toBe(300_000);
     expect(await cache.get()).toBe("v1");
 
     await clock.advance(milliseconds(5 * 60_000 - 1));
     expect(await cache.get()).toBe("v1");
+    expect(exchanges()).toBe(1);
     await clock.advance(milliseconds(1));
+    expect(await cache.get()).toBe("v1");
+    await nextTurn();
+    expect(exchanges()).toBe(2);
     expect(await cache.get()).toBe("v2");
   });
 
-  it("a value that lives for ever is never renewed", async () => {
-    const { cache, clock, exchanges } = cacheOf(Number.POSITIVE_INFINITY);
+  it("a slow exchange in the renewal window delays no caller: one exchange runs behind them all", async () => {
+    const clock = new VirtualClock();
+    let answer: ((fresh: { value: string; lifetimeMs: number }) => void) | undefined;
+    let calls = 0;
+    const cache = new RefreshingCache(() => {
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve({ value: "v1", lifetimeMs: 10 * 60_000 })
+        : new Promise<{ value: string; lifetimeMs: number }>((resolve) => (answer = resolve));
+    }, clock);
     await cache.get();
+    await clock.advance(milliseconds(6 * 60_000));
 
-    await clock.advance(milliseconds(1e9));
-
-    expect(await cache.get()).toBe("v1");
-    expect(exchanges()).toBe(1);
+    expect(await Promise.all([cache.get(), cache.get(), cache.get()])).toEqual(["v1", "v1", "v1"]);
+    expect(calls).toBe(2);
+    answer?.({ value: "v2", lifetimeMs: 10 * 60_000 });
+    await nextTurn();
+    expect(await cache.get()).toBe("v2");
   });
 
   it("a failed renewal serves the value in hand until it has ended, and fails then; a first failure is a failure", async () => {
@@ -471,6 +491,7 @@ describe("#1618: the renewing cache", () => {
     );
     healthy = false;
     await expect(cache.get()).rejects.toThrow("down");
+    await clock.advance(milliseconds(FIRST_BACKOFF_MS));
     healthy = true;
     await cache.get();
     healthy = false;
@@ -481,19 +502,65 @@ describe("#1618: the renewing cache", () => {
     await expect(cache.get()).rejects.toThrow("down");
   });
 
-  it("an exchange that failed is tried again by the next ask, not remembered", async () => {
+  it("a failed exchange is not tried again before its backoff, doubled at each failure up to a minute, and a success forgets it", async () => {
+    const clock = new VirtualClock();
     let calls = 0;
-    const cache = new RefreshingCache(
-      () =>
-        ++calls === 1
-          ? Promise.reject(new Error("once"))
-          : Promise.resolve({ value: "later", lifetimeMs: 1e6 }),
-      new VirtualClock(),
-    );
+    let healthy = false;
+    const cache = new RefreshingCache(() => {
+      calls += 1;
+      return healthy
+        ? Promise.resolve({ value: "later", lifetimeMs: 1e9 })
+        : Promise.reject(new Error(`down ${String(calls)}`));
+    }, clock);
 
-    await expect(cache.get()).rejects.toThrow("once");
-
+    await expect(cache.get()).rejects.toThrow("down 1");
+    // within the backoff: the same failure at once, no exchange
+    await expect(cache.get()).rejects.toThrow("down 1");
+    await clock.advance(milliseconds(FIRST_BACKOFF_MS - 1));
+    await expect(cache.get()).rejects.toThrow("down 1");
+    expect(calls).toBe(1);
+    await clock.advance(milliseconds(1));
+    await expect(cache.get()).rejects.toThrow("down 2");
+    // doubled: two seconds now
+    await clock.advance(milliseconds(2 * FIRST_BACKOFF_MS - 1));
+    await expect(cache.get()).rejects.toThrow("down 2");
+    await clock.advance(milliseconds(1));
+    await expect(cache.get()).rejects.toThrow("down 3");
+    for (let wait = 4 * FIRST_BACKOFF_MS; wait < MOST_BACKOFF_MS; wait *= 2) {
+      await clock.advance(milliseconds(wait));
+      await cache.get().catch(() => undefined);
+    }
+    const before = calls;
+    await clock.advance(milliseconds(MOST_BACKOFF_MS - 1));
+    await cache.get().catch(() => undefined);
+    expect(calls).toBe(before);
+    await clock.advance(milliseconds(1));
+    healthy = true;
     expect(await cache.get()).toBe("later");
+    expect(MOST_BACKOFF_MS).toBe(60_000);
+  });
+
+  it("a renewal that fails behind a valid value waits its backoff before the next try", async () => {
+    const clock = new VirtualClock();
+    let calls = 0;
+    const cache = new RefreshingCache(() => {
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve({ value: "v1", lifetimeMs: 10 * 60_000 })
+        : Promise.reject(new Error("down"));
+    }, clock);
+    await cache.get();
+    await clock.advance(milliseconds(6 * 60_000));
+
+    expect(await cache.get()).toBe("v1");
+    await nextTurn();
+    expect(await cache.get()).toBe("v1");
+    await nextTurn();
+    expect(calls).toBe(2);
+    await clock.advance(milliseconds(FIRST_BACKOFF_MS));
+    expect(await cache.get()).toBe("v1");
+    await nextTurn();
+    expect(calls).toBe(3);
   });
 
   it("rejected drops only a value that matches", async () => {
@@ -587,11 +654,16 @@ describe("#1618 AC5: the signals of a binary stream", () => {
     ]);
   });
 
-  it("any bytes are progress, an empty push is none, and finishing says nothing", () => {
+  it("a whole frame is progress; bytes that complete none are not (a trickle is a stall); finishing says nothing", () => {
     const scanner = new AwsSignalScanner();
+    const frame = event("messageStart", { role: "assistant" });
 
     expect(scanner.progressed).toBe(false);
-    scanner.push(Uint8Array.of(1));
+    scanner.push(frame.subarray(0, 5));
+    expect(scanner.progressed).toBe(false);
+    scanner.push(frame.subarray(5, frame.length - 1));
+    expect(scanner.progressed).toBe(false);
+    scanner.push(frame.subarray(frame.length - 1));
     expect(scanner.progressed).toBe(true);
     scanner.push(new Uint8Array());
     expect(scanner.progressed).toBe(false);

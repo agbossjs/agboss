@@ -1,6 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { ConfigError } from "../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
+import type { Milliseconds } from "../units/index.js";
 import {
+  checkedKeys,
   ecsCredentials,
   instanceCredentials,
   podIdentityCredentials,
@@ -8,6 +10,13 @@ import {
 } from "./aws-metadata.js";
 import { signAwsRequest, type AwsTemporaryCredentials } from "./aws-sigv4.js";
 import { credentialsOfStsXml, refusalOfStsXml } from "./aws-sts-xml.js";
+import {
+  credentialFetchOf,
+  DEFAULT_EXCHANGE_TIMEOUT,
+  DEFAULT_METADATA_TIMEOUT,
+  type CredentialFetch,
+} from "./credential-fetch.js";
+import { readTokenFile } from "./token-file.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 
 /**
@@ -17,6 +26,8 @@ import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
  * (`AssumeRoleWithWebIdentity`); the ECS task role; the EC2 instance profile (IMDSv2). A `roleArn` then
  * exchanges those keys for the role's (`AssumeRole`, signed). Temporary keys are renewed five minutes
  * before they end, one exchange at a time, and ones that fail to renew are kept while they still hold.
+ * A key that goes into a header (the key id, the session token) is printable ASCII or refused, naming where it
+ * came from and never its value.
  */
 
 /** The keys an application resolved from `AwsAuth`: its secrets read, its settings read. */
@@ -26,6 +37,10 @@ export type ResolvedAwsAuth =
       readonly roleArn?: string | undefined;
       readonly externalId?: string | undefined;
       readonly roleSessionName?: string | undefined;
+      /** How long a metadata service may take (`AwsAuth.iam({ metadataTimeout })`). */
+      readonly metadataTimeout?: Milliseconds | undefined;
+      /** How long STS may take (`AwsAuth.iam({ exchangeTimeout })`). */
+      readonly exchangeTimeout?: Milliseconds | undefined;
     }
   | {
       readonly kind: "credentials";
@@ -34,6 +49,8 @@ export type ResolvedAwsAuth =
       readonly roleArn?: undefined;
       readonly externalId?: undefined;
       readonly roleSessionName?: undefined;
+      readonly metadataTimeout?: undefined;
+      readonly exchangeTimeout?: undefined;
     };
 
 /** What a credential source works with. */
@@ -42,10 +59,14 @@ export interface AwsCredentialSourceOptions {
   readonly region: string;
   /** The process's variables (`ProviderSettingSource.env`): the chain reads them, nothing else does. */
   readonly environment: NodeJS.ProcessEnv;
-  /** The provider's own `fetch`: its timeout, retries and breaker. */
+  /**
+   * The connection's raw `fetch`, never the model provider's: credential requests have their own timeouts
+   * (`credential-fetch.ts`), and no model retry, rate limit or breaker.
+   */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
-  readonly readFile?: ((path: string) => Promise<string>) | undefined;
+  /** Reads a token file (`token-file.ts` by default). */
+  readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
 }
 
 /** An `iam` auth that names a role to assume. */
@@ -58,6 +79,9 @@ interface AssumedRole {
 const STS_VERSION = "2011-06-15";
 const DEFAULT_SESSION = "agboss";
 const FOREVER = Number.POSITIVE_INFINITY;
+
+const refused = (what: string): ConfigError.ModelProvider =>
+  new ConfigError.ModelProvider({ message: `AWS credentials: ${what}` });
 
 /** The STS endpoint of a region (China's partition has its own suffix). */
 export const stsEndpointOf = (region: string): string =>
@@ -72,12 +96,33 @@ export class AwsCredentialSource {
   readonly #base: RefreshingCache<AwsTemporaryCredentials>;
   /** The keys a call is signed with: the chain's, or the assumed role's. */
   readonly #top: RefreshingCache<AwsTemporaryCredentials>;
+  /** The metadata services' requests. */
+  readonly #metadataFetch: CredentialFetch;
+  /** STS's requests. */
+  readonly #stsFetch: CredentialFetch;
 
   constructor(options: AwsCredentialSourceOptions) {
     this.#options = options;
     this.#clock = options.clock ?? systemClock;
     this.#base = new RefreshingCache(() => this.#fromChain(), this.#clock);
     const { auth } = options;
+    if (auth.kind === "credentials")
+      checkedKeys(auth.keys, {
+        accessKeyId: "AwsAuth.credentials accessKeyId",
+        sessionToken: "AwsAuth.credentials sessionToken",
+      });
+    this.#metadataFetch = credentialFetchOf(
+      options.fetch,
+      this.#clock,
+      auth.metadataTimeout ?? DEFAULT_METADATA_TIMEOUT,
+      "the AWS metadata service",
+    );
+    this.#stsFetch = credentialFetchOf(
+      options.fetch,
+      this.#clock,
+      auth.exchangeTimeout ?? DEFAULT_EXCHANGE_TIMEOUT,
+      "STS",
+    );
     // the role `AssumeRole` exchanges the chain's keys for; none when the keys are the chain's own
     const role: AssumedRole | undefined = isSet(auth.roleArn)
       ? {
@@ -104,8 +149,8 @@ export class AwsCredentialSource {
 
   #io(): MetadataIo {
     return {
-      fetch: this.#options.fetch,
-      readFile: this.#options.readFile ?? ((path) => readFile(path, "utf8")),
+      fetch: this.#metadataFetch,
+      readFile: this.#options.readFile ?? readTokenFile,
       environment: this.#options.environment,
     };
   }
@@ -121,15 +166,22 @@ export class AwsCredentialSource {
   async #fromChain(): Promise<Fresh<AwsTemporaryCredentials>> {
     const { environment: env } = this.#options;
     const io = this.#io();
-    if (isSet(env.AWS_ACCESS_KEY_ID) && isSet(env.AWS_SECRET_ACCESS_KEY))
+    const { AWS_ACCESS_KEY_ID: keyId, AWS_SECRET_ACCESS_KEY: secret } = env;
+    if (isSet(keyId) && isSet(secret))
       return {
-        value: {
-          accessKeyId: env.AWS_ACCESS_KEY_ID,
-          secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
-          ...(isSet(env.AWS_SESSION_TOKEN) ? { sessionToken: env.AWS_SESSION_TOKEN } : {}),
-        },
+        value: checkedKeys(
+          {
+            accessKeyId: keyId,
+            secretAccessKey: secret,
+            ...(isSet(env.AWS_SESSION_TOKEN) ? { sessionToken: env.AWS_SESSION_TOKEN } : {}),
+          },
+          { accessKeyId: "AWS_ACCESS_KEY_ID", sessionToken: "AWS_SESSION_TOKEN" },
+        ),
         lifetimeMs: FOREVER,
       };
+    // a key id with no secret, or a secret with no key id, is a mistake, never a reason to look elsewhere
+    if (isSet(keyId) || isSet(secret))
+      throw refused("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set one without the other");
     if (isSet(env.AWS_CONTAINER_CREDENTIALS_FULL_URI))
       return this.#fresh(await podIdentityCredentials(io, env.AWS_CONTAINER_CREDENTIALS_FULL_URI));
     if (isSet(env.AWS_WEB_IDENTITY_TOKEN_FILE) && isSet(env.AWS_ROLE_ARN))
@@ -144,7 +196,7 @@ export class AwsCredentialSource {
   /** IRSA: the projected service-account token for the role's, one unsigned call to STS. */
   async #webIdentity(tokenFile: string, roleArn: string): Promise<AwsTemporaryCredentials> {
     const { environment: env, region } = this.#options;
-    const token = (await this.#io().readFile(tokenFile)).trim();
+    const token = (await this.#io().readFile(tokenFile, "AWS_WEB_IDENTITY_TOKEN_FILE")).trim();
     const body = new URLSearchParams({
       Action: "AssumeRoleWithWebIdentity",
       Version: STS_VERSION,
@@ -190,7 +242,7 @@ export class AwsCredentialSource {
     body: string,
     signed: Readonly<Record<string, string>>,
   ): Promise<AwsTemporaryCredentials> {
-    const response = await this.#options.fetch(url, {
+    const response = await this.#stsFetch(url, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded; charset=utf-8", ...signed },
       body,
