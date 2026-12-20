@@ -73,10 +73,15 @@ const first = (resume?: unknown) => ({ pass: "pass-1", resume }) as never;
 const resumeOf = (...pauseIds: string[]) => ({ pauseIds, name: pauseIds.join(",") }) as never;
 
 const drained = (firstPass = first(), held: unknown = HELD) =>
-  passesOf(parts, steps, { state: STATE, call: CALL as never }, {
-    held: held as never,
-    first: firstPass,
-  });
+  passesOf(
+    parts,
+    steps,
+    { state: STATE, call: CALL as never },
+    {
+      held: held as never,
+      first: firstPass,
+    },
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -241,10 +246,13 @@ describe("#1065: the rest a cancel or a stop met meanwhile (#1341c)", () => {
     const output = await drained();
 
     expect(output).toBe(ended);
-    expect(mocks.markedInterruptOf).toHaveBeenCalledExactlyOnceWith((parts as { leases: unknown }).leases, {
-      tenantId: "acme",
-      rootExecutionId: "root-1",
-    });
+    expect(mocks.markedInterruptOf).toHaveBeenCalledExactlyOnceWith(
+      (parts as { leases: unknown }).leases,
+      {
+        tenantId: "acme",
+        rootExecutionId: "root-1",
+      },
+    );
     expect(mocks.endedAnew).toHaveBeenCalledExactlyOnceWith(parts, STATE, LEASE);
     expect(mocks.parkedAtRest).not.toHaveBeenCalled();
   });
@@ -379,10 +387,7 @@ describe("#1458: a checkpoint no key opens holds the tree", () => {
   };
 
   it.each([
-    [
-      "the restored values",
-      () => mocks.assertRestoredValuesFitOf.mockRejectedValue(unreadable),
-    ],
+    ["the restored values", () => mocks.assertRestoredValuesFitOf.mockRejectedValue(unreadable)],
     ["a pass", () => mocks.observedPass.mockRejectedValue(unreadable)],
     [
       "the expiry at a rest",
