@@ -41,14 +41,17 @@ function effectOfHint(hint: boolean | undefined): SimulatedEffect {
   return hint ? "read" : "write";
 }
 
-/** The facade's output made from the tool's `outputSchema`, or the refusal that says why it cannot be (#1708). */
-function synthesizedToolOutput(run: DryRunScope, tool: McpDryRunTool, hint: string): unknown {
-  const schema = tool.listed?.outputSchema;
-  if (schema === undefined)
-    return refuseSeam(
-      "mcp.call",
-      `this tool declares no outputSchema, so a dry run cannot synthesize its answer; add a mock: ${hint}`,
-    );
+/** The facade's output made from the tool's `outputSchema`, with the effect its server's hint gives it, or the refusal that says why it cannot be (#1708). */
+function synthesizedToolOutput(
+  run: DryRunScope,
+  tool: McpDryRunTool,
+  hint: string,
+): { readonly output: unknown; readonly effect: SimulatedEffect } {
+  const noSchema = `this tool declares no outputSchema, so a dry run cannot synthesize its answer; add a mock: ${hint}`;
+  const listed = tool.listed;
+  if (listed === undefined) return refuseSeam("mcp.call", noSchema);
+  const schema = listed.outputSchema;
+  if (schema === undefined) return refuseSeam("mcp.call", noSchema);
   const made = synthesizedFromJsonSchema(
     schema,
     run.clockNow(),
@@ -62,7 +65,10 @@ function synthesizedToolOutput(run: DryRunScope, tool: McpDryRunTool, hint: stri
         : `a dry run cannot synthesize this tool's answer from its outputSchema ("${made.keyword}"); add a mock: ${hint}`,
     );
   try {
-    return tool.check(made.value);
+    return {
+      output: tool.check(made.value),
+      effect: effectOfHint(listed.annotations?.readOnlyHint),
+    };
   } catch {
     return refuseSeam(
       "mcp.call",
@@ -101,13 +107,8 @@ export async function dryRunMcp(
   }
   if (tool === undefined || run.options.onUnstubbedWrite === "fail")
     return refuseSeam("mcp.call", hint);
-  const output = synthesizedToolOutput(run, tool, hint);
-  run.record({
-    ...facts(),
-    output,
-    resolution: "schema-synthesized",
-    effect: effectOfHint(tool.listed?.annotations?.readOnlyHint),
-  });
+  const { output, effect } = synthesizedToolOutput(run, tool, hint);
+  run.record({ ...facts(), output, resolution: "schema-synthesized", effect });
   return { value: output };
 }
 

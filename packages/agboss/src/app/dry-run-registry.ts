@@ -51,7 +51,6 @@ export type DryRunHandling = (typeof DRY_RUN_SEAMS)[DryRunSeam];
 /** What a caller does about a refusal at a seam, when the seam itself says no more (a seam's own call says more). */
 const ADVICE: Readonly<Partial<Record<DryRunSeam, string>>> = {
   "mcp.call": 'answer it with mocks.mcp["<server>__<tool>"]',
-  "a2a.call": 'answer it with mocks.a2a["<agent>"]',
   "service.write":
     'answer the step with mocks.tools["<step>"] / mocks.actions["<step>"], or give it a simulate()',
   "service.undeclared":

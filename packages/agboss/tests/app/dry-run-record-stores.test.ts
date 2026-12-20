@@ -115,6 +115,20 @@ describe("#1620 AC1 threads", () => {
     expect(await production.lastTurns(TENANT, "t-1", 10)).toHaveLength(2);
   });
 
+  it("AC1: appendIfRunAbsent takes the thread over, writes the overlay's alone, and finds its own run again", async () => {
+    await seeded();
+
+    const first = await through.appendIfRunAbsent(turn("run-3"));
+    const again = await through.appendIfRunAbsent(turn("run-3"));
+
+    expect(first.isNew).toBe(true);
+    expect(again.isNew).toBe(false);
+    expect(again.turn.runId).toBe("run-3");
+    expect((await overlay.threadOwner(WORKFLOW, TENANT, "t-1"))?.owner).toBe("u-1");
+    expect((await overlay.lastTurns(TENANT, "t-1", 10)).map((one) => one.runId)).toEqual(["run-3"]);
+    expect(await production.lastTurns(TENANT, "t-1", 10)).toHaveLength(2);
+  });
+
   it("AC1: a thread nobody owns is taken over with no owner", async () => {
     await production.createThread({ workflow: WORKFLOW, tenantId: TENANT, threadId: "t-2" });
 

@@ -75,7 +75,8 @@ const numberOf = (value: unknown): number | undefined =>
 /** A count keyword: absent → 0, a non-negative safe integer → itself, else `undefined` (refused). */
 function countOf(value: unknown): number | undefined {
   if (value === undefined) return 0;
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  // `Number.isSafeInteger` is false for anything that is no number
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
 }
 
 /** Spends `bytes` of the bound; `false` when they are not there (nothing was spent). */
@@ -93,20 +94,16 @@ function formatValue(format: string, making: Making): SchemaValue {
   return spent(making, value.length + 2) ? { value } : tooLarge("format");
 }
 
-/** `minLength` and `maxLength` as counts: the keyword that is none, or that no text can meet. */
-function badLength(schema: Schema, min: number | undefined): string | undefined {
-  if (min === undefined) return "minLength";
-  if (schema.maxLength === undefined) return undefined;
-  const max = countOf(schema.maxLength);
-  return max === undefined || max < min ? "maxLength" : undefined;
-}
-
 function stringValue(schema: Schema, making: Making): SchemaValue {
   if (typeof schema.format === "string") return formatValue(schema.format, making);
   if (schema.pattern !== undefined) return fail("pattern");
   const min = countOf(schema.minLength);
-  const bad = badLength(schema, min);
-  if (bad !== undefined || min === undefined) return fail(bad ?? "minLength");
+  if (min === undefined) return fail("minLength");
+  if (schema.maxLength !== undefined) {
+    const max = countOf(schema.maxLength);
+    // no text is shorter than `min` and longer than `max`
+    if (max === undefined || max < min) return fail("maxLength");
+  }
   // checked before it is made: a `minLength` of a billion allocates nothing
   return spent(making, min + 2) ? { value: "a".repeat(min) } : tooLarge("minLength");
 }
@@ -116,7 +113,7 @@ function lowestNumber(schema: Schema, step: number | undefined): number {
   const min = Math.max(numberOf(schema.minimum) ?? 0, 0);
   const exclusiveMin = numberOf(schema.exclusiveMinimum);
   const lower =
-    exclusiveMin !== undefined && min <= exclusiveMin ? Math.floor(exclusiveMin) + 1 : min;
+    exclusiveMin === undefined || min > exclusiveMin ? min : Math.floor(exclusiveMin) + 1;
   return step === undefined ? lower : Math.ceil(lower / step) * step;
 }
 
@@ -130,7 +127,7 @@ function isBelowMaximum(schema: Schema, value: number): boolean {
 
 function numericValue(schema: Schema, integer: boolean, making: Making): SchemaValue {
   const step = numberOf(schema.multipleOf);
-  if (step !== undefined && step <= 0) return fail("multipleOf");
+  if (!(step === undefined || step > 0)) return fail("multipleOf");
   const lowest = lowestNumber(schema, step);
   const value = integer ? Math.ceil(lowest) : lowest;
   if (!isBelowMaximum(schema, value)) return fail("maximum");
@@ -146,7 +143,7 @@ function repeatedItems(items: unknown, count: number, making: Making, depth: num
   if ("keyword" in one) return one;
   // the other items cost what the first did, and a comma each
   const each = before - making.left + 1;
-  if (!spent(making, (count - 1) * each + 1)) return tooLarge("minItems");
+  if (!spent(making, (count - 1) * each)) return tooLarge("minItems");
   return { value: Array.from({ length: count }, () => one.value) };
 }
 
@@ -177,7 +174,7 @@ function objectValue(schema: Schema, making: Making, depth: number): SchemaValue
   return { value: made };
 }
 
-function typedValue(type: string, schema: Schema, making: Making, depth: number): SchemaValue {
+function typedValue(type: unknown, schema: Schema, making: Making, depth: number): SchemaValue {
   switch (type) {
     case "string":
       return stringValue(schema, making);
@@ -239,7 +236,7 @@ function valueOf(schema: Schema, making: Making, depth: number): SchemaValue {
     variantValue(schema.anyOf, "anyOf", making, depth);
   if (variant !== undefined) return variant;
   const type = Array.isArray(schema.type) ? (schema.type as unknown[])[0] : schema.type;
-  return typeof type === "string" ? typedValue(type, schema, making, depth) : fail("type");
+  return typedValue(type, schema, making, depth);
 }
 
 /**
