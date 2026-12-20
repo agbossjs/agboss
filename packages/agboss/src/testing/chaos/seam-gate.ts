@@ -65,8 +65,8 @@ export class SeamGate {
     if (armed?.seam.kind !== "sendOnce" || !isSame(armed.seam, seam)) return;
     this.#armed = undefined;
     const { points } = this.state;
-    const stop = points.onHeld(() => {
-      stop();
+    // held once: the armed hold point is spent by its first reach
+    points.onHeld(() => {
       this.#isReached = true;
     });
     points.arm(sendHoldOf(armed.phase));

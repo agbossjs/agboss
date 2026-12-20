@@ -2,6 +2,8 @@ import { KeyText } from "../../../../src/dto/index.js";
 import {
   Action,
   ExternalTask,
+  Injectable,
+  type OnStop,
   PauseRespondent,
   Idempotency,
   OutboundRecovery,
@@ -343,10 +345,22 @@ export class ConfirmedWorkflowFinish {}
 })
 export class PauseWorkflow {}
 
+/** How often an instance of the application was stopped: each closed run stops its two. */
+export const chaosStops = { count: 0 };
+
+/** A service each instance creates at start and stops at its close. */
+@Injectable({ effect: "pure" })
+export class ChaosStopCounter implements OnStop {
+  onStop(): void {
+    chaosStops.count += 1;
+  }
+}
+
 @Application({
   name: "chaos-shop-application",
   version: "1.0.0",
   workflows: [OrderWorkflow, DeclineWorkflow, LookWorkflow, PauseWorkflow],
+  providers: [ChaosStopCounter],
   budgets: TEST_BUDGETS,
 })
 export class ChaosShopApplication {}

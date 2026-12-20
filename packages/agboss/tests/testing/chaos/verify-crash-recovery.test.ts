@@ -12,6 +12,7 @@ import type { ArmedSeam } from "../../../src/testing/chaos/seam-gate.js";
 import { seconds } from "../../../src/units/index.js";
 import {
   ChaosShopApplication,
+  chaosStops,
   chaosWorld,
   DeclineWorkflowStart,
   LookWorkflowStart,
@@ -124,11 +125,30 @@ describe("verifyCrashRecovery sabotage", () => {
   it("fails closed when no seam is reached", async () => {
     const error = await violationOf(verifyCrashRecovery(ChaosShopApplication, LOOK));
     expect(error.code).toBe("chaos.no-idempotency-seams");
+    expect(error.message).toBe(
+      "[chaos.no-idempotency-seams]: the clean run reached 0 Idempotency seam(s): nothing would be verified — protect the effect with Idempotency.runOnce / sendOnce, or pass allowZeroSeams: true",
+    );
+    const unknown = await violationOf(
+      verifyCrashRecovery(ChaosShopApplication, { ...ORDER, seams: ["refund", "ship"] }),
+    );
+    expect(unknown.message).toBe(
+      "[chaos.no-idempotency-seams]: the clean run reached 2 Idempotency seam(s), none of refund, ship: nothing would be verified — protect the effect with Idempotency.runOnce / sendOnce, or pass allowZeroSeams: true",
+    );
+    chaosStops.count = 0;
+    // no setup of its own: the run needs none
     const allowed = await verifyCrashRecovery(ChaosShopApplication, {
-      ...LOOK,
+      execute: LOOK.execute,
       allowZeroSeams: true,
     });
     expect(allowed.scenariosRun).toBe(0);
+    // the clean run's two instances were closed
+    expect(chaosStops.count).toBe(2);
+  });
+
+  it("holds only the seams named, and discovers them all", async () => {
+    const report = await verifyCrashRecovery(ChaosShopApplication, { ...ORDER, seams: ["charge"] });
+    expect(report.discoveredSeams.map((seam) => seam.name)).toEqual(["reserve", "charge"]);
+    expect(report.scenarios.map((one) => one.seam.name)).toEqual(["charge", "charge"]);
   });
 });
 
@@ -153,9 +173,17 @@ describe("verifyCrashRecovery's choreography", () => {
 
   it("moves it the whole takeover bound for a tree that rests at a pause, and checks it without an output", async () => {
     expect(await elapsedOf(PAUSE)).toBe(seconds(240));
-    const report = await verifyCrashRecovery(ChaosShopApplication, PAUSE);
+    const recovered: unknown[] = [];
+    const report = await verifyCrashRecovery(ChaosShopApplication, {
+      ...PAUSE,
+      assertRecovered: (output) => {
+        recovered.push(output);
+      },
+    });
     expect(report.baselineStatus).toBe("paused");
-    expect(report.baselineFinish).toBeUndefined();
+    expect(report).not.toHaveProperty("baselineFinish");
+    // no output to hand over: a paused tree is not asserted as recovered
+    expect(recovered).toEqual([]);
     expect(
       report.scenarios.map((one) => [one.seam.name, one.zombieFenced, one.outputMatchesBaseline]),
     ).toEqual([["reserve", true, false]]);
@@ -171,7 +199,7 @@ describe("verifyCrashRecovery's choreography", () => {
       execute: () => new Promise<never>(() => undefined),
     };
     await expect(runScenario(ChaosShopApplication, stuck, atReserve, 50)).rejects.toThrow(
-      "the primary never reached the seam within 50 ms of real time",
+      '[chaos.seam-not-reached] at runOnce "reserve" #1 (after-fenced-write-zombie-takeover): the primary never reached the seam within 50 ms of real time',
     );
   });
 });

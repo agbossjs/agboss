@@ -43,7 +43,7 @@ async function takeOver(run: ChaosRun): Promise<void> {
   }
 }
 
-/** Runs `armed` against a fresh run; never leaves the primary held or frozen. */
+/** Runs `armed` against a fresh run; its close lets the primary go and thaws it, and its end is settled before it is read. */
 export async function runScenario(
   application: Class,
   options: VerifyCrashRecoveryOptions,
@@ -52,19 +52,20 @@ export async function runScenario(
 ): Promise<ScenarioRun> {
   const run = await openRun(application, options);
   run.interceptor.arm(armed);
-  const zombie = { isSettled: false, error: undefined as unknown };
+  let isSettled = false;
+  let error: unknown;
   try {
     await withTestNetwork(run.environment.networkPolicy, async () => {
       const call = options.execute(run.context).then(
         () => undefined,
-        (error: unknown) => {
-          zombie.error = error;
+        (thrown: unknown) => {
+          error = thrown;
         },
       );
       void call.finally(() => {
-        zombie.isSettled = true;
+        isSettled = true;
       });
-      if (!(await until(() => run.interceptor.gate.isReached || zombie.isSettled, realWait)))
+      if (!(await until(() => run.interceptor.gate.isReached || isSettled, realWait)))
         throw new CrashRecoveryViolationError(
           "chaos.seam-not-reached",
           { seam: armed.seam, faultPhase: armed.phase },
@@ -75,19 +76,13 @@ export async function runScenario(
           "chaos.seam-not-reached",
           { seam: armed.seam, faultPhase: armed.phase },
           "the primary's execution ended before it reached the seam",
-          zombie.error,
+          error,
         );
       await takeOver(run);
-      // thaw first, then settle the zombie's end: its late writes are exercised before anything is read
-      run.interceptor.gate.release();
-      run.leases.thaw(run.apps[0]);
-      await until(() => zombie.isSettled, realWait);
-      await settle();
     });
-    return { run, zombie };
   } finally {
-    run.interceptor.gate.release();
-    run.leases.thaw(run.apps[0]);
+    // the primary let go and thawed, its late continuation run to its refusal while the apps close
     await run.environment.close();
   }
+  return { run, zombie: { isSettled, error } };
 }

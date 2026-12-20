@@ -33,17 +33,18 @@ export async function openRun(
 ): Promise<ChaosRun> {
   const interceptor = new SeamInterceptor(PRIMARY);
   const observer = new ChaosObserver();
-  const environment = await TestEnvironment.of(
-    application,
-    { ...options.testOptions, instances: 2 },
-    {
-      onCreate: (instance) => {
-        interceptor.patch(instance);
-      },
-      observers: [observer],
+  // `instances` needs no count: each `createTestApp` builds one more instance over the same stores
+  const environment = await TestEnvironment.of(application, options.testOptions, {
+    onCreate: (instance) => {
+      interceptor.patch(instance);
     },
-  );
+    observers: [observer],
+  });
   const { leases, end } = testLeasesOf();
+  // a close never leaves the primary held or frozen: it lets it go, then thaws it
+  environment.onClose(() => {
+    interceptor.gate.release();
+  });
   environment.onClose(end);
   const apps = [createTestApp(environment), createTestApp(environment)] as const;
   for (const app of apps) await app.ready();

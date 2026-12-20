@@ -434,18 +434,18 @@ export interface CrashRecoveryReport {
 
 // @public
 export interface CrashRecoverySite {
-    readonly faultPhase?: SeamFaultPhase;
-    readonly seam?: DiscoveredSeam;
+    readonly faultPhase: SeamFaultPhase;
+    readonly seam: DiscoveredSeam;
 }
 
 // @public
 export class CrashRecoveryViolationError extends Error {
     constructor(
     code: CrashRecoveryCode,
-    site: CrashRecoverySite, detail: string, cause?: unknown);
+    site: CrashRecoverySite | undefined, detail: string, cause?: unknown);
     readonly code: CrashRecoveryCode;
     name: string;
-    readonly site: CrashRecoverySite;
+    readonly site: CrashRecoverySite | undefined;
 }
 
 // @public

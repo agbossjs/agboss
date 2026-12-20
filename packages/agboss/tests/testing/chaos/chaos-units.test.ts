@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
 import { Idempotency } from "../../../src/app/idempotency.js";
 import { OutboundRecovery, Reconciliation } from "../../../src/app/outbound-recovery.js";
@@ -8,7 +8,10 @@ import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-m
 import { checkScenario, type Baseline } from "../../../src/testing/chaos/chaos-checks.js";
 import { CrashRecoveryViolationError } from "../../../src/testing/chaos/chaos-errors.js";
 import { ChaosObserver } from "../../../src/testing/chaos/chaos-observer.js";
-import { settle, until, type ChaosRun } from "../../../src/testing/chaos/chaos-run.js";
+import { openRun, settle, until, type ChaosRun } from "../../../src/testing/chaos/chaos-run.js";
+import { systemClock } from "../../../src/infrastructure/clock.js";
+import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
+import { ChaosShopApplication, LookOrderAction } from "./fixtures/chaos-shop.application.js";
 import { isFenced, type ScenarioRun } from "../../../src/testing/chaos/chaos-scenario.js";
 import { CHAOS_ENV_VARIABLE, type DiscoveredSeam } from "../../../src/testing/chaos/chaos-types.js";
 import { SeamGate, type ArmedSeam } from "../../../src/testing/chaos/seam-gate.js";
@@ -444,10 +447,80 @@ describe("SeamInterceptor", () => {
     interceptor.patch(other);
     expect(Object.hasOwn(other, "runOnce")).toBe(true);
     expect(other.runOnce()).toBe(1);
+    // a store of another contract keeps its own methods
+    const leases = Object.create(InMemoryExecutionLeaseRepository.prototype) as object;
+    interceptor.patch(leases);
+    expect(Object.getOwnPropertyNames(leases)).toEqual([]);
+  });
+
+  it("reads the instance of a call from its execution, and names itself outside one", async () => {
+    const interceptor = new SeamInterceptor("instance-1");
+    const idempotency = fakeIdempotency();
+    interceptor.patch(idempotency);
+    await expect(
+      idempotency.runOnce({ name: "reserve", ttl: 1 as never, execute: () => 1 }),
+    ).rejects.toThrow(/verifyCrashRecovery/);
+  });
+});
+
+/** A class no application lists. */
+const Nothing = class Unlisted {
+  readonly isNothing = true;
+};
+
+describe("openRun", () => {
+  it("lets a held primary go when its environment closes", async () => {
+    const run = await openRun(ChaosShopApplication, { execute: () => Promise.resolve() as never });
+    run.interceptor.arm(armedAt);
+    const held = run.interceptor.gate.afterFencedWrite(reserve);
+    expect(await isSettledSoon(held)).toBe(false);
+    await run.environment.close();
+    expect(await isSettledSoon(held)).toBe(true);
+  });
+
+  it("hands the scenario the environment's mocks", async () => {
+    const run = await openRun(ChaosShopApplication, { execute: () => Promise.resolve() as never });
+    try {
+      const { context } = run;
+      expect(context.mockAction(LookOrderAction)).toBe(
+        run.environment.mocks.mockAction(LookOrderAction),
+      );
+      expect(() => context.mockModel(Nothing as never)).toThrow("mockModel(Unlisted)");
+      expect(() => context.mockTool(Nothing as never)).toThrow("mockTool(Unlisted)");
+      expect(() => context.mockService(Nothing as never)).toThrow("mockService(Unlisted)");
+      expect(() => context.mockMcp(Nothing as never)).toThrow("mockMcp(Unlisted)");
+    } finally {
+      await run.environment.close();
+    }
   });
 });
 
 describe("until and settle", () => {
+  it("lets a macrotask run between two looks, and settle lets one run", async () => {
+    let isDone = false;
+    setImmediate(() => {
+      isDone = true;
+    });
+    expect(await until(() => isDone, 1000)).toBe(true);
+    let isSettled = false;
+    setImmediate(() => {
+      isSettled = true;
+    });
+    await settle();
+    expect(isSettled).toBe(true);
+  });
+
+  it("gives up only once the wait is past, not when it is reached", async () => {
+    const now = vi.spyOn(systemClock, "monotonicNow");
+    now.mockReturnValueOnce(100).mockReturnValueOnce(100).mockReturnValue(200);
+    let looks = 0;
+    try {
+      expect(await until(() => (looks += 1) >= 2, 0)).toBe(true);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("waits until met, or tells it never was within the wait", async () => {
     expect(await until(() => true, 0)).toBe(true);
     let turns = 0;
