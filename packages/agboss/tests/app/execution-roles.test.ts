@@ -37,6 +37,11 @@ describe("#1614 AC1: execution roles", () => {
       role: ExecutionRole.Ingress,
       operation: "resume",
     });
+    await expect(ingress.simulate(ChildStart, item("x") as never)).rejects.toMatchObject({
+      code: "execution.role-forbidden",
+      role: ExecutionRole.Ingress,
+      operation: "simulate",
+    });
   });
 
   test("AC1: Ingress liveness has no recovery-loop or pause-timers component", async ({
