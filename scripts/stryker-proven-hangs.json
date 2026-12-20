@@ -792,6 +792,42 @@
     "reason": "VertexGeminiEmbeddingsDriver's body is removed: it returns `undefined` and the fixture's vertex-embeddings-provider is refused: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
   },
   {
+    "shard": "dry-run",
+    "file": "src/core/error-families/simulation-errors.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "> = defineFamily({",
+    "kind": "runtime-error",
+    "reason": "defineFamily gets no options: it throws while the module loads ('Cannot convert undefined or null to object'), outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "dry-run",
+    "file": "src/core/error-families/simulation-errors.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[]",
+    "anchor": "UnstubbedWrite: [\"a write reached a dry run",
+    "kind": "runtime-error",
+    "reason": "a variant declared with no description: defineFamily throws \"SimulationError.UnstubbedWrite is not declared\" while the module loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "dry-run",
+    "file": "src/core/error-families/simulation-errors.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[]",
+    "anchor": "InvalidMock: [\"a mock or a simulate() result",
+    "kind": "runtime-error",
+    "reason": "a variant declared with no description: defineFamily throws \"SimulationError.InvalidMock is not declared\" while the module loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "dry-run",
+    "file": "src/core/error-families/simulation-errors.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[]",
+    "anchor": "Refused: [\"a dry run reached an effect seam",
+    "kind": "runtime-error",
+    "reason": "a variant declared with no description: defineFamily throws \"SimulationError.Refused is not declared\" while the module loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
     "shard": "features",
     "file": "src/llm/features/feature-hash.ts",
     "mutator": "ArrowFunction",

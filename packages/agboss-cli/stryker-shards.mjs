@@ -39,11 +39,16 @@ export const SHARDS = {
       "src/cli/run-context.ts",
       "src/cli/run-pause.ts",
       "src/cli/run-pause-flags.ts",
+      // #1620: the flags of a dry run and the summary line it prints
+      "src/cli/run-dry-run.ts",
       "src/cli/shell-quote.ts",
       functionOf("src/cli/approve.ts", "export function unstreamedAnswer("),
       functionOf("src/cli.ts", "function streamTo("),
     ],
   },
+  // #1613: `agboss executions watch` and the live timeline inspector (`dev --inspect`, `hub ui --live`): what is printed of an
+  // execution's stream, what a refusal is called, and a server that answers nothing without its token
+  "executions-watch": operatorShards.executionsWatchShard(),
   "supply-chain": checkShards.supplyChainShard(),
   // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
   // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):

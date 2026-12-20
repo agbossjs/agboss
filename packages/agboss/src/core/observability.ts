@@ -31,6 +31,11 @@ export interface StartEvent<I> extends NodeEvent {
 export interface EndEvent<U> extends NodeEvent {
   readonly name: string;
   readonly output: U;
+  /**
+   * What the step spent, in USD: the sum of its own usage records, tallied when it ends (an agent, a model router). Absent
+   * when the step has no usage records to say it (an action, a code router) — never `0` for "not known".
+   */
+  readonly costUsd?: number;
 }
 
 /** An agent starts: `input` is its input message (#270 Q51). */

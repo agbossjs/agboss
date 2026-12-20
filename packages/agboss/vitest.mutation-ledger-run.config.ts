@@ -25,6 +25,8 @@ export default defineConfig({
       "tests/run/ledger-run-pass.test.ts",
       "tests/run/ledger-run-errors.test.ts",
       "tests/run/ledger-run-finish.test.ts",
+      // a first pass's and a continued pass's failure before an `Immediate` pause (#1700)
+      "tests/app/pause-failed-step.test.ts",
     ],
   },
 });

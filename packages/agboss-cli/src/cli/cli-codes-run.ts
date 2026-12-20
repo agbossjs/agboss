@@ -62,4 +62,14 @@ export const RUN_CODES: readonly CliCode[] = [
     "the pause target has no @ChannelInterpreter or could not read --reply",
     "pass a typed JSON answer with --decision '<json>'",
   ),
+  usage(
+    "usage.option-requires-dry-run",
+    "--strict-dry-run, --auto-approve or a --mock-* option was given without --dry-run",
+    "add --dry-run, or drop the option",
+  ),
+  usage(
+    "usage.option-conflict",
+    "--dry-run was given with --pause: a pause resume is no run to simulate",
+    "drop one of them",
+  ),
 ];

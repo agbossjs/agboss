@@ -17,10 +17,12 @@ export type WorkflowApp = Omit<
   | "checkReadiness"
   | "executionExpectations"
   | "auditLogOf"
+  | "watchExecution"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "flushLogs"
+  | "simulate"
   | keyof HoldCommands<unknown>
   | keyof EraseCommands
   | keyof BuildCommands

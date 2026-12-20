@@ -1,4 +1,9 @@
-import { ExecutionStatus, type AnyTenantApp, type ExecutionOutput } from "@agboss/core";
+import {
+  ExecutionStatus,
+  type AnyTenantApp,
+  type DryRunOptions,
+  type ExecutionOutput,
+} from "@agboss/core";
 import {
   builtApplicationOf,
   executeWithoutInputCheck,
@@ -15,7 +20,8 @@ import { loadChosenStart, loadCliApplication } from "./cli-application.js";
 import { cliStateOf } from "./cli-sqlite.js";
 import { textOption, type CommandContext } from "./context.js";
 import type { KeptText } from "./kept-text.js";
-import { mapRunError, type RunExecutionContextOptions } from "./run-context.js";
+import { mapRunError, runFailed, type RunExecutionContextOptions } from "./run-context.js";
+import { withSimulation } from "./run-dry-run.js";
 import { runInputOf } from "./run-input.js";
 import { cliPendingPausesOf, type PauseResumeCall } from "./run-pause.js";
 import { finishedOutputOf, pausedOutputOf, reportFinished, reportPaused } from "./run-report.js";
@@ -109,6 +115,7 @@ export async function executeStart(
   input: unknown,
   runCtx: RunExecutionContextOptions,
   onStream: StreamListener,
+  dryRun?: DryRunOptions,
 ): Promise<ExecutionOutput> {
   const thread = textOption(context.values, "thread");
   const callOptions = {
@@ -117,13 +124,11 @@ export async function executeStart(
     ...(runCtx.tenant === undefined ? {} : { tenant: runCtx.tenant }),
     ...(runCtx.execution === undefined ? {} : { execution: runCtx.execution }),
     onStream,
+    ...(dryRun === undefined ? {} : { dryRun }),
   };
-  if (!isInteractiveRun(context)) {
-    return executeWithoutInputCheck(app, start.component, input, callOptions).catch(
-      (error: unknown) => {
-        throw mapRunError(error, false);
-      },
-    );
+  // a simulated run never prompts: its pauses are in memory, nobody could answer them after it
+  if (!isInteractiveRun(context) || dryRun !== undefined) {
+    return executeWithoutInputCheck(app, start.component, input, callOptions).catch(runFailed);
   }
   // listening before the first leg runs in interactive TTY mode: a line already queued on stdin is
   // kept for the approval prompt, not lost while the agent works
@@ -131,9 +136,7 @@ export async function executeStart(
   try {
     const ask = askWith(rl, (text) => context.io.stderr.write(text));
     const first = await executeWithoutInputCheck(app, start.component, input, callOptions).catch(
-      (error: unknown) => {
-        throw mapRunError(error, false);
-      },
+      runFailed,
     );
     return await untilDone(first, app, ask, undefined, onStream, runCtx.ownerId);
   } finally {
@@ -195,18 +198,19 @@ export async function runPlanned(
   runCtx: RunExecutionContextOptions,
   kept: KeptText,
   onStream: StreamListener,
+  dryRun?: DryRunOptions,
 ): Promise<Record<string, unknown>> {
   const { app, assembled } = built;
   const startName = plan.kind === "start" ? { start: plan.start.name } : {};
   const result =
     plan.kind === "start"
-      ? await executeStart(context, app, plan.start, plan.input, runCtx, onStream)
+      ? await executeStart(context, app, plan.start, plan.input, runCtx, onStream, dryRun)
       : await executePauseResume(context, app, assembled, plan.pauseCall, runCtx, onStream);
   if (result.status === ExecutionStatus.Paused) {
     const pending = await cliPendingPausesOf(app, result, runCtx.ownerId);
     reportPaused(context, app, result, pending);
-    return pausedOutputOf(startName, result, pending);
+    return withSimulation(context, result, pausedOutputOf(startName, result, pending));
   }
   reportFinished(context, app, result, kept);
-  return finishedOutputOf(startName, result);
+  return withSimulation(context, result, finishedOutputOf(startName, result));
 }

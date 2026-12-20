@@ -60,6 +60,8 @@ export const behaviour = {
   isSwallowing: false,
   /** #1694: what `wait-for-abort-action` fails with at once, a business failure; none: it waits. */
   failWith: undefined as Error | undefined,
+  /** #1700: what `wait-for-abort-action` fails with once its run is aborted (a failure after the abort). */
+  failAfterAbortWith: undefined as Error | undefined,
 };
 
 export class ReservationDto {
@@ -316,6 +318,11 @@ export class WaitForAbortAction {
         );
     });
     seen.waiting.push(signal.reason);
+    const { failAfterAbortWith } = behaviour;
+    if (failAfterAbortWith !== undefined) {
+      seen.failing.push(failAfterAbortWith);
+      throw failAfterAbortWith;
+    }
     throw signal.reason;
   }
 }
@@ -450,5 +457,7 @@ export class FenceFarWorkflow {}
   observers: [CancelFenceObserver],
   budgets: TEST_BUDGETS,
   providers: [InMemoryFencedEffectRepository],
+  // #1700: the kept record of a tree ended at rest holds its values (never a header written after its keys went)
+  retention: { executionRecords: hours(24) },
 })
 export class CancelFenceApplication {}

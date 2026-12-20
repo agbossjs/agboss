@@ -343,11 +343,14 @@ export class ClaimsWorkflow {} // a @Workflow of its own
     fullPayloadGraceWindow: hours(72), // strip unflagged heavy payloads of ended execution records after 72 h (opt-in; default Ttl.Forever, #865)
     runTtl: days(7), // a workflow with no @Memory and no runTtl of its own (#1661; the older idleThreadTtl names the duration form)
     sweepBudgetPerTick: seconds(2), // how long one look of the 30 s sweep keeps draining rows past their retention (100 ms to 10 s, default 2 s)
+    executionStream: hours(1), // record each tree's stream for app.watchExecution, kept this long once it ended (opt-in; unset: nothing recorded, #1613)
   },
 })
 export class ClaimsApplication {}
 ```
 
+`executionStream` also takes `StreamRetention.WhenTreeEnds` (removed as the tree ends) and turns the recording on, with
+`maxStreamEventsPerTree` (a whole number from 100 to 100,000, default 10,000) its ring buffer ([Observability](Observability#the-execution-stream-1613)).
 The sweep drains the rows past their retention in batches (250 ended trees, 100 idle threads of a workflow, 500 payloads), asking
 again while a batch comes back full and yielding the event loop between asks, until it is caught up or `sweepBudgetPerTick` is
 spent; five looks in a row that spend all of it log `retention.sweep-budget-saturated`. Once a tree has ended and is older than the longest of its run TTLs and the execution record, audit log and ledger-entry

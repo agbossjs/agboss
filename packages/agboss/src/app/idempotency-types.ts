@@ -53,4 +53,9 @@ export type IdempotencyRunOptions<
    * #730).
    */
   readonly execute: () => (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
+  /**
+   * What a dry run (#1620, ADR-0046) answers instead of `execute`: it reads live and writes
+   * nothing (`[effect.simulate-writes]`, and the runtime refuses a write in it).
+   */
+  readonly simulate?: () => (TResult & JsonValue<TResult>) | Promise<TResult & JsonValue<TResult>>;
 };

@@ -103,6 +103,13 @@ export interface IdempotencySendOptions<TRequest, TResult> {
   readonly isDefiniteFailure?: (error: unknown) => boolean;
   /** The largest request and the largest result, each in UTF-8 bytes of its JSON (default `kilobytes(64)`). */
   readonly maxPayloadSize?: Bytes;
+  /**
+   * What a dry run (#1620, ADR-0046) answers instead of `send`, from the request the call was made
+   * with: it reads live and writes nothing (`[effect.simulate-writes]`, and the runtime refuses a write in it).
+   */
+  readonly simulate?: (
+    request: TRequest,
+  ) => Promise<TResult & JsonValue<TResult>> | (TResult & JsonValue<TResult>);
 }
 
 /**
