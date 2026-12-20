@@ -26,3 +26,14 @@ export function cloudAuthShard() {
     mutate: ["src/cloud/*.ts", "src/models/calls/aws-event-stream-signals.ts"],
   };
 }
+
+/**
+ * #1618: the native Bedrock drivers — the Converse wire (the turns, the tools, the four cache points, thinking and its
+ * signatures, the files), the stream it reads, the usage it counts, the embeddings' dialects and the capabilities by id. What it sends and counts is what is billed: no mutant lives.
+ */
+export function bedrockShard() {
+  return {
+    configFile: "vitest.mutation-bedrock.config.ts",
+    mutate: ["src/models/bedrock/*.ts"],
+  };
+}

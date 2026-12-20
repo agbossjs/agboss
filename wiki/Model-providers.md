@@ -107,6 +107,8 @@ never asked at startup.
 | `VertexGeminiDriver({ project, location, credentials, tokenUrl?, headers? })` | the same wire on Vertex AI (a region or `global`), authenticated by a service-account key exchanged for an OAuth2 token, signed with `node:crypto` — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
 | `DecisionsDriver({ baseUrl, apiKey?, headers?, path?, knownModels? })`    | OpenRouter's Decisions API: the decision models (`DECISION_MODELS`: `typesafe/jev-*`, `openai/gpt-6-luna-decisions`, pplx-decider, Clef, …) for **decisions only** — routers, guardrails, judges; no chat |
 | `AnthropicDriver({ apiKey, baseUrl?, anthropicVersion?, betas?, headers? })` | Anthropic's own API, no SDK (#1517): `POST /v1/messages` (JSON and SSE) and `GET /v1/models`, native `cache_control`, `thinking` blocks, image and PDF blocks |
+| `BedrockDriver({ region, auth?, baseUrl?, headers?, guardrail?, knownModels? })` | Claude, Nova, Llama, Mistral, DeepSeek on Amazon Bedrock, with no AWS SDK (#1618): `Converse` and `ConverseStream`, SigV4-signed by the workload's IAM role or by keys — [below](#aws-bedrock-bedrockdriver-1618) |
+| `BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })` | Titan Text Embeddings v2, Cohere Embed v3 and v4, Amazon Nova's, by `InvokeModel` — [Embeddings](#embeddings-1519) |
 | a transport class                                                         | `complete(request)`, below — an SDK, a corporate gateway                                                                                                                                                  |
 
 `baseUrl`, `apiKey` and header values are text, `env(…)` or `secret(…)` references read from the process
@@ -143,7 +145,7 @@ class Anthropic {}
 The driver speaks Anthropic's Messages API itself — no `@anthropic-ai/sdk`, no OpenAI-compatible shim — over the
 provider's connection, so every call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and
 `circuitBreakerPolicy`. `baseUrl` defaults to `https://api.anthropic.com`, `anthropicVersion` to `2023-06-01`;
-`betas` are sent as `anthropic-beta`. AWS Bedrock and Vertex authentication are not part of it.
+`betas` are sent as `anthropic-beta`. Claude on AWS Bedrock is `BedrockDriver` ([below](#aws-bedrock-bedrockdriver-1618)); Claude on Vertex AI is not part of it.
 
 - **Prompt caching.** `PromptCaching.on()` (and the provider's automatic caching) places at most four
   `cache_control: { type: "ephemeral" }` breakpoints, the API's ceiling: the last tool (`CachedPart.Tools`), the last
@@ -272,7 +274,7 @@ until a call is made, and every `env(…)` and `secret(…)` in it is found by `
 
 | Descriptor | What it is | What `agboss check` asks of the process |
 | --- | --- | --- |
-| `AwsAuth.iam({ roleArn?, externalId?, roleSessionName? })` | the role the workload runs as | nothing: no `AWS_ACCESS_KEY_ID` |
+| `AwsAuth.iam({ roleArn?, externalId?, roleSessionName? })` | the role the workload runs as (the default of `BedrockDriver`) | nothing: no `AWS_ACCESS_KEY_ID` |
 | `AwsAuth.credentials({ accessKeyId, secretAccessKey, sessionToken? })` | keys held in `secret(…)`s; never looked for on the machine | each secret (`sessionToken` may be `secret.optional`) |
 | `AzureAuth.apiKey(secret("…"))` | an Azure OpenAI key, sent as `api-key` | the secret |
 | `AzureAuth.entraId({ clientId?, tenantId?, clientSecret?, scope?, authorityHost? })` | a Microsoft Entra ID bearer token | `clientSecret` only when given |
@@ -304,6 +306,70 @@ service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
 - **Through the provider.** Every token and metadata request goes through the provider's own `fetch`: its
   timeout, retry policy and breaker.
 
+### AWS Bedrock: `BedrockDriver` (#1618)
+
+```ts file=src/model-providers/bedrock.driver-provider.ts
+import { env } from "@agboss/core";
+import { AwsAuth, BedrockDriver, ModelCost, ModelProvider, PromptCaching, Reasoning } from "@agboss/core/models";
+import { minutes, seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  driver: BedrockDriver({ region: env("AWS_REGION"), auth: AwsAuth.iam() }),
+  model: "us.anthropic.claude-sonnet-4-20250514-v1:0",
+  timeout: seconds(60),
+  maxStreamDuration: minutes(5),
+  reasoning: Reasoning.off(),
+  promptCaching: PromptCaching.on(),
+  cost: ModelCost.fromPrices({
+    "us.anthropic.claude-sonnet-4-20250514-v1:0": {
+      inputPerMillion: usd(3),
+      outputPerMillion: usd(15),
+      cacheReadPerMillion: usd(0.3),
+      cacheWritePerMillion: usd(3.75),
+    },
+  }),
+})
+class BedrockClaude {}
+```
+
+The driver speaks Bedrock's runtime API itself — no `@aws-sdk/*` — over the provider's connection, so every
+call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and `circuitBreakerPolicy`:
+`POST /model/{id}/converse` and `/converse-stream`, signed with SigV4 (service `bedrock`; the session token as
+`x-amz-security-token`). The model id is one path segment, its ARN colons and slashes encoded. `baseUrl`
+defaults to `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise. The role needs
+`bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
+`ListFoundationModels`.
+
+- **Capabilities, offline.** What a model supports is told from its id with no network call, so `agboss check`
+  and `agboss gate check --models` decide the same everywhere. A cross-region inference profile (`us.`, `eu.`,
+  `apac.`, `amer.`, `global.`) is its model's family. An application inference profile or a custom model — an
+  ARN — is served when `knownModels` lists it, with the baseline of a text model; an unlisted one is
+  `[model.unknown-model]`. Claude 3.7 and 4 take `Reasoning.on({ budget })`; Claude 3.5 Haiku and Sonnet v2, 3.7,
+  4 and Nova (Micro, Lite, Pro, Premier) cache at `CacheRetention.FiveMinutes`; Nova Premier and Nova 2 take
+  `Reasoning.on({ effort })` of low, medium or high; Llama, Mistral, DeepSeek and Cohere Command have no caching
+  to set. An hour of caching, an effort on Claude or a budget on Nova is refused at start.
+- **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
+  system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
+  text or a `reasoningContent`.
+- **Extended thinking.** A budget on Claude is `additionalModelRequestFields.thinking: { type: "enabled",
+  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`. The
+  `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
+  with the tool results of the same turn; a tool turn another provider began is continued without thinking.
+- **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a
+  video is a Converse block; any other part is `model.unsupported-input`. `guardrail: { guardrailIdentifier,
+  guardrailVersion }` is sent as `guardrailConfig`; an intervention is the `content_filter` finish reason.
+- **Usage and cost.** `inputTokens = inputTokens + cacheReadInputTokens + cacheWriteInputTokens`, so the ledger and
+  the budgets price the cache reads and writes exactly. Converse names no model in its answer: the snapshot guard
+  reads the model that was asked for.
+- **Streams.** `ConverseStream` is `application/vnd.amazon.eventstream`: binary frames, each checked
+  (CRC32 of the prelude and of the message, a 16 MiB cap) however the bytes are split. The stream is complete at
+  its `metadata` frame, which carries the usage. A `throttlingException` before any content is a rate limit,
+  `serviceUnavailableException`, `internalServerException` and `modelStreamErrorException` a server's — retried
+  under the `retryPolicy`; `validationException` and `accessDeniedException` are the caller's own. A corrupt frame,
+  an exception after content, a stall past `timeout` or a run past `maxStreamDuration` fails the call and the
+  breaker counts it; what the stream had used (Converse reports usage only at the end: the request's own estimate
+  of the input, the output counted from what came) is charged (#1399).
+
 ### Embeddings (#1519)
 
 `ModelKind.Embeddings` is a third kind of provider: texts in, vectors out. Three zero-SDK drivers speak it —
@@ -311,7 +377,8 @@ service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
 (`POST {baseUrl}/embeddings`: OpenAI, Ollama, vLLM, TEI, LiteLLM, Jina), `GeminiEmbeddingsDriver({ apiKey,
 baseUrl?, headers?, maxBatchSize?, knownModels? })` (AI Studio's `:batchEmbedContents`) and
 `VertexGeminiEmbeddingsDriver({ project, location, credentials, tokenUrl?, headers?, maxBatchSize?, knownModels? })`
-(Vertex AI's `:predict`, signed in as #1518's Gemini driver is).
+(Vertex AI's `:predict`, signed in as #1518's Gemini driver is), and, on the clouds (#1618),
+`BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })`.
 
 ```ts file=src/model-providers/embeddings.model-provider.ts
 import { secret } from "@agboss/core";
@@ -352,6 +419,16 @@ export class EmbeddingsModelProvider {}
   fails the call (`ConfigError.ModelProvider`). Vertex AI's `autoTruncate` is off: a text too long fails rather
   than being searched for what it no longer says. A failed call is an error with its HTTP `status` (what the failover
   and the breaker read) and the API's message, never a key or a text.
+- **Bedrock** (#1618) speaks `InvokeModel` in the dialect of the model's family. Amazon Titan Text Embeddings v2
+  takes one text a request (`{ inputText, dimensions?, normalize }`; `normalize` is on unless the driver says
+  `normalize: false`), so a batch is one request per text, one after the other through the
+  provider's gate, retries and breaker, each charged its `inputTextTokenCount`. Cohere Embed v3 and v4 take a
+  batch's texts in one request — the driver holds no ceiling of its own: set `maxBatchSize` to what the model
+  accepts, a request above it is the service's typed refusal (`input_type: "search_query" | "search_document"`, `embedding_types: ["float"]`, `truncate: "NONE"`,
+  v4's `output_dimension`), the tokens read from `x-amzn-bedrock-input-token-count`. Amazon Nova's takes one
+  text a request (`SINGLE_EMBEDDING`, `truncationMode: "NONE"`, `embeddingPurpose` `TEXT_RETRIEVAL` for a query,
+  `GENERIC_INDEX` for a document). A text too long is the service's refusal, never a cut text; a vector of
+  another length than asked is `ConfigError.ModelProvider`.
 - **Spend.** Each request is one `UsageRecord`: its input tokens (reported by OpenAI and Vertex AI; AI Studio
   reports none, so one token per three UTF-8 bytes of each text is billed) at the table's input price, or 0 USD
   with its tokens for a provider with no `cost`. A model the table does not price, or a provider priced from its
@@ -369,7 +446,7 @@ export class EmbeddingsModelProvider {}
 
 ## A custom transport: `complete(request)` (#385)
 
-A provider that is not an OpenAI-compatible HTTP server — AWS Bedrock through its SDK, Vertex AI, a
+A provider that is not an OpenAI-compatible HTTP server and has no driver — a vendor's SDK, a
 corporate gateway with its own authorisation — `implements ModelProviderHandler` with
 `complete(request)` instead of a `driver`, and takes its services through
 `deps`:

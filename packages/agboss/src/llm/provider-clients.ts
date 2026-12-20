@@ -1,3 +1,4 @@
+import { embeddingBatchOf as bedrockEmbeddingBatchOf } from "../models/bedrock/bedrock-embedding-family.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
@@ -193,6 +194,9 @@ function embeddingBatchOf(provider: RegisteredModelProvider, model: string): num
   if (typeof given === "number") return given;
   if (driver?.dialect === "vertex-gemini-embeddings")
     return /(^|\/)gemini-embedding/.test(model) ? 1 : 250;
+  // Bedrock (#1618): Titan's and Nova's wire takes one text a request; Cohere's a list, as long as the batch
+  if (driver?.dialect === "bedrock-embeddings")
+    return bedrockEmbeddingBatchOf(model) ?? DEFAULT_EMBEDDING_BATCH;
   return DEFAULT_EMBEDDING_BATCH;
 }
 

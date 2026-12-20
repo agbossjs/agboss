@@ -1,6 +1,7 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import { ImplementationReason } from "../application/implementations.js";
 import {
+  isDriverOptions,
   isModelProviderClass,
   isTransportClass,
   modelProviderOf,
@@ -15,6 +16,8 @@ export interface DescribedModelProvider {
   readonly isTransport: boolean;
   /** Named by a `modelProvider` (its application's, a workflow's, a component's), not listed in `providers` (#1313). */
   readonly isNamed: boolean;
+  /** A cloud driver's line with its declared auth (`bedrock us-east-1 (aws-iam)`, #1618), never a secret; none for other drivers. */
+  readonly driver?: string;
 }
 
 /**
@@ -36,6 +39,9 @@ export function modelProvidersOfApplication(
       reason: isListed ? ImplementationReason.Listed : ImplementationReason.Default,
       isTransport: isTransportClass(provider),
       isNamed: !isListed,
+      ...(isDriverOptions(options) && options.driver.auth !== undefined
+        ? { driver: options.driver.describes }
+        : {}),
     };
   });
 }

@@ -109,6 +109,37 @@ export enum Backoff {
 }
 
 // @public
+export function BedrockDriver(options: BedrockDriverOptions): ChatModelDriver;
+
+// @public
+export interface BedrockDriverOptions {
+    readonly auth?: AwsAuth;
+    readonly baseUrl?: TextSetting;
+    readonly guardrail?: {
+        readonly guardrailIdentifier: TextSetting;
+        readonly guardrailVersion: TextSetting;
+    };
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly knownModels?: readonly string[];
+    readonly region: TextSetting;
+}
+
+// @public
+export function BedrockEmbeddingsDriver(options: BedrockEmbeddingsDriverOptions): EmbeddingsModelDriver;
+
+// @public
+export interface BedrockEmbeddingsDriverOptions extends EmbeddingsDriverLimits {
+    readonly auth?: AwsAuth;
+    readonly baseUrl?: TextSetting;
+    // (undocumented)
+    readonly headers?: DriverHeaders;
+    readonly normalize?: boolean;
+    // (undocumented)
+    readonly region: TextSetting;
+}
+
+// @public
 export enum BreakerBackoff {
     // (undocumented)
     Exponential = "exponential",
@@ -471,6 +502,7 @@ export const ModelCost: {
 export interface ModelDriver<TKind extends ModelKind = ModelKind> {
     // (undocumented)
     readonly [driverBrand]: true;
+    readonly auth?: string;
     readonly describes: string;
     readonly dialect: string;
     readonly endpointOf?: (parameters: Readonly<Record<string, string>>) => string;
@@ -489,6 +521,7 @@ export interface ModelDriverSettings {
     // (undocumented)
     readonly headers?: DriverHeaders | undefined;
     readonly parameters?: Readonly<Record<string, TextSetting>> | undefined;
+    readonly secrets?: Readonly<Record<string, SecretRef | OptionalSecretRef>> | undefined;
 }
 
 // @public
@@ -1241,6 +1274,9 @@ export interface WireTool {
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/llm/jev-client.ts - (ae-undocumented) Missing documentation for "model".
 // src/llm/jev-client.ts - (ae-undocumented) Missing documentation for "questions".
+// src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "headers".
+// src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "region".
+// src/models/bedrock/bedrock-drivers.ts - (ae-undocumented) Missing documentation for "headers".
 // src/models/capabilities.ts - (ae-undocumented) Missing documentation for "supported".
 // src/models/capabilities.ts - (ae-undocumented) Missing documentation for "efforts".
 // src/models/capabilities.ts - (ae-undocumented) Missing documentation for "budget".

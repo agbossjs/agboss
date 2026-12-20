@@ -5,6 +5,7 @@ import {
   providerHeadersOf,
   providerKeyOf,
   providerParametersOf,
+  providerSecretsOf,
 } from "./provider-environment.js";
 import type { ProviderConnection } from "./handler.js";
 import type { KeptModelProviderOptions } from "./model-provider.decorator.js";
@@ -65,12 +66,15 @@ export function connectionOf(
 ): ProviderConnection {
   const headers = providerHeadersOf(options, connection);
   const parameters = providerParametersOf(options, connection);
+  const secrets = providerSecretsOf(options, connection, connection.requireKeys);
   return {
     provider: options.name,
     baseUrl: providerBaseUrlOf(options, connection),
     apiKey: providerKeyOf(options, connection, connection.requireKeys),
     ...(headers === undefined ? {} : { headers }),
     ...(parameters === undefined ? {} : { parameters }),
+    ...(secrets === undefined ? {} : { secrets }),
+    environment: connection.env,
     ...(connection.clock === undefined ? {} : { clock: connection.clock }),
     fetch: resilientFetch(
       resilienceOf(options, connection),

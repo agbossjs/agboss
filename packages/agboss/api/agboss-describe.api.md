@@ -351,6 +351,7 @@ export interface DescribedLimits {
 export interface DescribedModelProvider {
     // (undocumented)
     readonly className: string;
+    readonly driver?: string;
     readonly isNamed: boolean;
     readonly isTransport: boolean;
     // (undocumented)

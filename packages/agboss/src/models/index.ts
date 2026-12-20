@@ -127,6 +127,12 @@ export {
   type VertexGeminiDriverOptions,
 } from "./model-drivers.js";
 export {
+  BedrockDriver,
+  BedrockEmbeddingsDriver,
+  type BedrockDriverOptions,
+  type BedrockEmbeddingsDriverOptions,
+} from "./bedrock/bedrock-drivers.js";
+export {
   AwsAuth,
   AzureAuth,
   GcpAuth,

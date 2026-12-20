@@ -205,7 +205,7 @@ const modelProviderLine = (provider: DescribedModelProvider): string =>
     provider.reason === ImplementationReason.Listed
       ? "listed in @Application providers"
       : "named by modelProvider"
-  })${provider.isTransport ? ` · transport: ${provider.className}.complete()` : ""}`;
+  })${provider.isTransport ? ` · transport: ${provider.className}.complete()` : ""}${provider.driver === undefined ? "" : ` · ${provider.driver}`}`;
 
 /** `pause listeners ledger-pause-listener (includePauseIds: sees the ids of channel pauses), …`. */
 const pauseListenerLines = (described: ApplicationFacts): string[] =>

@@ -23,6 +23,13 @@ export interface ProviderConnection {
   readonly headers?: Readonly<Record<string, string>>;
   /** The driver's further settings (`settings.parameters`) read from the process; none for a driver without. */
   readonly parameters?: Readonly<Record<string, string>>;
+  /** The driver's further secrets (`settings.secrets`) read from the process; none for a driver without (#1618). */
+  readonly secrets?: Readonly<Record<string, string>>;
+  /**
+   * The process's variables (`AWS_WEB_IDENTITY_TOKEN_FILE`, `IDENTITY_ENDPOINT`, …): what a driver whose
+   * workload signs with its own role looks its identity up in (#1618). Never printed.
+   */
+  readonly environment?: NodeJS.ProcessEnv;
   /** The application's runtime clock (retry waits, a token's expiry); absent: the system's. */
   readonly clock?: Clock;
   /** `fetch` with the provider's timeout, retry policy and circuit breaker. */

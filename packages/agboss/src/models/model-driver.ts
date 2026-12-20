@@ -39,6 +39,12 @@ export interface ModelDriverSettings {
    * location and token URL), each a text or an `env(…)`, read once at start like the base URL.
    */
   readonly parameters?: Readonly<Record<string, TextSetting>> | undefined;
+  /**
+   * Secrets besides the one key (#1618: an AWS access key pair and its session token), each a
+   * `secret(…)` read once at start; a missing required one fails the start, naming the variable. An
+   * unset `secret.optional(…)` is left out.
+   */
+  readonly secrets?: Readonly<Record<string, SecretRef | OptionalSecretRef>> | undefined;
 }
 
 /** One model driver for the kind `TKind`. */
@@ -58,6 +64,11 @@ export interface ModelDriver<TKind extends ModelKind = ModelKind> {
   readonly requestFields: Readonly<Record<string, unknown>>;
   /** A line for `agboss describe`: where it points, never a secret. */
   readonly describes: string;
+  /**
+   * How a cloud driver authenticates (`aws-iam`, `aws-credentials`, `azure-entra-id`, …, #1618): a driver
+   * that has one is described with its `describes` line beside its provider; one that has none is not.
+   */
+  readonly auth?: string;
   /**
    * The base URL a driver derives from its `settings.parameters` once they are read (Vertex AI's
    * regional endpoint); absent, `settings.baseUrl` is the endpoint.

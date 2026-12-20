@@ -361,6 +361,12 @@ and `VertexGeminiDriver({ project, location, credentials: secret("GCP_SERVICE_AC
 `"global"`; the service-account key's JSON is exchanged for an OAuth2 token, signed with `node:crypto`, never read from the machine's own
 credentials); thinking is `Reasoning.on({ budget })` on Gemini 2.5 and `Reasoning.on({ effort })` on Gemini 3, the thinking is billed as output,
 and an explicit `PromptCaching.on(…)` on a Gemini model is `[model.unsupported-setting]` (its caching is automatic).
+AWS speaks its own API on no SDK too (#1618): `BedrockDriver({ region, auth?, baseUrl?, headers?, guardrail?, knownModels? })`
+(Bedrock's `Converse` and `ConverseStream`, SigV4-signed, `cachePoint`s, thinking with its signatures). How it authenticates is a plain
+descriptor: `AwsAuth.iam()` (the workload's role: environment keys, EKS Pod Identity, IRSA, ECS, EC2 — default; `agboss check` asks for no
+`AWS_ACCESS_KEY_ID`) or `AwsAuth.credentials({ accessKeyId: secret(…), secretAccessKey: secret(…), sessionToken? })`; `AzureAuth` and `GcpAuth`
+are the same kind of descriptor for Azure and Google. `BedrockEmbeddingsDriver` (Titan v2, Cohere Embed, Nova) is its embeddings; an input too
+long fails the call, nothing is cut.
 Embeddings are a third kind (#1519, `ModelKind.Embeddings`): `OpenAiCompatibleEmbeddingsDriver({ baseUrl, apiKey?, headers?, requestFields?, maxBatchSize?, knownModels? })`,
 `GeminiEmbeddingsDriver({ apiKey, baseUrl?, headers?, maxBatchSize?, knownModels? })` and `VertexGeminiEmbeddingsDriver({ project, location, credentials, tokenUrl?, headers?, maxBatchSize?, knownModels? })`;
 their provider takes `timeout` and no `maxStreamDuration`, has no `fallback`, and is found by the model (the one embeddings provider that serves it,

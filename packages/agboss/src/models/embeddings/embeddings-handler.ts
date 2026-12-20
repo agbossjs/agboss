@@ -15,7 +15,7 @@ import {
   checkedVectors,
   embeddingsErrorOf,
   estimatedTokensOf,
-  malformed,
+  openAiAnswerOf,
   tokenCountOf,
   vectorOf,
 } from "./embedding-wire.js";
@@ -97,7 +97,7 @@ export class EmbeddingsHandler implements ProviderHandler {
     });
     if (!response.ok) throw await embeddingsErrorOf(response);
     const answer = await answerOf(response, DIALECTS.openai);
-    return openAiAnswerOf(answer, texts);
+    return openAiAnswerOf(answer, texts, DIALECTS.openai);
   }
 
   /** `POST …/models/{id}:batchEmbedContents`: `embeddings[].values`; tokens estimated when none are reported. */
@@ -161,49 +161,4 @@ export class EmbeddingsHandler implements ProviderHandler {
     this.#transports.set(connection, made);
     return made;
   }
-}
-
-/** An OpenAI answer: the vectors in the order of `index`, its prompt tokens and its model. */
-function openAiAnswerOf(answer: unknown, texts: readonly string[]): EmbeddingAnswer {
-  const dialect = DIALECTS.openai;
-  const data = recordsOf(isRecord(answer) ? answer.data : undefined);
-  const ordered = orderedByIndex(data, dialect);
-  const vectors = ordered.map((one, at) =>
-    vectorOf(isRecord(one) ? one.embedding : undefined, dialect, at),
-  );
-  const usage = isRecord(answer) ? answer.usage : undefined;
-  const reported = isRecord(usage)
-    ? (tokenCountOf(usage.prompt_tokens) ?? tokenCountOf(usage.total_tokens))
-    : undefined;
-  const version = isRecord(answer) && typeof answer.model === "string" ? answer.model : undefined;
-  return {
-    vectors,
-    inputTokens: reported ?? estimatedTokensOf(texts),
-    ...(version === undefined ? {} : { modelVersion: version }),
-  };
-}
-
-const indexOf = (item: unknown): number | undefined =>
-  isRecord(item) && typeof item.index === "number" ? item.index : undefined;
-
-/**
- * The items in the order of their `index` — each text's own vector, whatever order the server sent them in;
- * as sent when none has one. Indexes that are not 0 to n − 1, each once, would pair a text with another's vector.
- */
-function orderedByIndex(data: readonly unknown[], dialect: string): readonly unknown[] {
-  const indexes = data.map(indexOf);
-  if (indexes.every((index) => index === undefined)) return data;
-  const ordered: unknown[] = [];
-  data.forEach((item, at) => {
-    const index = indexes[at] ?? -1;
-    if (
-      !Number.isInteger(index) ||
-      index < 0 ||
-      index >= data.length ||
-      ordered[index] !== undefined
-    )
-      throw malformed(dialect, "vectors whose indexes are not 0 to n - 1, each once");
-    ordered[index] = item;
-  });
-  return ordered;
 }
