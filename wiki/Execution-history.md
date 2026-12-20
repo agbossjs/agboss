@@ -92,6 +92,22 @@ what it was:
 (`<email>`, `<email:7f3a91>`), a context field marked `sensitive` hidden — a record never holds what a
 trace would not show ([Guards → PII](Guards)).
 
+## A heavy field as a summary: `{ observability: "summary" }` (#1689)
+
+A DTO field that is megabytes — a week of minute bars, `@List(CandleDto)` — need not be kept in every record. Mark it, and the record, a span, a log
+line, an observer event and an operator stream show it as its summary in place of the value:
+
+```ts no-check: a fragment of a DTO, not a program
+@List(CandleDto, { prompt: "the bars", observability: "summary" })
+candles!: CandleDto[];
+// the record holds: { "$summary": "list", "itemType": "CandleDto", "count": 10080, "bytes": 1048576, "sha256": "…" }
+```
+
+`bytes` is the UTF-8 size of the value's JSON and `sha256` its hash, so two runs' fields can be told equal without keeping either. Only the copy an
+observer keeps changes: the scope a node reads, the checkpoint, the model's input, a stored output, an A2A task and a channel's request keep the field
+whole, so a downstream node reads every bar. A field that is also `sensitive` is masked, never summarised (a hash of a secret is not shown). It works on
+`@List`, `@Text` and nested fields, at any depth, in a list or beside a `oneOf`.
+
 ## The store: `ExecutionHistoryRepository`
 
 A store of the application's `@DatabaseStorage` ([App → Infrastructure](App#infrastructure)),

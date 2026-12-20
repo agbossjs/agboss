@@ -1,6 +1,7 @@
 import { redactedFilesIn } from "../a2a/files/a2a-file-scrub.js";
 import { isWalkable, likeOriginal } from "../dto/plain.js";
 import { displayMask, maskedDtoValue } from "../dto/redact.js";
+import { shownOf } from "./observed-value.js";
 import type { DtoClass } from "../dto/types.js";
 import { kindPlaceholder } from "./replacement.js";
 import type { PiiPolicySet, SensitiveValue } from "./policy-set.js";
@@ -194,7 +195,7 @@ export function observabilityMaskOf(
   const text = (line: string): string => set.maskNow(line);
   // a file's bytes are never shown, whatever the policies (#899 §0)
   const walked = async (data: unknown): Promise<{ value: unknown; hasFailed: boolean }> => {
-    const shown = redactedFilesIn(data);
+    const shown = shownOf(data);
     if (set.isEmpty) return { value: shown, hasFailed: false };
     const walk = boundedWalk(set, clock);
     try {
@@ -222,10 +223,7 @@ export function observabilityMaskOf(
     isSyncOnly: !set.policies.some((policy) => isCustomPolicy(policy.meta)),
     isEmpty: set.isEmpty,
     detectorTimeout: detectorTimeoutOf(set),
-    valueNow: (data) => {
-      const shown = redactedFilesIn(data);
-      return set.isEmpty ? shown : mappedStrings(shown, text);
-    },
+    valueNow: (data) => (set.isEmpty ? shownOf(data) : mappedStrings(shownOf(data), text)),
     traceData: async (data) => {
       if (typeof data !== "string") return value(withHiddenChannels(data, contexts));
       const json = parsedJson(data);
@@ -248,10 +246,10 @@ function filesShownInText(text: string): string {
  * application): those are never shown (#899 §0).
  */
 export const NO_OBSERVABILITY_MASK: ObservabilityMask = {
-  value: (data) => Promise.resolve(redactedFilesIn(data)),
+  value: (data) => Promise.resolve(shownOf(data)),
   text: (line) => line,
   isSyncOnly: true,
-  valueNow: (data) => redactedFilesIn(data),
+  valueNow: (data) => shownOf(data),
   traceData: (data) =>
-    Promise.resolve(typeof data === "string" ? filesShownInText(data) : redactedFilesIn(data)),
+    Promise.resolve(typeof data === "string" ? filesShownInText(data) : shownOf(data)),
 };

@@ -1,3 +1,4 @@
+import { summarisedForObservers } from "../dto/summary.js";
 import { SpanStatusCode, type AttributeValue } from "@opentelemetry/api";
 import { MASK_FAILED, type OpenSpan } from "./app-trace.js";
 import type { TraceMask } from "./types.js";
@@ -45,7 +46,8 @@ export function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   try {
     // `JSON.stringify(undefined)` is undefined at run time, whatever its type says
-    const written: unknown = JSON.stringify(value);
+    // a hydrated DTO of the run shows its heavy fields as their summary (#1689): the text is written from the copy
+    const written: unknown = JSON.stringify(summarisedForObservers(value));
     return typeof written === "string" ? written : "";
   } catch {
     return "[unserializable]";

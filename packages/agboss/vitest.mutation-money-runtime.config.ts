@@ -15,6 +15,8 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/flow/runtime/money-runtime-units.test.ts",
+      // #1689: a heavy field is a summary in what an observer keeps, whole in the run
+      "tests/dto/observability-summary.test.ts",
       "tests/flow/runtime/money-runtime-side-path.test.ts",
       "tests/flow/runtime/money-runtime-router.test.ts",
       "tests/flow/runtime/money-runtime-execute.test.ts",

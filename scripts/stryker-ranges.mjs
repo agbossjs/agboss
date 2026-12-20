@@ -11,6 +11,8 @@ export function filesPiiShard() {
       "src/pii/{policy-set,policy-hash}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value
       "src/pii/final-output-mask.ts",
+      // #1689: what an observer sees of a value — a heavy DTO field as its summary, a file never as its bytes
+      "src/pii/observed-value.ts",
       "src/app/history-finish.ts",
       // #1401: a checkpoint sealed at rest under the piiSecret, and its infrastructure (the rule `pii-secret-rule.ts` is reviewed as not sharded)
       "src/app/sealed-checkpointer.ts",

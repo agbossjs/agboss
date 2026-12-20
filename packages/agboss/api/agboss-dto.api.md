@@ -118,9 +118,13 @@ export interface FieldFactory<T, TLimits extends object = object> {
 }
 
 // @public
+export type FieldObservability = "full" | "summary";
+
+// @public
 export interface FieldOptions<T> {
     // (undocumented)
     readonly example?: T;
+    readonly observability?: FieldObservability;
     readonly prompt?: string;
     // (undocumented)
     readonly sensitive?: Sensitivity;

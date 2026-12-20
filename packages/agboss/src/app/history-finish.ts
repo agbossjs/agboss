@@ -1,5 +1,5 @@
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
-import { storedOutputOf } from "../pii/final-output-mask.js";
+import { historyOutputOf } from "../pii/final-output-mask.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 import type { RecordedState } from "./execution-history.js";
@@ -16,5 +16,5 @@ export const finishPartOf = (
     ? {}
     : {
         finish: nodeRecordIn(deps, values.finish),
-        output: storedOutputOf(deps, values.finish, values.output),
+        output: historyOutputOf(deps, values.finish, values.output),
       };

@@ -15,6 +15,8 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/files/*.test.ts",
+      // #1689: a heavy field is a summary in what an observer keeps, whole in the run
+      "tests/dto/observability-summary.test.ts",
       "tests/pii/*.test.ts",
       // #1401: the sealed checkpoint and the piiSecret rule
       "tests/app/sealed-checkpointer.test.ts",

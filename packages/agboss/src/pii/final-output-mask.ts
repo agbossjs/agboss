@@ -1,5 +1,6 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import { displayMask, hasSensitiveFields, maskedDtoValue, type FieldMask } from "../dto/redact.js";
+import { hasSummaryFields } from "../dto/summary.js";
 import { FileDto } from "../dto/standard/file.js";
 import { strictMatchOf } from "../dto/schema.js";
 import type { DtoClass } from "../dto/types.js";
@@ -42,11 +43,19 @@ export function storedFieldMask(pii: PiiRuntime | undefined, keys?: FieldTokenKe
 }
 
 /** One value as one of the classes it may be: its match, else through every class (fails closed). */
-function maskedItem(classes: readonly DtoClass[], item: unknown, mask: FieldMask): unknown {
+function maskedItem(
+  classes: readonly DtoClass[],
+  item: unknown,
+  mask: FieldMask,
+  isSummarised: boolean,
+): unknown {
   const [only] = classes;
   const matched = classes.length === 1 ? only : strictMatchOf(classes, item);
-  if (matched !== undefined) return maskedDtoValue(matched, item, mask, FileDto);
-  return classes.reduce((shown, dto) => maskedDtoValue(dto, shown, mask, FileDto), item);
+  if (matched !== undefined) return maskedDtoValue(matched, item, mask, FileDto, isSummarised);
+  return classes.reduce(
+    (shown, dto) => maskedDtoValue(dto, shown, mask, FileDto, isSummarised),
+    item,
+  );
 }
 
 /** A finish's output (a DTO, or a list of its items) with its classes' sensitive fields through `mask`. */
@@ -54,11 +63,12 @@ export function maskedOutputOf(
   classes: readonly DtoClass[],
   output: unknown,
   mask: FieldMask,
+  isSummarised = false,
 ): unknown {
   if (classes.length === 0) return output;
   return Array.isArray(output)
-    ? (output as readonly unknown[]).map((item) => maskedItem(classes, item, mask))
-    : maskedItem(classes, output, mask);
+    ? (output as readonly unknown[]).map((item) => maskedItem(classes, item, mask, isSummarised))
+    : maskedItem(classes, output, mask, isSummarised);
 }
 
 /** The output of the graph's finish node `finish` as it is stored; unchanged for a name that is no finish. */
@@ -67,10 +77,11 @@ export function maskedFinishOutput(
   finish: string,
   output: unknown,
   mask: FieldMask,
+  isSummarised = false,
 ): unknown {
   const declaration = graph.nodes.get(finish)?.declaration;
   if (declaration?.kind !== ComponentKind.WorkflowFinish) return output;
-  return maskedOutputOf(outputClassesOf(declaration.options.output), output, mask);
+  return maskedOutputOf(outputClassesOf(declaration.options.output), output, mask, isSummarised);
 }
 
 /** What a workflow's run deps give to mask a stored output: its graph and its PII runtime. */
@@ -82,6 +93,10 @@ export interface FinalOutputDeps {
 /** A finish's output as a record, an event or a stored state keeps it, under the workflow's own key. */
 export const storedOutputOf = (deps: FinalOutputDeps, finish: string, output: unknown): unknown =>
   maskedFinishOutput(deps.graph, finish, output, storedFieldMask(deps.pii));
+
+/** The same output as the execution history keeps it (#1689): its `observability: "summary"` fields as their summary. */
+export const historyOutputOf = (deps: FinalOutputDeps, finish: string, output: unknown): unknown =>
+  maskedFinishOutput(deps.graph, finish, output, storedFieldMask(deps.pii), true);
 
 /**
  * The output an eval's judge reads (#1301, #1328): the stored one, then the observability policies
@@ -98,13 +113,20 @@ export async function storedJudgedOutput(
 }
 
 /** One declared value of a start's input (a DTO, a list of them, or an optional one) as it is stored. */
-function maskedShape(shape: ValueShape, value: unknown, mask: FieldMask): unknown {
-  if (typeof shape === "function") return maskedDtoValue(shape, value, mask, FileDto);
+function maskedShape(
+  shape: ValueShape,
+  value: unknown,
+  mask: FieldMask,
+  isSummarised: boolean,
+): unknown {
+  if (typeof shape === "function") return maskedDtoValue(shape, value, mask, FileDto, isSummarised);
   // a value that is missing is no object: it stays as it is, whatever it would be
-  if (shape.kind === Wrapper.Optional) return maskedShape(shape.inner, value, mask);
+  if (shape.kind === Wrapper.Optional) return maskedShape(shape.inner, value, mask, isSummarised);
   return Array.isArray(value)
-    ? (value as readonly unknown[]).map((item) => maskedItem(shape.variants, item, mask))
-    : maskedItem(shape.variants, value, mask);
+    ? (value as readonly unknown[]).map((item) =>
+        maskedItem(shape.variants, item, mask, isSummarised),
+      )
+    : maskedItem(shape.variants, value, mask, isSummarised);
 }
 
 /**
@@ -117,16 +139,17 @@ export function maskedStartInput(
   start: string,
   input: unknown,
   mask: FieldMask,
+  isSummarised = false,
 ): unknown {
   const declaration = graph.nodes.get(start)?.declaration;
   if (declaration?.kind !== ComponentKind.WorkflowStart) return input;
   const declared = declaration.options.input;
-  if (!isFieldMap(declared)) return maskedShape(declared, input, mask);
+  if (!isFieldMap(declared)) return maskedShape(declared, input, mask, isSummarised);
   if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
   return Object.fromEntries(
     Object.entries(input).map(([name, value]) => {
       const shape = declared[name];
-      return [name, shape === undefined ? value : maskedShape(shape, value, mask)];
+      return [name, shape === undefined ? value : maskedShape(shape, value, mask, isSummarised)];
     }),
   );
 }
@@ -134,6 +157,10 @@ export function maskedStartInput(
 /** A start's input as a record, an event, a history or a child's record keeps it, under the workflow's own key. */
 export const storedInputOf = (deps: FinalOutputDeps, start: string, input: unknown): unknown =>
   maskedStartInput(deps.graph, start, input, storedFieldMask(deps.pii));
+
+/** The same input as the execution history keeps it (#1689): its `observability: "summary"` fields as their summary. */
+export const historyInputOf = (deps: FinalOutputDeps, start: string, input: unknown): unknown =>
+  maskedStartInput(deps.graph, start, input, storedFieldMask(deps.pii), true);
 
 /**
  * The start line of a turn as it is written to the store: the start DTO's sensitive fields first,
@@ -158,12 +185,19 @@ export async function storedStartLine(
 
 /** The classes of a graph with a `sensitive` field, once per graph's index. */
 const sensitiveClasses = new WeakMap<object, readonly DtoClass[]>();
+const summarisedClasses = new WeakMap<object, readonly DtoClass[]>();
 
-function sensitiveClassesOf(dtos: ReadonlyMap<string, DtoClass>): readonly DtoClass[] {
-  const known = sensitiveClasses.get(dtos);
+function sensitiveClassesOf(
+  dtos: ReadonlyMap<string, DtoClass>,
+  isSummarised: boolean,
+): readonly DtoClass[] {
+  const cache = isSummarised ? summarisedClasses : sensitiveClasses;
+  const known = cache.get(dtos);
   if (known !== undefined) return known;
-  const found = [...dtos.values()].filter((dto) => hasSensitiveFields(dto));
-  sensitiveClasses.set(dtos, found);
+  const found = [...dtos.values()].filter(
+    (dto) => hasSensitiveFields(dto) || (isSummarised && hasSummaryFields(dto)),
+  );
+  cache.set(dtos, found);
   return found;
 }
 
@@ -172,19 +206,21 @@ function sensitiveClassesOf(dtos: ReadonlyMap<string, DtoClass>): readonly DtoCl
  * input and output) as it is stored: every part of it that is, strictly, a value of a DTO of `dtos` with a `sensitive`
  * field — at any depth, in a list or a field map, a `oneOf` element too — with those fields through `mask`. What no
  * such class accepts stays as it is: the observability policies read it next, as they read the rest of the record.
+ * With `isSummarised` the fields marked `observability: "summary"` are shown as their summary too (#1689).
  */
 export function maskedSensitiveValue(
   dtos: ReadonlyMap<string, DtoClass>,
   value: unknown,
   mask: FieldMask,
+  isSummarised = false,
 ): unknown {
-  const classes = sensitiveClassesOf(dtos);
+  const classes = sensitiveClassesOf(dtos, isSummarised);
   if (classes.length === 0) return value;
   const walk = (part: unknown): unknown => {
     if (Array.isArray(part)) return (part as readonly unknown[]).map(walk);
     if (typeof part !== "object" || part === null) return part;
     const dto = strictMatchOf(classes, part);
-    if (dto !== undefined) return maskedDtoValue(dto, part, mask, FileDto);
+    if (dto !== undefined) return maskedDtoValue(dto, part, mask, FileDto, isSummarised);
     return Object.fromEntries(Object.entries(part).map(([key, item]) => [key, walk(item)]));
   };
   return walk(value);

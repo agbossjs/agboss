@@ -1,5 +1,5 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
-import { storedInputOf } from "../pii/final-output-mask.js";
+import { historyInputOf } from "../pii/final-output-mask.js";
 import { ExecutionStoppedError } from "../app/lease-stopped.js";
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
@@ -161,7 +161,7 @@ function historyRecordOf(
     ...timesOf(values, end.status, keeper.clock.now().toISOString()),
     start: nodeRecordIn(deps, values.start),
     // a JSON store drops an `undefined` (a root that ended before its first checkpoint): `null`, as the header's (#1666)
-    input: storedInputOf(deps, values.start, values.startInput) ?? null,
+    input: historyInputOf(deps, values.start, values.startInput) ?? null,
     ...finishPartOf(deps, values),
     contexts: { tenant: values.contexts.tenant, execution: values.contexts.execution },
     ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),

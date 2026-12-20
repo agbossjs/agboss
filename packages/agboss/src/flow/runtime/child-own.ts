@@ -77,7 +77,8 @@ export function maskedOwnRecords<T extends Own>(
   own: T,
 ): T {
   const mask = storedFieldMask(deps.pii);
-  const hide = (value: unknown): unknown => maskedSensitiveValue(deps.graph.dtos, value, mask);
+  const hide = (value: unknown): unknown =>
+    maskedSensitiveValue(deps.graph.dtos, value, mask, true);
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),

@@ -2,6 +2,7 @@ import { PiiActionKind, type MaskingPiiAction } from "../pii/actions.js";
 import { kindPlaceholder, partReplaced } from "../pii/replacement.js";
 import { fieldsOf } from "./metadata.js";
 import { isWalkable, likeOriginal } from "./plain.js";
+import { summaryOf } from "./summary.js";
 import type { DtoClass, FieldSpec } from "./types.js";
 
 /**
@@ -47,15 +48,18 @@ function maskedField(
   value: unknown,
   mask: FieldMask,
   untouched?: DtoClass,
+  isSummarised = false,
 ): unknown {
   if (value === undefined || value === null) return value;
   const action = field.settings.sensitive;
   if (action !== undefined) return mask(action, fieldLabelOf(field.name), textOf(value));
+  // what an observer keeps shows a heavy field as its summary (#1689); a stored output, a thread's memory and a channel keep it whole
+  if (isSummarised && field.settings.observability === "summary") return summaryOf(field, value);
   const element = field.element;
   if (element?.kind !== "dto") return value;
   return Array.isArray(value)
-    ? value.map((item: unknown) => maskedDtoValue(element.dto, item, mask, untouched))
-    : maskedDtoValue(element.dto, value, mask, untouched);
+    ? value.map((item: unknown) => maskedDtoValue(element.dto, item, mask, untouched, isSummarised))
+    : maskedDtoValue(element.dto, value, mask, untouched, isSummarised);
 }
 
 /** A DTO's fields with every `sensitive` one (nested and listed DTOs included) through `mask`. */
@@ -64,6 +68,7 @@ function maskedRecord(
   value: Record<string, unknown>,
   mask: FieldMask,
   untouched?: DtoClass,
+  isSummarised = false,
 ): Record<string, unknown> {
   const fields = new Map(fieldsOf(dto).map((field) => [field.name, field]));
   return likeOriginal(
@@ -71,7 +76,10 @@ function maskedRecord(
     Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
         const field = fields.get(key);
-        return [key, field === undefined ? item : maskedField(field, item, mask, untouched)];
+        return [
+          key,
+          field === undefined ? item : maskedField(field, item, mask, untouched, isSummarised),
+        ];
       }),
     ),
   );
@@ -80,15 +88,19 @@ function maskedRecord(
 /**
  * A DTO's value with every `sensitive` field through `mask`; anything but an object stays. `untouched`
  * is a DTO kept as it is wherever it is nested (a stored output's files: their bytes are the
- * file stores' and `withoutInlineBytes`', never a token).
+ * file stores' and `withoutInlineBytes`', never a token). `isSummarised` also shows the fields marked
+ * `observability: "summary"` as their summary (#1689): only for what an observer keeps.
  */
 export const maskedDtoValue = (
   dto: DtoClass,
   value: unknown,
   mask: FieldMask,
   untouched?: DtoClass,
+  isSummarised = false,
 ): unknown =>
-  isRecord(value) && dto !== untouched ? maskedRecord(dto, value, mask, untouched) : value;
+  isRecord(value) && dto !== untouched
+    ? maskedRecord(dto, value, mask, untouched, isSummarised)
+    : value;
 
 /** A DTO's value as people may see it: every `sensitive` field one-way masked. */
 export const redactedDto = (dto: DtoClass, value: unknown): unknown =>
