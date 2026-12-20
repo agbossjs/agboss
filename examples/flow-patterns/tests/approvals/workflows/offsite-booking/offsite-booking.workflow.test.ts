@@ -124,39 +124,43 @@ describe("two purchases wait for the thread's owner at once", () => {
 });
 
 /** Two instances on one SQLite file (#265): the pause is found and resumed by the other one. */
-instancesFilePerTest();
 const twoInstances = testWith(FlowPatternsApplication, { instances: 2 });
 
-twoInstances(
-  "paused on one instance, answered on the other: the other finishes it",
-  async ({ apps, mockModel, mockService }) => {
-    mockService(ApprovalTerminal);
-    mockModel(VenueBuyerAgent).thenReturn(
-      callTool(PlacePurchaseTool, VENUE),
-      replyWith(VenueBookingDto, { venue: "Lakeside Lodge", isBooked: true }),
-    );
-    mockModel(FlightBuyerAgent).thenReturn(
-      callTool(PlacePurchaseTool, FLIGHTS),
-      replyWith(FlightBookingDto, { route: "TLV → LIS", isBooked: true }),
-    );
-    const [first, second] = apps;
-    if (first === undefined || second === undefined) throw new Error("two instances expected");
-    const paused = await first.execute(OffsiteBookingWorkflowStart, REQUEST, OWNER);
+describe("two instances on one file", () => {
+  // the two instances share a file; the tests above stay in memory (#1698)
+  instancesFilePerTest();
 
-    await second.resume(
-      { pauseId: pauseIdOf(paused, "venue-buyer-agent"), decision: APPROVE },
-      OWNER,
-    );
-    const finished = await second.resume(
-      { pauseId: pauseIdOf(paused, "flight-buyer-agent"), decision: APPROVE },
-      OWNER,
-    );
+  twoInstances(
+    "paused on one instance, answered on the other: the other finishes it",
+    async ({ apps, mockModel, mockService }) => {
+      mockService(ApprovalTerminal);
+      mockModel(VenueBuyerAgent).thenReturn(
+        callTool(PlacePurchaseTool, VENUE),
+        replyWith(VenueBookingDto, { venue: "Lakeside Lodge", isBooked: true }),
+      );
+      mockModel(FlightBuyerAgent).thenReturn(
+        callTool(PlacePurchaseTool, FLIGHTS),
+        replyWith(FlightBookingDto, { route: "TLV → LIS", isBooked: true }),
+      );
+      const [first, second] = apps;
+      if (first === undefined || second === undefined) throw new Error("two instances expected");
+      const paused = await first.execute(OffsiteBookingWorkflowStart, REQUEST, OWNER);
 
-    expect(finished).toFinishWith(OffsiteBookingWorkflowFinish, {
-      summary: "venue Lakeside Lodge: booked; flights TLV → LIS: booked",
-    });
-    // the file is this test's own (#550): a test's ids start again at thread-1 / execution-1, so
-    // a file another test wrote would hold other trees under the same ids
-    expect([paused.threadId, paused.executionId]).toEqual(["thread-1", "execution-1"]);
-  },
-);
+      await second.resume(
+        { pauseId: pauseIdOf(paused, "venue-buyer-agent"), decision: APPROVE },
+        OWNER,
+      );
+      const finished = await second.resume(
+        { pauseId: pauseIdOf(paused, "flight-buyer-agent"), decision: APPROVE },
+        OWNER,
+      );
+
+      expect(finished).toFinishWith(OffsiteBookingWorkflowFinish, {
+        summary: "venue Lakeside Lodge: booked; flights TLV → LIS: booked",
+      });
+      // the file is this test's own (#550): a test's ids start again at thread-1 / execution-1, so
+      // a file another test wrote would hold other trees under the same ids
+      expect([paused.threadId, paused.executionId]).toEqual(["thread-1", "execution-1"]);
+    },
+  );
+});
