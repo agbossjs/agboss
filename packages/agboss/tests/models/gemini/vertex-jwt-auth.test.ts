@@ -39,6 +39,28 @@ const sourceOf = (script: readonly Scripted[], clock = new VirtualClock()) => {
 
 const assertionOf = (raw: string): string => new URLSearchParams(raw).get("assertion") ?? "";
 
+describe("#1618: the scopes a token is asked for", () => {
+  const scopeOf = async (scopes: readonly string[] | undefined): Promise<unknown> => {
+    const stub = scripted([token("t-1")]);
+    const source = new VertexTokenSource(serviceAccountOf(serviceAccountJson()), {
+      tokenUrl: TOKEN_URL,
+      fetch: stub.fetch,
+      clock: new VirtualClock(),
+      ...(scopes === undefined ? {} : { scopes }),
+    });
+    await source.token();
+    return decode(assertionOf(stub.seen[0]?.raw ?? "").split(".")[1]).scope;
+  };
+
+  it("several scopes are one claim, separated by spaces; none or an empty list is cloud-platform", async () => {
+    expect(await scopeOf(["https://a.example/x", "https://b.example/y"])).toBe(
+      "https://a.example/x https://b.example/y",
+    );
+    expect(await scopeOf([])).toBe(CLOUD_PLATFORM_SCOPE);
+    expect(await scopeOf(undefined)).toBe(CLOUD_PLATFORM_SCOPE);
+  });
+});
+
 describe("#1518 AC2: signs RS256 JWT, deduplicates concurrent refresh & fails fast", () => {
   it("the assertion is an RS256 JWT of the account, for the cloud-platform scope, valid for an hour", async () => {
     const { stub, source, clock } = sourceOf([token("t-1")]);
