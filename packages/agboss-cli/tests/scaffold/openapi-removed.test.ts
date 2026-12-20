@@ -35,6 +35,34 @@ describe("AC4: what --sync deletes", () => {
     ]);
   });
 
+  it("AC4: only a tool file of the tools folder keeps a DTO: a helper there, or a tool of another folder, does not", () => {
+    const root = freshRoot("removed-keepers");
+    writeFiles(root, {
+      "src/tools/gone.tool.ts":
+        'import { A } from "../dto/own.dto.js";\nimport { B } from "../dto/missing.dto.js";\n',
+      "src/tools/helper.ts": 'import { A } from "../dto/own.dto.js";\n',
+      "src/other/another.tool.ts": 'import { A } from "../dto/own.dto.js";\n',
+      "src/dto/own.dto.ts": "",
+      "src/tools/gone.tool.test.ts": "",
+    });
+
+    expect(removedFiles(root, "src", diff(["gone-tool"])).sort()).toEqual([
+      "src/dto/own.dto.ts",
+      "src/tools/gone.tool.test.ts",
+      "src/tools/gone.tool.ts",
+    ]);
+  });
+
+  it("AC4: a folder with a dot in its name still finds the test beside the tool", () => {
+    const root = freshRoot("removed-dot");
+    writeFiles(root, { "my.tsx/tools/gone.tool.ts": "", "my.tsx/tools/gone.tool.test.ts": "" });
+
+    expect(removedFiles(root, "my.tsx", diff(["gone-tool"])).sort()).toEqual([
+      "my.tsx/tools/gone.tool.test.ts",
+      "my.tsx/tools/gone.tool.ts",
+    ]);
+  });
+
   it.each(["../../victim-tool", "../victim-tool", "a/b-tool"])(
     "AC4: a name that climbs out (%s) deletes nothing: the whole sync is refused",
     (name) => {

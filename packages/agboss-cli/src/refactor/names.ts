@@ -22,7 +22,7 @@ export function validNewName(name: string, decorator: string): string {
     throw new CliError("usage", "refactor.invalid-name", `${name} is not a kebab-case name`, {
       hint: `name it <words>${suffix}`,
     });
-  if (!name.endsWith(suffix) || name === suffix.slice(1))
+  if (!name.endsWith(suffix))
     throw new CliError(
       "usage",
       "refactor.invalid-name",

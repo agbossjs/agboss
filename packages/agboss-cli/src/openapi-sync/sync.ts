@@ -10,9 +10,17 @@ import {
   type OpenApiModel,
   type OpenApiOptions,
 } from "../scaffold/openapi-model.js";
+import { pascalOf } from "../refactor/names.js";
 import { filesUnder, textOf } from "./files.js";
 import { removedFiles } from "./removed.js";
-import { diffOf, provenanceFor, provenanceOf, type Provenance } from "./provenance.js";
+import {
+  diffOf,
+  provenanceFor,
+  provenanceOf,
+  toolNameOf,
+  toolStem,
+  type Provenance,
+} from "./provenance.js";
 import { projectChanges } from "../scaffold/openapi-project.js";
 import { clientFiles, operationFiles, wireTools } from "../scaffold/openapi.js";
 import { placeTests } from "../scaffold/test-location.js";
@@ -48,24 +56,22 @@ function serviceOf(
   );
 }
 
-const toolClassOf = (tool: string): string =>
-  `${tool
-    .replace(/-tool$/u, "")
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("")}Tool`;
-
-const toolName = (op: { names: { kebab: string } }): string => `${op.names.kebab}-tool`;
+/** The class of a tool: `get-pet-tool` is `GetPetTool`. */
+function toolClassOf(tool: string): string {
+  return `${pascalOf(toolStem(tool))}Tool`;
+}
 
 type Diff = ReturnType<typeof diffOf>;
 
 /** What this call keeps of how the client was made, unless it says otherwise. */
-const madeWith = (options: OpenApiOptions, before: Provenance): OpenApiOptions => ({
-  ...options,
-  operations: options.operations ?? before.only,
-  timeout: options.timeout ?? before.timeout,
-  auth: options.auth ?? before.auth,
-});
+function madeWith(options: OpenApiOptions, before: Provenance): OpenApiOptions {
+  return {
+    ...options,
+    operations: options.operations ?? before.only,
+    timeout: options.timeout ?? before.timeout,
+    auth: options.auth ?? before.auth,
+  };
+}
 
 /** The tool, DTO and test files of the operations that changed; a tool keeps the options a person put on it. */
 function operationChanges(
@@ -76,14 +82,21 @@ function operationChanges(
 ): FileToWrite[] {
   const { api, auth, settings } = model;
   return model.operations
-    .filter((op) => names.has(toolName(op)))
+    .filter((op) => names.has(toolNameOf(op.names.kebab)))
     .flatMap((op) => operationFiles(dir, op, api, settings.baseUrl, auth))
-    .map((file) => {
-      const old = placeTests(root, [file])[0]?.path ?? file.path;
-      return file.path.endsWith(".tool.ts") && existsSync(join(root, old))
-        ? { ...file, content: withToolOptions(file.content, keptToolOptions(textOf(root, old))) }
-        : file;
-    });
+    .flatMap((file) => placeTests(root, [file]))
+    .map((file) =>
+      existsSync(join(root, file.path))
+        ? {
+            ...file,
+            content: withToolOptions(
+              file.path,
+              file.content,
+              keptToolOptions(file.path, textOf(root, file.path)),
+            ),
+          }
+        : file,
+    );
 }
 
 /** The agents after the sync: the added tools wired into the one that has the others, the removed ones out of all. */
@@ -94,7 +107,7 @@ function agentChanges(
   diff: Diff,
   agentPath: string,
 ): ReadonlyMap<string, string> {
-  const added = model.operations.filter((op) => diff.added.includes(toolName(op)));
+  const added = model.operations.filter((op) => diff.added.includes(toolNameOf(op.names.kebab)));
   const texts = new Map<string, string>([
     [
       agentPath,
@@ -111,18 +124,22 @@ function agentChanges(
   return texts;
 }
 
-/** The agent that has the tools generated for the client: the file that imports one of them. */
+/** The agent that has the tools generated for the client: the one whose file imports the most of them (the first by path on a tie). */
 function holderOf(root: string, dir: string, before: Provenance, name: string): string {
-  const holder = filesUnder(root, dir)
+  const scored = filesUnder(root, dir)
     .filter((path) => path.endsWith(".agent.ts"))
-    .find((path) =>
-      before.operations.some((one) =>
-        textOf(root, path).includes(`/tools/${one.name.replace(/-tool$/u, "")}.tool.js`),
-      ),
-    );
-  if (holder === undefined)
+    .map((path) => ({
+      path,
+      score: before.operations.filter((one) =>
+        textOf(root, path).includes(`/tools/${toolStem(one.name)}.tool.js`),
+      ).length,
+    }))
+    .filter((one) => one.score > 0)
+    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+  const [best] = scored;
+  if (best === undefined)
     throw new ScaffoldUsageError(`No agent under ${dir} wires the tools generated for ${name}`);
-  return holder;
+  return best.path;
 }
 
 export async function planOpenApiSync(

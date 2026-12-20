@@ -1,5 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
+import { isInside, realOf } from "../refactor/inside.js";
 import type { ToolEntry } from "./tool-schemas.js";
 
 /**
@@ -8,36 +8,18 @@ import type { ToolEntry } from "./tool-schemas.js";
  * anything else is refused before the command runs (fail closed).
  */
 
-/** The real path of `path`, or, when it does not exist yet, of its deepest existing folder plus the rest. */
-function realOf(path: string): string {
-  const missing: string[] = [];
-  let at = resolve(path);
-  while (!existsSync(at) && dirname(at) !== at) {
-    missing.unshift(at.slice(dirname(at).length + 1));
-    at = dirname(at);
-  }
-  return resolve(realpathSync(at), ...missing);
-}
-
-/** Whether `path` is the root or lies under it (`root` is already a real path). */
-export function isInside(root: string, path: string): boolean {
-  const from = relative(root, realOf(path));
-  return from === "" || (!from.split(/[\\/]/).includes("..") && !isAbsolute(from));
-}
-
 /** The server's root as a real path: what the checks compare with. */
-export const realRoot = (root: string): string => realOf(root);
+export const realRoot = realOf;
 
 /** An option whose value names a file or folder: its placeholder says so (`<path>`, `<dir>`, `<file>`). */
-const isPathOption = (value: string | undefined): boolean => /path|dir|file/i.test(value ?? "");
+function isPathOption(value: string | undefined): boolean {
+  return /path|dir|file/i.test(String(value));
+}
 
 /** A positional that can only be a path outside the root: absolute, in a home folder, or climbing with `..`. */
-const reachesOut = (text: string): boolean =>
-  isAbsolute(text) || text.startsWith("~") || text.split(/[\\/]/).includes("..");
-
-/** A positional that names a file that exists, or is written as a path: it is resolved, symlinks too, and must stay inside. */
-const looksLikePath = (text: string, cwd: string): boolean =>
-  text.includes("/") || existsSync(resolve(cwd, text));
+function reachesOut(text: string): boolean {
+  return isAbsolute(text) || text.startsWith("~") || text.split(/[\\/]/).includes("..");
+}
 
 /** The cwd of a call, or `undefined` when it is outside the root. */
 export function confinedCwd(root: string, base: string, given: unknown): string | undefined {
@@ -46,8 +28,11 @@ export function confinedCwd(root: string, base: string, given: unknown): string 
 }
 
 /** The values of an option as given: one, or a list. */
-const valuesOf = (given: unknown): readonly string[] =>
-  (Array.isArray(given) ? given : [given]).filter((one): one is string => typeof one === "string");
+function valuesOf(given: unknown): readonly string[] {
+  return (Array.isArray(given) ? given : [given]).filter(
+    (one): one is string => typeof one === "string",
+  );
+}
 
 /** The arguments of a call that would reach a path outside the root, one line each. */
 export function escapes(
@@ -64,9 +49,7 @@ export function escapes(
         .map((value) => `${option.name}: ${value} is outside the server's folder`),
     );
   const positionals = valuesOf(args.args)
-    .filter(
-      (one) => reachesOut(one) || (looksLikePath(one, cwd) && !isInside(root, resolve(cwd, one))),
-    )
+    .filter((one) => reachesOut(one) || !isInside(root, resolve(cwd, one)))
     .map((one) => `args: ${one} is a path outside the server's folder`);
   return [...options, ...positionals];
 }

@@ -9,21 +9,14 @@ import type { OptionSpec } from "../cli/options.js";
  */
 
 /** A command that never returns on its own (a server or a watcher) or needs a terminal: no tool. */
-const LONG_LIVED: ReadonlySet<string> = new Set([
-  "chat",
-  "dev",
-  "studio",
-  "mcp-cli",
-  "eval ui",
-  "hub ui",
-]);
+const LONG_LIVED: ReadonlySet<string> = new Set(["dev", "studio", "mcp-cli", "eval ui", "hub ui"]);
 
 /**
  * Commands that stay in a `--read-only` server although they can write: `test` records cassettes (a model call,
  * money) only with `--vcr` other than replay, or `--vcr-node`. There they are offered with `replay` only and a
  * call asking for more is refused; everywhere else their labels say what the command can do.
  */
-const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["test"]);
+const READ_ONLY_RESTRICTED: ReadonlySet<string> = new Set(["agboss_test"]);
 
 /** The options that make a restricted command record, whatever their value. */
 const RECORDING_OPTIONS: ReadonlySet<string> = new Set(["vcr-node"]);
@@ -52,19 +45,19 @@ export interface ToolEntry {
   readonly restricted: boolean;
 }
 
-const toolNameOf = (words: readonly string[]): string =>
-  `agboss_${words.join("_").replaceAll("-", "_")}`;
+function toolNameOf(words: readonly string[]): string {
+  return `agboss_${words.join("_").replaceAll("-", "_")}`;
+}
 
 /** One option as a JSON Schema property. */
 function propertyOf(option: OptionSpec, restricted: boolean): Record<string, unknown> {
   const description =
     option.default === undefined ? option.help : `${option.help} (default: ${option.default})`;
   if (option.type === "boolean") return { type: "boolean", description };
+  // a list of choices is the property's enum (JSON leaves out an enum that is undefined)
   const item = {
     type: "string",
-    ...(option.choices === undefined
-      ? {}
-      : { enum: restricted && option.name === "vcr" ? [READ_ONLY_VCR] : option.choices }),
+    enum: restricted && option.name === "vcr" ? [READ_ONLY_VCR] : option.choices,
   };
   return option.multiple === true
     ? { type: "array", items: item, description }
@@ -74,7 +67,7 @@ function propertyOf(option: OptionSpec, restricted: boolean): Record<string, unk
 /** The input schema of a command: its options, `cwd`, and `args` when it takes positionals. */
 function inputSchemaOf(
   spec: LeafCommandSpec,
-  restricted = false,
+  restricted: boolean,
 ): Pick<ToolEntry["tool"], "inputSchema"> & { readonly names: ReadonlyMap<string, OptionSpec> } {
   const names = new Map(spec.options.map((option) => [option.name, option] as const));
   const properties: Record<string, unknown> = {
@@ -109,7 +102,7 @@ function entryOf(
   spec: LeafCommandSpec,
   readOnlyServer: boolean,
 ): ToolEntry {
-  const restricted = readOnlyServer && READ_ONLY_RESTRICTED.has(words.join(" "));
+  const restricted = readOnlyServer && READ_ONLY_RESTRICTED.has(toolNameOf(words));
   const title = `agboss ${words.join(" ")}`;
   const readOnly = spec.mutates === "read-only";
   return {
@@ -131,8 +124,9 @@ function entryOf(
 }
 
 /** Whether a command is a tool: it can run from a call, with no terminal and no one to touch a key. */
-const isTool = (name: string, spec: LeafCommandSpec): boolean =>
-  !LONG_LIVED.has(name) && spec.interactive !== "tty-required" && spec.humanOnly !== true;
+function isTool(name: string, spec: LeafCommandSpec): boolean {
+  return !LONG_LIVED.has(name) && spec.interactive !== "tty-required" && spec.humanOnly !== true;
+}
 
 /**
  * Every tool of the commands: leaves by name (`agboss_check`), subcommands by group and name
@@ -159,13 +153,16 @@ export function toolEntriesOf(
 }
 
 /** The tools of `commands`, as `tools/list` returns them. */
-export const toolSchemasOf = (
+export function toolSchemasOf(
   commands: Readonly<Record<string, CommandSpec>>,
   options: { readonly readOnly?: boolean } = {},
-): readonly McpTool[] => toolEntriesOf(commands, options).map((one) => one.tool);
+): readonly McpTool[] {
+  return toolEntriesOf(commands, options).map((one) => one.tool);
+}
 
-const isStrings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((one) => typeof one === "string");
+function isStrings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((one) => typeof one === "string");
+}
 
 /** What is wrong with the value of an option, against its spec; nothing when it fits. */
 function optionProblem(key: string, option: OptionSpec, value: unknown): string | undefined {
@@ -225,9 +222,8 @@ export function problemsOf(entry: ToolEntry, args: Readonly<Record<string, unkno
 /** An option as the command line writes it: a boolean bare when true, a list repeated, a value as `--name=value`. */
 function optionArgv(option: OptionSpec, value: unknown): string[] {
   if (option.type === "boolean") return value === true ? [`--${option.name}`] : [];
-  return (isStrings(value) ? value : [typeof value === "string" ? value : ""]).map(
-    (one) => `--${option.name}=${one}`,
-  );
+  const values = isStrings(value) ? value : typeof value === "string" ? [value] : [];
+  return values.map((one) => `--${option.name}=${one}`);
 }
 
 /**
@@ -239,9 +235,7 @@ export function argvOf(entry: ToolEntry, args: Readonly<Record<string, unknown>>
   const forced = entry.restricted ? [`--vcr=${READ_ONLY_VCR}`] : [];
   const options = entry.spec.options
     .filter((option) => !(entry.restricted && option.name === "vcr"))
-    .flatMap((option) =>
-      args[option.name] === undefined ? [] : optionArgv(option, args[option.name]),
-    );
+    .flatMap((option) => optionArgv(option, args[option.name]));
   const positionals = isStrings(args.args) && args.args.length > 0 ? ["--", ...args.args] : [];
   return [...entry.words, ...options, ...forced, "--json", "--quiet", ...positionals];
 }

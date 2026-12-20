@@ -21,7 +21,8 @@ export const handle: CommandHandler = async (context) => {
   const { stdin } = context.io;
   if (stdin === undefined)
     throw new CliError("usage", "mcp-cli.no-stdin", "mcp-cli has no stdin to read requests from");
-  const cwd = resolve(context.io.cwd, textOption(context.values, "cwd") ?? ".");
+  const given = textOption(context.values, "cwd");
+  const cwd = resolve(context.io.cwd, ...(given === undefined ? [] : [given]));
   await serveMcp(
     {
       commands: COMMANDS,

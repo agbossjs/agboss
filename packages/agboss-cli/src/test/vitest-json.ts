@@ -2,6 +2,8 @@
  * What `vitest run --reporter=json` writes (#1625), read into the part of it `agboss test` reports: per-file counts
  * and one record per failed test. The runner's own output is never passed on.
  */
+import { CliError } from "../cli/errors.js";
+import { field } from "../mcp-cli/record.js";
 
 export interface TestFileResult {
   readonly file: string;
@@ -76,15 +78,17 @@ function failureOf(file: string, test: string, raw: string): TestFailure {
 const relativeTo = (root: string, name: string): string =>
   name.startsWith(`${root}/`) ? name.slice(root.length + 1) : name;
 
-/** The files of a vitest JSON report; `undefined` when the text is no such report. */
+/** The files of a vitest JSON report; `undefined` when it holds none. A text that is no JSON is a typed error. */
 function rawFilesOf(text: string): readonly RawFile[] | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return undefined;
+    throw new CliError("gate", "tests.failed", "the test runner's report is not JSON", {
+      hint: "its output is on stderr",
+    });
   }
-  const results = (parsed as { testResults?: unknown } | null)?.testResults;
+  const results = field(parsed, "testResults");
   return Array.isArray(results) ? (results as readonly RawFile[]) : undefined;
 }
 
@@ -116,7 +120,7 @@ function fileReportOf(
   };
 }
 
-/** The report of a vitest JSON file; `undefined` when the text is no such report. */
+/** The report of a vitest JSON file; `undefined` when the JSON is no such report. */
 export function reportOf(text: string, root: string): TestReport | undefined {
   const raws = rawFilesOf(text);
   if (raws === undefined) return undefined;

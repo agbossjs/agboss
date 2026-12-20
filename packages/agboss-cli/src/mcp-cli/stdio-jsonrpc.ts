@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { isRecord } from "./record.js";
 
 /**
  * JSON-RPC 2.0 over newline-delimited stdio (#1625, MCP's stdio transport), with no dependency: one message per
@@ -44,14 +45,12 @@ interface Response {
 const errorResponse = (id: JsonRpcId, code: number, message: string, data?: unknown): Response => ({
   jsonrpc: "2.0",
   id,
-  error: { code, message, ...(data === undefined ? {} : { data }) },
+  error: { code, message, data },
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
+/** JSON has no number that is not finite: a string or a number is an id. */
 const isId = (value: unknown): value is string | number =>
-  typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
+  typeof value === "string" || typeof value === "number";
 
 /** The request a line says: its id (`undefined` for a notification), method and params; or the error response it is. */
 function requestOf(

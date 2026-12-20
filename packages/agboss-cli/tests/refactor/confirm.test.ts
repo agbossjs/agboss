@@ -25,6 +25,12 @@ describe("AC2/AC3: the confirmation of a refactor", () => {
     expect(() => argumentsOf(context({}, ["a"]), "rename", 2)).toThrowError(
       expect.objectContaining({ code: "usage.missing-argument" }),
     );
+    expect(() => argumentsOf(context({}, []), "remove", 1)).toThrowError(
+      /remove needs 1 argument\(s\)/,
+    );
+    expect(() => argumentsOf(context({}, ["a"]), "rename", 2)).toThrowError(
+      /rename needs 2 argument\(s\)/,
+    );
     expect(argumentsOf(context({}, ["a", "b"]), "rename", 2)).toEqual(["a", "b"]);
     expect(argumentsOf(context({}, ["a", "b", "c"]), "rename", 2)).toEqual(["a", "b", "c"]);
   });

@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CliIo } from "../cli/context.js";
+import { field } from "../mcp-cli/record.js";
 import { CliError } from "../cli/errors.js";
 import { runCli } from "../cli/run-cli.js";
 import type { VirtualWorkspace } from "./virtual-workspace.js";
@@ -23,27 +24,42 @@ const SKIPPED: ReadonlySet<string> = new Set([
 ]);
 
 function problemsOf(stdout: string, stderr: string): readonly string[] {
-  try {
-    const envelope = JSON.parse(stdout) as {
-      result?: { problems?: unknown };
-      error?: { message?: string; details?: { problems?: unknown } };
-    };
-    for (const found of [envelope.result?.problems, envelope.error?.details?.problems])
-      if (Array.isArray(found) && found.length > 0) return found.map((one) => JSON.stringify(one));
-    if (envelope.error?.message !== undefined) return [envelope.error.message];
-  } catch {
-    // not an envelope: the lines the check printed are the problems
-  }
+  const parsed = parseJson(stdout);
+  const [envelope] = parsed;
+  const error = field(envelope, "error");
+  const found = [
+    field(field(envelope, "result"), "problems"),
+    field(field(error, "details"), "problems"),
+  ].find((one) => Array.isArray(one) && one.length > 0);
+  const message = field(error, "message");
+  if (Array.isArray(found)) return found.map((one) => JSON.stringify(one));
+  if (typeof message === "string") return [message];
+  // an envelope that says nothing more is the problem as it is; output that is no envelope is its lines
+  if (parsed.length > 0) return [JSON.stringify(envelope)];
   return `${stdout}\n${stderr}`.split("\n").filter((line) => line.trim() !== "");
 }
 
+/** The JSON a text says, as the one value of a list; the empty list for a text that is none. */
+function parseJson(text: string): readonly unknown[] {
+  try {
+    return [JSON.parse(text)];
+  } catch {
+    return [];
+  }
+}
+
 /** Checks the workspace's project; throws `refactor.breaks-graph` with the problems when it fails. */
-export async function verifyVirtualProject(workspace: VirtualWorkspace, io: CliIo): Promise<void> {
+export async function verifyVirtualProject(
+  workspace: VirtualWorkspace,
+  io: CliIo,
+  run: typeof runCli = runCli,
+): Promise<void> {
   const { root } = workspace;
   const made = !existsSync(join(root, ".agboss"));
   const stage = join(root, ".agboss", `refactor-${String(process.pid)}-${String(Date.now())}`);
+  // a copy that cannot be made leaves nothing to remove, and its error is the one that is thrown
+  mkdirSync(stage, { recursive: true });
   try {
-    mkdirSync(stage, { recursive: true });
     for (const name of readdirSync(root))
       if (!SKIPPED.has(name)) cpSync(join(root, name), join(stage, name), { recursive: true });
     for (const [path, text] of workspace.entries()) {
@@ -55,7 +71,7 @@ export async function verifyVirtualProject(workspace: VirtualWorkspace, io: CliI
     }
     let stdout = "";
     let stderr = "";
-    const code = await runCli(["check", "--json", "--quiet"], {
+    const code = await run(["check", "--json", "--quiet"], {
       stdout: { write: (text: string) => (stdout += text) },
       stderr: { write: (text: string) => (stderr += text) },
       env: { ...io.env },
@@ -75,6 +91,6 @@ export async function verifyVirtualProject(workspace: VirtualWorkspace, io: CliI
         },
       );
   } finally {
-    rmSync(made ? join(root, ".agboss") : stage, { recursive: true, force: true });
+    rmSync(made ? join(root, ".agboss") : stage, { recursive: true });
   }
 }

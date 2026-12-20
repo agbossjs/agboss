@@ -19,34 +19,30 @@ const isDecoratorOption = (node: ts.Node): boolean => {
 
 /** The head of `toAgent(X).toFinish(F)…`: the `toXxx(X)` call whose argument is the identifier `X`. */
 function headTargets(expression: ts.Expression, name: string): boolean {
-  let at: ts.Expression = expression;
-  for (;;) {
-    if (!ts.isCallExpression(at)) return false;
-    if (ts.isIdentifier(at.expression))
-      return (
-        /^to[A-Z]/u.test(at.expression.text) &&
-        at.arguments.some((one) => ts.isIdentifier(one) && one.text === name)
-      );
-    if (!ts.isPropertyAccessExpression(at.expression)) return false;
-    at = at.expression.expression;
-  }
+  if (!ts.isCallExpression(expression)) return false;
+  const callee = expression.expression;
+  if (ts.isIdentifier(callee))
+    return (
+      /^to[A-Z]/u.test(callee.text) &&
+      expression.arguments.some((one) => ts.isIdentifier(one) && one.text === name)
+    );
+  return ts.isPropertyAccessExpression(callee) && headTargets(callee.expression, name);
 }
 
-/** The span of array element `index`, with the comma that separates it from its neighbour. */
+/** The span of an array element to cut, with the comma that separates it from a neighbour (or the trailing comma it has). */
 function elementSpan(
   array: ts.ArrayLiteralExpression,
+  element: ts.Expression,
   index: number,
   text: string,
 ): [number, number] {
-  const element = array.elements[index];
-  if (element === undefined) return [0, 0];
   const next = array.elements[index + 1];
   if (next !== undefined) return [element.getStart(), next.getStart()];
   const previous = array.elements[index - 1];
   if (previous !== undefined) return [previous.getEnd(), element.getEnd()];
-  const comma = text.indexOf(",", element.getEnd());
-  const closes = array.getEnd() - 1;
-  return [element.getStart(), comma >= 0 && comma < closes ? comma + 1 : element.getEnd()];
+  // the only element: its own trailing comma goes with it, one that follows the array does not
+  const comma = text.slice(element.getEnd(), array.getEnd() - 1).indexOf(",");
+  return [element.getStart(), element.getEnd() + Math.max(comma + 1, 0)];
 }
 
 /** The edits of `text` (the file at `file`) that unwire the class `name`. */
@@ -57,7 +53,7 @@ export function unwireEdits(file: string, text: string, name: string): readonly 
     if (ts.isArrayLiteralExpression(node) && isDecoratorOption(node)) {
       node.elements.forEach((element, index) => {
         if (!ts.isIdentifier(element) || element.text !== name) return;
-        const [start, end] = elementSpan(node, index, text);
+        const [start, end] = elementSpan(node, element, index, text);
         edits.push({ file, start, end, text: "" });
       });
     }
@@ -92,17 +88,15 @@ function isMentioned(source: ts.SourceFile, name: string): boolean {
   return found;
 }
 
-/** The span of a named import of `name` to cut inside its braces: the name and one comma beside it. */
+/** The span of a named import to cut inside its braces: the name and one comma beside it. */
 function nameSpanOf(
   elements: readonly ts.ImportSpecifier[],
+  element: ts.ImportSpecifier,
   index: number,
 ): readonly [number, number] {
-  const element = elements[index];
   const next = elements[index + 1];
-  const previous = elements[index - 1];
-  if (element === undefined) return [0, 0];
   if (next !== undefined) return [element.getStart(), next.getStart()];
-  return [previous?.getEnd() ?? element.getStart(), element.getEnd()];
+  return [elements[index - 1]?.getEnd() ?? element.getStart(), element.getEnd()];
 }
 
 /** The span of the import of `name` to cut: the whole declaration when it is the only name, else the name and its comma. */
@@ -111,12 +105,14 @@ function importSpanOf(
   statement: ts.ImportDeclaration,
   name: string,
 ): readonly [number, number] | undefined {
-  const bindings = statement.importClause?.namedBindings;
-  if (bindings === undefined || !ts.isNamedImports(bindings)) return undefined;
-  const index = bindings.elements.findIndex((one) => one.name.text === name);
-  if (index < 0) return undefined;
-  const alone = bindings.elements.length === 1 && statement.importClause?.name === undefined;
-  if (!alone) return nameSpanOf(bindings.elements, index);
+  // a statement that is no import has no import clause, so none of it is read as one
+  const { name: defaultName, namedBindings } = statement.importClause ?? {};
+  if (namedBindings === undefined || !ts.isNamedImports(namedBindings)) return undefined;
+  const { elements } = namedBindings;
+  const index = elements.findIndex((one) => one.name.text === name);
+  const element = elements[index];
+  if (element === undefined) return undefined;
+  if (elements.length > 1 || defaultName !== undefined) return nameSpanOf(elements, element, index);
   const end = statement.getEnd();
   return [statement.getStart(), text[end] === "\n" ? end + 1 : end];
 }
@@ -125,9 +121,9 @@ function importSpanOf(
 export function withoutUnusedImport(file: string, text: string, name: string): string {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   if (isMentioned(source, name)) return text;
-  for (const statement of source.statements.filter(ts.isImportDeclaration)) {
-    const span = importSpanOf(text, statement, name);
-    if (span !== undefined) return `${text.slice(0, span[0])}${text.slice(span[1])}`;
-  }
-  return text;
+  const spans = source.statements.map((statement) =>
+    importSpanOf(text, statement as ts.ImportDeclaration, name),
+  );
+  const span = spans.find((one) => one !== undefined);
+  return span === undefined ? text : `${text.slice(0, span[0])}${text.slice(span[1])}`;
 }

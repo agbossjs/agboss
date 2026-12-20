@@ -74,7 +74,7 @@ describe("AC5: the report of the runner", () => {
   });
 
   it("AC5: text that is no report is undefined", () => {
-    expect(reportOf("not json", "/p")).toBeUndefined();
+    expect(() => reportOf("not json", "/p")).toThrowError("the test runner's report is not JSON");
     expect(reportOf("{}", "/p")).toBeUndefined();
   });
 });

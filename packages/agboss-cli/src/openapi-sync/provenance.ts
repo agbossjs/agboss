@@ -22,43 +22,65 @@ export interface Provenance {
   readonly operations: readonly { readonly name: string; readonly sha256: string }[];
 }
 
+/** What every tool's name ends with. */
+const TOOL_SUFFIX = "-tool";
+
+/** The tool a kebab-case operation name makes: `get-pet` is `get-pet-tool`. */
+export function toolNameOf(kebab: string): string {
+  return `${kebab}${TOOL_SUFFIX}`;
+}
+
+/** The part of a tool's name before its suffix: `get-pet-tool` is `get-pet` (the name is a tool name). */
+export function toolStem(tool: string): string {
+  return tool.slice(0, tool.length - TOOL_SUFFIX.length);
+}
+
 /** What a tool's name is (`get-pet-tool`): it becomes a file name, so nothing but this is read from the line. */
 export const TOOL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*-tool$/u;
 
 const LINE = /^\/\/ @agboss-openapi (\{.*\})\s*$/m;
 
-const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
 
 /** The digest of what is generated for an operation: its model, DTO classes and all. */
-export const operationDigest = (op: OperationModel): string => sha256(JSON.stringify(op));
+export function operationDigest(op: OperationModel): string {
+  return sha256(JSON.stringify(op));
+}
 
-export const specDigest = (document: unknown): string => sha256(JSON.stringify(document));
+export function specDigest(document: unknown): string {
+  return sha256(JSON.stringify(document));
+}
 
 /** The comment line of `provenance`. */
-export const provenanceLine = (provenance: Provenance): string =>
-  `// @agboss-openapi ${JSON.stringify(provenance)}`;
+export function provenanceLine(provenance: Provenance): string {
+  return `// @agboss-openapi ${JSON.stringify(provenance)}`;
+}
 
-/** The line's JSON, when it reads as a version 1 provenance (names not yet checked). */
-function readLine(found: string): Provenance | undefined {
+/** The provenance a line says; a line that is no JSON of a version 1 provenance is a typed error, never a guess. */
+function readLine(text: string): Provenance | undefined {
+  const match = LINE.exec(text);
+  if (match === null) return undefined;
   try {
-    const parsed = JSON.parse(found) as { version?: unknown; operations?: unknown };
-    return parsed.version === 1 && Array.isArray(parsed.operations)
-      ? (parsed as Provenance)
-      : undefined;
+    const parsed = JSON.parse(match[1] ?? "") as { version?: unknown; operations?: unknown };
+    if (parsed.version === 1 && Array.isArray(parsed.operations)) return parsed as Provenance;
   } catch {
-    return undefined;
+    // reported below, with the rest
   }
+  throw new ScaffoldUsageError(
+    "the @agboss-openapi line of the generated client does not read as a version 1 provenance: nothing is synced",
+  );
 }
 
 /**
- * The provenance a service file holds; `undefined` when it holds none (or one that does not read). A tool name that is
- * no tool name is a typed error: the names become the paths `--sync` deletes, so nothing is synced on a doubtful one.
+ * The provenance a service file holds; `undefined` when it holds none. A line that does not read, and a tool name that
+ * is no tool name, are typed errors: the names become the paths `--sync` deletes, so nothing is synced on a doubtful one.
  */
 export function provenanceOf(text: string): Provenance | undefined {
-  const found = LINE.exec(text)?.[1];
-  const provenance = found === undefined ? undefined : readLine(found);
+  const provenance = readLine(text);
   const bad = provenance?.operations.find(
-    (one) => typeof (one as { name?: unknown }).name !== "string" || !TOOL_NAME.test(one.name),
+    (one) => !TOOL_NAME.test(String((one as { name?: string | number }).name)),
   );
   if (bad !== undefined)
     throw new ScaffoldUsageError(
@@ -75,15 +97,16 @@ export function provenanceFor(
   only: string | undefined,
   made: { readonly timeout?: string | undefined; readonly auth?: string | undefined } = {},
 ): Provenance {
+  // what is undefined is left out of the line by JSON; `auto` is what no `--auth` says
   return {
     version: 1,
     source,
     specSha256: specDigest(document),
-    ...(only === undefined ? {} : { only }),
-    ...(made.timeout === undefined ? {} : { timeout: made.timeout }),
-    ...(made.auth === undefined || made.auth === "auto" ? {} : { auth: made.auth }),
+    only,
+    timeout: made.timeout,
+    auth: made.auth === "auto" ? undefined : made.auth,
     operations: operations.map((op) => ({
-      name: `${op.names.kebab}-tool`,
+      name: toolNameOf(op.names.kebab),
       sha256: operationDigest(op),
     })),
   };

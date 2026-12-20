@@ -1,23 +1,13 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli/errors.js";
+import { isInside } from "./inside.js";
 
 /**
  * The project as it would be after a refactor (#1625): the files read from disk, the edits made in memory.
  * Nothing touches the disk until `transaction.ts` applies the result; a refactor that fails leaves the tree as it
  * was because it never wrote to it.
  */
-/** The real path of `path`, or, when it does not exist yet, of its deepest existing folder with the rest after it. */
-function realOf(path: string): string {
-  const rest: string[] = [];
-  let at = resolve(path);
-  while (!existsSync(at) && dirname(at) !== at) {
-    rest.unshift(at.slice(dirname(at).length + 1));
-    at = dirname(at);
-  }
-  return resolve(realpathSync(at), ...rest);
-}
-
 export class VirtualWorkspace {
   /** The project path → its new text; `null` is a deleted file. */
   private readonly edits = new Map<string, string | null>();
@@ -37,8 +27,7 @@ export class VirtualWorkspace {
 
   /** Refuses a path that is not inside the root: absolute, climbing out, or through a symlink that leaves. */
   private inside(path: string): void {
-    const from = relative(realOf(this.root), realOf(join(this.root, path)));
-    if (isAbsolute(path) || from === ".." || from.startsWith("..") || isAbsolute(from))
+    if (isAbsolute(path) || !isInside(this.root, join(this.root, path)))
       throw new CliError(
         "usage",
         "refactor.path-outside",

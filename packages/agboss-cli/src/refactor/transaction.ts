@@ -32,44 +32,32 @@ export const REAL_OPS: FileOps = {
 };
 
 const original = (file: string): string | undefined =>
-  existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  existsSync(file) ? readFileSync(file).toString() : undefined;
 
 /** Writes every edit of `workspace` under `workspace.root`, or none of them. */
 export function applyWorkspace(workspace: VirtualWorkspace, ops: FileOps = REAL_OPS): void {
-  const { root } = workspace;
-  const entries = workspace.entries();
-  const originals = new Map(entries.map(([path]) => [path, original(join(root, path))] as const));
-  const temps: string[] = [];
-  const done: string[] = [];
-  const restore = (): void => {
-    for (const path of done.reverse()) {
-      const was = originals.get(path);
-      if (was === undefined) ops.remove(join(root, path));
-      else ops.write(join(root, path), was);
-    }
-    for (const temp of temps) ops.remove(temp);
-  };
+  const steps = workspace.entries().map(([path, text], index) => {
+    const file = join(workspace.root, path);
+    return {
+      file,
+      text,
+      temp: `${file}.agboss-tmp-${String(process.pid)}-${String(index)}`,
+      was: original(file),
+    };
+  });
   try {
-    entries.forEach(([path, text], index) => {
-      if (text === null) return;
-      const temp = `${join(root, path)}.agboss-tmp-${String(process.pid)}-${String(index)}`;
-      temps.push(temp);
-      ops.write(temp, text);
-    });
-    entries.forEach(([path, text], index) => {
-      const file = join(root, path);
-      if (text === null) {
-        if (originals.get(path) !== undefined) {
-          ops.remove(file);
-          done.push(path);
-        }
-        return;
-      }
-      done.push(path);
-      ops.rename(`${file}.agboss-tmp-${String(process.pid)}-${String(index)}`, file);
-    });
+    for (const step of steps) if (step.text !== null) ops.write(step.temp, step.text);
+    for (const step of steps) {
+      if (step.text === null) ops.remove(step.file);
+      else ops.rename(step.temp, step.file);
+    }
   } catch (error) {
-    restore();
+    // every file is put back as it was (one never touched is written as it is), then the temporary ones go
+    for (const step of steps) {
+      if (step.was === undefined) ops.remove(step.file);
+      else ops.write(step.file, step.was);
+    }
+    for (const step of steps) ops.remove(step.temp);
     throw error;
   }
 }

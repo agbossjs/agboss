@@ -25,7 +25,7 @@ export interface ComponentTarget {
 export const kebabOf = (className: string): string =>
   className
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
     .toLowerCase();
 
 /** The `name: "..."` literal of a decorator's object argument; undefined when it has none. */
@@ -76,7 +76,8 @@ export function singleTarget(
   ofFile?: string,
 ): ComponentTarget {
   const found = matchesOf(all, typed).filter((one) => ofFile === undefined || one.file === ofFile);
-  if (found.length === 1 && found[0] !== undefined) return found[0];
+  const only = found.length === 1 ? found[0] : undefined;
+  if (only !== undefined) return only;
   if (found.length === 0) {
     const closest = closestName(
       typed,

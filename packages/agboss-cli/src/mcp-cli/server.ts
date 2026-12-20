@@ -10,6 +10,7 @@ import {
   type JsonRpcHandler,
 } from "./stdio-jsonrpc.js";
 import { confinedCwd, escapes, realRoot } from "./confine.js";
+import { field, isRecord } from "./record.js";
 import {
   argvOf,
   problemsOf,
@@ -39,9 +40,6 @@ export interface McpServerOptions {
   readonly run: (argv: readonly string[], io: CliIo) => Promise<number>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** The envelope for a call that could not produce one (no JSON on its stdout, a missing directory). */
 const failure = (command: string, code: string, message: string): Envelope => ({
   schema: 1,
@@ -66,19 +64,22 @@ function envelopeIn(command: string, stdout: string): Envelope {
   return failure(command, "mcp-cli.no-envelope", "the command wrote no JSON envelope on stdout");
 }
 
+/** The property of the process's stdout that every write goes through. */
+const STDOUT_WRITE = "write";
+
 /**
  * Runs `body` with every write to the process's stdout sent to stderr (`console.log` writes there too: Node's console
  * calls the stream's `write`); whatever happens, the original is put back.
  */
 async function withStdoutIsolated<T>(body: () => Promise<T>): Promise<T> {
-  const original: unknown = Reflect.get(process.stdout, "write");
-  Reflect.set(process.stdout, "write", (chunk: string | Uint8Array): boolean =>
+  const original: unknown = Reflect.get(process.stdout, STDOUT_WRITE);
+  Reflect.set(process.stdout, STDOUT_WRITE, (chunk: string | Uint8Array): boolean =>
     process.stderr.write(chunk),
   );
   try {
     return await body();
   } finally {
-    Reflect.set(process.stdout, "write", original);
+    Reflect.set(process.stdout, STDOUT_WRITE, original);
   }
 }
 
@@ -102,7 +103,7 @@ async function callTool(
   const command = entry.words.join(" ");
   const envelope =
     existsSync(cwd) && statSync(cwd).isDirectory()
-      ? await runIn(options, trusted, entry, args, cwd)
+      ? await runIn(options, trusted, entry, args, { cwd, command })
       : failure(command, "mcp-cli.cwd-not-found", `cwd ${cwd} is not a directory`);
   return {
     content: [{ type: "text", text: JSON.stringify(envelope) }],
@@ -125,8 +126,9 @@ async function runIn(
   trusted: NodeJS.ProcessEnv,
   entry: ToolEntry,
   args: Readonly<Record<string, unknown>>,
-  cwd: string,
+  at: { readonly cwd: string; readonly command: string },
 ): Promise<Envelope> {
+  const { cwd, command } = at;
   let stdout = "";
   const stderr = options.io.stderr;
   const code = await withStdoutIsolated(() =>
@@ -147,19 +149,18 @@ async function runIn(
   );
   return stdout.trim() === ""
     ? failure(
-        entry.words.join(" "),
+        command,
         "mcp-cli.no-envelope",
         `the command exited ${String(code)} and wrote no envelope`,
       )
-    : envelopeIn(entry.words.join(" "), stdout);
+    : envelopeIn(command, stdout);
 }
 
 /** The answer to `initialize`: the protocol version both speak, what the server offers. */
 function initializeResult(params: unknown, version: string): Record<string, unknown> {
-  const asked = isRecord(params) ? params.protocolVersion : undefined;
+  const asked = field(params, "protocolVersion");
   return {
-    protocolVersion:
-      typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+    protocolVersion: PROTOCOL_VERSIONS.find((one) => one === asked) ?? PROTOCOL_VERSIONS[0],
     capabilities: { tools: { listChanged: false } },
     serverInfo: { name: "agboss", version },
   };
@@ -168,13 +169,13 @@ function initializeResult(params: unknown, version: string): Record<string, unkn
 /** The tool a `tools/call` names and its arguments, or the refusal. */
 function callOf(
   params: unknown,
-  byName: ReadonlyMap<string, ToolEntry>,
+  byName: ReadonlyMap<unknown, ToolEntry>,
 ): { readonly entry: ToolEntry; readonly args: Record<string, unknown> } {
-  const name = isRecord(params) ? params.name : undefined;
-  const entry = typeof name === "string" ? byName.get(name) : undefined;
+  const name = field(params, "name");
+  const entry = byName.get(name);
   if (entry === undefined)
     throw new JsonRpcError(INVALID_PARAMS, `unknown tool ${typeof name === "string" ? name : "?"}`);
-  const args = isRecord(params) && params.arguments !== undefined ? params.arguments : {};
+  const args = field(params, "arguments") ?? {};
   if (!isRecord(args)) throw new JsonRpcError(INVALID_PARAMS, "arguments is an object");
   return { entry, args };
 }
@@ -184,7 +185,7 @@ export function mcpHandlerOf(options: McpServerOptions): JsonRpcHandler {
   const entries = toolEntriesOf(options.commands, { readOnly: options.readOnly });
   // taken once, at startup: nothing a call does to its copies, or the process does later, reaches another call
   const trusted: NodeJS.ProcessEnv = { ...(options.io.trustedEnv ?? options.io.env) };
-  const byName = new Map(entries.map((one) => [one.tool.name, one] as const));
+  const byName = new Map<unknown, ToolEntry>(entries.map((one) => [one.tool.name, one]));
   return async (method, params) => {
     if (method === "initialize") return initializeResult(params, options.version);
     if (method === "ping") return {};

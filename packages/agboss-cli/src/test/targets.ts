@@ -15,12 +15,15 @@ import { matchesOf, targetsOf } from "../targets/component-targets.js";
 
 const GLOB = /[*?{}[\]]/;
 
+/** The folder of the nearest `package.json` from `dir` up, else `fallback`. */
+function rootFrom(dir: string, fallback: string): string {
+  if (existsSync(join(dir, "package.json"))) return dir;
+  return dirname(dir) === dir ? fallback : rootFrom(dirname(dir), fallback);
+}
+
 /** The folder of the nearest `package.json` from `cwd`: the project's root. */
 export function projectRootOf(cwd: string): string {
-  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    if (dirname(dir) === dir) return resolve(cwd);
-  }
+  return rootFrom(resolve(cwd), resolve(cwd));
 }
 
 const posix = (path: string): string => path.split(sep).join("/");

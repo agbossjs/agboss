@@ -11,8 +11,8 @@ export function day2Shard() {
   return {
     configFile: "vitest.mutation-day2.config.ts",
     mutate: [
-      "src/mcp-cli/{confine,handle,server,stdio-jsonrpc,tool-schemas}.ts",
-      "src/refactor/{confirm,edits,moves,names,specifiers,transaction,unwire,verify-virtual,virtual-workspace}.ts",
+      "src/mcp-cli/{confine,handle,record,server,stdio-jsonrpc,tool-schemas}.ts",
+      "src/refactor/{confirm,edits,inside,moves,names,specifiers,transaction,unwire,verify-virtual,virtual-workspace}.ts",
       "src/targets/component-targets.ts",
       "src/test/{targets,vitest-json}.ts",
       "src/openapi-sync/{files,keep,provenance,removed,sync}.ts",

@@ -8,18 +8,50 @@ import type { Edit } from "./edits.js";
  * `prompt: "./old.prompt.md"`), rewritten to the file's new place, from the file's own new place.
  */
 
-/** The source file a specifier names, as a project path: `./a.js` is `a.ts` (the project writes the compiled name). */
-function candidates(from: string, specifier: string): readonly string[] {
-  const joined = posix.normalize(posix.join(posix.dirname(from), specifier));
-  return /\.[cm]?js$/u.test(joined) ? [joined, joined.replace(/\.([cm]?)js$/u, ".$1ts")] : [joined];
+/** A compiled extension and the source extension it stands for. */
+const SOURCE_OF: Readonly<Record<string, string>> = {
+  ".js": ".ts",
+  ".mjs": ".mts",
+  ".cjs": ".cts",
+};
+
+/** The project path a specifier names, and the source file it stands for (`./a.js` is `a.ts`; any other path stands for itself). */
+function pathsOf(
+  from: string,
+  specifier: string,
+): { readonly named: string; readonly source: string } {
+  const named = posix.normalize(posix.join(posix.dirname(from), specifier));
+  const ext = posix.extname(named);
+  const swapped = SOURCE_OF[ext];
+  const base = named.slice(0, named.length - ext.length);
+  return { named, source: swapped === undefined ? named : `${base}${swapped}` };
 }
 
-/** Writes `to` as a specifier from `from`'s folder, keeping the extension style of `original`. */
+/** Writes `to` as a specifier from `from`'s folder, keeping the compiled extension of `original`, if it had one. */
 function specifierTo(from: string, to: string, original: string): string {
-  const compiled = /\.[cm]?js$/u.test(original);
-  const target = compiled ? to.replace(/\.([cm]?)ts$/u, ".$1js") : to;
+  const ext = SOURCE_OF[posix.extname(original)];
+  const target =
+    ext === undefined
+      ? to
+      : `${to.slice(0, to.length - posix.extname(to).length)}${posix.extname(original)}`;
   const relative = posix.relative(posix.dirname(from), target);
   return relative.startsWith(".") ? relative : `./${relative}`;
+}
+
+/** What a relative path written in the file at `oldPath` becomes when it is at `newPath`; nothing when it stays as it is. */
+function nextSpecifier(
+  oldPath: string,
+  newPath: string,
+  specifier: string,
+  moves: ReadonlyMap<string, string>,
+): string | undefined {
+  if (!specifier.startsWith("./") && !specifier.startsWith("../")) return undefined;
+  const { named, source } = pathsOf(oldPath, specifier);
+  const movedTo = moves.get(named) ?? moves.get(source);
+  const sameFolder = posix.dirname(oldPath) === posix.dirname(newPath);
+  if (movedTo === undefined && sameFolder) return undefined;
+  const next = specifierTo(newPath, movedTo ?? source, specifier);
+  return next === specifier ? undefined : next;
 }
 
 /** The edits of `text` (the file at `oldPath`, which will be at `newPath`) that follow the moves of other files. */
@@ -30,26 +62,17 @@ export function specifierEdits(
   moves: ReadonlyMap<string, string>,
 ): readonly Edit[] {
   const source = ts.createSourceFile(oldPath, text, ts.ScriptTarget.Latest, true);
-  const sameFolder = posix.dirname(oldPath) === posix.dirname(newPath);
   const edits: Edit[] = [];
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isStringLiteralLike(node) &&
-      (node.text.startsWith("./") || node.text.startsWith("../"))
-    ) {
-      const names = candidates(oldPath, node.text);
-      const movedTo = names.map((name) => moves.get(name)).find((one) => one !== undefined);
-      if (movedTo !== undefined || !sameFolder) {
-        const target = movedTo ?? names.find((name) => name.endsWith(".ts")) ?? names[0] ?? "";
-        const next = specifierTo(newPath, target, node.text);
-        if (next !== node.text)
-          edits.push({
-            file: oldPath,
-            start: node.getStart() + 1,
-            end: node.getEnd() - 1,
-            text: next,
-          });
-      }
+    if (ts.isStringLiteralLike(node)) {
+      const next = nextSpecifier(oldPath, newPath, node.text, moves);
+      if (next !== undefined)
+        edits.push({
+          file: oldPath,
+          start: node.getStart() + 1,
+          end: node.getEnd() - 1,
+          text: next,
+        });
     }
     ts.forEachChild(node, visit);
   };
