@@ -40,7 +40,7 @@ const fail = (
   code: CrashRecoveryViolationError["code"],
   detail: string,
 ) => {
-  throw new CrashRecoveryViolationError(code, site, detail);
+  throw new CrashRecoveryViolationError({ code, site, detail });
 };
 
 /** Every seam's `execute` (runOnce) and, under a lookup recovery, `send` (sendOnce): no more than in the clean run. */

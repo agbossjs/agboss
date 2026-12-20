@@ -203,12 +203,12 @@ describe("isFenced", () => {
 describe("CrashRecoveryViolationError", () => {
   it("names the code, the seam and the phase, and keeps its cause", () => {
     const cause = new Error("inner");
-    const error = new CrashRecoveryViolationError(
-      "chaos.output-mismatch",
-      { seam: charge, faultPhase: "after-intent-before-send-takeover" },
-      "differs",
+    const error = new CrashRecoveryViolationError({
+      code: "chaos.output-mismatch",
+      site: { seam: charge, faultPhase: "after-intent-before-send-takeover" },
+      detail: "differs",
       cause,
-    );
+    });
     expect(error.message).toBe(
       '[chaos.output-mismatch] at sendOnce "charge" #1 (after-intent-before-send-takeover): differs',
     );
@@ -217,11 +217,15 @@ describe("CrashRecoveryViolationError", () => {
       "chaos.output-mismatch",
       cause,
     ]);
-    const whole = new CrashRecoveryViolationError("chaos.no-idempotency-seams", undefined, "none");
-    expect([whole.message, whole.site, whole.cause]).toEqual([
+    const whole = new CrashRecoveryViolationError({
+      code: "chaos.no-idempotency-seams",
+      detail: "none",
+    });
+    expect([whole.message, whole.site, whole.cause, whole.detail]).toEqual([
       "[chaos.no-idempotency-seams]: none",
       undefined,
       undefined,
+      "none",
     ]);
     expect(CHAOS_ENV_VARIABLE).toBe("AGBOSS_CHAOS");
   });

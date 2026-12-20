@@ -33,18 +33,27 @@ export class CrashRecoveryViolationError extends Error {
   /** `CrashRecoveryViolationError`. */
   override name = "CrashRecoveryViolationError";
 
-  constructor(
-    /** Which invariant. */
-    readonly code: CrashRecoveryCode,
-    /** Where it broke; none for the run as a whole. */
-    readonly site: CrashRecoverySite | undefined,
-    detail: string,
-    cause?: unknown,
-  ) {
+  /** Which invariant. */
+  readonly code: CrashRecoveryCode;
+  /** Where it broke; none for the run as a whole. */
+  readonly site: CrashRecoverySite | undefined;
+  /** What was found. */
+  readonly detail: string;
+
+  constructor(options: {
+    readonly code: CrashRecoveryCode;
+    readonly site?: CrashRecoverySite;
+    readonly detail: string;
+    readonly cause?: unknown;
+  }) {
+    const { code, site, detail, cause } = options;
     const where =
       site === undefined
         ? ""
         : ` at ${site.seam.kind} "${site.seam.name}" #${String(site.seam.occurrence)} (${site.faultPhase})`;
     super(`[${code}]${where}: ${detail}`, causeOptionOf(cause));
+    this.code = code;
+    this.site = site;
+    this.detail = detail;
   }
 }

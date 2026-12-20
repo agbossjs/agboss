@@ -66,18 +66,18 @@ export async function runScenario(
         isSettled = true;
       });
       if (!(await until(() => run.interceptor.gate.isReached || isSettled, realWait)))
-        throw new CrashRecoveryViolationError(
-          "chaos.seam-not-reached",
-          { seam: armed.seam, faultPhase: armed.phase },
-          `the primary never reached the seam within ${String(realWait)} ms of real time`,
-        );
+        throw new CrashRecoveryViolationError({
+          code: "chaos.seam-not-reached",
+          site: { seam: armed.seam, faultPhase: armed.phase },
+          detail: `the primary never reached the seam within ${String(realWait)} ms of real time`,
+        });
       if (!run.interceptor.gate.isReached)
-        throw new CrashRecoveryViolationError(
-          "chaos.seam-not-reached",
-          { seam: armed.seam, faultPhase: armed.phase },
-          "the primary's execution ended before it reached the seam",
-          error,
-        );
+        throw new CrashRecoveryViolationError({
+          code: "chaos.seam-not-reached",
+          site: { seam: armed.seam, faultPhase: armed.phase },
+          detail: "the primary's execution ended before it reached the seam",
+          cause: error,
+        });
       await takeOver(run);
     });
   } finally {

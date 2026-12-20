@@ -440,10 +440,14 @@ export interface CrashRecoverySite {
 
 // @public
 export class CrashRecoveryViolationError extends Error {
-    constructor(
-    code: CrashRecoveryCode,
-    site: CrashRecoverySite | undefined, detail: string, cause?: unknown);
+    constructor(options: {
+        readonly code: CrashRecoveryCode;
+        readonly site?: CrashRecoverySite;
+        readonly detail: string;
+        readonly cause?: unknown;
+    });
     readonly code: CrashRecoveryCode;
+    readonly detail: string;
     name: string;
     readonly site: CrashRecoverySite | undefined;
 }
