@@ -168,6 +168,20 @@ describe("refusing before the call", () => {
     expect(refusedWith([{ type: "file", file: { file_id: "f" } }], allowed)).not.toBe("");
   });
 
+  it("a part of an unknown shape is refused even where everything is allowed", () => {
+    class Everything extends Set<string> {
+      override has(): boolean {
+        return true;
+      }
+    }
+    const everything = new Everything();
+
+    expect(refusedWith([image("https://x.test/a.png")], everything)).toContain(
+      "image_url (unrecognised shape)",
+    );
+    expect(sentMediaTypesIn([image("https://x.test/a.png")], everything)).toEqual([]);
+  });
+
   it("passes the exempt images, the allowed parts and what is no media; refuses the rest", () => {
     const allowed = new Set([B64, PDF]);
 

@@ -32,14 +32,14 @@ export function isImagePart(value: unknown): boolean {
   );
 }
 
-/** What a media-typed value is for the guard: a media part of the one wire shape, or a part of any other shape. */
-type Inspected =
-  | {
-      readonly kind: "media";
-      readonly payload: string;
-      readonly mediaType: string;
-    }
-  | { readonly kind: "unrecognised"; readonly mediaType: string };
+/**
+ * What a media-typed value is for the guard: its media type, and its bytes as the wire has them when it is
+ * the one wire shape — a part of any other shape has none (it is never passed).
+ */
+interface Inspected {
+  readonly mediaType: string;
+  readonly payload?: string;
+}
 
 /** The keys of `value`, sorted: a shape is exactly these keys, no others. */
 const keysOf = (value: Plain): string => Object.keys(value).sort().join(",");
@@ -89,18 +89,17 @@ function inspect(value: unknown): Inspected | undefined {
   const shape = SHAPES.get(type);
   if (shape === undefined) return undefined;
   const body = wireBodyOf(value, type, shape);
-  if (body === undefined)
-    return { kind: "unrecognised", mediaType: `${type} (unrecognised shape)` };
+  if (body === undefined) return { mediaType: `${type} (unrecognised shape)` };
   const bytes = String(body[shape.bytes]);
   const mediaType =
     type === "input_audio"
       ? `audio/${String(body.format)}`
       : bytes.slice("data:".length, bytes.indexOf(";")) || "unknown";
-  return { kind: "media", payload: bytes, mediaType };
+  return { payload: bytes, mediaType };
 }
 
 /** Whether `value` is a media part of the wire shape: after `assertMaskable` passed, one that goes on as it is. */
-export const isMediaPart = (value: unknown): boolean => inspect(value)?.kind === "media";
+export const isMediaPart = (value: unknown): boolean => inspect(value)?.payload !== undefined;
 
 /** What an object holds, one level down; nothing for a text, a number or null. */
 const childrenOf = (value: unknown): unknown[] =>
@@ -111,7 +110,7 @@ function unmaskableIn(value: unknown, allowed: ReadonlySet<string>): string | un
   if (isImagePart(value)) return undefined;
   const found = inspect(value);
   if (found !== undefined)
-    return found.kind === "media" && allowed.has(found.payload) ? undefined : found.mediaType;
+    return found.payload !== undefined && allowed.has(found.payload) ? undefined : found.mediaType;
   for (const item of childrenOf(value)) {
     const inner = unmaskableIn(item, allowed);
     if (inner !== undefined) return inner;
@@ -123,7 +122,7 @@ function unmaskableIn(value: unknown, allowed: ReadonlySet<string>): string | un
 export function sentMediaTypesIn(value: unknown, allowed: ReadonlySet<string>): string[] {
   if (isImagePart(value)) return [];
   const found = inspect(value);
-  if (found?.kind === "media") return allowed.has(found.payload) ? [found.mediaType] : [];
+  if (found?.payload !== undefined) return allowed.has(found.payload) ? [found.mediaType] : [];
   return childrenOf(value).flatMap((item) => sentMediaTypesIn(item, allowed));
 }
 
