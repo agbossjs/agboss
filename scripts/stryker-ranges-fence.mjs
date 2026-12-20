@@ -54,6 +54,9 @@ export function fenceTreeShard() {
     mutate: [
       "src/app/orphan-tree.ts",
       "src/app/tree-expiry.ts",
+      // #1065: the drain's passes (answers marked taken, the rest a cancel or a stop met, a hold raised) and the timer look that expires due pauses
+      "src/app/drain-passes.ts",
+      "src/application/pause-expiry-look.ts",
       "src/flow/runtime/child-failure.ts",
     ],
   };
