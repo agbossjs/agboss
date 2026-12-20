@@ -7,6 +7,7 @@ import { usd } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
 import { answerOf } from "./pause-answer-log.cases.js";
+import { statusHistoryCases } from "./execution-record-pruning-history.cases.js";
 import type { ContractTarget } from "./instance-context.js";
 
 /**
@@ -126,27 +127,7 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 const answersOf = async (store: ExecutionRecordRepository, runId: string): Promise<number> =>
   (await store.findPauseAnswersByTenantIdAndRootExecutionId("default", runId)).length;
 
-/** A thread that went through `runs` runs of two status changes each (`running`, then `answered`): `2 * runs` rows of status history. */
-async function ticked(store: ExecutionRecordRepository, thread: string, runs: number) {
-  for (let run = 1; run <= runs; run += 1) {
-    const running = await store.append(
-      record(thread, `tick-${String(run)}`, ExecutionRecordStatus.Running),
-    );
-    await store.complete(running.id, {
-      replyWith: "Done.",
-      status: ExecutionRecordStatus.Answered,
-      stopReason: "",
-      route: [],
-      steps: [],
-      costUsd: usd(0),
-    });
-  }
-}
-
-const seqsOf = async (store: ExecutionRecordRepository, thread: string): Promise<number[]> =>
-  (await store.statusHistory("default", thread)).map(({ seq }) => seq);
-
-const ANSWERS_AND_HISTORY: readonly ContractCase<ExecutionRecordRepository>[] = [
+const PAUSE_ANSWER_CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
   {
     name: "#1689: the pause answers of a pruned record's run go with it; those of a record that stays, of a pinned one and of another thread stay",
     run: async ({ first, second }) => {
@@ -184,45 +165,6 @@ const ANSWERS_AND_HISTORY: readonly ContractCase<ExecutionRecordRepository>[] = 
       expect(await answersOf(first, "t3")).toBe(1);
     },
   },
-  {
-    name: "#1689: the status history of a pruned thread keeps a window, its newest rows, and goes on counting from its last",
-    run: async ({ first, second }) => {
-      const thread = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
-      // 50 runs of two changes: 100 rows, more than the window of a thread that keeps one Turn
-      await ticked(first, thread, 50);
-      const before = await seqsOf(first, thread);
-      expect(before).toHaveLength(100);
-
-      await second.pruneThreadTurns("default", thread, 1);
-
-      const kept = await second.statusHistory("default", thread);
-      // the newest rows, whole and in order, ending at the last: nothing between them is missing
-      expect(kept.map(({ seq }) => seq)).toEqual(before.slice(-kept.length));
-      expect(kept.length).toBeLessThan(100);
-      expect(kept.length).toBeGreaterThanOrEqual(4);
-      expect(kept.at(-1)).toMatchObject({ seq: 100, toStatus: "finished" });
-      // a status change after the prune continues the count from the last row, from its status
-      const next = await first.append(record(thread, "after", ExecutionRecordStatus.Running));
-      expect(next.status).toBe(ExecutionRecordStatus.Running);
-      const [last] = (await first.statusHistory("default", thread)).slice(-1);
-      expect(last).toMatchObject({ seq: 101, fromStatus: "finished", toStatus: "running" });
-      expect(await seqsOf(first, thread)).toEqual([...kept.map(({ seq }) => seq), 101]);
-    },
-  },
-  {
-    name: "#1689: a thread with fewer status rows than its window, and another thread's history, are not touched",
-    run: async ({ first }) => {
-      const small = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
-      const big = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
-      await ticked(first, small, 3);
-      await ticked(first, big, 50);
-
-      await first.pruneThreadTurns("default", small, 1);
-
-      expect(await seqsOf(first, small)).toEqual([1, 2, 3, 4, 5, 6]);
-      expect(await seqsOf(first, big)).toHaveLength(100);
-    },
-  },
 ];
 
 /** The contract of `pruneThreadTurns` for a record store of the core's own or your own. */
@@ -230,7 +172,7 @@ export function threadPruningContract(target: ContractTarget<ExecutionRecordRepo
   registerContract(
     "thread pruning (#1661)",
     target,
-    [{ cases: CASES }, { cases: ANSWERS_AND_HISTORY }],
+    [{ cases: CASES }, { cases: PAUSE_ANSWER_CASES }, { cases: statusHistoryCases() }],
     pingOf,
   );
 }

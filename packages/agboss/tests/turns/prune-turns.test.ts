@@ -5,11 +5,6 @@
 import { describe, expect, it } from "vitest";
 import { usd } from "../../src/units/index.js";
 import { createSqliteTurnStore, type NewTurn, type TurnStatus } from "../../src/turns/index.js";
-import {
-  keptTransitionsOf,
-  MIN_KEPT_TRANSITIONS,
-  TRANSITIONS_PER_KEPT_TURN,
-} from "../../src/turns/prune-turns.js";
 
 const turn = (threadId: string, task: string, status: TurnStatus = "answered"): NewTurn => ({
   runId: `run-${task}`,
@@ -285,13 +280,23 @@ describe("#1689: the pause answers of a pruned Turn's run", () => {
   });
 });
 
-/** The status history of a thread after `runs` runs of two changes each: through the store's own writes. */
+/** A clock a test moves: one minute a step. */
+const MINUTE = 60_000;
+
+/**
+ * A thread after `runs` runs of two status changes each (a record `running`, then `answered`), a minute apart, through the
+ * store's own writes; another thread beside it with a run of its own.
+ */
 async function ticking(runs: number) {
-  const store = createSqliteTurnStore(":memory:", () => new Date());
+  let now = Date.parse("2026-12-20T00:00:00.000Z");
+  const store = createSqliteTurnStore(":memory:", () => new Date(now));
   const thread = await store.createThread({ workflow: "b", tenantId: "default" });
   const elsewhere = await store.createThread({ workflow: "b", tenantId: "default" });
+  const starts: Date[] = [];
   for (let run = 1; run <= runs; run += 1) {
+    starts.push(new Date(now));
     const running = await store.append({ ...turn(thread, `r${String(run)}`, "running") });
+    now += MINUTE;
     await store.complete(running.id, {
       replyWith: "done",
       status: "answered",
@@ -300,63 +305,100 @@ async function ticking(runs: number) {
       steps: [],
       costUsd: usd(0),
     });
+    now += MINUTE;
     await store.append({ ...turn(elsewhere, `e${String(run)}`, "running") });
   }
-  return { store, thread, elsewhere };
+  return { store, thread, elsewhere, starts, tick: (): void => void (now += MINUTE) };
 }
 
 const seqsOf = async (store: Store, thread: string): Promise<number[]> =>
   (await store.statusHistory({ tenantId: "default", threadId: thread })).map(({ seq }) => seq);
 
 describe("#1689: the status history of a pruned thread", () => {
-  it("keeps four rows a kept Turn and never fewer than the minimum; the window is told by one function", () => {
-    expect(TRANSITIONS_PER_KEPT_TURN).toBe(4);
-    expect(MIN_KEPT_TRANSITIONS).toBe(64);
-    expect(keptTransitionsOf(1)).toBe(64);
-    expect(keptTransitionsOf(16)).toBe(64);
-    expect(keptTransitionsOf(17)).toBe(68);
-    expect(keptTransitionsOf(100)).toBe(400);
-  });
-
-  it("is cut to the window: the newest rows stay in order, the last one with them, another thread's history whole", async () => {
-    const { store, thread, elsewhere } = await ticking(50);
+  it("keeps every transition from the oldest kept Turn's start on, and the one before it: no window of its own", async () => {
+    const { store, thread, starts } = await ticking(50);
     const before = await seqsOf(store, thread);
     expect(before).toHaveLength(100);
 
-    await store.pruneThreadTurns("default", thread, 1);
+    await store.pruneThreadTurns("default", thread, 3);
 
+    // the kept Turns are runs 48 to 50: their rows start at seq 95 (run 48's `running`), the one before it is seq 94
     const kept = await seqsOf(store, thread);
-    expect(kept).toEqual(before.slice(-64));
-    expect(kept.at(-1)).toBe(100);
-    expect(await seqsOf(store, elsewhere)).toHaveLength(1);
+    expect(kept).toEqual(before.slice(93));
+    const history = await store.statusHistory({ tenantId: "default", threadId: thread });
+    const oldest = starts[47];
+    if (oldest === undefined) throw new Error("run 48");
+    expect(history[0]).toMatchObject({ seq: 94, toStatus: "finished" });
+    expect(history[1]?.at.getTime()).toBeGreaterThanOrEqual(oldest.getTime());
+    expect(history[0]?.at.getTime()).toBeLessThan(oldest.getTime());
   });
 
-  it("goes on from its last row after the cut: the next change is the next seq, from the status the last row ended in", async () => {
+  it("is cut further as fewer Turns are kept, with no constant: one Turn kept, its two rows and the one before", async () => {
     const { store, thread } = await ticking(50);
+
     await store.pruneThreadTurns("default", thread, 1);
+
+    expect(await seqsOf(store, thread)).toEqual([98, 99, 100]);
+  });
+
+  it("goes on from its last row: the next change is the next seq, from the status the last row ended in", async () => {
+    const { store, thread, tick } = await ticking(50);
+    await store.pruneThreadTurns("default", thread, 1);
+    tick();
 
     await store.append(turn(thread, "next", "running"));
 
     const history = await store.statusHistory({ tenantId: "default", threadId: thread });
     expect(history.at(-1)).toMatchObject({ seq: 101, fromStatus: "finished", toStatus: "running" });
-    expect(history).toHaveLength(65);
+    expect(history.map(({ seq }) => seq)).toEqual([98, 99, 100, 101]);
   });
 
-  it("is cut by the window of the Turns kept: more Turns kept, more rows kept", async () => {
-    const { store, thread } = await ticking(50);
+  it("an old Turn that stays (paused) keeps its time's rows: the window reaches back to it", async () => {
+    let now = Date.parse("2026-12-20T00:00:00.000Z");
+    const store = createSqliteTurnStore(":memory:", () => new Date(now));
+    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
+    await store.append(turn(thread, "stuck", "paused"));
+    for (let run = 1; run <= 5; run += 1) {
+      now += MINUTE;
+      const running = await store.append(turn(thread, `r${String(run)}`, "running"));
+      now += MINUTE;
+      await store.complete(running.id, {
+        replyWith: "done",
+        status: "answered",
+        stopReason: "",
+        route: [],
+        steps: [],
+        costUsd: usd(0),
+      });
+    }
+    const before = await seqsOf(store, thread);
 
-    await store.pruneThreadTurns("default", thread, 20);
+    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(4);
 
-    expect(await seqsOf(store, thread)).toHaveLength(80);
+    // the paused Turn is the oldest Turn kept and it started first: no row is older than it, none goes
+    expect(await tasksOf(store, thread)).toEqual(["stuck", "r5"]);
+    expect(await seqsOf(store, thread)).toEqual(before);
   });
 
-  it("is not touched while it is within the window, and a thread with no history is no matter", async () => {
-    const { store, thread } = await ticking(32);
+  it("is not touched when nothing is older than the oldest kept Turn, and a thread with no Turns or no history is no matter", async () => {
+    const { store, thread, elsewhere } = await ticking(3);
 
-    expect(await store.pruneThreadTurns("default", thread, 1)).toBeGreaterThan(0);
-    expect(await seqsOf(store, thread)).toHaveLength(64);
+    expect(await store.pruneThreadTurns("default", thread, 10)).toBe(0);
+    expect(await seqsOf(store, thread)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await seqsOf(store, elsewhere)).toHaveLength(1);
     const empty = await store.createThread({ workflow: "b", tenantId: "default" });
     expect(await store.pruneThreadTurns("default", empty, 1)).toBe(0);
     expect(await seqsOf(store, empty)).toEqual([]);
+  });
+
+  it("another thread's history is never cut by this one's prune", async () => {
+    const { store, thread, elsewhere } = await ticking(20);
+    await store.append({ ...turn(elsewhere, "more", "answered") });
+    const before = await seqsOf(store, elsewhere);
+
+    await store.pruneThreadTurns("default", thread, 1);
+
+    expect(before.length).toBeGreaterThan(1);
+    expect(await seqsOf(store, elsewhere)).toEqual(before);
   });
 });

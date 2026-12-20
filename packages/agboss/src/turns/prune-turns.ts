@@ -9,18 +9,21 @@ import type { TurnStore } from "./types.js";
 /**
  * The sliding window of an active thread (#1661): a thread that never goes idle (a symbol's, one bar a minute) is
  * never reached by the idle sweep, so its finished Turns are pruned where they are written. What hangs on a pruned Turn
- * goes with it (#1689): the pause answers of its run, and the thread's status history beyond the window of the Turns kept.
+ * goes with it (#1689): the pause answers of its run, and the thread's status history from before the oldest Turn kept — but the
+ * transition into the state the thread was in then.
  */
 
-/** How many status rows of a thread one kept Turn stands for: a run's `running` and its end, and the pauses and resumes between. */
-export const TRANSITIONS_PER_KEPT_TURN = 4;
+const Started = z.object({ created_at: z.string() });
 
-/** The fewest status rows a pruned thread keeps, whatever its window of Turns. */
-export const MIN_KEPT_TRANSITIONS = 64;
-
-/** The status rows a thread keeps beside `keepLatest` Turns; the newest one, which `seq` and `fromStatus` read from, is always among them. */
-export const keptTransitionsOf = (keepLatest: number): number =>
-  Math.max(keepLatest * TRANSITIONS_PER_KEPT_TURN, MIN_KEPT_TRANSITIONS);
+/** When the oldest Turn the thread still holds started; `undefined` when it holds none. */
+function oldestStart(db: DatabaseSync, tenantId: string, threadId: string): Date | undefined {
+  const row = db
+    .prepare(
+      "SELECT created_at FROM terns WHERE tenant_id = ? AND thread_id = ? ORDER BY rowid LIMIT 1",
+    )
+    .get(tenantId, threadId);
+  return row === undefined ? undefined : new Date(Started.parse(row).created_at);
+}
 
 /** The statuses of a Turn that ended: only these are ever removed; a `running`, `paused` or `queued` one is left. */
 const ENDED_STATUSES = ["answered", "failed", "cancelled", "stopped", "guarded"] as const;
@@ -121,8 +124,12 @@ export function pruneMethods(
         if (runId !== null && (await isPinned?.({ tenantId, rootExecutionId: runId }))) continue;
         total += await served(() => removed(db, tenantId, threadId, { seq, runId }));
       }
-      // the status history of an active thread grows by two rows a run: it keeps a window as the Turns do, never its last row
-      await served(() => log.trimmed({ tenantId, threadId }, keptTransitionsOf(keepLatest)));
+      // the status history of an active thread grows by two rows a run: it keeps what the Turns kept reach back to, and the
+      // transition into the state it was in then, so its last row is never removed
+      await served(() => {
+        const since = oldestStart(db, tenantId, threadId);
+        return since === undefined ? 0 : log.trimmed({ tenantId, threadId }, since);
+      });
       return total;
     },
   };
