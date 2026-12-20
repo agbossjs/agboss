@@ -27,16 +27,20 @@ vi.mock("../../src/files/model-file-transcriber-work.js", async (original) => {
 function tracedFrame(isRunning: boolean) {
   const specs: InternalSpanSpec[] = [];
   const usages: unknown[] = [];
-  const handle = {
-    setUsage: (usage: unknown) => void usages.push(usage),
+  const handle: SpanHandle = {
+    traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
+    traceHeaders: {},
+    setUsage: (usage) => void usages.push(usage),
     setOutput: () => undefined,
-  } as unknown as SpanHandle;
-  const tracing = {
-    span: (_frame: unknown, spec: InternalSpanSpec, work: (h: SpanHandle) => Promise<unknown>) => {
+  };
+  const tracing: SpanEmitter = {
+    span: (_frame, spec, work) => {
       specs.push(spec);
-      return isRunning ? work(handle) : Promise.resolve("not run");
+      // a span that does not run gives back what the caller's work would have (here: nothing it reads)
+      return isRunning ? work(handle) : Promise.resolve("not run" as never);
     },
-  } as unknown as SpanEmitter;
+    bind: (_trace, work) => work(),
+  };
   const base = testFrame();
   return { specs, usages, frame: { ...base, execution: { ...base.execution, tracing } } };
 }

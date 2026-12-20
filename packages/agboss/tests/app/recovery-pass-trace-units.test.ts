@@ -4,10 +4,10 @@
  * time.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppDeps } from "../../src/app/app-deps.js";
 import { recoveryPassOf } from "../../src/app/recovery-pass.js";
 import type { InterruptedRun } from "../../src/run/continue-agent.js";
 import type { Clock } from "../../src/infrastructure/clock.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 
 const mocks = vi.hoisted(() => ({
   treeResumeNow: vi.fn(),
@@ -38,14 +38,14 @@ const interrupted = {
 } as InterruptedRun;
 const signal = new AbortController().signal;
 const call = { signal } as never;
-const clockAt = (iso: string): Clock => ({ now: () => new Date(iso) }) as unknown as Clock;
+const clockAt = (iso: string): Clock => new VirtualClock(new Date(iso));
 
 function partsOf(deps: object, stored: unknown) {
   return {
     deps: {
       turns: { byIds: () => Promise.resolve([{ status: "running" }]) },
       ...deps,
-    } as unknown as AppDeps,
+    },
     paused: { find: () => Promise.resolve(stored) },
   } as never;
 }

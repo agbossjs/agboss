@@ -3,10 +3,10 @@
  * and derivations, a link added to an origin, a takeover's and a queued child's link, the trace a pass
  * runs in, and a step's frame trace out of the emitter's live span.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChildPlacement } from "../../src/flow/child-placement.js";
 import type { RemoteChildRun } from "../../src/flow/runtime/remote/remote-child-run.js";
-import type { Clock } from "../../src/infrastructure/clock.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import type { QueuedChildExecution } from "../../src/infrastructure/child-execution-queue.repository.js";
 import type { InboundMesh } from "../../src/mesh/inbound-mesh.js";
 import { traceOriginOfInbound } from "../../src/mesh/inbound-trace.js";
@@ -219,13 +219,12 @@ describe("emitterOf", () => {
 describe("claimedPassTraceOf", () => {
   const queuedAt = new Date("2026-12-01T10:00:00.000Z");
   const row = { queuedAt, placement: ChildPlacement.AnyWorker } as QueuedChildExecution;
-  const clock = { now: () => new Date("2026-12-01T10:00:07.000Z") } as unknown as Clock;
-  const run = (extra: Partial<RemoteChildRun>): RemoteChildRun =>
-    ({
-      initial: { child: { rootExecutionId: "root-1" } },
-      traceContext: { traceparent: VALID },
-      ...extra,
-    }) as unknown as RemoteChildRun;
+  const clock = new VirtualClock(new Date("2026-12-01T10:00:07.000Z"));
+  const run = (extra: Partial<RemoteChildRun>): Parameters<typeof claimedPassTraceOf>[0] => ({
+    initial: { child: { rootExecutionId: "root-1" } },
+    traceContext: { traceparent: VALID },
+    ...extra,
+  });
 
   it("runs in the launching step's trace, with the wait read on the worker's clock", () => {
     const pass = claimedPassTraceOf(run({}), row, clock);
@@ -241,12 +240,17 @@ describe("claimedPassTraceOf", () => {
   });
 
   it("reads the wait on the system clock when the worker gives none", () => {
-    const old = { ...row, queuedAt: new Date(Date.now() - 60_000) } as QueuedChildExecution;
-    const wait = claimedPassTraceOf(run({}), old, undefined).origin?.links?.[0]?.attributes?.[
-      "agboss.queue.wait_ms"
-    ];
-    expect(wait).toBeGreaterThanOrEqual(60_000);
-    expect(wait).toBeLessThan(120_000);
+    // the system clock is read through the (frozen) system time, so the wait is exact
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T10:01:00.000Z"));
+      const wait = claimedPassTraceOf(run({}), row, undefined).origin?.links?.[0]?.attributes?.[
+        "agboss.queue.wait_ms"
+      ];
+      expect(wait).toBe(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("follows its pauses, not the queue, when it is a resumed child", () => {

@@ -1,5 +1,6 @@
 import type { ChildPlacement } from "../flow/child-placement.js";
 import type { RemoteChildRun } from "../flow/runtime/remote/remote-child-run.js";
+import type { ChildIdentityRecord } from "../flow/runtime/child-records.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { QueuedChildExecution } from "../infrastructure/child-execution-queue.repository.js";
 import type { SpanEmitter } from "./internal-spans.js";
@@ -64,9 +65,14 @@ export const emitterOf = (deps: {
 }): { readonly tracing?: SpanEmitter } =>
   deps.tracing?.emitter === undefined ? {} : { tracing: deps.tracing.emitter };
 
+/** What the trace of a claimed child reads of its run: the launching step's context, its pauses, its tree's root. */
+type ClaimedRun = Pick<RemoteChildRun, "traceContext" | "resume" | "pauseLinks"> & {
+  readonly initial: { readonly child: Pick<ChildIdentityRecord, "rootExecutionId"> };
+};
+
 /** The trace a claimed queued child's steps run in: its launching step's (the worker's clock gives the wait), else its tree's. */
 export function claimedPassTraceOf(
-  run: RemoteChildRun,
+  run: ClaimedRun,
   row: QueuedChildExecution,
   clock: Clock | undefined,
 ): PassTrace {
