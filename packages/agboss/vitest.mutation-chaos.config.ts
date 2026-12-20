@@ -11,6 +11,9 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
-    include: ["tests/testing/chaos/verify-crash-recovery.test.ts"],
+    include: [
+      "tests/testing/chaos/verify-crash-recovery.test.ts",
+      "tests/testing/chaos/chaos-units.test.ts",
+    ],
   },
 });

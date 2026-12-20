@@ -41,7 +41,11 @@ export class SeamInterceptor {
   readonly gate = new SeamGate();
   readonly #arrivals = new Map<string, number>();
 
-  constructor(private readonly primary: string) {}
+  /** `instanceOf` tells the instance a call is made on: by default its execution's. */
+  constructor(
+    private readonly primary: string,
+    private readonly instanceOf: () => string = instanceOfCall,
+  ) {}
 
   /** The look at each instance a container creates. */
   patch(instance: unknown): void {
@@ -67,7 +71,7 @@ export class SeamInterceptor {
     kind: DiscoveredSeam["kind"],
     name: string,
   ): { seam: DiscoveredSeam; isPrimary: boolean } {
-    const instance = instanceOfCall();
+    const instance = this.instanceOf();
     const key = `${instance}|${kind}|${name}`;
     const occurrence = (this.#arrivals.get(key) ?? 0) + 1;
     this.#arrivals.set(key, occurrence);

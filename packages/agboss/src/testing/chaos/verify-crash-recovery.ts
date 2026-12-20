@@ -56,13 +56,13 @@ function seamsOf(
   options: VerifyCrashRecoveryOptions,
 ): readonly DiscoveredSeam[] {
   const all = baseline.run.interceptor.discovered;
-  const chosen =
-    options.seams === undefined ? all : all.filter((seam) => options.seams?.includes(seam.name));
+  const wanted = options.seams;
+  const chosen = wanted === undefined ? all : all.filter((seam) => wanted.includes(seam.name));
   if (chosen.length === 0 && options.allowZeroSeams !== true)
     throw new CrashRecoveryViolationError(
       "chaos.no-idempotency-seams",
-      {},
-      `the clean run reached ${String(all.length)} Idempotency seam(s)${options.seams === undefined ? "" : `, none of ${options.seams.join(", ")}`}: nothing would be verified — protect the effect with Idempotency.runOnce / sendOnce, or pass allowZeroSeams: true`,
+      undefined,
+      `the clean run reached ${String(all.length)} Idempotency seam(s)${wanted === undefined ? "" : `, none of ${wanted.join(", ")}`}: nothing would be verified — protect the effect with Idempotency.runOnce / sendOnce, or pass allowZeroSeams: true`,
     );
   return chosen;
 }

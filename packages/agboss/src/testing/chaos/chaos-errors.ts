@@ -22,10 +22,10 @@ export type CrashRecoveryCode =
 
 /** Where a violation was found: the seam and the phase it was held at. */
 export interface CrashRecoverySite {
-  /** The seam held; absent for the run as a whole. */
-  readonly seam?: DiscoveredSeam;
+  /** The seam held. */
+  readonly seam: DiscoveredSeam;
   /** The phase it was held at. */
-  readonly faultPhase?: SeamFaultPhase;
+  readonly faultPhase: SeamFaultPhase;
 }
 
 /** An invariant a takeover broke, at its seam and phase. */
@@ -36,16 +36,15 @@ export class CrashRecoveryViolationError extends Error {
   constructor(
     /** Which invariant. */
     readonly code: CrashRecoveryCode,
-    /** Where it broke. */
-    readonly site: CrashRecoverySite,
+    /** Where it broke; none for the run as a whole. */
+    readonly site: CrashRecoverySite | undefined,
     detail: string,
     cause?: unknown,
   ) {
-    const { seam, faultPhase } = site;
     const where =
-      seam === undefined
+      site === undefined
         ? ""
-        : ` at ${seam.kind} "${seam.name}" #${String(seam.occurrence)}${faultPhase === undefined ? "" : ` (${faultPhase})`}`;
+        : ` at ${site.seam.kind} "${site.seam.name}" #${String(site.seam.occurrence)} (${site.faultPhase})`;
     super(`[${code}]${where}: ${detail}`, causeOptionOf(cause));
   }
 }

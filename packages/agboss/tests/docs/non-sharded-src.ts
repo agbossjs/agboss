@@ -1418,6 +1418,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/contracts/**",
       "src/testing/create-app-with.ts",
       "src/testing/default-budgets.ts",
+      "src/testing/defined.ts",
       "src/testing/environment-hooks.ts",
       "src/testing/environment.ts",
       "src/testing/error-matcher.ts",

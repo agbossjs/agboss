@@ -7,12 +7,16 @@ import type {
   VerifyCrashRecoveryOptions,
 } from "../../../src/testing/chaos/chaos-types.js";
 import { verifyCrashRecovery } from "../../../src/testing/chaos/verify-crash-recovery.js";
+import { runScenario } from "../../../src/testing/chaos/chaos-scenario.js";
+import type { ArmedSeam } from "../../../src/testing/chaos/seam-gate.js";
+import { seconds } from "../../../src/units/index.js";
 import {
   ChaosShopApplication,
   chaosWorld,
   DeclineWorkflowStart,
   LookWorkflowStart,
   OrderWorkflowStart,
+  PauseWorkflowStart,
   resetChaosBugs,
   resetChaosWorld,
 } from "./fixtures/chaos-shop.application.js";
@@ -33,6 +37,7 @@ const optionsOf = (start: Class): VerifyCrashRecoveryOptions => ({
 const ORDER = optionsOf(OrderWorkflowStart);
 const DECLINE = optionsOf(DeclineWorkflowStart);
 const LOOK = optionsOf(LookWorkflowStart);
+const PAUSE = optionsOf(PauseWorkflowStart);
 
 /** The violation `work` rejects with. */
 async function violationOf(work: Promise<unknown>): Promise<CrashRecoveryViolationError> {
@@ -92,7 +97,7 @@ describe("verifyCrashRecovery sabotage", () => {
     const error = await violationOf(verifyCrashRecovery(ChaosShopApplication, ORDER));
     expect(error.code).toBe("chaos.duplicate-side-effect");
     expect(error.message).toMatch(/side effect "receipt:o-1" happened 2 times, 1 in the clean run/);
-    expect(error.site.seam?.name).toBe("charge");
+    expect(error.site?.seam.name).toBe("charge");
   });
 
   it("catches a reconcile that sends twice", async () => {
@@ -104,7 +109,7 @@ describe("verifyCrashRecovery sabotage", () => {
       }),
     );
     expect(error.code).toBe("chaos.duplicate-side-effect");
-    expect(error.site.faultPhase).toBe("after-send-before-complete-takeover");
+    expect(error.site?.faultPhase).toBe("after-send-before-complete-takeover");
     expect(error.message).toMatch(/sendOnce "charge" sent 2 times, 1 in the clean run/);
   });
 
@@ -113,7 +118,7 @@ describe("verifyCrashRecovery sabotage", () => {
     const error = await violationOf(verifyCrashRecovery(ChaosShopApplication, DECLINE));
     expect(error.code).toBe("chaos.duplicate-side-effect");
     expect(error.message).toMatch(/refund-mail:h-o-1/);
-    expect(error.site.seam?.name).toBe("release");
+    expect(error.site?.seam.name).toBe("release");
   });
 
   it("fails closed when no seam is reached", async () => {
@@ -124,5 +129,49 @@ describe("verifyCrashRecovery sabotage", () => {
       allowZeroSeams: true,
     });
     expect(allowed.scenariosRun).toBe(0);
+  });
+});
+
+describe("verifyCrashRecovery's choreography", () => {
+  const atReserve: ArmedSeam = {
+    seam: { kind: "runOnce", name: "reserve", occurrence: 1 },
+    phase: "after-fenced-write-zombie-takeover",
+  };
+  const elapsedOf = async (
+    options: VerifyCrashRecoveryOptions,
+    armed = atReserve,
+    wait?: number,
+  ) => {
+    const scenario = await runScenario(ChaosShopApplication, options, armed, wait);
+    const started = new Date("2026-01-05T09:00:00Z").getTime();
+    return scenario.run.environment.clock.now().getTime() - started;
+  };
+
+  it("moves the clock only until the other instance ended the tree", async () => {
+    expect(await elapsedOf(ORDER)).toBeLessThan(seconds(240));
+  });
+
+  it("moves it the whole takeover bound for a tree that rests at a pause, and checks it without an output", async () => {
+    expect(await elapsedOf(PAUSE)).toBe(seconds(240));
+    const report = await verifyCrashRecovery(ChaosShopApplication, PAUSE);
+    expect(report.baselineStatus).toBe("paused");
+    expect(report.baselineFinish).toBeUndefined();
+    expect(
+      report.scenarios.map((one) => [one.seam.name, one.zombieFenced, one.outputMatchesBaseline]),
+    ).toEqual([["reserve", true, false]]);
+  });
+
+  it("fails a seam the primary never reached", async () => {
+    const second = { ...atReserve, seam: { ...atReserve.seam, occurrence: 2 } };
+    await expect(runScenario(ChaosShopApplication, ORDER, second)).rejects.toThrow(
+      '[chaos.seam-not-reached] at runOnce "reserve" #2 (after-fenced-write-zombie-takeover): the primary\'s execution ended before it reached the seam',
+    );
+    const stuck: VerifyCrashRecoveryOptions = {
+      setup,
+      execute: () => new Promise<never>(() => undefined),
+    };
+    await expect(runScenario(ChaosShopApplication, stuck, atReserve, 50)).rejects.toThrow(
+      "the primary never reached the seam within 50 ms of real time",
+    );
   });
 });

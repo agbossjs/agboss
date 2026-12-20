@@ -3,7 +3,7 @@ import type { Class } from "../../components/injection.js";
 import { seconds } from "../../units/index.js";
 import { withTestNetwork } from "../network-guard.js";
 import { CrashRecoveryViolationError } from "./chaos-errors.js";
-import { openRun, settle, until, type ChaosRun } from "./chaos-run.js";
+import { openRun, REAL_WAIT, settle, until, type ChaosRun } from "./chaos-run.js";
 import type { VerifyCrashRecoveryOptions } from "./chaos-types.js";
 import type { ArmedSeam } from "./seam-gate.js";
 
@@ -32,9 +32,7 @@ const TAKEOVER_STEPS = 24;
 /** Whether the zombie was refused: its lease lost or a write fenced. */
 export const isFenced = (error: unknown): boolean =>
   error instanceof ExecutionLeaseLostError ||
-  (typeof error === "object" &&
-    error !== null &&
-    (error as { readonly code?: unknown }).code === "execution.fenced");
+  (error as { readonly code?: unknown } | undefined)?.code === "execution.fenced";
 
 /** Moves the clock until the other instance ended the tree (or the steps ran out). */
 async function takeOver(run: ChaosRun): Promise<void> {
@@ -50,6 +48,7 @@ export async function runScenario(
   application: Class,
   options: VerifyCrashRecoveryOptions,
   armed: ArmedSeam,
+  realWait = REAL_WAIT,
 ): Promise<ScenarioRun> {
   const run = await openRun(application, options);
   run.interceptor.arm(armed);
@@ -65,11 +64,11 @@ export async function runScenario(
       void call.finally(() => {
         zombie.isSettled = true;
       });
-      if (!(await until(() => run.interceptor.gate.isReached || zombie.isSettled)))
+      if (!(await until(() => run.interceptor.gate.isReached || zombie.isSettled, realWait)))
         throw new CrashRecoveryViolationError(
           "chaos.seam-not-reached",
           { seam: armed.seam, faultPhase: armed.phase },
-          "the primary never reached the seam within 10 s of real time",
+          `the primary never reached the seam within ${String(realWait)} ms of real time`,
         );
       if (!run.interceptor.gate.isReached)
         throw new CrashRecoveryViolationError(
@@ -82,7 +81,7 @@ export async function runScenario(
       // thaw first, then settle the zombie's end: its late writes are exercised before anything is read
       run.interceptor.gate.release();
       run.leases.thaw(run.apps[0]);
-      await until(() => zombie.isSettled);
+      await until(() => zombie.isSettled, realWait);
       await settle();
     });
     return { run, zombie };

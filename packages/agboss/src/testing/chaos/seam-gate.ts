@@ -1,4 +1,4 @@
-import type { HeldStoreState } from "../faults/held-stores.js";
+import { heldStoreState, type HeldStoreState } from "../faults/held-stores.js";
 import { HoldPhase, HoldPoints } from "../faults/hold-points.js";
 import { StoreHoldPoint } from "../faults/store-points.js";
 import { StoreOutage } from "../faults/store-outage.js";
@@ -29,10 +29,9 @@ const sendHoldOf = (phase: SeamFaultPhase) =>
 export class SeamGate {
   /** The hold points, history and outage of this scenario's held store: apart from any other test's. */
   readonly state: HeldStoreState = {
+    ...heldStoreState,
     points: new HoldPoints(),
     recorders: new Set(),
-    process: "verify-crash-recovery",
-    instanceId: "",
     outage: new StoreOutage(),
   };
   #armed: ArmedSeam | undefined;
@@ -66,12 +65,9 @@ export class SeamGate {
     if (armed?.seam.kind !== "sendOnce" || !isSame(armed.seam, seam)) return;
     this.#armed = undefined;
     const { points } = this.state;
-    const stop = points.onHeld((operation) => {
+    const stop = points.onHeld(() => {
       stop();
       this.#isReached = true;
-      this.#release = () => {
-        points.release(operation.holdId);
-      };
     });
     points.arm(sendHoldOf(armed.phase));
   }

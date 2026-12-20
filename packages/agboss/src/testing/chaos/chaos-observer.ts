@@ -1,15 +1,12 @@
 import type { ExecutionEndEvent, ExecutionErrorEvent } from "../../core/observability.js";
 import { CompensationStatus } from "../../flow/compensation.js";
 import type { CompensationEndEvent } from "../../flow/observers/compensation-events.js";
-import type {
-  ExecutionLeaseTakeoverEvent,
-  StepHandedOverEvent,
-} from "../../flow/observers/audit-log.js";
+import type { ExecutionLeaseTakeoverEvent } from "../../flow/observers/audit-log.js";
 
 /**
  * What one run told its observers (#1623), on both instances: the public account the crash-recovery
  * invariants are checked on — the root's end (its finish and output, masked as observers read them),
- * its failure, each takeover of a lease and its tokens, each step handed over, each undo that ended.
+ * its failure, each takeover of a lease and its tokens, each undo that ended.
  */
 
 /** A root execution's end: where, and with what. */
@@ -22,7 +19,6 @@ export class ChaosObserver {
   readonly ends: RootEnd[] = [];
   readonly failures: Error[] = [];
   readonly takeovers: ExecutionLeaseTakeoverEvent[] = [];
-  readonly handedOver: StepHandedOverEvent[] = [];
   /** Undos that compensated, by the undone step's key. */
   readonly undone = new Map<string, number>();
 
@@ -37,10 +33,6 @@ export class ChaosObserver {
 
   onExecutionLeaseTakeover(event: ExecutionLeaseTakeoverEvent): void {
     this.takeovers.push(event);
-  }
-
-  onStepHandedOver(event: StepHandedOverEvent): void {
-    this.handedOver.push(event);
   }
 
   onCompensationEnd(event: CompensationEndEvent): void {

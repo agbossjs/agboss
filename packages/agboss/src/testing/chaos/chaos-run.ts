@@ -65,20 +65,28 @@ export async function openRun(
   return { environment, apps, leases, context, interceptor, observer, sideEffects };
 }
 
+/** One turn of the event loop. */
+const nextTurn = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+/** The turns `settle` lets pass: enough for what a moved clock set off to run. */
+const SETTLE_TURNS = Array.from({ length: 50 });
+
 /** Lets pending callbacks run, no clock involved. */
-export async function settle(): Promise<void> {
-  for (let tick = 0; tick < 50; tick += 1) await new Promise((resolve) => setImmediate(resolve));
-}
+export const settle = (): Promise<void> =>
+  SETTLE_TURNS.reduce<Promise<void>>((done) => done.then(nextTurn), Promise.resolve());
 
 /** How long a run waits, in real time, for work that needs no clock (the hold, the zombie's end). */
-const REAL_WAIT = 10_000;
+export const REAL_WAIT = 10_000;
 
-/** Waits one turn at a time until `isMet()`, bounded in real time; whether it was met. */
-export async function until(isMet: () => boolean): Promise<boolean> {
-  const deadline = systemClock.monotonicNow() + REAL_WAIT;
+/** Waits one turn at a time until `isMet()`, at most `wait` ms of real time; whether it was met. */
+export async function until(isMet: () => boolean, wait = REAL_WAIT): Promise<boolean> {
+  const deadline = systemClock.monotonicNow() + wait;
   while (!isMet()) {
     if (systemClock.monotonicNow() > deadline) return false;
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
   }
   return true;
 }

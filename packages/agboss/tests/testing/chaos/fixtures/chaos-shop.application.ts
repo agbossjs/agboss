@@ -1,6 +1,8 @@
 import { KeyText } from "../../../../src/dto/index.js";
 import {
   Action,
+  ExternalTask,
+  PauseRespondent,
   Idempotency,
   OutboundRecovery,
   Reconciliation,
@@ -278,10 +280,73 @@ export class LookWorkflowStart {}
 })
 export class LookWorkflow {}
 
+export class QuestionDto {
+  @KeyText() question!: string;
+}
+
+export class ReplyDto {
+  @KeyText() reply!: string;
+}
+
+/** Asks the owner after the reservation: the tree rests there, on either instance. */
+@ExternalTask({
+  name: "chaos-confirm-external-task",
+  description: "Asks the owner to confirm",
+  input: QuestionDto,
+  output: ReplyDto,
+  respondent: PauseRespondent.Owner,
+  timeout: hours(1),
+})
+export class ChaosConfirmExternalTask {}
+
+@Action({
+  ...step,
+  effect: "read-only",
+  deps: [],
+  name: "chaos-ask-action",
+  description: "Writes the question",
+  input: { reservation: ReservationDto },
+  output: QuestionDto,
+})
+export class AskAction {
+  execute(input: { readonly reservation: ReservationDto }): Promise<QuestionDto> {
+    return Promise.resolve({ question: input.reservation.reservationId });
+  }
+}
+
+@WorkflowStart({
+  name: "chaos-pause-workflow-start",
+  description: "An order to confirm",
+  input: OrderDto,
+})
+export class PauseWorkflowStart {}
+
+@WorkflowFinish({
+  name: "chaos-confirmed-workflow-finish",
+  description: "Confirmed",
+  output: ReplyDto,
+})
+export class ConfirmedWorkflowFinish {}
+
+@Workflow({
+  name: "chaos-pause-workflow",
+  version: "1.0.0",
+  runTtl: days(7),
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(PauseWorkflowStart)
+      .toAction(ReserveOrderAction)
+      .toAction(AskAction)
+      .toExternalTask(ChaosConfirmExternalTask)
+      .toFinish(ConfirmedWorkflowFinish),
+  ],
+})
+export class PauseWorkflow {}
+
 @Application({
   name: "chaos-shop-application",
   version: "1.0.0",
-  workflows: [OrderWorkflow, DeclineWorkflow, LookWorkflow],
+  workflows: [OrderWorkflow, DeclineWorkflow, LookWorkflow, PauseWorkflow],
   budgets: TEST_BUDGETS,
 })
 export class ChaosShopApplication {}

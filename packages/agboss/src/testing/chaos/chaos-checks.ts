@@ -4,7 +4,7 @@ import type { ChaosRun } from "./chaos-run.js";
 import { isFenced, type ScenarioRun } from "./chaos-scenario.js";
 import type { RecoveredOutput, SeamFaultReport } from "./chaos-types.js";
 import type { ArmedSeam } from "./seam-gate.js";
-import type { SeamCounts } from "./seam-interceptor.js";
+import { defined } from "../defined.js";
 
 /**
  * The invariants of one scenario (#1623), against the clean run: effects once (each seam's
@@ -83,12 +83,14 @@ function checkEnd(
         : `the tree failed after the takeover: ${failure.message}`,
     );
   }
+  // a finished clean run told its end
+  const expected = defined(baseline.output);
   const recovered = { status: ExecutionStatus.Finished, ...end };
-  if (JSON.stringify(recovered) !== JSON.stringify(baseline.output))
+  if (JSON.stringify(recovered) !== JSON.stringify(expected))
     fail(
       site,
       "chaos.output-mismatch",
-      `the recovered run ended at ${end.finish}, the clean run at ${baseline.output?.finish ?? "none"} (or with another output)`,
+      `the recovered run ended at ${end.finish} with ${JSON.stringify(end.output)}, the clean run at ${expected.finish} with ${JSON.stringify(expected.output)}`,
     );
   return recovered;
 }
@@ -103,17 +105,16 @@ function checkZombie(scenario: ScenarioRun, site: CrashRecoverySite): void {
   }
 }
 
-const NO_COUNTS: SeamCounts = { executes: 0, sends: 0, reconciles: 0, isLookup: false };
-
-/** The scenario's report from its counts and its takeover. */
+/** The scenario's report from its counts and its takeover (both there: its seam was reached, its tree taken over). */
 function reportOf(run: ChaosRun, armed: ArmedSeam, isMatched: boolean): SeamFaultReport {
-  const [takeover] = run.observer.takeovers;
-  const counts = run.interceptor.counts.get(armed.seam.name) ?? NO_COUNTS;
+  const takeover = defined(run.observer.takeovers[0]);
+  const counts = defined(run.interceptor.counts.get(armed.seam.name));
   return {
     seam: armed.seam,
     faultPhase: armed.phase,
-    primaryToken: takeover?.previousToken ?? 0,
-    takeoverToken: takeover?.token ?? 0,
+    // a store that does not say the previous holder's token reads as 0
+    primaryToken: takeover.previousToken ?? 0,
+    takeoverToken: takeover.token,
     executeCallCount: armed.seam.kind === "runOnce" ? counts.executes : counts.sends,
     reconcileCallCount: counts.reconciles,
     zombieFenced: true,
