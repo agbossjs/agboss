@@ -304,7 +304,9 @@ describe("#1618 AC1: the conversation, block by block", () => {
         tool_calls: [{ name: "a", args: {}, type: "tool_call" }],
       }),
     ).toContain("a tool call without an id");
-    expect(conversationOf([{ type: "ai", content: "x" } as unknown as BaseMessage], "p")).toEqual({
+    // a message as plain data, not an instance of its class
+    const plain: unknown = { type: "ai", content: "x" };
+    expect(conversationOf([plain as BaseMessage], "p")).toEqual({
       system: [],
       messages: [{ role: "assistant", content: [{ text: "x" }] }],
     });
