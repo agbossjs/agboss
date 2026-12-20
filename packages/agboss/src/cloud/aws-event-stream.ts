@@ -192,37 +192,23 @@ export class AwsEventStreamDecoder {
   /** The length of the frame the held bytes begin; endless (never whole yet) while its prelude is not whole. */
   #frameLength(): number {
     if (this.#total === undefined && this.#length >= PRELUDE_BYTES)
-      this.#total = lengthOf(this.#joined(PRELUDE_BYTES).bytes);
+      this.#total = lengthOf(this.#joined(PRELUDE_BYTES));
     return this.#total ?? Number.POSITIVE_INFINITY;
   }
 
   /**
-   * The first `count` bytes held, joined in one copy; how many chunks they reach into, and how much of the last
-   * of them they use. The loop runs over the chunks held, so it ends whatever its body does.
+   * The first `count` bytes held, joined in one copy: the chunks held never run past the frame (or the prelude)
+   * being read — a push takes each frame it completes — and the join stops at `count`.
    */
-  #joined(count: number): {
-    readonly bytes: Uint8Array;
-    readonly reached: number;
-    readonly used: number;
-  } {
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    let used = 0;
-    for (const chunk of this.#chunks) {
-      // Stryker disable next-line ConditionalExpression: equivalent: a push takes every frame it completes, so the chunks held end within the bytes asked for and the loop never runs past them
-      if (size === count) break;
-      used = Math.min(chunk.byteLength, count - size);
-      parts.push(chunk.subarray(0, used));
-      size += used;
-    }
-    return { bytes: Buffer.concat(parts, count), reached: parts.length, used };
+  #joined(count: number): Uint8Array {
+    return Buffer.concat(this.#chunks, count);
   }
 
-  /** The `total` bytes of the frame that is whole, taken off what is held (the rest of its last chunk is kept). */
+  /** The `total` bytes of the frame that is whole, taken off what is held: the rest is the end of the last chunk. */
   #take(total: number): Uint8Array {
-    const { bytes, reached, used } = this.#joined(total);
-    const last = this.#chunks[reached - 1] ?? EMPTY;
-    this.#chunks = [last.subarray(used), ...this.#chunks.slice(reached)];
+    const bytes = this.#joined(total);
+    const last = this.#chunks.at(-1) ?? EMPTY;
+    this.#chunks = [last.subarray(last.byteLength - (this.#length - total))];
     this.#length -= total;
     this.#total = undefined;
     return bytes;
