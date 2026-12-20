@@ -11445,13 +11445,20 @@ export interface TenantIdOption {
 }
 
 // @public
-export type TenantListArgs<TApp, TQuery extends object = object> = HasTenantContext<TApp> extends false ? [query?: TQuery & {
-    readonly tenantId?: string;
-}] : [query: TQuery & TenantListScope];
+export type TenantListArgs<TApp, TQuery extends object = object> = HasTenantContext<TApp> extends false ? [query?: TQuery & TenantOptionalListScope] : [query: TQuery & TenantListScope];
 
 // @public
 export type TenantListScope = {
     readonly tenantId: string;
+    readonly allTenants?: never;
+} | {
+    readonly allTenants: true;
+    readonly tenantId?: never;
+};
+
+// @public
+export type TenantOptionalListScope = {
+    readonly tenantId?: string;
     readonly allTenants?: never;
 } | {
     readonly allTenants: true;

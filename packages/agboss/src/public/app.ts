@@ -111,6 +111,7 @@ export type {
   TenantIdOption,
   TenantListArgs,
   TenantListScope,
+  TenantOptionalListScope,
   TenantPointArgs,
   TenantRequestArgs,
 } from "../app/tenant-args.js";

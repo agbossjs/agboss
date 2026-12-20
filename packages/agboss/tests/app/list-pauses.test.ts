@@ -373,7 +373,7 @@ describe("#943 AC1: listing pauses", () => {
     await open(app, openFlow as never, "b1", "tenant-b");
 
     const own = (await app.listPauses()).items.map((one) => one.threadId);
-    const all = await allOf(app, { allTenants: true, limit: 2 } as never);
+    const all = await allOf(app, { allTenants: true, limit: 2 });
 
     expect(own).toEqual(["t-default-d1"]);
     expect(all.map((one) => one.threadId)).toEqual([
@@ -382,9 +382,22 @@ describe("#943 AC1: listing pauses", () => {
       "t-tenant-b-b1",
     ]);
     expect(all.map((one) => one.tenantId)).toEqual(["default", "tenant-a", "tenant-b"]);
-    const first = await app.listPauses({ allTenants: true, limit: 2 } as never);
+    const first = await app.listPauses({ allTenants: true, limit: 2 });
     expect(first.items).toHaveLength(2);
     expect(first.nextCursor).toBeDefined();
+  });
+
+  test("#1690: allTenants is typed on TestApp.listPauses and returns the pauses of two tenants", async ({
+    app,
+  }) => {
+    await open(app, openFlow as never, "a1", "tenant-a");
+    await open(app, openFlow as never, "b1", "tenant-b");
+
+    const everyone = await app.listPauses({ allTenants: true });
+    const onlyA = await app.listPauses({ tenantId: "tenant-a" });
+
+    expect(everyone.items.map((one) => one.tenantId).sort()).toEqual(["tenant-a", "tenant-b"]);
+    expect(onlyA.items.map((one) => one.tenantId)).toEqual(["tenant-a"]);
   });
 
   test("#1307e: assignee, externalRef, target as a class and expiringBefore as a text filter the page", async ({
@@ -580,7 +593,7 @@ describe("#943 AC1: listing pauses", () => {
     );
     for (const other of [
       { tenantId: "tenant-b" },
-      { allTenants: true },
+      { allTenants: true as const },
       { tenantId: "tenant-a", assignee: "ann" },
       { tenantId: "tenant-a", status: PauseStatus.Taken },
       { tenantId: "tenant-a", expiringBefore: "2030-01-01T00:00:00Z" },

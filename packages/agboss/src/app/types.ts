@@ -418,6 +418,7 @@ export interface App<TApp = unknown> extends AppCommands<TApp> {
    * there. Its `ask` is masked by its workflow's observability policies. An application that
    * declares a `tenantContext` needs `{ tenantId }` or `{ allTenants: true }`, else it rejects with
    * `ValidationError.TenantRequired`; another tenant's pauses are never listed without `allTenants`.
+   * Without a `tenantContext`, `{ allTenants: true }` lists every tenant's too (#1690), never together with a `tenantId`.
    * An invalid query is a `ValidationError.DtoInvalid` (`PausesQuery`).
    */
   listPauses(...query: TenantListArgs<TApp, PausesQuery>): Promise<Page<ListedPause>>;

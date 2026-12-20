@@ -80,6 +80,19 @@ describe("TenantListArgs (#1324e)", () => {
     list({ tenantId: "t1" });
   });
 
+  it("takes one optional tenantId or allTenants: true, never both, without a tenantContext (#1690)", () => {
+    const list = (..._args: TenantListArgs<Plain, Query>): void => undefined;
+    list();
+    list({ limit: 5 });
+    list({ tenantId: "t1", limit: 5 });
+    list({ allTenants: true });
+    list({ allTenants: true, limit: 5 });
+    // @ts-expect-error both at once
+    list({ tenantId: "t1", allTenants: true });
+    // @ts-expect-error allTenants is only ever true
+    list({ allTenants: false });
+  });
+
   it("takes one tenantId or allTenants: true, never both, with a tenantContext", () => {
     const list = (..._args: TenantListArgs<Tenanted, Query>): void => undefined;
     // @ts-expect-error the listing needs a scope

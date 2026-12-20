@@ -85,6 +85,26 @@ describe("AC5: simulates cards, replies, calendar reminders, reassignments", () 
   );
 
   simulated(
+    "#1690: a card of another tenant is answered as that tenant's pause, found through one allTenants listing",
+    async ({ app, channelSimulator }) => {
+      await execute(
+        app,
+        DeskOrderStart,
+        { orderId: "o-9" },
+        { threadId: "thread-o-9", tenant: { tenantId: "tenant-b" } },
+      );
+      const card = channelSimulator.openCardFor(DeskExternalTask);
+      const listed = await app.listPauses({ allTenants: true, pauseId: card.pauseId });
+
+      expect(listed.items.map((item) => item.tenantId)).toEqual(["tenant-b"]);
+      const done = await channelSimulator.decide(card, { approved: true }, lead);
+
+      expect(done.output).toEqual({ status: "o-9: approved" });
+      expect(channelSimulator.cards[0]).toMatchObject({ open: false, status: "answered" });
+    },
+  );
+
+  simulated(
     "AC5: the simulated channel keeps the real @Channel's metadata and none of its deps",
     async ({ app }) => {
       await app.ready();
