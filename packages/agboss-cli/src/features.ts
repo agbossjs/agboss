@@ -10,30 +10,29 @@ import { featureVersionsOf, refSources, treeSources } from "./features/feature-v
  * from the source: nothing is loaded or run, no model is called.
  */
 
-const COMMAND = "features";
-
 /** The `<ref>` of `agboss features diff <ref>`; a usage error for anything else. */
 function refOf(positionals: readonly string[]): string {
-  const [subcommand, ref] = positionals;
-  if (subcommand !== "diff")
-    throw usageError(COMMAND, "usage.missing-argument", 'expected "agboss features diff <ref>"');
+  // the parser has refused a missing or unknown subcommand: `diff` it is
+  const [, ref] = positionals;
   if (ref === undefined || ref === "")
-    throw usageError(COMMAND, "usage.missing-argument", "agboss features diff needs a <ref>");
+    throw usageError("features", "usage.missing-argument", "agboss features diff needs a <ref>");
   return ref;
 }
 
 /** The problems that stop a definition being read as data, as the one failure the command ends with. */
-const notLiteral = (
+function notLiteral(
   problems: readonly { file: string; line: number; message: string }[],
-): CliError =>
-  new CliError(
+): CliError {
+  const shown = problems
+    .slice(0, 3)
+    .map((one) => `${one.file}:${String(one.line)} ${one.message}`)
+    .join("; ");
+  return new CliError(
     "language",
     "feature-set.not-literal",
-    `${String(problems.length)} feature definition(s) are not literal data: ${problems
-      .slice(0, 3)
-      .map((one) => `${one.file}:${String(one.line)} ${one.message}`)
-      .join("; ")}`,
+    `${String(problems.length)} feature definition(s) are not literal data: ${shown}`,
   );
+}
 
 function run(context: CommandContext): CommandOutcome {
   const ref = refOf(context.positionals);

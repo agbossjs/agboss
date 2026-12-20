@@ -1,3 +1,4 @@
+import { present } from "../analysis/present.js";
 import { featuresDefinedIn } from "../analysis/feature-literals.js";
 import type { CheckProblem } from "./check-problems.js";
 import type { ComponentSource } from "./component-source.js";
@@ -12,16 +13,14 @@ export function featureProblems(source: ComponentSource | undefined): CheckProbl
   const { project, reached, shown } = source;
   return project.files
     .filter((file) => reached.has(file))
-    .flatMap((file) => {
-      const found = project.sourceFile(file);
-      if (!found?.text.includes("defineFeatures")) return [];
-      return featuresDefinedIn(found).flatMap((defined) =>
+    .flatMap((file) =>
+      featuresDefinedIn(present(project.sourceFile(file))).flatMap((defined) =>
         defined.problems.map((problem) => ({
           file: shown(file),
           line: problem.line,
           code: "feature-set.not-literal",
           message: `${problem.message} — a defineFeatures call is literal data only (no environment, IO or computed text at import)`,
         })),
-      );
-    });
+      ),
+    );
 }

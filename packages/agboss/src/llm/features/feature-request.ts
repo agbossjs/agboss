@@ -1,3 +1,4 @@
+import { definedOf } from "../../infrastructure/clock.js";
 import { DecisionError } from "../../core/error-families/decision-errors.js";
 import type { DecisionOutcome } from "../decision-response.js";
 import type {
@@ -56,29 +57,27 @@ export function questionsOf(request: AskedDecision): DecisionRequest {
       message: "[feature-set.not-a-set] features is a FeatureSet: defineFeatures({ features })",
     });
   }
-  return {
-    state,
-    questions: features.questions,
-    featureHashes: features.hashes,
-    featureSet: { name: features.name, hash: features.hash, origin: features.origin },
-  };
+  const { name, hash, origin, hashes } = features;
+  return { state, questions: features.questions, featureSet: { name, hash, origin, hashes } };
 }
 
 /** What the model read of a request, with the versions of the features it asks put back (the masking never saw them). */
 export const featuresKept = (read: DecisionRequest, resolved: DecisionRequest): DecisionRequest =>
-  resolved.featureHashes === undefined || resolved.featureSet === undefined
-    ? read
-    : { ...read, featureHashes: resolved.featureHashes, featureSet: resolved.featureSet };
+  resolved.featureSet === undefined ? read : { ...read, featureSet: resolved.featureSet };
 
 /** The outcome with the call's `decision` (what the step's record keeps, #1703): each answered feature's version beside its answer. */
 export function withFeatureAnswers(
   outcome: DecisionOutcome,
   request: DecisionRequest,
 ): DecisionOutcome {
-  const { featureHashes: hashes, featureSet } = request;
-  if (hashes === undefined || featureSet === undefined) return outcome;
+  const { featureSet } = request;
+  if (featureSet === undefined) return outcome;
+  // the questions were the set's, and a validated outcome answers each of them: every answered id has its version
   const answers = Object.fromEntries(
-    Object.entries(outcome.answers).map(([id, answer]) => [id, { hash: hashes[id] ?? "", answer }]),
+    Object.entries(outcome.answers).map(([id, answer]) => [
+      id,
+      { hash: definedOf(featureSet.hashes[id], "an answered feature has its version"), answer },
+    ]),
   );
   const decision = {
     set: featureSet.name ?? `set:${featureSet.hash.slice(0, 12)}`,

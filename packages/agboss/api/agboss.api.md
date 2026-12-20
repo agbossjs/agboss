@@ -2735,12 +2735,12 @@ export interface DecisionRecord {
 
 // @public
 export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions> {
-    readonly featureHashes?: FeatureHashes;
     readonly features?: undefined;
     readonly featureSet?: {
         readonly name: string | undefined;
         readonly hash: string;
         readonly origin: string;
+        readonly hashes: FeatureHashes;
     };
     // (undocumented)
     readonly questions: Q;
@@ -4374,6 +4374,16 @@ export interface FeatureChanges {
 }
 
 // @public
+export interface FeatureEntry {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly placement: FeaturePlacement;
+    // (undocumented)
+    readonly question: DecisionQuestion;
+}
+
+// @public
 export type FeatureHashes = Readonly<Record<string, string>>;
 
 // @public
@@ -4409,10 +4419,11 @@ export interface FeatureRequest<S extends FeatureSet = FeatureSet> {
 
 // @public
 export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
-    constructor(questions: F, placed: ReadonlyMap<string, FeaturePlacement>, from?: {
+    constructor(entries: readonly FeatureEntry[], from?: {
         readonly name?: string | undefined;
         readonly origin?: string;
     });
+    entries(): readonly FeatureEntry[];
     readonly hash: string;
     readonly hashes: FeatureHashes;
     get ids(): readonly string[];
@@ -13493,6 +13504,9 @@ export interface ZlibCodecOptions {
 // src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "ids".
 // src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "group".
 // src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "tags".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "id".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "question".
+// src/llm/features/feature-set.ts - (ae-undocumented) Missing documentation for "placement".
 // src/logging/json-logger.ts - (ae-undocumented) Missing documentation for "write".
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "timestamp".
 // src/logging/otel-logs.ts - (ae-undocumented) Missing documentation for "observedTimestamp".

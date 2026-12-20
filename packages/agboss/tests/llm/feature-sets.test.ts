@@ -3,6 +3,7 @@
  * subsets of it (AC4). A feature's version is a content hash; its group and tags are not in it.
  */
 import { describe, expect, it } from "vitest";
+import { DecisionError } from "../../src/core/error-families/decision-errors.js";
 import {
   Decision,
   type BooleanAnswer,
@@ -179,5 +180,100 @@ describe("#1703 AC4: a caller asks a part of the set", () => {
 
   it("AC4: a pick that finds none is an empty set (a decision refuses it: no question)", () => {
     expect(all.pick({ groups: ["none"] }).questions).toEqual({});
+  });
+});
+
+describe("#1703 AC1: the refusals of a catalog say exactly what is wrong", () => {
+  const refused = (make: () => unknown): DecisionError.InvalidRequest => {
+    try {
+      make();
+    } catch (error) {
+      expect(error).toBeInstanceOf(DecisionError.InvalidRequest);
+      return error as DecisionError.InvalidRequest;
+    }
+    throw new Error("nothing was refused");
+  };
+
+  it("AC1: an empty set, an empty join, a duplicate in a join", () => {
+    expect(refused(() => defineFeatures({ features: {} })).message).toBe(
+      "[feature-set.invalid] a feature set needs at least one feature",
+    );
+    expect(refused(() => joinFeatures()).message).toBe(
+      "[feature-set.invalid] a feature set needs at least one feature",
+    );
+    expect(refused(() => joinFeatures(tone, tone)).message).toBe(
+      '[feature-set.invalid] feature "angry" is in two sets',
+    );
+  });
+
+  it("AC1: every bad id is named, quoted, joined by a comma and a space", () => {
+    expect(
+      refused(() =>
+        defineFeatures({
+          features: {
+            "a b": Decision.boolean("x"),
+            ok: Decision.boolean("y"),
+            "c.d": Decision.boolean("z"),
+          },
+        }),
+      ).message,
+    ).toBe('[feature-set.invalid] feature ids are letters, digits, "_" and "-": "a b", "c.d"');
+  });
+});
+
+describe("#1703 AC1/AC4: what a set keeps of how it was made", () => {
+  it("AC1: a set without tags has none, and a group-less feature has no group", () => {
+    const plain = defineFeatures({ features: { x: Decision.boolean("x?") } });
+
+    expect(plain.placementOf("x")).toEqual({ group: undefined, tags: [] });
+    expect(plain.pick({ groups: ["any"] }).ids).toEqual([]);
+    expect(plain.pick({ tags: ["any"] }).ids).toEqual([]);
+  });
+
+  it("AC1: the tags are copied: changing the option's array later moves nothing", () => {
+    const tags = ["t"];
+    const set = defineFeatures({ tags, features: { x: Decision.boolean("x?") } });
+    tags.push("u");
+
+    expect(set.placementOf("x")?.tags).toEqual(["t"]);
+  });
+
+  it("AC2: a name is kept by the set and by its picks; a pick keeps the origin version, a join is its own", () => {
+    const named = defineFeatures({
+      name: "tone",
+      features: { a: Decision.boolean("a?"), b: Decision.boolean("b?") },
+    });
+    const part = named.pick({ ids: ["a"] });
+
+    expect(named.name).toBe("tone");
+    expect(named.origin).toBe(named.hash);
+    expect(part.name).toBe("tone");
+    expect(part.origin).toBe(named.hash);
+    expect(part.hash).not.toBe(named.hash);
+    expect(part.pick({ ids: ["a"] }).origin).toBe(named.hash);
+    const joined = joinFeatures(named, intent);
+    expect(joined.name).toBeUndefined();
+    expect(joined.origin).toBe(joined.hash);
+    expect(tone.name).toBeUndefined();
+  });
+
+  it("AC4: groups and tags pick by any of them, a feature with another group or no tag matching is left out", () => {
+    const all = joinFeatures(tone, intent);
+
+    expect(all.pick({ groups: ["intent", "nope"] }).ids).toEqual(["refund"]);
+    expect(all.pick({ tags: ["safety", "nope"] }).ids).toEqual(["angry", "topic", "urgency"]);
+    expect(all.pick({ tags: ["nope"] }).ids).toEqual([]);
+    expect(all.pick({}).ids).toEqual(all.ids);
+  });
+
+  it("AC2: the diff lists ids sorted, whatever order the versions were built in", () => {
+    const before = { z: "1", b: "1", m: "1" };
+    const after = { y: "1", a: "1", b: "2", m: "2" };
+
+    expect(diffFeatures(before, after)).toEqual({
+      added: ["a", "y"],
+      removed: ["z"],
+      changed: ["b", "m"],
+    });
   });
 });

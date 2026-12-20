@@ -31,7 +31,8 @@ describe("#1703 AC1: agboss check and feature sets", () => {
         file: "shown/src/a.features.ts",
         line: 3,
         code: "feature-set.not-literal",
-        message: expect.stringContaining("literal data only") as string,
+        message:
+          "PropertyAccessExpression is not literal data (no environment, IO or computed text at import) — a defineFeatures call is literal data only (no environment, IO or computed text at import)",
       },
     ]);
   });

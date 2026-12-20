@@ -790,5 +790,131 @@
     "anchor": "): EmbeddingsModelDriver { const { project, location, credentials, tokenUrl, headers, maxBatchSize, knownModels } = options;",
     "kind": "runtime-error",
     "reason": "VertexGeminiEmbeddingsDriver's body is removed: it returns `undefined` and the fixture's vertex-embeddings-provider is refused: the test files of the shard build their providers at load, outside any test: `@ModelProvider` in tests/models/embeddings/embeddings.fixture.ts (and embeddings-budget.test.ts) checks each driver when the class is decorated, so every test file fails to load — detected, but counted by Stryker as an error, not a kill; the gemini shard's drivers are justified the same way; a local run of the shard: the same"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-hash.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "export const featureHashOf = (id: string, question: DecisionQuestion):",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-hash.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "export const featureHashesOf = (",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-hash.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "Object.fromEntries(features.map(({ id, question }) => [id, featureHash",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-hash.ts",
+    "mutator": "ArrayDeclaration",
+    "replacement": "[]",
+    "anchor": "Object.fromEntries(features.map(({ id, question }) => [id, featureHash",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "Regex",
+    "replacement": "/^[A-Za-z0-9_-]$/",
+    "anchor": "const FEATURE_ID = /^[A-Za-z0-9_-]+$/;",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "Regex",
+    "replacement": "/^[^A-Za-z0-9_-]+$/",
+    "anchor": "const FEATURE_ID = /^[A-Za-z0-9_-]+$/;",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (ids.length === 0) throw invalid(\"a feature set needs at least one ",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "ids.length !== 0",
+    "anchor": "if (ids.length === 0) throw invalid(\"a feature set needs at least one ",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "MethodExpression",
+    "replacement": "ids",
+    "anchor": "const bad = ids.filter((id) => !FEATURE_ID.test(id));",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "FEATURE_ID.test(id)",
+    "anchor": "const bad = ids.filter((id) => !FEATURE_ID.test(id));",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (bad.length > 0)",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "bad.length >= 0",
+    "anchor": "if (bad.length > 0)",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "bad.length <= 0",
+    "anchor": "if (bad.length > 0)",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
+  },
+  {
+    "shard": "features",
+    "file": "src/llm/features/feature-set.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const entries = Object.entries(options.features).map(([id, question]) ",
+    "kind": "runtime-error",
+    "reason": "the mutated catalog code runs while a test file loads (the tests define their feature sets at the top of the file), outside any test: Stryker counts that as an error, not a kill"
   }
 ]

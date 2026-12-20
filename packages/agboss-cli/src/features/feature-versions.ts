@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { featuresDefinedInText } from "../analysis/feature-literals.js";
+import { DEFINE_FEATURES, featuresDefinedInText } from "../analysis/feature-literals.js";
 import { CliError } from "../cli/errors.js";
 import { runTrustedGit } from "../eval/policy-git.js";
 
@@ -67,7 +67,7 @@ const filesMentioning = (
 ): string[] => {
   try {
     return listed(
-      runTrustedGit(cwd, ["grep", "-l", "-z", ...flags, "defineFeatures", ...tree, ...SOURCES]),
+      runTrustedGit(cwd, ["grep", "-l", "-z", ...flags, DEFINE_FEATURES, ...tree, ...SOURCES]),
     );
   } catch {
     return [];

@@ -97,13 +97,12 @@ export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions
   readonly questions: Q;
   /** Not with `questions`: a decision takes one of the two (#1703). */
   readonly features?: undefined;
-  /** Set when the questions are a feature set's (#1703): each one's version, kept with its answer. */
-  readonly featureHashes?: FeatureHashes;
-  /** Which set they are (#1703): its name, its version and the version of the declared set it was picked from. */
+  /** Set when the questions are a feature set's (#1703): which set, and each feature's version, kept with its answer. */
   readonly featureSet?: {
     readonly name: string | undefined;
     readonly hash: string;
     readonly origin: string;
+    readonly hashes: FeatureHashes;
   };
 }
 

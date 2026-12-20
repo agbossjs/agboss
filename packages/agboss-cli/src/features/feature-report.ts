@@ -1,4 +1,5 @@
 import { diffFeatures, type FeatureChanges } from "@agboss/core";
+import { present } from "../analysis/present.js";
 import type { FeatureVersions } from "./feature-versions.js";
 
 /** What `agboss features diff` tells: the changes of a tree against a ref, their places and what could not be read. */
@@ -28,9 +29,10 @@ export function featureDiffLines(
   before: FeatureVersions,
   after: FeatureVersions,
 ): string[] {
+  // an id the diff names is in the tree it is looked up in: added and changed in `after`, removed in `before`
   const where = (at: FeatureVersions, id: string): string => {
-    const found = at.versions.get(id);
-    return found === undefined ? "" : `  (${found.file}:${String(found.line)})`;
+    const { file, line } = present(at.versions.get(id));
+    return `  (${file}:${String(line)})`;
   };
   return [
     ...diff.added.map((id) => `+ ${id}${where(after, id)}`),

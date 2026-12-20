@@ -62,8 +62,12 @@ describe("#1703 AC6: an arbiter asks a feature set", () => {
       request: {
         state: "s",
         questions: features.questions,
-        featureHashes: features.hashes,
-        featureSet: { name: "panel", hash: features.hash, origin: features.origin },
+        featureSet: {
+          name: "panel",
+          hash: features.hash,
+          origin: features.origin,
+          hashes: features.hashes,
+        },
       },
     });
     expect(spent[0]?.decision).toEqual({

@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE } from "../../src/finops/usage.js";
 import type { DecisionOutcome } from "../../src/llm/decision-response.js";
+import { DecisionError } from "../../src/core/error-families/decision-errors.js";
 import { Decision } from "../../src/llm/decisions.js";
 import { usd } from "../../src/units/index.js";
 import { declaredFeaturesGateway } from "../../src/llm/features/declared-gateway.js";
@@ -57,12 +58,19 @@ describe("#1703: declaredFeaturesGateway", () => {
   it("a set that is not declared is [feature-set.not-declared], no request made", async () => {
     const { decide, gateway } = gatewayOf();
 
-    await expect(
-      declaredFeaturesGateway(gateway, [tone]).decide?.(specOf({ state: "x", features: other })),
-    ).rejects.toThrow(/\[feature-set\.not-declared\] judge:j asked the feature set/u);
+    const rest =
+      "which its workflow does not declare — list it in @Workflow({ features }) (every workflow, a child too, declares its own)";
+    const refused = declaredFeaturesGateway(gateway, [tone]).decide?.(
+      specOf({ state: "x", features: other }),
+    );
+    await expect(refused).rejects.toThrow(DecisionError.InvalidRequest);
+    // an unnamed set is told by the first 12 characters of its version
+    await expect(refused).rejects.toThrow(
+      `[feature-set.not-declared] judge:j asked the feature set ${other.origin.slice(0, 12)}, ${rest}`,
+    );
     await expect(
       declaredFeaturesGateway(gateway, undefined).decide?.(specOf({ state: "x", features: tone })),
-    ).rejects.toThrow(/not-declared/u);
+    ).rejects.toThrow(`[feature-set.not-declared] judge:j asked the feature set tone, ${rest}`);
     expect(decide).not.toHaveBeenCalled();
   });
 

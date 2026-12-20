@@ -50,7 +50,11 @@ const specOf = (set: {
 }): DecideSpec => ({
   caller: "judge:j",
   model: "m",
-  request: { state: "hello", questions: set.questions, featureHashes: set.hashes },
+  request: {
+    state: "hello",
+    questions: set.questions,
+    featureSet: { name: undefined, hash: "h", origin: "h", hashes: set.hashes },
+  },
 });
 
 const real = (calls: DecideSpec[]) => (): ModelGateway => ({
@@ -147,7 +151,7 @@ describe("#1703 AC2: VCR staleness is per feature", () => {
     await decideOf(cassette, real(calls), specOf(intent));
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.request.featureHashes).toEqual(changedTone.hashes);
+    expect(calls[0]?.request.featureSet?.hashes).toEqual(changedTone.hashes);
     const stored = JSON.parse(readFileSync(file, "utf8")) as {
       interactions: { features?: unknown }[];
     };

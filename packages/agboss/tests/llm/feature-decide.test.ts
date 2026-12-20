@@ -234,8 +234,12 @@ describe("#1703 AC6: a judge's decision model asks a feature set", () => {
       {
         state: "hi",
         questions: features.questions,
-        featureHashes: features.hashes,
-        featureSet: { name: undefined, hash: features.hash, origin: features.origin },
+        featureSet: {
+          name: undefined,
+          hash: features.hash,
+          origin: features.origin,
+          hashes: features.hashes,
+        },
       },
     ]);
     expect(spent[0]?.decision?.answers.topic?.hash).toBe(features.hashes.topic);

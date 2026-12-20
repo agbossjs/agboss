@@ -35,6 +35,13 @@ const FEATURE_ID = /^[A-Za-z0-9_-]+$/;
 const invalid = (message: string): DecisionError.InvalidRequest =>
   new DecisionError.InvalidRequest({ message: `[feature-set.invalid] ${message}` });
 
+/** One feature of a set: its id, its question and where it sits. */
+export interface FeatureEntry {
+  readonly id: string;
+  readonly question: DecisionQuestion;
+  readonly placement: FeaturePlacement;
+}
+
 /**
  * A frozen catalog of decision features (#1703): a value, not a component. Ask all of it with
  * `model.decide({ state, features: set })`, or a part with `set.pick(…)`; the answers are typed from it.
@@ -50,21 +57,27 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
   readonly name: string | undefined;
   /** The version of the whole set a pick was made from (its own `hash` for one that is no pick): what a workflow declares. */
   readonly origin: string;
-  readonly #placed: ReadonlyMap<string, FeaturePlacement>;
+  readonly #entries: readonly FeatureEntry[];
 
   /** Use `defineFeatures` or `joinFeatures`. */
   constructor(
-    questions: F,
-    placed: ReadonlyMap<string, FeaturePlacement>,
+    entries: readonly FeatureEntry[],
     from: { readonly name?: string | undefined; readonly origin?: string } = {},
   ) {
-    this.questions = Object.freeze({ ...questions });
-    this.hashes = Object.freeze(featureHashesOf(questions));
+    this.#entries = entries;
+    this.questions = Object.freeze(
+      Object.fromEntries(entries.map(({ id, question }) => [id, question])) as F,
+    );
+    this.hashes = Object.freeze(featureHashesOf(entries));
     this.hash = setHashOf(this.hashes);
     this.name = from.name;
     this.origin = from.origin ?? this.hash;
-    this.#placed = placed;
     Object.freeze(this);
+  }
+
+  /** Its features as entries: what joining sets reads. */
+  entries(): readonly FeatureEntry[] {
+    return this.#entries;
   }
 
   /** The ids of its features, sorted. */
@@ -72,9 +85,9 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
     return Object.keys(this.questions).sort();
   }
 
-  /** The group and tags of a feature. */
+  /** The group and tags of a feature; undefined for an id the set has not. */
   placementOf(id: string): FeaturePlacement | undefined {
-    return this.#placed.get(id);
+    return this.#entries.find((entry) => entry.id === id)?.placement;
   }
 
   /** The features with these ids: the answers are typed by them. */
@@ -85,25 +98,13 @@ export class FeatureSet<F extends FeatureQuestions = DecisionQuestions> {
   pick(selection: FeaturePick): FeatureSet<{ readonly [K in keyof F]?: F[K] }>;
   pick(selection: FeaturePick): FeatureSet<FeatureQuestions> {
     const { groups, tags, ids } = selection;
-    const chosen = Object.keys(this.questions).filter((id) => {
-      const placement = this.#placed.get(id);
-      return (
+    const chosen = this.#entries.filter(
+      ({ id, placement }) =>
         (ids === undefined || ids.includes(id)) &&
-        (groups === undefined ||
-          (placement?.group !== undefined && groups.includes(placement.group))) &&
-        (tags === undefined || (placement?.tags.some((tag) => tags.includes(tag)) ?? false))
-      );
-    });
-    return new FeatureSet(
-      Object.fromEntries(chosen.map((id) => [id, this.questions[id]])),
-      new Map(
-        chosen.flatMap((id) => {
-          const placement = this.#placed.get(id);
-          return placement === undefined ? [] : [[id, placement]];
-        }),
-      ),
-      { name: this.name, origin: this.origin },
+        (groups === undefined || groups.some((group) => group === placement.group)) &&
+        (tags === undefined || placement.tags.some((tag) => tags.includes(tag))),
     );
+    return new FeatureSet(chosen, { name: this.name, origin: this.origin });
   }
 }
 
@@ -119,9 +120,12 @@ export function defineFeatures<const F extends DecisionQuestions>(
       `feature ids are letters, digits, "_" and "-": ${bad.map((id) => JSON.stringify(id)).join(", ")}`,
     );
   const placement: FeaturePlacement = { group: options.group, tags: [...(options.tags ?? [])] };
-  return new FeatureSet(options.features, new Map(ids.map((id) => [id, placement])), {
-    name: options.name,
-  });
+  const entries = Object.entries(options.features).map(([id, question]) => ({
+    id,
+    question,
+    placement,
+  }));
+  return new FeatureSet(entries, { name: options.name });
 }
 
 /** The features of several sets together, by id. */
@@ -137,23 +141,12 @@ export function joinFeatures<const S extends readonly FeatureSet[]>(
   ...sets: S
 ): FeatureSet<Extract<JoinedFeatures<S>, FeatureQuestions>>;
 export function joinFeatures(...sets: readonly FeatureSet[]): FeatureSet<FeatureQuestions> {
-  const entries = sets.flatMap((set) =>
-    Object.entries(set.questions).map(([id, question]) => ({
-      id,
-      question,
-      placement: set.placementOf(id),
-    })),
-  );
+  const entries = sets.flatMap((set) => set.entries());
   if (entries.length === 0) throw invalid("a feature set needs at least one feature");
   const seen = new Set<string>();
   for (const { id } of entries) {
     if (seen.has(id)) throw invalid(`feature "${id}" is in two sets`);
     seen.add(id);
   }
-  return new FeatureSet(
-    Object.fromEntries(entries.map(({ id, question }) => [id, question])),
-    new Map(
-      entries.flatMap(({ id, placement }) => (placement === undefined ? [] : [[id, placement]])),
-    ),
-  );
+  return new FeatureSet(entries);
 }

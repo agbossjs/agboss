@@ -14,7 +14,7 @@ export function declaredFeaturesGateway(
 ): ModelGateway {
   const { decide } = gateway;
   if (decide === undefined) return gateway;
-  const known = new Set((declared ?? []).map((set) => set.hash));
+  const known = new Set(declared?.map((set) => set.hash));
   return {
     ...gateway,
     decide: (spec) => {

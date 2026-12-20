@@ -15,17 +15,13 @@ export type FeatureHashes = Readonly<Record<string, string>>;
 
 /** Every feature's hash, by id. */
 export const featureHashesOf = (
-  questions: Readonly<Record<string, DecisionQuestion | undefined>>,
+  features: readonly { readonly id: string; readonly question: DecisionQuestion }[],
 ): FeatureHashes =>
-  Object.fromEntries(
-    Object.entries(questions).flatMap(([id, question]) =>
-      question === undefined ? [] : [[id, featureHashOf(id, question)]],
-    ),
-  );
+  Object.fromEntries(features.map(({ id, question }) => [id, featureHashOf(id, question)]));
 
 /** The version of a set: the hash of its members' hashes, whatever order they were declared in. */
 export const setHashOf = (hashes: FeatureHashes): string =>
-  versionOf(Object.entries(hashes).sort(([left], [right]) => (left < right ? -1 : 1)));
+  versionOf(Object.entries(hashes).sort());
 
 /** How one feature differs between two versions of a catalog. */
 export interface FeatureChanges {

@@ -25,6 +25,9 @@ class NotLiteral extends Error {
   }
 }
 
+/** The name of the call that defines a set: what the source readers look for. */
+export const DEFINE_FEATURES = "defineFeatures";
+
 const keyOf = (name: ts.PropertyName): string => {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))
     return name.text;
@@ -40,19 +43,6 @@ function entriesOf(node: ts.ObjectLiteralExpression): [string, ts.Expression][] 
   });
 }
 
-/** The value of a keyword or a plain literal; `undefined` when `node` is neither. */
-function plainOf(node: ts.Expression): { readonly value: unknown } | undefined {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
-    return { value: node.text };
-  if (ts.isNumericLiteral(node)) return { value: Number(node.text) };
-  const keywords = new Map<ts.SyntaxKind, unknown>([
-    [ts.SyntaxKind.TrueKeyword, true],
-    [ts.SyntaxKind.FalseKeyword, false],
-    [ts.SyntaxKind.NullKeyword, null],
-  ]);
-  return keywords.has(node.kind) ? { value: keywords.get(node.kind) } : undefined;
-}
-
 /** The value of a literal expression; anything else is `NotLiteral`. */
 function literalOf(node: ts.Expression): unknown {
   if (
@@ -61,49 +51,63 @@ function literalOf(node: ts.Expression): unknown {
     ts.isSatisfiesExpression(node)
   )
     return literalOf(node.expression);
-  const plain = plainOf(node);
-  if (plain !== undefined) return plain.value;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (node.kind === ts.SyntaxKind.NullKeyword) return null;
   if (ts.isArrayLiteralExpression(node)) return node.elements.map(literalOf);
   if (ts.isObjectLiteralExpression(node))
     return Object.fromEntries(entriesOf(node).map(([key, value]) => [key, literalOf(value)]));
-  if (ts.isTemplateExpression(node)) throw new NotLiteral(node, "a text computed at import");
-  throw new NotLiteral(node, `${ts.SyntaxKind[node.kind]} is not literal data`);
+  // a template with a substitution, an identifier, a call, a number: not data the file states
+  throw new NotLiteral(
+    node,
+    `${ts.SyntaxKind[node.kind]} is not literal data (no environment, IO or computed text at import)`,
+  );
 }
 
 const NOT_A_FEATURE = "a feature is Decision.boolean, Decision.choice or Decision.score";
 
-/** The builder a `Decision.<kind>(…)` call names; `NotLiteral` for any other call. */
-function builderOf(node: ts.Expression): {
-  readonly kind: string;
-  readonly call: ts.CallExpression;
-} {
+/** The builders of a feature by name, each over the framework's own. */
+const BUILDERS = new Map<string, (instructions: string, second: unknown) => DecisionQuestion>([
+  [
+    "boolean",
+    (instructions, second) =>
+      Decision.boolean(instructions, second as { true: string; false: string } | undefined),
+  ],
+  [
+    "choice",
+    (instructions, second) =>
+      Decision.choice(instructions, second as Record<string, string | null>),
+  ],
+  ["score", (instructions, second) => Decision.score(instructions, second as string[])],
+]);
+
+/** The builder and the arguments of a `Decision.<kind>(…)` call; none for anything else. */
+function builderCallOf(node: ts.Expression) {
   const call = ts.isParenthesizedExpression(node) ? node.expression : node;
-  if (!ts.isCallExpression(call)) throw new NotLiteral(node, NOT_A_FEATURE);
+  if (!ts.isCallExpression(call)) return undefined;
   const callee = call.expression;
-  const isBuilder =
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    callee.expression.text === "Decision";
-  if (!isBuilder) throw new NotLiteral(node, NOT_A_FEATURE);
-  return { kind: callee.name.text, call };
+  if (
+    !ts.isPropertyAccessExpression(callee) ||
+    !ts.isIdentifier(callee.expression) ||
+    callee.expression.text !== "Decision"
+  )
+    return undefined;
+  const build = BUILDERS.get(callee.name.text);
+  return build === undefined ? undefined : { build, call };
 }
 
 /** One feature: a `Decision.<kind>(…)` call of literal arguments, built by the framework's own builder. */
 function featureOf(node: ts.Expression): DecisionQuestion {
-  const { kind, call } = builderOf(node);
-  const [instructions, second] = call.arguments.map(literalOf);
+  const found = builderCallOf(node);
+  if (found === undefined) throw new NotLiteral(node, NOT_A_FEATURE);
+  const [instructions, second] = found.call.arguments.map(literalOf);
   if (typeof instructions !== "string")
     throw new NotLiteral(node, "the instructions are a text literal");
   try {
-    if (kind === "boolean")
-      return Decision.boolean(instructions, second as { true: string; false: string } | undefined);
-    if (kind === "choice")
-      return Decision.choice(instructions, second as Record<string, string | null>);
-    if (kind === "score") return Decision.score(instructions, second as string[]);
+    return found.build(instructions, second);
   } catch (error) {
-    throw new NotLiteral(node, error instanceof Error ? error.message : String(error));
+    // the framework's builders throw `Error`s of its own
+    throw new NotLiteral(node, (error as Error).message);
   }
-  throw new NotLiteral(node, NOT_A_FEATURE);
 }
 
 /** The set `defineFeatures(<options>)` makes, from the literal options. */
@@ -138,7 +142,7 @@ function definedBy(file: ts.SourceFile, call: ts.CallExpression): DefinedFeature
     return { line, set: setOf(options), problems: [] };
   } catch (error) {
     const at = error instanceof NotLiteral ? error.node : call;
-    const message = error instanceof Error ? error.message : String(error);
+    const { message } = error as Error;
     return { line, problems: [{ line: lineOf(file, at), message }] };
   }
 }
@@ -150,7 +154,7 @@ export function featuresDefinedIn(file: ts.SourceFile): readonly DefinedFeatures
     const isDefine =
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      node.expression.text === "defineFeatures";
+      node.expression.text === DEFINE_FEATURES;
     if (isDefine) found.push(definedBy(file, node));
     else ts.forEachChild(node, visit);
   };
@@ -160,4 +164,4 @@ export function featuresDefinedIn(file: ts.SourceFile): readonly DefinedFeatures
 
 /** The sets of a source text (a file at a git ref, whose name tells the language). */
 export const featuresDefinedInText = (name: string, text: string): readonly DefinedFeatures[] =>
-  featuresDefinedIn(ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true));
+  featuresDefinedIn(ts.createSourceFile(name, text, ts.ScriptTarget.Latest));

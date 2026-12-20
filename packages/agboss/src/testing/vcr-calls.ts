@@ -49,7 +49,7 @@ export async function decideOf(
   const { model, request } = spec;
   const hash = requestHashOf({ model, state: request.state, questions: request.questions });
   const requestSummary = decideSummaryOf(model, request.state, request.questions);
-  const { featureHashes: features } = request;
+  const features = request.featureSet?.hashes;
   if (!cassette.records(spec.caller, hash)) {
     cassette.assertFeaturesCurrent(spec.caller, hash, features);
     return cassette.decide(spec.caller, hash, requestSummary);

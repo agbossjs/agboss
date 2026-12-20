@@ -14,6 +14,11 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/llm/feature-sets.test.ts",
+      "tests/llm/feature-request.test.ts",
+      "tests/llm/declared-gateway.test.ts",
+      "tests/llm/feature-record.test.ts",
+      "tests/llm/score-level.test.ts",
+      "tests/flow/runtime/feature-arbiter.test.ts",
       "tests/llm/feature-decide.test.ts",
       "tests/components/feature-sets-assembly.test.ts",
     ],

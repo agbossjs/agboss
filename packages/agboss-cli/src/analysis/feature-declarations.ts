@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { componentsOf, type SourceComponent } from "./components.js";
 import { importsOf } from "./module-graph.js";
+import { present } from "./present.js";
 import type { SourceProject } from "./source-project.js";
 
 /**
@@ -8,7 +9,7 @@ import type { SourceProject } from "./source-project.js";
  * reaches, whose set is a `defineFeatures` / `joinFeatures` constant (or a `.pick(…)` of one) that the workflow's
  * `@Workflow({ features: [...] })` does not list. Every workflow, a child too, declares its own sets; a parent's list
  * is not inherited. A set that cannot be followed to its constant (an argument, a property) is not seen here: the run
- * refuses it. A workflow whose `features` is not an array literal is not checked.
+ * refuses it. A workflow whose `features` is not an array literal of names is not checked.
  */
 
 /** One `decide({ features })` whose set its workflow does not declare. */
@@ -20,45 +21,53 @@ export interface UndeclaredFeatures {
   readonly set: string;
 }
 
-const BUILDERS = new Set(["defineFeatures", "joinFeatures"]);
-
-const callNameOf = (node: ts.Expression): string | undefined =>
-  ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? node.expression.text : undefined;
-
-/** The symbol a name stands for, an import followed to what it imports. */
-function symbolOf(project: SourceProject, node: ts.Identifier): ts.Symbol | undefined {
+/** The symbol a name stands for, an import followed to what it imports; none for a name that is declared nowhere. */
+function symbolOf(project: SourceProject, node: ts.Node): ts.Symbol | undefined {
   const symbol = project.checker.getSymbolAtLocation(node);
-  const isAlias = ((symbol?.flags ?? 0) & ts.SymbolFlags.Alias) !== 0;
-  return symbol !== undefined && isAlias ? project.checker.getAliasedSymbol(symbol) : symbol;
+  return symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias
+    ? project.checker.getAliasedSymbol(symbol)
+    : symbol;
 }
 
-/** The constant a name stands for when it holds a set built here, or something that leads to one. */
-function rootOfName(
+/** The initializer of the variable a symbol declares; none for a parameter, a function, a `let` with none. */
+function initializerOf(symbol: ts.Symbol): ts.Expression | undefined {
+  const declaration = symbol.valueDeclaration;
+  return declaration !== undefined && ts.isVariableDeclaration(declaration)
+    ? declaration.initializer
+    : undefined;
+}
+
+/** Whether an expression is a call of `defineFeatures` or `joinFeatures`. */
+const isBuilderCall = (node: ts.Expression): boolean =>
+  ts.isCallExpression(node) &&
+  ts.isIdentifier(node.expression) &&
+  ["defineFeatures", "joinFeatures"].includes(node.expression.text);
+
+/** The set a `.pick(…)` call is made on; none for any other call. */
+const pickedOn = (call: ts.CallExpression): ts.Expression | undefined =>
+  ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === "pick"
+    ? call.expression.expression
+    : undefined;
+
+/**
+ * The constant a set expression comes from: itself when built here, through a `.pick(…)`, a parenthesis or a
+ * constant that holds one; `seen` stops a constant that leads back to itself.
+ */
+function rootOf(
   project: SourceProject,
-  node: ts.Identifier,
-  depth: number,
+  node: ts.Expression,
+  seen: ReadonlySet<ts.Symbol> = new Set(),
 ): ts.Symbol | undefined {
-  const symbol = symbolOf(project, node);
-  const declaration = symbol?.valueDeclaration;
-  const init =
-    declaration !== undefined && ts.isVariableDeclaration(declaration)
-      ? declaration.initializer
-      : undefined;
-  if (init === undefined) return undefined;
-  const builder = callNameOf(init);
-  return builder !== undefined && BUILDERS.has(builder) ? symbol : rootOf(project, init, depth + 1);
-}
-
-/** The constant a set expression comes from: itself when built here, through a `.pick(…)` or a constant that holds one. */
-function rootOf(project: SourceProject, node: ts.Expression, depth = 0): ts.Symbol | undefined {
-  if (depth > 8) return undefined;
-  if (ts.isParenthesizedExpression(node)) return rootOf(project, node.expression, depth + 1);
+  if (ts.isParenthesizedExpression(node)) return rootOf(project, node.expression, seen);
   if (ts.isCallExpression(node)) {
-    const callee = node.expression;
-    const isPick = ts.isPropertyAccessExpression(callee) && callee.name.text === "pick";
-    return isPick ? rootOf(project, callee.expression, depth + 1) : undefined;
+    const picked = pickedOn(node);
+    return picked === undefined ? undefined : rootOf(project, picked, seen);
   }
-  return ts.isIdentifier(node) ? rootOfName(project, node, depth) : undefined;
+  const symbol = symbolOf(project, node);
+  if (symbol === undefined || seen.has(symbol)) return undefined;
+  const init = initializerOf(symbol);
+  if (init === undefined) return undefined;
+  return isBuilderCall(init) ? symbol : rootOf(project, init, new Set([...seen, symbol]));
 }
 
 /** The property `name` of an object literal, when it has one. */
@@ -99,24 +108,29 @@ function featuresOf(node: ts.Node): ts.PropertyAssignment | undefined {
   if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression))
     return undefined;
   if (node.expression.name.text !== "decide") return undefined;
-  const [request] = node.arguments;
-  if (request === undefined || !ts.isObjectLiteralExpression(request)) return undefined;
-  return propertyOf(request, "features");
+  const request = node.arguments[0];
+  return request !== undefined && ts.isObjectLiteralExpression(request)
+    ? propertyOf(request, "features")
+    : undefined;
 }
 
-/** The `decide({ features })` calls of a file whose set is followed to its constant. */
-function asksIn(
-  project: SourceProject,
-  file: string,
-): { node: ts.Node; root: ts.Symbol; text: string }[] {
-  const source = project.sourceFile(file);
-  if (!source?.text.includes("features")) return [];
-  const found: { node: ts.Node; root: ts.Symbol; text: string }[] = [];
+/** One `decide({ features })` of a file whose set is followed to its constant. */
+interface Ask {
+  readonly node: ts.Node;
+  readonly root: ts.Symbol;
+  readonly text: string;
+}
+
+/** The `decide({ features })` calls of a source file whose set is followed to its constant. */
+function asksIn(project: SourceProject, source: ts.SourceFile): Ask[] {
+  const found: Ask[] = [];
   const visit = (node: ts.Node): void => {
     const property = featuresOf(node);
-    const root = property === undefined ? undefined : rootOf(project, property.initializer);
-    if (property !== undefined && root !== undefined)
-      found.push({ node: property, root, text: property.initializer.getText(source) });
+    if (property !== undefined) {
+      const root = rootOf(project, property.initializer);
+      if (root !== undefined)
+        found.push({ node: property, root, text: property.initializer.getText(source) });
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -133,9 +147,10 @@ function filesOf(
   for (const current of seen) {
     for (const edge of importsOf(project, current)) {
       const isRuntime = edge.form === "static" || edge.form === "reexport";
-      if (edge.target.kind !== "project" || !isRuntime) continue;
-      const { path } = edge.target;
-      if (!seen.includes(path) && !others.has(path)) seen.push(path);
+      if (edge.target.kind === "project" && isRuntime) {
+        const { path } = edge.target;
+        if (!seen.includes(path) && !others.has(path)) seen.push(path);
+      }
     }
   }
   return seen;
@@ -149,22 +164,21 @@ export function undeclaredFeaturesIn(
   const workflows = componentsOf(project).filter(
     (one) => one.decorator === "Workflow" && (reached === undefined || reached.has(one.file)),
   );
+  // a workflow's own file is walked from its start whatever this set says: it holds every workflow's
   const workflowFiles = new Set(workflows.map((one) => one.file));
   return workflows.flatMap((workflow) => {
     const declared = declaredBy(project, workflow);
     if (declared === undefined) return [];
-    const others = new Set([...workflowFiles].filter((file) => file !== workflow.file));
-    return filesOf(project, workflow, others).flatMap((file) =>
-      asksIn(project, file)
+    return filesOf(project, workflow, workflowFiles).flatMap((file) => {
+      const source = present(project.sourceFile(file));
+      return asksIn(project, source)
         .filter((ask) => !declared.has(ask.root))
         .map((ask) => ({
           file,
-          line:
-            (project.sourceFile(file)?.getLineAndCharacterOfPosition(ask.node.getStart()).line ??
-              0) + 1,
+          line: source.getLineAndCharacterOfPosition(ask.node.getStart()).line + 1,
           workflow: workflow.className,
           set: ask.text,
-        })),
-    );
+        }));
+    });
   });
 }

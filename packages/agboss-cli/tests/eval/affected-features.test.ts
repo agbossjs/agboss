@@ -58,4 +58,20 @@ describe("#1703 AC2: eval staleness per feature", () => {
     expect(featuresUnknownOf(now({ a: "1" }), recorded({ a: "1" }))).toBe(false);
     expect(featuresUnknownOf(now({ a: "1" }), { kind: "none", tier: "core" })).toBe(false);
   });
+
+  it("AC2: several changed features are named in order, whatever order the baseline kept them in", () => {
+    const reasons = affectedReasonsOf(
+      now({ a: "9", m: "1", z: "9" }),
+      recorded({ z: "1", m: "1", a: "1" }),
+    );
+
+    expect(reasons).toEqual([{ code: "feature-changed", features: ["a", "z"] }]);
+    expect(reasonsLineOf(reasons)).toBe("the decision features a, z changed since it was measured");
+  });
+
+  it("AC2: a project that defines no feature any more has every recorded feature gone", () => {
+    expect(affectedReasonsOf(now(), recorded({ a: "1" }))).toEqual([
+      { code: "feature-changed", features: ["a"] },
+    ]);
+  });
 });

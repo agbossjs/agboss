@@ -8,6 +8,7 @@ export {
   defineFeatures,
   FeatureSet,
   joinFeatures,
+  type FeatureEntry,
   type FeaturePick,
   type FeaturePlacement,
   type FeatureQuestions,

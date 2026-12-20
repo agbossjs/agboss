@@ -104,3 +104,157 @@ describe("#1703 AC1: a set is literal data only", () => {
     expect(found?.problems[0]?.line).toBe(5);
   });
 });
+
+describe("#1703 AC1: what makes a call not literal data is told exactly", () => {
+  const messageOf = (body: string): string | undefined => read(body)[0]?.problems[0]?.message;
+  const NOT_DATA = "is not literal data (no environment, IO or computed text at import)";
+
+  it("AC1: a computed key, a spread, a shorthand and a method are told by what they are", () => {
+    expect(messageOf('defineFeatures({ features: { [k]: Decision.boolean("a?") } })')).toBe(
+      "a computed key",
+    );
+    expect(messageOf("defineFeatures({ features: { ...other } })")).toBe(
+      "a spread, a shorthand or a method",
+    );
+    expect(messageOf("defineFeatures({ features: { a } })")).toBe(
+      "a spread, a shorthand or a method",
+    );
+    expect(messageOf("defineFeatures({ features: { a() {} } })")).toBe(
+      "a spread, a shorthand or a method",
+    );
+    expect(messageOf('defineFeatures({ group, features: { a: Decision.boolean("a?") } })')).toBe(
+      "a spread, a shorthand or a method",
+    );
+  });
+
+  it("AC1: a template with a substitution, an identifier, a call, a number are told by their kind", () => {
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean(`is ${x}?`) } })")).toBe(
+      `TemplateExpression ${NOT_DATA}`,
+    );
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean(text) } })")).toBe(
+      `Identifier ${NOT_DATA}`,
+    );
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean(text()) } })")).toBe(
+      `CallExpression ${NOT_DATA}`,
+    );
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean(5) } })")).toContain(
+      NOT_DATA,
+    );
+    expect(messageOf("defineFeatures({ features: { 5: Decision.boolean(true) } })")).toBe(
+      `TrueKeyword ${NOT_DATA}`,
+    );
+  });
+
+  it("AC1: what is not a Decision builder, or no call at all, says what a feature is", () => {
+    const FEATURE = "a feature is Decision.boolean, Decision.choice or Decision.score";
+    expect(messageOf("defineFeatures({ features: { a: 5 } })")).toBe(FEATURE);
+    expect(messageOf('defineFeatures({ features: { a: make("a?") } })')).toBe(FEATURE);
+    expect(messageOf('defineFeatures({ features: { a: Other.boolean("a?") } })')).toBe(FEATURE);
+    expect(messageOf('defineFeatures({ features: { a: Decision.image("a?") } })')).toBe(FEATURE);
+    expect(messageOf('defineFeatures({ features: { a: a.Decision.boolean("a?") } })')).toBe(
+      FEATURE,
+    );
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean } })")).toBe(FEATURE);
+  });
+
+  it("AC1: the instructions are a text, the options and features are object literals", () => {
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean(null) } })")).toBe(
+      "the instructions are a text literal",
+    );
+    expect(messageOf("defineFeatures({ features: { a: Decision.boolean() } })")).toBe(
+      "the instructions are a text literal",
+    );
+    expect(messageOf("defineFeatures(options)")).toBe("the options are an object literal");
+    expect(messageOf("defineFeatures({ features })")).toBe("a spread, a shorthand or a method");
+    expect(messageOf("defineFeatures({ features: list })")).toBe(
+      "features is an object literal of Decision builders",
+    );
+    expect(messageOf("defineFeatures({ group: 'g' })")).toBe(
+      "features is an object literal of Decision builders",
+    );
+    expect(messageOf("defineFeatures()")).toBe("defineFeatures takes its options");
+  });
+
+  it("AC1: a problem is at the line of what is not literal, the call's line is the call's", () => {
+    const [found] = read(
+      "\n\ndefineFeatures({\n  features: {\n    a: Decision.boolean(text),\n  },\n});",
+    );
+
+    expect(found?.line).toBe(4);
+    expect(found?.problems).toEqual([{ line: 6, message: `Identifier ${NOT_DATA}` }]);
+  });
+});
+
+describe("#1703 AC2: what is read as data", () => {
+  it("AC2: only a call of the name defineFeatures is a set, however it is reached", () => {
+    expect(read('other({ features: { a: Decision.boolean("a?") } });')).toEqual([]);
+    expect(read('x.defineFeatures({ features: { a: Decision.boolean("a?") } });')).toEqual([]);
+    expect(read('defineFeatures2({ features: { a: Decision.boolean("a?") } });')).toEqual([]);
+  });
+
+  it("AC2: a call nested in other code is found, and one inside a set's own arguments is not looked for again", () => {
+    const found = read(
+      'export const sets = () => [defineFeatures({ features: { a: Decision.boolean("a?") } })];',
+    );
+
+    expect(found).toHaveLength(1);
+    expect(found[0]?.set?.ids).toEqual(["a"]);
+  });
+
+  it("AC2: the group and tags are read when they are text and a list, left alone otherwise", () => {
+    const withBoth = read(
+      'defineFeatures({ group: "g", tags: ["t", "u"], features: { a: Decision.boolean("a?") } });',
+    )[0]?.set;
+    const without = read(
+      'defineFeatures({ group: null, tags: null, features: { a: Decision.boolean("a?") } });',
+    )[0]?.set;
+
+    expect(withBoth?.placementOf("a")).toEqual({ group: "g", tags: ["t", "u"] });
+    expect(without?.placementOf("a")).toEqual({ group: undefined, tags: [] });
+  });
+
+  it("AC2: an `as const`, a `satisfies` and a parenthesis around a literal are looked through", () => {
+    const [found] = read(
+      'defineFeatures({ features: { a: (Decision.choice("a?", { x: null, y: "why" } as const)) } });',
+    );
+    const [typed] = read(
+      'defineFeatures({ features: { a: Decision.boolean("a?" satisfies string) } });',
+    );
+
+    expect(found?.set?.questions.a).toEqual(Decision.choice("a?", { x: null, y: "why" }));
+    expect(typed?.problems).toEqual([]);
+  });
+
+  it("AC2: true and false are not literal data of a feature", () => {
+    expect(
+      read("defineFeatures({ features: { a: Decision.boolean('a?', false) } });")[0]?.problems[0]
+        ?.message,
+    ).toBe("FalseKeyword is not literal data (no environment, IO or computed text at import)");
+  });
+
+  it("AC2: a score's levels and a boolean's meanings are read; a builder the framework refuses is a problem with its message", () => {
+    const [score] = read(
+      'defineFeatures({ features: { u: Decision.score("How?", ["low", "high"]) } });',
+    );
+    const [one] = read('defineFeatures({ features: { u: Decision.score("How?", ["low"]) } });');
+
+    expect(score?.set?.questions.u).toEqual(Decision.score("How?", ["low", "high"]));
+    expect(one?.problems[0]?.message).toContain("needs at least 2 levels");
+  });
+
+  it("AC2: a key written as a string or a number is the id", () => {
+    const [found] = read(
+      "defineFeatures({ features: { 'dash-id': Decision.boolean('a?'), 7: Decision.boolean('b?') } });",
+    );
+
+    expect(found?.set?.ids).toEqual(["7", "dash-id"]);
+  });
+
+  it("AC2: a file read twice by name is read the same", () => {
+    const text = `${HEAD}export const a = defineFeatures({ features: { a: Decision.boolean("a?") } });`;
+
+    expect(featuresDefinedInText("x.ts", text)[0]?.set?.hash).toBe(
+      featuresDefinedInText("y.mts", text)[0]?.set?.hash,
+    );
+  });
+});

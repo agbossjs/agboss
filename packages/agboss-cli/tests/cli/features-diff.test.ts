@@ -183,4 +183,118 @@ describe("#1703 AC2: agboss features diff <ref>", () => {
 
     expect(result).toMatchObject({ added: [], removed: [], changed: [], unchanged: 0 });
   });
+
+  it("AC2: the usage errors say what is expected, with their code", async () => {
+    root = repoOf({ "src/tone.features.ts": tone() });
+    const errorOf = async (...argv: string[]) => {
+      const call = await agboss(["features", ...argv, "--json"], root);
+      return {
+        code: call.code,
+        error: JSON.parse(call.stdout).error as { code: string; message: string },
+      };
+    };
+
+    // the parser refuses an unknown subcommand before the command runs
+    const unknown = await errorOf("show", "HEAD");
+    expect(unknown.code).toBe(2);
+    expect(unknown.error.code).toBe("usage.unknown-command");
+    // no subcommand at all: the parser says what is expected
+    const bare = await errorOf();
+    expect(bare.code).toBe(2);
+    expect(bare.error.message).toBe("expected agboss features diff — see agboss help features");
+    for (const argv of [["diff"], ["diff", ""]]) {
+      const { code, error } = await errorOf(...argv);
+      expect(code).toBe(2);
+      expect(error.code).toBe("usage.missing-argument");
+      expect(error.message).toBe("agboss features diff needs a <ref> — see agboss help features");
+    }
+  });
+
+  it("AC2: a ref git does not know is told by name", async () => {
+    root = repoOf({ "src/tone.features.ts": tone() });
+
+    const call = await agboss(["features", "diff", "nope"], root);
+
+    expect(call.stdout + call.stderr).toContain(
+      "nope is not a commit, branch or tag of this repository",
+    );
+  });
+
+  it("AC2: only .ts, .mts and .tsx sources count: a declaration file and a document are left out", async () => {
+    const one = (id: string): string =>
+      `${HEAD}export const s = defineFeatures({ features: { ${id}: Decision.boolean("${id}?") } });\n`;
+    root = repoOf({
+      "src/a.ts": one("inTs"),
+      "src/b.mts": one("inMts"),
+      "src/c.tsx": one("inTsx"),
+      "src/d.d.ts": one("inDts"),
+      "docs/e.md": one("inMd"),
+      "src/f.js": one("inJs"),
+    });
+    write(root, {
+      "src/g.ts": one("newTs"),
+      "src/h.d.ts": one("newDts"),
+      "docs/i.md": one("newMd"),
+    });
+
+    const { result } = await diffOf(root);
+
+    expect(result).toMatchObject({ added: ["newTs"], removed: [], changed: [], unchanged: 3 });
+  });
+
+  it("AC2: what is removed since the ref, and not in the tree, is told with its file at the ref", async () => {
+    root = repoOf({ "src/tone.features.ts": tone() });
+    write(root, { "src/tone.features.ts": `${HEAD}export const x = 1;\n` });
+
+    const call = await agboss(["features", "diff", "HEAD"], root);
+
+    expect(call.stdout).toContain("- angry  (src/tone.features.ts:2)");
+    expect(call.stdout).toContain("- topic  (src/tone.features.ts:2)");
+    expect(call.stdout).toContain("HEAD: 0 added, 2 removed, 0 changed, 0 unchanged");
+  });
+
+  it("AC2: a feature that changed is told with its file in the tree", async () => {
+    root = repoOf({ "src/tone.features.ts": tone() });
+    write(root, { "src/tone.features.ts": tone().replace("What is it about?", "What is this?") });
+
+    const call = await agboss(["features", "diff", "HEAD"], root);
+
+    expect(call.stdout).toContain("~ topic  (src/tone.features.ts:2)");
+  });
+
+  it("AC1: the failure names up to three definitions, each with its file, line and message, joined by a semicolon", async () => {
+    const bad = (n: number): string =>
+      `${HEAD}export const s${String(n)} = defineFeatures({ features: { a: Decision.boolean(x) } });\n`;
+    root = repoOf({ "src/tone.features.ts": tone() });
+    write(root, {
+      "src/b1.ts": bad(1),
+      "src/b2.ts": bad(2),
+      "src/b3.ts": bad(3),
+      "src/b4.ts": bad(4),
+    });
+    const note = "Identifier is not literal data (no environment, IO or computed text at import)";
+
+    const call = await agboss(["features", "diff", "HEAD"], root);
+
+    expect(call.code).toBe(3);
+    expect(call.stdout + call.stderr).toContain(
+      `4 feature definition(s) are not literal data: src/b1.ts:2 ${note}; src/b2.ts:2 ${note}; src/b3.ts:2 ${note}`,
+    );
+    expect(call.stdout + call.stderr).not.toContain("src/b4.ts:2");
+  });
+
+  it("AC2: --json carries the ref, the changes, the count unchanged and no problem", async () => {
+    root = repoOf({ "src/tone.features.ts": tone() });
+
+    const { result } = await diffOf(root);
+
+    expect(result).toEqual({
+      ref: "HEAD",
+      added: [],
+      removed: [],
+      changed: [],
+      unchanged: 2,
+      problems: [],
+    });
+  });
 });
