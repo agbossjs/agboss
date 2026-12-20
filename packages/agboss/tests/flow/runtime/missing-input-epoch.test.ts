@@ -142,9 +142,7 @@ describe("#1571 Q1: which pause of the ask is still its ask", () => {
     expect((await keyOf([head, tail], [lift(5)])).key).toBe(BASE);
     expect((await keyOf([head, tail], [lift(20)])).key).toBe(`${BASE}@1`);
     const live = record({ pauseId: "live" });
-    expect(
-      (await keyOf([{ ...head, reassignedTo: "live" } as PauseRecord, live], [lift(20)])).key,
-    ).toBe(BASE);
+    expect((await keyOf([{ ...head, reassignedTo: "live" }, live], [lift(20)])).key).toBe(BASE);
   });
 
   it("only the same question keeps its key: the workflow, the node and the fields each tell it", async () => {

@@ -221,9 +221,12 @@ describe("#1571 AC1: [hold-policy.invalid-channel] and [hold-policy.invalid-dura
 
 describe("#1571: the ask on the edges of its levels", () => {
   it("a level with other reasons but none for the ask says nothing of it", () => {
-    expect(
-      resolvedAskMissingInput({ escalation: false } as HoldPolicy, {} as HoldPolicy),
-    ).toStrictEqual({ enabled: false, channel: undefined, assignees: [], timeout: undefined });
+    expect(resolvedAskMissingInput({ escalation: false } as HoldPolicy, {})).toStrictEqual({
+      enabled: false,
+      channel: undefined,
+      assignees: [],
+      timeout: undefined,
+    });
   });
 
   it("an ask that is off tells no channel, no wait and no ignored level — keys and all", () => {
@@ -267,7 +270,10 @@ describe("#1571: the ask on the edges of its levels", () => {
 
 describe("#1571: the rules of the ask on their edges", () => {
   const level = (holdPolicy?: HoldPolicy) => ({ options: { holdPolicy } });
-  const anonymous = (() => class {})();
+  const anonymous = (() =>
+    class {
+      readonly mark = "anonymous";
+    })();
 
   it("a wait is a finite number of at least a second: a string, infinity, NaN and 999 are refused", () => {
     for (const timeout of ["5000", Infinity, NaN, 999, -5000, null])

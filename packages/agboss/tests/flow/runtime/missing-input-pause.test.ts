@@ -561,7 +561,9 @@ describe("#1571 LOW 5: a supplied value's metadata", () => {
   });
 });
 
-class PagerChannel {}
+class PagerChannel {
+  readonly kind = "pager";
+}
 
 describe("#1571: the target the ask is sent to", () => {
   /** A target of two channels, the pager's first, with the target's own wait and assignees. */
@@ -613,7 +615,11 @@ describe("#1571: the target the ask is sent to", () => {
     expect((await allOf(named.pauses))[0]?.channel).toBe("ops-ask-channel");
 
     // a channel the target does not list narrows nothing: two channels and no selector is the target's own refusal
-    const other = askWith(target, { channel: class Elsewhere {} });
+    const other = askWith(target, {
+      channel: class Elsewhere {
+        readonly kind = "elsewhere";
+      },
+    });
     await expect(suppliedInputsOf(other.site({ ask: other.own }))).rejects.toThrow(
       /2 channels and no @ChannelSelector/,
     );
@@ -673,6 +679,12 @@ describe("#1571: the target the ask is sent to", () => {
       usage: [],
       path: [],
     } as never;
+    const boundOf = (target: object, name: string | symbol): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function"
+        ? (value as (...args: unknown[]) => unknown).bind(target)
+        : value;
+    };
     // the stale read of a store that does not show the pause yet: the key is the visit's own
     const stale = (): MissingInputAsk => {
       const { ask } = first.site();
@@ -685,7 +697,7 @@ describe("#1571: the target the ask is sent to", () => {
             get: (target, name) =>
               name === "findAllByTenantIdAndRootExecutionId"
                 ? () => Promise.resolve([])
-                : Reflect.get(target, name).bind(target),
+                : boundOf(target, name),
           }),
         },
       };
