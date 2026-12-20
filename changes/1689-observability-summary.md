@@ -7,4 +7,4 @@ issue: 1689
 a week of minute bars) is shown by what outlives the run — the execution history (its input, output, scope and action calls, a child's record too), a span, a log line,
 an observer event, an operator stream — as `{ $summary: "list" | "text" | "object", itemType, count, bytes, sha256 }`, never as the value. The projection is made on a
 copy: the scope a node reads, the checkpoint, the model's input, a stored output, an A2A task and a channel keep the field whole. A field that is also `sensitive` is
-masked, not summarised (the hash of a secret is never shown). The live values of a run are projected by their class, with no wiring by the caller.
+masked, not summarised, and the summary of a list of DTOs is made from their masked copy (the hash does not change when only a `sensitive` value does). The live values of a run are projected by their class, with no wiring by the caller.

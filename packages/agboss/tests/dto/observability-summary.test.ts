@@ -9,12 +9,8 @@ import { ExecutionStatus } from "../../src/app/types.js";
 import { DTO_PROTOTYPE } from "../../src/dto/metadata.js";
 import { Float, List, Text } from "../../src/dto/index.js";
 import { maskedDtoValue, displayMask } from "../../src/dto/redact.js";
-import {
-  hasSummaryFields,
-  summarisedDto,
-  summarisedForObservers,
-  summaryOf,
-} from "../../src/dto/summary.js";
+import { hasSummaryFields, summarisedDto, summarisedForObservers } from "../../src/dto/summary.js";
+import { summaryOf } from "../../src/dto/summary-value.js";
 import { fieldsOf } from "../../src/dto/metadata.js";
 import { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 import { PiiAction } from "../../src/index.js";
@@ -302,5 +298,116 @@ describe("#1689 AC5: a week of minute bars through a workflow", () => {
     expect(one?.sha256).toBe(two?.sha256);
     expect(three?.sha256).not.toBe(one?.sha256);
     expect(three?.count).toBe(10_079);
+  });
+});
+
+describe("#1689 AC5 (security): the summary never carries what a mask hides", () => {
+  class Vault {
+    @Text({ prompt: "p", sensitive: PiiAction.mask(), observability: "summary" })
+    token!: string;
+  }
+  class Order {
+    @Text({ prompt: "p", sensitive: PiiAction.mask(), optional: true })
+    account?: string;
+
+    @Float({ prompt: "p" })
+    amount!: number;
+  }
+  class Book {
+    @List(Order, { prompt: "p", observability: "summary" })
+    orders!: Order[];
+  }
+  const book = (account: string) => ({
+    orders: [
+      { account, amount: 1 },
+      { account, amount: 2 },
+    ],
+  });
+  const hydrated = <T extends object>(dto: new () => T, value: object): T => {
+    // what hydration marks a DTO's prototype with (#1288)
+    Object.defineProperty(dto.prototype, DTO_PROTOTYPE, { value: true, configurable: true });
+    return Object.assign(Object.create(dto.prototype) as T, value);
+  };
+
+  it("a field that is sensitive and summarised shows the mask, on a live value and on a stored one, never a hash", () => {
+    const live = summarisedForObservers(hydrated(Vault, { token: "s3cret" }));
+    const stored = maskedDtoValue(Vault, { token: "s3cret" }, displayMask, undefined, true);
+
+    expect(live).toEqual({ token: "<token>" });
+    expect(stored).toEqual({ token: "<token>" });
+    expect(JSON.stringify([live, stored])).not.toContain(sha("s3cret"));
+    expect(JSON.stringify([live, stored])).not.toContain("$summary");
+  });
+
+  it("a list of DTOs with a sensitive field is summarised from the masked copy: only that value changing leaves the hash alone", () => {
+    const one = maskedDtoValue(Book, book("acct-AAA"), displayMask, undefined, true) as {
+      orders: Record<string, unknown>;
+    };
+    const two = maskedDtoValue(Book, book("acct-BBB"), displayMask, undefined, true) as {
+      orders: Record<string, unknown>;
+    };
+    const liveOne = summarisedForObservers(hydrated(Book, book("acct-AAA"))) as {
+      orders: Record<string, unknown>;
+    };
+    const liveTwo = summarisedForObservers(hydrated(Book, book("acct-BBB"))) as {
+      orders: Record<string, unknown>;
+    };
+
+    expect(one.orders).toMatchObject({ $summary: "list", count: 2, itemType: "Order" });
+    expect(one.orders).toEqual(two.orders);
+    expect(liveOne.orders).toEqual(liveTwo.orders);
+    expect(liveOne.orders).toEqual(one.orders);
+    // another amount is another hash: the summary still tells the data apart where it is not masked
+    const other = maskedDtoValue(
+      Book,
+      { orders: [{ account: "acct-AAA", amount: 9 }] },
+      displayMask,
+      undefined,
+      true,
+    ) as { orders: { sha256: string } };
+    expect(other.orders.sha256).not.toBe((one.orders as { sha256: string }).sha256);
+    expect(JSON.stringify([one, liveOne])).not.toContain("acct-");
+  });
+
+  it("a span's text, a log's and an observer's value never hold the raw value", async () => {
+    const value = hydrated(Book, book("acct-SECRET"));
+
+    const span = textOf({ book: value });
+    const log = NO_OBSERVABILITY_MASK.valueNow?.(value);
+    const event = await NO_OBSERVABILITY_MASK.value(value);
+
+    for (const shown of [span, JSON.stringify(log), JSON.stringify(event)])
+      expect(shown).not.toContain("acct-SECRET");
+  });
+
+  const test = testWith(CandleApplication);
+
+  test("a workflow's history holds no raw value of a nested sensitive field, and its hash is the same whichever value it was", async ({
+    app,
+  }) => {
+    const withAccount = (account: string) =>
+      candles().map((bar) => ({ t: bar.t, c: bar.c, v: bar.v, account }));
+    const first = await execute(app, CandleStart, {
+      series: { symbol: "A", candles: withAccount("acct-RAW-111") },
+    });
+    const second = await execute(app, CandleStart, {
+      series: { symbol: "A", candles: withAccount("acct-RAW-222") },
+    });
+    const history = app.resolve(ExecutionHistoryRepository);
+
+    const [one, two] = await Promise.all(
+      [first, second].map((run) =>
+        history.findByTenantIdAndExecutionId("default", run.executionId),
+      ),
+    );
+
+    expect(JSON.stringify([one, two])).not.toContain("acct-RAW");
+    expect((one?.input as { series: { candles: unknown } }).series.candles).toEqual(
+      (two?.input as { series: { candles: unknown } }).series.candles,
+    );
+    expect((one?.input as { series: { candles: unknown } }).series.candles).toMatchObject({
+      $summary: "list",
+      count: 10_080,
+    });
   });
 });

@@ -105,7 +105,7 @@ candles!: CandleDto[];
 
 `bytes` is the UTF-8 size of the value's JSON and `sha256` its hash, so two runs' fields can be told equal without keeping either. Only the copy an
 observer keeps changes: the scope a node reads, the checkpoint, the model's input, a stored output, an A2A task and a channel's request keep the field
-whole, so a downstream node reads every bar. A field that is also `sensitive` is masked, never summarised (a hash of a secret is not shown). It works on
+whole, so a downstream node reads every bar. A field that is also `sensitive` is masked, never summarised, and a summary of DTOs is made from their masked copy (a `sensitive` field inside is its placeholder), so neither the count, the bytes nor the hash tells of a value a mask hides. It works on
 `@List`, `@Text` and nested fields, at any depth, in a list or beside a `oneOf`.
 
 ## The store: `ExecutionHistoryRepository`

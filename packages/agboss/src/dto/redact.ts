@@ -2,7 +2,7 @@ import { PiiActionKind, type MaskingPiiAction } from "../pii/actions.js";
 import { kindPlaceholder, partReplaced } from "../pii/replacement.js";
 import { fieldsOf } from "./metadata.js";
 import { isWalkable, likeOriginal } from "./plain.js";
-import { summaryOf } from "./summary.js";
+import { summaryOf } from "./summary-value.js";
 import type { DtoClass, FieldSpec } from "./types.js";
 
 /**
@@ -43,6 +43,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> => isWalkabl
 const textOf = (value: unknown): string =>
   typeof value === "string" ? value : JSON.stringify(value);
 
+/**
+ * What a summarised field's summary is made of (#1689): its value with the `sensitive` fields of the DTOs below it through the
+ * display mask — so the count, the bytes and the hash tell nothing of a value a mask hides, and change when only such a value does not.
+ */
+function maskedBelow(field: FieldSpec, value: unknown, untouched?: DtoClass): unknown {
+  const { element } = field;
+  if (element?.kind !== "dto") return value;
+  const masked = (item: unknown): unknown =>
+    maskedDtoValue(element.dto, item, displayMask, untouched, true);
+  return Array.isArray(value) ? value.map(masked) : masked(value);
+}
+
 function maskedField(
   field: FieldSpec,
   value: unknown,
@@ -54,7 +66,8 @@ function maskedField(
   const action = field.settings.sensitive;
   if (action !== undefined) return mask(action, fieldLabelOf(field.name), textOf(value));
   // what an observer keeps shows a heavy field as its summary (#1689); a stored output, a thread's memory and a channel keep it whole
-  if (isSummarised && field.settings.observability === "summary") return summaryOf(field, value);
+  if (isSummarised && field.settings.observability === "summary")
+    return summaryOf(field, maskedBelow(field, value, untouched));
   const element = field.element;
   if (element?.kind !== "dto") return value;
   return Array.isArray(value)

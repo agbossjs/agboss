@@ -1,4 +1,5 @@
 import { Float, Integer, List, Text } from "../../../src/dto/index.js";
+import { PiiAction } from "../../../src/index.js";
 import {
   Action,
   Workflow,
@@ -24,6 +25,9 @@ export class CandleDto {
 
   @Float({ prompt: "the volume" })
   v!: number;
+
+  @Text({ prompt: "whose order it was", sensitive: PiiAction.mask(), optional: true })
+  account?: string;
 }
 
 /** A week of minute bars: the field is a megabyte, and observers show it as its summary. */
