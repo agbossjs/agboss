@@ -24,9 +24,9 @@ export interface PassTrace {
 export function passTraceOf(rootExecutionId: string, origin: TraceOrigin | undefined): PassTrace {
   const parent = origin?.parent;
   const parsed = parseTraceparent(parent?.traceparent);
-  if (parent === undefined || parsed === undefined)
+  if (parsed === undefined)
     return { traceId: traceIdOfRoot(rootExecutionId), traceFlags: 1, origin };
-  const tracestate = sanitizeTracestate(parent.tracestate);
+  const tracestate = sanitizeTracestate(parent?.tracestate);
   return { traceId: parsed.traceId, traceFlags: parsed.traceFlags, tracestate, origin };
 }
 
