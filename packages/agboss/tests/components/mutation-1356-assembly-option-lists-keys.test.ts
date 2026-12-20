@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { OptionKeys } from "../../src/components/option-keys.js";
 import * as application from "../../src/components/option-lists/application.js";
+import * as azure from "../../src/components/option-lists/azure.js";
 import * as bedrock from "../../src/components/option-lists/bedrock.js";
 import * as components from "../../src/components/option-lists/components.js";
 import * as flow from "../../src/components/option-lists/flow.js";
@@ -715,9 +716,29 @@ const BEDROCK: Readonly<Record<string, Shape>> = {
   },
 };
 
+/** The Azure OpenAI driver factories' keys (#1618). */
+const AZURE: Readonly<Record<string, Shape>> = {
+  AZURE_OPENAI_DRIVER_KEYS: {
+    keys: ["endpoint", "auth", "mode", "apiVersion", "deployments", "headers", "knownModels"],
+  },
+  AZURE_OPENAI_EMBEDDINGS_DRIVER_KEYS: {
+    keys: [
+      "endpoint",
+      "auth",
+      "mode",
+      "apiVersion",
+      "deployments",
+      "headers",
+      "maxBatchSize",
+      "knownModels",
+    ],
+  },
+};
+
 describe("#1356: the key lists of the decorators' options", () => {
   it.each([
     ["application", application, APPLICATION],
+    ["azure", azure, AZURE],
     ["bedrock", bedrock, BEDROCK],
     ["components", components, COMPONENTS],
     ["flow", flow, FLOW],
