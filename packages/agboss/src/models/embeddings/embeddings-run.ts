@@ -158,7 +158,6 @@ async function readTexts(
       });
     return texts;
   }
-  if (policies.isEmpty) return texts;
   const read = await placeholderReadingOf(policies, texts);
   for (const record of read.usage) sink.report(record);
   return read.texts;

@@ -165,12 +165,14 @@ export function embeddingServiceOf(
       ? {}
       : { outsidePolicies: outside.policies, declaresPolicies: outside.isDeclared }),
   };
-  if (outside !== undefined) outsideOf.set(service, outside);
+  const know = outside?.know;
+  // Stryker disable next-line ConditionalExpression: a service kept with nothing to tell is one never told
+  if (know !== undefined) knowers.set(service, know);
   return service;
 }
 
-/** The application's policies of each embedding service built with a holder of them (#1713). */
-const outsideOf = new WeakMap<EmbeddingService, OutsidePolicies>();
+/** How each embedding service built with a holder of the application's policies is told them (#1713). */
+const knowers = new WeakMap<EmbeddingService, (policies: PiiPolicySet | undefined) => void>();
 
 /**
  * A holder of the application's own policies, filled once its PII runtime is built — which the services come
@@ -194,7 +196,8 @@ export function knowOutsidePolicies(
   service: EmbeddingService | undefined,
   policies: PiiPolicySet | undefined,
 ): void {
-  if (service !== undefined) outsideOf.get(service)?.know?.(policies);
+  // Stryker disable next-line ConditionalExpression: no service is kept under no service
+  if (service !== undefined) knowers.get(service)?.(policies);
 }
 
 /** The application's own PII policies, as an embedding with no reading takes them (#1713). */

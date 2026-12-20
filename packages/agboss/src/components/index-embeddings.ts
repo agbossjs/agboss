@@ -4,7 +4,7 @@ import { piiFor, type PiiParts } from "../app/pii-parts.js";
 import type { ModelProviderType } from "../models/model-provider.decorator.js";
 import { SilentLogger } from "../infrastructure/logger.js";
 import { systemClock } from "../infrastructure/clock.js";
-import { contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
+import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { PiiPolicySet } from "../pii/policy-set.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import { embeddingServicesOf, type EmbeddingService } from "./embeddings.js";
@@ -42,7 +42,7 @@ export function indexEmbeddingServicesOf(
 /** Whose application policies an index reads through: a workflow of it and the services it is built with. */
 export interface IndexPiiSource {
   readonly workflow: AssembledWorkflow;
-  readonly base: Omit<WorkflowServices, "embed">;
+  readonly base: Omit<WorkflowServices, "embed"> & { readonly contexts: RuntimeContexts };
 }
 
 /** The application's policies, built at the first embedding (a model detector connects only then), once. */
@@ -51,18 +51,16 @@ function applicationPoliciesOf(
   models: Pick<PiiParts, "gateway" | "pricing" | "env">,
   embed: () => Pick<WorkflowServices, "embed">,
 ): () => PiiPolicySet | undefined {
-  const built: { policies?: PiiPolicySet | undefined; isBuilt?: true } = {};
+  const built: { once?: { readonly policies: PiiPolicySet | undefined } } = {};
   return () => {
-    if (built.isBuilt === undefined) {
-      const services = { ...base, ...embed() };
-      const contexts = base.contexts ?? contextsOutsideExecution(workflow.config);
-      const parts = { ...models, services, contexts };
-      const infrastructure = { logger: new SilentLogger(), clock: base.clock ?? systemClock };
-      built.policies = piiFor(workflow, workflow.config, parts, {
-        infrastructure,
-      }).applicationPolicies;
-      built.isBuilt = true;
-    }
-    return built.policies;
+    built.once ??= {
+      policies: piiFor(
+        workflow,
+        workflow.config,
+        { ...models, services: { ...base, ...embed() }, contexts: base.contexts },
+        { infrastructure: { logger: new SilentLogger(), clock: systemClock } },
+      ).applicationPolicies,
+    };
+    return built.once.policies;
   };
 }

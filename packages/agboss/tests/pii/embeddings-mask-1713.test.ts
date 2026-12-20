@@ -11,7 +11,9 @@ import { PiiError } from "../../src/core/error-families/limit-errors.js";
 import { PiiAction, PiiKind } from "../../src/index.js";
 import { modelReadingMaskOf, withModelReading } from "../../src/pii/model-boundary.js";
 import type { PiiMatch, PiiPolicyMeta } from "../../src/pii/pii-policy.decorator.js";
-import { PiiPolicySet } from "../../src/pii/policy-set.js";
+import { PiiPolicySet, type MaskedSearch } from "../../src/pii/policy-set.js";
+import { ZERO_USAGE } from "../../src/finops/usage.js";
+import { usageRecord } from "../helpers.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds } from "../../src/units/index.js";
@@ -117,12 +119,22 @@ describe("#1713 AC1: an embedding reads through the agent's policies, as placeho
 
   it("#1713 a masking that costs (a model detector) is the step's, as the embedding is", async () => {
     const { fetch } = server();
-    const set = setOf(finderOf(EMAIL));
+    const detection = { ...usageRecord("pii:email-pii-policy", 0.125), ...ZERO_USAGE };
+    // a set whose every text costs a detection: the embedding's step is charged it before the embedding
+    class CostingSet extends PiiPolicySet {
+      override mask(text: string): Promise<MaskedSearch> {
+        return Promise.resolve({
+          masked: { text: text.replace(EMAIL, "<email>"), tokens: {}, blocked: [] },
+          usage: [detection],
+        } as never);
+      }
+    }
+    const set = new CostingSet(setOf(finderOf(EMAIL)).policies, "k");
 
     const run = await embedUnder(serviceOver([OpenAiEmbeddingsProvider], fetch), set, [EMAIL]);
 
-    // the detector here is free: what the step got is the embedding's one record
     expect(run.usage.map((record) => record.caller)).toStrictEqual([
+      "pii:email-pii-policy",
       "embeddings:tool:index-note-tool",
     ]);
   });
@@ -229,8 +241,15 @@ describe("#1713: without policies, and outside any execution", () => {
     };
     const embeddings = new LiveEmbeddings("hook", service);
 
-    await expect(inStepFrame(() => embeddings.embed(MODEL, [EMAIL]))).rejects.toMatchObject({
+    const refused = await inStepFrame(() => embeddings.embed(MODEL, [EMAIL])).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(PiiError.DetectionFailed);
+    expect(refused).toMatchObject({
       kind: "detection-failed",
+      message:
+        "the application's PII policies are not known here: the texts are not embedded unmasked",
+      usage: [],
     });
     expect(sent).toStrictEqual([]);
   });
