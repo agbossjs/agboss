@@ -18,7 +18,8 @@ export function storeBoundShard() {
  * visits the budgets check (#656) and the steps and visits limits, a service's spend counted at once (#338),
  * a child's own spend and how its failure reaches its parent (double count or none), the router's spend
  * counted at the call (#1090), the ledger ids of lost passes (#853), the spend a failure carries and the run's
- * drain of it, each branch's spend of a paused run once (#267).
+ * drain of it, each branch's spend of a paused run once (#267), and the failure a run had before a pause
+ * aborted it (#1700).
  */
 export function moneyRuntimeShard() {
   return {
@@ -45,6 +46,8 @@ const lostPassAndRunSpend = () => [
   "src/flow/runtime/lost-pass-records.ts",
   "src/flow/runtime/node-runner.ts",
   "src/run/execute.ts",
+  // the failure a run had before an `Immediate` pause aborted it: what it ends with (#1700)
+  "src/flow/runtime/run-failure.ts",
   "src/run/paused.ts",
 ];
 

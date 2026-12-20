@@ -3,6 +3,7 @@ import { isCheckpointUnreadable } from "./checkpoint-readable.js";
 import { endedWithoutPass } from "./ended-tree.js";
 import { rootTakeOf } from "./execution-leases.js";
 import { treeOf } from "./tree-ends.js";
+import { treeEndedWith } from "./deferred-end.js";
 import type { HeldPass, TreeMoveParts, TreeState } from "./tree-move-types.js";
 import type { ExecutionOutput } from "./types.js";
 
@@ -32,7 +33,8 @@ export async function endedDeferredAtRest(
     const end = { cause: error, signal: lease.signal, lease, undo: held.undo };
     const ended = await endedWithoutPass(parts, state, end);
     if (ended.output !== undefined) return ended.output;
-    throw ended.error;
+    // its record is kept and its keys are gone: the pass that throws it ends nothing again (#1700)
+    throw treeEndedWith(ended.error);
   } finally {
     await lease.release();
   }
