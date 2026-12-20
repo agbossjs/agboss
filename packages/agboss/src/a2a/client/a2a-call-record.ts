@@ -1,3 +1,6 @@
+import { currentDryRunScope } from "../../app/dry-run-scope.js";
+import { dryRunPeer } from "../../app/dry-run-service.js";
+import type { DtoClass } from "../../dto/types.js";
 import { isHandedOver } from "../../app/handed-over.js";
 import { ExecutionLeaseLostError } from "../../app/lease-lost.js";
 import { errorRecordOf } from "../../core/error-record.js";
@@ -87,6 +90,16 @@ async function recorded(
   }
 }
 
+/** A dry run answers a typed `execute` of a peer that can write (#1708) before it is made: `undefined` for any other call. */
+function dryRunExecute(client: object, operation: A2ACallOperation, args: readonly unknown[]) {
+  if (operation !== A2ACallOperation.Execute || currentDryRunScope() === undefined)
+    return undefined;
+  const output = (client as { readonly contract?: { readonly output?: DtoClass } }).contract
+    ?.output;
+  if (output === undefined) return undefined;
+  return dryRunPeer(client, output, args[0]);
+}
+
 /** Makes every `execute`, `send`, `reply`, `getTask`, `cancel` and `agentCard` of `client` record its call. */
 export function recordA2ACalls(client: { readonly prototype: object }): void {
   const proto = client.prototype as Record<string, Method>;
@@ -94,7 +107,10 @@ export function recordA2ACalls(client: { readonly prototype: object }): void {
     const original = proto[operation];
     if (original === undefined) continue;
     proto[operation] = function (this: object, ...args: never[]): Promise<unknown> {
-      return recorded(this, operation, args, () => original.apply(this, args));
+      return recorded(this, operation, args, async () => {
+        const answered = await dryRunExecute(this, operation, args);
+        return answered === undefined ? original.apply(this, args) : answered.value;
+      });
     };
   }
 }
