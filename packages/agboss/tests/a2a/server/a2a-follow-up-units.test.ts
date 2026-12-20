@@ -125,7 +125,12 @@ describe("#824: the pause a follow-up answers", () => {
 
     expect(reply).toMatchObject({ answered: 2, task: { taskId: "task-1" } });
     expect(script.resumes[0]?.request).toEqual({ pauseId: "p-1", reply: "yes please" });
-    expect(script.resumes[0]?.options).toMatchObject({ tenantId: "acme", ownerId: "dana" });
+    // the previous turn's last span is linked to (#1611)
+    expect(script.resumes[0]?.options).toMatchObject({
+      tenantId: "acme",
+      ownerId: "dana",
+      isNextTurn: true,
+    });
     expect((await tasks.findByMessage(keyOf("f-1")))?.reply).toEqual({
       accepted: true,
       answered: 2,

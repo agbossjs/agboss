@@ -50,6 +50,9 @@ export default defineConfig({
       "tests/app/pause.test.ts",
       "tests/app/unpause-after-answered-park.test.ts",
       "tests/app/stop-across-instances.test.ts",
+      // #1611: the link of a recovery to the span the lost pass got to, and the business time of a resumed pause's wait
+      "tests/app/takeover-span-link.test.ts",
+      "tests/app/recovery-pass-trace-units.test.ts",
     ],
   },
 });

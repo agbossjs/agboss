@@ -84,6 +84,30 @@ describe("#1366: the record a pause step makes", () => {
     expect("remindAt" in record).toBe(false);
     expect("toolLoopIteration" in record).toBe(false);
     expect("expiresAt" in record).toBe(false);
+    // a step with no trace: no span to link the resume to (#1611)
+    expect("traceparent" in record).toBe(false);
+  });
+
+  it("#1611: keeps the span the pause was asked in as a traceparent", async () => {
+    const frame = {
+      ...frameOf(stepOf("ask")),
+      trace: {
+        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+        spanId: "00f067aa0ba902b7",
+        traceFlags: 0,
+        tracestate: "v=1",
+      },
+    } as FrameSpec;
+
+    const record = await newRecordOf(
+      frame,
+      targetOfChannel(channel),
+      question,
+      new VirtualClock(ASKED),
+      noCalendar,
+    );
+
+    expect(record.traceparent).toBe("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00");
   });
 
   it("asks the channel's choice with the deadline as a copy, the assignees and the chain's first entry — each only when there (#1356)", async () => {

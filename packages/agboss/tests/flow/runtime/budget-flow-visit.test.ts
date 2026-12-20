@@ -13,7 +13,7 @@ import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/us
 import { compensationsOfHeldVisit, compensationsOfVisit } from "../../../src/flow/compensation.js";
 import { checkVisit } from "../../../src/flow/runtime/limits.js";
 import { caught } from "../../../src/flow/runtime/visit-failure.js";
-import { inTreeSlot } from "../../../src/flow/runtime/step-frame.js";
+import { inTreeSlot, stepFrameOf } from "../../../src/flow/runtime/step-frame.js";
 import { visitNode } from "../../../src/flow/runtime/visit.js";
 import { visitNumberOf } from "../../../src/flow/runtime/step-frame.js";
 import { recordOfNode } from "../../../src/flow/runtime/workflow-keys.js";
@@ -517,6 +517,62 @@ describe("#1366: what a visit reports", () => {
     )(stateOf(), undefined);
 
     expect(reportTruncation).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1611: the span a visit runs in", () => {
+  const trace = {
+    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+    spanId: "00f067aa0ba902b7",
+    traceFlags: 1,
+  };
+  const frameWith = (extra: { trace?: object; tracing?: object }) =>
+    ({
+      execution: {
+        executionId: "e1",
+        ...(extra.tracing === undefined ? {} : { tracing: extra.tracing }),
+      },
+      step: { component: "component" },
+      ...(extra.trace === undefined ? {} : { trace: extra.trace }),
+    }) as never;
+  const runnerOf = () => vi.fn(() => Promise.resolve({ read: [] }));
+
+  it("the update keeps the step's span as the traceparent the lost pass got to, and none without a trace", async () => {
+    const { deps } = setup();
+    vi.mocked(stepFrameOf).mockReturnValue(frameWith({ trace }));
+    const traced = await visitNode(
+      node as never,
+      runnerOf() as never,
+      deps as never,
+    )(stateOf(), undefined);
+    vi.mocked(stepFrameOf).mockReturnValue(frameWith({}));
+    const bare = await visitNode(
+      node as never,
+      runnerOf() as never,
+      deps as never,
+    )(stateOf(), undefined);
+
+    expect(traced.lastPassTraceparent).toBe(`00-${trace.traceId}-${trace.spanId}-01`);
+    expect("lastPassTraceparent" in bare).toBe(false);
+  });
+
+  it("the step runs with its span bound as the active one only when it has both a span and the emitter", async () => {
+    const { deps } = setup();
+    const bind = vi.fn((_trace: unknown, work: () => unknown) => work());
+    const bound = async (frame: unknown): Promise<number> => {
+      bind.mockClear();
+      vi.mocked(stepFrameOf).mockReturnValue(frame as never);
+      const runner = runnerOf();
+      await visitNode(node as never, runner as never, deps as never)(stateOf(), undefined);
+      expect(runner).toHaveBeenCalledOnce();
+      return bind.mock.calls.length;
+    };
+
+    expect(await bound(frameWith({ trace, tracing: { bind } }))).toBe(1);
+    expect(bind).toHaveBeenCalledWith(trace, expect.any(Function));
+    expect(await bound(frameWith({ tracing: { bind } }))).toBe(0);
+    expect(await bound(frameWith({ trace }))).toBe(0);
+    expect(await bound(frameWith({}))).toBe(0);
   });
 });
 

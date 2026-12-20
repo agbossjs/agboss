@@ -52,6 +52,15 @@ describe("a store's parsed JSON is read through the core", () => {
     });
   });
 
+  it("#1611: the traceparent of the asking step is read trimmed; none or a broken one is read as none, never refused", () => {
+    const valid = `00-${"1".repeat(32)}-${"2".repeat(16)}-01`;
+
+    expect(pauseRecordOfJson({ ...PAUSE, traceparent: ` ${valid} ` }).traceparent).toBe(valid);
+    for (const bad of [undefined, "garbage", 5, null, {}]) {
+      expect("traceparent" in pauseRecordOfJson({ ...PAUSE, traceparent: bad })).toBe(false);
+    }
+  });
+
   it("a question's input is the role's own", () => {
     const stored = {
       ...PAUSE,

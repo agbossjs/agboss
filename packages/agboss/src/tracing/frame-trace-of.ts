@@ -22,10 +22,11 @@ export interface PassTrace {
 
 /** The trace a pass runs in: its remote parent's, else one derived from its tree's root. */
 export function passTraceOf(rootExecutionId: string, origin: TraceOrigin | undefined): PassTrace {
-  const parsed = parseTraceparent(origin?.parent?.traceparent);
-  if (parsed === undefined)
+  const parent = origin?.parent;
+  const parsed = parseTraceparent(parent?.traceparent);
+  if (parent === undefined || parsed === undefined)
     return { traceId: traceIdOfRoot(rootExecutionId), traceFlags: 1, origin };
-  const tracestate = sanitizeTracestate(origin?.parent?.tracestate);
+  const tracestate = sanitizeTracestate(parent.tracestate);
   return { traceId: parsed.traceId, traceFlags: parsed.traceFlags, tracestate, origin };
 }
 
@@ -59,10 +60,12 @@ function callbacksOf(config: RunnableConfig | undefined): {
   const callbacks: unknown = config?.callbacks;
   if (Array.isArray(callbacks)) return { handlers: callbacks as unknown[], parentRunId: undefined };
   if (typeof callbacks !== "object" || callbacks === null)
+    // Stryker disable next-line ArrayDeclaration: a stand-in element is no span source (`isSpanSource` refuses a string), as the empty list has none
     return { handlers: [], parentRunId: undefined };
   const handlers: unknown = Reflect.get(callbacks, "handlers");
   const getParent: unknown = Reflect.get(callbacks, "getParentRunId");
   return {
+    // Stryker disable next-line ArrayDeclaration: a stand-in element is no span source (`isSpanSource` refuses a string), as the empty list has none
     handlers: Array.isArray(handlers) ? (handlers as unknown[]) : [],
     parentRunId:
       typeof getParent === "function"

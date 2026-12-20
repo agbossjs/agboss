@@ -550,6 +550,52 @@ describe("#1366: what a cancel leaves in the record", () => {
     expect("onStream" in runOptionsOf({ configurable }, signal)).toBe(false);
     expect(runOptionsOf({ configurable, onStream }, signal).onStream).toBe(onStream);
   });
+
+  describe("#1611: where the run's trace begins, from the call", () => {
+    const signal = new AbortController().signal;
+    const configurable = {};
+    const caller = `00-${"a".repeat(32)}-${"b".repeat(16)}-01`;
+
+    it("a call with no trace context and no follow-up: no origin at all", () => {
+      expect("traceOrigin" in runOptionsOf({ configurable }, signal)).toBe(false);
+      expect("traceOrigin" in runOptionsOf({ configurable, isNextTurn: false }, signal)).toBe(
+        false,
+      );
+    });
+
+    it("the caller's trace context, validated and sanitized, is the remote parent", () => {
+      const options = runOptionsOf(
+        { configurable, traceContext: { traceparent: ` ${caller} `, tracestate: "a=1,bad" } },
+        signal,
+      );
+
+      expect(options.traceOrigin).toStrictEqual({
+        parent: { traceparent: caller, tracestate: "a=1" },
+        isNextTurn: undefined,
+      });
+    });
+
+    it("a trace context that is none is ignored, a follow-up still says it is the next turn", () => {
+      const options = runOptionsOf(
+        { configurable, traceContext: { traceparent: "garbage" }, isNextTurn: true },
+        signal,
+      );
+
+      expect(options.traceOrigin).toStrictEqual({ isNextTurn: true });
+    });
+
+    it("both: the parent and the next turn", () => {
+      const options = runOptionsOf(
+        { configurable, traceContext: { traceparent: caller }, isNextTurn: true },
+        signal,
+      );
+
+      expect(options.traceOrigin).toStrictEqual({
+        parent: { traceparent: caller },
+        isNextTurn: true,
+      });
+    });
+  });
 });
 
 describe("#1366: the indexes of the runs in flight are emptied as the runs end", () => {

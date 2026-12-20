@@ -27,11 +27,13 @@ export function queuedChildOriginOf(
   queued: { readonly placement?: ChildPlacement | undefined; readonly queuedAt: Date },
   now: Date,
   isResumed: boolean,
+  // Stryker disable next-line ArrayDeclaration: a stand-in element has no `traceparent`, so the filter below drops it as it drops nothing
   pauseLinks: readonly AgbossSpanLink[] = [],
 ): TraceOrigin | undefined {
-  const parsed = parseTraceparent(launch?.traceparent);
+  if (launch === undefined) return undefined;
+  const parsed = parseTraceparent(launch.traceparent);
   if (parsed === undefined) return undefined;
-  const tracestate = sanitizeTracestate(launch?.tracestate);
+  const tracestate = sanitizeTracestate(launch.tracestate);
   // a child continued after a pause: the resumed parent's span is its parent, linked to its pause, not to the queue
   if (isResumed) {
     const links = pauseLinks.filter((link) => parseTraceparent(link.traceparent) !== undefined);
