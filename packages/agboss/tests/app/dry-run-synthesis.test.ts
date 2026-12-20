@@ -740,7 +740,9 @@ describe("#1708 the generator's limits, one keyword at a time", () => {
 });
 
 describe("#1708 an A2A peer in a dry run, seen from its record and its refusals", () => {
-  class Plain {}
+  class Plain {
+    readonly id = 1;
+  }
 
   it("peerOf takes a client or its class, a declared effect or writes-external, else the class's name", () => {
     expect(peerOf(new TypedPeer())).toEqual({ name: "typed-peer", effect: "writes-external" });
