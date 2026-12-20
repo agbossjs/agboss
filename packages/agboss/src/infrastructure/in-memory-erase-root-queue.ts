@@ -16,7 +16,7 @@ export function erasedRootQueue(database: InMemoryDatabase, scope: ErasureScope)
     if (row.idempotencyKeyDigest === undefined) {
       database.rootQueue.delete(key);
       erased += 1;
-    } else if (row.erased !== true) {
+    } else {
       const isLive =
         row.status === ExecutionRecordStatus.Queued || row.status === ExecutionRecordStatus.Running;
       database.rootQueue.set(key, {

@@ -138,6 +138,7 @@ describe.each([
 
     expect(done.erased).toStrictEqual({ root_execution_queue: 1 });
     expect(done.tombstoned).toStrictEqual({ root_execution_queue: 3 });
+    expect(done.notSelected).toStrictEqual([]);
     expect(await rowOf(stack, "plain-queued")).toBeUndefined();
     for (const id of ["keyed-queued", "keyed-running", "keyed-answered"]) {
       const row = await rowOf(stack, id);
@@ -155,6 +156,20 @@ describe.each([
     expect(untouched?.erased).toBeUndefined();
     expect(untouched?.payload).not.toBeNull();
     expect(await stack.queue.countByStatus()).toMatchObject({ queued: 2, running: 0 });
+  });
+
+  it("AC4: an erasure that is run again (a crashed one is) finds the same rows and leaves them as they were", async () => {
+    const stack = make();
+    await seed(stack);
+    const owner = { kind: ErasureKind.Owner, tenantId: "default", ownerId: "u-1" } as const;
+    const first = await erasedBy(stack, owner);
+    const before = await rowOf(stack, "keyed-queued");
+
+    const again = await erasedBy(stack, owner);
+
+    expect(again.tombstoned).toStrictEqual(first.tombstoned);
+    expect(again.erased.root_execution_queue ?? 0).toBe(0);
+    expect(await rowOf(stack, "keyed-queued")).toEqual(before);
   });
 
   it("AC4: a thread's erasure reaches its rows and no other, a tenant's all of its own", async () => {
