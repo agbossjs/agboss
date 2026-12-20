@@ -21,11 +21,11 @@ export function rootWorkersOf(
 ): Stoppable {
   if (parts.isolated?.child !== undefined || workflows.length === 0) return NONE;
   const { infrastructure, log } = parts;
-  // one after the other: two loads at once of modules that share an import cycle wait on each other under a module runner
-  const started = (async () => {
-    const workers = await lazyLoad(import("../app/remote/root-workers.js"));
-    const eligible = await lazyLoad(import("../app/remote/root-eligibility.js"));
-    return workers.startRootWorkers({
+  const started = Promise.all([
+    lazyLoad(import("../app/remote/root-workers.js")),
+    lazyLoad(import("../app/remote/root-eligibility.js")),
+  ]).then(([workers, eligible]) =>
+    workers.startRootWorkers({
       queue: infrastructure.rootQueue,
       childQueue: infrastructure.childQueue,
       records: infrastructure.records,
@@ -35,7 +35,7 @@ export function rootWorkersOf(
       interruption,
       runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
       eligibility: eligible.rootEligibilityOf(parts.ownBuild),
-    });
-  })();
+    }),
+  );
   return { stop: async () => (await started).stop() };
 }
