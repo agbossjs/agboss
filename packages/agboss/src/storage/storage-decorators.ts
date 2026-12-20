@@ -64,9 +64,11 @@ export interface DatabaseStorageOptions {
   readonly anonymisationSecret?: SecretRef;
   /**
    * Opt-in lossless payload compression (#1661): `Compression.zstd()`, `.gzip()`, `.brotli()`, `.deflate()` or a
-   * `PayloadCompressor` of your own. A checkpoint a run writes is compressed before it is sealed with `piiSecret`
-   * (`compress → encrypt`) and the live scope a node reads is never touched. Left out: nothing is compressed, rows stay plain
-   * readable JSON in a database client. Rows written uncompressed, or with another codec, still read.
+   * `PayloadCompressor` of your own. A checkpoint a run writes and the payload of a queued root (`app.enqueue`, #1689) are
+   * compressed before they are sealed with `piiSecret` (`compress → encrypt`) and the live scope a node reads is never
+   * touched. Left out: nothing is compressed, rows stay plain readable JSON in a database client. Rows written uncompressed,
+   * or with another codec, still read. A profile may replace it (`defineConfig({ databaseStorages: { name: { compression } } })`:
+   * `Compression.none()` for `dev`, `Compression.zstd()` for `prod`).
    */
   readonly compression?: PayloadCompressor | undefined;
   /**

@@ -26,6 +26,8 @@ export default defineConfig({
       "tests/app/ingress-controls.test.ts",
       "tests/app/cancel-tree-units.test.ts",
       "tests/app/cancel-queued-units.test.ts",
+      "tests/app/cancel-queued-codec.test.ts",
+      "tests/application/sealed-infrastructure.test.ts",
       "tests/app/interrupt-thread-units.test.ts",
       "tests/infrastructure/root-queue-erasure.test.ts",
       "tests/infrastructure/store-conformance.in-memory.test.ts",

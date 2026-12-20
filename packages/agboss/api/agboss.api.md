@@ -2580,8 +2580,10 @@ export interface DatabaseStorageOptions {
 
 // @public
 export interface DatabaseStorageOverlay {
+    readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
     // (undocumented)
     readonly auditLogTtl?: Milliseconds | Ttl.Forever | Ttl.None;
+    readonly compression?: PayloadCompressor | undefined;
     // (undocumented)
     readonly ledgerEntriesTtl?: Milliseconds | Ttl.Forever;
 }

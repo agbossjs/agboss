@@ -5,17 +5,26 @@
 import { MemorySaver } from "../../src/langchain-adapter/index.js";
 import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
+import { CompressingCheckpointSaver } from "../../src/app/compressing-checkpointer.js";
 import { SealingCheckpointSaver } from "../../src/app/sealed-checkpointer.js";
 import { sealedInfrastructureOf } from "../../src/application/sealed-infrastructure.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
+import { PayloadCodec } from "../../src/storage/payload-codec.js";
+import { Compression } from "../../src/storage/zlib-codecs.js";
 
 const infrastructure = asFixture<Infrastructure>({
   checkpointer: new MemorySaver(),
   other: "kept",
 });
-const assembledWith = (piiSecret: string | undefined, hasDatabase = true) =>
+const assembledWith = (
+  piiSecret: string | undefined,
+  hasDatabase = true,
+  codecs: { compression?: unknown; additionalDecoders?: unknown } = {},
+) =>
   ({
-    storage: hasDatabase ? { database: { meta: { piiSecret } } } : { database: undefined },
+    storage: hasDatabase
+      ? { database: { meta: { piiSecret, ...codecs } } }
+      : { database: undefined },
   }) as never;
 
 describe("#1401: sealedInfrastructureOf", () => {
@@ -26,21 +35,88 @@ describe("#1401: sealedInfrastructureOf", () => {
       assembledWith("secret"),
     );
 
-    expect(out).toBe(infrastructure);
+    // nothing is sealed or compressed: the checkpointer and the rest are the very ones
+    expect(out.checkpointer).toBe(infrastructure.checkpointer);
+    expect(out.steerSeal).toBeUndefined();
+    expect(asFixture<{ other: string }>(out).other).toBe("kept");
   });
 
   it("no piiSecret named seals nothing, with or without a database or storage", () => {
     const key = { key: "k", isInstanceKey: false };
 
-    expect(sealedInfrastructureOf(infrastructure, key, assembledWith(undefined))).toBe(
+    for (const assembled of [
+      assembledWith(undefined),
+      assembledWith(undefined, false),
+      { storage: undefined } as never,
+    ]) {
+      const out = sealedInfrastructureOf(infrastructure, key, assembled);
+
+      expect(out.checkpointer).toBe(infrastructure.checkpointer);
+      expect(out.steerSeal).toBeUndefined();
+    }
+  });
+
+  it("#1689: the infrastructure always carries the payload codec, so compression turned off strands no queued row", () => {
+    const key = { key: "k", isInstanceKey: false };
+
+    for (const assembled of [
+      assembledWith(undefined),
+      assembledWith(undefined, false),
+      { storage: undefined } as never,
+      assembledWith("secret"),
+    ]) {
+      const { payloadCodec } = sealedInfrastructureOf(infrastructure, key, assembled);
+
+      expect(payloadCodec).toBeInstanceOf(PayloadCodec);
+    }
+    expect(infrastructure.payloadCodec).toBeUndefined();
+  });
+
+  it("#1689: compression with no piiSecret wraps the checkpointer by a compressing one, with the codec the queue uses", async () => {
+    const key = { key: "k", isInstanceKey: false };
+    const gzip = Compression.gzip();
+
+    const out = sealedInfrastructureOf(
       infrastructure,
+      key,
+      assembledWith(undefined, true, { compression: gzip }),
     );
-    expect(sealedInfrastructureOf(infrastructure, key, assembledWith(undefined, false))).toBe(
+    const decoders = sealedInfrastructureOf(
       infrastructure,
+      key,
+      assembledWith(undefined, true, { additionalDecoders: [gzip] }),
     );
-    expect(sealedInfrastructureOf(infrastructure, key, { storage: undefined } as never)).toBe(
+
+    expect(out.checkpointer).toBeInstanceOf(CompressingCheckpointSaver);
+    expect(decoders.checkpointer).toBeInstanceOf(CompressingCheckpointSaver);
+    // the codec writes with gzip: a payload it encodes is the gzip envelope
+    const plain = Buffer.from("0123456789".repeat(1_000));
+    const written = await out.payloadCodec?.encode(plain);
+    expect(
+      Buffer.from(written ?? "")
+        .toString()
+        .startsWith("agboss:cmp:v1:gzip:"),
+    ).toBe(true);
+    // and the one with decoders only writes nothing compressed
+    expect(await decoders.payloadCodec?.encode(plain)).toBe(plain);
+  });
+
+  it("#1689: a named piiSecret gives the sealing infrastructure the codec too, and it writes with the declared compressor", async () => {
+    const key = { key: "k", isInstanceKey: false };
+
+    const out = sealedInfrastructureOf(
       infrastructure,
+      key,
+      assembledWith("secret", true, { compression: Compression.deflate() }),
     );
+
+    const plain = Buffer.from("0123456789".repeat(1_000));
+    const written = await out.payloadCodec?.encode(plain);
+    expect(
+      Buffer.from(written ?? "")
+        .toString()
+        .startsWith("agboss:cmp:v1:deflate:"),
+    ).toBe(true);
   });
 
   it("a named piiSecret under the application's key wraps the checkpointer and keeps the rest of the infrastructure", () => {

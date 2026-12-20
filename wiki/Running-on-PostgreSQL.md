@@ -425,3 +425,26 @@ compression, or with another built-in codec, still read — switching codecs str
 in `additionalDecoders`, else the row is `StoreError.UnknownCompressionCodec`. A payload that would expand past
 `maxDecompressedBytes` (32 MB) is refused (`StoreError.PayloadTooLarge`) without being held whole. The scope a node reads is never
 compressed or summarised: only what the store keeps is smaller.
+
+The same codec compresses the payload of a root queued with `app.enqueue` (`root_execution_queue.payload`: the input and the
+contexts), before it is sealed and expanded after it is opened, so a worker runs exactly the input that was queued. A payload under
+`minBytes` is stored as it was before. A build that knows no codec of a queued row's envelope leaves the row queued
+(`StoreError.UnknownCompressionCodec`, name it in `additionalDecoders`), a corrupt one is refused like any unreadable payload.
+
+A profile may set the codec per environment, in TypeScript (a codec is code; a `.config.yaml` refuses it): `dev` stays plain
+readable JSON, `prod` compresses.
+
+```ts no-check: @agboss/postgres is a package of agbossjs/postgres, not installed in this repository
+import { Compression, defineConfig } from "@agboss/core";
+
+// src/config/prod.config.ts
+export default defineConfig({
+  databaseStorages: {
+    "app-database-storage": {
+      compression: Compression.zstd(),
+      additionalDecoders: [Compression.gzip()], // the codec the declaration used to name, so its rows still read
+    },
+  },
+});
+// src/config/dev.config.ts: `compression: Compression.none()` switches the declared compression off
+```

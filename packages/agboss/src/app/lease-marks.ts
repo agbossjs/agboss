@@ -44,7 +44,7 @@ export const leaseMarksOf = (
 export const steeringOf = (
   infrastructure: Pick<
     Infrastructure,
-    "executionLeases" | "executionHistory" | "steerSeal" | "clock" | "logger"
+    "executionLeases" | "executionHistory" | "steerSeal" | "payloadCodec" | "clock" | "logger"
   >,
 ): SteerSeam => ({
   leases: infrastructure.executionLeases,
@@ -52,4 +52,5 @@ export const steeringOf = (
   clock: infrastructure.clock,
   log: frameworkLogOf(infrastructure.logger, infrastructure.clock),
   ...(infrastructure.steerSeal === undefined ? {} : { seal: infrastructure.steerSeal }),
+  ...(infrastructure.payloadCodec === undefined ? {} : { codec: infrastructure.payloadCodec }),
 });

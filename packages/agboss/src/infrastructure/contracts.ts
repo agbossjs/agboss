@@ -1,4 +1,5 @@
 import type { SealKeys } from "../app/sealed-checkpointer.js";
+import type { PayloadCodec } from "../storage/payload-codec.js";
 import type { ActorKeyring } from "./actor-keys.js";
 import { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import { InMemoryCheckpointSaver } from "./in-memory-checkpoint-saver.js";
@@ -173,6 +174,12 @@ export interface Infrastructure {
    * (`piiSecret`, #1401), present exactly when the checkpointer seals; none: only its masked text is kept.
    */
   readonly steerSeal?: SealKeys | undefined;
+  /**
+   * The application's payload codec (#1689): the compressor of `@DatabaseStorage({ compression })` and every decoder it reads
+   * with (the built-in codecs, `additionalDecoders`). The root queue's payloads are compressed with it (`compress → encrypt`);
+   * absent when the application names no compression and no decoder: a payload is then stored and read as it is.
+   */
+  readonly payloadCodec?: PayloadCodec | undefined;
   /**
    * The instance's runtime time (#262, #884): the listed `Clock`, else the system's; a test's
    * `VirtualClock`. What leases, the provider gate, rate limits and every wait read.

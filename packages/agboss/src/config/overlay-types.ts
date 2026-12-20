@@ -10,6 +10,7 @@ import type { BudgetOverlay } from "../budgets/budget-overlay.js";
 import type { MemoryOverlay } from "../memory/memory.decorator.js";
 import type { PauseTargetOverlay } from "../channels/pause-targets.js";
 import type { FilePolicyOverlay } from "../files/file-policy.js";
+import type { PayloadCompressor } from "../storage/compression.js";
 import type { AgentSettings, AgentsConfig, CompactionSettings } from "./settings-types.js";
 
 /** Every field optional at every depth (lists stay whole: a list in a profile replaces the default one). */
@@ -45,6 +46,13 @@ export interface ComponentModelConfig {
 export interface DatabaseStorageOverlay {
   readonly auditLogTtl?: Milliseconds | Ttl.Forever | Ttl.None;
   readonly ledgerEntriesTtl?: Milliseconds | Ttl.Forever;
+  /**
+   * Replaces `@DatabaseStorage({ compression })` (#1689): `Compression.zstd()` in `prod`, `Compression.none()` (`undefined`) in
+   * `dev` so its rows stay plain JSON. TypeScript only: a codec is code, a `.config.yaml` cannot hold one.
+   */
+  readonly compression?: PayloadCompressor | undefined;
+  /** Replaces `@DatabaseStorage({ additionalDecoders })`: the codecs kept only to read rows written before a rotation. TypeScript only. */
+  readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
 }
 
 /** What a profile changes of one `@Channel`, by its `name`: how long a closed pause is kept, how long a call may run. */

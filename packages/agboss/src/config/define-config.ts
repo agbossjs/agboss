@@ -6,6 +6,7 @@ import { memoryMetaOf } from "../memory/memory.decorator.js";
 import { meshOf } from "../mesh/mesh.decorator.js";
 import { filePolicyMetaOf } from "../files/file-policy.js";
 import { ProfileError, ProfileErrorReason } from "./profile-error.js";
+import { checkStorageCodecs, withoutCodecs } from "./storage-codecs.js";
 import { ScalarOverlaySchema } from "./overlay-schema.js";
 import type { ConfigSpec } from "./overlay-types.js";
 
@@ -71,8 +72,11 @@ const replacingKeysOf = (spec: Readonly<Record<string, unknown>>): readonly stri
 
 /** The constant part of a spec: what the zod schema validates. */
 function constantsOf(spec: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const rest = {
+  const rest: Record<string, unknown> = {
     ...without(spec, [...TYPESCRIPT_ONLY_KEYS, ...replacingKeysOf(spec)]),
+    ...(spec.databaseStorages === undefined
+      ? {}
+      : { databaseStorages: withoutCodecs(spec.databaseStorages) }),
     ...Object.fromEntries(
       COMPONENT_MODEL_SHELVES.filter((key) => spec[key] !== undefined).map((key) => [
         key,
@@ -191,6 +195,7 @@ function checkTypeScriptParts(spec: Readonly<Record<string, unknown>>): void {
   checkClassSlots(spec);
   checkClassLists(spec);
   checkMesh(spec);
+  checkStorageCodecs(spec);
 }
 
 /** Why the constants of a spec are not valid: the first issue's path and rule, never the value. */

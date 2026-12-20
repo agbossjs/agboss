@@ -26,8 +26,10 @@ export function sealedInfrastructureOf(
       ? {
           ...infrastructure,
           checkpointer: new CompressingCheckpointSaver(infrastructure.checkpointer, codec),
+          payloadCodec: codec,
         }
-      : infrastructure;
+      : // compression turned off never strands a queued row an earlier configuration compressed (#1689)
+        { ...infrastructure, payloadCodec: codec };
   return {
     ...infrastructure,
     checkpointer: new SealingCheckpointSaver(
@@ -37,5 +39,7 @@ export function sealedInfrastructureOf(
     ),
     // an operator's directive on the fence row is sealed with the same keys (#1529)
     steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
+    // the root queue's payloads are compressed before they are sealed, and read with every decoder (#1689)
+    payloadCodec: codec,
   };
 }

@@ -138,6 +138,62 @@ describe("the budgets shelf", () => {
   });
 });
 
+describe("the databaseStorages shelf: compression (#1689)", () => {
+  const meta = async (profile?: string) => (await assembled(profile)).storage?.database?.meta;
+
+  it("declared: the application's own compressor; a profile replaces it, with the codecs a rotation still reads", async () => {
+    expect((await meta())?.compression?.codecId).toBe("gzip");
+
+    const rotated = await meta("zstd");
+
+    expect(rotated?.compression?.codecId).toBe("zstd");
+    expect(rotated?.additionalDecoders?.map((codec) => codec.codecId)).toEqual(["gzip"]);
+    expect(rotated).toMatchObject({ auditLogTtl: hours(24), ledgerEntriesTtl: hours(24) });
+  });
+
+  it("Compression.none() in a profile switches the declared compression off: the key is there, its value undefined", async () => {
+    const plain = await meta("uncompressed");
+
+    expect(plain?.compression).toBeUndefined();
+    expect(plain).toHaveProperty("compression");
+    expect(plain?.additionalDecoders).toBeUndefined();
+    expect(plain).toMatchObject({ auditLogTtl: hours(24) });
+  });
+
+  it("a profile that sets other things leaves the declared compression alone, and none changes the declared class", async () => {
+    expect((await meta("keep"))?.compression?.codecId).toBe("gzip");
+    await meta("zstd");
+    await meta("uncompressed");
+
+    expect(databaseStorageOf(ShelfDatabase)?.compression?.codecId).toBe("gzip");
+    expect(databaseStorageOf(ShelfDatabase)?.additionalDecoders).toBeUndefined();
+  });
+
+  it("a codec beside a keep time: both apply, and a keep time that is no duration is still refused", async () => {
+    const both = await meta("codec-and-ttl");
+
+    expect(both?.compression?.codecId).toBe("brotli");
+    expect(both?.auditLogTtl).toBe(hours(2));
+    expect((await failure(assembled("codec-bad-ttl"))).message).toMatch(/auditLogTtl/);
+  });
+
+  it("refuses a compression that is no compressor, a codec id that may not be written, and decoders that are no list", async () => {
+    expect((await failure(assembled("bad-codec"))).message).toMatch(
+      /databaseStorages\.shelf-database-storage\.compression takes Compression\.zstd\(\)/,
+    );
+    expect((await failure(assembled("bad-codec-id"))).message).toMatch(
+      /databaseStorages\.shelf-database-storage: .*"none"/,
+    );
+    expect((await failure(assembled("bad-decoders"))).message).toMatch(
+      /databaseStorages\.shelf-database-storage\.additionalDecoders takes a list of PayloadCompressors/,
+    );
+  });
+
+  it("a .config.yaml cannot hold a codec: it is refused with its path", async () => {
+    expect((await failure(assembled("codec-in-yaml"))).message).toMatch(/compression/);
+  });
+});
+
 describe("the editor schema", () => {
   it("lists the budgets that declare their limits, as numbers", async () => {
     const schema = configJsonSchemaOf(await assembled()) as {

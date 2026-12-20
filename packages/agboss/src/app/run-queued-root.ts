@@ -121,7 +121,9 @@ async function preparedRoot(
   const { deps } = parts;
   const { tenantId, executionId, threadId, ownerId } = row;
   const opened =
-    row.payload === null ? undefined : openedQueuedPayload(deps.steering.seal, row, row.payload);
+    row.payload === null
+      ? undefined
+      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
   if (opened === undefined) return { kind: "unreadable" };
   const { contexts } = opened;
   const state: TreeState = {

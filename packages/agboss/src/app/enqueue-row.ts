@@ -88,12 +88,12 @@ export interface OpenedRoot {
 const plainOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 /** The queue row of a root: its identity, the build that queues it, its payload — sealed when the application seals — and its business key. */
-function queuedRowOf(
+async function queuedRowOf(
   parts: EnqueueParts,
   checked: CheckedEnqueue,
   ids: { readonly executionId: string; readonly threadId: string },
   keyed: Partial<QueuedRootExecution>,
-): QueuedRootExecution {
+): Promise<QueuedRootExecution> {
   const { deps } = parts;
   const { tenantId, ownerId } = checked.access;
   const { executionId } = ids;
@@ -105,13 +105,14 @@ function queuedRowOf(
     workflow: deps.config.name,
     start: checked.name,
     status: ExecutionRecordStatus.Queued,
-    payload: queuedPayloadOf(
+    payload: await queuedPayloadOf(
       deps.steering.seal,
       {
         ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
         ...{ workflow: deps.config.name, start: checked.name },
       },
       { input: plainOf(checked.input), contexts: checked.contexts },
+      deps.steering.codec,
     ),
     tenantWeight: 1,
     queuedAt: parts.clock.now(),
@@ -152,7 +153,7 @@ export async function openedRoot(
     input: plainOf(checked.input),
   });
   await parts.inline.offloadNew(checked.input, { tenantId, ownerId: executionId });
-  const row = queuedRowOf(parts, checked, { executionId, threadId }, keyed);
+  const row = await queuedRowOf(parts, checked, { executionId, threadId }, keyed);
   return {
     tenantId,
     executionId,

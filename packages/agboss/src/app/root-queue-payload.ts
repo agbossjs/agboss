@@ -2,6 +2,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
+import { StoreError } from "../core/error-families/store-errors.js";
+import type { PayloadCodec } from "../storage/payload-codec.js";
 import type { SealKeys } from "./sealed-checkpointer.js";
 
 /**
@@ -11,6 +13,11 @@ import type { SealKeys } from "./sealed-checkpointer.js";
  * `PiiKeyPurpose.RootQueueSeal`, AAD the row's tenant, execution, owner, thread, workflow and start), so a copy moved to another row does not open; without
  * one it is plain JSON. The envelope's own parser is not strict: a later field (`traceparent`, #1611) is read by the
  * build that knows it and ignored by one that does not, with no change to a row already queued.
+ *
+ * With `@DatabaseStorage({ compression })` (#1689) the JSON bytes reaching the codec's `minBytes` are compressed first
+ * (`compress → encrypt`): the plain text is then the codec's envelope (`agboss:cmp:v1:…`, text) and the sealed bytes hold
+ * its binary form (`agboss:cmp:v1b:…`). A row that was not compressed is stored exactly as before, so a 0.1.3 row reads
+ * unchanged; a compressed row is read by any build that knows the codec.
  */
 
 const IV_BYTES = 12;
@@ -53,14 +60,8 @@ const aadOf = (site: RootQueueSite): Buffer =>
     ]),
   );
 
-/** The text the queue row keeps for `payload`: sealed under the current key, or plain JSON when the application seals nothing. */
-export function queuedPayloadOf(
-  keys: SealKeys | undefined,
-  site: RootQueueSite,
-  payload: RootQueuePayload,
-): string {
-  const json = JSON.stringify(payload);
-  if (keys === undefined) return json;
+/** `bytes` sealed under the current key: iv, ciphertext and tag, as base64. */
+function sealedBytes(keys: SealKeys, site: RootQueueSite, bytes: Uint8Array): string {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv(
     "aes-256-gcm",
@@ -68,8 +69,24 @@ export function queuedPayloadOf(
     iv,
   );
   cipher.setAAD(aadOf(site));
-  const body = Buffer.concat([cipher.update(Buffer.from(json)), cipher.final()]);
+  const body = Buffer.concat([cipher.update(bytes), cipher.final()]);
   return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64");
+}
+
+/**
+ * The text the queue row keeps for `payload`: sealed under the current key, or plain JSON when the application seals nothing;
+ * compressed first (`compress → encrypt`) when `codec` compresses and the JSON reaches its `minBytes` and shrinks.
+ */
+export async function queuedPayloadOf(
+  keys: SealKeys | undefined,
+  site: RootQueueSite,
+  payload: RootQueuePayload,
+  codec?: PayloadCodec,
+): Promise<string> {
+  const json = Buffer.from(JSON.stringify(payload));
+  const stored =
+    codec === undefined ? json : await codec.encode(json, { isBinary: keys !== undefined });
+  return keys === undefined ? Buffer.from(stored).toString() : sealedBytes(keys, site, stored);
 }
 
 /** The envelope a text holds, or `undefined` for a text that is none or a seal no key opens for this site. */
@@ -83,20 +100,8 @@ function parsedEnvelope(json: string): RootQueuePayload | undefined {
   return undefined;
 }
 
-/**
- * The payload a queue row's text holds for `site`: opened with the current key, then the previous one; a plain JSON text
- * only when the application seals nothing. `undefined` when no key opens it — lost, rotated out, or moved to
- * another row (the AAD differs) — or the text is no envelope: the caller refuses the row, never guesses.
- */
-export function openedQueuedPayload(
-  keys: SealKeys | undefined,
-  site: RootQueueSite,
-  stored: string,
-): RootQueuePayload | undefined {
-  // JSON starts with `{`, a base64 seal never does; with keys configured a plain text is a downgrade (anyone with store
-  // write access could inject an input and contexts): refused, like a seal no key opens
-  if (stored.startsWith("{")) return keys === undefined ? parsedEnvelope(stored) : undefined;
-  if (keys === undefined) return undefined;
+/** The bytes a seal holds, opened with the current key, then the previous one; `undefined` when no key opens it. */
+function openedBytes(keys: SealKeys, site: RootQueueSite, stored: string): Buffer | undefined {
   const raw = Buffer.from(stored, "base64");
   const roots = keys.previousKey === undefined ? [keys.key] : [keys.key, keys.previousKey];
   for (const key of roots.map((root) => purposeKeyOf(root, PiiKeyPurpose.RootQueueSeal))) {
@@ -106,12 +111,45 @@ export function openedQueuedPayload(
       decipher.setAAD(aadOf(site));
       decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
       const body = raw.subarray(IV_BYTES, raw.length - TAG_BYTES);
-      return parsedEnvelope(
-        Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8"),
-      );
+      return Buffer.concat([decipher.update(body), decipher.final()]);
     } catch {
       // the other key, if any: the text is never in an error
     }
   }
   return undefined;
+}
+
+/** The JSON text of bytes that may be a compression envelope, expanded by `codec`; `undefined` for corrupt compressed bytes. */
+async function expandedText(codec: PayloadCodec, bytes: Uint8Array): Promise<string | undefined> {
+  try {
+    return Buffer.from(await codec.decode(bytes)).toString("utf8");
+  } catch (error) {
+    // corrupt bytes or a lying size: this row is refused. An unknown codec or a payload past `maxDecompressedBytes` is the
+    // application's own setting (`additionalDecoders`, the limit): it surfaces, the row stays queued for a fixed build
+    if (error instanceof StoreError.UnreadableRecord) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * The payload a queue row's text holds for `site`: opened with the current key, then the previous one; a plain JSON text
+ * only when the application seals nothing; expanded when it is a compression envelope (any codec `codec` knows). `undefined`
+ * when no key opens it — lost, rotated out, or moved to another row (the AAD differs) — the text is no envelope, or its
+ * compressed bytes are corrupt: the caller refuses the row, never guesses. A codec the application has no decoder for, or a
+ * payload past its `maxDecompressedBytes`, throws its `StoreError`.
+ */
+export async function openedQueuedPayload(
+  keys: SealKeys | undefined,
+  site: RootQueueSite,
+  stored: string,
+  codec?: PayloadCodec,
+): Promise<RootQueuePayload | undefined> {
+  // JSON starts with `{`, a base64 seal never does; with keys configured a plain text is a downgrade (anyone with store
+  // write access could inject an input and contexts): refused, like a seal no key opens
+  if (stored.startsWith("{")) return keys === undefined ? parsedEnvelope(stored) : undefined;
+  const bytes = keys === undefined ? Buffer.from(stored) : openedBytes(keys, site, stored);
+  if (bytes === undefined) return undefined;
+  // an unsealed text that is no envelope reads as itself and fails the JSON parse
+  const json = codec === undefined ? bytes.toString("utf8") : await expandedText(codec, bytes);
+  return json === undefined ? undefined : parsedEnvelope(json);
 }

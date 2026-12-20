@@ -17,6 +17,7 @@ import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../../src/dto
 import { Application } from "../../../../src/application/application.js";
 import { Mesh, MeshInboundMode } from "../../../../src/mesh/mesh.decorator.js";
 import { SqliteDriver } from "../../../../src/storage/drivers.js";
+import { Compression } from "../../../../src/storage/zlib-codecs.js";
 import { DatabaseStorage } from "../../../../src/storage/storage-decorators.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../../../src/models/index.js";
 import { hours, minutes, seconds, usd, days } from "../../../../src/units/index.js";
@@ -93,6 +94,7 @@ export class ShelfOtherMemory {}
   driver: SqliteDriver.inMemory(),
   auditLogTtl: hours(24),
   ledgerEntriesTtl: hours(24),
+  compression: Compression.gzip(),
 })
 export class ShelfDatabase {}
 

@@ -1,3 +1,4 @@
+import { StoreError } from "../core/error-families/store-errors.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type {
   QueuedRootExecution,
@@ -54,10 +55,22 @@ const contextOf = (command: CancelCommand): StatusContext => ({
 });
 
 /** The input of a withdrawn row's start, for the task line of a record the ingress never wrote; empty when the payload cannot be read. */
-function inputOf(deps: AppDeps, row: QueuedRootExecution): unknown {
-  const opened =
-    row.payload === null ? undefined : openedQueuedPayload(deps.steering.seal, row, row.payload);
-  return opened?.input ?? {};
+async function inputOf(deps: AppDeps, row: QueuedRootExecution): Promise<unknown> {
+  try {
+    const opened =
+      row.payload === null
+        ? undefined
+        : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
+    return opened?.input ?? {};
+  } catch (error) {
+    // a codec this build has no decoder for: the cancel needs no input, only the task line of a record does
+    if (
+      error instanceof StoreError.UnknownCompressionCodec ||
+      error instanceof StoreError.PayloadTooLarge
+    )
+      return {};
+    throw error;
+  }
 }
 
 /**
@@ -83,7 +96,7 @@ export async function endedRecord(
     threadId: row.threadId,
     ownerId: row.ownerId,
   });
-  const queued = await queuedTurnOf(deps, { ...row, input: inputOf(deps, row) });
+  const queued = await queuedTurnOf(deps, { ...row, input: await inputOf(deps, row) });
   await deps.turns.appendIfRunAbsent({ ...queued, ...outcome }, context);
 }
 
