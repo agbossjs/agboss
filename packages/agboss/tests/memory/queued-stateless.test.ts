@@ -2,7 +2,7 @@
  * #1614 AC2 (#1303b, D8): a root a worker runs from the queue has its own `queued` record on its thread: that is no earlier turn,
  * so a stateless workflow is warned about reusing a thread only when another turn is there.
  */
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import {
   Agent,
   Application,
@@ -102,6 +102,7 @@ describe("#1614 AC2: a queued root on a thread of a workflow without memory", ()
     entries.length = 0;
     mockModel(ChatAgent).thenReturnAlways(replyWith("ok"));
     await app.ready();
+    const appended = vi.spyOn(app.resolve(ExecutionRecordRepository), "append");
 
     const queued = await app.enqueue(ChatStart, { text: "t1" } as never, {
       threadId: "thread-fresh",
@@ -118,6 +119,8 @@ describe("#1614 AC2: a queued root on a thread of a workflow without memory", ()
         { timeout: 8000 },
       )
       .toBe("answered");
+    // the root's record was `running` when it was queued: the run completes it and appends no second one
+    expect(appended).not.toHaveBeenCalled();
     expect(reuseWarnings()).toEqual([]);
   });
 
