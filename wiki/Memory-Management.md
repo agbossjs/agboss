@@ -71,6 +71,10 @@ window a reader sees (`uncompactedTurns × 2`); a window of `TurnLimit.All` keep
 run begins, never one that is `running`, `paused` or `queued`, and never one a compaction has not summarised yet. The positions a
 compaction reports in `result.compacted` (`fromTurn`, `toTurn`) count the turns the thread still holds.
 
+What hangs on a removed turn goes with it (#1689): the pause answers of its run (unless another turn of that run stays, or the run is
+pinned by an A2A task), and the thread's status history (`app.getStatusHistory`), which keeps the newest `max(4 × the turns kept, 64)`
+rows. The last row is never removed, so the next change still continues its `seq` and `fromStatus`.
+
 ## Compaction
 
 | `strategy` | What it keeps |

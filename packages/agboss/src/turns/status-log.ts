@@ -33,6 +33,14 @@ export interface StatusLog {
     readonly tenantId: string;
     readonly threadId: string;
   }) => readonly ThreadStatusTransition[];
+  /**
+   * Removes the thread's oldest rows, keeping its newest `keep` (a whole number from 1: the last row, which the next
+   * transition's `seq` and `fromStatus` are read from, is never removed); how many went (#1689).
+   */
+  readonly trimmed: (
+    thread: { readonly tenantId: string; readonly threadId: string },
+    keep: number,
+  ) => number;
   /** Removes the thread's rows (its history's `historyTtl` ran out, or its tree was forgotten). */
   readonly forgotten: (thread: { readonly tenantId: string; readonly threadId: string }) => void;
 }
@@ -87,6 +95,19 @@ const valuesOf = (written: ThreadStatusTransition): SQLInputValue[] => [
   written.at.toISOString(),
 ];
 
+/** `StatusLog.trimmed` on SQLite: one statement, so the newest row, the reference of the next `seq`, is never in what goes, whoever appends beside it. */
+const trimmedOn =
+  (database: DatabaseSync): StatusLog["trimmed"] =>
+  ({ tenantId, threadId }, keep) =>
+    Number(
+      database
+        .prepare(
+          `DELETE FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ? AND seq <=
+           (SELECT MAX(seq) FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ?) - ?`,
+        )
+        .run(tenantId, threadId, tenantId, threadId, keep).changes,
+    );
+
 /** The history in the SQLite tables of `database`: the transaction around a call is the caller's. */
 export function sqliteStatusLog(database: DatabaseSync): StatusLog {
   const lastOf: StatusLog["lastOf"] = ({ tenantId, threadId }) => {
@@ -124,6 +145,7 @@ export function sqliteStatusLog(database: DatabaseSync): StatusLog {
         )
         .all(tenantId, threadId)
         .map(transitionOfRow),
+    trimmed: trimmedOn(database),
     forgotten: ({ tenantId, threadId }) => {
       database
         .prepare(`DELETE FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ?`)
@@ -152,6 +174,12 @@ export function memoryStatusLog(
       return written;
     },
     historyOf: (thread) => rows.get(keyOf(thread)) ?? [],
+    trimmed: (thread, keep) => {
+      const kept = rows.get(keyOf(thread)) ?? [];
+      if (kept.length <= keep) return 0;
+      rows.set(keyOf(thread), kept.slice(kept.length - keep));
+      return kept.length - keep;
+    },
     forgotten: (thread) => {
       rows.delete(keyOf(thread));
     },

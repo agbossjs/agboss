@@ -5,6 +5,11 @@
 import { describe, expect, it } from "vitest";
 import { usd } from "../../src/units/index.js";
 import { createSqliteTurnStore, type NewTurn, type TurnStatus } from "../../src/turns/index.js";
+import {
+  keptTransitionsOf,
+  MIN_KEPT_TRANSITIONS,
+  TRANSITIONS_PER_KEPT_TURN,
+} from "../../src/turns/prune-turns.js";
 
 const turn = (threadId: string, task: string, status: TurnStatus = "answered"): NewTurn => ({
   runId: `run-${task}`,
@@ -196,5 +201,162 @@ describe("#1661 AC3: a run something else still reads its outcome from is pinned
     expect((await tasksOf(store, thread)).toSorted()).toEqual(
       ["t1000", "t1100", "t1102", "t1103", "t3", "t500", "t501"].toSorted(),
     );
+  });
+});
+
+type Store = Awaited<ReturnType<typeof threadOf>>["store"];
+
+/** Writes a pause answer of `run` straight into the store's table, the record's content being no concern of a prune. */
+const answered = (store: Store, run: string, step = "s1", tenant = "default"): void => {
+  store.onDatabase((db) => {
+    db.prepare(
+      `INSERT INTO pause_answers (tenant_id, root_execution_id, step_key, asked_at, record) VALUES (?, ?, ?, ?, ?)`,
+    ).run(tenant, run, step, "2026-01-01T00:00:00.000Z", "{}");
+  });
+};
+
+const answersOf = (store: Store): string[] =>
+  store.onDatabase((db) =>
+    db
+      .prepare(
+        "SELECT tenant_id || '/' || root_execution_id || '/' || step_key AS k FROM pause_answers ORDER BY 1",
+      )
+      .all()
+      .map((row) => String((row as { k: unknown }).k)),
+  );
+
+describe("#1689: the pause answers of a pruned Turn's run", () => {
+  it("go with the Turn, every step of the run; the answers of the Turns that stay and of other tenants stay", async () => {
+    const { store, thread } = await threadOf(["answered", "answered", "answered"]);
+    for (const run of ["run-t1", "run-t2", "run-t3"]) {
+      answered(store, run, "s1");
+      answered(store, run, "s2");
+    }
+    answered(store, "run-t1", "s1", "acme");
+
+    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(2);
+
+    expect(answersOf(store)).toEqual(["acme/run-t1/s1", "default/run-t3/s1", "default/run-t3/s2"]);
+  });
+
+  it("stay for a pinned Turn, a Turn that is not ended and a Turn that cannot go yet", async () => {
+    const { store, thread } = await threadOf(["running", "answered", "answered", "answered"]);
+    for (const run of ["run-t1", "run-t2", "run-t3", "run-t4"]) answered(store, run);
+
+    const removed = await store.pruneThreadTurns("default", thread, 1, [], (tree) =>
+      Promise.resolve(tree.rootExecutionId === "run-t2"),
+    );
+
+    expect(removed).toBe(1);
+    expect(answersOf(store)).toEqual([
+      "default/run-t1/s1",
+      "default/run-t2/s1",
+      "default/run-t4/s1",
+    ]);
+  });
+
+  it("stay while another Turn of the same run does; a Turn of no run has none to remove", async () => {
+    const store = createSqliteTurnStore(":memory:", () => new Date());
+    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
+    const other = await store.createThread({ workflow: "b", tenantId: "default" });
+    await store.append(turn(thread, "t1"));
+    await store.append({ ...turn(thread, "t2"), runId: null });
+    await store.append(turn(thread, "t3"));
+    // the run of t1 has a second Turn on another thread: its answers are still read
+    await store.append({ ...turn(other, "t1-again"), runId: "run-t1" });
+    for (const run of ["run-t1", "run-t3"]) answered(store, run);
+
+    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(2);
+
+    expect(answersOf(store)).toEqual(["default/run-t1/s1", "default/run-t3/s1"]);
+  });
+
+  it("a Turn that is removed with its answers in one step: an answers table that fails leaves the Turn where it was", async () => {
+    const { store, thread } = await threadOf(["answered", "answered"]);
+    store.onDatabase((db) => {
+      db.exec("DROP TABLE pause_answers");
+    });
+
+    await expect(store.pruneThreadTurns("default", thread, 1)).rejects.toThrow(/pause_answers/);
+
+    expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);
+    // no transaction was left open: the store still answers
+    expect(store.onDatabase((db) => db.isTransaction)).toBe(false);
+  });
+});
+
+/** The status history of a thread after `runs` runs of two changes each: through the store's own writes. */
+async function ticking(runs: number) {
+  const store = createSqliteTurnStore(":memory:", () => new Date());
+  const thread = await store.createThread({ workflow: "b", tenantId: "default" });
+  const elsewhere = await store.createThread({ workflow: "b", tenantId: "default" });
+  for (let run = 1; run <= runs; run += 1) {
+    const running = await store.append({ ...turn(thread, `r${String(run)}`, "running") });
+    await store.complete(running.id, {
+      replyWith: "done",
+      status: "answered",
+      stopReason: "",
+      route: [],
+      steps: [],
+      costUsd: usd(0),
+    });
+    await store.append({ ...turn(elsewhere, `e${String(run)}`, "running") });
+  }
+  return { store, thread, elsewhere };
+}
+
+const seqsOf = async (store: Store, thread: string): Promise<number[]> =>
+  (await store.statusHistory({ tenantId: "default", threadId: thread })).map(({ seq }) => seq);
+
+describe("#1689: the status history of a pruned thread", () => {
+  it("keeps four rows a kept Turn and never fewer than the minimum; the window is told by one function", () => {
+    expect(TRANSITIONS_PER_KEPT_TURN).toBe(4);
+    expect(MIN_KEPT_TRANSITIONS).toBe(64);
+    expect(keptTransitionsOf(1)).toBe(64);
+    expect(keptTransitionsOf(16)).toBe(64);
+    expect(keptTransitionsOf(17)).toBe(68);
+    expect(keptTransitionsOf(100)).toBe(400);
+  });
+
+  it("is cut to the window: the newest rows stay in order, the last one with them, another thread's history whole", async () => {
+    const { store, thread, elsewhere } = await ticking(50);
+    const before = await seqsOf(store, thread);
+    expect(before).toHaveLength(100);
+
+    await store.pruneThreadTurns("default", thread, 1);
+
+    const kept = await seqsOf(store, thread);
+    expect(kept).toEqual(before.slice(-64));
+    expect(kept.at(-1)).toBe(100);
+    expect(await seqsOf(store, elsewhere)).toHaveLength(1);
+  });
+
+  it("goes on from its last row after the cut: the next change is the next seq, from the status the last row ended in", async () => {
+    const { store, thread } = await ticking(50);
+    await store.pruneThreadTurns("default", thread, 1);
+
+    await store.append(turn(thread, "next", "running"));
+
+    const history = await store.statusHistory({ tenantId: "default", threadId: thread });
+    expect(history.at(-1)).toMatchObject({ seq: 101, fromStatus: "finished", toStatus: "running" });
+    expect(history).toHaveLength(65);
+  });
+
+  it("is cut by the window of the Turns kept: more Turns kept, more rows kept", async () => {
+    const { store, thread } = await ticking(50);
+
+    await store.pruneThreadTurns("default", thread, 20);
+
+    expect(await seqsOf(store, thread)).toHaveLength(80);
+  });
+
+  it("is not touched while it is within the window, and a thread with no history is no matter", async () => {
+    const { store, thread } = await ticking(32);
+
+    expect(await store.pruneThreadTurns("default", thread, 1)).toBeGreaterThan(0);
+    expect(await seqsOf(store, thread)).toHaveLength(64);
+    const empty = await store.createThread({ workflow: "b", tenantId: "default" });
+    expect(await store.pruneThreadTurns("default", empty, 1)).toBe(0);
+    expect(await seqsOf(store, empty)).toEqual([]);
   });
 });
