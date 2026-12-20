@@ -67,6 +67,8 @@ export interface GraphFuzzViolation {
 export interface WorkflowFuzzReport {
   /** The workflow's name. */
   readonly workflow: string;
+  /** How many paths it ran. */
+  readonly pathsRun: number;
   /** How many edges its compiled graph has. */
   readonly totalEdges: number;
   /** The edges some path took, as `edgeKey` texts. */

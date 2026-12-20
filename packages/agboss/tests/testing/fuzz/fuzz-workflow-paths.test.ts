@@ -112,6 +112,32 @@ describe("fuzzWorkflowPaths sabotage", () => {
     );
     expect(error.code).toBe("fuzz.uncovered-edges");
     expect(error.message).toMatch(/of 15 edges not covered after 1 of at most 1 paths/);
+    expect(error.message.split("\n")[0]).toBe(
+      "fuzzWorkflowPaths: 1 violation(s) after 1 path(s) — 1 × fuzz.uncovered-edges; reproduce with { seed: 42 } (or AGBOSS_FUZZ_SEED=42)",
+    );
+    expect(error.message).toMatch(/\n {2}\[fuzz\.uncovered-edges\] shop-workflow \(seed 42\): /);
+  });
+
+  it("enforces coverage with realComponents when asked, and lists paths and uncovered edges either way", async () => {
+    const relaxed = await fuzzWorkflowPaths(FuzzShopApplication, {
+      seed: 42,
+      realComponents: [ShipGateRouter],
+      maxPathsPerWorkflow: 2,
+    });
+    expect(relaxed.violations).toEqual([]);
+    expect(relaxed.workflows[0]?.pathsRun).toBe(2);
+    expect(relaxed.workflows[0]?.uncoveredEdges.length).toBeGreaterThan(0);
+    const error = await rejectionOf(
+      fuzzWorkflowPaths(FuzzShopApplication, {
+        seed: 42,
+        realComponents: [ShipGateRouter],
+        maxPathsPerWorkflow: 2,
+        requireFullEdgeCoverage: true,
+      }),
+    );
+    expect(error.code).toBe("fuzz.uncovered-edges");
+    expect(error.report.workflows[0]?.pathsRun).toBe(2);
+    expect(error.report.workflows[0]?.uncoveredEdges).toEqual(relaxed.workflows[0]?.uncoveredEdges);
   });
 
   it("returns the violations instead when asked", async () => {

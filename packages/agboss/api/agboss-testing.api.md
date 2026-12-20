@@ -1978,6 +1978,7 @@ export interface WorkflowFixtures {
 export interface WorkflowFuzzReport {
     readonly coveredEdges: readonly string[];
     readonly paths: readonly ExploredFuzzPath[];
+    readonly pathsRun: number;
     readonly totalEdges: number;
     readonly uncoveredEdges: readonly string[];
     readonly workflow: string;

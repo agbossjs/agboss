@@ -31,6 +31,22 @@ export class DtoFuzzError extends Error {
   }
 }
 
+/** One violation's line: its code, workflow and path, its seed, what was found. */
+const lineOf = (violation: GraphFuzzViolation): string => {
+  const path = violation.pathIndex === undefined ? "" : ` path ${String(violation.pathIndex)}`;
+  return `  [${violation.code}] ${violation.workflow}${path} (seed ${String(violation.seed)}): ${violation.message}`;
+};
+
+/** What a runner prints: how many, by code, the seed that reproduces them, then one line each. */
+function summaryOf(violations: readonly GraphFuzzViolation[], report: GraphFuzzReport): string {
+  const counts = new Map<string, number>();
+  for (const { code } of violations) counts.set(code, (counts.get(code) ?? 0) + 1);
+  const byCode = [...counts].map(([code, count]) => `${String(count)} × ${code}`).join(", ");
+  const seed = String(report.seed);
+  const head = `fuzzWorkflowPaths: ${String(violations.length)} violation(s) after ${String(report.totalPathsRun)} path(s) — ${byCode}; reproduce with { seed: ${seed} } (or AGBOSS_FUZZ_SEED=${seed})`;
+  return [head, ...violations.map(lineOf)].join("\n");
+}
+
 /** A workflow the path fuzzer found wrong: the violations, and the whole report. */
 export class GraphFuzzError extends Error {
   /** `GraphFuzzError`. */
@@ -42,16 +58,7 @@ export class GraphFuzzError extends Error {
     /** The whole run's report. */
     readonly report: GraphFuzzReport,
   ) {
-    super(
-      violations
-        .map(
-          (violation) =>
-            `[${violation.code}] ${violation.workflow}${
-              violation.pathIndex === undefined ? "" : ` path ${String(violation.pathIndex)}`
-            } (seed ${String(violation.seed)}): ${violation.message}`,
-        )
-        .join("\n"),
-    );
+    super(summaryOf(violations, report));
   }
 
   /** The code of the first violation. */

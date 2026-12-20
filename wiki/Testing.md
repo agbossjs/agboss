@@ -1477,9 +1477,15 @@ expect(shortlists.length).toBeGreaterThan(0);
   path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
 - **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
   steered to a way out.
-- **Not driven yet.** A quorum's arbiters, a child workflow's choice of finish and a pause are not
-  steered: their edges are covered only when the generated values reach them, else they are
-  reported uncovered.
+- **Not steered yet (#1736).** Four kinds of edge are covered only when the generated values
+  happen to reach them, else they are reported as `fuzz.uncovered-edges`: a quorum's arbiters
+  (`joinQuorum` / `joinQuorumGroups`), a child workflow's finish and failure (the parent's
+  `.onFinish(F, …)` and its `.onError(…)` after `.toWorkflow(W)`), pauses (external tasks, tool
+  approvals) and a model router in `toRouter(R).chooseMany([…])`. Scope such a run with `workflows`
+  or `requireFullEdgeCoverage: false`; the report lists every uncovered edge either way.
+- **Failures read as a summary.** `GraphFuzzError.message` opens with the count by code and the seed
+  to rerun with, then one line per violation: its code, workflow, path index and what was found
+  (an uncovered edge as `from|to|kind|error|writes|case`).
 
 ## Blind spots
 

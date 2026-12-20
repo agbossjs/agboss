@@ -23,6 +23,12 @@ import type {
  * `.onError` side paths, a join's errors, a `forEachItem` past `maxItems`) — until every edge is
  * covered or `maxPathsPerWorkflow` paths ran. Each path's undos are checked newest first, each
  * `Compensated`, none left open. A violation throws `GraphFuzzError` naming the seed and the path.
+ *
+ * Not steered yet (#1736) — their edges count only when the generated values happen to reach them,
+ * else they are `fuzz.uncovered-edges`: a quorum's arbiters (`joinQuorum` / `joinQuorumGroups`), a
+ * child workflow's finish and failure (the parent's `.onFinish(F, …)` and `.onError(…)` after
+ * `.toWorkflow(W)`), pauses (external tasks, tool approvals) and a model router in
+ * `toRouter(R).chooseMany([…])`. `workflows` or `requireFullEdgeCoverage: false` scope such a run.
  */
 
 /** What `fuzzWorkflowPaths` takes. */
@@ -44,7 +50,10 @@ export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
   readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
   /** The execution-context values every path runs with (as `testWith`'s). */
   readonly execution?: Readonly<Record<string, unknown>>;
-  /** Whether an edge no path took is a violation (default `true`; `false` when `realComponents` are given). */
+  /**
+   * Whether an edge no path took is a violation: default `true`, `false` when `realComponents` are
+   * given — an explicit `true` enforces it with them too. The report lists the uncovered edges either way.
+   */
   readonly requireFullEdgeCoverage?: boolean;
   /** Whether violations throw `GraphFuzzError` (default `true`); `false` returns them in the report. */
   readonly throwOnViolation?: boolean;
@@ -110,6 +119,7 @@ async function fuzzWorkflow(
     });
   const report = {
     workflow: setup.graph.workflow,
+    pathsRun: paths.length,
     totalEdges: edges.length,
     coveredEdges: edges.filter((key) => covered.has(key)),
     uncoveredEdges: uncovered,
