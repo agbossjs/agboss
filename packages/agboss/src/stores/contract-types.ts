@@ -204,14 +204,3 @@ export { InMemoryA2ATaskRepository } from "../infrastructure/in-memory-a2a-task.
 export { InMemoryA2ADirectMessageRepository } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
 export { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 export { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
-
-// store-implementer names no application code needs (moved out of the root entry, #1307)
-export { pauseKeyOf } from "../infrastructure/pause-record.js";
-export type { PauseAnswer, PauseSite } from "../infrastructure/pause-record.js";
-export type {
-  PauseDeadlineSet,
-  PauseSeen,
-  PauseInPlaceReassignment,
-  PauseReassignmentChange,
-  PauseReplacement,
-} from "../infrastructure/pause-notices.js";
