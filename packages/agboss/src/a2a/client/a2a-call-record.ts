@@ -106,11 +106,11 @@ export function recordA2ACalls(client: { readonly prototype: object }): void {
   for (const operation of Object.values(A2ACallOperation)) {
     const original = proto[operation];
     if (original === undefined) continue;
-    proto[operation] = function (this: object, ...args: never[]): Promise<unknown> {
-      return recorded(this, operation, args, async () => {
-        const answered = await dryRunExecute(this, operation, args);
-        return answered === undefined ? original.apply(this, args) : answered.value;
-      });
+    proto[operation] = async function (this: object, ...args: never[]): Promise<unknown> {
+      // a dry run's answer is no call made: nothing is recorded, so no replay can take it for a real one
+      const answered = await dryRunExecute(this, operation, args);
+      if (answered !== undefined) return answered.value;
+      return recorded(this, operation, args, () => original.apply(this, args));
     };
   }
 }

@@ -135,6 +135,7 @@ export function mcpServer<TServer extends string>(
           // #1620: a facade carries no effect class, so a dry run answers it from a mock or the tool's outputSchema, else refuses it
           const dry = await dryRunMcp(`${name}__${definition.tool}`, input, {
             listed: listed.find((tool) => tool.name === definition.tool),
+            maxResultSize: ctx.maxResultSize,
             // a synthesized answer goes through the check a live result does
             check: (value) => {
               const parsed = definition.output.safeParse(

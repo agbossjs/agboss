@@ -19,6 +19,7 @@ const inStep = <T>(work: () => Promise<T> | T): Promise<T> =>
   inFrame(work, { execution: { tenant: { application: {} } } });
 
 const NOW = new Date("2026-12-20T10:00:00.000Z");
+const BOUND = 128 * 1024;
 const scope = (options: Parameters<typeof resolvedDryRun>[0] = {}) =>
   new DryRunScope({}, resolvedDryRun(options), undefined, () => NOW);
 
@@ -88,13 +89,13 @@ afterEach(() => {
 
 describe("#1708 the JSON-Schema generator", () => {
   it("makes the smallest value that meets the limits, dates from the clock", () => {
-    expect(synthesizedFromJsonSchema(OUTPUT_SCHEMA, NOW)).toEqual({
+    expect(synthesizedFromJsonSchema(OUTPUT_SCHEMA, NOW, BOUND)).toEqual({
       value: { ok: false, at: "2026-12-20T10:00:00.000Z", n: 5, tags: ["aaa", "aaa"] },
     });
   });
 
   it("prefers default, examples, const and enum in that order", () => {
-    const of = (schema: object) => synthesizedFromJsonSchema(schema, NOW);
+    const of = (schema: object) => synthesizedFromJsonSchema(schema, NOW, BOUND);
 
     expect(of({ type: "string", default: "d", examples: ["e"], const: "c", enum: ["x"] })).toEqual({
       value: "d",
@@ -105,26 +106,29 @@ describe("#1708 the JSON-Schema generator", () => {
   });
 
   it("gives the fixed formats and refuses the others naming the keyword", () => {
-    const of = (format: string) => synthesizedFromJsonSchema({ type: "string", format }, NOW);
+    const of = (format: string) =>
+      synthesizedFromJsonSchema({ type: "string", format }, NOW, BOUND);
 
     expect(of("date")).toEqual({ value: "2026-12-20" });
     expect(of("uuid")).toEqual({ value: "00000000-0000-4000-8000-000000000000" });
     expect(of("email")).toEqual({ value: "user@example.invalid" });
     expect(of("uri")).toEqual({ value: "https://example.invalid/" });
     expect(of("hostname")).toEqual({ keyword: "format" });
-    expect(synthesizedFromJsonSchema({ type: "string", pattern: "^a" }, NOW)).toEqual({
+    expect(synthesizedFromJsonSchema({ type: "string", pattern: "^a" }, NOW, BOUND)).toEqual({
       keyword: "pattern",
     });
-    expect(synthesizedFromJsonSchema({ $ref: "#/x" }, NOW)).toEqual({ keyword: "$ref" });
-    expect(synthesizedFromJsonSchema({ type: "string", maxLength: 1, minLength: 2 }, NOW)).toEqual({
+    expect(synthesizedFromJsonSchema({ $ref: "#/x" }, NOW, BOUND)).toEqual({ keyword: "$ref" });
+    expect(
+      synthesizedFromJsonSchema({ type: "string", maxLength: 1, minLength: 2 }, NOW, BOUND),
+    ).toEqual({
       keyword: "maxLength",
     });
-    expect(synthesizedFromJsonSchema({}, NOW)).toEqual({ keyword: "type" });
-    expect(synthesizedFromJsonSchema(undefined, NOW)).toEqual({ keyword: "schema" });
+    expect(synthesizedFromJsonSchema({}, NOW, BOUND)).toEqual({ keyword: "type" });
+    expect(synthesizedFromJsonSchema(undefined, NOW, BOUND)).toEqual({ keyword: "schema" });
   });
 
   it("meets numeric bounds, steps and variants", () => {
-    const of = (schema: object) => synthesizedFromJsonSchema(schema, NOW);
+    const of = (schema: object) => synthesizedFromJsonSchema(schema, NOW, BOUND);
 
     expect(of({ type: "number", exclusiveMinimum: 2.5 })).toEqual({ value: 3 });
     expect(of({ type: "integer", minimum: 7, multipleOf: 5 })).toEqual({ value: 10 });
@@ -140,6 +144,158 @@ describe("#1708 the JSON-Schema generator", () => {
     expect(of({ type: "object", required: ["a"], properties: {} })).toEqual({
       keyword: "required",
     });
+  });
+});
+
+describe("#1708 a schema of a remote server cannot make a dry run allocate without bound", () => {
+  const of = (schema: object, bound = BOUND) => synthesizedFromJsonSchema(schema, NOW, bound);
+
+  it("refuses a huge minLength, naming the keyword, before it allocates", () => {
+    const started = performance.now();
+
+    expect(of({ type: "string", minLength: 1e9 })).toEqual({
+      keyword: "minLength",
+      isTooLarge: true,
+    });
+    expect(of({ type: "string", minLength: Number.MAX_SAFE_INTEGER })).toEqual({
+      keyword: "minLength",
+      isTooLarge: true,
+    });
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("refuses minItems that multiply through nesting", () => {
+    const nested = {
+      type: "array",
+      minItems: 1e4,
+      items: {
+        type: "array",
+        minItems: 1e4,
+        items: { type: "array", minItems: 1e4, items: { type: "string" } },
+      },
+    };
+    const started = performance.now();
+
+    expect(of(nested)).toEqual({ keyword: "minItems", isTooLarge: true });
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
+  it("refuses a huge minItems of a scalar, and a huge object of required properties", () => {
+    expect(of({ type: "array", minItems: 1e12, items: { type: "boolean" } })).toEqual({
+      keyword: "minItems",
+      isTooLarge: true,
+    });
+    const required = Array.from({ length: 50 }, (_, index) => `field-${String(index)}`);
+    const properties = Object.fromEntries(required.map((name) => [name, { type: "string" }]));
+
+    expect(of({ type: "object", required, properties }, 100)).toMatchObject({ isTooLarge: true });
+    expect(of({ type: "object", required, properties })).toHaveProperty("value");
+  });
+
+  it("counts what the schema names itself", () => {
+    expect(of({ default: "x".repeat(200) }, 100)).toEqual({ keyword: "default", isTooLarge: true });
+  });
+
+  it("keeps a value that fits exactly the bound", () => {
+    expect(of({ type: "string", minLength: 3 }, 5)).toEqual({ value: "aaa" });
+    expect(of({ type: "string", minLength: 4 }, 5)).toEqual({
+      keyword: "minLength",
+      isTooLarge: true,
+    });
+  });
+
+  it("refuses a count that is not a non-negative safe integer, naming the keyword", () => {
+    for (const bad of [-1, 1.5, Number.NaN, Infinity, 2 ** 60, "3", null]) {
+      expect(of({ type: "string", minLength: bad })).toEqual({ keyword: "minLength" });
+      expect(of({ type: "array", minItems: bad, items: { type: "string" } })).toEqual({
+        keyword: "minItems",
+      });
+      expect(of({ type: "object", minProperties: bad })).toEqual({ keyword: "minProperties" });
+    }
+    expect(of({ type: "string", maxLength: -1 })).toEqual({ keyword: "maxLength" });
+    expect(of({ type: "string", maxLength: 1.5 })).toEqual({ keyword: "maxLength" });
+  });
+
+  it("a facade tool is refused with the bound named, and the server is never called", async () => {
+    const { server, facade, called } = facadeOf();
+    server.bind(called, [
+      {
+        name: "charge",
+        outputSchema: {
+          type: "object",
+          required: ["tags"],
+          properties: {
+            tags: { type: "array", minItems: 1e9, items: { type: "string", minLength: 1e9 } },
+          },
+        },
+      },
+    ]);
+
+    const failure = await inDryRun(scope(), () => inStep(() => facade.invoke({ id: "1" }))).catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(SimulationError.Refused);
+    expect((failure as Error).message).toContain(
+      "needs a value larger than the tool's maxResultSize",
+    );
+    expect(called).not.toHaveBeenCalled();
+  });
+
+  it("the bound is the tool's: a facade given a small maxResultSize refuses what the default would allow", async () => {
+    const { server, facade, called } = facadeOf();
+    server.bind(called, [{ name: "charge", outputSchema: OUTPUT_SCHEMA }]);
+
+    const failure = await inDryRun(scope(), () =>
+      inStep(() =>
+        facade.invoke(
+          { id: "1" },
+          {
+            signal: new AbortController().signal,
+            reportCost: () => undefined,
+            maxResultSize: 10 as never,
+          },
+        ),
+      ),
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SimulationError.Refused);
+  });
+});
+
+describe("#1708 a dry run records no synthesized answer for a replay", () => {
+  it("MCP and A2A answers reach no transport, no VCR cassette, no call record: only the report lists them", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch");
+    const recordA2ACall = vi.fn();
+    const recordActionCall = vi.fn();
+    const { server, facade, called } = facadeOf();
+    server.bind(called, [{ name: "charge", outputSchema: OUTPUT_SCHEMA }]);
+    const run = scope();
+
+    await inDryRun(run, () =>
+      inFrame(
+        async () => {
+          await facade.invoke({ id: "1" });
+          await new TypedPeer().execute({ question: "q" });
+          await new ReadingPeer().execute({ question: "q" });
+        },
+        {
+          execution: { tenant: { application: {} } },
+          services: { recordA2ACall, recordActionCall },
+        },
+      ),
+    );
+
+    expect(fetched).not.toHaveBeenCalled();
+    expect(called).not.toHaveBeenCalled();
+    // the call records are what a shadow replay (#1477) answers from, a cassette's entries what a VCR replay does
+    expect(recordA2ACall).not.toHaveBeenCalled();
+    expect(recordActionCall).not.toHaveBeenCalled();
+    expect((await run.report()).effects.map((entry) => entry.resolution)).toEqual([
+      "schema-synthesized",
+      "schema-synthesized",
+      "schema-synthesized",
+    ]);
   });
 });
 
@@ -323,13 +479,18 @@ describe("#1708 a typed A2A call in a dry run", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it("a peer that only reads is not synthesized: it goes on live", async () => {
+  it("a peer declared reads is synthesized too: execute is answered from contract.output, labelled read, and nothing is sent", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch");
     const run = scope();
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
 
-    await expect(
-      inDryRun(run, () => inStep(() => new ReadingPeer().execute({ question: "q" }))),
-    ).rejects.toThrow("network failure");
-    expect((await run.report()).effects).toEqual([]);
+    const answered = await inDryRun(run, () =>
+      inStep(() => new ReadingPeer().execute({ question: "q" })),
+    );
+
+    expect((answered).count).toBeGreaterThanOrEqual(3);
+    expect(fetched).not.toHaveBeenCalled();
+    expect((await run.report()).effects).toMatchObject([
+      { kind: "a2a", seamName: "reading-peer", resolution: "schema-synthesized", effect: "read" },
+    ]);
   });
 });

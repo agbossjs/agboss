@@ -1,7 +1,8 @@
-import { isWriting, type ServiceEffectClass } from "../components/service-effect.js";
+import type { ServiceEffectClass } from "../components/service-effect.js";
 import { componentOf } from "../components/metadata.js";
 import type { DtoClass } from "../dto/types.js";
 import { validate } from "../dto/schema.js";
+import { defaultMaxResultSizeOf } from "../tools/index.js";
 import { synthesizedOutput } from "./dry-run-dto.js";
 import { synthesizedFromJsonSchema } from "./dry-run-json-schema.js";
 import {
@@ -30,6 +31,8 @@ export interface McpDryRunTool {
     | undefined;
   /** The facade's output of a result's structured content, through the very check a live result goes through; throws when it does not fit. */
   readonly check: (structuredContent: unknown) => unknown;
+  /** What the tool's result may be at most, in bytes (its own `maxResultSize`, else the workflow's, else the built-in): a bound of the answer made. */
+  readonly maxResultSize?: number | undefined;
 }
 
 /** The label a server's `readOnlyHint` gives a faked call. */
@@ -46,11 +49,17 @@ function synthesizedToolOutput(run: DryRunScope, tool: McpDryRunTool, hint: stri
       "mcp.call",
       `this tool declares no outputSchema, so a dry run cannot synthesize its answer; add a mock: ${hint}`,
     );
-  const made = synthesizedFromJsonSchema(schema, run.clockNow());
+  const made = synthesizedFromJsonSchema(
+    schema,
+    run.clockNow(),
+    tool.maxResultSize ?? defaultMaxResultSizeOf(undefined),
+  );
   if ("keyword" in made)
     return refuseSeam(
       "mcp.call",
-      `a dry run cannot synthesize this tool's answer from its outputSchema ("${made.keyword}"); add a mock: ${hint}`,
+      made.isTooLarge === true
+        ? `the schema's ${made.keyword} needs a value larger than the tool's maxResultSize; add a mock: ${hint}`
+        : `a dry run cannot synthesize this tool's answer from its outputSchema ("${made.keyword}"); add a mock: ${hint}`,
     );
   try {
     return tool.check(made.value);
@@ -104,7 +113,7 @@ export async function dryRunMcp(
 
 /**
  * An A2A peer's typed answer made from its contract's output DTO (#1708): the same value for the same peer, checked
- * by `validate(output, …)` — what a real answer goes through — and listed with `effect: "unknown"` (nothing says
+ * by `validate(output, …)` — what a real answer goes through — and listed with `effect: "read"` for a peer declared `reads`, else `"unknown"` (nothing says
  * what the peer would do). A value that does not fit refuses the run.
  */
 export function synthesizedPeer(
@@ -112,6 +121,7 @@ export function synthesizedPeer(
   peer: { readonly name: string; readonly output: DtoClass },
   input: unknown,
   seamName: string | undefined,
+  declared?: ServiceEffectClass,
 ): unknown {
   let value: unknown;
   try {
@@ -130,15 +140,15 @@ export function synthesizedPeer(
     output: value,
     hasOutput: true,
     resolution: "schema-synthesized",
-    effect: "unknown",
+    effect: declared === "reads" ? "read" : "unknown",
   });
   return value;
 }
 
 /**
- * A typed `A2AClient.execute` of a peer that can write, in a dry run (#1708): `mocks.a2a["<agent>"]`, else a value of
- * the contract's output; nothing is sent. `undefined` outside a dry run, for a peer that only reads (it goes on, live)
- * and under `onUnstubbedWrite: "fail"` (the call is refused where it reaches the wire).
+ * A typed `A2AClient.execute` in a dry run (#1708), of a peer that reads as of one that writes: `mocks.a2a["<agent>"]`,
+ * else a value of the contract's output; nothing is sent (the agent card may be read). `undefined` outside a dry run and
+ * under `onUnstubbedWrite: "fail"` (a writing peer's call is refused where it reaches the wire).
  */
 export async function dryRunPeer(
   client: object,
@@ -148,7 +158,6 @@ export async function dryRunPeer(
   const run = currentDryRunScope();
   if (run === undefined) return undefined;
   const { name, effect } = peerOf(client);
-  if (!isWriting(effect)) return undefined;
   const mock = mockOf(run.options.mocks.a2a, name);
   if (mock !== undefined) {
     const value = await mockedValue(mock.mock, input);
@@ -164,7 +173,7 @@ export async function dryRunPeer(
     return { value };
   }
   if (run.options.onUnstubbedWrite === "fail") return undefined;
-  return { value: synthesizedPeer(run, { name, output }, input, undefined) };
+  return { value: synthesizedPeer(run, { name, output }, input, undefined, effect) };
 }
 
 /** An A2A agent's name and the effect its class declares: what it says, else `writes-external`. */
