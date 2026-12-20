@@ -495,10 +495,12 @@ export interface DiscoveredSeam {
 
 // @public
 export class DtoFuzzError extends Error {
-    constructor(
-    dto: string,
-    constraint: string,
-    seed: number, cause?: unknown);
+    constructor(options: {
+        readonly dto: string;
+        readonly constraint: string;
+        readonly seed: number;
+        readonly cause?: unknown;
+    });
     static readonly code: "fuzz.dto-unsatisfiable";
     readonly code: "fuzz.dto-unsatisfiable";
     readonly constraint: string;
@@ -805,10 +807,12 @@ export function generateDtoValues<TDto extends DtoClass>(dto: TDto, options?: Fu
 
 // @public
 export class GraphFuzzError extends Error {
-    constructor(
-    violations: readonly GraphFuzzViolation[],
-    report: GraphFuzzReport);
-    get code(): GraphFuzzViolation["code"];
+    constructor(options: {
+        readonly violations: readonly GraphFuzzViolation[];
+        readonly report: GraphFuzzReport;
+        readonly cause?: unknown;
+    });
+    readonly code: GraphFuzzViolation["code"];
     name: string;
     readonly report: GraphFuzzReport;
     readonly violations: readonly GraphFuzzViolation[];

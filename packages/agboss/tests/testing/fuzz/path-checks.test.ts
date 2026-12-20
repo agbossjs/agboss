@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { ExecutionStatus } from "../../../src/app/types.js";
-import type { ActionEndEvent } from "../../../src/core/observability.js";
 import { CompensationReason, CompensationStatus } from "../../../src/flow/compensation.js";
-import type { CompensationEndEvent } from "../../../src/flow/observers/compensation-events.js";
 import { TestEnvironment } from "../../../src/testing/environment.js";
 import { undoViolations } from "../../../src/testing/fuzz/path-checks.js";
-import { UndoLedger } from "../../../src/testing/fuzz/undo-ledger.js";
-import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
+import type { Class } from "../../../src/components/injection.js";
+import {
+  UndoLedger,
+  type LedgerActionEnd,
+  type LedgerCompensationEnd,
+  type LedgerGraph,
+  type LedgerStep,
+} from "../../../src/testing/fuzz/undo-ledger.js";
 import {
   FuzzShopApplication,
   ReleaseStockAction,
@@ -21,22 +25,20 @@ import {
 
 const place = { workflow: "shop-workflow", pathIndex: 3, seed: 42 };
 
-const stepOf = (nodeId: string, key: string) => ({
+const stepOf = (nodeId: string, key: string): LedgerStep => ({
   nodeId,
   idempotencyKey: key,
   component: { name: nodeId },
 });
 
-const ended = (nodeId: string, key: string): ActionEndEvent =>
-  ({ step: stepOf(nodeId, key) }) as unknown as ActionEndEvent;
+const ended = (nodeId: string, key: string): LedgerActionEnd => ({ step: stepOf(nodeId, key) });
 
-const undone = (nodeId: string, key: string, compensator: string): CompensationEndEvent =>
-  ({
-    step: stepOf(compensator, `${key}:compensation`),
-    compensated: stepOf(nodeId, key),
-    reason: CompensationReason.ExecutionFailed,
-    status: CompensationStatus.Compensated,
-  }) as unknown as CompensationEndEvent;
+const undone = (nodeId: string, key: string, compensator: string): LedgerCompensationEnd => ({
+  step: stepOf(compensator, `${key}:compensation`),
+  compensated: stepOf(nodeId, key),
+  reason: CompensationReason.ExecutionFailed,
+  status: CompensationStatus.Compensated,
+});
 
 async function ledgerOf(): Promise<UndoLedger> {
   const environment = await TestEnvironment.of(FuzzShopApplication);
@@ -101,22 +103,15 @@ const undoneAs = (
   key: string,
   reason: CompensationReason,
   status = CompensationStatus.Compensated,
-): CompensationEndEvent => ({ ...undone(nodeId, key, "an-undo"), reason, status });
+): LedgerCompensationEnd => ({ ...undone(nodeId, key, "an-undo"), reason, status });
 
 /** A graph of the undoable `action`, its undo `compensator` and, when named, its `committer`. */
-const graphOf = (action: string, compensator: unknown, committer?: unknown): RuntimeGraph =>
-  ({
-    nodes: new Map([
-      [
-        action,
-        {
-          id: action,
-          declaration: { options: { compensateWith: compensator, committedBy: committer } },
-        },
-      ],
-      ["plain-step", { id: "plain-step", declaration: { options: {} } }],
-    ]),
-  }) as unknown as RuntimeGraph;
+const graphOf = (action: string, compensator: Class, committer?: Class): LedgerGraph => ({
+  nodes: new Map([
+    [action, { declaration: { options: { compensateWith: compensator, committedBy: committer } } }],
+    ["plain-step", { declaration: { options: {} } }],
+  ]),
+});
 
 describe("the undo checks, wave by wave", () => {
   it("orders the undos of each wave on its own, and refuses an undo of one step twice", async () => {
@@ -163,12 +158,10 @@ describe("UndoLedger", () => {
     expect(ledger.dangling()).toEqual([
       expect.objectContaining({ action: "reserve-stock-action" }),
     ]);
-    ledger.onActionEnd({
-      step: { ...stepOf("ship-parcel-action", "k2") },
-    } as unknown as ActionEndEvent);
+    ledger.onActionEnd(ended("ship-parcel-action", "k2"));
     expect(ledger.dangling()).toEqual([]);
     // a committed step is no longer closed by its undo's name on a side path
-    ledger.onActionEnd({ step: stepOf("release-stock-action", "k3") } as unknown as ActionEndEvent);
+    ledger.onActionEnd(ended("release-stock-action", "k3"));
     expect(ledger.undos).toEqual([]);
   });
 
@@ -176,12 +169,12 @@ describe("UndoLedger", () => {
     const ledger = new UndoLedger(() => [graphOf("pack-line-action", UnpackLineAction)]);
     ledger.onActionEnd(ended("pack-line-action", "k1"));
     ledger.onActionEnd(ended("pack-line-action", "k2"));
-    const automatic = {
+    const automatic: LedgerActionEnd = {
       step: {
         ...stepOf("unpack-line-action", "k2:compensation"),
         compensates: stepOf("pack-line-action", "k2"),
       },
-    } as unknown as ActionEndEvent;
+    };
     ledger.onActionEnd(automatic);
     expect(ledger.undos).toEqual([]);
     ledger.onActionEnd(ended("unpack-line-action", "u1"));

@@ -1,9 +1,6 @@
 import { nameOf } from "../../components/name-of.js";
-import type { ActionEndEvent } from "../../core/observability.js";
+import type { Class } from "../../components/injection.js";
 import { CompensationReason, CompensationStatus } from "../../flow/compensation.js";
-import type { CompensationEndEvent } from "../../flow/observers/compensation-events.js";
-import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
-import type { ActionOptions } from "../../flow/decorators/action.js";
 import type { FuzzedCompensation } from "./fuzz-types.js";
 import { defined } from "../defined.js";
 
@@ -29,6 +26,38 @@ export interface SeenUndo extends FuzzedCompensation {
   readonly status: CompensationStatus;
 }
 
+/** What the ledger reads of a step: which node, under which key, by which component, undoing what. */
+export interface LedgerStep {
+  readonly nodeId: string;
+  readonly idempotencyKey: string;
+  readonly component: { readonly name: string };
+  readonly compensates?: unknown;
+}
+
+/** What it reads of an action's end (`onActionEnd`). */
+export interface LedgerActionEnd {
+  readonly step: LedgerStep;
+}
+
+/** What it reads of an undo's end (`onCompensationEnd`). */
+export interface LedgerCompensationEnd {
+  readonly step: Pick<LedgerStep, "component">;
+  readonly compensated: Pick<LedgerStep, "nodeId" | "idempotencyKey">;
+  readonly reason: CompensationReason;
+  readonly status: CompensationStatus;
+}
+
+/** What it reads of a graph: each node's options, where only an action's declare an undo. */
+export interface LedgerGraph {
+  readonly nodes: ReadonlyMap<string, { readonly declaration: { readonly options: object } }>;
+}
+
+/** The options of an undoable action: its undo and, when it has one, its committer. */
+interface UndoOptions {
+  readonly compensateWith?: Class | undefined;
+  readonly committedBy?: Class | undefined;
+}
+
 /** An undoable node's undo and committer, by name. */
 interface UndoNames {
   readonly compensator: string;
@@ -36,14 +65,14 @@ interface UndoNames {
 }
 
 /** The undoable nodes of the graphs, by node id. */
-function undoableOf(graphs: readonly RuntimeGraph[]): ReadonlyMap<string, UndoNames> {
+function undoableOf(graphs: readonly LedgerGraph[]): ReadonlyMap<string, UndoNames> {
   const out = new Map<string, UndoNames>();
   for (const graph of graphs)
-    for (const node of graph.nodes.values()) {
-      // an option no other kind of node has: only an action declares an undo
-      const { compensateWith, committedBy } = node.declaration.options as ActionOptions;
+    for (const [id, node] of graph.nodes) {
+      // another kind of node's options have neither
+      const { compensateWith, committedBy } = node.declaration.options as UndoOptions;
       if (compensateWith !== undefined)
-        out.set(node.id, {
+        out.set(id, {
           compensator: nameOf(compensateWith),
           committer: committedBy === undefined ? undefined : nameOf(committedBy),
         });
@@ -58,14 +87,14 @@ export class UndoLedger {
   readonly undos: SeenUndo[] = [];
 
   /** `graphs` is read at the first event: the environment's graphs exist only once it is built. */
-  constructor(private readonly graphs: () => readonly RuntimeGraph[]) {}
+  constructor(private readonly graphs: () => readonly LedgerGraph[]) {}
 
   #undoableNode(nodeId: string): UndoNames | undefined {
     this.#undoable ??= undoableOf(this.graphs());
     return this.#undoable.get(nodeId);
   }
 
-  onActionEnd(event: ActionEndEvent): void {
+  onActionEnd(event: LedgerActionEnd): void {
     const { nodeId, idempotencyKey, component, compensates } = event.step;
     // an automatic undo is its own event (`onCompensationEnd`); a side path's is an ordinary step
     if (compensates !== undefined) return;
@@ -98,7 +127,7 @@ export class UndoLedger {
     });
   }
 
-  onCompensationEnd(event: CompensationEndEvent): void {
+  onCompensationEnd(event: LedgerCompensationEnd): void {
     const key = event.compensated.idempotencyKey;
     this.undos.push({
       key,
