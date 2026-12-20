@@ -70,8 +70,9 @@ describe("#1611 AC2: a takeover's recovery links to the span the lost pass got t
 
 describe("#1611: the traceparent a head checkpoint holds", () => {
   const VALID = `00-${"1".repeat(32)}-${"2".repeat(16)}-01`;
-  const headOf = (channelValues: Record<string, unknown> | undefined): HeadCheckpoint =>
-    ({ checkpoint: { id: "checkpoint-1", channel_values: channelValues } });
+  const headOf = (channelValues: Record<string, unknown> | undefined): HeadCheckpoint => ({
+    checkpoint: { id: "checkpoint-1", channel_values: channelValues },
+  });
 
   it("is the trimmed valid one the state keeps", () => {
     expect(traceparentOfHead(headOf({ lastPassTraceparent: ` ${VALID} ` }))).toBe(VALID);
