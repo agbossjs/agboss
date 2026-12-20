@@ -45,4 +45,7 @@ export {
   HoldEscalationNotice,
   HoldEscalationNoticeDto,
   HoldEscalationStage,
+  HoldMissingInputAskDto,
+  HoldMissingInputSuppliedDto,
+  HoldMissingInputTask,
 } from "../channels/hold-targets.js";

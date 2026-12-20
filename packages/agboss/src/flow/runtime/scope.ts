@@ -206,7 +206,10 @@ export function readInput(
  * The nodes the analysis expected to write `slot`: the producers of a required field that has no value.
  * Read from the edges of the graph; none when no edge writes it (a start's own fields).
  */
-function expectedProducersOf(graph: RuntimeGraph, slot: ResolvedField["slot"]): readonly string[] {
+export function expectedProducersOf(
+  graph: RuntimeGraph,
+  slot: ResolvedField["slot"],
+): readonly string[] {
   const producers = new Set<string>();
   for (const node of graph.nodes.values()) {
     const { next, cases, routes, errors } = node.exits;

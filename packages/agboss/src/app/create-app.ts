@@ -35,7 +35,7 @@ import type { WorkflowApp } from "./workflow-app.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
-import { treeToolsOf, treeQuestionAnswersOf } from "./child-deps.js";
+import { treeToolsOf, treeQuestionAnswersOf, treeMissingInputAnswersOf } from "./child-deps.js";
 import { rootMovesOf, type RootMoves } from "./root-moves.js";
 import { intakeCallsOf } from "./intake-calls.js";
 import { answerPartsOf } from "./answer-parts.js";
@@ -95,8 +95,9 @@ export async function buildApp(
   const fresh = (access: ThreadAccess) => isNewThread(deps.turns, deps.config.name, access);
   // a pause inside a child (#263) is validated against the child's tool
   const questions = treeQuestionAnswersOf(deps);
+  const missingInputs = treeMissingInputAnswersOf(deps);
   const tools = treeToolsOf(deps);
-  const gate = { ownBuild: parts.ownBuild, rootWorkflow: deps.config.name };
+  const gate = { ownBuild: parts.ownBuild, rootWorkflow: deps.config.name, missingInputs };
   const answers = { pauses, paused, owned, tools, questions, current, policy, ...gate, ...marks };
   const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>

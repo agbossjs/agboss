@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/application/hold-notices.test.ts",
       "tests/application/hold-policy-look.test.ts",
       "tests/flow/analyse/hold-policy-rules.test.ts",
+      "tests/application/hold-policy-ask.test.ts",
+      "tests/flow/runtime/missing-input-{pause,answer}.test.ts",
     ],
   },
 });

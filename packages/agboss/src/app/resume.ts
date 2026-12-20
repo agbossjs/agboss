@@ -89,6 +89,8 @@ export interface AnswerParts extends AnsweredRootParts {
    * a question's decision is validated as; `undefined` when the tree has none.
    */
   readonly questions?: AnswerChecks["questions"];
+  /** The validator of a missing input's ask (#1571): the field's own value, as its shape says. */
+  readonly missingInputs?: AnswerChecks["missingInputs"];
   readonly current: ResumeVersions;
   readonly policy: IncompatibleResumePolicy | undefined;
   readonly ownBuild?: OwnBuild | undefined;

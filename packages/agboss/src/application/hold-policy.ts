@@ -57,6 +57,29 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
 }
 
 /**
+ * Asking a person to supply a missing required input (#1571): opt-in, off by default. When a node's required input has
+ * no value, a durable pause of the built-in `HoldMissingInputTask` is opened before the step runs, instead of holding
+ * the tree at once; an answer that fits the field's DTO is written into the path scope and the visit goes on. A pause
+ * that expires unanswered holds the tree as without an ask.
+ */
+export interface AskMissingInputPolicy {
+  /** `false`: nobody is asked, the tree is held at once. Default `true` when a `channel` is set. */
+  readonly enabled?: boolean;
+  /** The listed `@Channel({ target: HoldMissingInputTask })` the ask goes through. Required when `enabled` is `true`. */
+  readonly channel?: Class;
+  /** Who the ask is for, as the channel's `assignees`. */
+  readonly assignees?: readonly string[];
+  /** How long the ask waits before the tree is held. Default `hours(24)`. */
+  readonly timeout?: Milliseconds;
+}
+
+/** What is done about a tree held because a required input has no value (#1552) and whether a person is asked first (#1571). */
+export interface RequiredInputMissingHoldPolicy extends HoldReasonPolicy {
+  /** Ask a person for the value (`true`: with the inherited channel), or not (`false`), or how. */
+  readonly ask?: boolean | AskMissingInputPolicy;
+}
+
+/**
  * `@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` (#1552): the escalation every reason inherits, and a
  * policy per reason. A workflow's wins over its application's, field by field; the application's over the defaults.
  */
@@ -69,8 +92,8 @@ export interface HoldPolicy {
   readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
   /** No key opens its checkpoint: escalated by default, never cancelled on a timer. */
   readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
-  /** A required input has no value: escalated by default. */
-  readonly [HoldReason.RequiredInputMissing]?: HoldReasonPolicy;
+  /** A required input has no value: escalated by default; a person may be asked for it first (`ask`). */
+  readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
   /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
 }
@@ -180,5 +203,45 @@ export function resolvedHoldPolicy(
     escalation: escalationOf(told),
     // never on an unreadable checkpoint, whatever a JavaScript caller wrote (`[hold-policy.ttl-on-unreadable]` at assembly)
     ...(ttl === undefined || reason === HoldReason.CheckpointUnreadable ? {} : { ttl }),
+  };
+}
+
+/** The ask for a missing required input with every default filled in: what the visit acts on. */
+export interface ResolvedAskMissingInput {
+  /** Whether a person is asked: enabled, and a channel to ask through. */
+  readonly enabled: boolean;
+  readonly channel?: Class | undefined;
+  readonly assignees: readonly string[];
+  /** How long it waits; absent: the target's own (`hours(24)`, or a profile's). */
+  readonly timeout?: Milliseconds | undefined;
+}
+
+/** One level's `ask` as it may have been written: absent, a flag, or the policy. */
+const askOf = (policy: HoldPolicy | undefined): boolean | AskMissingInputPolicy | undefined =>
+  policy?.[HoldReason.RequiredInputMissing]?.ask;
+
+/** The fields of the ask the application's and the workflow's levels set, the most specific winning. */
+export const mergedAskMissingInput = (
+  application: HoldPolicy | undefined,
+  workflow: HoldPolicy | undefined,
+): Partial<AskMissingInputPolicy> =>
+  merged<AskMissingInputPolicy>(
+    [application, workflow].map((level) => levelOf<AskMissingInputPolicy>(askOf(level))),
+  );
+
+/**
+ * The ask of a workflow of the application: the defaults, under the application's, under the workflow's — field by
+ * field, the most specific level that sets one winning (`ask: false` of a level turns an inherited ask off).
+ */
+export function resolvedAskMissingInput(
+  application: HoldPolicy | undefined,
+  workflow: HoldPolicy | undefined,
+): ResolvedAskMissingInput {
+  const told = mergedAskMissingInput(application, workflow);
+  return {
+    enabled: told.channel !== undefined && (told.enabled ?? true),
+    channel: told.channel,
+    assignees: told.assignees ?? [],
+    timeout: told.timeout,
   };
 }

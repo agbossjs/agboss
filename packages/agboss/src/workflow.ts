@@ -1,3 +1,4 @@
+import type { ResolvedAskMissingInput } from "./application/hold-policy.js";
 import type { EnvContract } from "./environments/env-ref.js";
 import type { BudgetOverlays } from "./budgets/budget-overlay.js";
 import type { ComponentOptions } from "./components/component-options.js";
@@ -156,6 +157,8 @@ export interface AssembledWorkflow<TName extends string = string> {
    */
   readonly businessKeyWriter?: BusinessKeyWriterUse;
   readonly memories?: AssembledMemories;
+  /** Whether a person is asked for a required input that has no value (#1571, `holdPolicy`'s `ask`), already resolved for this workflow; absent: no. */
+  readonly askMissingInput?: ResolvedAskMissingInput;
   /** The pause targets its tools and steps name (#267, #1307), by name, with their channels, created by the application's container. */
   readonly pauseTargets?: (services: WorkflowServices) => ReadonlyMap<string, PauseTarget>;
   /** A component by its class, from the workflow's container (created with its `deps` on first use). */

@@ -1,3 +1,4 @@
+import { HOLD_MISSING_INPUT_TARGET } from "./hold-targets.js";
 import { pathOf, invalidDto } from "../dto/errors.js";
 import { validate } from "../dto/schema.js";
 import { ToolCallApprovalDecisionDto } from "../dto/standard/framework.js";
@@ -92,6 +93,15 @@ function droppedKeysOf(raw: unknown, parsed: unknown, at: readonly (string | num
 export interface AnswerChecks {
   readonly tools: (name: string) => AnyTool;
   readonly questions?: (workflow: string, node: string) => DtoClass | undefined;
+  /**
+   * The validator of a missing input's ask (#1571), by the workflow and node it waits in and the field: the answer is
+   * the field's own value as the running build's shape says; `undefined` when the tree has no such field.
+   */
+  readonly missingInputs?: (
+    workflow: string,
+    node: string,
+    field: string,
+  ) => ((decision: unknown) => unknown) | undefined;
 }
 
 /**
@@ -106,6 +116,16 @@ export function answerValidatorOf(
   if (isApprovalPause(pause)) {
     const tool = checks.tools(pause.toolCall.tool);
     return (decision) => validDecisionOf(decision, tool);
+  }
+  if (pause.target === HOLD_MISSING_INPUT_TARGET) {
+    const field = pause.input.field;
+    const check =
+      typeof field === "string"
+        ? checks.missingInputs?.(pause.workflow, pause.nodeId, field)
+        : undefined;
+    if (check === undefined)
+      throw new TypeError(`pause ${pause.pauseId}: ${pause.step} has no such input in this tree`);
+    return check;
   }
   const answer = checks.questions?.(pause.workflow, pause.step) ?? askedByAgent(pause, checks);
   if (answer === undefined)

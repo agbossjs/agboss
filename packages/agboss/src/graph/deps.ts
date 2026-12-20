@@ -1,3 +1,4 @@
+import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
 import type { SteerSeam } from "./agent-loop/steer-seam.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
@@ -58,6 +59,8 @@ export interface GraphDeps<TName extends string> {
   readonly branchErrors?: BranchErrors;
   /** A test's schedule of launch branches (#262 S33, `TestConcurrency`); absent in production. */
   readonly branchScheduler?: BranchScheduler;
+  /** Whether a person is asked for a required input that has no value (#1571): `holdPolicy`'s `ask`, resolved for this workflow; absent: the tree is held at once. */
+  readonly askMissingInput?: ResolvedAskMissingInput | undefined;
   /** The pause target a tool or step names, by its name (#267, #1307): created with the app, with its channels. */
   readonly targetOf?: (targetName: string) => PauseTarget;
   /** Every pause target of the workflow, its `escalatesTo` ones too: where a reassignment may go. */

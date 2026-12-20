@@ -33,7 +33,7 @@ one of its root workflow.
 | `no-compatible-build` | auto-lift, escalation |
 | `model-snapshot-mismatch` | auto-lift (an attested or overridden build only), escalation |
 | `checkpoint-unreadable` | escalation; `ttl` refused |
-| `required-input-missing` | escalation |
+| `required-input-missing` | escalation; a person is asked first only with `ask` |
 
 ```ts
 import { HoldReason, type HoldPolicy } from "@agboss/core";
@@ -128,3 +128,60 @@ Nothing to do: with no `holdPolicy` the defaults apply — held trees are escala
 and lifted on their own by a build proven to continue them (`restored-value-invalid`, `no-compatible-build`, and
 `model-snapshot-mismatch` onto an attested build); none is ever cancelled. To be paged, list a channel of
 `HoldEscalationNotice` and name it in `escalation.channel`. `agboss holds list --json` keeps `items` and adds `groups`.
+
+## Asking a person for a missing input (`ask`)
+
+By default a node whose required input has no value holds the tree (`required-input-missing`) before its step runs. With
+`holdPolicy["required-input-missing"].ask` a person is asked for the value first, and the visit goes on with the answer:
+
+```ts
+import {
+  Channel,
+  ChannelOutcome,
+  HoldMissingInputTask,
+  HoldReason,
+  type ChannelAsk,
+  type HoldPolicy,
+} from "@agboss/core";
+import { days, minutes } from "@agboss/core/units";
+
+// listed in @Application({ channels: [OpsAskChannel], holdPolicy })
+@Channel({ name: "ops-ask-channel", target: HoldMissingInputTask, ttl: days(1) })
+export class OpsAskChannel {
+  send(ask: ChannelAsk<typeof HoldMissingInputTask>): Promise<ChannelOutcome<typeof HoldMissingInputTask>> {
+    // tell the desk which node lacks which field (`ask.input`), then wait for app.resume({ pauseId, decision })
+    void ask;
+    return Promise.resolve(ChannelOutcome.awaitReply());
+  }
+}
+
+export const holdPolicy: HoldPolicy = {
+  [HoldReason.RequiredInputMissing]: {
+    ask: { channel: OpsAskChannel, assignees: ["desk-leads"], timeout: minutes(30) },
+  },
+};
+```
+
+- **`ask`** — `true`, `false` or `{ enabled, channel, assignees, timeout }`, merged field by field (a workflow over its
+  application); `ask: false` turns an inherited ask off. A `channel` is required (`[hold-policy.invalid-channel]`): a
+  listed `@Channel({ target: HoldMissingInputTask })`. `timeout` is at least `seconds(1)`
+  (`[hold-policy.invalid-duration]`); default `hours(24)`. Off by default.
+- **The pause** — before the step runs, so no model was called and no effect happened, one durable pause of
+  `HoldMissingInputTask` per missing field, in the node's declaration order, recorded under the step key
+  `<step key>:missing-input:<field>` before the channel is asked. A takeover, a resume or a lift finds the same pause: the
+  channel is never asked twice for one field of one visit. The pause tells ids only — `workflow`, `node`, `field`, `slot`,
+  `dtoName`, `producers` — never a value of the run. No store schema changes.
+- **The answer** — through `app.resume({ pauseId, decision }, { actor })`, `agboss pauses answer` or a channel's reply, as
+  any pause. `decision` is the field's own value, validated against the node's field in the running build (never a schema
+  stored with the pause): a DTO, a `listOf(…)` (a polymorphic list's items told apart by their strict schema), or the
+  current value of a `historyOf(…)`. A value that does not fit is `ValidationError.DtoInvalid` and the pause stays
+  pending, so the respondent can try again. The answer is masked by the workflow's PII policies like every pause answer,
+  and who gave it is in `ExecutionRecord.pauses`.
+- **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`) for this node and
+  the nodes after it, also where the visit writes nothing itself.
+- **Not answered** — a pause that expires holds the tree for `required-input-missing` and escalates, exactly as without
+  an `ask`; nothing fails and nothing is undone. A channel that cannot be asked holds it the same way. A lift later
+  continues the held visit with the pause as it is (an expired pause is not asked again).
+- **Deploys** — `agboss check --against` treats a node that may rest at an ask like any resting point: the new build must
+  still read the field, as a DTO that accepts what the old one did (`resume.incompatible-answer`).
+

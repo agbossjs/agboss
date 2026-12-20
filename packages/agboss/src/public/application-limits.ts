@@ -6,9 +6,11 @@ export type { ApplicationDeploymentOptions } from "../application/deployment.js"
 
 /** The `@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` options (#1552): what the framework does on its own about a held tree. */
 export type {
+  AskMissingInputPolicy,
   HoldAutoLiftPolicy,
   HoldEscalationPolicy,
   HoldPolicy,
   HoldReasonPolicy,
+  RequiredInputMissingHoldPolicy,
   UnreadableHoldPolicy,
 } from "../application/hold-policy.js";

@@ -193,6 +193,7 @@ export const flowFor = (
   | "arbiters"
   | "branchErrors"
   | "branchScheduler"
+  | "askMissingInput"
 > => {
   const routerDeps = {
     gateway,
@@ -201,6 +202,7 @@ export const flowFor = (
   };
   return {
     graph: bundle.graph,
+    askMissingInput: bundle.askMissingInput,
     maxSteps: bundle.maxSteps,
     executionLimitsOf: (bundle.componentOptions ?? ComponentOptions.none).executionLimitsOf,
     routers: bundle.routers,

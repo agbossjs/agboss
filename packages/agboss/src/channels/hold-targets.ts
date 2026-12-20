@@ -1,6 +1,6 @@
 import { Enum, Integer, List, Text } from "../dto/decorators.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
-import { days } from "../units/index.js";
+import { days, hours } from "../units/index.js";
 import { ExternalTask, PauseRespondent } from "./pause-targets.js";
 
 /**
@@ -82,3 +82,55 @@ export class HoldEscalationAckDto {
   timeout: days(1),
 })
 export class HoldEscalationNotice {}
+
+/**
+ * The built-in target of the hold policy's ask (#1571): `holdPolicy["required-input-missing"].ask` opens a pause of it
+ * when a node's required input has no value, so an operator or a `@Channel({ target: HoldMissingInputTask })`
+ * respondent supplies the missing value and the visit goes on. The ask names the node and the field — ids, never a
+ * value of the run.
+ */
+
+/** The name of the ask's target: what a pause record names as its `target`. */
+export const HOLD_MISSING_INPUT_TARGET = "agboss-hold-missing-input";
+
+/** What the ask tells: where the input is missing and what is expected, never a value of the run. */
+export class HoldMissingInputAskDto {
+  @Text({ prompt: "the workflow whose node lacks a required input" })
+  workflow!: string;
+
+  @Text({ prompt: "the node id waiting for its required input" })
+  node!: string;
+
+  @Text({ prompt: "the input field name on the node" })
+  field!: string;
+
+  @Text({ prompt: "the canonical path-scope slot identifier" })
+  slot!: string;
+
+  @Text({ prompt: "the expected DTO or wrapper shape name" })
+  dtoName!: string;
+
+  @List(Text, { prompt: "the upstream node ids expected to produce this slot" })
+  producers!: string[];
+}
+
+/**
+ * The placeholder answer of the ask: the real answer is validated against the shape of the node's field in the
+ * running build (a DTO, a list, a history), so the decision is the value of that field itself.
+ */
+export class HoldMissingInputSuppliedDto {
+  /** Never set: the answer is the value of the node's field, whatever its shape. */
+  declare readonly value?: never;
+}
+
+/** The target of the hold policy's ask: list a `@Channel({ target: HoldMissingInputTask })` and name it in `holdPolicy["required-input-missing"].ask.channel`. */
+@ExternalTask({
+  name: HOLD_MISSING_INPUT_TARGET,
+  description:
+    "Asks an operator or a channel respondent to supply a missing required node input so the visit can continue",
+  input: HoldMissingInputAskDto,
+  output: HoldMissingInputSuppliedDto,
+  respondent: PauseRespondent.Delegate,
+  timeout: hours(24),
+})
+export class HoldMissingInputTask {}

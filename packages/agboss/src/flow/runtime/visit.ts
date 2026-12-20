@@ -3,7 +3,7 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
 import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";
-import { runInFrame, type FrameServices } from "../context/frame.js";
+import type { FrameServices } from "../context/frame.js";
 import { withTaken } from "./compensation/held-entries.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
@@ -28,7 +28,9 @@ import { itemBoundOf, type FlowEdge } from "../analyse/flow-graph.js";
 import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./launch/launch-exit.js";
 import { launchAttemptOf, type Launched } from "./launch/launch-attempt.js";
 import { reportTruncation } from "./launch/launch-report.js";
-import { assertInputPresent, readInput } from "./scope.js";
+import { readInput } from "./scope.js";
+import { askedRun, keptScope, withAskedUsage, type AskedVisit } from "./missing-input-visit.js";
+import type { MissingInputAsk } from "./missing-input-pause.js";
 import { HeldStepError } from "./hold-errors.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
 import { recordLostPasses } from "./lost-pass-records.js";
@@ -57,6 +59,8 @@ export interface VisitDeps extends StepFrameDeps {
   readonly stepEntries?: StepEntries | undefined;
   /** The deps of the child workflows a node runs (#1281): where a child's held entry is undone. */
   readonly childDepsOf?: ((workflow: Class) => GraphDeps<string> | undefined) | undefined;
+  /** Where a missing required input is asked of a person (#1571); absent: the tree is held at once. */
+  readonly missingInput?: MissingInputAsk | undefined;
 }
 
 /** A visit that succeeded: its bookkeeping, its way out and what its write did to the scope. */
@@ -114,6 +118,8 @@ function visitFrameOf(
     state: ExecutionStateType;
     config: RunnableConfig | undefined;
     deps: VisitDeps;
+    /** The visit as asked of people (#1571): the state the step's code reads its input from. */
+    asked: AskedVisit;
   },
   services: FrameServices,
 ) {
@@ -124,7 +130,7 @@ function visitFrameOf(
     ...handledErrorFrame(state, node),
     services: {
       ...services,
-      input: () => readInput(deps.graph, node, state).fields,
+      input: () => readInput(deps.graph, node, site.asked.state).fields,
       // the cleanups of an interrupted step are bounded by `shutdownTimeout` (#1341b)
       ...(deps.compensation?.interruptTimeout === undefined
         ? {}
@@ -147,6 +153,30 @@ function visitFrameOf(
   };
 }
 
+/** What a visit's write outdated and a launch's truncation, told to the observers (#271, #273). */
+async function reportedWrite(
+  done: Succeeded,
+  state: ExecutionStateType,
+  at: {
+    config: RunnableConfig | undefined;
+    frame: ReturnType<typeof visitFrameOf>;
+    deps: VisitDeps;
+  },
+): Promise<void> {
+  const { write, launched } = done;
+  const { config, frame, deps } = at;
+  const outdatedSoFar = [...state.outdatedValues, ...write.outdated];
+  await reportOutdating(write.cascades, {
+    observer: deps.observer,
+    config,
+    ...frame,
+    outdatedSoFar,
+  });
+  if (launched === undefined) return;
+  const reportSite = { observer: deps.observer, config, frame };
+  await reportTruncation(reportSite, launched.ticket, itemBoundOf(launched.launch.launch));
+}
+
 /**
  * Wraps a node's runner with the execution's bookkeeping; the runner runs in the step's frame (what
  * an injected `ExecutionContext` reads), closed when it returns (#280 S18).
@@ -160,39 +190,33 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
     const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
     // what the step's code paid services through `SpendRecorder` (#280 S43), its children (#263)
     const { reported, services } = reportingOf(deps.limits, node, state.path);
-    const frame = visitFrameOf({ node, state, config, deps }, services);
+    const asked: AskedVisit = { state, usage: [] };
+    const frame = visitFrameOf({ node, state, config, deps, asked }, services);
     const { clock } = extractRunContext(config, state.runId);
     // an undoable action, its committer, its undo or a finish (#340): what it writes of them
     const startedAt = clock.now();
     recordLostPasses({ node, nodeId: node.id, config, runId: state.runId, services, deps });
     const undoables = { node, entries: state.compensations, frame, startedAt };
-    const parts = { parts: deps.compensation };
     try {
       const slot = { slots: deps.slots, graph: deps.graph, node, state, config, ...frame };
       // a slot of the tree first (#264), then the limits (#634: every node that can spend)
       const outcome = await inTreeSlot(slot, async () => {
         ranAsStep = await checkVisit(state, node, deps.limits, deps.workflow, frame.step.component);
         limitsChecked.isDone = true;
-        // a required field without a value: the step does not run, no model is called (#1458)
-        assertInputPresent(deps.graph, node, state);
-        return runInFrame(frame, () => runner(state, config));
+        return askedRun({ runner, deps, node, state, config, frame }, asked);
       });
-      const spent = spentOf(outcome, reported);
+      const spent = withAskedUsage(spentOf(outcome, reported), asked);
       const at = { executionId: frame.execution.executionId, now: clock.now(), frame, startedAt };
       const calendar = { clock, interruption: config?.signal };
-      const done = await succeeded(node, state, spent, deps, at, calendar);
-      const { update, write, launched } = done;
-      const outdatedSoFar = [...state.outdatedValues, ...write.outdated];
-      const site = { observer: deps.observer, config, ...frame, outdatedSoFar };
-      await reportOutdating(write.cascades, site);
-      if (launched !== undefined) {
-        const reportSite = { observer: deps.observer, config, frame };
-        await reportTruncation(reportSite, launched.ticket, itemBoundOf(launched.launch.launch));
-      }
-      const after = { ...undoables, ...parts, scope: write.scope ?? state.scope, endedAt: at.now };
+      const done = await succeeded(node, asked.state, spent, deps, at, calendar);
+      const { write } = done;
+      await reportedWrite(done, state, { config, frame, deps });
+      const scope = write.scope ?? asked.state.scope;
+      const after = { ...undoables, parts: deps.compensation, scope, endedAt: at.now };
       const own = await compensationsOfVisit(after);
       const taken = { taken: outcome.compensations, parts: deps.compensation, frame };
       const compensations = withTaken(taken, own);
+      const update = keptScope(done.update, state, asked.state);
       const visited = { ...update, children: [...reported.children], ...compensations, ...kept };
       if (done.stopped === undefined) return visited;
       return await stoppedAtDispatch(visited, { state, frame, deps, clock, cause: done.stopped });
@@ -203,7 +227,12 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       const handled = caught(deps, visit, error, { ranAsStep, reported }, config?.signal);
       // #675: a limit thrown before the node ran held the visit back — it ran nothing
       const isHeldBack = !limitsChecked.isDone && error instanceof LimitError;
-      const failed = { ...undoables, ...parts, scope: state.scope, endedAt: clock.now() };
+      const failed = {
+        ...undoables,
+        parts: deps.compensation,
+        scope: state.scope,
+        endedAt: clock.now(),
+      };
       const site = { ...failed, state, failure: error, isHeldBack, clock, deps, reported };
       return { ...(await handledFailure(handled, site)), ...kept };
     }

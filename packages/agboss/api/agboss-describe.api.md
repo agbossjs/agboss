@@ -808,6 +808,7 @@ export interface ResumeNode {
     // (undocumented)
     readonly agent?: ResumeAgentLoop;
     readonly answer?: readonly string[];
+    readonly askMissingInput?: true;
     readonly child?: {
         readonly workflow: string;
         readonly outputs: readonly string[];

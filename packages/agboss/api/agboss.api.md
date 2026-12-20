@@ -862,6 +862,14 @@ export type ArbitrateDecorator<TTargets extends readonly Class[]> = <This>(value
 }) => void;
 
 // @public
+export interface AskMissingInputPolicy {
+    readonly assignees?: readonly string[];
+    readonly channel?: Class;
+    readonly enabled?: boolean;
+    readonly timeout?: Milliseconds;
+}
+
+// @public
 export interface AssignContext<TTarget> {
     // (undocumented)
     readonly input: PauseInputOf<TTarget>;
@@ -5556,11 +5564,36 @@ export enum HoldEscalationStage {
 }
 
 // @public
+export class HoldMissingInputAskDto {
+    // (undocumented)
+    dtoName: string;
+    // (undocumented)
+    field: string;
+    // (undocumented)
+    node: string;
+    // (undocumented)
+    producers: string[];
+    // (undocumented)
+    slot: string;
+    // (undocumented)
+    workflow: string;
+}
+
+// @public
+export class HoldMissingInputSuppliedDto {
+    readonly value?: never;
+}
+
+// @public
+export class HoldMissingInputTask {
+}
+
+// @public
 export interface HoldPolicy {
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
-    readonly [HoldReason.RequiredInputMissing]?: HoldReasonPolicy;
+    readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
 }
@@ -9493,6 +9526,11 @@ export interface ReplyResumeRequest {
 export function reportChannelInbound(app: object, report: ChannelInboundReport): void;
 
 // @public
+export interface RequiredInputMissingHoldPolicy extends HoldReasonPolicy {
+    readonly ask?: boolean | AskMissingInputPolicy;
+}
+
+// @public
 export interface RerankEndEvent extends RerankStartEvent {
     readonly costUsd: Usd;
     // (undocumented)
@@ -12769,6 +12807,12 @@ export interface ZlibCodecOptions {
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "recommendedCommand".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "reference".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "node".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "field".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "slot".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "dtoName".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "producers".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "id".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "orgId".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "callId".

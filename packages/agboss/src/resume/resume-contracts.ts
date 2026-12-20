@@ -110,6 +110,7 @@ function nodeOf(
     ...scopesAt(bundle, node.name),
     ...(maxVisits === undefined ? {} : { maxVisits }),
     ...(piiOf === undefined ? {} : { piiFingerprint: versionOf(piiOf) }),
+    ...(bundle.askMissingInput?.enabled === true ? { askMissingInput: true as const } : {}),
     ...roleOf(node, described),
   };
 }

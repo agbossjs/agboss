@@ -265,6 +265,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
 export interface AssembledWorkflow<TName extends string = string> {
     readonly application?: Class | undefined;
     readonly arbiters?: readonly ModelArbiterUse[];
+    readonly askMissingInput?: ResolvedAskMissingInput;
     readonly budgetOverlays?: BudgetOverlays | undefined;
     readonly businessKeyWriter?: BusinessKeyWriterUse;
     readonly componentOptions?: ComponentOptions | undefined;
@@ -2110,6 +2111,7 @@ export const genesisHashOf: (first: RegistryRecord) => string;
 export interface GraphDeps<TName extends string> {
     readonly arbiterModelFor?: (arbiter: ArbiterClass) => ArbiterModels | undefined;
     readonly arbiters?: readonly ModelArbiterUse[];
+    readonly askMissingInput?: ResolvedAskMissingInput | undefined;
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
     readonly build?: StartedBuild | undefined;

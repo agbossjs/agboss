@@ -1,3 +1,4 @@
+import { systemClock } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { BaseCheckpointSaver } from "../../langchain-adapter/checkpoints.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
@@ -56,6 +57,24 @@ function launchDepsOf(
   };
 }
 
+/** Where a missing required input is asked (#1571): the workflow's `ask` policy over the application's pause seam; none when off. */
+function missingInputOf(deps: GraphDeps<string>): Pick<VisitDeps, "missingInput"> {
+  const policy = deps.askMissingInput;
+  if (policy?.enabled !== true || deps.pause === undefined || deps.targetOf === undefined)
+    return {};
+  return {
+    missingInput: {
+      policy,
+      pause: deps.pause,
+      targetOf: deps.targetOf,
+      clock: deps.businessClock ?? deps.clock ?? systemClock,
+      timer: deps.clock,
+      log: deps.log,
+      observer: deps.observer,
+    },
+  };
+}
+
 /** A graph's visit deps and its launches' deps (#263: built once per compiled graph, children too). */
 export interface NodeDeps {
   readonly visitDeps: VisitDeps;
@@ -84,6 +103,7 @@ export function nodeDepsOf(
     container: deps.container,
     ...(deps.stepEntries === undefined ? {} : { stepEntries: deps.stepEntries }),
     ...(deps.childDepsOf === undefined ? {} : { childDepsOf: deps.childDepsOf }),
+    ...missingInputOf(deps),
   };
   const launchDeps = launchDepsOf(deps, visitDeps, checkpointer);
   return { visitDeps, launchDeps };

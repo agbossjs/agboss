@@ -17,6 +17,7 @@ import type { WorkflowOptions } from "../../decorators/workflow.js";
 import type { FlowPath } from "../../ast.js";
 import { ComponentKind } from "../../runtime/records.js";
 import { flowClassesOf, withChildWorkflows } from "../child-workflow.js";
+import { askChannelProblems, askDurationProblems } from "./hold-policy-ask-rules.js";
 
 /**
  * The assembly rules of `holdPolicy` (#1552), on `@Application` and on every `@Workflow` of it (a child's too):
@@ -27,7 +28,9 @@ import { flowClassesOf, withChildWorkflows } from "../child-workflow.js";
  *   not read-only (a tool has no undo), an action that is not read-only and declares no `compensateWith` — in it or in a
  *   child it launches;
  * - `[hold-policy.invalid-channel]` — an escalation channel that is not a listed `@Channel` of `HoldEscalationNotice`;
- * - `[hold-policy.invalid-duration]` — a `ttl` or `escalateAfter` that is no positive duration, a negative `minHoldAge`;
+ *   an ask (#1571) that is on and has no channel, or whose channel is not a listed `@Channel` of `HoldMissingInputTask`;
+ * - `[hold-policy.invalid-duration]` — a `ttl` or `escalateAfter` that is no positive duration, a negative `minHoldAge`,
+ *   an ask's `timeout` shorter than a second;
  * - `[limits.count-invalid]` — an `autoLift.maxAttempts` that is no whole number from 1.
  *
  * Loaded with the assembly, never by the root import. Messages name classes and fields, never a value.
@@ -89,7 +92,7 @@ function durationProblems(policy: HoldPolicy): readonly string[] {
   const reasons = Object.values(HoldReason).flatMap((reason) =>
     reasonDurationProblems(policy, reason),
   );
-  return [...escalations, ...reasons];
+  return [...escalations, ...reasons, ...askDurationProblems(policy)];
 }
 
 /** The `maxAttempts` of one level that are no whole number from 1. */
@@ -186,7 +189,11 @@ function declaredOf(options: ApplicationOptions): readonly Declared[] {
 }
 
 /** The problems of one declared policy. */
-function problemsOf(declared: Declared, listed: ReadonlySet<Class>): RuleViolation[] {
+function problemsOf(
+  declared: Declared,
+  listed: ReadonlySet<Class>,
+  application: HoldPolicy | undefined,
+): RuleViolation[] {
   const { owner, policy } = declared;
   const at = (code: Parameters<typeof violation>[0], problems: readonly string[]) =>
     problems.map((problem) => violation(code, `${owner}: holdPolicy.${problem}`, [owner]));
@@ -194,7 +201,10 @@ function problemsOf(declared: Declared, listed: ReadonlySet<Class>): RuleViolati
   const found = [
     ...at("hold-policy.invalid-duration", durationProblems(policy)),
     ...at("limits.count-invalid", countProblems(policy)),
-    ...at("hold-policy.invalid-channel", channelProblems(policy, listed)),
+    ...at("hold-policy.invalid-channel", [
+      ...channelProblems(policy, listed),
+      ...askChannelProblems(policy, listed, declared.workflows, application),
+    ]),
     ...at(
       "hold-policy.ttl-on-unreadable",
       unreadable
@@ -222,5 +232,7 @@ function problemsOf(declared: Declared, listed: ReadonlySet<Class>): RuleViolati
 /** Every `[hold-policy.*]` problem of the application, all at once. */
 export function holdPolicyViolations(options: ApplicationOptions): RuleViolation[] {
   const listed = new Set(listedClassesOf(options));
-  return declaredOf(options).flatMap((declared) => problemsOf(declared, listed));
+  return declaredOf(options).flatMap((declared) =>
+    problemsOf(declared, listed, options.holdPolicy),
+  );
 }
