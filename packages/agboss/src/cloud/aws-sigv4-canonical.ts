@@ -91,13 +91,24 @@ const UNSIGNABLE = new Set([
   "x-amzn-trace-id",
 ]);
 
-/** The headers that are signed, lowercased and trimmed with inner runs of spaces made one, sorted by name. */
+/**
+ * The headers that are signed, lowercased and trimmed with inner runs of spaces made one, sorted by name. Names
+ * that differ only in case are one header, their values joined by commas in the order given, as the
+ * specification joins a header's repeated values.
+ */
 export function signedHeadersOf(
   headers: Readonly<Record<string, string>>,
 ): readonly (readonly [string, string])[] {
-  return Object.entries(headers)
-    .map(([name, value]) => [name.toLowerCase(), value.trim().replace(/\s+/g, " ")] as const)
-    .filter(([name]) => !UNSIGNABLE.has(name))
+  const merged = new Map<string, string[]>();
+  for (const [name, value] of Object.entries(headers)) {
+    const lower = name.toLowerCase();
+    if (UNSIGNABLE.has(lower)) continue;
+    const values = merged.get(lower) ?? [];
+    values.push(value.trim().replace(/\s+/g, " "));
+    merged.set(lower, values);
+  }
+  return [...merged]
+    .map(([name, values]) => [name, values.join(",")] as const)
     .sort(([a], [b]) => compare(a, b));
 }
 

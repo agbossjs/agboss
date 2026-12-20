@@ -7,22 +7,30 @@ export interface Asked {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
+  /** How the request treats a redirect (`"error"`: it follows none). */
+  readonly redirect: RequestInit["redirect"];
 }
 
 /** A handler answers one request; the scripted fetch tries them in order and uses the first that answers. */
 export type Route = (asked: Asked) => Response | undefined;
 
 /** A fetch answering by its routes (an unmatched request is a 404) and recording every request. */
+/** What a request asks, as the routes read it. */
+function askedOf(input: Parameters<typeof fetch>[0], init: RequestInit | undefined): Asked {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  return {
+    url,
+    method: init?.method ?? "GET",
+    headers: Object.fromEntries(new Headers(init?.headers).entries()),
+    body: typeof init?.body === "string" ? init.body : "",
+    redirect: init?.redirect,
+  };
+}
+
 export function routed(...routes: readonly Route[]): { fetch: typeof fetch; asked: Asked[] } {
   const asked: Asked[] = [];
   const send = (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const request: Asked = {
-      url,
-      method: init?.method ?? "GET",
-      headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      body: typeof init?.body === "string" ? init.body : "",
-    };
+    const request = askedOf(input, init);
     asked.push(request);
     for (const route of routes) {
       const answer = route(request);

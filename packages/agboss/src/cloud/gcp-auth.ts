@@ -1,5 +1,13 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
+import type { Milliseconds } from "../units/index.js";
+import {
+  credentialFetchOf,
+  DEFAULT_EXCHANGE_TIMEOUT,
+  DEFAULT_METADATA_TIMEOUT,
+  headerValueOf,
+  type CredentialFetch,
+} from "./credential-fetch.js";
 import { isRecord } from "../models/calls/event-stream.js";
 import { serviceAccountOf } from "../models/gemini/vertex-credentials.js";
 import {
@@ -24,15 +32,20 @@ export type ResolvedGcpAuth =
       readonly credentials: string;
       readonly tokenUrl?: string | undefined;
       readonly scopes?: readonly string[] | undefined;
+      /** How long Google's token endpoint may take (`GcpAuth.serviceAccount(…, { exchangeTimeout })`). */
+      readonly exchangeTimeout?: Milliseconds | undefined;
     }
   | {
       readonly kind: "workload-identity";
       readonly serviceAccountEmail?: string | undefined;
       readonly scopes?: readonly string[] | undefined;
+      /** How long the metadata server may take (`GcpAuth.workloadIdentity({ metadataTimeout })`). */
+      readonly metadataTimeout?: Milliseconds | undefined;
     };
 
 export interface GcpTokenSourceOptions {
   readonly auth: ResolvedGcpAuth;
+  /** The connection's raw `fetch`: token requests have their own timeouts, never the model's retries or breaker. */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
 }
@@ -62,12 +75,18 @@ export class GcpTokenSource {
 
   constructor(options: GcpTokenSourceOptions) {
     const { auth, fetch, clock } = options;
+    const timed = clock ?? systemClock;
     if (auth.kind === "service-account") {
       // a malformed key fails where the source is made, naming the field and never the key
       const account = serviceAccountOf(auth.credentials);
       const source = new VertexTokenSource(account, {
         tokenUrl: tokenUrlOf(auth.tokenUrl, account.tokenUri),
-        fetch,
+        fetch: credentialFetchOf(
+          fetch,
+          timed,
+          auth.exchangeTimeout ?? DEFAULT_EXCHANGE_TIMEOUT,
+          "Google's token endpoint",
+        ),
         clock,
         scopes: auth.scopes,
       });
@@ -78,7 +97,13 @@ export class GcpTokenSource {
         },
       };
     } else {
-      const cache = new RefreshingCache(() => metadataToken(auth, fetch), clock ?? systemClock);
+      const metadataFetch = credentialFetchOf(
+        fetch,
+        timed,
+        auth.metadataTimeout ?? DEFAULT_METADATA_TIMEOUT,
+        "Google's metadata server",
+      );
+      const cache = new RefreshingCache(() => metadataToken(auth, metadataFetch), timed);
       this.#side = {
         token: () => cache.get(),
         rejected: (token) => {
@@ -102,7 +127,7 @@ export class GcpTokenSource {
 /** A token of the metadata server for the workload's service account (`default` unless one is named). */
 async function metadataToken(
   auth: Extract<ResolvedGcpAuth, { kind: "workload-identity" }>,
-  fetch: typeof globalThis.fetch,
+  fetch: CredentialFetch,
 ): Promise<Fresh<string>> {
   const email = auth.serviceAccountEmail ?? "default";
   if (!ACCOUNT.test(email)) throw refused("serviceAccountEmail is not an identifier");
@@ -122,5 +147,8 @@ function metadataFresh(body: unknown): Fresh<string> {
   const seconds = Number(isRecord(body) ? body.expires_in : undefined);
   if (typeof token !== "string" || token === "" || !Number.isFinite(seconds) || seconds <= 0)
     throw refused("the metadata server answered no usable token");
-  return { value: token, lifetimeMs: seconds * 1000 };
+  return {
+    value: headerValueOf(token, "the metadata server's access_token"),
+    lifetimeMs: seconds * 1000,
+  };
 }

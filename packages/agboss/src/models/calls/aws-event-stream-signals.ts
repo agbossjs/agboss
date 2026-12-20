@@ -65,14 +65,18 @@ export class AwsSignalScanner implements SignalScanner {
   readonly #decoder = new AwsEventStreamDecoder();
   #progressed = false;
 
-  /** Any bytes are progress: the binary framing has no comment line to keep a connection open with. */
+  /**
+   * A whole frame is progress, never a byte: a body that trickles bytes and completes no frame is a stall, which
+   * the guard's `timeout` ends.
+   */
   get progressed(): boolean {
     return this.#progressed;
   }
 
   push(bytes: Uint8Array): StreamSignal[] {
-    this.#progressed = bytes.byteLength > 0;
-    return this.#decoder.push(bytes).flatMap(signalsOf);
+    const events = this.#decoder.push(bytes);
+    this.#progressed = events.length > 0;
+    return events.flatMap(signalsOf);
   }
 
   finish(): StreamSignal[] {

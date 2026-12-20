@@ -1,13 +1,15 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { isRecord } from "../models/calls/event-stream.js";
 import type { AwsTemporaryCredentials } from "./aws-sigv4.js";
+import { headerValueOf, type CredentialFetch } from "./credential-fetch.js";
 import { firstLineOf } from "./first-line.js";
 import { metadataUrlOf } from "./metadata-hosts.js";
 
 /**
  * The AWS container and instance metadata services (#1618): EKS Pod Identity, the ECS task role and EC2's
  * IMDSv2. Each answers the same JSON of credentials; the URL a variable names is followed only when it is
- * a link-local address (`metadata-hosts.ts`). Every request goes through the provider's own `fetch`.
+ * a link-local address (`metadata-hosts.ts`). Every request goes through the credential `fetch`
+ * (`credential-fetch.ts`): its own timeout, no redirect, never the model's retries or breaker.
  */
 
 const IMDS = "http://169.254.169.254";
@@ -16,13 +18,24 @@ const TOKEN_TTL_SECONDS = "21600";
 
 /** What the metadata services need of their surroundings. */
 export interface MetadataIo {
-  readonly fetch: typeof fetch;
-  readonly readFile: (path: string) => Promise<string>;
+  readonly fetch: CredentialFetch;
+  /** Reads the token file at `path`, which the variable `setting` names (`token-file.ts`). */
+  readonly readFile: (path: string, setting: string) => Promise<string>;
   readonly environment: NodeJS.ProcessEnv;
 }
 
 const refused = (what: string): ConfigError.ModelProvider =>
   new ConfigError.ModelProvider({ message: `AWS credentials: ${what}` });
+
+/** Keys as they go on the wire: the key id and the session token are header values, each refused by its setting. */
+export function checkedKeys(
+  keys: AwsTemporaryCredentials,
+  settings: { readonly accessKeyId: string; readonly sessionToken: string },
+): AwsTemporaryCredentials {
+  headerValueOf(keys.accessKeyId, settings.accessKeyId);
+  if (keys.sessionToken !== undefined) headerValueOf(keys.sessionToken, settings.sessionToken);
+  return keys;
+}
 
 /** The credentials of the JSON the container and instance services answer. */
 export function credentialsOfJson(body: unknown): AwsTemporaryCredentials {
@@ -32,9 +45,11 @@ export function credentialsOfJson(body: unknown): AwsTemporaryCredentials {
   if (typeof accessKeyId !== "string" || typeof secretAccessKey !== "string")
     throw refused("the metadata service answered no credentials");
   return {
-    accessKeyId,
+    accessKeyId: headerValueOf(accessKeyId, "the metadata service's AccessKeyId"),
     secretAccessKey,
-    ...(typeof token === "string" ? { sessionToken: token } : {}),
+    ...(typeof token === "string"
+      ? { sessionToken: headerValueOf(token, "the metadata service's Token") }
+      : {}),
     ...(Number.isNaN(expiration) ? {} : { expiresAt: expiration }),
   };
 }
@@ -44,21 +59,33 @@ async function jsonOf(response: Response, what: string): Promise<unknown> {
   return await response.json().catch(() => undefined);
 }
 
+/**
+ * The container agent's bearer: the token file `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` names, else the token
+ * `AWS_CONTAINER_AUTHORIZATION_TOKEN` holds, trimmed; none when neither is set. One that a header cannot carry
+ * is refused naming its variable.
+ */
+async function containerBearerOf(io: MetadataIo): Promise<Record<string, string>> {
+  const { AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: file, AWS_CONTAINER_AUTHORIZATION_TOKEN: token } =
+    io.environment;
+  const [bearer, setting] =
+    file === undefined || file === ""
+      ? [token?.trim(), "AWS_CONTAINER_AUTHORIZATION_TOKEN"]
+      : [
+          (await io.readFile(file, "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE")).trim(),
+          "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+        ];
+  return bearer === undefined || bearer === ""
+    ? {}
+    : { authorization: headerValueOf(bearer, setting) };
+}
+
 /** EKS Pod Identity: `fullUri` (`AWS_CONTAINER_CREDENTIALS_FULL_URI`), the bearer in the file `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` names. */
 export async function podIdentityCredentials(
   io: MetadataIo,
   fullUri: string,
 ): Promise<AwsTemporaryCredentials> {
-  const { environment } = io;
   const url = metadataUrlOf(fullUri, "pod-identity", "AWS_CONTAINER_CREDENTIALS_FULL_URI");
-  const file = environment.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE;
-  const bearer =
-    file === undefined || file === ""
-      ? environment.AWS_CONTAINER_AUTHORIZATION_TOKEN
-      : (await io.readFile(file)).trim();
-  const response = await io.fetch(url.href, {
-    headers: bearer === undefined || bearer === "" ? {} : { authorization: bearer },
-  });
+  const response = await io.fetch(url.href, { headers: await containerBearerOf(io) });
   return credentialsOfJson(await jsonOf(response, "the Pod Identity agent"));
 }
 
@@ -69,10 +96,7 @@ export async function ecsCredentials(
 ): Promise<AwsTemporaryCredentials> {
   // a path on the fixed host: a relative URI never names another host
   const url = `${ECS}${relative.startsWith("/") ? "" : "/"}${relative}`;
-  const token = io.environment.AWS_CONTAINER_AUTHORIZATION_TOKEN;
-  const response = await io.fetch(url, {
-    headers: token === undefined || token === "" ? {} : { authorization: token },
-  });
+  const response = await io.fetch(url, { headers: await containerBearerOf(io) });
   return credentialsOfJson(await jsonOf(response, "the ECS credentials endpoint"));
 }
 
@@ -84,8 +108,7 @@ async function imdsToken(io: MetadataIo): Promise<string> {
   });
   if (!response.ok)
     throw refused(`the instance metadata service answered ${String(response.status)}`);
-  // the token is sent as a header's value, which fetch trims
-  return await response.text();
+  return headerValueOf((await response.text()).trim(), "the IMDSv2 session token");
 }
 
 /** One read of the instance's metadata; a session token the service refuses (401) is asked for once more. */

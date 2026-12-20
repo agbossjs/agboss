@@ -1,5 +1,6 @@
 import type { OptionalSecretRef, SecretRef } from "../environments/env-ref.js";
 import type { TextSetting } from "../models/model-driver.js";
+import type { Milliseconds } from "../units/index.js";
 
 /**
  * How a driver authenticates to a cloud (#1618): `AwsAuth`, `AzureAuth` and `GcpAuth` are plain frozen
@@ -10,14 +11,34 @@ import type { TextSetting } from "../models/model-driver.js";
  * (`aws-sigv4.ts`, `aws-credentials.ts`, `azure-entra-auth.ts`, `gcp-auth.ts`) load on a first call.
  */
 
+/**
+ * How long a credential request may take, its body included (#1618). Credential requests go through a `fetch` of
+ * their own — never the model provider's, so no model retry, rate limit or breaker — that follows no redirect.
+ */
+export interface MetadataTimeoutOption {
+  /**
+   * A metadata service: EC2's and Azure's IMDS, ECS, EKS Pod Identity, Azure's identity endpoint, Google's
+   * metadata server. Default `seconds(1)`: a link-local service answers in milliseconds, so one that has not
+   * answered in a second is not there.
+   */
+  readonly metadataTimeout?: Milliseconds;
+}
+
+/** How long a token exchange may take (see `MetadataTimeoutOption`). */
+export interface ExchangeTimeoutOption {
+  /** A token exchange over the internet: STS, Microsoft Entra ID, Google's OAuth2 endpoint. Default `seconds(10)`. */
+  readonly exchangeTimeout?: Milliseconds;
+}
+
 /** AWS: the role the workload runs as, or the keys it was given. */
 export type AwsAuth =
-  | {
+  | ({
       readonly kind: "iam";
       readonly roleArn?: TextSetting;
       readonly externalId?: TextSetting;
       readonly roleSessionName?: TextSetting;
-    }
+    } & MetadataTimeoutOption &
+      ExchangeTimeoutOption)
   | {
       readonly kind: "credentials";
       readonly accessKeyId: SecretRef;
@@ -26,7 +47,7 @@ export type AwsAuth =
     };
 
 /** What `AwsAuth.iam` takes: all optional; a `roleArn` is assumed with the keys the chain finds. */
-export interface AwsIamOptions {
+export interface AwsIamOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
   readonly roleArn?: TextSetting;
   readonly externalId?: TextSetting;
   readonly roleSessionName?: TextSetting;
@@ -42,17 +63,18 @@ export interface AwsCredentialsOptions {
 /** Microsoft Azure: an API key, or an Entra ID identity. */
 export type AzureAuth =
   | { readonly kind: "api-key"; readonly apiKey: SecretRef }
-  | {
+  | ({
       readonly kind: "entra-id";
       readonly clientId?: TextSetting;
       readonly tenantId?: TextSetting;
       readonly clientSecret?: SecretRef;
       readonly scope?: TextSetting;
       readonly authorityHost?: TextSetting;
-    };
+    } & MetadataTimeoutOption &
+      ExchangeTimeoutOption);
 
 /** What `AzureAuth.entraId` takes. */
-export interface AzureEntraOptions {
+export interface AzureEntraOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
   readonly clientId?: TextSetting;
   readonly tenantId?: TextSetting;
   readonly clientSecret?: SecretRef;
@@ -62,26 +84,26 @@ export interface AzureEntraOptions {
 
 /** Google Cloud: a service-account key, or the workload's own identity. */
 export type GcpAuth =
-  | {
+  | ({
       readonly kind: "service-account";
       readonly credentials: SecretRef;
       readonly tokenUrl?: TextSetting;
       readonly scopes?: readonly string[];
-    }
-  | {
+    } & ExchangeTimeoutOption)
+  | ({
       readonly kind: "workload-identity";
       readonly serviceAccountEmail?: TextSetting;
       readonly scopes?: readonly string[];
-    };
+    } & MetadataTimeoutOption);
 
 /** What `GcpAuth.serviceAccount` takes besides the key. */
-export interface GcpServiceAccountOptions {
+export interface GcpServiceAccountOptions extends ExchangeTimeoutOption {
   readonly tokenUrl?: TextSetting;
   readonly scopes?: readonly string[];
 }
 
 /** What `GcpAuth.workloadIdentity` takes. */
-export interface GcpWorkloadIdentityOptions {
+export interface GcpWorkloadIdentityOptions extends MetadataTimeoutOption {
   readonly serviceAccountEmail?: TextSetting;
   readonly scopes?: readonly string[];
 }
@@ -115,12 +137,14 @@ export const GcpAuth = {
     frozen<GcpAuth>("service-account", {
       credentials,
       tokenUrl: options.tokenUrl,
+      exchangeTimeout: options.exchangeTimeout,
       ...listFrozen(options.scopes),
     }),
   /** The identity GKE and Compute Engine give the workload through the metadata server. */
   workloadIdentity: (options: GcpWorkloadIdentityOptions = {}): GcpAuth =>
     frozen<GcpAuth>("workload-identity", {
       serviceAccountEmail: options.serviceAccountEmail,
+      metadataTimeout: options.metadataTimeout,
       ...listFrozen(options.scopes),
     }),
 };

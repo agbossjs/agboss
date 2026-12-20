@@ -3,6 +3,7 @@
  * role, the EC2 instance profile (IMDSv2) and a signed `AssumeRole` — renewed single-flight, five minutes
  * early, kept while they hold, and never fetched from an address that is not a metadata service.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import {
   AwsCredentialSource,
@@ -21,6 +22,11 @@ import {
   stsXml,
   type Route,
 } from "./cloud.fixture.js";
+
+/** Lets an exchange started behind a caller finish: a few turns of the event loop. */
+const settled = async (): Promise<void> => {
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+};
 
 const POD = "http://169.254.170.23/v1/credentials";
 
@@ -391,6 +397,9 @@ describe("#1618 AC1: STS AssumeRole over the chain's keys", () => {
     await clock.advance(milliseconds(55 * 60_000 - 1));
     expect((await source.credentials()).accessKeyId).toBe("ROLE1");
     await clock.advance(milliseconds(1));
+    // renewed behind the keys in hand, which still hold
+    expect((await source.credentials()).accessKeyId).toBe("ROLE1");
+    await settled();
     expect((await source.credentials()).accessKeyId).toBe("ROLE2");
     expect(stub.asked).toHaveLength(2);
   });
@@ -427,7 +436,10 @@ describe("#1618 AC1: renewal", () => {
 
     await clock.advance(milliseconds(55 * 60_000 - 1));
     expect((await source.credentials()).accessKeyId).toBe("K1");
+    expect(stub.asked).toHaveLength(1);
     await clock.advance(milliseconds(1));
+    expect((await source.credentials()).accessKeyId).toBe("K1");
+    await settled();
     expect((await source.credentials()).accessKeyId).toBe("K2");
     expect(stub.asked).toHaveLength(2);
   });

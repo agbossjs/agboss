@@ -8,6 +8,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { AwsAuth, AzureAuth, GcpAuth } from "../../src/cloud/auth-descriptors.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "../../src/cloud/aws-credentials.js";
@@ -81,25 +82,28 @@ const podAnswering = (clock: Clock | undefined, seconds = 0): Route => {
 };
 
 describe("#1618 AC1: which source a half-set environment reaches", () => {
-  it("an empty AWS_ACCESS_KEY_ID is no key: the chain goes on to Pod Identity", async () => {
-    const { source, stub } = awsOf([podAnswering(undefined)], {
-      AWS_ACCESS_KEY_ID: "",
-      AWS_SECRET_ACCESS_KEY: "S",
-      AWS_CONTAINER_CREDENTIALS_FULL_URI: POD,
-    });
+  it.each([
+    [{ AWS_ACCESS_KEY_ID: "K" }],
+    [{ AWS_SECRET_ACCESS_KEY: "S" }],
+    [{ AWS_ACCESS_KEY_ID: "", AWS_SECRET_ACCESS_KEY: "S" }],
+    [{ AWS_ACCESS_KEY_ID: "K", AWS_SECRET_ACCESS_KEY: "" }],
+  ])(
+    "half a key pair (%j) fails closed, naming the variables: never a fall through to a metadata service",
+    async (keys) => {
+      const { source, stub } = awsOf([podAnswering(undefined)], {
+        ...keys,
+        AWS_CONTAINER_CREDENTIALS_FULL_URI: POD,
+      });
 
-    expect((await source.credentials()).accessKeyId).toBe("AK1");
-    expect(stub.asked).toHaveLength(1);
-  });
+      const failure = await failureOf(() => source.credentials());
 
-  it("a key id with no secret is no key either", async () => {
-    const { source } = awsOf([podAnswering(undefined)], {
-      AWS_ACCESS_KEY_ID: "K",
-      AWS_CONTAINER_CREDENTIALS_FULL_URI: POD,
-    });
-
-    expect((await source.credentials()).accessKeyId).toBe("AK1");
-  });
+      expect(failure).toBeInstanceOf(ConfigError.ModelProvider);
+      expect(failure.message).toBe(
+        "AWS credentials: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set one without the other",
+      );
+      expect(stub.asked).toHaveLength(0);
+    },
+  );
 
   it("a web identity token file with no role is no IRSA: the chain goes on to the instance", async () => {
     const { source, stub } = awsOf(
@@ -672,7 +676,10 @@ describe("#1618: Google's metadata token", () => {
     expect(await source.token()).toBe("g1");
     await clock.advance(milliseconds(9 * MINUTE));
     expect(await source.token()).toBe("g1");
+    expect(stub.asked).toHaveLength(1);
     await clock.advance(milliseconds(2 * MINUTE));
+    expect(await source.token()).toBe("g1");
+    for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     expect(await source.token()).toBe("g2");
     expect(stub.asked).toHaveLength(2);
   });

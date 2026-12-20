@@ -1,8 +1,16 @@
-import { readFile } from "node:fs/promises";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
+import type { Milliseconds } from "../units/index.js";
 import { isRecord } from "../models/calls/event-stream.js";
+import {
+  credentialFetchOf,
+  DEFAULT_EXCHANGE_TIMEOUT,
+  DEFAULT_METADATA_TIMEOUT,
+  headerValueOf,
+  type CredentialFetch,
+} from "./credential-fetch.js";
 import { firstLineOf } from "./first-line.js";
+import { readTokenFile } from "./token-file.js";
 import { metadataUrlOf } from "./metadata-hosts.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 
@@ -21,15 +29,21 @@ export interface ResolvedEntra {
   readonly clientSecret?: string | undefined;
   readonly scope?: string | undefined;
   readonly authorityHost?: string | undefined;
+  /** How long a managed identity's endpoint may take (`AzureAuth.entraId({ metadataTimeout })`). */
+  readonly metadataTimeout?: Milliseconds | undefined;
+  /** How long Entra ID's token endpoint may take (`AzureAuth.entraId({ exchangeTimeout })`). */
+  readonly exchangeTimeout?: Milliseconds | undefined;
 }
 
 export interface EntraTokenSourceOptions {
   readonly entra: ResolvedEntra;
   /** The process's variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_FEDERATED_TOKEN_FILE`, `IDENTITY_ENDPOINT`, … */
   readonly environment: NodeJS.ProcessEnv;
+  /** The connection's raw `fetch`: credential requests have their own timeouts, never the model's retries or breaker. */
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
-  readonly readFile?: ((path: string) => Promise<string>) | undefined;
+  /** Reads a token file (`token-file.ts` by default). */
+  readonly readFile?: ((path: string, setting: string) => Promise<string>) | undefined;
 }
 
 /** What Azure OpenAI and AI Foundry accept a token for. */
@@ -57,6 +71,7 @@ function freshOf(body: unknown, nowMs: number): Fresh<string> {
   const token = isRecord(body) ? body.access_token : undefined;
   if (typeof token !== "string" || token === "")
     throw refused("the token endpoint answered no access_token");
+  headerValueOf(token, "the token endpoint's access_token");
   const inSeconds = Number(isRecord(body) ? body.expires_in : undefined);
   const onSeconds = Number(isRecord(body) ? body.expires_on : undefined);
   const lifetimeMs =
@@ -79,10 +94,27 @@ export class EntraTokenSource {
   readonly #options: EntraTokenSourceOptions;
   readonly #clock: Clock;
   readonly #cache: RefreshingCache<string>;
+  /** Entra ID's token endpoint. */
+  readonly #exchangeFetch: CredentialFetch;
+  /** A managed identity's endpoint. */
+  readonly #metadataFetch: CredentialFetch;
 
   constructor(options: EntraTokenSourceOptions) {
     this.#options = options;
     this.#clock = options.clock ?? systemClock;
+    const { entra } = options;
+    this.#exchangeFetch = credentialFetchOf(
+      options.fetch,
+      this.#clock,
+      entra.exchangeTimeout ?? DEFAULT_EXCHANGE_TIMEOUT,
+      "Entra ID's token endpoint",
+    );
+    this.#metadataFetch = credentialFetchOf(
+      options.fetch,
+      this.#clock,
+      entra.metadataTimeout ?? DEFAULT_METADATA_TIMEOUT,
+      "the managed identity endpoint",
+    );
     this.#cache = new RefreshingCache(() => this.#exchange(), this.#clock);
   }
 
@@ -123,7 +155,7 @@ export class EntraTokenSource {
     if (!URL.canParse(host) || new URL(host).protocol !== "https:")
       throw refused("the authority host must be an https URL");
     const url = `${new URL(host).origin}/${tenant}/oauth2/v2.0/token`;
-    const response = await this.#options.fetch(url, {
+    const response = await this.#exchangeFetch(url, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -139,8 +171,8 @@ export class EntraTokenSource {
 
   /** AKS Workload Identity: the projected token, read afresh at each exchange, is the client's assertion. */
   async #federated(file: string): Promise<Fresh<string>> {
-    const read = this.#options.readFile ?? ((path: string) => readFile(path, "utf8"));
-    const assertion = (await read(file)).trim();
+    const read = this.#options.readFile ?? readTokenFile;
+    const assertion = (await read(file, "AZURE_FEDERATED_TOKEN_FILE")).trim();
     return this.#oauth({ client_assertion_type: ASSERTION_TYPE, client_assertion: assertion });
   }
 
@@ -157,8 +189,10 @@ export class EntraTokenSource {
     base.searchParams.set("api-version", hosted ? "2019-08-01" : "2018-02-01");
     base.searchParams.set("resource", resource);
     if (isSet(clientId)) base.searchParams.set("client_id", identifierOf(clientId, "clientId"));
-    const response = await this.#options.fetch(base.href, {
-      headers: hosted ? { "x-identity-header": header } : { metadata: "true" },
+    const response = await this.#metadataFetch(base.href, {
+      headers: hosted
+        ? { "x-identity-header": headerValueOf(header, "IDENTITY_HEADER") }
+        : { metadata: "true" },
     });
     if (!response.ok) throw await refusalOf(response);
     return freshOf(await response.json().catch(() => undefined), this.#clock.now().getTime());
