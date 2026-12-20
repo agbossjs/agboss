@@ -29,7 +29,8 @@ export interface BedrockChatParts {
   readonly promptCaching: PromptCaching;
   readonly connection: ProviderConnection;
   readonly transport: BedrockTransport;
-  readonly guardrail?: { readonly guardrailIdentifier: string; readonly guardrailVersion: string };
+  readonly guardrail?:
+    { readonly guardrailIdentifier: string; readonly guardrailVersion: string } | undefined;
 }
 
 /** The input tokens of a request, estimated: one per three characters of its text, no bytes of media. */
@@ -89,8 +90,7 @@ export class BedrockChatModel extends BaseChatModel {
           messages,
           tools: this.tools,
           binding: { tool_choice: options.tool_choice ?? this.binding.tool_choice },
-          // Stryker disable next-line ConditionalExpression: equivalent: a guardrail key holding undefined is read as none
-          ...(guardrail === undefined ? {} : { guardrail }),
+          guardrail,
         }),
       );
     } catch (error) {

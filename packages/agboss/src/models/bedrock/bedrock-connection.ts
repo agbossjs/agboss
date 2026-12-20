@@ -1,4 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { isRegionName } from "./bedrock-region.js";
 import type { ProviderConnection } from "../handler.js";
 import { AwsCredentialSource, type ResolvedAwsAuth } from "../../cloud/aws-credentials.js";
 import type { AwsAuth } from "../../cloud/auth-descriptors.js";
@@ -27,8 +28,7 @@ export function resolvedAwsAuthOf(auth: AwsAuth, connection: ProviderConnection)
 /** The region of a connection: a plain identifier (it is put in a host name). */
 export function regionOf(connection: ProviderConnection): string {
   const region = connection.parameters?.region;
-  // Stryker disable next-line ConditionalExpression: equivalent: an undefined region fails the pattern too (RegExp.test reads it as "undefined"); the check narrows the type
-  if (region === undefined || !/^[a-z]{2}(?:-[a-z]+)+-\d$/.test(region))
+  if (!isRegionName(region))
     throw new ConfigError.ModelProvider({
       message: `${connection.provider}: the AWS region is missing or not a region name (us-east-1)`,
     });

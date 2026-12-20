@@ -528,7 +528,8 @@ describe("#1618 AC1 and AC5: errors and frames", () => {
 
     expect(error).toBeInstanceOf(BedrockError);
     expect(error).toMatchObject({ status: 429, type: "throttlingException", name: "BedrockError" });
-    expect(error.message).toHaveLength(500);
+    // cut at 500 characters, and the space it ends on with it
+    expect(error.message).toBe("slow ".repeat(100).trimEnd());
     expect(errorOfException(undefined, undefined)).toMatchObject({
       status: 500,
       type: "internalServerException",

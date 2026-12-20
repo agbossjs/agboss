@@ -19,7 +19,8 @@ export interface WireInput {
   readonly messages: readonly BaseMessage[];
   readonly tools: readonly BindToolsInput[];
   readonly binding: ToolBinding;
-  readonly guardrail?: { readonly guardrailIdentifier: string; readonly guardrailVersion: string };
+  readonly guardrail?:
+    { readonly guardrailIdentifier: string; readonly guardrailVersion: string } | undefined;
 }
 
 /**
