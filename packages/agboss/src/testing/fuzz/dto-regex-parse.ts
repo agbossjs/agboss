@@ -2,17 +2,19 @@
  * The syntax of an anchored text pattern, read for generation (#1623): the part of JavaScript's
  * regular expressions a `@Text({ pattern })` / `@KeyText({ pattern })` is written in — literals,
  * classes, groups, alternation, quantifiers. What cannot be generated (a look-around, a
- * back-reference, a Unicode property) is refused by name: the generator never guesses.
+ * back-reference, a Unicode property) is refused by name: the generator never guesses. It reads the
+ * `source` of a `RegExp` the engine already accepted, so a syntax error is never its to find.
  */
 
 import {
   type CharRange,
+  CLASS_ESCAPES,
   PRINTABLE,
   SIMPLE_ESCAPES,
-  classEscapeOf,
   complementOf,
   single,
 } from "./dto-regex-chars.js";
+import { defined } from "../defined.js";
 
 export type { CharRange } from "./dto-regex-chars.js";
 
@@ -21,22 +23,33 @@ export type PatternNode =
   | { readonly kind: "chars"; readonly ranges: readonly CharRange[] }
   | { readonly kind: "seq"; readonly items: readonly PatternNode[] }
   | { readonly kind: "alt"; readonly options: readonly PatternNode[] }
-  | {
-      readonly kind: "repeat";
-      readonly node: PatternNode;
-      readonly min: number;
-      readonly max: number | undefined;
-    };
+  | RepeatNode;
+
+/** A quantified atom: at least `min` times, at most `max` (none: open). */
+export interface RepeatNode {
+  readonly kind: "repeat";
+  readonly node: PatternNode;
+  readonly min: number;
+  readonly max: number | undefined;
+}
 
 /** A pattern the generator cannot read. */
 export class UnsupportedPatternError extends Error {
   override name = "UnsupportedPatternError";
+
+  constructor(what: string) {
+    super(`its pattern cannot be generated: ${what}`);
+  }
 }
 
 /** A reader over a pattern's source. */
 class Reader {
   at = 0;
-  constructor(readonly source: string) {}
+  /** `isUnicode`: the pattern's `u` / `v` flag — `\u{…}` is a code point only then. */
+  constructor(
+    readonly source: string,
+    readonly isUnicode: boolean,
+  ) {}
 
   get isDone(): boolean {
     return this.at >= this.source.length;
@@ -47,7 +60,7 @@ class Reader {
   }
 
   take(): string {
-    const char = this.source.charAt(this.at);
+    const char = this.peek();
     this.at += 1;
     return char;
   }
@@ -57,36 +70,53 @@ class Reader {
   }
 }
 
-/** The code of a numeric escape (`\xHH`, `\uHHHH`, `\u{H…}`) after its letter. */
+/** The escape letters that name what cannot be generated: a back-reference, a property, a control, a non-boundary. */
+const REFUSED_ESCAPES = "123456789pPkcB";
+
+/** A character's code by its hex digits: `\xHH`, `\uHHHH`, `\u{H…}` (with the `u` flag). */
 function numericEscape(reader: Reader, letter: string): number {
-  const braced = letter === "u" && reader.peek() === "{";
-  const close = braced ? reader.source.indexOf("}", reader.at) : -1;
-  const digits = braced
-    ? reader.source.slice(reader.at + 1, close)
-    : reader.source.slice(reader.at, reader.at + (letter === "x" ? 2 : 4));
-  if (!/^[0-9a-fA-F]+$/.test(digits)) throw new UnsupportedPatternError(`\\${letter}${digits}`);
-  reader.at += braced ? digits.length + 2 : digits.length;
+  if (letter === "u" && reader.isUnicode && reader.peek() === "{") {
+    const close = reader.source.indexOf("}", reader.at);
+    const digits = reader.source.slice(reader.at + 1, close);
+    reader.at = close + 1;
+    return Number.parseInt(digits, 16);
+  }
+  const length = letter === "x" ? 2 : 4;
+  const digits = reader.source.slice(reader.at, reader.at + length);
+  // too few hex digits: the letter itself (`\x` and `\u` escape themselves without the `u` flag)
+  if (digits.length !== length || !/^[0-9a-f]+$/i.test(digits)) return letter.charCodeAt(0);
+  reader.at += length;
   return Number.parseInt(digits, 16);
 }
 
-/** One escape after its backslash: a class, or one character's code. */
-function escapeOf(reader: Reader, inClass: boolean): readonly CharRange[] {
+/** One escape after its backslash: a class, or one character's code (`\b` a backspace: in a class only). */
+function escapeOf(reader: Reader): readonly CharRange[] {
   const letter = reader.take();
-  const asClass = classEscapeOf(letter);
+  const asClass = CLASS_ESCAPES.get(letter);
   if (asClass !== undefined) return asClass;
-  const simple = SIMPLE_ESCAPES[letter];
+  const simple = SIMPLE_ESCAPES.get(letter);
   if (simple !== undefined) return [single(simple)];
   if (letter === "x" || letter === "u") return [single(numericEscape(reader, letter))];
-  if (letter === "b" && inClass) return [single(0x08)];
-  if (/[1-9pPkcBb]/.test(letter) || letter === "") throw new UnsupportedPatternError(`\\${letter}`);
-  return [single(letter.codePointAt(0) ?? 0)];
+  if (REFUSED_ESCAPES.includes(letter)) throw new UnsupportedPatternError(`\\${letter}`);
+  return [single(letter.charCodeAt(0))];
 }
 
 /** One member of a `[...]` class: a character or an escape. */
 function classMember(reader: Reader): readonly CharRange[] {
   const char = reader.take();
-  if (char === "\\") return escapeOf(reader, true);
-  return [single(char.codePointAt(0) ?? 0)];
+  return char === "\\" ? escapeOf(reader) : [single(char.charCodeAt(0))];
+}
+
+/** What follows a class's member: a range `a-z` when the member is one character, else the member. */
+function rangeFrom(reader: Reader, members: readonly CharRange[]): readonly CharRange[] {
+  // a member is never empty: a character, or a class escape's ranges
+  const first = defined(members[0]);
+  const isOne = members.length === 1 && first[0] === first[1];
+  if (!isOne || reader.peek() !== "-" || reader.source.charAt(reader.at + 1) === "]")
+    return members;
+  reader.take();
+  const last = defined(classMember(reader)[0]);
+  return [[first[0], last[1]]];
 }
 
 /** A `[...]` class, the `[` taken. */
@@ -94,45 +124,40 @@ function classOf(reader: Reader): PatternNode {
   const isNegated = reader.peek() === "^";
   if (isNegated) reader.take();
   const ranges: CharRange[] = [];
-  while (!reader.isDone && reader.peek() !== "]") {
-    const members = classMember(reader);
-    const only = members.length === 1 ? members[0] : undefined;
-    ranges.push(...(only === undefined ? members : rangeFrom(reader, only)));
-  }
-  if (reader.isDone) throw new UnsupportedPatternError("an unclosed [");
+  while (reader.peek() !== "]") ranges.push(...rangeFrom(reader, classMember(reader)));
   reader.take();
   return { kind: "chars", ranges: isNegated ? complementOf(ranges) : ranges };
 }
 
-/** What follows a class's first member: a range `a-z`, or the member alone. */
-function rangeFrom(reader: Reader, first: CharRange): readonly CharRange[] {
-  const isRange = reader.peek() === "-" && reader.source.charAt(reader.at + 1) !== "]";
-  if (!isRange || first[0] !== first[1]) return [first];
-  reader.take();
-  const last = classMember(reader)[0];
-  if (last === undefined || last[0] < first[0]) throw new UnsupportedPatternError("a bad range");
-  return [[first[0], last[1]]];
-}
-
-/** The `{n}`, `{n,}` or `{n,m}` that follows an atom, when it is one. */
+/** The `{n}`, `{n,}` or `{n,m}` that follows an atom, when it is one (else the `{` is a character). */
 function bracesOf(reader: Reader): readonly [number, number | undefined] | undefined {
   const found = /^\{(\d+)(,(\d*))?\}/.exec(reader.source.slice(reader.at));
   if (found === null) return undefined;
   reader.at += found[0].length;
   const min = Number(found[1]);
   if (found[2] === undefined) return [min, min];
-  return [min, found[3] === "" || found[3] === undefined ? undefined : Number(found[3])];
+  return [min, found[3] === "" ? undefined : Number(found[3])];
 }
+
+/** The bounds of the quantifier at the reader, taken; `undefined` when none follows. */
+function quantifierOf(reader: Reader): readonly [number, number | undefined] | undefined {
+  const next = reader.peek();
+  if (next === "{") return bracesOf(reader);
+  const bounds = QUANTIFIERS.get(next);
+  if (bounds !== undefined) reader.take();
+  return bounds;
+}
+
+/** The one-character quantifiers. */
+const QUANTIFIERS: ReadonlyMap<string, readonly [number, number | undefined]> = new Map([
+  ["*", [0, undefined]],
+  ["+", [1, undefined]],
+  ["?", [0, 1]],
+]);
 
 /** An atom with the quantifier that follows it. */
 function quantified(reader: Reader, atom: PatternNode): PatternNode {
-  const next = reader.peek();
-  let bounds: readonly [number, number | undefined] | undefined;
-  if (next === "*") bounds = [0, undefined];
-  else if (next === "+") bounds = [1, undefined];
-  else if (next === "?") bounds = [0, 1];
-  if (bounds !== undefined) reader.take();
-  else if (next === "{") bounds = bracesOf(reader);
+  const bounds = quantifierOf(reader);
   if (bounds === undefined) return atom;
   // a lazy quantifier reaches the same strings
   if (reader.peek() === "?") reader.take();
@@ -140,6 +165,13 @@ function quantified(reader: Reader, atom: PatternNode): PatternNode {
 }
 
 const EMPTY: PatternNode = { kind: "seq", items: [] };
+
+/** An escape outside a class: a word boundary (nothing to write), else its characters. */
+function escapedAtom(reader: Reader): PatternNode {
+  if (reader.peek() !== "b") return { kind: "chars", ranges: escapeOf(reader) };
+  reader.take();
+  return EMPTY;
+}
 
 /** One atom: a group, a class, `.`, an escape, an anchor or a character. */
 function atomOf(reader: Reader): PatternNode {
@@ -154,27 +186,21 @@ function atomOf(reader: Reader): PatternNode {
     case "^":
     case "$":
       return EMPTY;
-    case "\\": {
-      const letter = reader.peek();
-      if (letter === "b" || letter === "B") {
-        reader.take();
-        return EMPTY;
-      }
-      return { kind: "chars", ranges: escapeOf(reader, false) };
-    }
+    case "\\":
+      return escapedAtom(reader);
     default:
-      return { kind: "chars", ranges: [single(char.codePointAt(0) ?? 0)] };
+      return { kind: "chars", ranges: [single(char.charCodeAt(0))] };
   }
 }
 
-/** A group, the `(` taken: capturing or not; a look-around or a named back-reference is refused. */
+/** A group, the `(` taken: capturing, non-capturing or named; a look-around is refused. */
 function groupOf(reader: Reader): PatternNode {
   if (reader.startsWith("?:")) reader.at += 2;
-  else if (reader.startsWith("?<") && !reader.startsWith("?<=") && !reader.startsWith("?<!"))
-    reader.at = reader.source.indexOf(">", reader.at) + 1;
-  else if (reader.peek() === "?") throw new UnsupportedPatternError("a look-around");
+  else if (reader.startsWith("?<=") || reader.startsWith("?<!") || !reader.startsWith("?<")) {
+    if (reader.peek() === "?") throw new UnsupportedPatternError("a look-around");
+  } else reader.at = reader.source.indexOf(">", reader.at) + 1;
   const inner = alternativesOf(reader);
-  if (reader.take() !== ")") throw new UnsupportedPatternError("an unclosed (");
+  reader.take();
   return inner;
 }
 
@@ -193,13 +219,9 @@ function alternativesOf(reader: Reader): PatternNode {
     reader.take();
     options.push(sequenceOf(reader));
   }
-  return options.length === 1 && options[0] !== undefined ? options[0] : { kind: "alt", options };
+  return options.length === 1 ? defined(options[0]) : { kind: "alt", options };
 }
 
-/** The tree of `source` (a `RegExp`'s `.source`). */
-export function patternOf(source: string): PatternNode {
-  const reader = new Reader(source);
-  const tree = alternativesOf(reader);
-  if (!reader.isDone) throw new UnsupportedPatternError(`an unmatched ) at ${String(reader.at)}`);
-  return tree;
-}
+/** The tree of `source` — the `source` of a `RegExp` the engine accepted — read as its flags say. */
+export const patternOf = (source: string, isUnicode = false): PatternNode =>
+  alternativesOf(new Reader(source, isUnicode));

@@ -2,7 +2,7 @@ import type { ExecutionOutput } from "../../app/types.js";
 import type { Class, ServiceEntry } from "../../components/injection.js";
 import type { TenantValues } from "../../flow/context/context-values.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
-import { ComponentKind } from "../../flow/runtime/records.js";
+import type { WorkflowStartDeclaration } from "../../flow/decorators/declaration.js";
 import { TestEnvironment } from "../environment.js";
 import { withTestNetwork } from "../network-guard.js";
 import { createTestApp } from "../test-app.js";
@@ -11,6 +11,7 @@ import { isModelNode, patchInstance, scriptedTurnOf, type Driving } from "./path
 import type { NodeOrder } from "./path-director.js";
 import { startInputOf, type ValueOptions } from "./shape-values.js";
 import { UndoLedger } from "./undo-ledger.js";
+import { defined } from "../defined.js";
 
 /**
  * One fuzzed path (#1623): a test environment of its own — in memory, the virtual clock, the network
@@ -41,10 +42,8 @@ export interface PathRunOutcome {
 
 /** The graphs of the environment: the fuzzed one first, then the children it launches. */
 function graphsOf(environment: TestEnvironment, graph: RuntimeGraph): readonly RuntimeGraph[] {
-  const others = environment.assembled.workflows
-    .map((workflow) => workflow.graph)
-    .filter((other) => other.workflow !== graph.workflow);
-  return [graph, ...others];
+  // the fuzzed graph again among the environment's own: a node is found in the first that has it
+  return [graph, ...environment.assembled.workflows.map((workflow) => workflow.graph)];
 }
 
 /** Scripts every agent and model router of the environment by the path's orders. */
@@ -58,28 +57,28 @@ function scriptModels(environment: TestEnvironment, driving: Driving): void {
 
 /** The start's class and a generated input for it. */
 function startCallOf(setup: PathRunSetup): { readonly start: Class; readonly input: unknown } {
-  const node = setup.graph.nodes.get(setup.start);
-  if (node?.declaration.kind !== ComponentKind.WorkflowStart)
-    throw new TypeError(`${setup.start} is not a start of ${setup.graph.workflow}`);
-  const input = startInputOf(node.declaration.options.input, setup.rng.fork("start"), setup.dto);
-  return { start: node.component, input };
+  // the start is one of the graph's own
+  const node = defined(setup.graph.nodes.get(setup.start));
+  const { input } = (node.declaration as WorkflowStartDeclaration).options;
+  return { start: node.component, input: startInputOf(input, setup.rng, setup.dto) };
 }
 
 /** Runs one path; never throws what the run threw (that is the outcome's `error`). */
 export async function runPath(setup: PathRunSetup): Promise<PathRunOutcome> {
-  const holder: { driving?: Driving } = {};
-  const ledger = new UndoLedger(() => holder.driving?.graphs ?? [setup.graph]);
+  // the environment's containers are built only by the first app, once the driving is set below
+  const holder = {} as { driving: Driving };
+  const ledger = new UndoLedger(() => holder.driving.graphs);
   const environment = await TestEnvironment.of(
     setup.application,
     {
       only: [setup.graph.type],
-      ...(setup.services === undefined ? {} : { services: setup.services }),
-      ...(setup.tenant === undefined ? {} : { tenant: setup.tenant }),
-      ...(setup.execution === undefined ? {} : { execution: setup.execution }),
+      services: setup.services,
+      tenant: setup.tenant,
+      execution: setup.execution,
     },
     {
       onCreate: (instance) => {
-        if (holder.driving !== undefined) patchInstance(instance, holder.driving, setup.real);
+        patchInstance(instance, holder.driving, setup.real);
       },
       observers: [ledger],
     },
@@ -92,7 +91,7 @@ export async function runPath(setup: PathRunSetup): Promise<PathRunOutcome> {
   try {
     const app = createTestApp(environment);
     const output = await withTestNetwork(environment.networkPolicy, () =>
-      app.execute(start as never, input as never, { includeRecord: true }),
+      app.execute(start as never, input as never),
     );
     return { output, ledger };
   } catch (error) {

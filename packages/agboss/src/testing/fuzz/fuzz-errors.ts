@@ -1,5 +1,6 @@
 import { causeOptionOf } from "../../core/errors.js";
 import type { GraphFuzzReport, GraphFuzzViolation } from "./fuzz-types.js";
+import { defined } from "../defined.js";
 
 /**
  * What the fuzzers fail with (#1623): every message opens with its `[code]` and names the seed
@@ -63,6 +64,7 @@ export class GraphFuzzError extends Error {
 
   /** The code of the first violation. */
   get code(): GraphFuzzViolation["code"] {
-    return this.violations[0]?.code ?? "fuzz.unexpected-runtime-error";
+    // thrown only with violations
+    return defined(this.violations[0]).code;
   }
 }

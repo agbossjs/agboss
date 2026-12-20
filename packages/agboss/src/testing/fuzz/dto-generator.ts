@@ -1,7 +1,7 @@
-import { fieldsOf, isOpen } from "../../dto/metadata.js";
+import { fieldsOf } from "../../dto/metadata.js";
 import { validate } from "../../dto/schema.js";
-import type { DtoClass } from "../../dto/types.js";
-import { fieldCandidates, UnsatisfiableFieldError, type FieldCandidates } from "./dto-fields.js";
+import type { DtoClass, FieldSpec } from "../../dto/types.js";
+import { fieldCandidates, type FieldCandidates, type NestedValues } from "./dto-fields.js";
 import { DtoFuzzError } from "./fuzz-errors.js";
 import { FuzzRng, fuzzSeedOf, keyOf } from "./fuzz-rng.js";
 
@@ -31,15 +31,9 @@ const DEFAULT_ATTEMPTS = 128;
 
 type Raw = Record<string, unknown>;
 
-/** The plain object of one choice per field (an absent optional field left out). */
-function rawOf(names: readonly string[], picks: readonly unknown[]): Raw {
-  const raw: Raw = {};
-  names.forEach((name, at) => {
-    const value = picks[at];
-    if (value !== undefined) raw[name] = value;
-  });
-  return raw;
-}
+/** The plain object of one choice per field (an absent optional field `undefined`). */
+const rawOf = (names: readonly string[], picks: readonly unknown[]): Raw =>
+  Object.fromEntries(names.map((name, at) => [name, picks[at]]));
 
 /** The first value of a field's candidates: nominal, else its first boundary. */
 const firstOf = (candidates: FieldCandidates): unknown =>
@@ -55,7 +49,8 @@ function boundarySet(
   const out = [rawOf(names, nominal)];
   if (!withBoundaries) return out;
   table.forEach((candidates, at) => {
-    for (const value of [...candidates.nominal.slice(1), ...candidates.boundary]) {
+    // the nominal value again is the nominal object again, which the collector keeps once
+    for (const value of [...candidates.nominal, ...candidates.boundary]) {
       const picks = [...nominal];
       picks[at] = value;
       out.push(rawOf(names, picks));
@@ -68,28 +63,32 @@ function boundarySet(
 function mixOf(names: readonly string[], table: readonly FieldCandidates[], rng: FuzzRng): Raw {
   return rawOf(
     names,
-    table.map((candidates) => {
-      const all = [...candidates.nominal, ...candidates.boundary];
-      return all.length === 0 ? undefined : rng.pick(all);
-    }),
+    table.map((candidates) => rng.pick([...candidates.nominal, ...candidates.boundary])),
   );
 }
 
-/** The candidates of every field, an unsatisfiable field named as the DTO's constraint. */
-function tableOf(dto: DtoClass, rng: FuzzRng, nested: (d: DtoClass) => readonly unknown[]) {
+/** One field's candidates; what they cannot be made of is the DTO's constraint, named with its cause. */
+function candidatesOf(dto: DtoClass, field: FieldSpec, rng: FuzzRng, nested: NestedValues) {
   try {
-    return fieldsOf(dto).map((field) => ({
-      name: field.name,
-      candidates: fieldCandidates(field, rng.fork(`field:${field.name}`), nested),
-    }));
+    return fieldCandidates(field, rng.fork(`field:${field.name}`), nested);
   } catch (error) {
-    if (error instanceof UnsatisfiableFieldError)
-      throw new DtoFuzzError(dto.name, error.message, rng.seed, error);
-    throw error;
+    throw new DtoFuzzError(
+      dto.name,
+      `field "${field.name}": ${(error as Error).message}`,
+      rng.seed,
+      error,
+    );
   }
 }
 
-/** Keeps the valid ones of `raws` in `found`, the last refusal remembered. */
+/** The candidates of every field. */
+const tableOf = (dto: DtoClass, rng: FuzzRng, nested: NestedValues) =>
+  fieldsOf(dto).map((field) => ({
+    name: field.name,
+    candidates: candidatesOf(dto, field, rng, nested),
+  }));
+
+/** Keeps the valid ones of the values offered in `found`, one per value, the last refusal remembered. */
 class Collector {
   readonly found = new Map<string, unknown>();
   lastRefusal: unknown;
@@ -97,10 +96,8 @@ class Collector {
   constructor(private readonly dto: DtoClass) {}
 
   offer(raw: unknown): void {
-    const key = keyOf(raw);
-    if (this.found.has(key)) return;
     try {
-      this.found.set(key, validate(this.dto, raw));
+      this.found.set(keyOf(raw), validate(this.dto, raw));
     } catch (error) {
       this.lastRefusal = error;
     }
@@ -112,13 +109,15 @@ function collect(
   dto: DtoClass,
   rng: FuzzRng,
   options: FuzzDtoOptions,
-  nested: NestedOf,
+  nested: NestedValues,
 ): Collector {
   const table = tableOf(dto, rng, nested);
   const names = table.map((entry) => entry.name);
   const candidates = table.map((entry) => entry.candidates);
   const collector = new Collector(dto);
-  for (const example of options.dtoExamples?.get(dto) ?? []) collector.offer(example);
+  options.dtoExamples?.get(dto)?.forEach((example) => {
+    collector.offer(example);
+  });
   for (const raw of boundarySet(names, candidates, options.includeBoundaries ?? true))
     collector.offer(raw);
   const wanted = options.count ?? DEFAULT_COUNT;
@@ -129,17 +128,16 @@ function collect(
   return collector;
 }
 
-type NestedOf = (dto: DtoClass) => readonly unknown[];
-
 /** The values of `dto` under an already resolved seed (the recursion of nested DTOs). */
 function valuesOf(dto: DtoClass, rng: FuzzRng, options: FuzzDtoOptions): readonly unknown[] {
-  if (isOpen(dto)) return [{}];
+  // an open DTO (no fields) gives `{}` alone: the one mix of no fields
   const nested = (inner: DtoClass): readonly unknown[] =>
     valuesOf(inner, rng.fork(`dto:${inner.name}`), options);
   const collector = collect(dto, rng, options, nested);
   if (collector.found.size > 0) return [...collector.found.values()];
-  const refusal = collector.lastRefusal;
-  const why = refusal instanceof Error ? refusal.message : "no candidate";
+  // nothing kept: every value offered was refused
+  const refusal = collector.lastRefusal as Error;
+  const why = refusal.message;
   const attempts = options.maxValidateAttempts ?? DEFAULT_ATTEMPTS;
   throw new DtoFuzzError(
     dto.name,

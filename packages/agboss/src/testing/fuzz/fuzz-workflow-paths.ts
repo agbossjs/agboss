@@ -157,7 +157,7 @@ export async function fuzzWorkflowPaths<TApplication extends Class>(
       seed,
       maxLoopVisits,
       real,
-      dto: { ...options, seed },
+      dto: options,
     };
     const fuzzed = await fuzzWorkflow(setup, maxPaths, isCoverageRequired, real.size > 0);
     workflows.push(fuzzed.report);

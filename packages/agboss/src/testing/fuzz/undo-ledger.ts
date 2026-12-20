@@ -3,8 +3,9 @@ import type { ActionEndEvent } from "../../core/observability.js";
 import { CompensationReason, CompensationStatus } from "../../flow/compensation.js";
 import type { CompensationEndEvent } from "../../flow/observers/compensation-events.js";
 import type { RuntimeGraph } from "../../flow/runtime/graph-model.js";
-import { ComponentKind } from "../../flow/runtime/records.js";
+import type { ActionOptions } from "../../flow/decorators/action.js";
 import type { FuzzedCompensation } from "./fuzz-types.js";
+import { defined } from "../defined.js";
 
 /**
  * What one fuzzed run did with its undoable actions (#1623), seen through the public observer hooks:
@@ -39,9 +40,8 @@ function undoableOf(graphs: readonly RuntimeGraph[]): ReadonlyMap<string, UndoNa
   const out = new Map<string, UndoNames>();
   for (const graph of graphs)
     for (const node of graph.nodes.values()) {
-      const { declaration } = node;
-      if (declaration.kind !== ComponentKind.Action) continue;
-      const { compensateWith, committedBy } = declaration.options;
+      // an option no other kind of node has: only an action declares an undo
+      const { compensateWith, committedBy } = node.declaration.options as ActionOptions;
       if (compensateWith !== undefined)
         out.set(node.id, {
           compensator: nameOf(compensateWith),
@@ -106,7 +106,8 @@ export class UndoLedger {
       compensator: event.step.component.name,
       reason: event.reason,
       status: event.status,
-      sequence: this.#opened.find((opened) => opened.key === key)?.sequence ?? 0,
+      // every undoable success of the tree was heard before its undo
+      sequence: defined(this.#opened.find((opened) => opened.key === key)).sequence,
     });
   }
 
@@ -117,10 +118,5 @@ export class UndoLedger {
   /** The undoable successes neither committed nor undone: what a run that ended without a finish left. */
   dangling(): readonly { readonly action: string; readonly sequence: number }[] {
     return this.#opened.filter((opened) => !opened.isCommitted && !this.#isUndone(opened.key));
-  }
-
-  /** Whether `status` is an undo that failed. */
-  static isFailed(undo: SeenUndo): boolean {
-    return undo.status === CompensationStatus.Failed;
   }
 }
