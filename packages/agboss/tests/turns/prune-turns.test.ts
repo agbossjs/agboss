@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { usd } from "../../src/units/index.js";
+import { memoryStatusLog } from "../../src/turns/status-log.js";
+import { pruneMethods } from "../../src/turns/prune-turns.js";
 import { createSqliteTurnStore, type NewTurn, type TurnStatus } from "../../src/turns/index.js";
 
 const turn = (threadId: string, task: string, status: TurnStatus = "answered"): NewTurn => ({
@@ -400,5 +402,51 @@ describe("#1689: the status history of a pruned thread", () => {
 
     expect(before.length).toBeGreaterThan(1);
     expect(await seqsOf(store, elsewhere)).toEqual(before);
+  });
+});
+
+describe("#1689: removing a Turn and its answers is one step", () => {
+  it("a Turn that moved to a live status since the look is not removed, and its answers stay with it", async () => {
+    const { store, thread } = await threadOf(["answered", "answered", "answered"]);
+    answered(store, "run-t1");
+    answered(store, "run-t2");
+    // the first Turn is running again when the prune reaches it: the delete matches nothing
+    store.onDatabase((db) => {
+      db.prepare("UPDATE terns SET status = 'running' WHERE run_id = 'run-t1'").run();
+    });
+
+    expect(await store.pruneThreadTurns("default", thread, 1)).toBe(1);
+
+    expect(answersOf(store)).toEqual(["default/run-t1/s1"]);
+    expect(await tasksOf(store, thread)).toEqual(["t1", "t3"]);
+  });
+
+  it("a failure in the step ends its transaction with the failure's own error, and the Turn stays", async () => {
+    const { store, thread } = await threadOf(["answered", "answered"]);
+    const { db } = store.onDatabase((database) => ({ db: database }));
+    // a statement that fails after SQLite already ended the transaction (as an interrupted or a full database does)
+    const failing = new Proxy(db, {
+      get: (target, key) => {
+        if (key === "prepare")
+          return (sql: string) =>
+            sql.startsWith("DELETE FROM terns")
+              ? {
+                  run: () => {
+                    target.exec("ROLLBACK");
+                    throw new Error("the database ended the transaction");
+                  },
+                }
+              : target.prepare(sql);
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+      },
+    });
+
+    await expect(
+      pruneMethods(failing, memoryStatusLog(new Map())).pruneThreadTurns("default", thread, 1),
+    ).rejects.toThrow("the database ended the transaction");
+
+    expect(await tasksOf(store, thread)).toEqual(["t1", "t2"]);
+    expect(db.isTransaction).toBe(false);
   });
 });

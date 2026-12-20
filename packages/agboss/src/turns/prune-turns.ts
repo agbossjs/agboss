@@ -88,11 +88,12 @@ function removed(
          AND status IN (${placeholders(ENDED_STATUSES.length)})`,
       )
       .run(...args);
-    if (Number(changes) > 0 && turn.runId !== null)
-      db.prepare(
-        `DELETE FROM pause_answers WHERE tenant_id = ? AND root_execution_id = ?
-         AND NOT EXISTS (SELECT 1 FROM terns WHERE tenant_id = ? AND run_id = ?)`,
-      ).run(tenantId, turn.runId, tenantId, turn.runId);
+    // no condition on what the Turn's delete did: while a Turn of the run stays (this one moved, or another of the run) the
+    // `NOT EXISTS` keeps the answers, and a Turn of no run names no root, so nothing matches it
+    db.prepare(
+      `DELETE FROM pause_answers WHERE tenant_id = ? AND root_execution_id = ?
+       AND NOT EXISTS (SELECT 1 FROM terns WHERE tenant_id = ? AND run_id = ?)`,
+    ).run(tenantId, turn.runId, tenantId, turn.runId);
     db.exec("COMMIT");
     return Number(changes);
   } catch (error) {
