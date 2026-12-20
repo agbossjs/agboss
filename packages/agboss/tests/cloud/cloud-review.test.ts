@@ -13,6 +13,7 @@ import {
   AwsCredentialSource,
   type AwsCredentialSourceOptions,
 } from "../../src/cloud/aws-credentials.js";
+import { awsErrorTextOf } from "../../src/cloud/aws-error-text.js";
 import { AwsEventStreamDecoder } from "../../src/cloud/aws-event-stream.js";
 import { presignAwsUrl, signAwsRequest } from "../../src/cloud/aws-sigv4.js";
 import { credentialsOfStsXml, refusalOfStsXml } from "../../src/cloud/aws-sts-xml.js";
@@ -416,6 +417,19 @@ describe("#1618 review: an STS refusal never quotes a canonical request", () => 
     expect(refusalOfStsXml(400, "<Code>X</Code><Message>one\ntwo</Message>").message).toBe(
       "AWS credentials: STS answered 400 (X: one)",
     );
+  });
+});
+
+describe("#1618 review: what an AWS error may say of itself", () => {
+  it("keeps the text before a quoted canonical request on its line, and nothing when it starts with one", () => {
+    expect(
+      awsErrorTextOf("Bad sig.  The Canonical String for this request should have been TOKEN", 200),
+    ).toBe("Bad sig.");
+    expect(
+      awsErrorTextOf("The Canonical String for this request should have been TOKEN", 200),
+    ).toBe("");
+    expect(awsErrorTextOf("plain text", 200)).toBe("plain text");
+    expect(awsErrorTextOf("abcdef", 3)).toBe("abc");
   });
 });
 

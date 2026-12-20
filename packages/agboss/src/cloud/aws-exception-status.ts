@@ -23,8 +23,10 @@ const STATUS: ReadonlyMap<string, number> = new Map([
 
 /** An exception type as a key of `STATUS`: `throttlingException` and `ThrottlingException:http://…` are one. */
 const keyOf = (type: string): string =>
-  // Stryker disable next-line StringLiteral: equivalent: split always yields a first element; the fallback is for the type checker alone
-  (type.split(":")[0] ?? "").replace(/exception$/i, "").toLowerCase();
+  // the name before a colon: a split of one part is that text
+  String(type.split(":", 1))
+    .replace(/exception$/i, "")
+    .toLowerCase();
 
 /** The status an exception type means. */
 export const statusOfException = (type: string): number => STATUS.get(keyOf(type)) ?? 500;
