@@ -182,11 +182,11 @@ describe("AC3: without a tracerProvider the span is derived and nothing of OpenT
 
   it("a frame a unit runner built, with no execution id or step key, still runs its work: a span never fails a call", async () => {
     const base = testFrame();
-    const bare = {
-      ...base,
-      execution: { ...base.execution, executionId: undefined },
-      step: { ...base.step, idempotencyKey: undefined },
-    } as never as typeof base;
+    const execution = { ...base.execution };
+    const step = { ...base.step };
+    Reflect.set(execution, "executionId", undefined);
+    Reflect.set(step, "idempotencyKey", undefined);
+    const bare = { ...base, execution, step };
 
     const handle = await runInFrame(bare, () =>
       withSpan({ name: "n", operation: "embeddings", kind: "client" }, (inner) =>
