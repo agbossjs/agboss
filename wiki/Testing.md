@@ -1428,6 +1428,59 @@ mockModel(MainRouter).respondWith((request) =>
 
 `.reset()` on a `mockModel`, `mockTool`, `mockAction` or `mockMcp` script (as on `mockRag` and `mockA2A`) forgets what was scripted and what was called, so one test can script a second round from nothing.
 
+## The graph at `$0` — `fuzzWorkflowPaths` and `generateDtoValues` (#1623)
+
+A scripted test proves the paths you wrote it for. `fuzzWorkflowPaths(Application, { seed })` explores
+the compiled graph itself, on the real runtime, at `$0`: each path is a fresh in-memory test
+environment (virtual clock, network blocked, no model, no service mock) whose agents, routers and
+actions answer with generated `@Dto` values, steered at every node to an edge no earlier path took —
+a `.toOneOf([…])` branch, a route, an `.onError(E, …)` side path (an `E` is thrown), a join's
+`.onError` (a branch throws, or a `forEachItem` gets `maxItems + 1` items) — until every edge of
+every workflow is covered or `maxPathsPerWorkflow` (default 128) paths ran. Each path's undo
+actions are checked: every wave newest first (`fuzz.compensation-order-violated`), each one
+`Compensated`, nothing left open by a run that ended without a finish
+(`fuzz.dangling-compensation`); a run that rejects is `fuzz.unexpected-runtime-error`; an edge no
+path took is `fuzz.uncovered-edges`, its message the counts the search explored — a search that
+stops at its limit never passes. Any violation throws `GraphFuzzError` (its `report`, each
+violation with the `seed` and `pathIndex` that reproduce it); `throwOnViolation: false` returns
+the report instead. The report is plain JSON (`GraphFuzzReport`).
+
+<!-- snippet-context
+import { expect } from "vitest";
+import { fuzzWorkflowPaths, generateDtoValues } from "@agboss/core/testing";
+import { ChosenJobs, JobScoutApplication } from "./job-scout.js";
+export async function fuzz(): Promise<void> {
+// @snippet
+}
+-->
+
+```ts
+const report = await fuzzWorkflowPaths(JobScoutApplication, { seed: 42 });
+expect(report.workflows.every((workflow) => workflow.uncoveredEdges.length === 0)).toBe(true);
+
+// the values themselves: the nominal one, one per boundary of each field, seeded mixes — each validated
+const shortlists = generateDtoValues(ChosenJobs, { seed: 42, count: 8 });
+expect(shortlists.length).toBeGreaterThan(0);
+```
+
+- **Seeded.** The same `seed` gives the same values, paths and report on every machine (no
+  `Math.random()`, no wall clock). Without one, `AGBOSS_FUZZ_SEED` (`FUZZ_SEED_ENV_VARIABLE`) when it
+  holds a whole number, else `DEFAULT_FUZZ_SEED`.
+- **Values.** `generateDtoValues` reads the DTO's decorators: every `@Enum` value, an optional
+  field absent and present, a number's `min` / `max`, a text's lengths and its anchored `pattern`
+  (a pattern it cannot generate — a look-around, a back-reference — is refused by name), a list at
+  `minItems` and `maxItems`, nested DTOs, the codes, dates, phones and keys of the scalar
+  decorators; every value passes the DTO's `validate()` and its `@Validate` checks, and a DTO none
+  passes after `maxValidateAttempts` is `DtoFuzzError` (`[fuzz.dto-unsatisfiable]`).
+- **Real code.** `realComponents` runs those classes' own code (an action's `execute`, a code
+  router's `route`) on the generated values — `services` replaces what they reach; with any, every
+  path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
+- **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
+  steered to a way out.
+- **Not driven yet.** A quorum's arbiters, a child workflow's choice of finish and a pause are not
+  steered: their edges are covered only when the generated values reach them, else they are
+  reported uncovered.
+
 ## Blind spots
 
 1. **Child workflows** (#263) run fully: script the child's agents like the parent's —
