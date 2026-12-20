@@ -206,6 +206,43 @@ the lease's expiry while nobody has taken the lease yet. The holder's own fencin
 and no other owner exists at that moment. The boundary cases of `storeConformance` (#534) catch
 such a store, so run both.
 
+## Your own workflow's seams — `verifyCrashRecovery` (#1623)
+
+The fault suite proves the stores on its own fixture, across real processes. An application proves
+its *own* `Idempotency.runOnce` and `Idempotency.sendOnce` calls (its `send` and its `reconcile`)
+with `verifyCrashRecovery(Application, { setup, execute })` from `@agboss/core/testing`: in process,
+at `$0`, on the virtual clock, with the same invariants.
+
+1. A clean run discovers every seam the execution reaches (`kind`, `name`, `occurrence`). Zero seams
+   fail closed — `[chaos.no-idempotency-seams]` — unless `allowZeroSeams: true`.
+2. For each seam and phase, a fresh run of two instances holds `apps[0]` there:
+   - `runOnce`: after its effect committed, before the step checkpoints;
+   - `sendOnce`: after its intent is recorded (`OutboundSaveIfAbsent`), and after `send`, before
+     `OutboundMarkCompleted`.
+3. It freezes `apps[0]`'s lease and moves the clock until `apps[1]` took the tree over and ended it.
+4. Only then is `apps[0]` let go and thawed. Its late continuation must be refused
+   (`ExecutionLeaseLostError` or `ExecutionError.Fenced`), and its rejection is settled before
+   anything is read.
+5. Each scenario then checks:
+   - effects once: each seam's `execute` and, under a lookup recovery, each `send`, and every
+     `recordSideEffect(key)` no more often than the clean run;
+   - no undo twice;
+   - a takeover with a newer token;
+   - the tree ended, with the same `{ status, finish, output }` as the clean run, read from both
+     runs' root `onExecutionEnd`.
+
+The first broken invariant throws `CrashRecoveryViolationError` (`[chaos.duplicate-side-effect]`,
+`[chaos.undo-twice]`, `[chaos.zombie-not-fenced]`, `[chaos.tree-unfinished]`,
+`[chaos.output-mismatch]`, `[chaos.seam-not-reached]`), naming the seam and the phase.
+
+A replay recovery (`OutboundRecovery.replayWithin`) resends under the same key by design: its
+`send` count is reported and the provider's dedupe is yours to prove with `recordSideEffect`.
+
+What it catches, in its own tests:
+- a receipt mailed outside any fence;
+- a `reconcile` that answers "not executed" after the charge, which sends twice;
+- an undo whose refund mail is not fenced, which runs again after the takeover.
+
 ## What is left to the application and to downstream systems
 
 The suite proves the framework's side under the faults above. These parts are yours (for payments,

@@ -320,6 +320,9 @@ export interface ChannelSimulatorForOptions {
 }
 
 // @public
+export const CHAOS_ENV_VARIABLE = "AGBOSS_CHAOS";
+
+// @public
 export interface ChatLine {
     // (undocumented)
     readonly role: string;
@@ -391,6 +394,61 @@ export type ComponentRunner<TInstance> = ServiceRunner<TInstance>;
 export type ConcurrencyMode = "sequential" | "real" | "in-order";
 
 // @public
+export type CrashRecoveryCode =
+/** The clean run reached no `Idempotency` seam: nothing would be verified. */
+"chaos.no-idempotency-seams"
+/** A seam's `execute` / `send`, or a `recordSideEffect` key, ran more often than in the clean run. */
+| "chaos.duplicate-side-effect"
+/** An undo action ended twice for one undone step. */
+| "chaos.undo-twice"
+/** The thawed primary was not refused: it went on past the takeover. */
+| "chaos.zombie-not-fenced"
+/** The other instance never took the tree over, or never ended it. */
+| "chaos.tree-unfinished"
+/** The recovered run ended elsewhere, or with another output, than the clean one. */
+| "chaos.output-mismatch"
+/** The primary never reached the seam the scenario held. */
+| "chaos.seam-not-reached";
+
+// @public
+export interface CrashRecoveryContext {
+    readonly app: TestApp;
+    readonly apps: readonly [TestApp, TestApp];
+    readonly clock: VirtualClock;
+    readonly mockAction: WorkflowFixtures["mockAction"];
+    readonly mockMcp: WorkflowFixtures["mockMcp"];
+    readonly mockModel: WorkflowFixtures["mockModel"];
+    readonly mockService: WorkflowFixtures["mockService"];
+    readonly mockTool: WorkflowFixtures["mockTool"];
+    readonly recordSideEffect: (key: string) => void;
+}
+
+// @public
+export interface CrashRecoveryReport {
+    readonly baselineFinish?: string;
+    readonly baselineStatus: ExecutionStatus;
+    readonly discoveredSeams: readonly DiscoveredSeam[];
+    readonly scenarios: readonly SeamFaultReport[];
+    readonly scenariosRun: number;
+}
+
+// @public
+export interface CrashRecoverySite {
+    readonly faultPhase?: SeamFaultPhase;
+    readonly seam?: DiscoveredSeam;
+}
+
+// @public
+export class CrashRecoveryViolationError extends Error {
+    constructor(
+    code: CrashRecoveryCode,
+    site: CrashRecoverySite, detail: string, cause?: unknown);
+    readonly code: CrashRecoveryCode;
+    name: string;
+    readonly site: CrashRecoverySite;
+}
+
+// @public
 export interface DecideDetails {
     readonly cost?: Usd;
 }
@@ -427,6 +485,13 @@ export const DEFAULT_FUZZ_SEED = 10924117;
 
 // @public
 export function deterministicHashVector(dimensions: number): EmbeddingFunction;
+
+// @public
+export interface DiscoveredSeam {
+    readonly kind: "runOnce" | "sendOnce";
+    readonly name: string;
+    readonly occurrence: number;
+}
 
 // @public
 export class DtoFuzzError extends Error {
@@ -1144,6 +1209,13 @@ export type RecordedRequestSummary = {
 };
 
 // @public
+export interface RecoveredOutput {
+    readonly finish: string;
+    readonly output: unknown;
+    readonly status: ExecutionStatus;
+}
+
+// @public
 export interface RenderedPrompt {
     readonly instructions: string;
     readonly message: string;
@@ -1279,6 +1351,28 @@ export type ScriptedAnswer = number | string;
 
 // @public
 export type ScriptedTurn = ReplyTurn | AnswerTurn | ToolCallTurn | ToolCallsTurn | InvalidToolCallTurn | TruncatedToolCallTurn | InvalidAnswerTurn | RouteTurn | DecideTurn | FailureTurn | StreamTurn | StreamFailureTurn | WaitTurn;
+
+// @public
+export type SeamFaultPhase =
+/** `runOnce`: its effect committed, the step not yet checkpointed. */
+"after-fenced-write-zombie-takeover"
+/** `sendOnce`: the intent recorded (`OutboundSaveIfAbsent`), `send` not yet run. */
+| "after-intent-before-send-takeover"
+/** `sendOnce`: `send` ran, its completion (`OutboundMarkCompleted`) not yet written. */
+| "after-send-before-complete-takeover";
+
+// @public
+export interface SeamFaultReport {
+    readonly executeCallCount: number;
+    readonly faultPhase: SeamFaultPhase;
+    readonly outputMatchesBaseline: boolean;
+    readonly primaryToken: number;
+    readonly reconcileCallCount: number;
+    readonly seam: DiscoveredSeam;
+    readonly sideEffectCounts: Readonly<Record<string, number>>;
+    readonly takeoverToken: number;
+    readonly zombieFenced: boolean;
+}
 
 // @public
 export class SequentialIdGenerator extends IdGenerator {
@@ -1918,6 +2012,19 @@ export enum VcrMode {
     RecordStale = "record-stale",
     Replay = "replay",
     UpdateMissing = "update-missing"
+}
+
+// @public
+export function verifyCrashRecovery<TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions): Promise<CrashRecoveryReport>;
+
+// @public
+export interface VerifyCrashRecoveryOptions {
+    readonly allowZeroSeams?: boolean;
+    readonly assertRecovered?: (recovered: RecoveredOutput, context: CrashRecoveryContext) => Promise<void> | void;
+    readonly execute: (context: CrashRecoveryContext) => Promise<ExecutionOutput>;
+    readonly seams?: readonly string[];
+    readonly setup?: (context: CrashRecoveryContext) => Promise<void> | void;
+    readonly testOptions?: Omit<TestWithOptions, "instances">;
 }
 
 // @public

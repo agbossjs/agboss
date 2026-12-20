@@ -1385,7 +1385,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the studio entry: tooling", ["src/studio.ts"]),
   ...reviewed(
-    "test support shipped for users' tests (fakes, contracts, fault harness): no production decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests. `src/testing/fuzz/` is the shard `fuzz` (#1623), so the folder's other files are named one by one",
+    "test support shipped for users' tests (fakes, contracts, fault harness): no production decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests. `src/testing/fuzz/` and `src/testing/chaos/` are the shards `fuzz` and `chaos` (#1623), so the folder's other files are named one by one",
     [
       "src/testing/a2a-server.ts",
       "src/testing/action-output.ts",
@@ -1449,6 +1449,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/network-guard.ts",
       "src/testing/only-workflows.ts",
       "src/testing/pii-parts.ts",
+      "src/testing/proofs.ts",
       "src/testing/public-types.ts",
       "src/testing/rag-doubles.ts",
       "src/testing/retrieval-matchers.ts",

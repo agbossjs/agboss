@@ -215,4 +215,4 @@ export type * from "./public-types.js";
 /** @beta Type machinery of the scripted turns and the matchers: not a contract, names may change. */
 export type * as TestingTypes from "./testing-types.js";
 export * from "./rag-doubles.js";
-export * from "./fuzz/public.js";
+export * from "./proofs.js";

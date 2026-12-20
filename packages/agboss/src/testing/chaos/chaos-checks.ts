@@ -1,0 +1,140 @@
+import { ExecutionStatus } from "../../app/types.js";
+import { CrashRecoveryViolationError, type CrashRecoverySite } from "./chaos-errors.js";
+import type { ChaosRun } from "./chaos-run.js";
+import { isFenced, type ScenarioRun } from "./chaos-scenario.js";
+import type { RecoveredOutput, SeamFaultReport } from "./chaos-types.js";
+import type { ArmedSeam } from "./seam-gate.js";
+import type { SeamCounts } from "./seam-interceptor.js";
+
+/**
+ * The invariants of one scenario (#1623), against the clean run: effects once (each seam's
+ * `execute` / `send` and each `recordSideEffect` key no more often than the clean run), no undo
+ * twice, the tree ended by the other instance, the same `{ status, finish, output }`, the zombie
+ * refused. The first broken one throws `CrashRecoveryViolationError` naming the seam and the phase.
+ */
+
+/** What the clean run left to compare with. */
+export interface Baseline {
+  readonly output: RecoveredOutput | undefined;
+  readonly status: ExecutionStatus;
+  readonly run: ChaosRun;
+}
+
+const fail = (
+  site: CrashRecoverySite,
+  code: CrashRecoveryViolationError["code"],
+  detail: string,
+) => {
+  throw new CrashRecoveryViolationError(code, site, detail);
+};
+
+/** Every seam's `execute` (runOnce) and, under a lookup recovery, `send` (sendOnce): no more than in the clean run. */
+function checkSeams(baseline: ChaosRun, run: ChaosRun, site: CrashRecoverySite): void {
+  for (const [name, counts] of run.interceptor.counts) {
+    const before = baseline.interceptor.counts.get(name);
+    const executes = before?.executes ?? 0;
+    const sends = before?.sends ?? 0;
+    if (counts.executes > executes)
+      fail(
+        site,
+        "chaos.duplicate-side-effect",
+        `runOnce "${name}" executed ${String(counts.executes)} times, ${String(executes)} in the clean run`,
+      );
+    if (counts.isLookup && counts.sends > sends)
+      fail(
+        site,
+        "chaos.duplicate-side-effect",
+        `sendOnce "${name}" sent ${String(counts.sends)} times, ${String(sends)} in the clean run (reconciled ${String(counts.reconciles)} times)`,
+      );
+  }
+}
+
+/** Every `recordSideEffect` key no more than in the clean run; no undo ended twice. */
+function checkEffects(baseline: ChaosRun, run: ChaosRun, site: CrashRecoverySite): void {
+  for (const [key, count] of run.sideEffects) {
+    const before = baseline.sideEffects.get(key) ?? 0;
+    if (count > before)
+      fail(
+        site,
+        "chaos.duplicate-side-effect",
+        `side effect "${key}" happened ${String(count)} times, ${String(before)} in the clean run`,
+      );
+  }
+  for (const [key, count] of run.observer.undone)
+    if (count > 1)
+      fail(site, "chaos.undo-twice", `the undo of ${key} ended ${String(count)} times`);
+}
+
+/** The tree ended once, by the other instance, as the clean run did. */
+function checkEnd(
+  baseline: Baseline,
+  run: ChaosRun,
+  site: CrashRecoverySite,
+): RecoveredOutput | undefined {
+  if (baseline.status !== ExecutionStatus.Finished) return undefined;
+  const [end] = run.observer.ends;
+  if (end === undefined) {
+    const failure = run.observer.failures[0];
+    return fail(
+      site,
+      "chaos.tree-unfinished",
+      failure === undefined
+        ? "no instance ended the tree after the takeover"
+        : `the tree failed after the takeover: ${failure.message}`,
+    );
+  }
+  const recovered = { status: ExecutionStatus.Finished, ...end };
+  if (JSON.stringify(recovered) !== JSON.stringify(baseline.output))
+    fail(
+      site,
+      "chaos.output-mismatch",
+      `the recovered run ended at ${end.finish}, the clean run at ${baseline.output?.finish ?? "none"} (or with another output)`,
+    );
+  return recovered;
+}
+
+/** The thawed primary was refused. */
+function checkZombie(scenario: ScenarioRun, site: CrashRecoverySite): void {
+  const { zombie } = scenario;
+  if (!zombie.isSettled) fail(site, "chaos.zombie-not-fenced", "the thawed primary never ended");
+  if (!isFenced(zombie.error)) {
+    const ended = zombie.error instanceof Error ? zombie.error.message : "a result";
+    fail(site, "chaos.zombie-not-fenced", `the thawed primary ended with ${ended}`);
+  }
+}
+
+const NO_COUNTS: SeamCounts = { executes: 0, sends: 0, reconciles: 0, isLookup: false };
+
+/** The scenario's report from its counts and its takeover. */
+function reportOf(run: ChaosRun, armed: ArmedSeam, isMatched: boolean): SeamFaultReport {
+  const [takeover] = run.observer.takeovers;
+  const counts = run.interceptor.counts.get(armed.seam.name) ?? NO_COUNTS;
+  return {
+    seam: armed.seam,
+    faultPhase: armed.phase,
+    primaryToken: takeover?.previousToken ?? 0,
+    takeoverToken: takeover?.token ?? 0,
+    executeCallCount: armed.seam.kind === "runOnce" ? counts.executes : counts.sends,
+    reconcileCallCount: counts.reconciles,
+    zombieFenced: true,
+    sideEffectCounts: Object.fromEntries(run.sideEffects),
+    outputMatchesBaseline: isMatched,
+  };
+}
+
+/** Checks one scenario; its report and the output it recovered. */
+export function checkScenario(
+  baseline: Baseline,
+  scenario: ScenarioRun,
+  armed: ArmedSeam,
+): { readonly report: SeamFaultReport; readonly recovered: RecoveredOutput | undefined } {
+  const { run } = scenario;
+  const site = { seam: armed.seam, faultPhase: armed.phase };
+  checkSeams(baseline.run, run, site);
+  checkEffects(baseline.run, run, site);
+  const recovered = checkEnd(baseline, run, site);
+  if (run.observer.takeovers.length === 0)
+    fail(site, "chaos.tree-unfinished", "no instance took the tree over");
+  checkZombie(scenario, site);
+  return { report: reportOf(run, armed, recovered !== undefined), recovered };
+}

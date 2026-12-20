@@ -1487,6 +1487,38 @@ expect(shortlists.length).toBeGreaterThan(0);
   to rerun with, then one line per violation: its code, workflow, path index and what was found
   (an uncovered edge as `from|to|kind|error|writes|case`).
 
+## Crash and takeover at `$0` — `verifyCrashRecovery` (#1623)
+
+`verifyCrashRecovery(Application, { setup, execute, assertRecovered?, seams?, allowZeroSeams? })`
+holds the primary instance at every `Idempotency.runOnce` and `sendOnce` the execution reaches,
+lets a second instance take the tree over, thaws the primary, and checks that every effect
+happened once and the run ended as the clean one did.
+
+- `setup` and `execute` get a `CrashRecoveryContext`: `app` and `apps`, `clock`, `mockModel`,
+  `mockAction`, `mockTool`, `mockService`, `mockMcp`, and `recordSideEffect(key)` for a fake's own
+  effects.
+- It returns a `CrashRecoveryReport`, or throws `CrashRecoveryViolationError`.
+- The phases, the invariants and what it catches:
+  [Guarantees across processes](Guarantees-across-processes#your-own-workflows-seams--verifycrashrecovery-1623).
+- `AGBOSS_CHAOS` (`CHAOS_ENV_VARIABLE`) is the variable the CLI's chaos run (#1625) sets for the suites that run it.
+
+<!-- snippet-context
+import { expect } from "vitest";
+import { verifyCrashRecovery } from "@agboss/core/testing";
+import { ChatWorkflowStart, JobScoutApplication } from "./job-scout.js";
+export async function chaos(): Promise<void> {
+// @snippet
+}
+-->
+
+```ts
+const report = await verifyCrashRecovery(JobScoutApplication, {
+  execute: ({ app }) => app.execute(ChatWorkflowStart, { text: "save the jobs" }),
+  allowZeroSeams: true, // this example's workflow protects no effect; a real one leaves it out
+});
+expect(report.scenarios.every((scenario) => scenario.zombieFenced)).toBe(true);
+```
+
 ## Blind spots
 
 1. **Child workflows** (#263) run fully: script the child's agents like the parent's —

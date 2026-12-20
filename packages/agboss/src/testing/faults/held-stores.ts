@@ -34,6 +34,7 @@ import {
 } from "./store-points.js";
 import { StoreOutage } from "./store-outage.js";
 import { TREE_METHODS } from "./tree-points.js";
+import { heardApart } from "./heard-apart.js";
 
 /**
  * `withHoldPoints(Store)` (#484 AC5): any store of the lease, fenced-effect, outbound-call,
@@ -164,22 +165,6 @@ function recorded(
     });
 }
 
-/**
- * Runs a listener of the held stores apart from the store call (#831): what it throws — a failed
- * `expect` in a test's `onOperation` — never becomes the store's answer, which the framework would
- * read as a store error (a retry, an ambiguous answer, a hand-over) and absorb; it is thrown again
- * on its own, an unhandled error the test run reports.
- */
-export function heardApart(listen: () => void): void {
-  try {
-    listen();
-  } catch (error) {
-    queueMicrotask(() => {
-      throw error;
-    });
-  }
-}
-
 /** What the history keeps of an error. */
 const errorFacts = (error: unknown) => ({
   name: error instanceof Error ? error.name : typeof error,
@@ -187,12 +172,12 @@ const errorFacts = (error: unknown) => ({
 });
 
 /** One held operation: the outage, the hold before, the store, the record, the hold after. */
-async function heldCall(
+export async function heldCall(
+  state: HeldStoreState,
   method: StoreMethod,
   args: readonly unknown[],
   call: () => Promise<unknown>,
 ): Promise<unknown> {
-  const state = heldStoreState;
   const key = method.keyOf(args);
   await state.outage.passed(method.point);
   await state.points.reach({ point: method.point, phase: HoldPhase.Before, key });
@@ -216,7 +201,7 @@ async function heldCall(
 }
 
 /** The method `name` of `store`'s prototype chain. */
-function originalOf(store: Class, name: string): (...args: unknown[]) => Promise<unknown> {
+export function originalOf(store: Class, name: string): (...args: unknown[]) => Promise<unknown> {
   const original: unknown = Reflect.get(store.prototype, name);
   if (typeof original !== "function")
     throw new TypeError(`${store.name} has no method ${name}: it is not a complete store`);
@@ -237,7 +222,8 @@ function sameClass<TStore extends Class>(store: TStore, held: Class): TStore {
 
 /**
  * `store` with the hold points of its contract: a subclass of the same `deps` and `backend`,
- * named `Held<Store>`. A class of no held contract is a `TypeError`.
+ * named `Held<Store>`. A class of no held contract is a `TypeError`. Its holds, history and outage
+ * are the process's (`heldStoreState`); `holdInstance` holds one built store under a state of its own (#1623).
  */
 export function withHoldPoints<TStore extends Class>(store: TStore): TStore {
   const methods = heldMethodsOf(store);
@@ -254,7 +240,7 @@ export function withHoldPoints<TStore extends Class>(store: TStore): TStore {
       configurable: true,
       writable: true,
       value(this: object, ...args: unknown[]): Promise<unknown> {
-        return heldCall(method, args, () => original.apply(this, args));
+        return heldCall(heldStoreState, method, args, () => original.apply(this, args));
       },
     });
   }

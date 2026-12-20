@@ -201,6 +201,12 @@ export const SHARDS = {
     configFile: "vitest.mutation-fuzz.config.ts",
     mutate: ["src/testing/fuzz/*.ts"],
   },
+  // #1623: the crash-recovery helper — the seams it intercepts and counts, the gate that holds the primary, the
+  // takeover's choreography and the invariants it checks: a mutant no test kills is a duplicate effect that passes
+  chaos: {
+    configFile: "vitest.mutation-chaos.config.ts",
+    mutate: ["src/testing/chaos/*.ts"],
+  },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
   // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks
