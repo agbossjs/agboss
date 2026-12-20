@@ -4,6 +4,7 @@ import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import type { ProbedTree } from "../../infrastructure/tree-data-probe.js";
 import { days, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
+import { LEASE_FENCE_GC_COLLECTED_CASES } from "./execution-lease-fence-gc-collected.cases.js";
 import {
   LEASE,
   LEASE_FENCE_GC_KEEP_CASES,
@@ -24,16 +25,13 @@ import {
 
 const LATER_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   {
-    name: "#1689: a row whose lease ended after the cutoff, whose lease row was never swept, or whose lease row is back stays",
+    name: "#1689: a row whose lease ended after the cutoff, or whose lease row was never swept, stays",
     run: async (instances: Instances): Promise<void> => {
       const { clock, first, second } = instances;
       await endedTree(first, "swept-late");
       await leasesSwept(instances);
       await endedTree(first, "not-swept");
-      await endedTree(first, "taken-again");
       await leasesSwept(instances, "not-swept");
-      const again = await first.acquire(TENANT, "taken-again", LEASE);
-      expect(again).toBeDefined();
       // the cutoff before "swept-late"'s lease ended: nothing is due
       const early = new Date(clock.now().getTime() - days(3));
       expect(await collect(second, early, 10, nothingHeld)).toEqual([]);
@@ -42,7 +40,6 @@ const LATER_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
 
       expect(rootsOf(gone)).toEqual(["swept-late"]);
       expect(await ownersTrees(first, "owner-of-not-swept")).toEqual(["not-swept"]);
-      expect(await ownersTrees(first, "owner-of-taken-again")).toEqual(["taken-again"]);
     },
   },
   {
@@ -64,19 +61,21 @@ const LATER_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
     },
   },
   {
-    name: "#1689 race: a takeover between the stores' answer and the removal keeps the row",
+    name: "#1689 race: a take between the stores' answer and the removal is refused (the lease's last token was kept), and the row goes with the tree never taken again",
     run: async (instances: Instances): Promise<void> => {
       const { clock, first, second } = instances;
       await endedTree(first, "raced");
       await leasesSwept(instances);
+      let taken: unknown = "not tried";
 
       const gone = await collect(second, clock.now(), 10, async () => {
-        await first.acquire(TENANT, "raced", LEASE);
+        taken = await first.acquire(TENANT, "raced", LEASE);
         return false;
       });
 
-      expect(gone).toEqual([]);
-      expect(await ownersTrees(first, "owner-of-raced")).toEqual(["raced"]);
+      expect(taken).toBeUndefined();
+      expect(rootsOf(gone)).toEqual(["raced"]);
+      expect(await first.acquire(TENANT, "raced", LEASE)).toBeUndefined();
     },
   },
   {
@@ -124,4 +123,5 @@ const LATER_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
 export const LEASE_FENCE_GC_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
   ...LEASE_FENCE_GC_KEEP_CASES,
   ...LATER_CASES,
+  ...LEASE_FENCE_GC_COLLECTED_CASES,
 ];

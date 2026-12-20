@@ -1,4 +1,5 @@
 import { InterruptMode } from "../app/interrupt-types.js";
+import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
@@ -45,6 +46,8 @@ export function markedInMemoryCancel(
 ): Promise<boolean> {
   // an erased tree takes no mark and no history row (#1604): before every other check
   refusedIfErasedInMemory(database, tree, "requestCancel");
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve(true);
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const expected = options?.expectedHoldEpoch;
@@ -85,6 +88,8 @@ export function markedInMemoryStop(
   },
 ): Promise<void> {
   refusedIfErasedInMemory(database, tree, "requestStop");
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve();
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const isNew = stored?.stopMode === undefined;

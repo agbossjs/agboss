@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { HoldsData, ProbedTree } from "../tree-data-probe.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { markedFenceCollected } from "./sqlite-erasure-trees.js";
 
 /**
  * The GC of the trees' fence rows on a SQLite file (#1689, decision C). A fence row (`agboss_tree_fences`) is the locator an
@@ -19,7 +20,7 @@ import type { SqliteConnection } from "./sqlite-connection.js";
  * the look relied on another row of the thread, that the other row is still there.
  */
 
-/** A page of candidates: read in one group, asked about (the stores await), removed one by one. */
+/** A page of candidates, the most one ask reads: read in one group, asked about (the stores await), removed one by one. */
 const CANDIDATES_PER_READ = 100;
 
 const Candidate = z.object({
@@ -61,6 +62,7 @@ function candidatesOf(
   connection: SqliteConnection,
   cutoff: number,
   after: Position | undefined,
+  size: number,
 ): readonly CandidateRow[] {
   const cursor =
     after === undefined
@@ -75,7 +77,7 @@ function candidatesOf(
        FROM agboss_tree_fences f WHERE ${COLLECTABLE} ${cursor.sql}
        ORDER BY f.lease_ended_at, f.tenant_id, f.root_execution_id LIMIT ?`,
     )
-    .all(cutoff, ...cursor.args, CANDIDATES_PER_READ)
+    .all(cutoff, ...cursor.args, size)
     .map((row) => Candidate.parse(row));
 }
 
@@ -119,6 +121,9 @@ function removed(
       )
       .get(row.tenant_id, row.root_execution_id, row.lease_ended_at, look.cutoff);
     if (still === undefined) return false;
+    // #1689 review: the root's id row says its fence row went — else the fence row stays
+    const tree = { tenantId: row.tenant_id, rootExecutionId: row.root_execution_id };
+    if (!markedFenceCollected(connection.database, tree)) return false;
     connection.database
       .prepare("DELETE FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?")
       .run(row.tenant_id, row.root_execution_id);
@@ -126,7 +131,11 @@ function removed(
   });
 }
 
-/** The trees whose fence row this look removed, at most `limit`. */
+/**
+ * The trees whose fence row this ask removed, at most `limit`, of ONE page of candidates (#1689 review): the cursor keeps
+ * where it stopped, so the sweep's budget is checked between pages and a page of rows the stores still hold never keeps
+ * the look busy; a short page means every candidate was read, and the next ask starts over.
+ */
 export async function deleteCollectableFences(
   connection: SqliteConnection,
   look: {
@@ -138,27 +147,22 @@ export async function deleteCollectableFences(
 ): Promise<readonly ExecutionTree[]> {
   const cutoff = look.cutoff.getTime();
   const gone: ExecutionTree[] = [];
-  while (gone.length < look.limit) {
-    const after = look.cursor.position;
-    const page = await connection.serve(() => candidatesOf(connection, cutoff, after));
-    for (const row of page) {
-      // the next look goes on after the last candidate this one decided, never past one it did not reach
-      look.cursor.position = {
-        endedAt: row.lease_ended_at,
-        tenantId: row.tenant_id,
-        rootExecutionId: row.root_execution_id,
-      };
-      const { tree, reliesOnSibling } = await connection.serve(() => questionOf(connection, row));
-      if (await look.holdsData(tree)) continue;
-      if (await connection.serve(() => removed(connection, row, { cutoff, reliesOnSibling })))
-        gone.push({ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id });
-      if (gone.length >= look.limit) return gone;
-    }
-    // a short page: every candidate was read, the next look starts over
-    if (page.length < CANDIDATES_PER_READ) {
-      look.cursor.position = undefined;
-      return gone;
-    }
+  const after = look.cursor.position;
+  const page = await connection.serve(() =>
+    candidatesOf(connection, cutoff, after, Math.min(look.limit, CANDIDATES_PER_READ)),
+  );
+  for (const row of page) {
+    // the next ask goes on after the last candidate this one decided, never past one it did not reach
+    look.cursor.position = {
+      endedAt: row.lease_ended_at,
+      tenantId: row.tenant_id,
+      rootExecutionId: row.root_execution_id,
+    };
+    const { tree, reliesOnSibling } = await connection.serve(() => questionOf(connection, row));
+    if (await look.holdsData(tree)) continue;
+    if (await connection.serve(() => removed(connection, row, { cutoff, reliesOnSibling })))
+      gone.push({ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id });
   }
+  if (page.length < Math.min(look.limit, CANDIDATES_PER_READ)) look.cursor.position = undefined;
   return gone;
 }

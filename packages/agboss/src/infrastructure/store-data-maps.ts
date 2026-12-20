@@ -178,7 +178,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
     execution_ids: collection(
       Keep,
       { [Tenant]: "tenant_id", [Execution]: "execution_id", [Root]: "root_execution_id" },
-      { [None]: "execution_id, tenant_id, root_execution_id" },
+      { [None]: "execution_id, tenant_id, root_execution_id, ended_token, fence_collected" },
     ),
   },
 };

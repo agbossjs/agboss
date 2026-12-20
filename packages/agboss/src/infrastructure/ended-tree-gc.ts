@@ -5,6 +5,7 @@ import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { ExecutionLeaseRepository } from "./execution-lease-contract.js";
 import type { Expiry } from "./expiry.js";
 import type { FrameworkLog } from "./logger.js";
+import type { ProbedTree } from "./tree-data-probe.js";
 import { lazyLoad } from "./clock.js";
 
 /**
@@ -74,7 +75,35 @@ export const endedTreesExpiry = ({
 });
 
 /** How many fence rows one ask removes: the adaptive sweep asks again while it gets this many. */
-export const FENCE_ROWS_PER_ASK = 250;
+export const FENCE_ROWS_PER_ASK = 100;
+
+/**
+ * The stores' "holds" verdicts of each sources (#1689 review), by tree and thread asked, with the cutoff they were given
+ * at: a tree a store holds is asked again only once a horizon later, so a look never lists a bucket per execution of every
+ * candidate at every tick. A "holds" kept too long only keeps a row longer; a "holds nothing" is never kept.
+ */
+const heldVerdicts = new WeakMap<EndedTreeSources, Map<string, number>>();
+
+/** The verdicts of `sources` at `cutoff`: the ones older than a horizon dropped. */
+function verdictsOf(
+  sources: EndedTreeSources,
+  cutoff: Date,
+): { held(tree: ProbedTree, ask: () => Promise<boolean>): Promise<boolean> } {
+  const now = cutoff.getTime();
+  const horizon = Math.max(sources.horizon, MIN_TREE_METADATA_HORIZON);
+  const kept = heldVerdicts.get(sources) ?? new Map<string, number>();
+  heldVerdicts.set(sources, kept);
+  for (const [key, at] of kept) if (at <= now - horizon) kept.delete(key);
+  return {
+    held: async (tree, ask) => {
+      const key = JSON.stringify([tree.tenantId, tree.rootExecutionId, tree.threadId ?? null]);
+      if (kept.has(key)) return true;
+      const isHeld = await ask();
+      if (isHeld) kept.set(key, now);
+      return isHeld;
+    },
+  };
+}
 
 /** The sources that already said their GC of fence rows is stopped by a store: said once per sources. */
 const reportedBlocked = new WeakSet<EndedTreeSources>();
@@ -117,8 +146,9 @@ export const fenceRowsExpiry = ({
           }
           return 0;
         }
+        const verdicts = verdictsOf(endedTrees, cutoff);
         const gone = await collect(cutoff, FENCE_ROWS_PER_ASK, (tree) =>
-          anyHoldsDataOf(stores, tree),
+          verdicts.held(tree, () => anyHoldsDataOf(stores, tree)),
         );
         return gone.length;
       }),

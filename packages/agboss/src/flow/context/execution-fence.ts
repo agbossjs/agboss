@@ -28,6 +28,11 @@ export interface ExecutionFence {
    */
   readonly token: number;
   /**
+   * The instance that holds the lease at `token` (#1689 review): a fencing store compares it beside the token, so a token
+   * handed out again is never a pass for an old holder of it. `undefined` where the lease names none (a test's fence).
+   */
+  readonly holderInstanceId?: string | undefined;
+  /**
    * Until when the holder trusts its lease (#335, #533): the time its store said is left, less a
    * 1 s margin, counted from when it sent the request on its monotonic and its wall clock (the
    * earlier ends it) — shown here on the wall clock, for reading.
@@ -107,6 +112,9 @@ export function fenceOver(leaseOf: (member: string) => FrameLease): ExecutionFen
     },
     get token(): number {
       return tokenOf(leaseOf("token"));
+    },
+    get holderInstanceId(): string | undefined {
+      return leaseOf("holderInstanceId").holderInstanceId;
     },
     get trustedUntil(): Date {
       return new Date(leaseOf("trustedUntil").trustedUntil);

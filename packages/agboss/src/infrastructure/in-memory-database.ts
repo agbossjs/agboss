@@ -56,6 +56,14 @@ export class InMemoryDatabase {
   readonly executionIds = new Map<string, string>();
   /** The tenant of each tree whose root an id was claimed for (#1471): what a tenant erasure reads where a tree has no fence row. */
   readonly rootTenants = new Map<string, string>();
+  /**
+   * What the GC of ended trees left of a lease key (#1689 review), by `tenantId` + its execution id, never removed: the last
+   * token of the lease the sweep removed (the key is never taken again) and whether the tree's fence row went too.
+   */
+  readonly treeEnds = new Map<
+    string,
+    { readonly endedToken?: number; readonly isCollected?: true }
+  >();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */

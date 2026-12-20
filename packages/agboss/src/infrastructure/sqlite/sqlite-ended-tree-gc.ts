@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+import { markedLeaseEnded } from "./sqlite-erasure-trees.js";
 
 /**
  * The lease row of a tree that ended (#1661, SQLite): its lease released (`released` 1, or 2 closed as expired) longer ago
@@ -77,6 +78,8 @@ function removed(connection: SqliteConnection, tree: ExecutionTree, cutoff: numb
       )
       .get(tree.tenantId, tree.rootExecutionId, cutoff);
     if (still === undefined) return false;
+    // #1689 review: the last token is kept first, so the tree is never taken again — else the lease row stays
+    if (!markedLeaseEnded(database, tree)) return false;
     // #1689: the fence row learns when its lease ended — what the GC of fence rows counts its horizon from
     database
       .prepare(

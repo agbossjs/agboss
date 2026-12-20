@@ -1006,6 +1006,7 @@ export interface EffectKeyFields {
     readonly businessKeyHash?: string;
     readonly expiresAt: Date | null;
     readonly fingerprint?: string;
+    readonly holderInstanceId?: string;
     readonly idempotencyKey: string;
     readonly isCompensation?: true;
     readonly leaseExecutionId: string;
@@ -1230,6 +1231,7 @@ export interface ExecutionFeedbackEntry {
 export interface ExecutionFence {
     assertHeld(): void;
     fencedError(observedToken?: number): ExecutionError.Fenced;
+    readonly holderInstanceId?: string | undefined;
     readonly leaseExecutionId: string;
     renewNow(): Promise<void>;
     readonly scopeKey: string;

@@ -28,6 +28,7 @@ const LeaseRow = z.object({
   lease_epoch: z.number(),
   expires_at: z.number(),
   released: z.number(),
+  holder_instance_id: z.string(),
 });
 const MarkRow = z.object({ highest_token: z.number() });
 /** A stored row of `key`: in the step's table, or by its business key (#508). */
@@ -219,14 +220,28 @@ export function checkSqliteFence(database: DatabaseSync, key: EffectKey, now: nu
   checkSqliteErased(database, key);
   const { scopeKey, token } = key;
   const lease = sqliteLeaseOf(database, key);
-  const isHeld = lease?.released === 0 && lease.lease_epoch === token && lease.expires_at > now;
-  if (!isHeld) throw fencedRefusalOf({ scopeKey, token, observedToken: lease?.lease_epoch });
+  if (!isHeldBy(lease, key, now))
+    throw fencedRefusalOf({ scopeKey, token, observedToken: lease?.lease_epoch });
   const mark = database
     .prepare("SELECT highest_token FROM fenced_effect_marks WHERE scope_key = ?")
     .get(scopeKey);
   const highest = mark === undefined ? 0 : MarkRow.parse(mark).highest_token;
   if (token < highest) throw fencedRefusalOf({ scopeKey, token, observedToken: highest });
 }
+
+/**
+ * Whether the stored lease is the key's, live at `now`: not released, its epoch the key's token and — #1689 review — its
+ * holder the key's when the key names one, so a token handed out again is never a pass for an old holder of it.
+ */
+const isHeldBy = (
+  lease: z.infer<typeof LeaseRow> | undefined,
+  key: Pick<EffectKey, "token" | "holderInstanceId">,
+  now: number,
+): boolean =>
+  lease?.released === 0 &&
+  lease.lease_epoch === key.token &&
+  (key.holderInstanceId === undefined || lease.holder_instance_id === key.holderInstanceId) &&
+  lease.expires_at > now;
 
 /** The lease row of `(tenantId, leaseExecutionId)` on the file, if any. */
 function sqliteLeaseOf(
@@ -235,7 +250,7 @@ function sqliteLeaseOf(
 ): z.infer<typeof LeaseRow> | undefined {
   const row = database
     .prepare(
-      "SELECT lease_epoch, expires_at, released FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?",
+      "SELECT lease_epoch, expires_at, released, holder_instance_id FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?",
     )
     .get(lease.tenantId, lease.leaseExecutionId);
   return row === undefined ? undefined : LeaseRow.parse(row);

@@ -203,13 +203,17 @@ export function checkInMemoryFence(
 export function isInMemoryLeaseHeld(
   database: InMemoryDatabase,
   clock: Pick<Clock, "now">,
-  lease: Pick<EffectKey, "tenantId" | "leaseExecutionId" | "token">,
+  lease: Pick<EffectKey, "tenantId" | "leaseExecutionId" | "token" | "holderInstanceId">,
 ): boolean {
   const row = database.executionLeases.get(treeKeyOf(lease.tenantId, lease.leaseExecutionId));
+  // #1689 review: the holder too, when the key names one — a token handed out again is no pass for an old holder of it
+  const isHolder =
+    lease.holderInstanceId === undefined || row?.lease.holderInstanceId === lease.holderInstanceId;
   return (
     row !== undefined &&
     !row.released &&
     row.lease.token === lease.token &&
+    isHolder &&
     row.lease.expiresAt > clock.now()
   );
 }

@@ -14,6 +14,11 @@ export interface EffectKeyFields {
   readonly leaseExecutionId: string;
   /** The lease's epoch the step holds (`executionContext.fence.token`). */
   readonly token: number;
+  /**
+   * The instance that holds the lease at `token` (#1689 review): a fencing store refuses the key when the lease row names
+   * another holder, so a token handed out again is never a pass for an old holder of it. None: the token alone decides.
+   */
+  readonly holderInstanceId?: string;
   /** The step's `executionContext.step.idempotencyKey`: the same when the step runs again. */
   readonly idempotencyKey: string;
   /** Which effect of the step: `"charge"`, `"notify-ledger"` — several in one step are apart. */

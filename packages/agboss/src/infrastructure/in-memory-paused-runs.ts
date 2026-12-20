@@ -74,7 +74,6 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
     return count;
   }
 
-  /** Forgets the paused runs of the tenant's threads `isIn` names (an erasure, #1471); how many. */
   /** The paused runs as the probe of a tree reads them (#1689): by their thread and their run (an execution of the tree). */
   protected pausedRunRows(): readonly ProbedRow[] {
     return [...this.#paused.values()].map(({ run }) => ({
@@ -84,6 +83,7 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
     }));
   }
 
+  /** Forgets the paused runs of the tenant's threads `isIn` names (an erasure, #1471); how many. */
   protected erasedRuns(tenantId: string, isIn: (threadId: string) => boolean): number {
     let count = 0;
     for (const [key, paused] of [...this.#paused])

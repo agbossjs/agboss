@@ -5,6 +5,7 @@
  * tree's lease row is gone.
  */
 import { describe, expect, it } from "vitest";
+import { seconds } from "../../../src/units/index.js";
 import { IdempotencyRunStatus } from "../../../src/infrastructure/fenced-effect.repository.js";
 import { InMemoryExecutionLeaseRepository } from "../../../src/infrastructure/execution-lease.repository.js";
 import {
@@ -14,6 +15,7 @@ import {
 } from "../../../src/infrastructure/in-memory-database.js";
 import type { ExecutionTree } from "../../../src/infrastructure/execution-tree.repository.js";
 import type { EffectKey } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { effectKeyForTesting } from "../../../src/testing/contracts/effect-key.js";
 import { fenceGcBlockersOf, type HoldsData } from "../../../src/infrastructure/tree-data-probe.js";
 import { fenceRowsExpiry } from "../../../src/infrastructure/ended-tree-gc.js";
 import { SILENT_LOG, type FrameworkLog } from "../../../src/infrastructure/logger.js";
@@ -252,7 +254,7 @@ describe("#1689: fencing stores that let a write through on a missing lease row 
 
     expect(
       await failedCases(cases, () => instancesOf(inMemoryFencedEffects(false), letThrough)),
-    ).toHaveLength(cases.length);
+    ).toEqual(cases.filter((one) => one.name.includes("collected")).map((one) => one.name));
     // the real store passes them
     expect(
       await failedCases(cases, () => instancesOf(inMemoryFencedEffects(false), (stores) => stores)),
@@ -303,7 +305,6 @@ describe("#1689: a lease store whose GC collects every stamped row fails the fen
       "P9",
       "still holds data",
       "thread locator: of two rows",
-      "takeover",
       "sibling row",
       "unfinished erasure",
     ])
@@ -314,5 +315,79 @@ describe("#1689: a lease store whose GC collects every stamped row fails the fen
     expect(
       await failedCases(LEASE_FENCE_GC_CASES, () => instancesOf(make, (store) => store)),
     ).toEqual([]);
+  });
+});
+
+describe("#1689 review: a token restart and a holder-blind fence are caught", () => {
+  it("a lease store whose sweep keeps no last token lets a collected tree be taken again at token 1: the restart case fails", async () => {
+    const forgetful = (store: InMemoryExecutionLeaseRepository, database: InMemoryDatabase) => {
+      const real = store.deleteEndedTreeMetadataBefore.bind(store);
+      return overriding(
+        store,
+        "deleteEndedTreeMetadataBefore",
+        async (
+          ...args: Parameters<InMemoryExecutionLeaseRepository["deleteEndedTreeMetadataBefore"]>
+        ) => {
+          const gone = await real(...args);
+          // the sabotage: the tree's end is forgotten, so nothing refuses the next take
+          for (const tree of gone)
+            database.treeEnds.delete(treeKeyOf(tree.tenantId, tree.rootExecutionId));
+          return gone;
+        },
+      );
+    };
+    const make = (seam: InstanceSeam) =>
+      new InMemoryExecutionLeaseRepository(seam.storeClock, seam.application, seam.database);
+
+    const failed = await failedCases(LEASE_FENCE_GC_CASES, () => instancesOf(make, forgetful));
+
+    expect(failed.some((name) => name.includes("#1689 restart"))).toBe(true);
+    expect(failed.some((name) => name.includes("never taken again"))).toBe(true);
+  });
+
+  it("a fenced-effect store that compares the token alone lets another holder's key write: the holder case fails", async () => {
+    const holderBlind = (stores: FencedEffectTarget): FencedEffectTarget => ({
+      ...stores,
+      effects: overriding(stores.effects, "runOnce", (key: EffectKey, work: () => unknown) => {
+        const { holderInstanceId: _ignored, ...tokenOnly } = key;
+        return stores.effects.runOnce(effectKeyForTesting(tokenOnly), work as never);
+      }),
+    });
+    const cases = fencedEffectLateWriteCases().cases;
+
+    expect(
+      await failedCases(cases, () => instancesOf(inMemoryFencedEffects(false), holderBlind)),
+    ).toEqual(cases.filter((one) => one.name.includes("another holder")).map((one) => one.name));
+  });
+});
+
+describe("#1689 review: the probes' cost is bounded per tick", () => {
+  it("a tree a store holds is asked about once per horizon, not at every look; a tree it does not hold is asked every time", async () => {
+    const asked: string[] = [];
+    const horizon = seconds(60);
+    const leases = {
+      deleteEndedTreeMetadataBefore: () => Promise.resolve([]),
+      deleteCollectableFencesBefore: async (_cutoff: Date, _limit: number, holds: HoldsData) => {
+        for (const root of ["held", "free"])
+          await holds({ tenantId: "default", rootExecutionId: root, executionIds: [] });
+        return [];
+      },
+    };
+    const store = {
+      holdsDataOf: (tree: { readonly rootExecutionId: string }) => {
+        asked.push(tree.rootExecutionId);
+        return Promise.resolve(tree.rootExecutionId === "held");
+      },
+    };
+    const expiry = fenceRowsExpiry({
+      endedTrees: { leases, isEnded: () => Promise.resolve(true), horizon, stores: { store } },
+    });
+    const start = new Date(TEST_START).getTime();
+
+    await expiry.remove?.(new Date(start));
+    await expiry.remove?.(new Date(start + seconds(10)));
+    await expiry.remove?.(new Date(start + seconds(61)));
+
+    expect(asked).toEqual(["held", "free", "free", "held", "free"]);
   });
 });

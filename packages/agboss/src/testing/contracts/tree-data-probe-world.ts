@@ -106,17 +106,34 @@ export const actedOn = (stores: Readonly<Record<string, StoreReport>>): string[]
     )
     .sort();
 
+/** What an erasure did on a world: the rows it acted on, the fence rows the GC took, the trees its report counts. */
+export interface ErasureOutcome {
+  readonly acted: readonly string[];
+  readonly gone: readonly string[];
+  readonly hasQueue: boolean;
+  readonly trees: { readonly total: number; readonly notSelected: number };
+}
+
+/** The thread each ended tree of no data of its own was started in (all of them the owner `OWNER`'s). */
+export const EMPTY_TREE_THREADS: Readonly<Record<string, string>> = {
+  "extra-1": SUBJECT_THREAD,
+  "extra-2": SUBJECT_THREAD,
+  bare: "bare-thread",
+  lonely: LONELY_THREAD,
+};
+
 /** The erasure of `selection` on a world planted and swept, with or without the GC of fence rows. */
 export async function erasureWith(
   target: ErasureContractTarget,
   selection: EraseSelection,
   isCollected: boolean,
-): Promise<{
-  readonly acted: string[];
-  readonly gone: readonly string[];
-  readonly hasQueue: boolean;
-}> {
-  let result = { acted: [] as string[], gone: [] as readonly string[], hasQueue: false };
+): Promise<ErasureOutcome> {
+  let result: ErasureOutcome = {
+    acted: [],
+    gone: [],
+    hasQueue: false,
+    trees: { total: 0, notSelected: 0 },
+  };
   await inWorld(target, async (world) => {
     const gone = await plantedAndSwept(world, isCollected);
     const report = await eraseDataIn(world.surface(), selection);
@@ -125,6 +142,7 @@ export async function erasureWith(
       acted: actedOn(report.stores),
       gone,
       hasQueue: world.world.stores.rootQueue !== undefined,
+      trees: { total: report.trees.total, notSelected: report.trees.notSelected },
     };
   });
   return result;

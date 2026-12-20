@@ -1087,8 +1087,24 @@ last fence row while any store holds its data. When in doubt answer `true`: a wr
   those stay for good), no unfinished erasure blocks its keys, `holdsData` answered `false` — and, checked again in the
   removal's own transaction, the row is still what was looked at, no lease was taken since, and the other row of the
   thread the look relied on is still there. The execution ids are never removed.
-- **A fenced write of a tree whose lease row or fence row is gone is refused** (`ExecutionError.Fenced`), never let
-  through for want of a row: a missing lease row is no lease.
+- **A fenced write of a tree whose lease row is gone is refused** (`ExecutionError.Fenced`), never let through for want
+  of a row: a missing lease row is no lease. (A missing fence row alone refuses nothing: the lease row decides.)
+- **A collected tree is never taken again.** As `deleteEndedTreeMetadataBefore` removes a lease row it keeps the lease's
+  last token on the lease key's `execution_ids` row (`ended_token`; an id never claimed in that tenant keeps its lease
+  row instead), and `acquire` of a key with no lease row and an `ended_token` is refused — so no token restarts at 1 for a
+  zombie of the old token 1 to write under. When the fence row goes, the root's id row says so too (`fence_collected`):
+  a tenant's listing of trees no key names leaves it out, and `requestCancel`, `requestStop`, `requestPause`,
+  `recordSteer` and `markErased` of it write no fence row again.
+- **A fenced write compares the holder too** when its key names one (`EffectKey.holderInstanceId`, from the step's
+  lease): a token handed out again is never a pass for an old holder of it.
+- The GC reads one page of candidates per ask (the sweep's budget is checked between asks), in the order of
+  `lease_ended_at` (SQLite: the partial index `agboss_tree_fences_lease_ended`), and keeps a store's "holds" for a horizon:
+  a held tree is asked about again only a horizon later, so an object store is not listed per execution at every tick.
+- Assumptions: `TREE_CLOCK_SKEW_MARGIN` (one lease, 30 s) bounds how far an instance's clock runs from the store's — the
+  horizon is never below the lease plus it. The stores are asked outside the lease store's transaction: a row written for
+  the ended tree's thread between the answer and the removal by a new tree of **another** owner (which has a fence row of
+  its own) stays found by its own owner; one written by no fenced path for the collected tree itself is not located by
+  that tree's row.
 
 `storeConformance` proves it: with an `erasure` target the set runs `tree data probe (<name>)` — each store says it holds
 every planted tree's data (asked with its thread) and nothing of a tree never planted, and `eraseData({ ownerId })` /

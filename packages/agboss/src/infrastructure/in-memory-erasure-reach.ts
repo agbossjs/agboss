@@ -1,5 +1,5 @@
 import { ActorKeyMismatchError } from "../core/erasure-errors.js";
-import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { treeKeyOf, type ExecutionLeaseRow, type InMemoryDatabase } from "./in-memory-database.js";
 import {
   ErasureKind,
   ErasureStatus,
@@ -66,7 +66,9 @@ export function unkeyedTrees(
   return [...database.rootTenants].flatMap(([root, tenant]) =>
     tenant === tenantId &&
     root > (after ?? "") &&
-    !database.treeFences.has(treeKeyOf(tenantId, root))
+    !database.treeFences.has(treeKeyOf(tenantId, root)) &&
+    // #1689 review: a collected tree is no tree no key names
+    !isInMemoryFenceCollected(database, { tenantId, rootExecutionId: root })
       ? [{ tenantId, rootExecutionId: root, isCancelRequested: false, isErased: false }]
       : [],
   );
@@ -101,3 +103,59 @@ export function markedInMemoryErased(
   });
   return !was;
 }
+
+/**
+ * What the GC of ended trees leaves of a tree in memory (#1689 review): what `sqlite-tree-ends.ts` keeps on a file — the
+ * lease's last token once the sweep removed its lease row (the tree is then never taken again) and whether its fence row
+ * went too (no listing, mark, steer or erasure brings one back) — by the lease key's tenant and id, never removed.
+ */
+
+interface LeaseKey {
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+}
+
+/** The lease's last token kept; `false` when the id was never claimed in this tenant (the lease row must then stay). */
+export function markedInMemoryLeaseEnded(
+  database: InMemoryDatabase,
+  lease: LeaseKey,
+  token: number,
+): boolean {
+  const root = database.executionIds.get(lease.rootExecutionId);
+  if (root === undefined || database.rootTenants.get(root) !== lease.tenantId) return false;
+  const key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
+  database.treeEnds.set(key, { ...database.treeEnds.get(key), endedToken: token });
+  return true;
+}
+
+/** Whether the sweep removed this key's lease: a take of it is refused for good. */
+export const isInMemoryLeaseEnded = (database: InMemoryDatabase, lease: LeaseKey): boolean =>
+  database.treeEnds.has(treeKeyOf(lease.tenantId, lease.rootExecutionId));
+
+/** The tree's fence row went; `false` when its lease end was never kept (the fence row must then stay). */
+export function markedInMemoryFenceCollected(database: InMemoryDatabase, tree: LeaseKey): boolean {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const ended = database.treeEnds.get(key);
+  if (ended === undefined) return false;
+  database.treeEnds.set(key, { ...ended, isCollected: true });
+  return true;
+}
+
+/** Whether the tree's fence row was collected: nothing writes one for it again. */
+export const isInMemoryFenceCollected = (database: InMemoryDatabase, tree: LeaseKey): boolean =>
+  database.treeEnds.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.isCollected === true;
+
+/**
+ * Whether `acquire` refuses the key: its stored lease still held (live: `expiresAt > now`, #534) or retired (#520) — or,
+ * with no lease row, a lease the sweep removed (#1689 review): a collected tree is never taken again, no token restarts at 1.
+ */
+export const isInMemoryTakeRefused = (
+  database: InMemoryDatabase,
+  lease: LeaseKey,
+  stored: ExecutionLeaseRow | undefined,
+  now: Date,
+): boolean =>
+  stored === undefined
+    ? isInMemoryLeaseEnded(database, lease)
+    : stored.isRetired === true ||
+      (!stored.released && stored.lease.expiresAt.getTime() > now.getTime());

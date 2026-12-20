@@ -4,6 +4,7 @@ import {
   pauseFencedOf,
   stopFencedOf,
 } from "../../app/cancel-fenced.js";
+import { isFenceCollected } from "./sqlite-erasure-trees.js";
 import type { DatabaseSync } from "node:sqlite";
 import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
 import { z } from "zod";
@@ -38,6 +39,8 @@ export function markedCancelRequested(
 ): boolean {
   // an erased tree takes no mark and no history row (#1604): before every other check, in the caller's transaction
   refusedIfErased(database, tree, "requestCancel");
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isFenceCollected(database, tree)) return true;
   const { now, transition, options } = request;
   const expected = options?.expectedHoldEpoch;
   if (expected !== undefined && !isHeldAt(database, tree, expected)) return false;

@@ -1,4 +1,5 @@
 import { memoryStatusLog } from "../turns/index.js";
+import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import type { PendingSteer, SteerClaim, SteerRecorded, SteerRecording } from "./execution-steer.js";
 import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
@@ -38,6 +39,8 @@ export function recordedInMemorySteer(
   recording: SteerRecording,
   now: number,
 ): SteerRecorded {
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isInMemoryFenceCollected(database, tree)) return { superseded: undefined };
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   assertSteerable(tree, recording, factsOf(stored), (keys) =>

@@ -313,8 +313,9 @@ describe.each([
     ]);
   });
 
-  it("AC4: a tree whose lease row has no fence row at all is removed like any other", async () => {
+  it("AC4: a tree whose lease row has no fence row at all is removed like any other (its id claimed with no key)", async () => {
     const world = worldOf();
+    await world.leases.claimExecutionId({ tenantId: "default", executionId: "bare" });
     const lease = await world.leases.acquire("default", "bare", seconds(30));
     if (lease === undefined) throw new Error("the lease is taken");
     await world.leases.release(lease);
@@ -328,6 +329,19 @@ describe.each([
 
     expect(gone).toEqual([tree("bare")]);
     expect(world.hasLease("bare")).toBe(false);
+  });
+
+  it("#1689 review: a lease of an id never claimed in its tenant stays — nothing would refuse a take of it once gone", async () => {
+    const world = worldOf();
+    const lease = await world.leases.acquire("default", "unclaimed", seconds(30));
+    if (lease === undefined) throw new Error("the lease is taken");
+    await world.leases.release(lease);
+    await world.clock.advance(minutes(10));
+
+    expect(
+      await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded),
+    ).toEqual([]);
+    expect(world.hasLease("unclaimed")).toBe(true);
   });
 
   it("AC4: only a tree that can go is asked about: never a lease that expired unreleased, a retired one, an erased or a held tree", async () => {
@@ -391,6 +405,8 @@ describe.each([
       ["b", seconds(40)],
       ["c", seconds(30)],
     ] as const) {
+      // #1689 review: a claimed id (a lease of an unclaimed one is never swept)
+      await world.leases.claimExecutionId({ tenantId: "default", executionId: root });
       const lease = await world.leases.acquire("default", root, duration);
       if (lease === undefined) throw new Error("the lease is taken");
       taken.push(lease);

@@ -1,4 +1,5 @@
 import { Injectable } from "../components/decorators.js";
+import { isInMemoryTakeRefused } from "./in-memory-erasure-reach.js";
 import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
@@ -37,10 +38,6 @@ import {
 // the contract and its types live beside the in-memory default, as one module to every importer
 export * from "./execution-lease-contract.js";
 export * from "./execution-hold.js";
-
-/** Whether `acquire` refuses a stored lease: still held, or retired (#520). */
-const isRefused = (stored: ExecutionLeaseRow, now: Date): boolean =>
-  stored.isRetired === true || (!stored.released && isLiveAt(stored.lease, now));
 
 /**
  * Whether a lease is live at `now` (#534): while `expiresAt > now`, and only then — the one boundary
@@ -88,7 +85,8 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     const key = treeKeyOf(tenantId, rootExecutionId);
     const now = this.clock.now();
     const stored = this.database.executionLeases.get(key);
-    if (stored !== undefined && isRefused(stored, now)) return Promise.resolve(undefined);
+    if (isInMemoryTakeRefused(this.database, { tenantId, rootExecutionId }, stored, now))
+      return Promise.resolve(undefined);
     const taken: ExecutionLease = {
       tenantId,
       rootExecutionId,

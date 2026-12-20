@@ -5,8 +5,9 @@ import type {
   ExecutionLease,
   ExecutionLeaseRepository,
 } from "../../infrastructure/execution-lease.repository.js";
-import { days } from "../../units/index.js";
+import { days, seconds } from "../../units/index.js";
 import type { ContractGroup } from "./define.js";
+import { effectKeyForTesting } from "./effect-key.js";
 import {
   keyOf,
   leaseOf,
@@ -56,7 +57,9 @@ export async function releasedAndCollected(
 ): Promise<boolean> {
   await leases.release(lease);
   await clock.advance(days(1));
-  await leases.deleteEndedTreeMetadataBefore(clock.now(), 10, () => Promise.resolve(true));
+  const swept = await leases.deleteEndedTreeMetadataBefore(clock.now(), 10, () =>
+    Promise.resolve(true),
+  );
   const gone = await collect(leases, clock.now(), 10, () => Promise.resolve(false));
   const found = await leases.treesOfScope(
     { kind: ErasureKind.Owner, tenantId: "default", ownerId: OWNER },
@@ -66,6 +69,12 @@ export async function releasedAndCollected(
   expect(found.items.map(({ rootExecutionId }) => rootExecutionId)).toEqual(
     gone.length === 0 ? [lease.rootExecutionId] : [],
   );
+  // #1689 review: the collected tree is never taken again — no new holder at token 1 for the old token 1 to write under
+  // (a store that sweeps no lease row keeps it released: the next take is a new holder at a higher token)
+  if (swept.length > 0)
+    expect(
+      await leases.acquire(lease.tenantId, lease.rootExecutionId, seconds(30)),
+    ).toBeUndefined();
   return gone.length > 0;
 }
 
@@ -74,6 +83,22 @@ export const fencedEffectLateWriteCases = (): ContractGroup<FencedEffectTarget> 
   title: "a late write after the GC of the tree's rows (#1689)",
   isFencing: true,
   cases: [
+    {
+      name: "#1689: a write at the lease's own token under another holder's name is refused (the holder is compared, not only the token)",
+      run: async ({ first, second }) => {
+        const lease = await leaseOf(first, "holder-checked");
+        const count: WriteCount = { runs: 0 };
+        const intruder = effectKeyForTesting(keyOf(lease), { holderInstanceId: "an-intruder" });
+
+        const refused = await rejectionOf(
+          first.effects.runOnce(intruder, writing(first.rows, "intruder", count)),
+        );
+
+        expect(refused).toBeInstanceOf(ExecutionError.Fenced);
+        expect(count.runs).toBe(0);
+        expect(await second.rows.committed()).toEqual([]);
+      },
+    },
     {
       name: "#1689: once the ended tree's lease row and fence row are collected, a write at its last token is refused and writes nothing",
       run: async ({ clock, first, second }) => {

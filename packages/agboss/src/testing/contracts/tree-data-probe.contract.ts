@@ -13,6 +13,7 @@ import {
   OWNER,
   SUBJECT_THREAD,
   TENANT,
+  EMPTY_TREE_THREADS,
   erasureWith,
   probedOf,
 } from "./tree-data-probe-world.js";
@@ -123,6 +124,13 @@ const locatorCase = (
     const withGc = await erasureWith(target, selection, true);
 
     expect(withGc.acted).toEqual(without.acted);
+    // #1689 review: a collected tree is no false "not selected" tree, and the count of trees drops by the collected
+    // trees of the scope alone (they hold nothing: no row of theirs is acted on either way)
+    expect(withGc.trees.notSelected).toBe(without.trees.notSelected);
+    const collectedInScope = withGc.gone.filter(
+      (root) => "ownerId" in selection || EMPTY_TREE_THREADS[root] === selection.threadId,
+    );
+    expect(withGc.trees.total).toBe(without.trees.total - collectedInScope.length);
     // the pass collected the rows no store holds data of (the extras have the subject's live row beside them) and kept the
     // only locator of the lonely thread's data — a set without a root queue has none there, and that row goes too
     expect(withGc.gone).toEqual(

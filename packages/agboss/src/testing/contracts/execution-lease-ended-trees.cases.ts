@@ -12,7 +12,7 @@ import type { ContractInstances } from "./instance-context.js";
 
 /**
  * The sweep of ended trees' lease rows (#1661): a lease released before the cutoff, of a tree the caller calls ended, goes —
- * the tree is then taken at token 1 again; a live lease, a tree not ended and an erased one stay. The fence row and the
+ * the tree is then never taken again (#1689: its last token is kept); a live lease, a tree not ended and an erased one stay. The fence row and the
  * execution ids stay always: after the sweep an erasure by owner, thread or tenant still finds the tree, whatever other
  * store holds its data. A store that sweeps (`deleteEndedTreeMetadataBefore`) runs them with `endedTreeMetadataContract`.
  */
@@ -79,7 +79,8 @@ export const LEASE_ENDED_TREE_CASES: readonly ContractCase<ExecutionLeaseReposit
           rootExecutionId: "root-1",
         }),
       ).toBe(false);
-      expect((await second.acquire("default", "root-1", LEASE))?.token).toBe(1);
+      // #1689: the sweep kept the tree's last token: a collected tree is never taken again (no token restarts at 1)
+      expect(await second.acquire("default", "root-1", LEASE)).toBeUndefined();
     },
   },
   {

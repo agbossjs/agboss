@@ -81,12 +81,18 @@ function addedColumns(database: DatabaseSync): void {
     ["agboss_tree_fences", "pending_steer", "TEXT"],
     // #1689: a pure addition, online-safe — an older build neither reads nor writes it, so its fences are never collected
     ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
+    // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
+    ["execution_ids", "ended_token", "INTEGER"],
+    ["execution_ids", "fence_collected", "INTEGER"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();
     if (!columns.some((row) => row.name === column))
       database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  // the GC of fence rows reads its candidates in the order of their lease's end (#1689): after the column exists
+  database.exec(`CREATE INDEX IF NOT EXISTS agboss_tree_fences_lease_ended
+    ON agboss_tree_fences (lease_ended_at, tenant_id, root_execution_id) WHERE lease_ended_at IS NOT NULL`);
 }
 
 /**

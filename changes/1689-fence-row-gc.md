@@ -9,4 +9,6 @@ new `holdsDataOf(tree)` probe, the built-in ones from their data map — and, fo
 thread too, so `eraseData({ ownerId | threadId })` finds the same rows as before. Erased and held trees keep their rows,
 execution ids are never removed, and a fenced write of a collected tree is refused. A store without `holdsDataOf` stops
 the GC for the whole application (`retention.fence-gc-blocked-by-store`, shown by `agboss doctor`): store packages need
-the probe. SQLite gains `agboss_tree_fences.lease_ended_at` (an online-safe addition, no stamp change).
+the probe. A tree whose lease row the sweep removed is never taken again (its last token is kept on its id's row), and a fenced
+write now compares the lease's holder beside its token. SQLite gains `agboss_tree_fences.lease_ended_at`,
+`execution_ids.ended_token` / `fence_collected` and an index (online-safe additions, no stamp change).

@@ -1,4 +1,5 @@
 import { InterruptMode as Mode } from "../app/interrupt-types.js";
+import { isInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import type { PauseMarks, PauseRequest } from "./execution-lease-contract.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
@@ -23,6 +24,8 @@ export function pausedInMemory(
 ): Promise<void> {
   // an erased tree never takes an operator's reason back, nor a history row (#1604)
   refusedIfErasedInMemory(database, tree, "requestPause");
+  // #1689 review: a collected tree is over and holds nothing: no fence row is written for it again
+  if (isInMemoryFenceCollected(database, tree)) return Promise.resolve();
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
   const { request } = pause;
