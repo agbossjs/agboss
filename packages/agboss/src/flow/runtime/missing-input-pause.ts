@@ -18,7 +18,7 @@ import type { ResolvedField } from "../analyse/fields.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { RequiredInputMissingError } from "./hold-errors.js";
 import { missingInputsValueOf } from "./missing-input-answer.js";
-import { askKeyFor } from "./missing-input-epoch.js";
+import { askKeyFor, type AskIdentity } from "./missing-input-epoch.js";
 import type { PauseTarget } from "./pause-channel.js";
 import { expiryFailureOf, isRunBound, PauseExpirySignal } from "./pause-expiry-failure.js";
 import { ChannelSendError, pauseStep, type PauseQuestion, type PauseStepSite } from "./pause.js";
@@ -101,14 +101,19 @@ const frameOfAsk = (frame: FrameSpec, key: string): FrameSpec => ({
   step: Object.freeze({ ...frame.step, idempotencyKey: key }),
 });
 
+/** The ask's identity: the part of its question a re-entry compares (`ASK_IDENTITY`). */
+const identityOf = (site: MissingInputSite, missing: readonly ResolvedField[]): AskIdentity => ({
+  workflow: site.frame.execution.workflow.name,
+  node: site.node.id,
+  fields: missing.map((field) => field.name),
+});
+
 /** The missing fields as a pause tells them: ids and names, never a value. Only `ASK_IDENTITY` is compared. */
 const questionOf = (site: MissingInputSite, missing: readonly ResolvedField[]): PauseQuestion => ({
   kind: PauseKind.ExternalTask,
   step: site.node.id,
   input: {
-    workflow: site.frame.execution.workflow.name,
-    node: site.node.id,
-    fields: missing.map((field) => field.name),
+    ...identityOf(site, missing),
     expected: missing.map((field) => ({
       field: field.name,
       slot: field.slot,
@@ -214,8 +219,8 @@ export async function suppliedInputsOf(site: MissingInputSite): Promise<Supplied
     assertInputPresent(site.graph, site.node, site.state);
     return NOTHING_SUPPLIED;
   }
-  const key = await askKeyFor(site.frame, ask.pause);
   const question = questionOf(site, missing);
+  const key = await askKeyFor(site.frame, ask.pause, identityOf(site, missing));
   // a holder past its lease opens no pause and asks nobody (a hand-over): checked right before the ask, as a question step does
   site.frame.execution.lease?.assertHeld();
   const reply = await pauseStep(stepSiteOf(site, ask, { key, missing }, question), question).catch(

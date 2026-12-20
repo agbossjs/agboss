@@ -10,6 +10,7 @@ import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
 import { HOLD_MISSING_INPUT_PRODUCER } from "../../src/channels/hold-targets.js";
 import {
   ExecutionLeaseRepository,
+  ExecutionRecordRepository,
   ExecutionStatus,
   HoldMissingInputTask,
   PauseStatus,
@@ -221,6 +222,47 @@ describe("#1571 MEDIUM 3: an ask that closed unanswered, then a lift", () => {
     expect(asked.paid).toHaveLength(1);
   });
 
+  test("MEDIUM 1: the history pruned between two lifts — the second lift still asks again, under the next key", async ({
+    app,
+    clock,
+    recoverApp,
+  }) => {
+    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    await restarted.ready();
+    const tree = { tenantId: "default", rootExecutionId: executionId };
+    const leases = restarted.resolve(ExecutionLeaseRepository);
+    const expiredAndHeld = async () => {
+      await clock.advance(minutes(31));
+      await clock.advance(SWEEP_EVERY);
+      await until(async () => (await leases.pauseOf(tree)).hold !== undefined);
+    };
+    const liftedAndSwept = async () => {
+      expect(await restarted.liftHold({ executionId })).toMatchObject({ changed: 1 });
+      for (let sweep = 0; sweep < 4; sweep += 1) await clock.advance(SWEEP_EVERY);
+    };
+    await expiredAndHeld();
+    await liftedAndSwept();
+    expect(asked.sent).toHaveLength(2);
+
+    // a retention prunes the thread's history: the first hold and lift are gone
+    await restarted.resolve(ExecutionRecordRepository).forgetStatusHistory("default", "ask-1");
+    await expiredAndHeld();
+    await liftedAndSwept();
+
+    expect(asked.sent).toHaveLength(3);
+    const keys = (await askPausesOf(restarted, executionId)).map((one) => one.stepKey);
+    expect(keys.map((key) => key.slice(key.indexOf(":missing-input")))).toEqual([
+      ":missing-input",
+      ":missing-input@1",
+      ":missing-input@2",
+    ]);
+    const fresh = found(
+      (await askPausesOf(restarted, executionId)).find((one) => one.status === PauseStatus.Pending),
+    );
+    const done = await restarted.resume({ pauseId: fresh.pauseId, decision: ANSWER }, BY_DESK);
+    expect(done.status).toBe(ExecutionStatus.Finished);
+  });
+
   test("held for another reason while the ask waits: its deadline does not run out meanwhile, the lift keeps the same ask", async ({
     app,
     clock,
@@ -278,6 +320,8 @@ describe("#1571 MEDIUM 3: an ask that closed unanswered, then a lift", () => {
         NO_RECIPIENTS,
       ),
     ).toBeDefined();
+    // the operator lifts later: a lift is read against the ask's close
+    await clock.advance(seconds(1));
 
     expect(await restarted.liftHold({ executionId })).toMatchObject({ changed: 1 });
     for (let sweep = 0; sweep < 4; sweep += 1) await clock.advance(SWEEP_EVERY);

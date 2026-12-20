@@ -23,6 +23,7 @@ export default defineConfig({
       // #1571 end to end: the one pause, its answer, the poll, an expired ask and the lift's new epoch
       "tests/app/missing-input-ask.test.ts",
       "tests/app/hold-policy-ask-assembly.test.ts",
+      "tests/channels/pause-step-interrupts.test.ts",
     ],
   },
 });

@@ -16,7 +16,12 @@ import type { PauseChannel, PauseTarget } from "./pause-channel.js";
 import { sendOnce, type Sent } from "./pause-send.js";
 import { timedDelivery } from "../../metrics/delivery-timing.js";
 import { PauseExpirySignal } from "./pause-expiry-failure.js";
-import { assertSameQuestion, deciderOf, livePauseAfter } from "./pause-chain.js";
+import {
+  assertSameQuestion,
+  deciderOf,
+  isSpentPauseOfStep,
+  livePauseAfter,
+} from "./pause-chain.js";
 import { noticesWritten, recipientsIn } from "../../pause/index.js";
 import { openedPause, type PauseStepSite } from "./pause-open.js";
 import { markAsked } from "./pause-asked.js";
@@ -257,10 +262,10 @@ export async function pauseStep(site: PauseStepSite, question: PauseQuestion): P
   }
   site.signal?.throwIfAborted();
   let resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
-  // a resume's value names the pause it answers: one that names another pause was that pause's — an earlier one of
-  // this step that closed without an answer before a lift opened this one (#1571) — so this pause waits at the
-  // step's next interrupt, under an id of its own, until a resume names it
-  while (typeof resumed === "string" && resumed !== pause.pauseId)
+  // a resume's value names the pause it answers: one that names an earlier pause of this step that is spent — closed,
+  // or its answer taken (#1571: an ask expired before a lift; an approval taken before the move's next) — was that
+  // pause's, so this one waits at the step's next interrupt, under an id of its own; any other value is a bug, loud
+  while (await isSpentPauseOfStep(site.pauses, pause, resumed))
     resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume answers a pause through its record, never through the interrupt's value
   throw new TypeError(`pause ${pause.pauseId} was resumed without a recorded decision`);

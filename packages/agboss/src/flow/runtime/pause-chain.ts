@@ -2,7 +2,12 @@ import type { ChannelSenderSend } from "../../channels/channel-sender.js";
 import type { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import { AGBossError, type MessageErrorOptions } from "../../core/errors.js";
 import type { PauseToolCallSummary, PauseTrailEntry } from "../../channels/pause-contexts.js";
-import { pauseKeyOf, type PauseKind, type PauseRecord } from "../../infrastructure/pause-record.js";
+import {
+  pauseKeyOf,
+  PauseStatus,
+  type PauseKind,
+  type PauseRecord,
+} from "../../infrastructure/pause-record.js";
 import { copyOf } from "../../infrastructure/instants.js";
 import { copiedTrail } from "../../infrastructure/pause-copies.js";
 import { livePauseOf } from "../../run/waiting-pauses.js";
@@ -119,3 +124,25 @@ export const deciderOf = (
   owner: string,
 ): string =>
   actor === undefined || pause.respondent === PauseRespondent.Owner ? owner : DELEGATED_APPROVER;
+
+/**
+ * Whether a resume's value names an earlier pause of `pause`'s step (its execution, node, visit and item) that is spent:
+ * closed (`Cancelled`: expired, withdrawn) or its answer taken (`Taken`). Such a value was that pause's — the step's
+ * later pause waits at its next interrupt (#1571). Anything else — this very pause, an unknown id, another step's
+ * pause, one still waiting or answered and untaken — is `false`: the step throws loudly, never waits on silently.
+ */
+export async function isSpentPauseOfStep(
+  pauses: Pick<PausedExecutionRepository, "findByTenantIdAndPauseId">,
+  pause: PauseRecord,
+  resumed: unknown,
+): Promise<boolean> {
+  if (typeof resumed !== "string" || resumed === pause.pauseId) return false;
+  const earlier = await pauses.findByTenantIdAndPauseId(pause.tenantId, resumed);
+  return (
+    earlier?.executionId === pause.executionId &&
+    earlier.nodeId === pause.nodeId &&
+    earlier.visitNumber === pause.visitNumber &&
+    earlier.itemIndex === pause.itemIndex &&
+    (earlier.status === PauseStatus.Cancelled || earlier.status === PauseStatus.Taken)
+  );
+}

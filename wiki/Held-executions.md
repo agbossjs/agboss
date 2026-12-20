@@ -200,12 +200,18 @@ export const holdPolicy: HoldPolicy = {
 - **Not answered** — a pause that expires holds the tree for `required-input-missing` and escalates, exactly as without
   an `ask`; nothing fails and nothing is undone. A channel that cannot be asked holds it the same way. The expired pause
   stays `Expired` for the audit: a late answer to it is refused (`PauseError.Closed`) and never applied.
-- **A lift starts a new ask** — each explicit lift (`app.liftHold`, `agboss holds lift`, the control API — never the hold
-  policy's own lift) is a new epoch of the ask: the lifted visit opens a fresh pause under `<step key>:missing-input@<n>`,
-  `n` the tree's explicit lifts so far, with an id of its own, so its channel is told again. An ask that still waits, or
-  was answered, keeps its key: a lift never asks twice for it. While the tree is held its waiting ask's deadline does not
-  run out — the lift moves it by the time held; one that closed meanwhile is asked again after the lift. No cap. The
-  epoch is in the ask's key only, never in the step's own: checkpoints, replays and cassettes of the step are as before.
+- **A lift starts a new ask** — an explicit lift (`app.liftHold`, `agboss holds lift`, the control API — never the hold
+  policy's own lift) made after the ask closed unanswered starts its next epoch: the lifted visit opens a fresh pause
+  under `<step key>:missing-input@<n>`, `n` one above the newest ask of the visit, with an id of its own, so its channel
+  is told again. The epoch is read from the ask's own pause records and only the thread's newest lift, never from a
+  count of the history: a retention that prunes the history never lowers it, so a later lift still asks again. A lift
+  made before the ask closed is no lift of it — the tree is held again. An ask that still waits, or was answered, keeps
+  its key: a lift never asks twice for it. While the tree is held its waiting ask's deadline does not run out — the
+  lift moves it by the time held; one that closed meanwhile is asked again after the lift. No cap. The epoch is in the
+  ask's key only, never in the step's own: checkpoints, replays and cassettes of the step are as before.
+- **A build that asks other fields** — a re-entry whose missing fields differ from the newest ask's (a build that
+  changed the node) opens a fresh ask under the next key at once, never a refused re-entry; an answer given for the
+  other fields stays with its own pause.
 - **Deploys** — `agboss check --against` treats a node that may rest at an ask like any resting point: the new build must
   still read the field, as a DTO that accepts what the old one did (`resume.incompatible-answer`).
 

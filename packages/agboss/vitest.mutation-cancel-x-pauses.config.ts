@@ -24,6 +24,7 @@ export default defineConfig({
       "tests/channels/pause-step{,-key,-deadline,-working-time}.test.ts",
       // #1571: a later pause of a step that took an earlier one's resume waits at its own interrupt
       "tests/app/missing-input-ask.test.ts",
+      "tests/channels/pause-step-interrupts.test.ts",
     ],
   },
 });
