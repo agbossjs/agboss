@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { actionReadingOf } from "../../src/pii/action-reading.js";
+import { readingPoliciesNow, withModelReading } from "../../src/pii/model-boundary.js";
 import { placeholderReadingOf } from "../../src/pii/placeholder-reading.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { PiiError } from "../../src/core/error-families/guardrail-errors.js";
@@ -45,6 +46,9 @@ describe("#1713: an action's reading", () => {
 
     if (reading === undefined)
       throw new Error("a run with unknown sensitive context values reads through no reading");
+    // the set it reads through says it masks: never an empty one, which a caller would skip
+    const policies = withModelReading(reading, () => Promise.resolve(readingPoliciesNow()));
+    expect((await policies)?.isEmpty).toBe(false);
     const refused = await reading(["hello"]).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(PiiError.Refused);
     expect(refused).toMatchObject({
