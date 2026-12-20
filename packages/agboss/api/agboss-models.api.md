@@ -29,12 +29,12 @@ export interface AnthropicDriverOptions {
 }
 
 // @public
-export type AwsAuth = {
+export type AwsAuth = ({
     readonly kind: "iam";
     readonly roleArn?: TextSetting;
     readonly externalId?: TextSetting;
     readonly roleSessionName?: TextSetting;
-} | {
+} & MetadataTimeoutOption & ExchangeTimeoutOption) | {
     readonly kind: "credentials";
     readonly accessKeyId: SecretRef;
     readonly secretAccessKey: SecretRef;
@@ -58,7 +58,7 @@ export interface AwsCredentialsOptions {
 }
 
 // @public
-export interface AwsIamOptions {
+export interface AwsIamOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
     // (undocumented)
     readonly externalId?: TextSetting;
     // (undocumented)
@@ -71,14 +71,14 @@ export interface AwsIamOptions {
 export type AzureAuth = {
     readonly kind: "api-key";
     readonly apiKey: SecretRef;
-} | {
+} | ({
     readonly kind: "entra-id";
     readonly clientId?: TextSetting;
     readonly tenantId?: TextSetting;
     readonly clientSecret?: SecretRef;
     readonly scope?: TextSetting;
     readonly authorityHost?: TextSetting;
-};
+} & MetadataTimeoutOption & ExchangeTimeoutOption);
 
 // @public (undocumented)
 export const AzureAuth: {
@@ -90,7 +90,7 @@ export const AzureAuth: {
 export type AzureEndpointMode = "deployments" | "v1" | "foundry";
 
 // @public
-export interface AzureEntraOptions {
+export interface AzureEntraOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
     // (undocumented)
     readonly authorityHost?: TextSetting;
     // (undocumented)
@@ -338,6 +338,11 @@ export type EmbeddingTask = "query" | "document";
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 // @public
+export interface ExchangeTimeoutOption {
+    readonly exchangeTimeout?: Milliseconds;
+}
+
+// @public
 export interface ExponentialCircuitBreakerOptions {
     // (undocumented)
     readonly failureThreshold: number;
@@ -391,16 +396,16 @@ export interface FixedRetryOptions {
 }
 
 // @public
-export type GcpAuth = {
+export type GcpAuth = ({
     readonly kind: "service-account";
     readonly credentials: SecretRef;
     readonly tokenUrl?: TextSetting;
     readonly scopes?: readonly string[];
-} | {
+} & ExchangeTimeoutOption) | ({
     readonly kind: "workload-identity";
     readonly serviceAccountEmail?: TextSetting;
     readonly scopes?: readonly string[];
-};
+} & MetadataTimeoutOption);
 
 // @public (undocumented)
 export const GcpAuth: {
@@ -409,7 +414,7 @@ export const GcpAuth: {
 };
 
 // @public
-export interface GcpServiceAccountOptions {
+export interface GcpServiceAccountOptions extends ExchangeTimeoutOption {
     // (undocumented)
     readonly scopes?: readonly string[];
     // (undocumented)
@@ -417,7 +422,7 @@ export interface GcpServiceAccountOptions {
 }
 
 // @public
-export interface GcpWorkloadIdentityOptions {
+export interface GcpWorkloadIdentityOptions extends MetadataTimeoutOption {
     // (undocumented)
     readonly scopes?: readonly string[];
     // (undocumented)
@@ -462,6 +467,11 @@ export type MaxTokens = number;
 export interface MessageErrorOptions extends AGBossErrorOptions {
     // (undocumented)
     readonly message: string;
+}
+
+// @public
+export interface MetadataTimeoutOption {
+    readonly metadataTimeout?: Milliseconds;
 }
 
 // @public

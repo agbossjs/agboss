@@ -9,6 +9,8 @@ import { AzureEmbeddingsHandler } from "../../../src/models/azure/azure-embeddin
 import { AzureTransport } from "../../../src/models/azure/azure-transport.js";
 import { transportOf } from "../../../src/models/azure/azure-handler.js";
 import { ENDPOINT, apiError, chatOn, completion, fakeConnection } from "./azure.fixture.js";
+import { AzureAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/index.js";
 
 const tool = (name: string) => ({
   type: "function" as const,
@@ -110,11 +112,18 @@ describe("#1618 AC2: the transport", () => {
     const { connection } = fakeConnection([], { secrets: {}, environment: {} });
 
     expect(
-      transportOf({ auth: "api-key", mode: "deployments", apiVersion: "v" }, connection),
+      transportOf(
+        {
+          auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
+          mode: "deployments",
+          apiVersion: "v",
+        },
+        connection,
+      ),
     ).toBeInstanceOf(AzureTransport);
     expect(
       transportOf(
-        { auth: "entra-id", mode: "deployments", apiVersion: "v" },
+        { auth: AzureAuth.entraId(), mode: "deployments", apiVersion: "v" },
         { ...connection, apiKey: undefined },
       ),
     ).toBeInstanceOf(AzureTransport);
@@ -127,7 +136,7 @@ describe("#1618 AC2: the transport", () => {
       environment: {},
     });
     const transport = transportOf(
-      { auth: "entra-id", mode: "deployments", apiVersion: "v" },
+      { auth: AzureAuth.entraId(), mode: "deployments", apiVersion: "v" },
       connection,
     );
 
@@ -146,7 +155,7 @@ describe("#1618 AC2: the transport", () => {
 
 describe("#1618 AC3: the embeddings handler", () => {
   const protocol = {
-    auth: "api-key",
+    auth: AzureAuth.apiKey(secret("AZURE_OPENAI_API_KEY")),
     mode: "deployments",
     apiVersion: "2025-04-01-preview",
   } as const;

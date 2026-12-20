@@ -550,7 +550,7 @@ describe("#1618 AC2: the drivers keep only what they were given", () => {
 describe("#1618 AC2: the token source of a connection", () => {
   const TOKEN = "https://login.microsoftonline.com/tenant-1/oauth2/v2.0/token";
   const protocol = {
-    auth: "entra-id",
+    auth: AzureAuth.entraId(),
     mode: "deployments",
     apiVersion: "2025-04-01-preview",
   } as const;
@@ -576,6 +576,7 @@ describe("#1618 AC2: the token source of a connection", () => {
         baseUrl: ENDPOINT,
         apiKey: "must-not-be-sent",
         fetch: stub.fetch,
+        send: stub.fetch,
         clock,
         parameters: { clientId: "client-1", tenantId: "tenant-1" },
         secrets: { clientSecret: "s" },

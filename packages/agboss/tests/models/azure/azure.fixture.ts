@@ -35,6 +35,8 @@ export interface Sent {
   readonly method: string | undefined;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Json;
+  /** How the request treats a redirect (`"error"`: it follows none). */
+  readonly redirect: RequestInit["redirect"];
 }
 
 export const usageOf = (fields: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -115,6 +117,7 @@ export function fakeConnection(
       method: init?.method,
       headers: Object.fromEntries(new Headers(init?.headers).entries()),
       body: jsonOf(init?.body),
+      redirect: init?.redirect,
     });
     const reply = replies[Math.min(next, replies.length - 1)];
     next += 1;
@@ -129,6 +132,7 @@ export function fakeConnection(
       baseUrl: ENDPOINT,
       apiKey: "azure-test-key",
       fetch: fetchFake,
+      send: fetchFake,
       ...extra,
     },
   };

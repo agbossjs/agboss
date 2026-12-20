@@ -3,6 +3,7 @@
  * rotating Entra ID token; chat, tools, reasoning models, prompt caching and server-sent events with no
  * OpenAI or Azure SDK.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import {
   AIMessage,
   type AIMessageChunk,
@@ -468,7 +469,7 @@ describe("#1618 AC2: api key and Entra ID", () => {
     expect(sent[0]?.headers["api-key"]).toBeUndefined();
   });
 
-  it("refreshes an expiring token before it ends, without dropping a request", async () => {
+  it("refreshes an expiring token before it ends, behind the requests that still have a valid one", async () => {
     let n = 0;
     const { source, clock, stub } = entraOn(() => `tok${String((n += 1))}`);
     const { connection, sent } = fakeConnection([() => completion({ content: "x" })]);
@@ -476,9 +477,13 @@ describe("#1618 AC2: api key and Entra ID", () => {
 
     await model.invoke([new HumanMessage("a")]);
     await clock.advance(milliseconds(55 * 60_000));
+    // the token in hand still holds: this request uses it, and one exchange runs behind it
     await model.invoke([new HumanMessage("b")]);
+    for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+    await model.invoke([new HumanMessage("c")]);
 
     expect(sent.map((request) => request.headers.authorization)).toEqual([
+      "Bearer tok1",
       "Bearer tok1",
       "Bearer tok2",
     ]);

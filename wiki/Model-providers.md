@@ -437,8 +437,12 @@ deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is 
   prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
   kept as `FinishReason.ContentFilter`. A stream that ends before its usage is an incomplete call, charged what
   it had.
-- **Entra tokens.** A bearer is read for each request and renewed before it ends; a `401` drops it, one new token
-  is exchanged for every request in flight and the call is made again once. An `api-key` is not renewed.
+- **Entra tokens.** A bearer is read for each request and renewed behind the one in hand before it ends; a `401`
+  drops it, one new token is exchanged for every request in flight and the call is made again once. Its requests
+  go over the connection's raw transport, never the model's — they never open the model's breaker. An `api-key`
+  is not renewed; one a header cannot carry is refused naming `AzureAuth.apiKey`, never its value.
+- **Where it goes.** `endpoint` must be `https:` (or `http:` only to `localhost`, `127.0.0.1` or `[::1]`), and a
+  completion follows no redirect: a key or a bearer reaches the endpoint it was meant for and nowhere else.
 
 ### Embeddings (#1519)
 

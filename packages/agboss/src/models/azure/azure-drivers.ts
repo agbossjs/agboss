@@ -109,7 +109,7 @@ export function AzureOpenAIDriver(options: AzureOpenAIDriverOptions): ChatModelD
       auth: auth.kind,
       ...(knownModels === undefined ? {} : { knownModels: [...knownModels] }),
     },
-    createHandler: () => new LazyAzureHandler({ auth: auth.kind, mode, apiVersion, knownModels }),
+    createHandler: () => new LazyAzureHandler({ auth, mode, apiVersion, knownModels }),
     describes: `azure-openai ${describesSetting(endpoint)} (${azure.label}, ${mode})`,
     auth: azure.label,
   });
@@ -135,8 +135,7 @@ export function AzureOpenAIEmbeddingsDriver(
       ...(maxBatchSize === undefined ? {} : { maxBatchSize }),
     },
     ...(knownModels === undefined ? {} : { knownModels: Object.freeze([...knownModels]) }),
-    createHandler: () =>
-      new LazyAzureEmbeddingsHandler({ auth: auth.kind, mode, apiVersion }, knownModels),
+    createHandler: () => new LazyAzureEmbeddingsHandler({ auth, mode, apiVersion }, knownModels),
     describes: `azure-openai-embeddings ${describesSetting(endpoint)} (${azure.label}, ${mode})`,
     auth: azure.label,
   });

@@ -10,4 +10,6 @@ bearer renewed single-flight, and a request refused with `401` retried once on a
 resource's deployment name, so capability checks stay by the canonical name), `v1` and `foundry`. Reasoning models
 take `max_completion_tokens` and `reasoning_effort` and refuse `temperature` at start; Azure's prompt-filter chunk is
 skipped, `content_filter` is the finish reason it means, and cached input tokens are counted exactly.
-`AzureOpenAIEmbeddingsDriver` embeds in the same three modes. No migration.
+`AzureOpenAIEmbeddingsDriver` embeds in the same three modes. Tokens come over the connection's raw transport
+(never the model's retries or breaker); the endpoint must be `https:` (or `http:` to this machine) and no redirect
+is followed; an api key a header cannot carry is refused by name. No migration.

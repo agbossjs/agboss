@@ -1,5 +1,20 @@
 import type { EntraTokenSource } from "../../cloud/azure-entra-auth.js";
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import { errorOfResponse } from "./azure-errors.js";
+
+/**
+ * The headers as the platform takes them. A value it refuses (a line break) would be quoted in its error: the
+ * refusal names none of them, and keeps no cause.
+ */
+function wireHeadersOf(headers: Readonly<Record<string, string>>): Headers {
+  try {
+    return new Headers(headers);
+  } catch {
+    throw new ConfigError.ModelProvider({
+      message: "Azure OpenAI: a request header holds a character a header cannot carry",
+    });
+  }
+}
 
 /** What an Azure transport is made of: the connection's `fetch` and how a request is authenticated. */
 export interface AzureTransportParts {
@@ -49,14 +64,16 @@ export class AzureTransport {
     const token = entra === undefined ? undefined : await entra.token();
     const response = await this.parts.fetch(url, {
       method: "POST",
-      headers: {
+      headers: wireHeadersOf({
         ...this.parts.headers,
         "content-type": "application/json",
         ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
         ...(apiKey === undefined ? {} : { "api-key": apiKey }),
-      },
+      }),
       body,
       signal,
+      // a key or a bearer goes where it was meant for, never on to another host
+      redirect: "error",
     });
     return { response, token };
   }

@@ -1,4 +1,7 @@
+import type { AzureAuth } from "../../cloud/auth-descriptors.js";
 import { EntraTokenSource, type ResolvedEntra } from "../../cloud/azure-entra-auth.js";
+import { headerValueOf } from "../../cloud/credential-fetch.js";
+import { secureEndpointOf } from "../../cloud/secure-endpoint.js";
 import type { BaseChatModel } from "../../langchain-adapter/models.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
@@ -9,16 +12,22 @@ import { deploymentOf } from "./azure-url.js";
 
 /** What an Azure driver tells its handler. */
 export interface AzureProtocol {
-  readonly auth: "api-key" | "entra-id";
+  /** How the driver authenticates: the descriptor, with its timeouts (`AzureAuth.entraId({ metadataTimeout, exchangeTimeout })`). */
+  readonly auth: AzureAuth;
   readonly mode: AzureEndpointMode;
   readonly apiVersion: string;
   readonly knownModels?: readonly string[] | undefined;
 }
 
-/** The Entra settings of a connection, read. */
-function entraOf(connection: ProviderConnection): ResolvedEntra {
+/** The Entra settings of a connection, read, with the descriptor's timeouts. */
+function entraOf(
+  auth: Extract<AzureAuth, { kind: "entra-id" }>,
+  connection: ProviderConnection,
+): ResolvedEntra {
   const { parameters = {}, secrets = {} } = connection;
   return {
+    metadataTimeout: auth.metadataTimeout,
+    exchangeTimeout: auth.exchangeTimeout,
     clientId: parameters.clientId,
     tenantId: parameters.tenantId,
     scope: parameters.scope,
@@ -32,18 +41,23 @@ export function transportOf(
   protocol: AzureProtocol,
   connection: ProviderConnection,
 ): AzureTransport {
+  const { auth } = protocol;
+  // the endpoint the key or the bearer goes to: https, or http only to this machine
+  secureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`);
   const entra =
-    protocol.auth === "entra-id"
+    auth.kind === "entra-id"
       ? new EntraTokenSource({
-          entra: entraOf(connection),
+          entra: entraOf(auth, connection),
           environment: connection.environment ?? {},
-          fetch: connection.fetch,
+          // the raw transport: token requests have their own timeouts, never the model's retries or breaker
+          fetch: connection.send,
           clock: connection.clock,
         })
       : undefined;
   return new AzureTransport({
     fetch: connection.fetch,
-    apiKey: protocol.auth === "api-key" ? connection.apiKey : undefined,
+    apiKey:
+      auth.kind === "api-key" ? headerValueOf(connection.apiKey, "AzureAuth.apiKey") : undefined,
     entra,
     headers: connection.headers,
   });
