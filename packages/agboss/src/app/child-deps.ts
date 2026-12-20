@@ -6,7 +6,7 @@ import { childrenFirst } from "../flow/analyse/child-workflow.js";
 import type { GraphDeps } from "../graph/deps.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import type { AnyTool } from "../tools/index.js";
-import { missingInputValueOf } from "../flow/runtime/missing-input-answer.js";
+import { missingInputsValueOf } from "../flow/runtime/missing-input-answer.js";
 import type { DtoClass } from "../dto/types.js";
 
 /**
@@ -95,8 +95,8 @@ export function treeQuestionAnswersOf(
     for (const node of of.graph.nodes.values()) {
       const child =
         node.kind === ComponentKind.Workflow ? of.childDepsOf?.(node.component) : undefined;
-      const found = child === undefined ? undefined : find(child, at, seen);
-      if (found !== undefined) return found;
+      const inChild = child === undefined ? undefined : find(child, at, seen);
+      if (inChild !== undefined) return inChild;
     }
     return undefined;
   };
@@ -105,28 +105,35 @@ export function treeQuestionAnswersOf(
 
 /**
  * The validator of a missing input's answer (#1571) in the workflow's tree, by the workflow and node it waits in and
- * the field: the answer is validated as the field's live shape in the running build, never one stored with the pause.
+ * the fields the ask names: the answer `{ [field]: value }` is validated as the fields' live shapes in the running
+ * build, never one stored with the pause; `undefined` when the node or one of its fields is not in this build.
  */
 export function treeMissingInputAnswersOf(
   deps: GraphDeps<string>,
-): (workflow: string, node: string, field: string) => ((decision: unknown) => unknown) | undefined {
+): (
+  workflow: string,
+  node: string,
+  fields: readonly string[],
+) => ((decision: unknown) => unknown) | undefined {
   const find = (
     of: GraphDeps<string>,
-    at: { readonly workflow: string; readonly node: string; readonly field: string },
+    at: { readonly workflow: string; readonly node: string; readonly fields: readonly string[] },
     seen: Set<Class>,
   ): ((decision: unknown) => unknown) | undefined => {
     if (seen.has(of.graph.type)) return undefined;
     seen.add(of.graph.type);
     const own = of.config.name === at.workflow ? of.graph.nodes.get(at.node) : undefined;
-    const field = own?.fields.find((one) => one.name === at.field);
-    if (field !== undefined) return (decision) => missingInputValueOf(field.shape, decision);
+    const found = at.fields.flatMap((name) => own?.fields.find((one) => one.name === name) ?? []);
+    // every field the ask names is the node's: its answer is validated as their live shapes
+    if (found.length > 0 && found.length === at.fields.length)
+      return (decision) => missingInputsValueOf(found, decision);
     for (const node of of.graph.nodes.values()) {
       const child =
         node.kind === ComponentKind.Workflow ? of.childDepsOf?.(node.component) : undefined;
-      const found = child === undefined ? undefined : find(child, at, seen);
-      if (found !== undefined) return found;
+      const inChild = child === undefined ? undefined : find(child, at, seen);
+      if (inChild !== undefined) return inChild;
     }
     return undefined;
   };
-  return (workflow, node, field) => find(deps, { workflow, node, field }, new Set());
+  return (workflow, node, fields) => find(deps, { workflow, node, fields }, new Set());
 }

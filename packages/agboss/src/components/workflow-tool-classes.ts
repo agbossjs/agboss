@@ -26,7 +26,9 @@ export function toolClassesOf(
   // the ask for a missing input (#1571) is a pause target the workflow's channels serve, like a question role
   const asked = ask.enabled ? [HoldMissingInputTask] : [];
   const questions = [...new Set([...questionRolesOf(graph), ...(tools.asked ?? []), ...asked])];
-  return { ...tools, questions, ...(ask.enabled ? { askMissingInput: ask } : {}) };
+  // an ask that is off is kept only to tell why (`[ask.channel-ignored]`, `agboss describe`)
+  const isTold = ask.enabled || (ask.channelIgnoredAt?.length ?? 0) > 0;
+  return { ...tools, questions, ...(isTold ? { askMissingInput: ask } : {}) };
 }
 
 /** `@Workflow({ holdPolicy })` of the workflow, read over the application's: whether a missing input is asked for (#1571). */

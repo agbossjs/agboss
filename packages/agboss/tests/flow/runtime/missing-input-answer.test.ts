@@ -9,7 +9,10 @@ import { HOLD_MISSING_INPUT_TARGET } from "../../../src/channels/hold-targets.js
 import { ValidationError } from "../../../src/core/error-families/effect-errors.js";
 import { Integer, Text } from "../../../src/dto/decorators.js";
 import { historyOf, listOf, optional } from "../../../src/flow/dto-wrappers.js";
-import { missingInputValueOf } from "../../../src/flow/runtime/missing-input-answer.js";
+import {
+  missingInputsValueOf,
+  missingInputValueOf,
+} from "../../../src/flow/runtime/missing-input-answer.js";
 
 class AmountDto {
   @Integer({ prompt: "an amount", min: 0 })
@@ -75,8 +78,61 @@ describe("#1571 AC2: the answer is the field's own value", () => {
   });
 });
 
-describe("#1571 AC2: app.resume validates the ask's answer against the live field", () => {
-  const pause = (field: unknown) =>
+describe("#1571 HIGH 1: the answer names every missing field, each validated as its live shape", () => {
+  const fields = [
+    { name: "limit", shape: AmountDto },
+    { name: "notes", shape: listOf(NoteDto) },
+  ];
+
+  it("every field answered and valid: the values by field", () => {
+    expect(
+      missingInputsValueOf(fields, { limit: { amount: 4 }, notes: [{ note: "a" }] }),
+    ).toMatchObject({ limit: { amount: 4 }, notes: [{ note: "a" }] });
+  });
+
+  it("not an object keyed by field is refused at its root", () => {
+    for (const bad of [undefined, null, [], "x", 3])
+      expect(() => missingInputsValueOf(fields, bad)).toThrow(
+        "invalid the answer to the missing inputs: (root): must be an object keyed by the missing fields",
+      );
+  });
+
+  it("every issue at once, under its field: a field missing, one invalid, one that is no missing field", () => {
+    let caught: unknown;
+    try {
+      missingInputsValueOf(fields, { limit: { amount: -1 }, other: 1 });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ValidationError.DtoInvalid);
+    expect((caught as ValidationError.DtoInvalid).issues).toEqual([
+      { path: "other", reason: "is no missing field of the node" },
+      { path: "limit.amount", reason: expect.any(String) as string },
+      { path: "notes", reason: "is missing" },
+    ]);
+  });
+
+  it("a field whose whole value is wrong is named by the field itself", () => {
+    expect(() => missingInputsValueOf(fields, { limit: { amount: 1 }, notes: {} })).toThrow(
+      "notes: must be a list",
+    );
+  });
+
+  it("an error that is no DTO's is not swallowed", () => {
+    const throwing = {
+      name: "boom",
+      get shape(): never {
+        throw new RangeError("not a validation");
+      },
+    };
+
+    expect(() => missingInputsValueOf([throwing as never], { boom: 1 })).toThrow(RangeError);
+  });
+});
+
+describe("#1571 AC2: app.resume validates the ask's answer against the live fields", () => {
+  const pause = (fields: unknown) =>
     ({
       pauseId: "p1",
       target: HOLD_MISSING_INPUT_TARGET,
@@ -84,28 +140,36 @@ describe("#1571 AC2: app.resume validates the ask's answer against the live fiel
       workflow: "wf",
       nodeId: "pay-action",
       step: "pay-action",
-      input: { field },
+      input: { fields },
     }) as never;
   const tools = (): never => {
     throw new Error("no tools");
   };
+  const asked: (readonly string[])[] = [];
   const checks = {
     tools,
-    missingInputs: (workflow: string, node: string, field: string) =>
-      workflow === "wf" && node === "pay-action" && field === "limit"
-        ? (decision: unknown) => missingInputValueOf(AmountDto, decision)
-        : undefined,
+    missingInputs: (workflow: string, node: string, names: readonly string[]) => {
+      asked.push(names);
+      return workflow === "wf" && node === "pay-action" && names.join() === "limit"
+        ? (decision: unknown) =>
+            missingInputsValueOf([{ name: "limit", shape: AmountDto }], decision)
+        : undefined;
+    },
   };
 
   it("a decision that fits is accepted; one that does not is DtoInvalid, before anything is recorded", () => {
-    const validate = answerValidatorOf(pause("limit"), checks);
+    const validate = answerValidatorOf(pause(["limit"]), checks);
 
-    expect(validate({ amount: 4 })).toMatchObject({ amount: 4 });
-    expect(() => validate({ amount: -1 })).toThrow(ValidationError.DtoInvalid);
+    expect(validate({ limit: { amount: 4 } })).toMatchObject({ limit: { amount: 4 } });
+    expect(() => validate({ limit: { amount: -1 } })).toThrow(ValidationError.DtoInvalid);
+    expect(asked.at(-1)).toEqual(["limit"]);
   });
 
-  it("a pause of a field the tree does not have is no pause of this build", () => {
-    expect(() => answerValidatorOf(pause("gone"), checks)).toThrow(/has no such input/);
-    expect(() => answerValidatorOf(pause(7), checks)).toThrow(/has no such input/);
+  it("a pause of fields the tree does not have, or no list of names, is no pause of this build", () => {
+    asked.length = 0;
+    expect(() => answerValidatorOf(pause(["gone"]), checks)).toThrow(/has no such input/);
+    expect(() => answerValidatorOf(pause("limit"), checks)).toThrow(/has no such input/);
+    expect(() => answerValidatorOf(pause(["limit", 7]), checks)).toThrow(/has no such input/);
+    expect(asked).toEqual([["gone"]]);
   });
 });

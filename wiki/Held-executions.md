@@ -162,26 +162,50 @@ export const holdPolicy: HoldPolicy = {
 };
 ```
 
-- **`ask`** — `true`, `false` or `{ enabled, channel, assignees, timeout }`, merged field by field (a workflow over its
-  application); `ask: false` turns an inherited ask off. A `channel` is required (`[hold-policy.invalid-channel]`): a
-  listed `@Channel({ target: HoldMissingInputTask })`. `timeout` is at least `seconds(1)`
-  (`[hold-policy.invalid-duration]`); default `hours(24)`. Off by default.
-- **The pause** — before the step runs, so no model was called and no effect happened, one durable pause of
-  `HoldMissingInputTask` per missing field, in the node's declaration order, recorded under the step key
-  `<step key>:missing-input:<field>` before the channel is asked. A takeover, a resume or a lift finds the same pause: the
-  channel is never asked twice for one field of one visit. The pause tells ids only — `workflow`, `node`, `field`, `slot`,
-  `dtoName`, `producers` — never a value of the run. No store schema changes.
-- **The answer** — through `app.resume({ pauseId, decision }, { actor })`, `agboss pauses answer` or a channel's reply, as
-  any pause. `decision` is the field's own value, validated against the node's field in the running build (never a schema
-  stored with the pause): a DTO, a `listOf(…)` (a polymorphic list's items told apart by their strict schema), or the
-  current value of a `historyOf(…)`. A value that does not fit is `ValidationError.DtoInvalid` and the pause stays
-  pending, so the respondent can try again. The answer is masked by the workflow's PII policies like every pause answer,
-  and who gave it is in `ExecutionRecord.pauses`.
-- **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`) for this node and
-  the nodes after it, also where the visit writes nothing itself.
+- **`ask`** — `true`, `false` or `{ enabled, channel, assignees, timeout }`, merged field by field, the more specific
+  level winning (a workflow over its application). `ask: false` is `{ enabled: false }` and turns an inherited ask off; a
+  level that names a `channel` turns the ask on at that level (an application's `ask: false` under a workflow's
+  `{ channel }` is on). A level that says both `enabled: false` and a `channel` is off — off wins — and the assembly warns
+  `[ask.channel-ignored]` (an error under `language: { warnings: error }`). A `channel` is required
+  (`[hold-policy.invalid-channel]`): a listed `@Channel({ target: HoldMissingInputTask })`. `timeout` is at least
+  `seconds(1)` (`[hold-policy.invalid-duration]`); default `hours(24)`. Off by default. `agboss describe` prints the
+  resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees desk-leads · timeout 30 min`,
+  or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`.
+- **The pause** — before the step runs, so no model was called and no effect happened, **one** durable pause of
+  `HoldMissingInputTask` for the visit that names every missing field, in the node's declaration order, recorded under
+  the visit's ask key `<step key>:missing-input` before the channel is asked. A takeover, a resume or a lift finds the
+  same pause: the channel is never asked twice in one ask. The pause tells ids only — `workflow`, `node`, `fields` (the
+  missing field names) and `expected` (each field's `slot`, `dtoName` and the `producers` the analysis expected) — never
+  a value of the run. Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
+  rest otherwise — the build that adds the missing producer edge, the obvious fix — still takes the answer. A build
+  whose node lacks other fields asks another question (`pause.step-key-mismatch`). The lease is checked right before the
+  ask is opened and again right before its channel is asked: a holder past its lease asks nobody. No store schema
+  changes.
+- **The answer** — through `app.resume({ pauseId, decision }, { actor })`, `agboss pauses answer`, a channel's reply or
+  its poll, as any pause. `decision` is an object keyed by the missing fields, `{ [field]: value }`, each value the
+  field's own, validated against the node's field in the running build (never a schema stored with the pause): a DTO, a
+  `listOf(…)` (a polymorphic list's items told apart by their strict schema), or the current value of a `historyOf(…)`.
+  Every field must be answered and nothing else named; every issue is reported at once, under its field
+  (`order.amount: …`, `note: is missing`, `extra: is no missing field of the node`) as `ValidationError.DtoInvalid`, and
+  the pause stays pending, so the respondent can try again. The answer is masked by the workflow's PII policies like every
+  pause answer, and who gave it is in `ExecutionRecord.pauses`.
+- **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`, value id
+  `ask:agboss-hold-missing-input@<node>:<visit>/<slot>`) for this node and the nodes after it, also where the visit
+  writes nothing itself. `Metadata.of(value)` names `HoldMissingInputTask` as what made it, so a value built from it keeps
+  it as a parent. What the visit spent reading the replies is added to its own spend.
+- **What is checked** — the asked value skips the missing producer's output guardrails and judges: no producer ran. The
+  consumer's input guardrails, its PII policies and every check of the node itself still apply to it.
+- **Where it never asks** — a launch's copies and per-item runs never ask: their inputs come from the launch, so a
+  missing one there holds the tree as without an `ask`.
 - **Not answered** — a pause that expires holds the tree for `required-input-missing` and escalates, exactly as without
-  an `ask`; nothing fails and nothing is undone. A channel that cannot be asked holds it the same way. A lift later
-  continues the held visit with the pause as it is (an expired pause is not asked again).
+  an `ask`; nothing fails and nothing is undone. A channel that cannot be asked holds it the same way. The expired pause
+  stays `Expired` for the audit: a late answer to it is refused (`PauseError.Closed`) and never applied.
+- **A lift starts a new ask** — each explicit lift (`app.liftHold`, `agboss holds lift`, the control API — never the hold
+  policy's own lift) is a new epoch of the ask: the lifted visit opens a fresh pause under `<step key>:missing-input@<n>`,
+  `n` the tree's explicit lifts so far, with an id of its own, so its channel is told again. An ask that still waits, or
+  was answered, keeps its key: a lift never asks twice for it. While the tree is held its waiting ask's deadline does not
+  run out — the lift moves it by the time held; one that closed meanwhile is asked again after the lift. No cap. The
+  epoch is in the ask's key only, never in the step's own: checkpoints, replays and cassettes of the step are as before.
 - **Deploys** — `agboss check --against` treats a node that may rest at an ask like any resting point: the new build must
   still read the field, as a DTO that accepts what the old one did (`resume.incompatible-answer`).
 

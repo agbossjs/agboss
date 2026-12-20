@@ -22,6 +22,8 @@ export default defineConfig({
       "tests/channels/cancel-x-pause-errors.test.ts",
       "tests/flow/pause-open-units.test.ts",
       "tests/channels/pause-step{,-key,-deadline,-working-time}.test.ts",
+      // #1571: a later pause of a step that took an earlier one's resume waits at its own interrupt
+      "tests/app/missing-input-ask.test.ts",
     ],
   },
 });

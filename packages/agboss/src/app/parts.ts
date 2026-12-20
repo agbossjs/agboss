@@ -111,13 +111,13 @@ export const judgesFor = (
   return judges === undefined ? {} : { judges };
 };
 
-/** The pause seam (#267 S35): the app's checkpointer, its record of every pause and its notices. */
+/** The pause seam (#267 S35): the app's checkpointer, its record of every pause, its notices, its history (#1571). */
 export const pauseFor = (
   checkpointer: BaseCheckpointSaver,
   pauses: PausedExecutionRepository,
-  answers: PauseAnswerLog,
+  answers: PauseAnswerLog & NonNullable<PauseSeam["history"]>,
   notices?: PauseNotices,
-): PauseSeam => ({ checkpointer, pauses, answers, ...(notices === undefined ? {} : { notices }) });
+): PauseSeam => ({ checkpointer, pauses, answers, history: answers, ...(notices && { notices }) });
 
 /**
  * The workflow's guardrails (#120): each on its own model or `defaults.guardrail.model` (resolved at

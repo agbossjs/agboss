@@ -118,7 +118,7 @@ naming:
   model.duplicate-provider-name name.kind-suffix name.not-kebab-case observer.duplicate-name
   tool.duplicate-name tool.name-invalid tool.name-too-long working-calendar.duplicate-name
 advice:
-  a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
+  ask.channel-ignored a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
   application.in-memory-cost-ledger application.in-memory-execution-history
   application.in-memory-pauses flow.path-too-deep
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries

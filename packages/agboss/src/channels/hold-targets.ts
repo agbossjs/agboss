@@ -93,14 +93,11 @@ export class HoldEscalationNotice {}
 /** The name of the ask's target: what a pause record names as its `target`. */
 export const HOLD_MISSING_INPUT_TARGET = "agboss-hold-missing-input";
 
-/** What the ask tells: where the input is missing and what is expected, never a value of the run. */
-export class HoldMissingInputAskDto {
-  @Text({ prompt: "the workflow whose node lacks a required input" })
-  workflow!: string;
+/** Who is recorded as the producer of a value a person supplied through the ask (its scope record's `producer`). */
+export const HOLD_MISSING_INPUT_PRODUCER = `ask:${HOLD_MISSING_INPUT_TARGET}`;
 
-  @Text({ prompt: "the node id waiting for its required input" })
-  node!: string;
-
+/** One missing field as the ask tells it: what is expected and who was expected to write it — told, never compared. */
+export class HoldMissingInputFieldDto {
   @Text({ prompt: "the input field name on the node" })
   field!: string;
 
@@ -115,11 +112,32 @@ export class HoldMissingInputAskDto {
 }
 
 /**
- * The placeholder answer of the ask: the real answer is validated against the shape of the node's field in the
- * running build (a DTO, a list, a history), so the decision is the value of that field itself.
+ * What the ask tells: where inputs are missing and what is expected, never a value of the run. `workflow`, `node` and
+ * `fields` are the ask's identity — a re-entry, a takeover or a resume on another build finds the same pause by them;
+ * `expected` is told only, so a build that adds a producer edge still takes the answer.
+ */
+export class HoldMissingInputAskDto {
+  @Text({ prompt: "the workflow whose node lacks required inputs" })
+  workflow!: string;
+
+  @Text({ prompt: "the node id waiting for its required inputs" })
+  node!: string;
+
+  @List(Text, { prompt: "the missing input field names on the node, in its declaration order" })
+  fields!: string[];
+
+  @List(HoldMissingInputFieldDto, {
+    prompt: "each missing field: its slot, its shape and its producers",
+  })
+  expected!: HoldMissingInputFieldDto[];
+}
+
+/**
+ * The placeholder answer of the ask: the real answer is an object keyed by the missing fields' names, each value
+ * validated against the shape of that field of the node in the running build (a DTO, a list, a history).
  */
 export class HoldMissingInputSuppliedDto {
-  /** Never set: the answer is the value of the node's field, whatever its shape. */
+  /** Never set: the answer is `{ [field]: value }`, each value the node's field itself, whatever its shape. */
   declare readonly value?: never;
 }
 

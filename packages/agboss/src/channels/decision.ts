@@ -94,13 +94,14 @@ export interface AnswerChecks {
   readonly tools: (name: string) => AnyTool;
   readonly questions?: (workflow: string, node: string) => DtoClass | undefined;
   /**
-   * The validator of a missing input's ask (#1571), by the workflow and node it waits in and the field: the answer is
-   * the field's own value as the running build's shape says; `undefined` when the tree has no such field.
+   * The validator of a missing input's ask (#1571), by the workflow and node it waits in and the fields it names: the
+   * answer is `{ [field]: value }`, each value as the running build's shape of that field says; `undefined` when the
+   * tree has no such node or one of the fields is not its.
    */
   readonly missingInputs?: (
     workflow: string,
     node: string,
-    field: string,
+    fields: readonly string[],
   ) => ((decision: unknown) => unknown) | undefined;
 }
 
@@ -118,10 +119,10 @@ export function answerValidatorOf(
     return (decision) => validDecisionOf(decision, tool);
   }
   if (pause.target === HOLD_MISSING_INPUT_TARGET) {
-    const field = pause.input.field;
+    const { fields } = pause.input;
     const check =
-      typeof field === "string"
-        ? checks.missingInputs?.(pause.workflow, pause.nodeId, field)
+      Array.isArray(fields) && fields.every((field) => typeof field === "string")
+        ? checks.missingInputs?.(pause.workflow, pause.nodeId, fields)
         : undefined;
     if (check === undefined)
       throw new TypeError(`pause ${pause.pauseId}: ${pause.step} has no such input in this tree`);

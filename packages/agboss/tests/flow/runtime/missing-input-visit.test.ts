@@ -1,0 +1,33 @@
+/**
+ * #1571, the visit's side of the ask: what reading the people's replies cost is added to the visit's own spend, and a
+ * visit whose node writes nothing still puts the supplied values into the scope it checkpoints (`keptScope`). The
+ * whole cycle through an application is `tests/app/missing-input-ask.test.ts`.
+ */
+import { describe, expect, it } from "vitest";
+import { keptScope, withAskedUsage } from "../../../src/flow/runtime/missing-input-visit.js";
+import type { UsageRecord } from "../../../src/finops/usage.js";
+
+const usage = (label: string): UsageRecord => ({ label }) as unknown as UsageRecord;
+
+describe("#1571: the visit with what the ask supplied", () => {
+  it("the replies' reading cost is merged after the step's own spend; none leaves the outcome as it is", () => {
+    const outcome = { usage: [usage("step")], value: 1 };
+
+    expect(withAskedUsage(outcome, { state: {} as never, usage: [usage("reply")] })).toEqual({
+      usage: [usage("step"), usage("reply")],
+      value: 1,
+    });
+    expect(withAskedUsage(outcome, { state: {} as never, usage: [] })).toBe(outcome);
+  });
+
+  it("a node that writes nothing keeps the supplied scope; one that writes, or a visit that was asked nothing, is left as it is", () => {
+    const state = { scope: { a: 1 } } as never;
+    const effective = { scope: { a: 1, b: 2 } } as never;
+
+    const nothing: { path: string[]; scope?: unknown } = { path: [] };
+    expect(keptScope(nothing, state, effective)).toEqual({ path: [], scope: { a: 1, b: 2 } });
+    const written = { scope: { c: 3 } };
+    expect(keptScope(written, state, effective)).toBe(written);
+    expect(keptScope(nothing, state, state)).toBe(nothing);
+  });
+});

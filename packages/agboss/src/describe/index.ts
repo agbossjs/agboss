@@ -109,6 +109,7 @@ export type {
   ToolSchemaSnapshot,
   WorkflowSnapshot,
 } from "./snapshot.js";
+export type { DescribedHoldAsk } from "./hold-ask.js";
 export type { JsonSchema } from "../dto/schema.js";
 export type { WorstCase, WorstCaseChild } from "../flow/analyse/worst-case.js";
 export type { TreeBounds } from "./worst-bounds.js";

@@ -1,3 +1,4 @@
+import { HOLD_MISSING_INPUT_PRODUCER, HoldMissingInputTask } from "../../channels/hold-targets.js";
 import { type ValueMetadata } from "../metadata.js";
 import type { RuntimeGraph } from "./graph-model.js";
 import type { ScopeValueRecord } from "./records.js";
@@ -15,9 +16,13 @@ function recordsById(view: ScopeView): ReadonlyMap<string, ScopeValueRecord> {
   );
 }
 
-/** The visit a value was written at: its `valueId` is `<producer>:<visit>/<slot>`. */
+/**
+ * The visit a value was written at: its `valueId` is `<producer>:<visit>/<slot>` — a value a person supplied
+ * (#1571) `<producer>@<node>:<visit>/<slot>`, the node it was asked at after the producer.
+ */
 function visitOf(record: ScopeValueRecord): number {
-  const rest = record.valueId.slice(record.producer.length + 1);
+  const after = record.valueId.slice(record.producer.length);
+  const rest = after.slice(after.startsWith("@") ? after.indexOf(":") + 1 : 1);
   const visit = Number.parseInt(rest, 10);
   return Number.isInteger(visit) ? visit : 1;
 }
@@ -30,7 +35,11 @@ export function metadataOf(
   producer: string,
   index?: number,
 ): ValueMetadata | undefined {
-  const createdBy = graph.nodes.get(producer)?.component;
+  // a value a person supplied for a missing input (#1571) was made by the ask's built-in target
+  const createdBy =
+    producer === HOLD_MISSING_INPUT_PRODUCER
+      ? HoldMissingInputTask
+      : graph.nodes.get(producer)?.component;
   if (createdBy === undefined) return undefined;
   let parents: readonly ValueMetadata[] | undefined;
   const parentsOf = (): readonly ValueMetadata[] => {

@@ -5,7 +5,13 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ApplicationOptions } from "../../src/application/application.js";
-import { resolvedAskMissingInput, type HoldPolicy } from "../../src/application/hold-policy.js";
+import {
+  AskLevel,
+  resolvedAskMissingInput,
+  type HoldPolicy,
+} from "../../src/application/hold-policy.js";
+import { askChannelIgnoredWarnings } from "../../src/application/start-log.js";
+import { describedHoldAskOf, holdAskLine } from "../../src/describe/hold-ask.js";
 import { holdPolicyViolations } from "../../src/flow/analyse/rules/hold-policy-rules.js";
 import {
   Channel,
@@ -79,6 +85,90 @@ describe("#1571: the ask of a workflow, merged field by field", () => {
     expect(
       resolvedAskMissingInput(policy({ channel: OpsChannel, enabled: false }), undefined).enabled,
     ).toBe(false);
+  });
+});
+
+describe("#1571 Q2: a level that names a channel turns the ask on there; the more specific level wins", () => {
+  it("the application says ask: false, the workflow names a channel: on", () => {
+    const ask = resolvedAskMissingInput(policy(false), policy({ channel: OpsChannel }));
+
+    expect(ask).toMatchObject({ enabled: true, channel: OpsChannel });
+    expect(ask.channelIgnoredAt).toBeUndefined();
+  });
+
+  it("the application names a channel, the workflow says ask: false: off — ask: false is { enabled: false }", () => {
+    const flag = resolvedAskMissingInput(policy({ channel: OpsChannel }), policy(false));
+    const object = resolvedAskMissingInput(
+      policy({ channel: OpsChannel }),
+      policy({ enabled: false }),
+    );
+
+    expect(flag).toEqual(object);
+    expect(flag.enabled).toBe(false);
+  });
+
+  it("a level that says enabled: false beside a channel: off wins there, and the level is named", () => {
+    const own = resolvedAskMissingInput(undefined, policy({ channel: OpsChannel, enabled: false }));
+    const inherited = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, enabled: false }),
+      undefined,
+    );
+    // a workflow that turns it on again wins over the application's contradiction
+    const over = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, enabled: false }),
+      policy({ enabled: true }),
+    );
+
+    expect(own).toMatchObject({ enabled: false, channelIgnoredAt: [AskLevel.Workflow] });
+    expect(inherited).toMatchObject({ enabled: false, channelIgnoredAt: [AskLevel.Application] });
+    expect(over).toMatchObject({ enabled: true, channelIgnoredAt: [AskLevel.Application] });
+  });
+
+  it("[ask.channel-ignored] warns once per level: the application's once, a workflow's by its name", () => {
+    const workflowOf = (name: string, holdPolicy: HoldPolicy | undefined) =>
+      ({
+        config: { name },
+        askMissingInput: resolvedAskMissingInput(
+          policy({ channel: OpsChannel, enabled: false }),
+          holdPolicy,
+        ),
+      }) as never;
+
+    const warnings = askChannelIgnoredWarnings([
+      workflowOf("a-workflow", undefined),
+      workflowOf("b-workflow", policy({ channel: OpsChannel, enabled: false })),
+    ]);
+
+    expect(warnings.map((one) => one.code)).toEqual(["ask.channel-ignored", "ask.channel-ignored"]);
+    expect(warnings[0]?.message).toContain("the application's holdPolicy");
+    expect(warnings[1]?.message).toContain("b-workflow: holdPolicy");
+    expect(askChannelIgnoredWarnings([{ askMissingInput: undefined } as never])).toEqual([]);
+  });
+
+  it("agboss describe tells the resolved ask: on with its channel, assignees and wait, off, or ignored", () => {
+    const on = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, assignees: ["ops"], timeout: minutes(30) }),
+      undefined,
+    );
+    const ignored = resolvedAskMissingInput(
+      policy({ channel: OpsChannel, enabled: false }),
+      undefined,
+    );
+
+    expect(describedHoldAskOf(on)).toEqual({
+      enabled: true,
+      channel: "ops-ask-channel",
+      assignees: ["ops"],
+      timeout: minutes(30),
+    });
+    expect(holdAskLine(on)).toBe(
+      "hold ask: on via ops-ask-channel · assignees ops · timeout 30 min",
+    );
+    expect(describedHoldAskOf(undefined)).toEqual({ enabled: false, assignees: [] });
+    expect(holdAskLine(undefined)).toBe("hold ask: off");
+    expect(holdAskLine(ignored)).toBe(
+      "hold ask: off (channel ignored at application: enabled: false)",
+    );
   });
 });
 

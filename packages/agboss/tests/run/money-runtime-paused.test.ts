@@ -101,13 +101,47 @@ describe("#1366: the config of a run and whether it waits", () => {
 
   it("a run with nodes left in its checkpoint waits for a decision", async () => {
     const waiting = setup({ next: ["agent"] });
-    const done = setup({ next: [] });
+    const done = setup({ next: [], tasks: [] });
 
     expect(await isWaiting(waiting.graph, RUN)).toBe(true);
     expect(await isWaiting(done.graph, RUN)).toBe(false);
     expect(waiting.getState).toHaveBeenCalledWith({
       configurable: { tenant_id: "acme", thread_id: "run-1" },
     });
+  });
+});
+
+describe("#1571: a task that took a resume and stopped at a later interrupt of its own", () => {
+  it("is no LangGraph `next` (its resume counts as a write) yet waits; once it wrote a result it does not", async () => {
+    const snapshot = {
+      next: [],
+      tasks: [
+        { id: "t-asked", interrupts: [{ id: "i-1", value: { pauseId: "p-2" } }] },
+        { id: "t-quiet", interrupts: [] },
+      ],
+    };
+    const resumed = setup(snapshot, {
+      "run-1/": tupleOf({}, [
+        ["t-asked", "__resume__", ["p-1"]],
+        ["t-asked", INTERRUPT, 1],
+      ]),
+    });
+    const finished = setup(snapshot, {
+      "run-1/": tupleOf({}, [
+        ["t-asked", "__resume__", ["p-1"]],
+        ["t-asked", "result", 1],
+      ]),
+    });
+
+    expect(
+      await isWaiting({ ...(resumed.graph as object), checkpointer: resumed.saver } as never, RUN),
+    ).toBe(true);
+    expect(
+      await isWaiting(
+        { ...(finished.graph as object), checkpointer: finished.saver } as never,
+        RUN,
+      ),
+    ).toBe(false);
   });
 });
 

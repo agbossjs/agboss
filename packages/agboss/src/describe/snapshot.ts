@@ -1,4 +1,5 @@
 import type { FlowNodeKind } from "../flow/ast.js";
+import { describedHoldAskOf, type DescribedHoldAsk } from "./hold-ask.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { resolveTools, type AssembledWorkflow, type WorkflowServices } from "../workflow.js";
 import type { JsonSchema } from "../dto/schema.js";
@@ -68,6 +69,8 @@ export interface WorkflowSnapshot {
   readonly schemas: SchemasSnapshot;
   /** What a repeat of each tool and action does (#1459): `read-only`, `idempotent` or `at-least-once` with its reason. */
   readonly effects: readonly EffectSnapshot[];
+  /** `holdPolicy["required-input-missing"].ask` as it resolves for this workflow (#1571): on or off, and how. */
+  readonly holdAsk: DescribedHoldAsk;
 }
 
 const toolSchemaOf = (tool: AnyTool, maxResultSize: number): ToolSchemaSnapshot => {
@@ -119,5 +122,6 @@ export function workflowSnapshotOf(
     modelComponents: modelComponentRecordsOf(bundle),
     schemas: schemasOf(bundle, resolveTools(bundle, services)),
     effects: effectsOfGraph(bundle.graph),
+    holdAsk: describedHoldAskOf(bundle.askMissingInput),
   };
 }

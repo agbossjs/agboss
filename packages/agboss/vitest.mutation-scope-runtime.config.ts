@@ -13,6 +13,8 @@ export default defineConfig({
     include: [
       "tests/flow/runtime/{outdating*,slices-*,required-input-hold,history*,thread-scope,metadata,child-outdating,scope-units-1457}.test.ts",
       "tests/flow/variadic-list-of-1288.test.ts",
+      // #1571: a value a person supplied is made by HoldMissingInputTask at its visit
+      "tests/flow/runtime/missing-input-pause.test.ts",
       "tests/flow/context/*.test.ts",
     ],
   },

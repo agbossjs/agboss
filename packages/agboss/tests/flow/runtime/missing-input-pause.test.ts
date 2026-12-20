@@ -1,13 +1,24 @@
 /**
- * #1571 AC1 and AC2, the ask on its own: a node's missing required fields are asked one pause each, in declaration
- * order, under step keys that name the field — a re-entry (a takeover, a resume) finds the same pause and the channel is
- * asked once; an answer is validated as the field's shape before it is recorded and becomes a scope record; an expired
- * pause holds the tree as without an ask; no ask configured is the 0.1.3 hold.
+ * #1571 AC1 and AC2, the ask on its own: a node's missing required fields are asked in one pause that names them all,
+ * under the visit's ask key — a re-entry (a takeover, a resume, a build with another producer edge) finds the same pause
+ * and the channel is asked once; the answer `{ [field]: value }` is validated against the live fields before it is
+ * recorded and becomes scope records; an expired pause holds the tree as without an ask, and a lift starts a new ask
+ * epoch; a holder past its lease asks nobody; no ask configured is the 0.1.3 hold. Outside a graph the pause step stops
+ * at LangGraph's `interrupt()`, which throws `INTERRUPTED` — the end-to-end cycle is `tests/app/missing-input-ask.test.ts`.
  */
 import { describe, expect, it } from "vitest";
 import { ChannelOutcome } from "../../../src/channels/channel-outcome.js";
 import type { ChannelSenderAsk } from "../../../src/channels/channel-sender.js";
-import { HOLD_MISSING_INPUT_TARGET } from "../../../src/channels/hold-targets.js";
+import {
+  HOLD_MISSING_INPUT_PRODUCER,
+  HOLD_MISSING_INPUT_TARGET,
+  HoldMissingInputTask as AskTask,
+} from "../../../src/channels/hold-targets.js";
+import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
+import { EdgeKind, valueWrite } from "../../../src/flow/analyse/flow-graph.js";
+import { metadataOf } from "../../../src/flow/runtime/scope-metadata.js";
+import { StatusTrigger } from "../../../src/turns/status-transition.js";
+import { HOLD_POLICY_ACTOR } from "../../../src/application/hold-policy.js";
 import { ValidationError } from "../../../src/core/error-families/effect-errors.js";
 import { Integer } from "../../../src/dto/decorators.js";
 import type { ResolvedField } from "../../../src/flow/analyse/fields.js";
@@ -57,9 +68,34 @@ const fields = [limit, field("items", listOf(AmountDto)), field("note", AmountDt
 const node = {
   id: "pay-action",
   fields,
-  exits: { cases: new Map(), routes: new Map(), errors: [] },
+  exits: { cases: new Map(), routes: new Map(), errors: [], launches: new Map() },
 };
 const graph = { nodes: new Map([[node.id, node]]) } as unknown as RuntimeGraph;
+/** The next build: a node whose edge writes `limit`'s slot, the obvious fix of a missing input. */
+const producer = {
+  id: "limit-action",
+  fields: [],
+  exits: {
+    next: {
+      from: "limit-action",
+      to: "pay-action",
+      kind: EdgeKind.Next,
+      writes: [valueWrite(AmountDto, false)],
+    },
+    cases: new Map(),
+    routes: new Map(),
+    errors: [],
+    launches: new Map(),
+  },
+};
+const nextBuild = {
+  nodes: new Map<string, unknown>([
+    [node.id, node],
+    [producer.id, producer],
+  ]),
+} as unknown as RuntimeGraph;
+/** What LangGraph's `interrupt()` throws outside a graph: the pause step reached it, the pause waits. */
+const INTERRUPTED = "Called interrupt() outside the context of a graph.";
 const clock = new VirtualClock();
 const answers = {
   savePauseAnswer: (): Promise<void> => Promise.resolve(),
@@ -67,12 +103,26 @@ const answers = {
   findPauseAnswersByTenantIdAndRootExecutionId: (): Promise<[]> => Promise.resolve([]),
 };
 
+/** A thread's history as lifts leave it: `count` operators' rows of `StatusTrigger.LiftHold`, `byPolicy` the hold policy's. */
+const historyOf = (lifts: { count: number; byPolicy: number }) => ({
+  statusHistory: () =>
+    Promise.resolve([
+      ...Array.from({ length: lifts.byPolicy }, () => ({
+        trigger: StatusTrigger.LiftHold,
+        actor: HOLD_POLICY_ACTOR,
+      })),
+      ...Array.from({ length: lifts.count }, () => ({ trigger: StatusTrigger.LiftHold })),
+      { trigger: StatusTrigger.Hold },
+    ] as never),
+});
+
 /** A channel that keeps what it was asked and answers with `outcome` (or waits for a reply). */
 function setup(
   outcome: () => Promise<unknown> = () => Promise.resolve(ChannelOutcome.awaitReply()),
 ) {
   const pauses = new InMemoryPausedExecutionRepository();
   const sent: ChannelSenderAsk[] = [];
+  const lifts = { count: 0, byPolicy: 0 };
   const channel: FlatChannel = {
     name: "ops-ask-channel",
     target: HOLD_MISSING_INPUT_TARGET,
@@ -86,7 +136,7 @@ function setup(
   };
   const ask: MissingInputAsk = {
     policy: { enabled: true, channel: OpsChannel, assignees: ["ops"], timeout: hours(2) },
-    pause: { pauses, answers, checkpointer: undefined as never },
+    pause: { pauses, answers, checkpointer: undefined as never, history: historyOf(lifts) },
     targetOf: () => targetOfChannel(channel),
     clock,
   };
@@ -100,7 +150,7 @@ function setup(
     signal: undefined,
     ...overrides,
   });
-  return { pauses, sent, site };
+  return { pauses, sent, site, lifts };
 }
 
 const allOf = async (pauses: InMemoryPausedExecutionRepository) => {
@@ -111,7 +161,37 @@ const allOf = async (pauses: InMemoryPausedExecutionRepository) => {
   );
 };
 
-describe("#1571 AC1: the ask opens a pause per missing required field", () => {
+const ASK_KEY = `${testFrame().step.idempotencyKey}:missing-input`;
+
+/** Answers every pending pause of the store with `decision`, as `app.resume` records it. */
+async function answered(pauses: InMemoryPausedExecutionRepository, decision: unknown) {
+  for (const pause of await allOf(pauses))
+    if (pause.status === PauseStatus.Pending)
+      await pauses.resolveByTenantIdAndPauseId(
+        pause.tenantId,
+        pause.pauseId,
+        { decision, actor: { id: "alice" } },
+        clock.now(),
+        NO_RECIPIENTS,
+      );
+}
+
+/** Expires every pending pause of the store, as its expiry's worker does. */
+async function expired(pauses: InMemoryPausedExecutionRepository) {
+  for (const pause of await allOf(pauses))
+    if (pause.status === PauseStatus.Pending)
+      await pauses.expireByTenantIdAndPauseId(
+        pause.tenantId,
+        pause.pauseId,
+        {},
+        new Date(clock.now().getTime() + hours(3)),
+        NO_RECIPIENTS,
+      );
+}
+
+const BOTH = { limit: { amount: 5 }, items: [{ amount: 1 }] };
+
+describe("#1571 AC1: the ask opens one pause for every missing required field", () => {
   it("without an ask, the first missing field holds the tree as in 0.1.3, naming the node and the field", async () => {
     const { site } = setup();
 
@@ -135,11 +215,10 @@ describe("#1571 AC1: the ask opens a pause per missing required field", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("the pause is a PII-free ask under a field's step key, for the policy's assignees and wait, never a value", async () => {
+  it("one PII-free pause names both missing fields under the visit's ask key, for the policy's assignees and wait", async () => {
     const { site, pauses, sent } = setup();
 
-    // the channel waits for a reply: the step stops at LangGraph's interrupt()
-    await suppliedInputsOf(site()).catch(() => undefined);
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
 
     const [pause, ...rest] = await allOf(pauses);
     expect(rest).toEqual([]);
@@ -153,76 +232,85 @@ describe("#1571 AC1: the ask opens a pause per missing required field", () => {
       input: {
         workflow: testFrame().execution.workflow.name,
         node: "pay-action",
-        field: "limit",
-        slot: "AmountDto",
-        dtoName: "AmountDto",
-        producers: [],
+        fields: ["limit", "items"],
+        expected: [
+          { field: "limit", slot: "AmountDto", dtoName: "AmountDto", producers: [] },
+          {
+            field: "items",
+            slot: "list:AmountDto",
+            dtoName: "listOf(AmountDto)",
+            producers: [],
+          },
+        ],
       },
     });
-    expect(pause?.stepKey).toBe(`${testFrame().step.idempotencyKey}:missing-input:limit`);
+    expect(pause?.stepKey).toBe(ASK_KEY);
     expect(pause?.expiresAt?.getTime()).toBe(clock.now().getTime() + hours(2));
     expect(sent).toHaveLength(1);
     expect(sent[0]?.input).toEqual(pause?.input);
   });
 });
 
-describe("#1571 AC2: an answer is the field's value, and a re-entry never asks twice", () => {
-  it("fields are asked in declaration order; a takeover re-enters, finds the pause and asks nobody again", async () => {
+describe("#1571 AC2: the answer gives every field's value, and a re-entry never asks twice", () => {
+  it("a takeover re-enters, finds the pause and asks nobody again", async () => {
     const { site, pauses, sent } = setup();
-    await suppliedInputsOf(site()).catch(() => undefined);
-    const [first] = await allOf(pauses);
-    await pauses.resolveByTenantIdAndPauseId(
-      first?.tenantId ?? "",
-      first?.pauseId ?? "",
-      { decision: { amount: 5 }, actor: { id: "alice" } },
-      clock.now(),
-      NO_RECIPIENTS,
-    );
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
 
-    // a second instance enters the visit again: `limit` is answered, `items` is asked next — once
-    await suppliedInputsOf(site()).catch(() => undefined);
-    await suppliedInputsOf(site()).catch(() => undefined);
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
 
-    const all = await allOf(pauses);
-    expect(all.map((one) => one.input.field).sort()).toEqual(["items", "limit"]);
-    expect(sent.map((one) => (one.input as { field: string }).field)).toEqual(["limit", "items"]);
-    expect(all.find((one) => one.input.field === "limit")).toMatchObject({
-      status: PauseStatus.Taken,
-      answer: { decision: { amount: 5 } },
-    });
+    expect(await allOf(pauses)).toHaveLength(1);
+    expect(sent).toHaveLength(1);
   });
 
-  it("every answer given gives scope records of the field's slot, produced by the ask, and who answered is kept", async () => {
-    const decisions: Record<string, unknown> = { limit: { amount: 5 }, items: [{ amount: 1 }] };
-    const { site, pauses } = setup(() => Promise.resolve(ChannelOutcome.awaitReply()));
-    // each field is answered at once by its own pause: the resume's record, then the visit again
-    for (let round = 0; round < 2; round += 1) {
-      await suppliedInputsOf(site()).catch(() => undefined);
-      for (const pause of await allOf(pauses))
-        if (pause.status === PauseStatus.Pending)
-          await pauses.resolveByTenantIdAndPauseId(
-            pause.tenantId,
-            pause.pauseId,
-            { decision: decisions[String(pause.input.field)], actor: { id: "alice" } },
-            clock.now(),
-            NO_RECIPIENTS,
-          );
-    }
+  it("the answer gives a scope record per field, produced by the ask, its value id naming the node", async () => {
+    const { site, pauses, sent } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await answered(pauses, BOTH);
 
     const supplied = await suppliedInputsOf(site());
 
     expect(Object.keys(supplied.scope).sort()).toEqual(["AmountDto", "list:AmountDto"]);
-    expect(supplied.scope.AmountDto).toMatchObject({
+    const visit = testFrame().step.visitNumber;
+    expect(supplied.scope.AmountDto).toEqual({
+      valueId: `${HOLD_MISSING_INPUT_PRODUCER}@pay-action:${String(visit)}/AmountDto`,
       slot: "AmountDto",
       producer: ASK_PRODUCER,
       value: { amount: 5 },
       builtFrom: [],
     });
     expect(supplied.scope["list:AmountDto"]).toMatchObject({ value: [{ amount: 1 }] });
+    expect(supplied.usage).toEqual([]);
+    expect(sent).toHaveLength(1);
+    expect((await allOf(pauses))[0]).toMatchObject({ status: PauseStatus.Taken });
   });
 
-  it("a channel's decided(…) answer that does not fit the field holds the tree and leaves the pause pending", async () => {
-    const { site, pauses } = setup(() => Promise.resolve(ChannelOutcome.decided({ amount: "x" })));
+  it("HIGH 2: an answered ask is taken on a build that adds a producer edge — only its identity is compared", async () => {
+    const { site, pauses } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await answered(pauses, BOTH);
+
+    const supplied = await suppliedInputsOf(site({ graph: nextBuild }));
+
+    expect(supplied.scope.AmountDto).toMatchObject({ value: { amount: 5 } });
+    // what the pause told stays as it was asked: the producers are told, never compared
+    expect((await allOf(pauses))[0]?.input.expected).toMatchObject([{ producers: [] }, {}]);
+  });
+
+  it("a build whose node lacks other fields asks another question: the pause is not reused", async () => {
+    const { site, pauses } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await answered(pauses, BOTH);
+    const fewer = { ...node, fields: [limit] };
+
+    await expect(suppliedInputsOf(site({ node: fewer as never }))).rejects.toThrow(
+      /asks another question/,
+    );
+  });
+
+  it("a channel's decided(…) answer that does not fit holds the tree and leaves the pause pending", async () => {
+    const { site, pauses } = setup(() =>
+      Promise.resolve(ChannelOutcome.decided({ limit: { amount: "x" } })),
+    );
 
     const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
 
@@ -232,28 +320,176 @@ describe("#1571 AC2: an answer is the field's value, and a re-entry never asks t
   });
 
   it("a channel's decided(…) answer that fits goes on at once", async () => {
-    const { site } = setup(() => Promise.resolve(ChannelOutcome.decided({ amount: 2 })));
+    const { site } = setup(() => Promise.resolve(ChannelOutcome.decided({ limit: { amount: 2 } })));
 
     const supplied = await suppliedInputsOf(site({ node: { ...node, fields: [limit] } as never }));
 
     expect(supplied.scope.AmountDto).toMatchObject({ value: { amount: 2 } });
   });
 
-  it("a pause that expired unanswered holds the tree for its field, never fails it", async () => {
-    const { site, pauses } = setup();
-    await suppliedInputsOf(site()).catch(() => undefined);
-    const [pause] = await allOf(pauses);
-    await pauses.expireByTenantIdAndPauseId(
-      pause?.tenantId ?? "",
-      pause?.pauseId ?? "",
-      {},
-      new Date(clock.now().getTime() + hours(3)),
-      NO_RECIPIENTS,
-    );
+  it("a channel that cannot be asked holds the tree", async () => {
+    const { site } = setup(() => Promise.reject(new Error("the desk is down")));
+
+    const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
+
+    expect(held).toBeInstanceOf(RequiredInputMissingError);
+  });
+});
+
+describe("#1571 MEDIUM 3: an expired ask holds the tree; a lift starts a new ask epoch", () => {
+  it("expired, no lift since: the visit finds the same pause and holds the tree for its first field", async () => {
+    const { site, pauses, sent } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await expired(pauses);
 
     const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
 
     expect(held).toBeInstanceOf(HeldStepError);
     expect(held).toMatchObject({ node: "pay-action", field: "limit" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("expired, then lifted: a new pause under the lift's epoch, asked again; the old one stays expired", async () => {
+    const { site, pauses, sent, lifts } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await expired(pauses);
+    lifts.count = 1;
+
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+
+    const all = await allOf(pauses);
+    expect(all.map((one) => [one.stepKey, one.status])).toEqual([
+      [ASK_KEY, PauseStatus.Cancelled],
+      [`${ASK_KEY}@1`, PauseStatus.Pending],
+    ]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.pauseId).toBe(all[1]?.pauseId);
+  });
+
+  it("only an explicit lift starts an epoch: the hold policy's own lifts do not, each operator's does, uncapped", async () => {
+    const { site, pauses, sent, lifts } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await expired(pauses);
+    lifts.byPolicy = 3;
+
+    const held: unknown = await suppliedInputsOf(site()).catch((e: unknown) => e);
+    expect(held).toBeInstanceOf(HeldStepError);
+    for (let lift = 1; lift <= 3; lift += 1) {
+      lifts.count = lift;
+      await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+      await expired(pauses);
+    }
+
+    expect((await allOf(pauses)).map((one) => one.stepKey)).toEqual([
+      ASK_KEY,
+      `${ASK_KEY}@1`,
+      `${ASK_KEY}@2`,
+      `${ASK_KEY}@3`,
+    ]);
+    // each new pause has an id of its own: its channel is told again, never deduplicated
+    expect(new Set(sent.map((one) => one.pauseId)).size).toBe(4);
+  });
+
+  it("a lift while an ask waits (or was answered) keeps that ask: never a second one", async () => {
+    const { site, pauses, sent, lifts } = setup();
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    lifts.count = 2;
+
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    await answered(pauses, BOTH);
+    const supplied = await suppliedInputsOf(site());
+
+    expect(await allOf(pauses)).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(supplied.scope.AmountDto).toMatchObject({ value: { amount: 5 } });
+  });
+
+  it("without a history (a unit runner) no lift is counted: the first key", async () => {
+    const { site, pauses } = setup();
+    const { ask } = site();
+    if (ask === undefined) throw new Error("the setup asks");
+    const { history: _none, ...pause } = ask.pause;
+
+    await expect(suppliedInputsOf(site({ ask: { ...ask, pause } }))).rejects.toThrow(INTERRUPTED);
+
+    expect((await allOf(pauses))[0]?.stepKey).toBe(ASK_KEY);
+  });
+});
+
+describe("#1571 MEDIUM/LOW 4: a holder past its lease asks nobody", () => {
+  const lost = new ExecutionLeaseLostError({
+    message: "the lease is lost",
+    scopeKey: "s",
+  } as never);
+  const frameWith = (assertHeld: () => void) => {
+    const frame = testFrame();
+    return {
+      ...frame,
+      execution: { ...frame.execution, lease: { assertHeld } as never },
+    };
+  };
+
+  it("lost before the ask: refused, no pause opened, nothing sent", async () => {
+    const { site, pauses, sent } = setup();
+
+    await expect(
+      suppliedInputsOf(
+        site({
+          frame: frameWith(() => {
+            throw lost;
+          }),
+        }),
+      ),
+    ).rejects.toBe(lost);
+
+    expect(await allOf(pauses)).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("lost after the pause is opened, right before the send: refused, the pause unsent for the next holder", async () => {
+    const { site, pauses, sent } = setup();
+    let checks = 0;
+    const frame = frameWith(() => {
+      checks += 1;
+      if (checks > 1) throw lost;
+    });
+
+    await expect(suppliedInputsOf(site({ frame }))).rejects.toBe(lost);
+
+    const [pause] = await allOf(pauses);
+    expect(pause).toMatchObject({ status: PauseStatus.Pending, isSent: false });
+    expect(sent).toEqual([]);
+    await expect(suppliedInputsOf(site())).rejects.toThrow(INTERRUPTED);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe("#1571 LOW 5: a supplied value's metadata", () => {
+  it("made by HoldMissingInputTask at its visit; a value built from it keeps it as a parent", () => {
+    const visit = 3;
+    const asked = {
+      valueId: `${HOLD_MISSING_INPUT_PRODUCER}@pay-action:${String(visit)}/AmountDto`,
+      slot: "AmountDto",
+      producer: HOLD_MISSING_INPUT_PRODUCER,
+      value: { amount: 5 },
+      builtFrom: [],
+    };
+    const built = {
+      valueId: "pay-action:3/NoteDto",
+      slot: "NoteDto",
+      producer: "pay-action",
+      value: {},
+      builtFrom: [asked.valueId],
+    };
+    const payGraph = {
+      nodes: new Map([["pay-action", { component: OpsChannel }]]),
+    } as unknown as RuntimeGraph;
+    const view = { scope: { AmountDto: asked, NoteDto: built }, outdatedValues: [] };
+
+    const own = metadataOf(payGraph, view, asked, asked.producer);
+    const child = metadataOf(payGraph, view, built, built.producer);
+
+    expect(own).toMatchObject({ createdBy: AskTask, visitNumber: 3, valueId: asked.valueId });
+    expect(child?.parents.map((parent) => parent.valueId)).toEqual([asked.valueId]);
   });
 });

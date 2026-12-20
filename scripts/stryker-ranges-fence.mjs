@@ -134,7 +134,9 @@ export function holdPolicyShard() {
       "src/application/{hold-policy,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions}.ts",
       "src/flow/analyse/rules/hold-policy{,-ask}-rules.ts",
       // #1571: the ask for a missing required input — its pauses, its answer's shape, its fallback to a hold
-      "src/flow/runtime/missing-input-{pause,answer,visit}.ts",
+      "src/flow/runtime/missing-input-{pause,answer,visit,epoch}.ts",
+      // its resolved form as `agboss describe` tells it
+      "src/describe/hold-ask.ts",
     ],
   };
 }

@@ -13,7 +13,7 @@ import type { StartedBuild } from "../manifest/build-status.js";
 import type { Turn } from "../turns/index.js";
 import { autoLiftRefusalOf, type HoldProbe } from "./hold-auto-lift.js";
 import type { NoticeLease } from "./hold-notices.js";
-import type { HoldPolicy, ResolvedHoldPolicy } from "./hold-policy.js";
+import { HOLD_POLICY_ACTOR, type HoldPolicy, type ResolvedHoldPolicy } from "./hold-policy.js";
 
 /**
  * What the hold policy's look does to one held tree (#1552), besides telling somebody: the automatic lift — proven by
@@ -24,8 +24,8 @@ import type { HoldPolicy, ResolvedHoldPolicy } from "./hold-policy.js";
 
 /** The code a cancel reports for a held tree whose undo cannot run (`ExecutionError.HoldUndoBlocked`). */
 const HOLD_UNDO_BLOCKED = "execution.hold-undo-blocked";
-/** Who the history names for an automatic lift or cancel. */
-export const HOLD_POLICY_ACTOR = "system:hold-policy";
+// who the history names for an automatic lift or cancel: kept beside the policy, where the ask's epoch reads it (#1571)
+export { HOLD_POLICY_ACTOR };
 
 /** What the look does with a held tree, as `agboss.instance.holds.policy_actions` counts it. */
 export enum HoldPolicyAction {

@@ -46,6 +46,11 @@ export interface PauseQuestion {
   readonly step: string;
   /** What it asks, `sensitive` fields masked: the tool call's arguments, or the role's ask. */
   readonly input: Readonly<Record<string, unknown>>;
+  /**
+   * The keys of `input` a re-entry compares (#1571): the ask's stable identity; the rest of `input` is told only, so a
+   * build that tells it otherwise still finds the pause. Absent: all of `input`.
+   */
+  readonly identity?: readonly string[];
   /** The tool call an approval waits on; none for a question. */
   readonly toolCall?: PauseToolCallSummary;
   /**
@@ -251,7 +256,12 @@ export async function pauseStep(site: PauseStepSite, question: PauseQuestion): P
     if (answer !== undefined) return answer;
   }
   site.signal?.throwIfAborted();
-  interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
+  let resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
+  // a resume's value names the pause it answers: one that names another pause was that pause's — an earlier one of
+  // this step that closed without an answer before a lift opened this one (#1571) — so this pause waits at the
+  // step's next interrupt, under an id of its own, until a resume names it
+  while (typeof resumed === "string" && resumed !== pause.pauseId)
+    resumed = interrupt<PauseInterruptValue, unknown>({ pauseId: pause.pauseId });
   // a resume answers a pause through its record, never through the interrupt's value
   throw new TypeError(`pause ${pause.pauseId} was resumed without a recorded decision`);
 }

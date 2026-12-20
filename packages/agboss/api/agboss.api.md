@@ -4527,7 +4527,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5566,17 +5566,25 @@ export enum HoldEscalationStage {
 // @public
 export class HoldMissingInputAskDto {
     // (undocumented)
+    expected: HoldMissingInputFieldDto[];
+    // (undocumented)
+    fields: string[];
+    // (undocumented)
+    node: string;
+    // (undocumented)
+    workflow: string;
+}
+
+// @public
+export class HoldMissingInputFieldDto {
+    // (undocumented)
     dtoName: string;
     // (undocumented)
     field: string;
     // (undocumented)
-    node: string;
-    // (undocumented)
     producers: string[];
     // (undocumented)
     slot: string;
-    // (undocumented)
-    workflow: string;
 }
 
 // @public
@@ -12807,12 +12815,14 @@ export interface ZlibCodecOptions {
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "recommendedCommand".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "reference".
-// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
-// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "node".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "field".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "slot".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "dtoName".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "producers".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "node".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "fields".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "expected".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "id".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "orgId".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "callId".

@@ -29,7 +29,12 @@ export async function isWaiting(
   graph: ExecutionGraph,
   run: { readonly runId: string; readonly tenantId: string },
 ): Promise<boolean> {
-  return (await graph.getState(runConfig(run.runId, run.tenantId))).next.length > 0;
+  const snapshot = await graph.getState(runConfig(run.runId, run.tenantId));
+  if (snapshot.next.length > 0) return true;
+  // a task that took a resume and stopped at a later interrupt of its own (#1571: a lift's new ask after an expired
+  // one) is no `next` of LangGraph's — it counts the resume as a write — yet it waits at that interrupt
+  const finished = await finishedTaskIdsOf(graph.checkpointer, run);
+  return snapshot.tasks.some((task) => task.interrupts.length > 0 && !finished.has(task.id));
 }
 
 /**

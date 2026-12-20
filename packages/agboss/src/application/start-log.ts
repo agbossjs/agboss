@@ -22,6 +22,7 @@ import { a2aCardWarningsOf } from "../a2a/a2a-card-warnings.js";
 import type { ProviderModule } from "../components/container/registrations.js";
 import type { ComponentOptions } from "../components/component-options.js";
 import { unboundedStorageWarnings, type RunTtlDefaults } from "./run-ttl.js";
+import { AskLevel } from "./hold-policy.js";
 
 /**
  * What an application instance logs at start, once (#261): only what the decorators say — no
@@ -162,7 +163,25 @@ export function assemblyWarningsOf(sources: WarningSources): readonly AssemblyWa
     ...inlineFilesOf(sources),
     ...a2aCardWarningsOf(sources),
     ...unboundedStorageWarnings(sources.workflows, sources),
+    ...askChannelIgnoredWarnings(sources.workflows),
   ];
+}
+
+/**
+ * `[ask.channel-ignored]` (#1571, Q2): a level of `holdPolicy["required-input-missing"].ask` that names a `channel`
+ * beside `enabled: false` — off wins at that level, so the channel is never asked. Once per level and workflow.
+ */
+export function askChannelIgnoredWarnings(
+  workflows: readonly AssembledWorkflow[],
+): readonly AssemblyWarning[] {
+  const messages = workflows.flatMap((workflow) =>
+    (workflow.askMissingInput?.channelIgnoredAt ?? []).map((level) =>
+      level === AskLevel.Application
+        ? `the application's holdPolicy["required-input-missing"].ask names a channel and enabled: false — off wins, the channel is ignored (drop one of them)`
+        : `${workflow.config.name}: holdPolicy["required-input-missing"].ask names a channel and enabled: false — off wins, the channel is ignored (drop one of them)`,
+    ),
+  );
+  return [...new Set(messages)].map((message) => ({ code: "ask.channel-ignored", message }));
 }
 
 /** `[application.in-memory-pauses] in-memory pauses: …` — a warning as `app.warnings` lists it. */

@@ -5622,6 +5622,7 @@ export interface WorkflowSnapshot {
     readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
+    readonly holdAsk: DescribedHoldAsk;
     // (undocumented)
     readonly launches: readonly LaunchSnapshot[];
     readonly modelComponents: readonly ComponentRecord[];

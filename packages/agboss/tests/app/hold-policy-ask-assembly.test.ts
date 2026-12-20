@@ -91,6 +91,12 @@ describe("#1571 AC1: the ask is assembled where the policy says", () => {
 
     expect(workflow?.askMissingInput).toMatchObject({ enabled: true, channel: OpsChannel });
     expect(described?.resumeContracts.nodes["ask-asm-action"]?.askMissingInput).toBe(true);
+    expect(described?.holdAsk).toEqual({
+      enabled: true,
+      channel: "ask-asm-ops-channel",
+      assignees: [],
+      timeout: minutes(30),
+    });
   });
 
   it("without a policy it has none, and no node is marked", async () => {
@@ -100,6 +106,7 @@ describe("#1571 AC1: the ask is assembled where the policy says", () => {
 
     expect(workflow?.askMissingInput).toBeUndefined();
     expect(described?.resumeContracts.nodes["ask-asm-action"]?.askMissingInput).toBeUndefined();
+    expect(described?.holdAsk).toEqual({ enabled: false, assignees: [] });
   });
 
   it("the target is named as the pause records name it", () => {

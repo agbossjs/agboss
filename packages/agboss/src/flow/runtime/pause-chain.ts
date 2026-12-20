@@ -76,18 +76,28 @@ function canonicalText(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalText(item)}`).join(",")}}`;
 }
 
+/** The part of an ask a re-entry compares: the keys of its identity, or all of it. */
+const comparedOf = (
+  input: Readonly<Record<string, unknown>>,
+  identity: readonly string[] | undefined,
+): unknown =>
+  identity === undefined ? input : Object.fromEntries(identity.map((key) => [key, input[key]]));
+
 /** Throws unless the pause found by the step's key asks the question the step asks (its kind and its ask). */
 export function assertSameQuestion(
   found: PauseRecord,
   question: {
     readonly kind: PauseKind;
     readonly input: Readonly<Record<string, unknown>>;
+    readonly identity?: readonly string[] | undefined;
     readonly toolCall?: PauseToolCallSummary | undefined;
   },
 ): void {
+  const { identity } = question;
   if (
     found.kind === question.kind &&
-    canonicalText(found.input) === canonicalText(question.input) &&
+    canonicalText(comparedOf(found.input, identity)) ===
+      canonicalText(comparedOf(question.input, identity)) &&
     canonicalText(found.toolCall) === canonicalText(question.toolCall)
   )
     return;

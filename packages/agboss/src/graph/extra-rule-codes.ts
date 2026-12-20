@@ -94,6 +94,8 @@ export type ExtraRuleCode =
   | "hold-policy.ttl-without-undo"
   | "hold-policy.invalid-channel"
   | "hold-policy.invalid-duration"
+  // the ask's warning (#1571): a level that names a channel beside `enabled: false`, reported by `start-log.ts`
+  | "ask.channel-ignored"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode
