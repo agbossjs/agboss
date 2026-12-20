@@ -26,12 +26,13 @@ export function signedAssertion(
   account: ServiceAccount,
   audience: string,
   issuedAt: number,
+  scope: string = CLOUD_PLATFORM_SCOPE,
 ): string {
   // a key with no id has no `kid`: `JSON.stringify` leaves out what is `undefined`
   const header = { alg: "RS256", typ: "JWT", kid: account.keyId };
   const claims = {
     iss: account.clientEmail,
-    scope: CLOUD_PLATFORM_SCOPE,
+    scope,
     aud: audience,
     iat: issuedAt,
     exp: issuedAt + ASSERTION_SECONDS,
@@ -45,6 +46,8 @@ export interface TokenSourceOptions {
   readonly tokenUrl: string;
   readonly fetch: typeof fetch;
   readonly clock?: Clock | undefined;
+  /** The scopes the token is for (#1618), space-separated on the wire; default `cloud-platform`. */
+  readonly scopes?: readonly string[] | undefined;
 }
 
 interface Token {
@@ -98,7 +101,9 @@ export class VertexTokenSource {
   async #exchange(): Promise<Token> {
     const audience = this.#options.tokenUrl;
     const issuedAt = Math.floor(this.#clock.now().getTime() / 1000);
-    const assertion = signedAssertion(this.#account, audience, issuedAt);
+    const scopes = this.#options.scopes;
+    const scope = scopes === undefined || scopes.length === 0 ? undefined : scopes.join(" ");
+    const assertion = signedAssertion(this.#account, audience, issuedAt, scope);
     const response = await this.#options.fetch(audience, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },

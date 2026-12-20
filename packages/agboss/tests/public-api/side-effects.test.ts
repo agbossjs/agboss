@@ -175,6 +175,22 @@ describe("the root entry has no side effects (#195)", () => {
     expect(root.loaded.filter((url) => url.endsWith("/dist/internal.js"))).toEqual([]);
   });
 
+  it("#1618: loads the cloud auth descriptors only — no signer, no credential chain, no token source, no Bedrock or Azure wire", async () => {
+    const root = await importInFreshProcess(fileURLToPath(new URL("index.js", dist)));
+
+    const cloud = root.loaded.filter((url) =>
+      /\/dist\/(?:cloud|models\/(?:bedrock|azure))\//.test(url),
+    );
+    expect(cloud.map((url) => url.split("/dist/")[1])).toEqual(
+      expect.not.arrayContaining([
+        expect.stringMatching(
+          /aws-sigv4|aws-credentials|aws-event-stream|azure-entra|gcp-auth|-handler|-chat-model|-transport|-wire|-embeddings\.js/,
+        ),
+      ]),
+    );
+    expect(root.reads).toEqual([]);
+  });
+
   it("the probe sees modules and env reads: agboss/mcp loads the MCP SDK", async () => {
     const mcp = await importInFreshProcess(fileURLToPath(new URL("mcp/index.js", dist)));
     const reader = join(dir, "reader.mjs");

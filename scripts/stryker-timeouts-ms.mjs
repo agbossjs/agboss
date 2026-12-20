@@ -51,6 +51,7 @@ export const TIMEOUTS_MS = {
   trust: 120_000,
   manifest: 120_000,
   anthropic: 120_000,
+  "cloud-auth": 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
   "dry-run": 120_000,

@@ -1,7 +1,12 @@
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { CircuitBreaker } from "./circuit-breaker.js";
 import { readAsStream } from "./calls/json-as-stream.js";
-import { guardedEventStream, type Idle, type StreamEnd } from "./calls/event-stream-guard.js";
+import {
+  guardedAwsEventStream,
+  guardedEventStream,
+  type Idle,
+  type StreamEnd,
+} from "./calls/event-stream-guard.js";
 import { runModelCall, type ResilienceOptions } from "./calls/attempt-runner.js";
 import type { Attempt, AttemptCarrier, AttemptRun, ProviderFetch } from "./calls/model-call.js";
 import { refusalOfResponse } from "./calls/input-refusal.js";
@@ -20,6 +25,10 @@ export type { ResilienceOptions } from "./calls/attempt-runner.js";
 const isEventStream = (response: Response): boolean =>
   (response.headers.get("content-type") ?? "").includes("text/event-stream");
 
+/** Whether an answer is Bedrock's binary `application/vnd.amazon.eventstream` (#1618). */
+const isBinaryEventStream = (response: Response): boolean =>
+  (response.headers.get("content-type") ?? "").includes("application/vnd.amazon.eventstream");
+
 /** What a streamed call's end means to the breaker (#1005): its success or failure is told at the end. */
 const toldTo =
   (breaker: CircuitBreaker | undefined) =>
@@ -35,11 +44,14 @@ async function streamedAttempt(
   breaker: CircuitBreaker | undefined,
   idle: Idle,
 ): Promise<Attempt<Response>> {
-  const guarded = await guardedEventStream(response, {
+  const watch = {
     settle: toldTo(breaker),
     aborted: () => caller?.aborted === true,
     idle,
-  });
+  };
+  const guarded = isBinaryEventStream(response)
+    ? await guardedAwsEventStream(response, watch)
+    : await guardedEventStream(response, watch);
   if (guarded.failure !== undefined) {
     return { kind: "answered", answer: guarded.response, failure: guarded.failure };
   }
@@ -95,7 +107,7 @@ async function outcomeOf(
   limits: AttemptRun,
   signal: AbortSignal,
 ): Promise<Attempt<Response>> {
-  if (failure === undefined && isEventStream(response)) {
+  if (failure === undefined && (isEventStream(response) || isBinaryEventStream(response))) {
     return await streamedAttempt(response, caller, breaker, {
       clock: limits.clock,
       timeout: limits.timeout,

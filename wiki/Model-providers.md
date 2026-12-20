@@ -265,6 +265,45 @@ export class VertexModelProvider {}
   and is never handed on as a short reply. `modelVersion` is the model the API says it served: a sealed
   `modelSnapshot` ([ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)) holds the reply to it.
 
+### Cloud auth: `AwsAuth`, `AzureAuth`, `GcpAuth` (#1618)
+
+How a cloud driver authenticates is a value of its own, plain frozen data — nothing is loaded, read or signed
+until a call is made, and every `env(…)` and `secret(…)` in it is found by `agboss check`:
+
+| Descriptor | What it is | What `agboss check` asks of the process |
+| --- | --- | --- |
+| `AwsAuth.iam({ roleArn?, externalId?, roleSessionName? })` | the role the workload runs as | nothing: no `AWS_ACCESS_KEY_ID` |
+| `AwsAuth.credentials({ accessKeyId, secretAccessKey, sessionToken? })` | keys held in `secret(…)`s; never looked for on the machine | each secret (`sessionToken` may be `secret.optional`) |
+| `AzureAuth.apiKey(secret("…"))` | an Azure OpenAI key, sent as `api-key` | the secret |
+| `AzureAuth.entraId({ clientId?, tenantId?, clientSecret?, scope?, authorityHost? })` | a Microsoft Entra ID bearer token | `clientSecret` only when given |
+| `GcpAuth.serviceAccount(secret("…"), { tokenUrl?, scopes? })`, `GcpAuth.workloadIdentity({ serviceAccountEmail?, scopes? })` | a service-account key, or the metadata server's identity | the secret, if any |
+
+`AwsAuth.iam()` finds its keys the way the SDKs do, in this order: `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` of the process; EKS Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI` and
+`AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`); IRSA (`AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, one unsigned
+`AssumeRoleWithWebIdentity`); the ECS task role (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`); the EC2 instance
+profile (IMDSv2). A `roleArn` then assumes that role over the keys found (a SigV4-signed STS `AssumeRole`, with
+`externalId` and `roleSessionName`). `AzureAuth.entraId()` is, in this order: a service principal when
+`clientSecret` is given (`client_credentials`); AKS Workload Identity (`AZURE_FEDERATED_TOKEN_FILE`, with
+`AZURE_CLIENT_ID` and `AZURE_TENANT_ID`: the projected token is the client assertion); a managed identity
+(`IDENTITY_ENDPOINT` and `IDENTITY_HEADER` on App Service and Container Apps, else the instance metadata
+service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
+
+- **Renewed before they end.** Temporary keys and tokens are exchanged one at a time for every caller
+  (single-flight), on the runtime clock, five minutes before they expire; a renewal that fails while the keys in
+  hand still hold does not drop the call. A key the service refuses (`ExpiredToken`, a `401`) is dropped and the
+  call is made once more with a new one.
+- **Never anywhere else.** A credential is fetched from the URL a variable names only when it is the identity
+  agent's own address: EKS Pod Identity's `AWS_CONTAINER_CREDENTIALS_FULL_URI` (`169.254.170.23`,
+  `[fd00:ec2::23]`, `127.0.0.1`, `[::1]`, `localhost`) and Azure's `IDENTITY_ENDPOINT` (a loopback or an IPv4
+  link-local address, never a name such as `169.254.1.1.evil.com`). A variable that names another host
+  (`AWS_CONTAINER_CREDENTIALS_FULL_URI=https://evil.example.com`) is refused before a request is made, naming the
+  variable and never the URL. Every other service is at its fixed address — ECS `169.254.170.2`
+  (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` is only a path on it), EC2 and Azure IMDS `169.254.169.254`, Google's
+  `metadata.google.internal` — and a refused exchange names its error code, never a key, a token or a signature.
+- **Through the provider.** Every token and metadata request goes through the provider's own `fetch`: its
+  timeout, retry policy and breaker.
+
 ### Embeddings (#1519)
 
 `ModelKind.Embeddings` is a third kind of provider: texts in, vectors out. Three zero-SDK drivers speak it —

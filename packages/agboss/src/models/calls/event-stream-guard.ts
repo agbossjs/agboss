@@ -1,7 +1,7 @@
-import { timeoutOn, type Clock } from "../../infrastructure/clock.js";
+import { lazyLoad, timeoutOn, type Clock } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { ModelFailure } from "../model-failure.js";
-import { EventScanner, type StreamSignal } from "./event-stream.js";
+import { EventScanner, type SignalScanner, type StreamSignal } from "./event-stream.js";
 
 /**
  * A streamed answer's guard (#1005). Before the response reaches the client it is read up to its
@@ -68,8 +68,8 @@ const asResponse = (source: Response, body: ReadableStream<Uint8Array>): Respons
 /** Reads until the first signal; the bytes read and that signal (`undefined`: the body ended without one). */
 export async function peek(
   reader: Reader,
+  scanner: SignalScanner = new EventScanner(),
 ): Promise<{ readonly read: Uint8Array[]; readonly signal: StreamSignal | undefined }> {
-  const scanner = new EventScanner();
   const read: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -135,8 +135,7 @@ async function readWithin(
 }
 
 /** What reads a guarded body's signals: whether it said it was complete, and the call's fate told once. */
-function trackerOf(watch: Watch | undefined, quiet: Quiet) {
-  const scanner = new EventScanner();
+function trackerOf(watch: Watch | undefined, quiet: Quiet, scanner: SignalScanner) {
   let ended = false;
   let told = false;
   const tell = async (end: StreamEnd): Promise<void> => {
@@ -168,10 +167,11 @@ function replayed(
   reader: Reader,
   read: readonly Uint8Array[],
   watch: Watch | undefined,
+  scanner: SignalScanner,
 ): ReadableStream<Uint8Array> {
   const queue = [...read];
   const quiet: Quiet = { waited: 0 };
-  const track = trackerOf(watch, quiet);
+  const track = trackerOf(watch, quiet, scanner);
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
@@ -226,17 +226,40 @@ export interface Watch {
  * throws (a broken body: the attempt's own failure) and an `EventStreamError` for a body that ended
  * without any content.
  */
-export async function guardedEventStream(response: Response, watch: Watch): Promise<GuardedStream> {
+export async function guardedEventStream(
+  response: Response,
+  watch: Watch,
+  scanners: () => SignalScanner = () => new EventScanner(),
+): Promise<GuardedStream> {
   const body = response.body;
   if (body === null) return { response, watched: false };
   const reader = body.getReader();
-  const { read, signal } = await peek(reader);
+  // one scanner reads the head, a fresh one the whole body again: the bytes read are replayed to the watcher
+  const { read, signal } = await peek(reader, scanners());
   if (signal === undefined) {
     throw new EventStreamError("the stream ended before any content");
   }
   if (signal.kind === "error") {
-    const failed = asResponse(response, replayed(reader, read, undefined));
+    const failed = asResponse(response, replayed(reader, read, undefined, scanners()));
     return { response: failed, failure: signal.failure, watched: false };
   }
-  return { response: asResponse(response, replayed(reader, read, watch)), watched: true };
+  return {
+    response: asResponse(response, replayed(reader, read, watch, scanners())),
+    watched: true,
+  };
+}
+
+/**
+ * The response of an `application/vnd.amazon.eventstream` answer (Bedrock's `ConverseStream`, #1618),
+ * guarded as a server-sent one is: read up to its first content (a `throttlingException` there is a retried
+ * failure, a corrupt frame a thrown one), then watched to its end — a stall past the provider's `timeout`
+ * is a `StreamStalledError`, a run past `maxStreamDuration` a `StreamTooLongError`, and the end told to
+ * `settle` is the stream's `metadata` frame, or a failure.
+ */
+export async function guardedAwsEventStream(
+  response: Response,
+  watch: Watch,
+): Promise<GuardedStream> {
+  const { AwsSignalScanner } = await lazyLoad(import("./aws-event-stream-signals.js"));
+  return await guardedEventStream(response, watch, () => new AwsSignalScanner());
 }

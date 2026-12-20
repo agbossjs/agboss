@@ -127,6 +127,16 @@ export {
   type VertexGeminiDriverOptions,
 } from "./model-drivers.js";
 export {
+  AwsAuth,
+  AzureAuth,
+  GcpAuth,
+  type AwsCredentialsOptions,
+  type AwsIamOptions,
+  type AzureEntraOptions,
+  type GcpServiceAccountOptions,
+  type GcpWorkloadIdentityOptions,
+} from "../cloud/auth-descriptors.js";
+export {
   GeminiEmbeddingsDriver,
   OpenAiCompatibleEmbeddingsDriver,
   VertexGeminiEmbeddingsDriver,
