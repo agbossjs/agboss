@@ -153,6 +153,21 @@ describe("#633: the join's unwind", () => {
     expect(unwind.clock).toBe(CLOCK);
   });
 
+  it("#1713: each undo reads with the run's contexts, key and tokens", async () => {
+    const { site } = siteOf([inLaunch("mine")]);
+    const contexts = { tag: "contexts" };
+    const piiTokens = { "<email:1>": "a@b.c" };
+    const state = { ...site.state, contexts, piiKey: "run-key", piiTokens };
+
+    await unwoundJoin({ ...site, state } as JoinUnwindSite);
+
+    expect(unwindAsked().undoSiteOf(entryOf("x")).run).toStrictEqual({
+      contexts,
+      piiKey: "run-key",
+      piiTokens,
+    });
+  });
+
   it("no compensation parts: the default bound, no marks", async () => {
     const { site } = siteOf([inLaunch("mine")], false);
 

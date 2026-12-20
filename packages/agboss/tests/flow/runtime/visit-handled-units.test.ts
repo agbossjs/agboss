@@ -89,16 +89,24 @@ describe("handledFailure", () => {
     expect(update.usage).toStrictEqual([u("own")]);
   });
 
-  it("a held-back undo action's owed undo is run, with the clock and the deps, instead of the close", async () => {
+  it("a held-back undo action's owed undo is run, with the clock, the deps and the run, instead of the close", async () => {
     vi.mocked(compensationsOfHeldVisit).mockResolvedValue({ compensations: [own], usage: [] });
     vi.mocked(heldEntriesUndone).mockResolvedValue(undefined);
-    const site = siteOf({ isHeldBack: true });
+    const contexts = { tag: "contexts" };
+    const piiTokens = { "<email:1>": "a@b.c" };
+    const state = { compensations: [], contexts, piiKey: "run-key", piiTokens };
+    const site = siteOf({ isHeldBack: true, state });
 
     const update = await handledFailure({}, site);
 
     expect(compensationsOfVisit).not.toHaveBeenCalled();
+    // #1713: the owed undo's model calls read with the run's contexts, key and tokens
     expect(compensationsOfHeldVisit).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ clock: { tag: "clock" }, deps: { tag: "deps" } }),
+      expect.objectContaining({
+        clock: { tag: "clock" },
+        deps: { tag: "deps" },
+        run: { contexts, piiKey: "run-key", piiTokens },
+      }),
     );
     expect(update.compensations).toStrictEqual([reported, own]);
   });
