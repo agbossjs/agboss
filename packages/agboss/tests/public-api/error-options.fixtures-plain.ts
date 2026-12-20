@@ -34,6 +34,7 @@ import { CalibrateBudgetExceeded } from "../../src/eval/calibrate/live-runner.js
 import { EvalDraftNameTakenError } from "../../src/eval/seed/draft-of-run.js";
 import { HoldoutRefusal, HoldoutUnavailableError } from "../../src/eval/holdout/refusal.js";
 import { HoldoutStoreError } from "../../src/eval/holdout/store.js";
+import { DtoFuzzError, GraphFuzzError } from "../../src/testing/fuzz/fuzz-errors.js";
 import { fx } from "./error-options.fx.js";
 
 const message = "it went wrong";
@@ -57,6 +58,11 @@ export const plainFixtures: Readonly<Record<string, object>> = Object.fromEntrie
   fx(AppCloseTimeoutError, { instance: 1, timeout: 5000 }),
   fx(UnsettledWorkError, { inFlight: 2, settleTimeout: 5000, isLoad: true }),
   fx(TestSetupError, { message }),
+  fx(DtoFuzzError, { dto: "OrderDto", constraint: 'field "id": no value', seed: 1 }),
+  fx(GraphFuzzError, {
+    violations: [{ code: "fuzz.uncovered-edges", workflow: "shop-workflow", seed: 1, message }],
+    report: { seed: 1, totalPathsRun: 0, workflows: [], violations: [] },
+  }),
   fx(ModelCallFailedError, { failure: ModelFailure.Timeout, component: "A" }),
   fx(FakeGatewayError, { kind: FakeGatewayErrorKind.Unavailable, message }),
   fx(StoreConformanceError, { problems: ["[store-conformance.empty] nothing"] }),
