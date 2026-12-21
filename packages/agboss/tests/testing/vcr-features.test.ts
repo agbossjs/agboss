@@ -16,8 +16,8 @@ import {
 import { Cassette } from "../../src/testing/vcr-cassette.js";
 import { decideOf } from "../../src/testing/vcr-calls.js";
 import { NO_HASHES } from "../../src/testing/vcr-hashes.js";
-import { staleFeaturesOf } from "../../src/testing/vcr-feature-check.js";
-import { readCassette } from "../../src/testing/vcr-file.js";
+import { changedFeaturesOf, staleFeaturesOf } from "../../src/testing/vcr-feature-check.js";
+import { readCassette, type Interaction } from "../../src/testing/vcr-file.js";
 import { CostSource } from "../../src/finops/usage.js";
 import { usd } from "../../src/units/index.js";
 import { Decision } from "../../src/llm/decisions.js";
@@ -191,5 +191,83 @@ describe("#1703 AC2: `agboss gate check` finds the stale features without a test
     expect(staleFeaturesOf(interactions, [{ featureSets: [tone, intent] }])).toEqual([]);
     expect(staleFeaturesOf(interactions, [{}])).toEqual([]);
     expect(staleFeaturesOf(interactions, [{ featureSets: [] }])).toEqual([]);
+  });
+});
+
+/** A recorded decision over features, as a cassette keeps it: the versions each feature had. */
+const decided = (
+  key: string,
+  request: string,
+  features: Readonly<Record<string, string>>,
+  component?: string,
+): Interaction => ({
+  kind: "decide",
+  key,
+  request,
+  outcome,
+  features,
+  ...(component === undefined ? {} : { component }),
+});
+
+describe("#1703 AC2: the static check of recorded features", () => {
+  const current = defineFeatures({
+    features: {
+      topic: Decision.boolean("Is it a topic?"),
+      angry: Decision.boolean("Is it angry?"),
+    },
+  });
+
+  it("AC2: a decision's own component is named, not the one its key says", () => {
+    const stale = staleFeaturesOf(
+      [decided("judge:j", "r", { angry: "old" }, "named")],
+      [{ featureSets: [current] }],
+    );
+
+    expect(stale).toEqual([{ component: "named", features: ["angry"] }]);
+  });
+
+  it("AC2: a decision without its own component is named by its key, and its features are sorted", () => {
+    const stale = staleFeaturesOf(
+      [decided("judge:j", "r", { topic: "old", angry: "old" })],
+      [{ featureSets: [current] }],
+    );
+
+    expect(stale).toEqual([{ component: "j", features: ["angry", "topic"] }]);
+  });
+
+  it("AC2: the features that changed in a call of the same caller, sorted and once each", () => {
+    const interactions = [
+      decided("judge:j", "r1", { topic: "old", angry: "old" }),
+      decided("judge:j", "r2", { angry: "old" }),
+    ];
+
+    expect(changedFeaturesOf(interactions, "judge:j", "r3", current.hashes)).toEqual([
+      "angry",
+      "topic",
+    ]);
+  });
+
+  it("AC2: a recording that answers this very request leaves nothing changed", () => {
+    const interactions = [
+      decided("judge:j", "r1", { angry: "old" }),
+      decided("judge:j", "r2", { angry: "old" }),
+    ];
+
+    expect(changedFeaturesOf(interactions, "judge:j", "r1", current.hashes)).toEqual([]);
+  });
+
+  it("AC2: another caller's decision, or another kind of call, does not mark this one changed", () => {
+    const interactions: Interaction[] = [
+      decided("judge:other", "r1", { angry: "old" }),
+      {
+        kind: "chat",
+        key: "judge:j",
+        request: "r1",
+        reply: { content: "x" },
+        features: { topic: "old" },
+      },
+    ];
+
+    expect(changedFeaturesOf(interactions, "judge:j", "r2", current.hashes)).toEqual([]);
   });
 });

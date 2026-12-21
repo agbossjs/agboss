@@ -20,6 +20,7 @@ export default defineConfig({
       "tests/flow/runtime/feature-arbiter.test.ts",
       "tests/llm/feature-decide.test.ts",
       "tests/components/feature-sets-assembly.test.ts",
+      "tests/testing/vcr-features.test.ts",
     ],
   },
 });
