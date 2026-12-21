@@ -15,3 +15,6 @@ header-bound secrets checked when read, token files read only when regular, meta
 are the identity agent's own, and the binary `application/vnd.amazon.eventstream` guarded like a server-sent stream —
 corrupt frames, throttles before content, stalls and trickles. No `@aws-sdk/*`, `@azure/*` or Google SDK is installed
 or loaded. No migration.
+A credential service's outage (no answer in time, the network, a 408, 429 or 5xx) fails over to the provider's
+fallback; a renewal storm is prevented (renewals at least min(half a life, a minute) apart, a value expired on
+arrival refused and backed off); credential answers are read within 1 MiB.
