@@ -1462,6 +1462,7 @@ export interface TestFailureOptions {
 
 // @public
 export interface TestFenceOptions {
+    readonly holderInstanceId?: string;
     readonly isLost?: boolean;
     readonly leaseExecutionId?: string;
     readonly renewNowFails?: boolean | Error;
