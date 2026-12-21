@@ -52,6 +52,7 @@ export function mcpServerOf(
   app: AnyTenantApp,
   options: McpEndpointOptions,
   sessionOf: (extra: CallExtra) => McpCaller,
+  trustIncomingTraceContext?: boolean,
 ): McpServer {
   const mcp = new McpServer(
     { name: options.name, version: options.version },
@@ -68,7 +69,13 @@ export function mcpServerOf(
       throw new Error(`Tool not found: ${name}`);
     }
     // the caller's mesh envelope (#398): a loop or a chain too long is refused before it runs
-    const call = { tool: name, meta: _meta, args, peer: session.peer };
+    const call = {
+      tool: name,
+      meta: _meta,
+      args,
+      peer: session.peer,
+      trustIncoming: trustIncomingTraceContext === true,
+    };
     const admission = admitMcpCall(app, call);
     if (!admission.isAdmitted) return admission.refusal;
     const callId = callIdOf(_meta);

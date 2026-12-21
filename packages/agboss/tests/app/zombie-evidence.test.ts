@@ -110,6 +110,8 @@ describe("#501 AC2: a zombie handed over at a step leaves evidence; one that nev
           idempotencyKey: `${rootExecutionId}:release-action:1`,
         },
         observedToken: 2,
+        // the step's span, the hex only (#1611)
+        traceparent: expect.stringMatching(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/u),
       });
       expect(leaseSeen.handOvers).toHaveLength(1);
       expect(leaseSeen.handOvers[0]).toMatchObject({

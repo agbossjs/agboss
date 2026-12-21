@@ -29,6 +29,7 @@ import {
 } from "../../src/flow/runtime/pause.js";
 import { hours, minutes, seconds, type Milliseconds } from "../../src/units/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { runInFrame } from "../../src/flow/context/frame.js";
 import { testFrame } from "../helpers/frame.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { targetOfChannel, type FlatChannel } from "../helpers/pause-target.js";
@@ -505,6 +506,34 @@ describe("#1356: the reference a channel gave its pause", () => {
     expect(
       await sendOnce(channel(ChannelOutcome.decided({ approved: true })), pause, undefined),
     ).toStrictEqual({ decision: { approved: true } });
+  });
+
+  it("#1611: the send is a client span named after the channel, its question held back from the attributes", async () => {
+    const specs: unknown[] = [];
+    const tracing = {
+      span: (_frame: unknown, spec: unknown, work: (handle: unknown) => Promise<unknown>) => {
+        specs.push(spec);
+        return work({});
+      },
+    };
+    const traced = { ...frame, execution: { ...frame.execution, tracing } } as never;
+    const channel = {
+      name: "refund-channel",
+      sender: { send: () => Promise.resolve(ChannelOutcome.awaitReply()) },
+    } as never;
+
+    await runInFrame(traced, () =>
+      sendOnce(channel, { pauseId: "p-1", input: {}, trail: [] } as never, undefined),
+    );
+
+    expect(specs).toStrictEqual([
+      {
+        name: "channel.refund-channel.send",
+        operation: "channel",
+        kind: "client",
+        safeAttributes: { "agboss.channel": "refund-channel" },
+      },
+    ]);
   });
 
   it("of a pause with no channel asks nobody: it waits for its owner", async () => {

@@ -73,6 +73,7 @@ export const TIMEOUTS_MS = {
   "fence-config": 120_000,
   "hold-policy": 120_000,
   logging: 120_000,
+  tracing: 120_000,
   "execution-stream": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,

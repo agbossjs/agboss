@@ -74,6 +74,8 @@ export interface AgentExecutionOptions {
     readonly queuedTurn?: string | undefined;
     readonly replayOf?: string;
     readonly signal?: AbortSignal | undefined;
+    readonly takeover?: TakeoverFacts | undefined;
+    readonly traceOrigin?: TraceOrigin | undefined;
 }
 
 // @public

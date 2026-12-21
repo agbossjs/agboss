@@ -1,3 +1,4 @@
+import { withSpan } from "../tracing/internal-spans.js";
 import { randomBytes } from "node:crypto";
 import { liveSeam } from "./dry-run-registry.js";
 import { inEffectScope } from "./effect-guard.js";
@@ -84,18 +85,27 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
   return callInFrame({ frame, timeout, clock, interruption: signal }, () =>
     inEffectScope("poll", channel.name, () =>
-      polling.poll({
-        pauseId: pause.pauseId,
-        input: pause.input,
-        ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
-        ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
-        askedAt: pause.askedAt,
-        ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
-        attempt: pause.pollAttempts ?? 1,
-        ...(pause.lastPolledAt === undefined ? {} : { lastPolledAt: pause.lastPolledAt }),
-        // the frame's own signal: it aborts at the timeout and at the instance's stop
-        signal: currentFrame()?.execution.signal ?? signal,
-      }),
+      withSpan(
+        {
+          name: `channel.${channel.name}.poll`,
+          operation: "channel",
+          kind: "client",
+          safeAttributes: { "agboss.channel": channel.name },
+        },
+        () =>
+          polling.poll({
+            pauseId: pause.pauseId,
+            input: pause.input,
+            ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
+            ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
+            askedAt: pause.askedAt,
+            ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
+            attempt: pause.pollAttempts ?? 1,
+            ...(pause.lastPolledAt === undefined ? {} : { lastPolledAt: pause.lastPolledAt }),
+            // the frame's own signal: it aborts at the timeout and at the instance's stop
+            signal: currentFrame()?.execution.signal ?? signal,
+          }),
+      ),
     ),
   );
 }
