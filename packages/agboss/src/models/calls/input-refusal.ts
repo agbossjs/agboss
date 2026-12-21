@@ -1,4 +1,4 @@
-import { textOrNoneWithin } from "../../cloud/bounded-body.js";
+import { bytesWithin } from "../../cloud/bounded-body.js";
 import { ModelCallError } from "../circuit-breaker.js";
 import type { ModelInputKind } from "../content.js";
 
@@ -72,11 +72,14 @@ export interface RefusedCall {
  * The text of an answer's body, read whole — or, under the caller's bound, up to it: past it, no text (the rest is
  * not read).
  */
-export const bodyTextOf = async (
+export async function bodyTextOf(
   response: Response,
   mostBytes: number | undefined,
-): Promise<string | undefined> =>
-  mostBytes === undefined ? await response.text() : await textOrNoneWithin(response, mostBytes);
+): Promise<string | undefined> {
+  if (mostBytes === undefined) return await response.text();
+  const bytes = await bytesWithin(response, mostBytes);
+  return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
+}
 
 /** The `ModelCallError` of a refused input, from the response of the call that was sent; none for any other response. */
 export async function refusalOfResponse(

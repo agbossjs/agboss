@@ -38,15 +38,6 @@ export async function bytesWithin(
   return bytes.byteLength > most ? undefined : bytes;
 }
 
-/** The body of `response` as text when it holds at most `most` bytes; none past them (the rest is not read). */
-export async function textOrNoneWithin(
-  response: Response,
-  most: number,
-): Promise<string | undefined> {
-  const bytes = await bytesWithin(response, most);
-  return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
-}
-
 /** The body of `response` as text, or a refusal naming `what` when it runs past `most` bytes. */
 export async function textWithin(response: Response, most: number, what: string): Promise<string> {
   const bytes = await bytesWithin(response, most);
