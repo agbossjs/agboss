@@ -27,8 +27,8 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
  * limit's queue — is signed again just before it goes. The headers are made once the attempt's room is taken and
  * before its timeout starts, under the caller's own signal: a slow credential service is never the model's
  * timeout. A failure to make them (a credential service's outage, a `ModelProviderFailureError` that fails over)
- * ends the call with that error as it is: no attempt was made, so it is not retried, the breaker counts nothing,
- * and a half-open breaker's probe slots are given back.
+ * ends the call with that error as it is: no attempt was made, so it is not retried and, outside a probe, the
+ * breaker counts nothing; a half-open breaker's probe is settled as a failure (it cannot show the provider is back).
  */
 export const HEADERS_PER_ATTEMPT = Symbol("the headers of each attempt");
 
