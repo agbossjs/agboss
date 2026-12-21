@@ -1622,9 +1622,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/pause-resend.ts"],
   ),
   ...reviewed(
-    "declarations of the poll of a pause (#1492): the fields a pause records of its channel's poll (`PausePollFields`, an interface), the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
+    "declarations of the poll of a pause (#1492): the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
     [
-      "src/infrastructure/pause-poll-fields.ts",
       "src/infrastructure/pause-poll.repository.ts",
       "src/infrastructure/sqlite/sqlite-poll-delegates.ts",
     ],
