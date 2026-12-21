@@ -68,6 +68,8 @@ describe("#1620 AC1 the seam registry", () => {
       "idempotency.fenced": kindOf("fenced"),
       "service.write": /simulatedService/,
       "channel.send": /dryRunSent/,
+      "mcp.call": /synthesizedFromJsonSchema/,
+      "a2a.call": /synthesizedPeer/,
       store: /routesDryRun/,
     };
     const listed = Object.entries(DRY_RUN_SEAMS)

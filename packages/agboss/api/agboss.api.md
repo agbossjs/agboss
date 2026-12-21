@@ -10105,6 +10105,9 @@ export interface SimulateCommands {
 }
 
 // @public
+export type SimulatedEffect = "read" | "write" | "unknown";
+
+// @public
 export interface SimulatedEffectEntry {
     // (undocumented)
     readonly businessKey?: string;
@@ -10112,6 +10115,7 @@ export interface SimulatedEffectEntry {
     readonly component: string;
     // (undocumented)
     readonly declaredEffect?: StepEffectClass | ServiceEffectClass;
+    readonly effect?: SimulatedEffect;
     readonly input: unknown;
     // (undocumented)
     readonly kind: SimulatedEffectKind;
