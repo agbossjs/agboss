@@ -88,7 +88,8 @@ async function resumed(
       const asCaller = { tenantId: caller.tenantId, ownerId: caller.ownerId };
       // an ingress instance (#1614) records the answer and leaves the continuing to a worker: no lease, no step here
       if (isIngressApp(parts.app)) return await parts.app.enqueueResume(request, asCaller);
-      return await parts.app.resume(request, { ...asCaller, onStream });
+      // the previous turn's last span is linked to (#1611)
+      return await parts.app.resume(request, { ...asCaller, onStream, isNextTurn: true });
     } catch (error) {
       failure = { error };
       throw error;

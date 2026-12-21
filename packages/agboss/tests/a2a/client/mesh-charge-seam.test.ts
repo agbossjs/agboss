@@ -17,7 +17,7 @@ import {
 } from "../../../src/a2a/client/a2a-mesh-seam.js";
 import { A2A_MESH_EXTENSION } from "../../../src/a2a/a2a-extension-uris.js";
 import { currentFrame } from "../../../src/flow/context/frame.js";
-import { TRACEPARENT } from "../../../src/mesh/mesh-envelope.js";
+import { TRACEPARENT, TRACESTATE } from "../../../src/mesh/mesh-envelope.js";
 import { takeRunReport } from "../../../src/mesh/mesh-report.js";
 import { currentCallChainOf, outboundMeshOfHash } from "../../../src/mesh/outbound-mesh.js";
 import { usd } from "../../../src/units/index.js";
@@ -166,12 +166,29 @@ describe("#1366: the mesh as it rides one call", () => {
 
     const signed = AGBOSS_MESH.activate(meshed, peer, callOf()).sign(message);
 
-    expect(signed).toEqual({
+    // strictly: a header with no value is no header
+    expect(signed).toStrictEqual({
       metadata: { [A2A_MESH_EXTENSION]: { envelope: "env" } },
       serviceParameters: { [HTTP_EXTENSION_HEADER]: A2A_MESH_EXTENSION, [TRACEPARENT]: "00-trace" },
       bodyHash: expect.stringMatching(/^sha256:/),
     });
     expect(outboundMeshOfHash).toHaveBeenCalledWith(expect.stringMatching(/^sha256:/), "billing");
+  });
+
+  it("#1611: the step's tracestate rides in its header with the traceparent, when the step has one", () => {
+    vi.mocked(outboundMeshOfHash).mockReturnValue({
+      envelope: "env",
+      traceparent: "00-trace",
+      tracestate: "a=1",
+    } as never);
+
+    const signed = AGBOSS_MESH.activate(meshed, peer, callOf()).sign(message);
+
+    expect(signed.serviceParameters).toStrictEqual({
+      [HTTP_EXTENSION_HEADER]: A2A_MESH_EXTENSION,
+      [TRACEPARENT]: "00-trace",
+      [TRACESTATE]: "a=1",
+    });
   });
 
   it("with no envelope to send nothing rides, and under Required inside an execution that is refused", () => {
