@@ -375,3 +375,105 @@ describe("#1618 review 2 (L5): the whitespace a signature folds", () => {
     ]);
   });
 });
+
+describe("#1618 review 2: edges the shard asks for", () => {
+  it("a value of a minute is renewed behind its callers after half of it, not after a minute", async () => {
+    const clock = new VirtualClock();
+    let calls = 0;
+    const cache = new RefreshingCache(() => {
+      calls += 1;
+      return Promise.resolve({ value: `v${String(calls)}`, lifetimeMs: 60_000 });
+    }, clock);
+    await cache.get();
+
+    await clock.advance(milliseconds(29_999));
+    await cache.get();
+    expect(calls).toBe(1);
+    await clock.advance(milliseconds(1));
+    await cache.get();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(calls).toBe(2);
+  });
+
+  it("variables set to empty texts are not set: the chain reaches the instance", async () => {
+    const roles = "http://169.254.169.254/latest/meta-data/iam/security-credentials/";
+    const source = new AwsCredentialSource({
+      auth: { kind: "iam" },
+      region: "us-east-1",
+      environment: {
+        AWS_CONTAINER_CREDENTIALS_FULL_URI: "",
+        AWS_WEB_IDENTITY_TOKEN_FILE: "",
+        AWS_ROLE_ARN: "",
+        AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "",
+      },
+      fetch: routed(
+        on("PUT", "http://169.254.169.254/latest/api/token", () => new Response("tok")),
+        on("GET", roles, (asked) =>
+          asked.url === roles ? new Response("role") : Response.json(credentialsJson("EC2", "")),
+        ),
+      ).fetch,
+      clock: newClock(),
+    });
+
+    expect((await source.credentials()).accessKeyId).toBe("EC2");
+  });
+
+  it("a refusal of the instance's role keys, or of Google's metadata server, names the service and its status", async () => {
+    const roles = "http://169.254.169.254/latest/meta-data/iam/security-credentials/";
+    const instance = new AwsCredentialSource({
+      auth: { kind: "iam" },
+      region: "us-east-1",
+      environment: {},
+      fetch: routed(
+        on("PUT", "http://169.254.169.254/latest/api/token", () => new Response("tok")),
+        on("GET", roles, (asked) =>
+          asked.url === roles ? new Response("role") : new Response("no", { status: 404 }),
+        ),
+      ).fetch,
+      clock: newClock(),
+    });
+    const google = new GcpTokenSource({
+      auth: { kind: "workload-identity" },
+      fetch: () => Promise.resolve(new Response("no", { status: 403 })),
+      clock: newClock(),
+    });
+
+    expect((await failureOf(() => instance.credentials())).message).toBe(
+      "AWS credentials: the instance metadata service answered 404",
+    );
+    const refused = await failureOf(() => google.token());
+    expect(refused).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(refused.message).toBe("GCP credentials: the metadata server answered 403");
+  });
+
+  it("a service account's assertion is issued now, in seconds", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const clock = newClock();
+    const stub = routed(
+      on("POST", "https://oauth2.googleapis.com/token", () =>
+        Response.json({ access_token: "a", expires_in: 3600 }),
+      ),
+    );
+    const source = new GcpTokenSource({
+      auth: {
+        kind: "service-account",
+        credentials: JSON.stringify({
+          type: "service_account",
+          client_email: "sa@p.iam.gserviceaccount.com",
+          private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
+        }),
+      },
+      fetch: stub.fetch,
+      clock,
+    });
+
+    await source.token();
+    const assertion = new URLSearchParams(stub.asked[0]?.body).get("assertion") ?? "";
+    const claims = JSON.parse(
+      Buffer.from(assertion.split(".")[1] ?? "", "base64url").toString("utf8"),
+    ) as { iat: number; exp: number };
+
+    expect(claims.iat).toBe(Math.floor(clock.now().getTime() / 1000));
+    expect(claims.exp).toBe(claims.iat + 3600);
+  });
+});
