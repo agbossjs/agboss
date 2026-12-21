@@ -2,8 +2,8 @@ import { PauseResolution } from "../../../infrastructure/pause-record.js";
 import { ExecutionHistoryStatus } from "../../../infrastructure/execution-history.repository.js";
 import type { FaultRun } from "../facts.js";
 import { FAULT_EXPIRES_IN } from "../fixture/pause.workflow.js";
-import { OperationPhase } from "../operation-history.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { OperationPhase } from "../../holds/operation-history.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { FaultInvariant, violation, type FaultViolation } from "./violations.js";
 
 /**

@@ -16,12 +16,12 @@ export {
 import { DatabaseProxy, ProxyState } from "./database-proxy.js";
 import type { FaultRun, FaultRunOrder, PodEventFact, FaultFacts, TreeSample } from "./facts.js";
 import { FaultGateway } from "./fault-gateway.js";
-import { OperationHistory } from "./operation-history.js";
+import { OperationHistory } from "../holds/operation-history.js";
 import { FaultWaitError, launchPod, type FaultPod } from "./pod.js";
 import { runOrderOf, type FaultOrder, type FaultWorkflow, type PodEvent } from "./pod-protocol.js";
 import { probedStoreTime } from "./store-clock-probe.js";
-import { StoreOutageMode } from "./store-outage.js";
-import { StoreHoldPoint } from "./store-points.js";
+import { StoreOutageMode } from "../holds/store-outage.js";
+import { StoreHoldPoint } from "../holds/store-points.js";
 import { ExecutionHistoryStatus } from "../../infrastructure/execution-history.repository.js";
 
 /**

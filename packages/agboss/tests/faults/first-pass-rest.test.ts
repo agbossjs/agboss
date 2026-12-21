@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { EXECUTION_LEASE } from "../../src/app/lease-fence.js";
 import { systemClock, waitOf } from "../../src/infrastructure/clock.js";
-import { HoldPhase } from "../../src/testing/faults/hold-points.js";
+import { HoldPhase } from "../../src/testing/holds/hold-points.js";
 import { runFaultScenario, type RunnableFaultScenario } from "../../src/testing/faults/scenario.js";
 import { a2aCall, a2aPod } from "../../src/testing/faults/scenarios/a2a-kit.js";
 import { expectThat, heldAt, holdStore, release } from "../../src/testing/faults/scenarios/kit.js";
 import { canceledOnBoth, pausedTask } from "../../src/testing/faults/scenarios/s18-kit.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { A2ATaskState } from "../../src/infrastructure/a2a-task.repository.js";
 import { sqliteFaultTarget } from "./sqlite-target.js";
 

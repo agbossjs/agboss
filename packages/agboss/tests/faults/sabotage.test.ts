@@ -74,7 +74,7 @@ import {
   s20bCancelAtPayment,
   s20CancelAtCharge,
 } from "../../src/testing/faults/scenarios/s20-cancel-at-payment.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import {
   expectThat,
   heldAt,

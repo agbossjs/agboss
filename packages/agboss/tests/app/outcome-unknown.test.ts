@@ -16,10 +16,10 @@ import {
   StoreOutcomeSource,
 } from "../../src/index.js";
 import { testWith, VirtualClock } from "../../src/testing/index.js";
-import { HoldPhase, processHoldPoints } from "../../src/testing/faults/hold-points.js";
+import { HoldPhase, processHoldPoints } from "../../src/testing/holds/hold-points.js";
 import { reportHeldOperations } from "../../src/testing/faults/held-stores.js";
-import { OperationPhase } from "../../src/testing/faults/operation-history.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { OperationPhase } from "../../src/testing/holds/operation-history.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { recordingLog } from "../helpers/log.js";

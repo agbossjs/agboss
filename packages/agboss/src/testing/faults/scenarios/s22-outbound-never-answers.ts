@@ -1,9 +1,9 @@
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
 import { FaultPayment } from "../pod-protocol.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { eventsOf, expectThat, release } from "./kit.js";
 import {
   chargesOf,

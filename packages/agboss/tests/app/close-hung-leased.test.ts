@@ -5,8 +5,8 @@
  */
 import { afterEach, describe, expect } from "vitest";
 import { testWith } from "../../src/testing/index.js";
-import { processHoldPoints } from "../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { processHoldPoints } from "../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { passLive } from "../helpers/live-time.js";

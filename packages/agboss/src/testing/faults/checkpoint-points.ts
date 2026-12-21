@@ -1,4 +1,4 @@
-import { StoreHoldPoint, type StoreMethod } from "./store-points.js";
+import { StoreHoldPoint, type StoreMethod } from "../holds/store-points.js";
 
 /**
  * The checkpoint saver's hold points (#1090): a checkpoint (`put`) and a task's writes before the

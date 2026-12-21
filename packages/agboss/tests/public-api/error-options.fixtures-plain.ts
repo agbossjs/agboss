@@ -17,7 +17,7 @@ import {
   UnsettledWorkError,
 } from "../../src/testing/errors.js";
 import { StoreConformanceError } from "../../src/testing/contracts/store-conformance-check.js";
-import { StoreAnswerLostError } from "../../src/testing/faults/hold-points.js";
+import { StoreAnswerLostError } from "../../src/testing/holds/hold-points.js";
 import {
   FaultInvariant,
   FaultInvariantError,

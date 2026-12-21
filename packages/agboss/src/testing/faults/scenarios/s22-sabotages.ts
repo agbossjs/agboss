@@ -4,7 +4,7 @@ import { systemClock } from "../../../infrastructure/clock.js";
 import { seconds } from "../../../units/index.js";
 import { FaultInvariant } from "../invariants/violations.js";
 import { FaultPayment, FaultStoreSabotage } from "../pod-protocol.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import type { FaultSabotage } from "./sabotages.js";
 import { endedOn, release, takenOverBy } from "./kit.js";
 import { stuckOn, type StuckCall } from "./s22-kit.js";

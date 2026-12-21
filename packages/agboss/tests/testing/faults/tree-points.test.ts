@@ -5,9 +5,9 @@ import {
   InMemoryExecutionTreeRepository,
 } from "../../../src/infrastructure/execution-tree.repository.js";
 import { heldStoreState, withHoldPoints } from "../../../src/testing/faults/held-stores.js";
-import { HoldPhase, HoldPoints } from "../../../src/testing/faults/hold-points.js";
-import { OperationHistory } from "../../../src/testing/faults/operation-history.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { HoldPhase, HoldPoints } from "../../../src/testing/holds/hold-points.js";
+import { OperationHistory } from "../../../src/testing/holds/operation-history.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 import { treeKeyFamilyOf } from "../../../src/testing/faults/tree-points.js";
 
 /** #607 — the tree store's hold point: a key's write held by its family, recorded without a value. */

@@ -1,7 +1,7 @@
 import { systemClock } from "../../../infrastructure/clock.js";
 import { FaultInvariant } from "../invariants/violations.js";
 import { FaultStoreSabotage } from "../pod-protocol.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import type { FaultSabotage } from "./sabotages.js";
 import { expectThat, heldAt, holdStore, release, startOrder, takenOverBy } from "./kit.js";
 

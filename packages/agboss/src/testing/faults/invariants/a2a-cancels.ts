@@ -1,8 +1,12 @@
 import { A2ATaskState } from "../../../infrastructure/a2a-task.repository.js";
 import { IdempotencyRunStatus } from "../../../infrastructure/fenced-effect.repository.js";
 import type { FaultRun, PodEventFact } from "../facts.js";
-import { compareAt, type HistoryOperation, type OperationEvent } from "../operation-history.js";
-import { StoreHoldPoint } from "../store-points.js";
+import {
+  compareAt,
+  type HistoryOperation,
+  type OperationEvent,
+} from "../../holds/operation-history.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { FaultInvariant, violation, type FaultViolation } from "./violations.js";
 
 /**

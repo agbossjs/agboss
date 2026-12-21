@@ -1,12 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FaultInvariant, FaultInvariantError } from "../../src/testing/faults/index.js";
-import { HoldPhase } from "../../src/testing/faults/hold-points.js";
+import { HoldPhase } from "../../src/testing/holds/hold-points.js";
 import { runFaultScenario } from "../../src/testing/faults/scenario.js";
 import { s25Dropped, runDropped } from "../../src/testing/faults/scenarios/s25-cancel-resting.js";
 import { heldAt, holdStore, release } from "../../src/testing/faults/scenarios/kit.js";
 import { noticeMailboxOf } from "../../src/testing/faults/scenarios/pause-kit.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { systemClock } from "../../src/infrastructure/clock.js";
 import { seconds } from "../../src/units/index.js";
 import { sqliteFaultTarget } from "./sqlite-target.js";

@@ -1,11 +1,11 @@
 import { pauseKeyOf } from "../../../infrastructure/pause-record.js";
 import type { FaultCluster } from "../cluster.js";
 import type { PodEventFact } from "../facts.js";
-import { HoldPhase } from "../hold-points.js";
-import { OperationPhase } from "../operation-history.js";
+import { HoldPhase } from "../../holds/hold-points.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { FaultPod } from "../pod.js";
 import { FaultWorkflow } from "../pod-protocol.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { eventsOf, holdStore } from "./kit.js";
 import type { PausedOrder } from "./pause-kit.js";
 

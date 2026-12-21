@@ -21,8 +21,8 @@ import {
   FaultInvariant,
   FaultInvariantError,
 } from "../../../src/testing/faults/invariants/violations.js";
-import { OperationHistory, OperationPhase } from "../../../src/testing/faults/operation-history.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { OperationHistory, OperationPhase } from "../../../src/testing/holds/operation-history.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 
 /**
  * #484 AC1 — the invariant checker fails on a broken run: each invariant on a run that breaks it,

@@ -6,7 +6,7 @@ import type {
   NewA2ATask,
 } from "../../infrastructure/a2a-task.repository.js";
 import type { PauseNoticeClaim } from "../../infrastructure/pause-notices.js";
-import { StoreHoldPoint, type StoreMethod } from "./store-points.js";
+import { StoreHoldPoint, type StoreMethod } from "../holds/store-points.js";
 
 /**
  * The A2A hold points (#811 AC4): the A2A task store's accept (`saveIfAbsent`) and status writes

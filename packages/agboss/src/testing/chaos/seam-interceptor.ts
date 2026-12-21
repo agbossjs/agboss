@@ -4,7 +4,8 @@ import type { IdempotencySendOptions } from "../../app/outbound-call-types.js";
 import { OutboundRecovery, type LookupRecovery } from "../../app/outbound-recovery.js";
 import { liveExecutionContextOf } from "../../flow/context/live-context.js";
 import { OutboundCallRepository } from "../../infrastructure/outbound-call.repository.js";
-import { holdInstance } from "../faults/held-instance.js";
+import { holdMethods } from "../holds/held-call.js";
+import { OUTBOUND_CALL_METHODS } from "../holds/store-points.js";
 import type { DiscoveredSeam } from "./chaos-types.js";
 import { SeamGate, type ArmedSeam } from "./seam-gate.js";
 
@@ -50,7 +51,8 @@ export class SeamInterceptor {
   /** The look at each instance a container creates. */
   patch(instance: unknown): void {
     if (instance instanceof Idempotency) this.#wrap(instance);
-    else if (instance instanceof OutboundCallRepository) holdInstance(instance, this.gate.state);
+    else if (instance instanceof OutboundCallRepository)
+      holdMethods(instance, OUTBOUND_CALL_METHODS, this.gate.state);
   }
 
   /** Holds the primary at `armed` from now on. */

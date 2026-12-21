@@ -1,10 +1,10 @@
 import { ExecutionStatus } from "../../../app/types.js";
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import { FaultWorkflow } from "../pod-protocol.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { endedOn, eventsOf, expectThat, heldAt, holdStore, release, takenOverBy } from "./kit.js";
 import { answerOn, pausedOrderOn, resumeFinished } from "./pause-kit.js";
 import { chargesOf } from "./s22-kit.js";

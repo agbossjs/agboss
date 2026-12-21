@@ -1,8 +1,8 @@
 import { A2A_START_LOST } from "../../../a2a/tasks/a2a-task-repair.js";
 import { A2ATaskState } from "../../../infrastructure/a2a-task.repository.js";
-import { OperationPhase } from "../operation-history.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { a2aCall, a2aPod, FaultSkill, orderMessage, readUntil } from "./a2a-kit.js";
 import { eventsOf, expectThat } from "./kit.js";
 import { frozenAccept, isStartLost, keepsOf, settledOnBoth } from "./s17-kit.js";

@@ -1,12 +1,12 @@
 import { ExecutionStatus } from "../../../app/types.js";
 import { PauseStatus } from "../../../infrastructure/pause-record.js";
 import type { FaultCluster } from "../cluster.js";
-import { OperationPhase } from "../operation-history.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { PodEventFact } from "../facts.js";
 import type { FaultPod } from "../pod.js";
 import { FaultWorkflow, type FaultOrder } from "../pod-protocol.js";
 import { FaultPauseStateSchema, type FaultPauseState } from "../pod-pause-state.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { expectThat } from "./kit.js";
 
 /**

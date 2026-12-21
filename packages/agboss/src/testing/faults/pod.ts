@@ -7,7 +7,7 @@ import { seconds, type Milliseconds } from "../../units/index.js";
 import { podEnvironment } from "./pod-environment.js";
 import type { FaultPodOptions } from "./cluster-options.js";
 import { FaultStoreTime } from "./fault-stores.js";
-import type { OperationEvent } from "./operation-history.js";
+import type { OperationEvent } from "../holds/operation-history.js";
 import {
   type FromPod,
   type GatewayCall,

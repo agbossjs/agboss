@@ -11,18 +11,9 @@ import { OutboundCallRepository } from "../../infrastructure/outbound-call.repos
 import { A2ATaskRepository } from "../../infrastructure/a2a-task.repository.js";
 import { PausedExecutionRepository } from "../../infrastructure/paused-execution.repository.js";
 import { A2A_TASK_METHODS, PAUSE_METHODS } from "./a2a-points.js";
-import {
-  HoldPhase,
-  processHoldPoints,
-  type HeldOperation,
-  type HoldPoints,
-} from "./hold-points.js";
-import {
-  monotonicNow,
-  OperationPhase,
-  type OperationEvent,
-  type OperationRecorder,
-} from "./operation-history.js";
+import { heldCall, heldStoreState, originalOf } from "../holds/held-call.js";
+import type { HeldOperation } from "../holds/hold-points.js";
+import type { OperationEvent, OperationRecorder } from "../holds/operation-history.js";
 import { CHECKPOINT_METHODS } from "./checkpoint-points.js";
 import { HISTORY_METHODS } from "./history-points.js";
 import {
@@ -31,10 +22,11 @@ import {
   LEASE_METHODS,
   OUTBOUND_CALL_METHODS,
   type StoreMethod,
-} from "./store-points.js";
-import { StoreOutage } from "./store-outage.js";
+} from "../holds/store-points.js";
 import { TREE_METHODS } from "./tree-points.js";
-import { heardApart } from "./heard-apart.js";
+
+// the fault suite's modules read the held call's state and core from here, as before the split (#1623)
+export { heldCall, heldStoreState, originalOf, type HeldStoreState } from "../holds/held-call.js";
 
 /**
  * `withHoldPoints(Store)` (#484 AC5): any store of the lease, fenced-effect, outbound-call,
@@ -46,28 +38,6 @@ import { heardApart } from "./heard-apart.js";
  * it injects the same `deps` and declares the same `backend`. A store author writes no hook of
  * their own: `reportHeldOperations` hears what the held stores do.
  */
-
-/**
- * Where this process's held stores send their holds, history and outage (internal): the process's
- * hold points, the recorders of its history, its name and instance in the history, its outage.
- */
-export interface HeldStoreState {
-  points: HoldPoints;
-  readonly recorders: Set<OperationRecorder>;
-  /** The process's name in the history (a pod's), and its application instance once known. */
-  process: string;
-  instanceId: string;
-  readonly outage: StoreOutage;
-}
-
-/** The state of this process's held stores (the fault pod adds its recorder and names it). */
-export const heldStoreState: HeldStoreState = {
-  points: processHoldPoints,
-  recorders: new Set(),
-  process: `process-${String(process.pid)}`,
-  instanceId: "",
-  outage: new StoreOutage(),
-};
 
 /** What a store's own process test hears of this process's held stores (#831). */
 export interface HeldOperationsReport {
@@ -149,64 +119,6 @@ export const heldMethodsOf = (store: Class): Readonly<Record<string, StoreMethod
   CONTRACTS.find(([contract]) =>
     Object.prototype.isPrototypeOf.call(contract.prototype, store.prototype),
   )?.[1];
-
-let operations = 0;
-
-/** Records one event of the operation `id` on every recorder of the state. */
-function recorded(
-  state: HeldStoreState,
-  event: Omit<OperationEvent, "process" | "instanceId" | "at">,
-): void {
-  const { process, instanceId } = state;
-  const full = { ...event, process, instanceId, at: monotonicNow() };
-  for (const recorder of [...state.recorders])
-    heardApart(() => {
-      recorder.record(full);
-    });
-}
-
-/** What the history keeps of an error. */
-const errorFacts = (error: unknown) => ({
-  name: error instanceof Error ? error.name : typeof error,
-  message: error instanceof Error ? error.message : String(error),
-});
-
-/** One held operation: the outage, the hold before, the store, the record, the hold after. */
-export async function heldCall(
-  state: HeldStoreState,
-  method: StoreMethod,
-  args: readonly unknown[],
-  call: () => Promise<unknown>,
-): Promise<unknown> {
-  const key = method.keyOf(args);
-  await state.outage.passed(method.point);
-  await state.points.reach({ point: method.point, phase: HoldPhase.Before, key });
-  operations += 1;
-  const id = `${state.process}#${String(operations)}`;
-  const base = { id, operation: method.point, key };
-  recorded(state, { ...base, phase: OperationPhase.Invoke, input: method.inputOf(args) });
-  let result: unknown;
-  try {
-    result = await call();
-  } catch (error) {
-    recorded(state, { ...base, phase: OperationPhase.Complete, error: errorFacts(error) });
-    throw error;
-  }
-  recorded(state, { ...base, phase: OperationPhase.Complete, output: method.outputOf(result) });
-  // a poll that found nothing is no arrival at an After hold (#1126)
-  if (method.isHoldable?.(result) === false) return result;
-  const resultKey = method.resultKeyOf?.(result) ?? key;
-  await state.points.reach({ point: method.point, phase: HoldPhase.After, key: resultKey });
-  return result;
-}
-
-/** The method `name` of `store`'s prototype chain. */
-export function originalOf(store: Class, name: string): (...args: unknown[]) => Promise<unknown> {
-  const original: unknown = Reflect.get(store.prototype, name);
-  if (typeof original !== "function")
-    throw new TypeError(`${store.name} has no method ${name}: it is not a complete store`);
-  return original as (...args: unknown[]) => Promise<unknown>;
-}
 
 /** A listed store class, extended as the concrete class it is (its type may be the abstract contract). */
 const concreteOf = (store: Class): new (...args: unknown[]) => object =>

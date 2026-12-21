@@ -1,9 +1,9 @@
-import { HoldPhase, type HoldRequest } from "../hold-points.js";
+import { HoldPhase, type HoldRequest } from "../../holds/hold-points.js";
 import type { PodEventFact } from "../facts.js";
 import { stepPointOf, type FaultStepPoint } from "../fixture/pod-link.js";
 import type { FaultPod } from "../pod.js";
 import { FaultWorkflow, type FaultOrder } from "../pod-protocol.js";
-import type { StoreHoldPoint } from "../store-points.js";
+import type { StoreHoldPoint } from "../../holds/store-points.js";
 import type { FaultCluster } from "../cluster.js";
 
 /**

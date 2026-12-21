@@ -1,6 +1,6 @@
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import {
   answered,
   askedOf,

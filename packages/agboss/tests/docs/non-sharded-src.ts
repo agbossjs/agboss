@@ -1427,6 +1427,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/gated-lease-repository.ts",
       "src/testing/gateway/**",
       "src/testing/gateway-seam.ts",
+      "src/testing/holds/**",
       "src/testing/id-generator.ts",
       "src/testing/in-memory-vector-rag.ts",
       "src/testing/index.ts",

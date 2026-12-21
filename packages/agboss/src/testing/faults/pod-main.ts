@@ -23,7 +23,7 @@ import {
 import { FAULT_IDEMPOTENCY_KEYS, faultApplicationOf } from "./fixture/fault.application.js";
 import { connectPodLink, deliverGatewayReply, sendToTest } from "./fixture/pod-link.js";
 import { heldStoreState, reportHeldOperations } from "./held-stores.js";
-import { processHoldPoints } from "./hold-points.js";
+import { processHoldPoints } from "../holds/hold-points.js";
 import { commandDone, type PodParts } from "./pod-control.js";
 import { podA2AListenerOf } from "./pod-a2a.js";
 import { keepsA2ATasks as keepsA2ATasksOf } from "./fixture/fault.a2a.js";

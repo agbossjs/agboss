@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { EXECUTION_LEASE } from "../../src/app/lease-fence.js";
 import { systemClock, waitOf } from "../../src/infrastructure/clock.js";
-import { HoldPhase } from "../../src/testing/faults/hold-points.js";
+import { HoldPhase } from "../../src/testing/holds/hold-points.js";
 import { runFaultScenario, type RunnableFaultScenario } from "../../src/testing/faults/scenario.js";
 import { expectThat, heldAt, holdStore } from "../../src/testing/faults/scenarios/kit.js";
 import {
@@ -12,7 +12,7 @@ import {
   transitionsOf,
 } from "../../src/testing/faults/scenarios/s18-kit.js";
 import { cancelOnB } from "../../src/testing/faults/scenarios/s18-leases.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { sqliteFaultTarget } from "./sqlite-target.js";
 
 /**

@@ -10,11 +10,11 @@ import type { FaultBusinessRows } from "./fault-stores.js";
 import { FaultExpiringWorkflowStart, FaultPauseWorkflowStart } from "./fixture/pause.workflow.js";
 import { FaultBatchWorkflowStart, FaultOrderWorkflowStart } from "./fixture/order.workflow.js";
 import type { HeldStoreState } from "./held-stores.js";
-import type { HoldPoints } from "./hold-points.js";
+import type { HoldPoints } from "../holds/hold-points.js";
 import { calledDone, told } from "./pod-calls.js";
 import { pauseStateOf } from "./pod-pause-state.js";
 import { readStoreClock } from "./store-clock-probe.js";
-import type { StoreOutageMode } from "./store-outage.js";
+import type { StoreOutageMode } from "../holds/store-outage.js";
 import { FaultPayment, FaultWorkflow, type FaultOrder, type PodCommand } from "./pod-protocol.js";
 import type { FaultFacts } from "./facts.js";
 

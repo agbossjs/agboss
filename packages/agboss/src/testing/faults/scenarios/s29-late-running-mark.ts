@@ -2,12 +2,12 @@ import { ExecutionStatus } from "../../../app/types.js";
 import { systemClock } from "../../../infrastructure/clock.js";
 import { seconds } from "../../../units/index.js";
 import type { FaultCluster } from "../cluster.js";
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import { FaultWaitError, type FaultPod } from "../pod.js";
 import { FaultWorkflow } from "../pod-protocol.js";
 import type { FaultPauseState } from "../pod-pause-state.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { endedOn, eventsOf, expectThat, heldAt, holdStore, release, takenOverBy } from "./kit.js";
 import { answerOn, pausedOrderOn, pauseStateOn, resumeFinished } from "./pause-kit.js";
 

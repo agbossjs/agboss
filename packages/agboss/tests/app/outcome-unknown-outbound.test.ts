@@ -12,8 +12,8 @@ import {
   StoreOutcomeSource,
 } from "../../src/index.js";
 import { testWith } from "../../src/testing/index.js";
-import { HoldPhase, processHoldPoints } from "../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { HoldPhase, processHoldPoints } from "../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { logged, resetLogged } from "../helpers/log.js";

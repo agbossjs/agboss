@@ -1,6 +1,6 @@
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { answered, FIXTURE_EXPIRING, firstToExpire, survivor, threePods } from "./expiry-kit.js";
 import { eventsOf, expectThat, release } from "./kit.js";
 import { pausedOrderOn } from "./pause-kit.js";

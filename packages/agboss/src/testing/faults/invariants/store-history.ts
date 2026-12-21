@@ -1,6 +1,6 @@
-import type { HistoryOperation, OperationHistory } from "../operation-history.js";
+import type { HistoryOperation, OperationHistory } from "../../holds/operation-history.js";
 import { IdempotencyRunStatus } from "../../../infrastructure/fenced-effect.repository.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 
 /**
  * What the history of store operations says (#484): the leases granted — by `acquire` and

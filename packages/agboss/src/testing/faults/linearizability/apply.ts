@@ -10,7 +10,7 @@ import {
   type LeaseAnswer,
   type ModelStep,
 } from "../../contracts/models/lease-model.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { numberOf, textOf, UNKNOWN, type CheckedOperation } from "./operations.js";
 import { callApplied, callKeyOf, isSame } from "./apply-calls.js";
 

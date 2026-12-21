@@ -20,8 +20,8 @@ import { isFenced, type ZombieEnd } from "../../../src/testing/chaos/chaos-scena
 import { CHAOS_ENV_VARIABLE, type DiscoveredSeam } from "../../../src/testing/chaos/chaos-types.js";
 import { SeamGate, type ArmedSeam } from "../../../src/testing/chaos/seam-gate.js";
 import { SeamInterceptor, type SeamCounts } from "../../../src/testing/chaos/seam-interceptor.js";
-import { HoldPhase } from "../../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { HoldPhase } from "../../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 
 /** #1623 — the crash-recovery helper's parts, each on its own: the checks, the gate, the counting, the events. */
 

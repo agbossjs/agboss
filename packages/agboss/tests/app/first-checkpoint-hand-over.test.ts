@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect } from "vitest";
 import { ExecutionLeaseLostError } from "../../src/index.js";
 import { SqliteConnection } from "../../src/infrastructure/sqlite/sqlite-connection.js";
 import { testWith } from "../../src/testing/index.js";
-import { processHoldPoints } from "../../src/testing/faults/hold-points.js";
+import { processHoldPoints } from "../../src/testing/holds/hold-points.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { passLive } from "../helpers/live-time.js";

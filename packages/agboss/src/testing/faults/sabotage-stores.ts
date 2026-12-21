@@ -15,7 +15,7 @@ import {
 import { seconds } from "../../units/index.js";
 import { effectKeyForTesting } from "../contracts/effect-key.js";
 import { FaultStoreSabotage } from "./pod-protocol.js";
-import { FENCED_EFFECT_METHODS, LEASE_METHODS, type StoreMethod } from "./store-points.js";
+import { FENCED_EFFECT_METHODS, LEASE_METHODS, type StoreMethod } from "../holds/store-points.js";
 
 /**
  * #959 AC5 — a store sabotage every set runs: the set's own fenced-effect store, let through a

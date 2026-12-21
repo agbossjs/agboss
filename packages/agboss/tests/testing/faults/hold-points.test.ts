@@ -6,12 +6,12 @@ import {
   HoldPoints,
   StoreAnswerLostError,
   type HeldOperation,
-} from "../../../src/testing/faults/hold-points.js";
+} from "../../../src/testing/holds/hold-points.js";
 import {
   StoreOutage,
   StoreOutageError,
   StoreOutageMode,
-} from "../../../src/testing/faults/store-outage.js";
+} from "../../../src/testing/holds/store-outage.js";
 
 /** Whether `promise` settled by the next turn of the event loop. */
 const settled = async (promise: Promise<unknown>): Promise<boolean> => {

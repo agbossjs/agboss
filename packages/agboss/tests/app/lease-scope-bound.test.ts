@@ -6,10 +6,10 @@
 import { afterEach, beforeEach, describe, expect } from "vitest";
 import { ExecutionLeaseLostError } from "../../src/index.js";
 import { callTool, testWith } from "../../src/testing/index.js";
-import { processHoldPoints } from "../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { processHoldPoints } from "../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { reportHeldOperations } from "../../src/testing/faults/held-stores.js";
-import { OperationPhase } from "../../src/testing/faults/operation-history.js";
+import { OperationPhase } from "../../src/testing/holds/operation-history.js";
 import { seconds } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { until } from "../helpers/until.js";

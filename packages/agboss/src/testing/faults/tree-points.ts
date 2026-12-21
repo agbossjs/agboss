@@ -1,5 +1,5 @@
 import type { ExecutionTree } from "../../infrastructure/execution-tree.repository.js";
-import { StoreHoldPoint, type StoreMethod } from "./store-points.js";
+import { StoreHoldPoint, type StoreMethod } from "../holds/store-points.js";
 
 /**
  * The tree store's hold point (#607): `saveIfAbsentInTree`, the write of a tree's shared key — the

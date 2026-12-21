@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { systemClock } from "../../src/infrastructure/clock.js";
 import { pauseKeyOf } from "../../src/infrastructure/pause-record.js";
-import { HoldPhase } from "../../src/testing/faults/hold-points.js";
+import { HoldPhase } from "../../src/testing/holds/hold-points.js";
 import { runFaultScenario } from "../../src/testing/faults/scenario.js";
 import { heldAt, holdStore, release } from "../../src/testing/faults/scenarios/kit.js";
 import { noticeMailboxOf } from "../../src/testing/faults/scenarios/pause-kit.js";
 import { s28ReassignKill } from "../../src/testing/faults/scenarios/s28-pause-reassign.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { seconds } from "../../src/units/index.js";
 import { sqliteFaultTarget } from "./sqlite-target.js";
 

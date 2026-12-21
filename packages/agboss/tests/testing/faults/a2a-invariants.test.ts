@@ -12,10 +12,10 @@ import type { FaultRun, PodEventFact } from "../../../src/testing/faults/facts.j
 import { keepsA2ATasks } from "../../../src/testing/faults/fixture/fault.a2a.js";
 import { heldMethodsOf } from "../../../src/testing/faults/held-stores.js";
 import { a2aTaskViolations } from "../../../src/testing/faults/invariants/a2a-tasks.js";
-import { OperationHistory, OperationPhase } from "../../../src/testing/faults/operation-history.js";
+import { OperationHistory, OperationPhase } from "../../../src/testing/holds/operation-history.js";
 import { podA2AOf } from "../../../src/testing/faults/pod-protocol.js";
 import { answerOf } from "../../../src/testing/faults/scenarios/a2a-wire.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 
 /**
  * #811 AC4 — `a2a-tasks-once` fails on a broken run, on every task id the run names: a state told

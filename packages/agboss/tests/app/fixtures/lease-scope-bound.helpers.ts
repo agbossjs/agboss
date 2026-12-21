@@ -1,7 +1,7 @@
 import { ExecutionRecordRepository } from "../../../src/infrastructure/execution-record.repository.js";
 import { ExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { UNWINDING_KEY } from "../../../src/flow/runtime/compensation/unwinding-marks.js";
-import { processHoldPoints } from "../../../src/testing/faults/hold-points.js";
+import { processHoldPoints } from "../../../src/testing/holds/hold-points.js";
 import type { TestApp } from "../../../src/testing/test-app.js";
 import { logged, resetLogged } from "../../helpers/log.js";
 import { resetRecovery } from "../../infrastructure/fixtures/recovery.workflow.js";
