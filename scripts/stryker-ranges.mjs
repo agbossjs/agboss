@@ -6,9 +6,11 @@ export function filesPiiShard() {
     configFile: "vitest.mutation-files-pii.config.ts",
     mutate: [
       "src/files/*.ts",
-      "src/pii/{key-hierarchy,tokens}.ts",
-      // the hashing, the masking and the spend of the policies' model detectors, taken up by a search and carried by a refusal
-      "src/pii/{policy-set,policy-hash}.ts",
+      // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
+      // and carried by a refusal
+      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash}.ts",
+      // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address
+      "src/{llm/{decision-media,media-audit},pii/decision-media-guard}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value
       "src/pii/final-output-mask.ts",
       "src/app/history-finish.ts",

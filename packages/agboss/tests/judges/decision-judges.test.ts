@@ -177,7 +177,7 @@ describe("AC5: the wrong call for a model's kind is a ConfigError.ModelKind", ()
 
 describe("Decision builders refuse what the Decisions API would", () => {
   it.each([
-    ["an image that is not a png/jpeg/webp data URL", () => Decision.image("https://x.test/a.png")],
+    ["an image that is not a data URL (an address)", () => Decision.image("https://x.test/a.png")],
     ["a choice of one option", () => Decision.choice("Pick", { only: null })],
     ["a score of one level", () => Decision.score("Rate", ["only"])],
   ])("%s", (_, build) => {
