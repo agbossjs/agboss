@@ -136,6 +136,9 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * store, the SSE writers, the CLI's reader and the inspector load on first use or live in the CLI).
  * 1,910 at #1611 (the root loads 1,902): the spans and links of a pass — the trace a pass runs in, the link to the span a
  * lost pass got to and the next turn's link to the previous one, a module each under the line limits.
+ * 1,910 at #1703 (the root loads 1,902): the decision models' media — `Decision.audio` / `.video` / `.file` and their
+ * parts (a root value by contract), the media guard of a decision's PII reading and the audit of what was sent, a module
+ * each under the line limits.
  */
 const MODULE_BUDGET = 1_910;
 

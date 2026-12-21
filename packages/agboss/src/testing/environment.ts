@@ -1,4 +1,5 @@
 import type { TenantValues } from "../flow/context/context-values.js";
+import { hooked, type EnvironmentHooks } from "./environment-hooks.js";
 import type { ExecutionLeaseGate } from "../application/lease-gate.js";
 import type { BuildOptions } from "../app/app-deps.js";
 import type { ExecutionOutput } from "../app/types.js";
@@ -161,6 +162,7 @@ export class TestEnvironment {
     readonly assembled: AssembledApplication,
     options: TestWithOptions,
     processEnv: NodeJS.ProcessEnv,
+    private readonly hooks: EnvironmentHooks = {},
   ) {
     this.tenant = options.tenant;
     this.execution = options.execution;
@@ -188,7 +190,7 @@ export class TestEnvironment {
       ...gatewaySeamOf(workflows, options.vcr, this, processEnv),
       ...tracingOf(options),
       connectMcp: stubbedMcpConnect(this.mcp, labels, real),
-      container: { ...this.mocks.container, replacements: bindings.replacements },
+      container: { ...hooked(this.mocks.container, hooks), replacements: bindings.replacements },
       ...branchSchedulerOf(options.concurrency, this.book),
     };
   }
@@ -198,12 +200,16 @@ export class TestEnvironment {
    * every assembly error fails the test before it runs — a PII key's missing variable excepted,
    * which gets the test key (#778).
    */
-  static async of(application: Class, options: TestWithOptions = {}): Promise<TestEnvironment> {
+  static async of(
+    application: Class,
+    options: TestWithOptions = {},
+    hooks: EnvironmentHooks = {},
+  ): Promise<TestEnvironment> {
     const assembled = await applicationOf(application, assemblyOf(options), "testWith");
     const restricted =
       options.only === undefined ? assembled : onlyWorkflows(assembled, options.only);
     const env = vcrEnvOf(options.vcr, testEnv());
-    return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env));
+    return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env), hooks);
   }
 
   /**
@@ -228,7 +234,7 @@ export class TestEnvironment {
           : { piiTestKey: this.#piiTestKey }),
         // #825: a key field with no value in the test's environment gets the test's keys
         idempotencyTestKeys: TEST_IDEMPOTENCY_KEYS,
-        observers: [this.mocks.actions],
+        observers: [this.mocks.actions, ...(this.hooks.observers ?? [])],
         ...(leaseGate === undefined ? {} : { leaseGate }),
       };
       const built = await buildApplication(this.assembled, this.#optionsOf(index), seams);

@@ -1,7 +1,10 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { HumanMessage, type BaseMessage } from "../../langchain-adapter/messages.js";
 import { chatMessagesOf, type ModelMessage } from "../../models/messages.js";
-import { decisionStateWith } from "../../files/decision-parts.js";
+import { sentMediaTypesIn } from "../../pii/decision-media-guard.js";
+import { sentAndRecorded } from "../../llm/media-audit.js";
+import type { MediaSentRecord } from "../../flow/runtime/step-records.js";
+import { decisionStateWith, mediaPayloadsOf } from "../../files/decision-parts.js";
 import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
 import type { JudgeModelCalls } from "../../components/judge-call.js";
 import { recordUsage, type UsageRecord } from "../../finops/usage.js";
@@ -84,6 +87,7 @@ function decideOf(
   mask: ModelReadingMask | undefined,
   pieces: readonly FilePiece[],
   beforeCall: BeforeCall,
+  sentMedia: MediaSentRecord[],
 ): JudgeModelCalls["decide"] {
   return async <const Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
@@ -99,14 +103,21 @@ function decideOf(
     const reading = mask === undefined ? undefined : await judgeReadingOf(mask);
     const asked = {
       ...request,
-      state: decisionStateWith(request.state, pieces, {
-        caller: judgeCaller(judge),
-        model: binding.model,
-      }),
+      state: decisionStateWith(request.state, pieces),
     };
-    const sent = reading === undefined ? asked : await reading.request(asked);
+    const allowed = mediaPayloadsOf(pieces);
+    const sent = reading === undefined ? asked : await reading.request(asked, allowed);
+    // each unmasked media part that goes to a model is on the record, at the send: type, provider, model, caller
+    const mediaTypes =
+      reading === undefined ? [] : sentMediaTypesIn(sent, mediaPayloadsOf(pieces, true));
     spent.push(...(reading?.usage ?? []));
-    const outcome = await binding.decide(sent).catch((error: unknown) => {
+    const outcome = await sentAndRecorded(
+      mediaTypes,
+      binding.model,
+      judgeCaller(judge),
+      sentMedia,
+      () => binding.decide(sent),
+    ).catch((error: unknown) => {
       const billed = decisionSpendOf(error);
       if (billed !== undefined) spent.push(billed); // an answer it billed and could not use (#1399)
       throw error;
@@ -143,12 +154,13 @@ export function meteredModel(
   mask?: ModelReadingMask,
   pieces: readonly FilePiece[] = [],
   beforeCall: BeforeCall = NO_CHECK,
+  sentMedia: MediaSentRecord[] = [],
 ): JudgeModelCalls {
   const { binding } = judge;
   if (binding === undefined) return noModelOf(judge.name);
   return {
     model: binding.model,
     invoke: invokeOf(judge.name, binding, spent, mask, pieces, beforeCall),
-    decide: decideOf(judge.name, binding, spent, mask, pieces, beforeCall),
+    decide: decideOf(judge.name, binding, spent, mask, pieces, beforeCall, sentMedia),
   };
 }
