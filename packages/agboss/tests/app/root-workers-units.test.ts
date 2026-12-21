@@ -34,11 +34,16 @@ const rowOf = (
 
 type Warning = readonly [code: string, text: string, subject: unknown];
 
-/** The queue's `codecBlocked`, when a test gives it something to answer. */
-const blockedOf = (blocked: { count: number; rows: QueuedRootExecution[] } | undefined) =>
+/** The queue's `codecBlocked` mock, when a test gives it something to answer. */
+const codecBlockedOf = (blocked: { count: number; rows: QueuedRootExecution[] } | undefined) =>
   blocked === undefined
-    ? {}
-    : { codecBlocked: vi.fn((_codecs: unknown, _limit: number) => Promise.resolve(blocked)) };
+    ? undefined
+    : vi.fn((_codecs: unknown, _limit: number) => Promise.resolve(blocked));
+
+const blockedOf = (blocked: { count: number; rows: QueuedRootExecution[] } | undefined) => {
+  const codecBlocked = codecBlockedOf(blocked);
+  return codecBlocked === undefined ? {} : { codecBlocked };
+};
 
 /** The payload codec a worker is given, when a test gives one. */
 const codecOf = (codec: { knownIds: readonly string[]; unknownWait: number } | undefined) =>
@@ -61,17 +66,14 @@ function rig(
   const clock = new VirtualClock();
   const warnings: Warning[] = [];
   const claims = [...(over.claims ?? [])];
+  const codecBlocked = codecBlockedOf(over.blocked);
   const queue = {
     claimNextQueued: vi.fn((_eligibility?: unknown, _codecs?: unknown) => {
       const next = claims.shift();
       if (next instanceof Error) return Promise.reject(next);
       return Promise.resolve(next);
     }),
-    ...(over.blocked === undefined
-      ? {}
-      : {
-          codecBlocked: vi.fn((_codecs: unknown, _limit: number) => Promise.resolve(over.blocked)),
-        }),
+    ...(codecBlocked === undefined ? {} : { codecBlocked }),
     completeByTenantIdAndExecutionId: vi.fn(() => Promise.resolve(true)),
     requeueIfClaimed: vi.fn(() => Promise.resolve(true)),
     completeIfClaimed: vi.fn(() => Promise.resolve(true)),
@@ -120,7 +122,7 @@ function rig(
     ...(over.eligibility === undefined ? {} : { eligibility: over.eligibility }),
     ...codecOf(over.codec),
   });
-  return { clock, warnings, queue, childQueue, runner, workers, claims };
+  return { clock, warnings, queue, childQueue, runner, workers, claims, codecBlocked };
 }
 
 let live: RootWorkers | undefined;
@@ -677,10 +679,7 @@ describe("#1689: what a root worker skips for a codec it cannot read", () => {
 
     expect(made.queue.claimNextQueued.mock.calls[0]?.[1]).toBeUndefined();
     // no codec, no codecs to claim with: the store is never asked what it skipped
-    expect(
-      (made.queue as unknown as { codecBlocked: { mock: { calls: unknown[] } } }).codecBlocked.mock
-        .calls,
-    ).toEqual([]);
+    expect(made.codecBlocked?.mock.calls).toEqual([]);
     expect(made.warnings.filter(([code]) => code === "root-queue.codec-skipped")).toEqual([]);
   });
 
@@ -742,8 +741,6 @@ describe("#1689: what a root worker skips for a codec it cannot read", () => {
 
     // the first claim ran a root; the look went on, found nothing and then told what it passed over — once, not after the claim
     expect(made.runner).toHaveBeenCalledTimes(1);
-    const calls = (made.queue as unknown as { codecBlocked: { mock: { calls: unknown[] } } })
-      .codecBlocked.mock.calls;
-    expect(calls.length).toBe(claimed(made) - 1);
+    expect(made.codecBlocked?.mock.calls.length).toBe(claimed(made) - 1);
   });
 });

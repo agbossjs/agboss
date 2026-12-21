@@ -5,6 +5,7 @@
  * no decoder for, ends its root `failed` — recorded, the row `failed`, never claimed again.
  */
 import { beforeEach, describe, expect, vi } from "vitest";
+import type { TestApp } from "../../src/testing/test-app.js";
 import { ExecutionRole } from "../../src/app/execution-role.js";
 import { openedQueuedPayload, queuedPayloadOf } from "../../src/app/root-queue-payload.js";
 import { StoreError } from "../../src/core/error-families/store-errors.js";
@@ -135,11 +136,11 @@ describe("#1689: a row past the limit, written by an older build", () => {
  * its thread) until the wait is over, then claims it and ends it `queue.codec-unknown`; a store that keeps no header leaves the
  * worker to meet it, which puts it back until the same instant.
  */
-type Ingress = Awaited<ReturnType<ReturnType<typeof appOf>["apps"]>>[number];
+type Ingress = TestApp;
 
 /** A root queued, then its row rewritten as a payload of the foreign codec — with its codec named in the header, or not. */
 async function foreignRow(ingress: Ingress, isHeadered: boolean) {
-  const real = await ingress.enqueue(SearchStart, { text: "find", limit: 3 });
+  const real = await ingress.enqueue(SearchStart, { text: "find", limit: 3 } as never);
   const queue = ingress.resolve(RootExecutionQueueRepository);
   const row = await queue.findByTenantIdAndExecutionId("default", real.executionId);
   if (row?.payload == null) throw new Error("no row");
