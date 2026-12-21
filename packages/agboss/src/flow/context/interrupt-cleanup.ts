@@ -1,7 +1,7 @@
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ExecutionStoppedError, isPause } from "../../app/lease-stopped.js";
-import { isHandedOver } from "../../app/handed-over.js";
+import { isHandedOver } from "../../app/handed-over-error.js";
 import { InterruptReason } from "../../app/interrupt-types.js";
 
 /**

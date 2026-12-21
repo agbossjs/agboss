@@ -1,0 +1,183 @@
+import { expect, vi, type TestAPI } from "vitest";
+import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { RootExecutionQueueRepository } from "../../src/infrastructure/root-execution-queue.repository.js";
+import type { WorkflowFixtures } from "../../src/testing/index.js";
+import { ms, seconds } from "../../src/units/index.js";
+import { SearchStart, seen } from "./fixtures/run-input.workflow.js";
+import { ExecutionRole } from "../../src/app/execution-role.js";
+
+/**
+ * #1614 AC4: `app.eraseData` and the durable root queue. Phase 1 withdraws the queued roots of the scope — by tenant, owner or
+ * thread — and ends their records cancelled, so it never waits on a root that has not begun; a root a worker claimed is
+ * cancelled by the mark and ends; nothing a root of an erased scope does after the erasure is kept. In-memory stores and SQLite.
+ */
+
+type Fixtures = Pick<WorkflowFixtures, "apps" | "clock">;
+
+export const ERASURE_INSTANCES = [
+  { role: ExecutionRole.Ingress },
+  { role: ExecutionRole.Api },
+  { role: ExecutionRole.Worker },
+] as const;
+
+const INPUT = { text: "find", limit: 3 };
+
+const instancesOf = ({ apps }: Pick<Fixtures, "apps">) => {
+  const [ingress, api, worker] = apps;
+  if (ingress === undefined || api === undefined || worker === undefined)
+    throw new Error("the cases run three instances");
+  return { ingress, api, worker };
+};
+
+const poll = <T>(read: () => T | Promise<T>) => expect.poll(read, { timeout: 8000, interval: 25 });
+
+/** The scopes of an erasure, each as the selection and whether a root of an owner is in it. */
+const SCOPES = [
+  { name: "tenant", selection: () => ({ tenantId: "default" }) },
+  { name: "owner", selection: () => ({ ownerId: "owner-gone" }) },
+  { name: "thread", selection: (thread: string) => ({ threadId: thread }) },
+] as const;
+
+export function enqueueErasureCases(makeTest: () => TestAPI<WorkflowFixtures>): void {
+  for (const scope of SCOPES)
+    makeTest()(
+      `AC4: eraseData by ${scope.name}: its queued roots are withdrawn and their records cancelled in phase 1, with no worker and no wait; the others stay`,
+      async ({ apps }) => {
+        const { ingress, api } = instancesOf({ apps });
+        await Promise.all([ingress.ready(), api.ready()]);
+        const gone = await ingress.enqueue(SearchStart, INPUT as never, { ownerId: "owner-gone" });
+        const other =
+          scope.name === "tenant"
+            ? undefined
+            : await ingress.enqueue(SearchStart, INPUT as never, { ownerId: "owner-stays" });
+        const records = api.resolve(ExecutionRecordRepository);
+        const ended = vi.spyOn(records, "completeIfStatus");
+
+        const report = await api.eraseData(scope.selection(gone.threadId));
+
+        expect(report.status).toBe("completed");
+        expect(report.unfinishedUndo).toEqual([]);
+        // phase 1 moved the queued record to cancelled by compare-and-set, before the record store was erased
+        expect(
+          ended.mock.calls.filter(
+            ([, from, outcome]) => (from as string) === "queued" && outcome.status === "cancelled",
+          ),
+        ).toHaveLength(1);
+        const queue = api.resolve(RootExecutionQueueRepository);
+        expect(
+          await queue.findByTenantIdAndExecutionId("default", gone.executionId),
+        ).toBeUndefined();
+        if (other !== undefined) {
+          expect(
+            await queue.findByTenantIdAndExecutionId("default", other.executionId),
+          ).toMatchObject({
+            status: "queued",
+          });
+          expect((await records.findByTenantIdAndRunId("default", other.executionId))?.status).toBe(
+            "queued",
+          );
+        }
+        expect(seen.actions).toHaveLength(0);
+      },
+    );
+
+  makeTest()(
+    "AC4: a queued root with a business key is tombstoned by eraseData: a cancelled row, no payload, never claimed",
+    async ({ apps }) => {
+      const { ingress, api, worker } = instancesOf({ apps });
+      await Promise.all([ingress.ready(), api.ready()]);
+      const root = await ingress.enqueue(SearchStart, INPUT as never, {
+        ownerId: "owner-gone",
+        idempotencyKey: "gdpr:key",
+      });
+
+      await api.eraseData({ ownerId: "owner-gone" });
+
+      const queue = api.resolve(RootExecutionQueueRepository);
+      expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toMatchObject({
+        status: "cancelled",
+        payload: null,
+        erased: true,
+      });
+      expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
+      await worker.ready();
+      expect(seen.actions).toHaveLength(0);
+    },
+  );
+
+  makeTest()(
+    "AC4: a row claimed by a worker that died before it began: phase 1 marks it, the sweep puts it back, a worker ends it cancelled, the erasure completes",
+    async ({ apps, clock }) => {
+      const { ingress, api, worker } = instancesOf({ apps });
+      await Promise.all([ingress.ready(), api.ready()]);
+      const root = await ingress.enqueue(SearchStart, INPUT as never, { ownerId: "owner-gone" });
+      const queue = api.resolve(RootExecutionQueueRepository);
+      expect(await queue.claimNextQueued()).toMatchObject({ executionId: root.executionId });
+      await worker.ready();
+
+      const progress = { isDone: false };
+      const erasing = api
+        .eraseData({ ownerId: "owner-gone" }, { undoDrainTimeout: seconds(300) })
+        .finally(() => {
+          progress.isDone = true;
+        });
+      for (let turn = 0; turn < 40 && !progress.isDone; turn += 1) {
+        await clock.advance(seconds(5));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const report = await erasing;
+
+      expect(report.status).toBe("completed");
+      expect(seen.actions).toHaveLength(0);
+      expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
+    },
+  );
+
+  makeTest()(
+    "AC4: a worker frozen right after its claim when the erasure completes: it writes nothing of the erased root, and the row is not left running",
+    async ({ apps }) => {
+      const { ingress, api, worker } = instancesOf({ apps });
+      await Promise.all([ingress.ready(), api.ready()]);
+      const root = await ingress.enqueue(SearchStart, INPUT as never, {
+        ownerId: "owner-gone",
+        idempotencyKey: "gdpr:frozen",
+      });
+      const records = ingress.resolve(ExecutionRecordRepository);
+      const prototype = Object.getPrototypeOf(records) as ExecutionRecordRepository;
+      const original = Reflect.get(prototype, "appendIfRunAbsent");
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let frozen = false;
+      vi.spyOn(prototype, "appendIfRunAbsent").mockImplementation(async function (
+        this: ExecutionRecordRepository,
+        ...args
+      ) {
+        frozen = true;
+        await gate;
+        return original.apply(this, args);
+      });
+      await worker.ready();
+      await poll(() => frozen).toBe(true);
+
+      const report = await api.eraseData(
+        { ownerId: "owner-gone" },
+        { undoDrainTimeout: ms(0), abandonUndo: true },
+      );
+      expect(report.status).toBe("completed");
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect(seen.actions).toHaveLength(0);
+      const queue = api.resolve(RootExecutionQueueRepository);
+      expect(await queue.countByStatus()).toMatchObject({ queued: 0, running: 0 });
+      expect(await queue.findByTenantIdAndExecutionId("default", root.executionId)).toMatchObject({
+        erased: true,
+        payload: null,
+      });
+      // the erased tree's record is not written again by the thawed worker
+      expect(await records.findByTenantIdAndRunId("default", root.executionId)).toBeUndefined();
+    },
+  );
+}

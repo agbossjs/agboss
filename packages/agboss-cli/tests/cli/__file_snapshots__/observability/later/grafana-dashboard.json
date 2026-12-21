@@ -811,6 +811,70 @@
     {
       "id": 29,
       "type": "timeseries",
+      "title": "agboss.cluster.roots.oldest_queued.age",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_roots_oldest_queued_age_seconds)",
+          "legendFormat": "agboss.cluster.roots.oldest_queued.age",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 101
+      }
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "agboss.cluster.roots.queued",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max (agboss_cluster_roots_queued)",
+          "legendFormat": "agboss.cluster.roots.queued",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 109
+      }
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
       "title": "agboss.cluster.roots.unleased",
       "datasource": {
         "type": "prometheus",
@@ -837,11 +901,11 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 101
+        "y": 109
       }
     },
     {
-      "id": 30,
+      "id": 32,
       "type": "timeseries",
       "title": "agboss.cluster.wake_demand",
       "datasource": {
@@ -869,7 +933,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 109
+        "y": 117
       }
     }
   ]

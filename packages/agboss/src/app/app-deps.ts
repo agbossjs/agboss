@@ -4,6 +4,7 @@ import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import type { ExecutionRole } from "./execution-role.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
@@ -126,6 +127,8 @@ export type McpConnect = (
 export interface AppDepsOptions {
   /** The process environment: model provider keys, MCP servers, stores. Default: process.env. */
   readonly processEnv?: NodeJS.ProcessEnv;
+  /** Which execution duties the instance runs (#1614, `CreateAppOptions.role`); default `ExecutionRole.All`. */
+  readonly role?: ExecutionRole | undefined;
   /**
    * Every model call goes through it. Default: the workflow's model providers, credentials from
    * `processEnv`, each model's settings checked against what its provider says it supports.

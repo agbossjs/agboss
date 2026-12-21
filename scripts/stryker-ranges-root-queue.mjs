@@ -1,0 +1,43 @@
+/**
+ * The `root-queue` shard (#1614, ADR-0045): a root execution accepted into the durable queue and run by a worker — the
+ * checks and the order of `app.enqueue`, the business key's row, the sealed payload (its AAD binds the row), the queued
+ * record written once by whoever comes first, the worker's claim (children first, eligibility by build, one claim, a
+ * requeued lost lease, a stuck claim), the cancel of a queued root, the roles' refusals, and the two stores' rows (claim,
+ * withdraw, replay, erased). A root run twice, a cancelled root run, a payload opened for another row or a replay that
+ * reopens a cancelled root is a guarantee broken: no mutant lives.
+ */
+export function rootQueueShard() {
+  return {
+    configFile: "vitest.mutation-root-queue.config.ts",
+    mutate: [
+      "src/app/execution-role.ts",
+      "src/app/role-refusal.ts",
+      "src/application/foreground-calls.ts",
+      "src/app/enqueue.ts",
+      "src/app/enqueue-checks.ts",
+      "src/app/enqueue-row.ts",
+      "src/app/queued-record.ts",
+      "src/app/resume-calls.ts",
+      "src/app/root-queue-payload.ts",
+      "src/app/root-moves.ts",
+      "src/app/run-queued-root.ts",
+      "src/app/cancel-queued.ts",
+      "src/app/cancel-marked.ts",
+      "src/a2a/server/a2a-enqueued-task.ts",
+      "src/app/remote/root-workers.ts",
+      "src/app/remote/root-eligibility.ts",
+      "src/app/remote/root-stuck.ts",
+      "src/app/remote/newer-format-once.ts",
+      "src/application/root-worker-start.ts",
+      "src/application/stopped-timers.ts",
+      "src/infrastructure/root-claim.ts",
+      "src/infrastructure/in-memory-root-execution-queue.repository.ts",
+      "src/infrastructure/in-memory-root-queue-ops.ts",
+      "src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts",
+      "src/infrastructure/sqlite/sqlite-root-queue-reads.ts",
+      "src/infrastructure/sqlite/sqlite-root-queue-rows.ts",
+      "src/infrastructure/sqlite/sqlite-root-queue-save.ts",
+      "src/infrastructure/sqlite/sqlite-root-queue-withdraw.ts",
+    ],
+  };
+}

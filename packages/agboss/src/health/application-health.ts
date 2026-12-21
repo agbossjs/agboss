@@ -1,6 +1,7 @@
 import { BuildStatus, type PackageProvenanceSummary } from "../manifest/build-status.js";
 import { SWEEP_EVERY } from "../infrastructure/recovery.js";
 import { waitOf } from "../infrastructure/clock.js";
+import { runsBackground } from "../app/execution-role.js";
 import { PAUSE_TIMERS_EVERY } from "../application/pause-timers.js";
 import { componentReportOf, type ProbeOutcome } from "./health-probe.js";
 import {
@@ -88,17 +89,25 @@ const livenessComponents = (sources: HealthSources): HealthComponentReport[] => 
     applicationOutcome(sources),
     waitOf(0),
   ),
-  componentReportOf(
-    { name: "recovery-loop", kind: HealthComponentKind.RecoveryLoop },
-    recoveryLoopOutcome(sources),
-    waitOf(0),
-  ),
-  componentReportOf(
-    { name: "pause-timers", kind: HealthComponentKind.PauseTimers },
-    pauseTimersOutcome(sources),
-    waitOf(0),
-  ),
+  ...backgroundComponentsOf(sources),
 ];
+
+/** The recovery loop and the pause timers: components only of a role that runs them (#1614). */
+const backgroundComponentsOf = (sources: HealthSources): HealthComponentReport[] =>
+  sources.role !== undefined && !runsBackground(sources.role)
+    ? []
+    : [
+        componentReportOf(
+          { name: "recovery-loop", kind: HealthComponentKind.RecoveryLoop },
+          recoveryLoopOutcome(sources),
+          waitOf(0),
+        ),
+        componentReportOf(
+          { name: "pause-timers", kind: HealthComponentKind.PauseTimers },
+          pauseTimersOutcome(sources),
+          waitOf(0),
+        ),
+      ];
 
 /** The build (#1461): its identity is the report's name; an unattested start on purpose is `Degraded`, with its reason. */
 function buildComponentsOf(sources: HealthSources): HealthComponentReport[] {

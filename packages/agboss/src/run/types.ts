@@ -130,6 +130,11 @@ export type ExecutionStreamEvent =
 export interface AgentExecutionOptions {
   /** The execution's id, made once by the app (its observer events use it too); default: a new one. */
   readonly executionId?: string;
+  /**
+   * The id of the root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a
+   * second one — its steps, its end and its failure complete this record.
+   */
+  readonly queuedTurn?: string | undefined;
   /** Id of the Turn this run replays (eval). */
   readonly replayOf?: string;
   /** Aborts the run (graph and in-flight model calls), e.g. when the user presses Esc. */

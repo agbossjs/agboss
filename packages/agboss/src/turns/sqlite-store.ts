@@ -3,7 +3,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { migrateTurnDatabase, openTurnDatabase, placeholders, toTurn } from "./schema.js";
 import { buildMethods } from "./builds.js";
 import { pauseAnswerWrites } from "./pause-answer-writes.js";
-import { interruptibleWrites, turnWrites } from "./writes.js";
+import { appendOnceWrites, interruptibleWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
 import { idleThreadMethods, type ServedStatements } from "./idle-threads.js";
 import { memoryMethods } from "./summaries.js";
@@ -107,6 +107,7 @@ function turnStoreOn(
   return {
     ...threadMethods(db, now, threadIds),
     ...turnWrites(db, now, log),
+    ...appendOnceWrites(db, now, log),
     ...interruptibleWrites(db, now, log),
     ...pauseAnswerWrites(db),
     ...turnReads(rows),
@@ -114,7 +115,7 @@ function turnStoreOn(
     ...memoryMethods(db, now),
     ...buildMethods(db, now),
     ...idleThreadMethods(db, log, served),
-    ...pruneMethods(db, served),
+    ...pruneMethods(db, log, served),
     onDatabase: (work) => work(db),
     statusHistory: (thread) => Promise.resolve(log.historyOf(thread)),
     forgetStatusHistory: (tenantId, threadId) => {

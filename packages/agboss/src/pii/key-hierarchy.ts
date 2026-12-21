@@ -33,6 +33,8 @@ export enum PiiKeyPurpose {
   ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
   /** What seals an operator's directive on its tree's fence row (#1529): AES-256-GCM, for as long as it is pending. */
   SteerSeal = "agboss/pii/steer-seal/v1",
+  /** What seals a queued root's payload — its input and contexts — in the root queue until a worker claims it (#1614): AES-256-GCM. */
+  RootQueueSeal = "agboss/pii/root-queue-seal/v1",
 }
 
 /** The HKDF salt: fixed, the hierarchy's own name (RFC 5869 §3.1 — a salt is optional; a fixed one separates it from other uses of the root). */

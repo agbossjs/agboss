@@ -77,6 +77,17 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
         ),
     ],
     ["resume", (app) => app.resume({ pauseId: "p", decision: {} })],
+    // #1614: the calls that take work in without running it name their tenant like the ones that run it
+    [
+      "enqueue",
+      (app) =>
+        app.enqueue(
+          DeskWorkflowStart,
+          { text: "hi" },
+          { tenant: { plan: "pro" }, execution: { userId: "u-1" } },
+        ),
+    ],
+    ["enqueueResume", (app) => app.enqueueResume({ pauseId: "p", decision: {} })],
     ["cancel", (app) => app.cancel("thread-1")],
     ["setPauseTimeout", (app) => app.setPauseTimeout({ pauseId: "p", timeout: 1000 as never })],
     ["reassignPause", (app) => app.reassignPause({ pauseId: "p", assignees: ["d"] })],
@@ -102,6 +113,20 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
         code: "validation.tenant-required",
         operation: operation === "simulate" ? "execute" : operation,
       });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("#1614: enqueue called with no options is refused for its tenant, never a TypeError", async () => {
+    const app = await open(HistoryDeskApplication);
+    try {
+      const error = await rejection(
+        Reflect.apply(Reflect.get(app, "enqueue"), app, [DeskWorkflowStart, { text: "hi" }]),
+      );
+
+      expect(error).toBeInstanceOf(ValidationError.TenantRequired);
+      expect(error).toMatchObject({ operation: "enqueue" });
     } finally {
       await app.close();
     }

@@ -5,7 +5,7 @@
  */
 export type { CreateAppOptions } from "../app/create-app-options.js";
 export type { TraceLinkContext, TracingAdapter } from "../tracing/types.js";
-export { StreamDiscardReason, StreamEventKind } from "../run/types.js";
+export { StreamDiscardReason, StreamEventKind, type AgentExecutionOutput } from "../run/types.js";
 export { Application, type ApplicationOptions } from "../application/application.js";
 export { createApp } from "../application/create-app.js";
 export type { ApplicationClass, WorkflowIsNotAnApplication } from "../application/types.js";
@@ -166,7 +166,6 @@ export type {
   TenantValues,
 } from "../flow/context/context-values.js";
 export { loadWorkflowClass } from "../loader/load-workflow.js";
-export type { AgentExecutionOutput } from "../run/types.js";
 export type { UsageRecord } from "../finops/usage.js";
 export type { Decided, DecisionRecord, FeatureAnswerRecord } from "../finops/feature-answer.js";
 
@@ -205,4 +204,5 @@ export type {
   ExecutionStepRecord,
   GuardrailDecisionRecord,
   JudgeVerdictRecord,
+  MediaSentRecord,
 } from "../flow/runtime/step-records.js";

@@ -192,6 +192,8 @@ export interface ErasureStores {
     readonly pausedExecutions?: PausedExecutionRepository;
     // (undocumented)
     readonly records?: ExecutionRecordRepository;
+    // (undocumented)
+    readonly rootQueue?: RootExecutionQueueRepository;
 }
 
 // @public
@@ -323,6 +325,9 @@ export interface RawRow {
 }
 
 // @public
+export function rootExecutionQueueContract(target: ContractTarget<RootExecutionQueueRepository>): void;
+
+// @public
 export function runConformanceSabotage(options: ConformanceSabotageOptions): Promise<SabotageRun>;
 
 // @public
@@ -444,6 +449,7 @@ export interface StoreSet {
     readonly pausedExecution?: StoreEntry<PausedExecutionRepository>;
     // (undocumented)
     readonly rateLimit?: StoreEntry<RateLimitRepository>;
+    readonly rootExecutionQueue?: StoreEntry<RootExecutionQueueRepository>;
 }
 
 // @public
@@ -559,6 +565,7 @@ export interface VirtualClockOptions {
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "a2aDirectMessages".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionHistory".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "rootQueue".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionStreams".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
 // src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".

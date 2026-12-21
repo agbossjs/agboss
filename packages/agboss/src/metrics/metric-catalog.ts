@@ -56,10 +56,20 @@ export const METRICS = {
     "{execution}",
     "Children launched on any instance claimed by an instance, over the whole application (aggregate with max)",
   ),
-  oldestQueued: gauge(
+  childrenOldestQueued: gauge(
     "agboss.cluster.children.oldest_queued.age",
     "s",
     "How long the longest-waiting queued child has waited; 0 when none (aggregate with max)",
+  ),
+  rootsQueued: gauge(
+    "agboss.cluster.roots.queued",
+    "{execution}",
+    "Root executions accepted by app.enqueue on any instance and waiting for a worker, over the whole application (aggregate with max)",
+  ),
+  rootsOldestQueued: gauge(
+    "agboss.cluster.roots.oldest_queued.age",
+    "s",
+    "How long the longest-waiting queued root has waited; 0 when none (aggregate with max)",
   ),
   slotLimit: gauge(
     "agboss.instance.step_slots.limit",

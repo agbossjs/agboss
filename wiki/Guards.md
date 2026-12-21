@@ -261,8 +261,8 @@ code gives one — there is no default reminder. Wiki → [Tools](Tools#refusals
 An agent with `files: ModelFiles.of({ … })` has its files checked like its text:
 
 - An input guardrail checks the content and, with `guardToolResultFiles` (default true), the files of each
-  tool result, in the views the agent's model got. A model guardrail reads them as parts (a decision model:
-  png, jpeg, webp and text); never base64 as text. A code guardrail's
+  tool result, in the views the agent's model got. A model guardrail reads them as parts (a decision model: text, image, audio, video and file
+  parts, the provider deciding what it takes); never base64 as text. A code guardrail's
   `check(content: GuardrailContent)` gets `content.files` (`FileContent[]`, `[]` when there are none) and
   `content.text`, which carries the text of the files that are text (a transcription, a CSV).
 - A block on a tool result's files rejects that call only (the model reads the refusal as the result); a

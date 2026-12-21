@@ -5,6 +5,7 @@ import { CheckedIdGenerator, IdGenerator } from "../infrastructure/clock.js";
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { PendingSteer } from "../infrastructure/execution-steer.js";
 import type { SteerSeam } from "../graph/agent-loop/steer-seam.js";
+import { assertMayUnpause } from "./role-refusal.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import { maskedOperatorReason } from "./interrupt-requests.js";
 import { executionEventAt } from "./run-events.js";
@@ -87,6 +88,8 @@ export async function steerThread(
   const call = await parts.admit({ operation: ExecutionOperation.Steer, ...thread }, async () => {
     // the tenant id, then the thread id, the actor, the instruction and the agent (`checkedCallers` checks the tenant)
     const checked = checkedSteerOf(parts.deps, thread, options);
+    // nothing is recorded for a call whose `unpause` this instance's role would refuse after it
+    if (options.unpause === true) assertMayUnpause(parts.role);
     await parts.known({ ...thread, ownerId: options.ownerId });
     return checked;
   });
