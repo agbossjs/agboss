@@ -6,6 +6,7 @@
  * epoch; a holder past its lease asks nobody; no ask configured is the 0.1.3 hold. Outside a graph the pause step stops
  * at LangGraph's `interrupt()`, which throws `INTERRUPTED` — the end-to-end cycle is `tests/app/missing-input-ask.test.ts`.
  */
+import { asFixture } from "../../helpers/as-fixture.js";
 import { describe, expect, it, vi } from "vitest";
 import { ChannelOutcome } from "../../../src/channels/channel-outcome.js";
 import type { ChannelSenderAsk } from "../../../src/channels/channel-sender.js";
@@ -73,7 +74,7 @@ const node = {
   fields,
   exits: { cases: new Map(), routes: new Map(), errors: [], launches: new Map() },
 };
-const graph = { nodes: new Map([[node.id, node]]) } as unknown as RuntimeGraph;
+const graph = asFixture<RuntimeGraph>({ nodes: new Map([[node.id, node]]) });
 /** The next build: a node whose edge writes `limit`'s slot, the obvious fix of a missing input. */
 const producer = {
   id: "limit-action",
@@ -91,12 +92,12 @@ const producer = {
     launches: new Map(),
   },
 };
-const nextBuild = {
+const nextBuild = asFixture<RuntimeGraph>({
   nodes: new Map<string, unknown>([
     [node.id, node],
     [producer.id, producer],
   ]),
-} as unknown as RuntimeGraph;
+});
 /** What LangGraph's `interrupt()` throws outside a graph: the pause step reached it, the pause waits. */
 const INTERRUPTED = "Called interrupt() outside the context of a graph.";
 const clock = new VirtualClock();
@@ -161,7 +162,7 @@ function setup(
   };
   const site = (overrides: Partial<MissingInputSite> = {}): MissingInputSite => ({
     graph,
-    node: node as unknown as RuntimeNode,
+    node: asFixture<RuntimeNode>(node),
     state: { scope: {}, usage: [], path: [] } as never,
     frame: testFrame(),
     ask,
@@ -548,9 +549,9 @@ describe("#1571 LOW 5: a supplied value's metadata", () => {
       value: {},
       builtFrom: [asked.valueId],
     };
-    const payGraph = {
+    const payGraph = asFixture<RuntimeGraph>({
       nodes: new Map([["pay-action", { component: OpsChannel }]]),
-    } as unknown as RuntimeGraph;
+    });
     const view = { scope: { AmountDto: asked, NoteDto: built }, outdatedValues: [] };
 
     const own = metadataOf(payGraph, view, asked, asked.producer);

@@ -15,6 +15,9 @@ export interface AskedVisit {
   usage: readonly UsageRecord[];
 }
 
+/** A visit nobody was asked for yet: its own state, no spend; `askedRun` replaces it once the ask is over. */
+export const notAsked = (state: ExecutionStateType): AskedVisit => ({ state, usage: [] });
+
 /** Asks for the inputs the visit's node lacks (if any) and gives the state its step runs on: the scope with the answers in it. */
 export async function askedVisitOf(
   deps: Pick<VisitDeps, "graph" | "missingInput" | "limits">,

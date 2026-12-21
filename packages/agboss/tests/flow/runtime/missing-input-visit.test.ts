@@ -3,17 +3,19 @@
  * visit whose node writes nothing still puts the supplied values into the scope it checkpoints (`keptScope`). The
  * whole cycle through an application is `tests/app/missing-input-ask.test.ts`.
  */
+import { asFixture } from "../../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import {
   askedVisitOf,
   keptScope,
+  notAsked,
   withAskedUsage,
 } from "../../../src/flow/runtime/missing-input-visit.js";
 import type { RuntimeGraph, RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
 import { testFrame } from "../../helpers/frame.js";
 import type { UsageRecord } from "../../../src/finops/usage.js";
 
-const usage = (label: string): UsageRecord => ({ label }) as unknown as UsageRecord;
+const usage = (label: string): UsageRecord => asFixture<UsageRecord>({ label });
 
 describe("#1571: the visit with what the ask supplied", () => {
   it("the replies' reading cost is merged after the step's own spend; none leaves the outcome as it is", () => {
@@ -40,11 +42,11 @@ describe("#1571: the visit with what the ask supplied", () => {
 
 describe("#1571: a visit that was asked nothing", () => {
   const deps = {
-    graph: { nodes: new Map() } as unknown as RuntimeGraph,
+    graph: asFixture<RuntimeGraph>({ nodes: new Map() }),
     missingInput: undefined,
     limits: { budgets: {} as never },
   } as never;
-  const node = { id: "n", fields: [] } as unknown as RuntimeNode;
+  const node = asFixture<RuntimeNode>({ id: "n", fields: [] });
 
   it("goes on with its state as it is — never a copy — with or without a config, and no spend", async () => {
     const state = { scope: { a: 1 }, usage: [], path: [] } as never;
@@ -55,5 +57,17 @@ describe("#1571: a visit that was asked nothing", () => {
       expect(asked.state).toBe(state);
       expect(asked.usage).toEqual([]);
     }
+  });
+});
+
+describe("#1571: a visit nobody was asked for yet", () => {
+  it("is the visit's own state and no spend, and each is a fresh object", () => {
+    const state = { scope: { a: 1 } } as never;
+
+    const first = notAsked(state);
+
+    expect(first.state).toBe(state);
+    expect(first.usage).toStrictEqual([]);
+    expect(notAsked(state).usage).not.toBe(first.usage);
   });
 });

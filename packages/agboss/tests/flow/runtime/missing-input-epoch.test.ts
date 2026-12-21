@@ -4,6 +4,7 @@
  * no ask of the visit, which closed pause is spent, which question is the same, the newest of the lifts, the root's
  * tree and no history at all.
  */
+import { asFixture } from "../../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { HOLD_POLICY_ACTOR } from "../../../src/application/hold-policy.js";
 import { askKeyFor, type AskIdentity } from "../../../src/flow/runtime/missing-input-epoch.js";
@@ -19,13 +20,13 @@ const at = (minutes: number): Date => new Date(T0 + minutes * 60_000);
 
 /** A pause record of the ask, as stored: `over` says what differs. */
 function record(over: Record<string, unknown> = {}): PauseRecord {
-  return {
+  return asFixture<PauseRecord>({
     pauseId: `pause-${String(Math.random())}`,
     stepKey: BASE,
     status: PauseStatus.Pending,
     input: { ...identity },
     ...over,
-  } as unknown as PauseRecord;
+  });
 }
 
 interface Row {
@@ -215,7 +216,7 @@ describe("#1571 Q1: the lifts of the thread", () => {
 
   it("the history is the root thread's, of the tenant", async () => {
     const root = testFrame();
-    const child = {
+    const child = asFixture<typeof frame>({
       ...root,
       execution: {
         ...root.execution,
@@ -225,7 +226,7 @@ describe("#1571 Q1: the lifts of the thread", () => {
           execution: { ...root.execution, executionId: "root-execution", threadId: "root-thread" },
         },
       },
-    } as unknown as typeof frame;
+    });
 
     const { calls } = await keyOf([closed()], [lift(20)], identity, child);
 

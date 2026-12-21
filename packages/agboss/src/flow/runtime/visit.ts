@@ -29,7 +29,7 @@ import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./laun
 import { launchAttemptOf, type Launched } from "./launch/launch-attempt.js";
 import { reportTruncation } from "./launch/launch-report.js";
 import { readInput } from "./scope.js";
-import { askedRun, keptScope, withAskedUsage, type AskedVisit } from "./missing-input-visit.js";
+import { askedRun, keptScope, notAsked, withAskedUsage } from "./missing-input-visit.js";
 import type { MissingInputAsk } from "./missing-input-pause.js";
 import { HeldStepError } from "./hold-errors.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
@@ -119,7 +119,7 @@ function visitFrameOf(
     config: RunnableConfig | undefined;
     deps: VisitDeps;
     /** The visit as asked of people (#1571): the state the step's code reads its input from. */
-    asked: AskedVisit;
+    asked: ReturnType<typeof notAsked>;
   },
   services: FrameServices,
 ) {
@@ -190,7 +190,7 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
     const kept = { startedVersion: startedVersionOf(state, deps.workflow) };
     // what the step's code paid services through `SpendRecorder` (#280 S43), its children (#263)
     const { reported, services } = reportingOf(deps.limits, node, state.path);
-    const asked: AskedVisit = { state, usage: [] };
+    const asked = notAsked(state);
     const frame = visitFrameOf({ node, state, config, deps, asked }, services);
     const { clock } = extractRunContext(config, state.runId);
     // an undoable action, its committer, its undo or a finish (#340): what it writes of them
