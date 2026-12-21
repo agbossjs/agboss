@@ -16,7 +16,7 @@ import {
 } from "../embeddings/embedding-wire.js";
 import { transportOf, type AzureProtocol } from "./azure-handler.js";
 import type { AzureTransport } from "./azure-transport.js";
-import { azureEndpointOf, azureRequestOf, deploymentOf } from "./azure-url.js";
+import { connectionEndpointOf, azureRequestOf, deploymentOf } from "./azure-url.js";
 
 const DIALECT = "azure-openai-embeddings";
 
@@ -48,7 +48,7 @@ export class AzureEmbeddingsHandler implements ProviderHandler {
     const route = {
       mode: this.protocol.mode,
       apiVersion: this.protocol.apiVersion,
-      endpoint: azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`),
+      endpoint: connectionEndpointOf(connection),
       deployment: deploymentOf(model, connection.parameters),
     };
     const { url, model: bodyModel } = azureRequestOf(route, "embeddings");

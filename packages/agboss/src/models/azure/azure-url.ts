@@ -1,4 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import type { ProviderConnection } from "../handler.js";
 import { secureEndpointOf } from "../../cloud/secure-endpoint.js";
 import type { AzureEndpointMode } from "./azure-capabilities.js";
 
@@ -20,7 +21,7 @@ export const apiVersionOf = (mode: AzureEndpointMode): string =>
  * query and no fragment — a route's own path and `api-version` are put after it, so either would change the URL a
  * key or a bearer is sent to.
  */
-export function azureEndpointOf(text: string, setting: string): string {
+function azureEndpointOf(text: string, setting: string): string {
   const url = secureEndpointOf(text, setting);
   if (url.search !== "" || url.hash !== "")
     throw new ConfigError.ModelProvider({
@@ -28,6 +29,10 @@ export function azureEndpointOf(text: string, setting: string): string {
     });
   return url.href;
 }
+
+/** The endpoint of a connection, checked as `azureEndpointOf` checks it and named by the connection's provider. */
+export const connectionEndpointOf = (connection: ProviderConnection): string =>
+  azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`);
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 

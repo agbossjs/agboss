@@ -8,7 +8,7 @@ import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handle
 import { azureCapabilitiesOf, type AzureEndpointMode } from "./azure-capabilities.js";
 import { AzureChatModel } from "./azure-chat-model.js";
 import { AzureTransport } from "./azure-transport.js";
-import { azureEndpointOf, deploymentOf } from "./azure-url.js";
+import { connectionEndpointOf, deploymentOf } from "./azure-url.js";
 
 /** What an Azure driver tells its handler. */
 export interface AzureProtocol {
@@ -52,7 +52,7 @@ export function transportOf(
 ): AzureTransport {
   const { auth } = protocol;
   // the endpoint the key or the bearer goes to: https (or http to this machine), no query, no fragment
-  azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`);
+  connectionEndpointOf(connection);
   const entra =
     auth.kind === "entra-id"
       ? new EntraTokenSource({
@@ -92,7 +92,7 @@ export class AzureHandler implements ProviderHandler {
       route: {
         mode: this.protocol.mode,
         apiVersion: this.protocol.apiVersion,
-        endpoint: azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`),
+        endpoint: connectionEndpointOf(connection),
         deployment: deploymentOf(settings.model, connection.parameters),
       },
     });
