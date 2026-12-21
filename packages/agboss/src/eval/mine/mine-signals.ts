@@ -58,9 +58,11 @@ function incidentsOf(steps: readonly ExecutionStepRecord[]): readonly string[] {
   const found = new Set<string>();
   for (const { step, judgeVerdicts, guardrailDecisions, error } of steps) {
     const node = step.component.name;
-    if (judgeVerdicts.some((verdict) => !verdict.passed)) found.add(`judge-retry:${node}`);
+    if (judgeVerdicts.some((verdict) => !verdict.passed && verdict.isCallFailure !== true))
+      found.add(`judge-retry:${node}`);
     for (const decision of guardrailDecisions)
-      if (decision.isBlocked) found.add(`guardrail-block:${decision.guardrail.name}`);
+      if (decision.isBlocked && decision.isCallFailure !== true)
+        found.add(`guardrail-block:${decision.guardrail.name}`);
     if (error !== undefined) found.add(`error-fallback:${node}:${error.code}`);
   }
   return [...found];

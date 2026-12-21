@@ -204,4 +204,5 @@ export type {
   ExecutionStepRecord,
   GuardrailDecisionRecord,
   JudgeVerdictRecord,
+  MediaSentRecord,
 } from "../flow/runtime/step-records.js";

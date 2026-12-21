@@ -214,5 +214,5 @@ export { VcrMode, VCR_TARGETS_VARIABLE, type VcrConfig } from "./vcr.js";
 export type * from "./public-types.js";
 /** @beta Type machinery of the scripted turns and the matchers: not a contract, names may change. */
 export type * as TestingTypes from "./testing-types.js";
-export * from "./mock-embeddings.js";
-export { InMemoryVectorRagSource, type InMemoryRagDocument } from "./in-memory-vector-rag.js";
+export * from "./rag-doubles.js";
+export * from "./fuzz/public.js";

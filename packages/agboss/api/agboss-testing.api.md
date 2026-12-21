@@ -423,7 +423,26 @@ export type DeepPartial<TValue> = TValue extends readonly (infer TElement)[] ? r
 } : TValue;
 
 // @public
+export const DEFAULT_FUZZ_SEED = 10924117;
+
+// @public
 export function deterministicHashVector(dimensions: number): EmbeddingFunction;
+
+// @public
+export class DtoFuzzError extends Error {
+    constructor(options: {
+        readonly dto: string;
+        readonly constraint: string;
+        readonly seed: number;
+        readonly cause?: unknown;
+    });
+    static readonly code: "fuzz.dto-unsatisfiable";
+    readonly code: "fuzz.dto-unsatisfiable";
+    readonly constraint: string;
+    readonly dto: string;
+    name: string;
+    readonly seed: number;
+}
 
 // @public
 export interface DtoTestHarness<TDto extends object> {
@@ -481,6 +500,20 @@ export interface ExpectedRequest {
     readonly options?: readonly string[];
     // (undocumented)
     readonly system?: string;
+}
+
+// @public
+export interface ExploredFuzzPath {
+    readonly compensations: readonly FuzzedCompensation[];
+    readonly errorCode?: string;
+    readonly finish?: string;
+    readonly pathIndex: number;
+    readonly seed: number;
+    readonly start: string;
+    readonly status: ExecutionStatus | "failed";
+    readonly traversedEdges: readonly string[];
+    readonly visitedNodes: readonly string[];
+    readonly workflow: string;
 }
 
 // @public
@@ -614,6 +647,42 @@ type FieldPartial<TField> = TField extends undefined ? undefined : TField extend
 export const FULL_GATEWAY_CAPABILITIES: FakeGatewayCapabilities;
 
 // @public
+export const FUZZ_SEED_ENV_VARIABLE = "AGBOSS_FUZZ_SEED";
+
+// @public
+export interface FuzzDtoOptions {
+    readonly count?: number;
+    readonly dtoExamples?: ReadonlyMap<DtoClass, readonly unknown[]>;
+    readonly includeBoundaries?: boolean;
+    readonly maxValidateAttempts?: number;
+    readonly seed?: number;
+}
+
+// @public
+export interface FuzzedCompensation {
+    readonly action: string;
+    readonly compensator: string;
+    readonly reason: CompensationReason;
+    readonly sequence: number;
+}
+
+// @public
+export function fuzzWorkflowPaths<TApplication extends Class>(application: ApplicationClass<TApplication>, options?: FuzzWorkflowPathsOptions): Promise<GraphFuzzReport>;
+
+// @public
+export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
+    readonly execution?: Readonly<Record<string, unknown>>;
+    readonly maxLoopVisits?: number;
+    readonly maxPathsPerWorkflow?: number;
+    readonly realComponents?: readonly Class[];
+    readonly requireFullEdgeCoverage?: boolean;
+    readonly services?: readonly ServiceEntry[];
+    readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
+    readonly throwOnViolation?: boolean;
+    readonly workflows?: readonly Class[];
+}
+
+// @public
 export interface GatewayChecklistClock {
     // (undocumented)
     advance(delay: Milliseconds): Promise<unknown>;
@@ -667,6 +736,42 @@ export enum GatewayRequirement {
     KeyRetention = "G3",
     LookupByKey = "G2"
 }
+
+// @public
+export function generateDtoValues<TDto extends DtoClass>(dto: TDto, options?: FuzzDtoOptions): readonly InstanceType<TDto>[];
+
+// @public
+export class GraphFuzzError extends Error {
+    constructor(options: {
+        readonly violations: readonly GraphFuzzViolation[];
+        readonly report: GraphFuzzReport;
+        readonly cause?: unknown;
+    });
+    readonly code: GraphFuzzViolation["code"];
+    name: string;
+    readonly report: GraphFuzzReport;
+    readonly violations: readonly GraphFuzzViolation[];
+}
+
+// @public
+export interface GraphFuzzReport {
+    readonly seed: number;
+    readonly totalPathsRun: number;
+    readonly violations: readonly GraphFuzzViolation[];
+    readonly workflows: readonly WorkflowFuzzReport[];
+}
+
+// @public
+export interface GraphFuzzViolation {
+    readonly code: GraphFuzzViolationCode;
+    readonly message: string;
+    readonly pathIndex?: number;
+    readonly seed: number;
+    readonly workflow: string;
+}
+
+// @public
+export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.uncovered-edges";
 
 // @public
 export interface GuardrailCallOptions extends UnitCallOptions {
@@ -1871,6 +1976,16 @@ export interface WorkflowFixtures {
     readonly mockTool: (tool: Class) => ToolScript;
     readonly recoverApp: () => Promise<TestApp>;
     readonly replyToPause: (target: Class, reply: string, options?: EvalPauseOptions) => Promise<ExecutionOutput>;
+}
+
+// @public
+export interface WorkflowFuzzReport {
+    readonly coveredEdges: readonly string[];
+    readonly paths: readonly ExploredFuzzPath[];
+    readonly pathsRun: number;
+    readonly totalEdges: number;
+    readonly uncoveredEdges: readonly string[];
+    readonly workflow: string;
 }
 
 // @public

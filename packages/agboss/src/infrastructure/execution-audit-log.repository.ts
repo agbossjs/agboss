@@ -173,6 +173,8 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
   readonly previousToken?: number;
   /** The tree's head checkpoint when the lease was taken, where the take reads it. */
   readonly checkpointId?: string;
+  /** The W3C `traceparent` of the span the step (or the lost pass) was at (#1611): the hex only, never `tracestate`. */
+  readonly traceparent?: string;
 }
 
 /** A step handed over (`ExecutionAuditEventKind.HandedOver`). */
@@ -183,6 +185,8 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
   readonly step: AuditEventStep;
   /** The newer token the external system saw, when it said (a fenced write). */
   readonly observedToken?: number;
+  /** The W3C `traceparent` of the span the step (or the lost pass) was at (#1611): the hex only, never `tracestate`. */
+  readonly traceparent?: string;
 }
 
 /** One call of a step's fenced effect (`ExecutionAuditEventKind.IdempotencyRun`), never its result. */

@@ -90,6 +90,17 @@ function blobPartOf(content: FileContent, data: string): ModelBlobPart {
   return { kind: "image", mediaType, data };
 }
 
+const redacted = new WeakSet<object>();
+
+/** The pieces of a redacted copy (a part's bytes are blacked out where the policies name kinds): marked, never counted as unmasked. */
+export function markRedacted(pieces: readonly FilePiece[]): readonly FilePiece[] {
+  for (const piece of pieces) redacted.add(piece);
+  return pieces;
+}
+
+/** Whether a piece is of a redacted copy. */
+export const isRedactedPiece = (piece: FilePiece): boolean => redacted.has(piece);
+
 /** The original of a file: its text, or its heading and its part. */
 export function originalPieces(
   heading: string,

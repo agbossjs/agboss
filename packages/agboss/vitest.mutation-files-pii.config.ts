@@ -16,6 +16,10 @@ export default defineConfig({
     include: [
       "tests/files/*.test.ts",
       "tests/pii/*.test.ts",
+      // #1703: the media builders and what goes on the wire
+      "tests/llm/decision-media.test.ts",
+      "tests/llm/decision-no-limits.test.ts",
+      "tests/llm/media-audit.test.ts",
       // #1401: the sealed checkpoint and the piiSecret rule
       "tests/app/sealed-checkpointer.test.ts",
       "tests/app/sealed-checkpointer-units.test.ts",

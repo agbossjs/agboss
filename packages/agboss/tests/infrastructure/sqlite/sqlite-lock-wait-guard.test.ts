@@ -50,6 +50,10 @@ const SANCTIONED: Readonly<Record<string, { readonly sites: number; readonly why
     sites: 1,
     why: "the idle sweep's removal: each group is served again by connection.serve",
   },
+  "turns/prune-turns.ts": {
+    sites: 1,
+    why: "the sliding window's removal of one Turn with its pause answers: each Turn is served again by connection.serve (the same `served` as the idle sweep's groups)",
+  },
   "infrastructure/turn-store-actors.ts": {
     sites: 1,
     why: "a Turn store of a file of its own (never the shared connection: that store anonymises through its connection)",
