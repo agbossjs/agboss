@@ -33,6 +33,16 @@ export interface StatusLog {
     readonly tenantId: string;
     readonly threadId: string;
   }) => readonly ThreadStatusTransition[];
+  /**
+   * Removes the thread's rows from before `since`, but the last of them: every row from `since` on stays, and so does the
+   * newest one before it, the transition into the state the thread was in at `since`. When the newest row of the thread is
+   * from before `since`, it is that one: it is never removed, so the next transition's `seq` and `fromStatus` still
+   * continue it (#1689). How many rows went.
+   */
+  readonly trimmed: (
+    thread: { readonly tenantId: string; readonly threadId: string },
+    since: Date,
+  ) => number;
   /** Removes the thread's rows (its history's `historyTtl` ran out, or its tree was forgotten). */
   readonly forgotten: (thread: { readonly tenantId: string; readonly threadId: string }) => void;
 }
@@ -87,6 +97,19 @@ const valuesOf = (written: ThreadStatusTransition): SQLInputValue[] => [
   written.at.toISOString(),
 ];
 
+/** `StatusLog.trimmed` on SQLite: one statement, so the row the cut keeps is read and the rows below it removed together, whoever appends beside it. */
+const trimmedOn =
+  (database: DatabaseSync): StatusLog["trimmed"] =>
+  ({ tenantId, threadId }, since) =>
+    Number(
+      database
+        .prepare(
+          `DELETE FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ? AND seq <
+           (SELECT MAX(seq) FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ? AND at < ?)`,
+        )
+        .run(tenantId, threadId, tenantId, threadId, since.toISOString()).changes,
+    );
+
 /** The history in the SQLite tables of `database`: the transaction around a call is the caller's. */
 export function sqliteStatusLog(database: DatabaseSync): StatusLog {
   const lastOf: StatusLog["lastOf"] = ({ tenantId, threadId }) => {
@@ -124,6 +147,7 @@ export function sqliteStatusLog(database: DatabaseSync): StatusLog {
         )
         .all(tenantId, threadId)
         .map(transitionOfRow),
+    trimmed: trimmedOn(database),
     forgotten: ({ tenantId, threadId }) => {
       database
         .prepare(`DELETE FROM thread_status_transitions WHERE tenant_id = ? AND thread_id = ?`)
@@ -152,6 +176,13 @@ export function memoryStatusLog(
       return written;
     },
     historyOf: (thread) => rows.get(keyOf(thread)) ?? [],
+    trimmed: (thread, since) => {
+      const kept = rows.get(keyOf(thread)) ?? [];
+      const before = kept.findLastIndex((row) => row.at.getTime() < since.getTime());
+      if (before < 1) return 0;
+      rows.set(keyOf(thread), kept.slice(before));
+      return before;
+    },
     forgotten: (thread) => {
       rows.delete(keyOf(thread));
     },
