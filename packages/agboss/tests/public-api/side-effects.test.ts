@@ -137,8 +137,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,910 at #1703 (the root loads 1,902): the decision models' media — `Decision.audio` / `.video` / `.file` and their
  * parts (a root value by contract), the media guard of a decision's PII reading and the audit of what was sent, a module
  * each under the line limits.
+ * 1,920 at #1618 (the root loads 1,905 here, up to 1,911 on CI): the cloud auth descriptors — `AwsAuth`, `AzureAuth`,
+ * `GcpAuth`, root values by contract, one module of type-only imports; the drivers and the credential sources load on
+ * first use. CI counts a few modules more than a local run, so the step leaves room for that too.
  */
-const MODULE_BUDGET = 1_910;
+const MODULE_BUDGET = 1_920;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
