@@ -1,3 +1,4 @@
+import { tracedDecision, tracedEmbedding, tracedRoute } from "./gateway-spans.js";
 import { servedDecisionOf } from "./decisions-failover.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
@@ -185,8 +186,10 @@ const embeddingsOf = (clients: ModelClients): Pick<ModelGateway, "embed" | "embe
   clients.embedClient === undefined
     ? {}
     : {
-        embed: async (spec) =>
-          (await lazyLoad(import("./embedding-call.js"))).embeddingOf(clients, spec),
+        embed: (spec) =>
+          tracedEmbedding(spec, async () =>
+            (await lazyLoad(import("./embedding-call.js"))).embeddingOf(clients, spec),
+          ),
         ...(clients.embeddingBatchSize === undefined
           ? {}
           : { embeddingBatchSize: clients.embeddingBatchSize }),
@@ -216,10 +219,11 @@ export function createModelGateway(clients: ModelClients): DecidingGateway {
           model: chatModel({ user: { kind: "router", router }, settings: model.settings }),
           settings: model.settings,
         });
-  const decide = (spec: DecideSpec): Promise<DecisionOutcome> => decisionOf(clients, spec);
+  const decide = (spec: DecideSpec): Promise<DecisionOutcome> =>
+    tracedDecision(spec, () => decisionOf(clients, spec));
   return {
     chatModel,
-    routeTo: (spec) => strategyOf(spec).route(spec.request),
+    routeTo: (spec) => tracedRoute(spec, () => strategyOf(spec).route(spec.request)),
     decide,
     ...(clients.kindOf === undefined ? {} : { kindOf: clients.kindOf }),
     ...embeddingsOf(clients),

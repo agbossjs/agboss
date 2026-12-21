@@ -318,6 +318,32 @@ describe("#633: a recovery's take", () => {
       { executionId: ROOT, tenantId: "acme" },
     );
   });
+
+  it("#1611: the pass is given why it took the lease, its token and the one it took over from", async () => {
+    const { moves, leases } = partsOf();
+    leases.tryHold.mockImplementation(((_tree: unknown, take: unknown) => {
+      (take as { onTaken: (at: unknown) => void }).onTaken({ token: 6, previousToken: 5 });
+      return Promise.resolve(leaseOf());
+    }) as never);
+
+    await moves.recovered(INTERRUPTED, call);
+
+    expect(mocks.recoveryPassOf).toHaveBeenCalledWith(expect.anything(), INTERRUPTED, call, {
+      reason: "recovered",
+      token: 6,
+      previousToken: 5,
+    });
+  });
+
+  it("#1611: a lease whose take told nothing gives the reason alone", async () => {
+    const { moves } = partsOf();
+
+    await moves.recovered(INTERRUPTED, call);
+
+    expect(mocks.recoveryPassOf).toHaveBeenCalledWith(expect.anything(), INTERRUPTED, call, {
+      reason: "recovered",
+    });
+  });
 });
 
 describe("#633: a root that is ending", () => {

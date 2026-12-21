@@ -24,6 +24,7 @@ export function childStreamConfig(
   // base records nothing (a tap of the child's own id would be a tree of no thread, asked for its identity for nothing)
   const base = streamConfig({ ...rootDeps, streamRecording: undefined }, identity, {
     signal: context.signal,
+    traceOrigin: context.trace?.origin,
   });
   return {
     ...base,
