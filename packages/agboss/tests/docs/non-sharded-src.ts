@@ -400,10 +400,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "builds the app object per workflow and wires leases, cancel and budgets to the helpers that enforce them",
     ["src/app/create-app.ts"],
   ),
-  ...reviewed("the pause-deadline modules: their shard is #1065", [
-    "src/app/drain-passes.ts",
-    "src/application/pause-expiry-look.ts",
-  ]),
   ...reviewed(
     "the pause's application-side wiring: the pause transitions themselves are the pause stores'",
     [
