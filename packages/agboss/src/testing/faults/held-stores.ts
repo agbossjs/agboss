@@ -135,7 +135,7 @@ function sameClass<TStore extends Class>(store: TStore, held: Class): TStore {
 /**
  * `store` with the hold points of its contract: a subclass of the same `deps` and `backend`,
  * named `Held<Store>`. A class of no held contract is a `TypeError`. Its holds, history and outage
- * are the process's (`heldStoreState`); `holdInstance` holds one built store under a state of its own (#1623).
+ * are the process's (`heldStoreState`).
  */
 export function withHoldPoints<TStore extends Class>(store: TStore): TStore {
   const methods = heldMethodsOf(store);
