@@ -362,9 +362,12 @@ encoded (`.` and `..` are refused: they would be resolved away). `baseUrl` defau
 `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise — `https:`, or `http:` only
 to `localhost`, `127.0.0.1` or `[::1]` (LocalStack). The keys of `AwsAuth.iam()` come over the connection's raw
 transport, never the model's: their requests have their own timeouts and never open the model's breaker. Each attempt
-of a call is signed when it is sent — a retry, or a wait in the rate limit's queue, never sends an aged signature —
-and what is signed is the request's headers as they go on the wire. An answer is read up to 64 MiB, an error's body up
-to 1 MiB. The role needs
+of a call is signed when it is sent — a retry, a 429's pause or a wait in the rate limit's queue never sends an aged
+signature or keys rotated since — and what is signed is the request's headers as they go on the wire. The signing runs
+before the attempt's `timeout` starts, under the call's own signal: a slow credential service is never the model's
+timeout, and its outage fails the call over to the provider's `fallback` without counting against the breaker (a
+half-open breaker's probe is given back). The provider's fetch reads an answer up to 64 MiB and stops there; an
+error's body is read up to 1 MiB. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.
 
