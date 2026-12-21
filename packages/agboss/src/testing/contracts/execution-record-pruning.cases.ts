@@ -6,6 +6,8 @@ import {
 import { usd } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { record, WORKFLOW } from "./execution-record-idle-sweep.cases.js";
+import { answerOf } from "./pause-answer-log.cases.js";
+import { statusHistoryCases } from "./execution-record-pruning-history.cases.js";
 import type { ContractTarget } from "./instance-context.js";
 
 /**
@@ -122,7 +124,55 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
   },
 ];
 
+const answersOf = async (store: ExecutionRecordRepository, runId: string): Promise<number> =>
+  (await store.findPauseAnswersByTenantIdAndRootExecutionId("default", runId)).length;
+
+const PAUSE_ANSWER_CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
+  {
+    name: "#1689: the pause answers of a pruned record's run go with it; those of a record that stays, of a pinned one and of another thread stay",
+    run: async ({ first, second }) => {
+      const { thread } = await threadOf(first, [ANSWERED, ANSWERED, ANSWERED, ANSWERED]);
+      const elsewhere = await first.createThread({ workflow: WORKFLOW, tenantId: "default" });
+      await first.append(record(elsewhere, "elsewhere-1", ANSWERED));
+      for (const run of ["t1", "t2", "t3", "t4", "elsewhere-1"])
+        await first.savePauseAnswer("default", run, answerOf(`approver-${run}`, true));
+
+      const removed = await second.pruneThreadTurns("default", thread, 1, [], (tree) =>
+        Promise.resolve(tree.rootExecutionId === "t2"),
+      );
+
+      expect(removed).toBe(2);
+      expect(await tasks(first, thread)).toEqual(["t2", "t4"]);
+      expect(await answersOf(first, "t1")).toBe(0);
+      expect(await answersOf(first, "t3")).toBe(0);
+      // the pinned one's record stays, so does its answer, and the newest
+      expect(await answersOf(first, "t2")).toBe(1);
+      expect(await answersOf(first, "t4")).toBe(1);
+      expect(await answersOf(first, "elsewhere-1")).toBe(1);
+    },
+  },
+  {
+    name: "#1689: the answers of a record that cannot go (running, or not yet summarised) are kept",
+    run: async ({ first }) => {
+      const { thread } = await threadOf(first, [ExecutionRecordStatus.Running, ANSWERED, ANSWERED]);
+      for (const run of ["t1", "t2", "t3"])
+        await first.savePauseAnswer("default", run, answerOf("approver", true));
+
+      expect(await first.pruneThreadTurns("default", thread, 1)).toBe(1);
+
+      expect(await answersOf(first, "t1")).toBe(1);
+      expect(await answersOf(first, "t2")).toBe(0);
+      expect(await answersOf(first, "t3")).toBe(1);
+    },
+  },
+];
+
 /** The contract of `pruneThreadTurns` for a record store of the core's own or your own. */
 export function threadPruningContract(target: ContractTarget<ExecutionRecordRepository>): void {
-  registerContract("thread pruning (#1661)", target, [{ cases: CASES }], pingOf);
+  registerContract(
+    "thread pruning (#1661)",
+    target,
+    [{ cases: CASES }, { cases: PAUSE_ANSWER_CASES }, { cases: statusHistoryCases() }],
+    pingOf,
+  );
 }
