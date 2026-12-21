@@ -2730,10 +2730,24 @@ export const Decision: {
     }) => BooleanQuestion;
     readonly score: (instructions: string, levels: readonly string[]) => ScoreQuestion;
     readonly image: (dataUrl: string, detail?: ImageDetail) => DecisionImage;
+    readonly audio: (dataUrl: string) => DecisionAudio;
+    readonly video: (dataUrl: string) => DecisionVideo;
+    readonly file: (dataUrl: string, filename: string) => DecisionFile;
 };
 
 // @public (undocumented)
 export type DecisionAnswer = ChoiceAnswer | BooleanAnswer | ScoreAnswer;
+
+// @public
+export interface DecisionAudio {
+    // (undocumented)
+    readonly input_audio: {
+        readonly data: string;
+        readonly format: string;
+    };
+    // (undocumented)
+    readonly type: "input_audio";
+}
 
 // @public
 export type DecisionError = DecisionError.InvalidRequest | DecisionError.InvalidResponse;
@@ -2759,6 +2773,17 @@ export enum DecisionErrorKind {
 }
 
 // @public
+export interface DecisionFile {
+    // (undocumented)
+    readonly file: {
+        readonly file_data: string;
+        readonly filename: string;
+    };
+    // (undocumented)
+    readonly type: "file";
+}
+
+// @public
 export interface DecisionImage {
     // (undocumented)
     readonly image_url: {
@@ -2780,6 +2805,9 @@ export interface DecisionModelOptions {
     readonly model?: string;
     readonly modelProvider?: Class;
 }
+
+// @public
+export type DecisionPart = string | DecisionImage | DecisionAudio | DecisionVideo | DecisionFile;
 
 // @public (undocumented)
 export type DecisionQuestion = ChoiceQuestion | BooleanQuestion | ScoreQuestion;
@@ -2804,7 +2832,17 @@ export interface DecisionResumeRequest {
 }
 
 // @public
-export type DecisionState = string | Readonly<Record<string, unknown>> | readonly (string | DecisionImage)[];
+export type DecisionState = string | Readonly<Record<string, unknown>> | readonly DecisionPart[];
+
+// @public
+export interface DecisionVideo {
+    // (undocumented)
+    readonly type: "video_url";
+    // (undocumented)
+    readonly video_url: {
+        readonly url: string;
+    };
+}
 
 // @public
 type DeclarativeJudgeClass<C extends Class> = C & ("judge" extends keyof InstanceType<C> ? never : unknown);
@@ -5208,7 +5246,9 @@ export interface GuardrailDecisionRecord {
     readonly guardrail: ComponentRecord;
     // (undocumented)
     readonly isBlocked: boolean;
-    readonly probability: number;
+    readonly isCallFailure?: true;
+    readonly media?: readonly MediaSentRecord[];
+    readonly probability?: number;
     // (undocumented)
     readonly side: GuardrailSide;
 }
@@ -6484,8 +6524,10 @@ export const JudgeVerdict: {
 // @public
 export interface JudgeVerdictRecord {
     readonly attempt: number;
+    readonly isCallFailure?: true;
     // (undocumented)
     readonly judge: ComponentRecord;
+    readonly media?: readonly MediaSentRecord[];
     // (undocumented)
     readonly metrics?: JudgeMetrics;
     // (undocumented)
@@ -6955,9 +6997,6 @@ export interface MaskPartAction {
 }
 
 // @public
-export const MAX_DECISION_QUESTIONS = 200;
-
-// @public
 export interface MaxItemsOptions {
     // (undocumented)
     readonly maxConcurrency?: number | undefined;
@@ -6975,6 +7014,17 @@ export interface McpServerOverlay {
     readonly maxConcurrentCalls?: number;
     readonly timeout?: Milliseconds;
     readonly url?: string | EnvRef<string>;
+}
+
+// @public
+export interface MediaSentRecord {
+    // (undocumented)
+    readonly caller: string;
+    // (undocumented)
+    readonly mediaType: string;
+    // (undocumented)
+    readonly model: string;
+    readonly provider?: string;
 }
 
 // @public
@@ -10171,6 +10221,9 @@ export interface SimulateCommands {
 }
 
 // @public
+export type SimulatedEffect = "read" | "write" | "unknown";
+
+// @public
 export interface SimulatedEffectEntry {
     // (undocumented)
     readonly businessKey?: string;
@@ -10178,6 +10231,7 @@ export interface SimulatedEffectEntry {
     readonly component: string;
     // (undocumented)
     readonly declaredEffect?: StepEffectClass | ServiceEffectClass;
+    readonly effect?: SimulatedEffect;
     readonly input: unknown;
     // (undocumented)
     readonly kind: SimulatedEffectKind;
@@ -13710,6 +13764,9 @@ export interface ZlibCodecOptions {
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "reason".
 // src/flow/runtime/scope.ts - (ae-undocumented) Missing documentation for "value".
 // src/flow/runtime/scope.ts - (ae-undocumented) Missing documentation for "variant".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "mediaType".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "model".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "caller".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "judge".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "passed".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "metrics".
@@ -14143,6 +14200,12 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "input_audio".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "video_url".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "file".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Auto".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Low".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "High".

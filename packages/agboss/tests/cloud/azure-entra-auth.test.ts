@@ -3,6 +3,7 @@
  * AKS Workload Identity, a managed identity (App Service / Container Apps, and the instance metadata service) —
  * renewed single-flight five minutes early, and never fetched from an address that is no identity endpoint.
  */
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import {
@@ -346,6 +347,7 @@ describe("#1618 AC2: renewal", () => {
     await clock.advance(milliseconds(3600_000 - 1));
     expect(await source.token()).toBe("t1");
     await clock.advance(milliseconds(1));
-    await expect(source.token()).rejects.toBeInstanceOf(ConfigError.ModelProvider);
+    // the token endpoint's 503 is its outage: the call fails over
+    await expect(source.token()).rejects.toBeInstanceOf(ModelProviderFailureError);
   });
 });

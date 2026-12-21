@@ -7,6 +7,8 @@ import type { FilePiece } from "../files/file-pieces.js";
 
 /** One file in one view as the guarded model reads it: the file, and the pieces it is sent as. */
 export interface GuardedFile {
+  /** Read under PII policies (the file names and texts are masked); its media is audited when sent (#1703). */
+  readonly isMasked?: true;
   readonly content: FileContent;
   readonly pieces: readonly FilePiece[];
 }

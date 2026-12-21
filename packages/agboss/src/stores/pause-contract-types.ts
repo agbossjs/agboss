@@ -96,3 +96,13 @@ export type {
   PauseUntakenResolution,
 } from "../infrastructure/pause-record.js";
 export type { PausePollFields } from "../infrastructure/pause-poll-fields.js";
+
+// store-implementer names no application code needs (moved out of the root entry, #1307)
+export { pauseKeyOf } from "../infrastructure/pause-record.js";
+export type { PauseAnswer, PauseSite } from "../infrastructure/pause-record.js";
+export type {
+  PauseDeadlineSet,
+  PauseSeen,
+  PauseInPlaceReassignment,
+  PauseReassignmentChange,
+} from "../infrastructure/pause-notices.js";

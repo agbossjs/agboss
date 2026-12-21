@@ -292,7 +292,8 @@ profile (IMDSv2). A `roleArn` then assumes that role over the keys found (a SigV
 service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
 
 `AWS_ACCESS_KEY_ID` set without `AWS_SECRET_ACCESS_KEY`, or the other way round, fails closed, naming the two
-variables: it never falls through to a metadata service.
+variables: it never falls through to a metadata service. So does `AWS_WEB_IDENTITY_TOKEN_FILE` without
+`AWS_ROLE_ARN`.
 
 - **Renewed before they end.** Temporary keys and tokens are renewed on the runtime clock five minutes before
   they expire, behind the ones in hand: a call that has valid keys never waits for STS or Entra ID, and one
@@ -300,7 +301,9 @@ variables: it never falls through to a metadata service.
   together. An exchange that fails is not tried again for a backoff — one second, doubled after each failure in
   a row up to a minute — during which a caller with valid keys keeps using them and one without gets the same
   failure at once. A key the service refuses (`ExpiredToken`, a `401`) is dropped and the call is made once more
-  with a new one.
+  with a new one. A value that lives five minutes or less is renewed behind its callers at most once every half of
+  its life (and at least a minute apart), and one that arrives already expired — a clock ahead of the service's —
+  is a failed exchange, backed off, never a storm of them. `GcpAuth.serviceAccount` is renewed the same way.
 - **Never anywhere else.** A credential is fetched from the URL a variable names only when it is the identity
   agent's own address: EKS Pod Identity's `AWS_CONTAINER_CREDENTIALS_FULL_URI` (`169.254.170.23`,
   `[fd00:ec2::23]`, `127.0.0.1`, `[::1]`, `localhost`) and Azure's `IDENTITY_ENDPOINT` (a loopback or an IPv4
@@ -313,8 +316,10 @@ variables: it never falls through to a metadata service.
   retry, rate limit or breaker — a credential that fails never opens the breaker of the model it was for. They
   follow no redirect, and each — its body included — is bounded by `metadataTimeout` (a metadata service, default
   `seconds(1)`) or `exchangeTimeout` (STS, Entra ID, Google's token endpoint, default `seconds(10)`), settings of
-  `AwsAuth.iam`, `AzureAuth.entraId` and `GcpAuth`, on the runtime clock. A request that fails names the service,
-  never what it sent.
+  `AwsAuth.iam`, `AzureAuth.entraId` and `GcpAuth`, on the runtime clock. An answer is read up to 1 MiB. A request
+  that fails names the service, never what it sent. A failure of the service's own — no answer in time, the
+  network, a `408`, `429` or `5xx` — is a `ModelProviderFailureError`: the call fails over to the provider's
+  `fallback` as a model's outage would. A refusal (a `4xx`) is a `ConfigError`.
 - **Header values checked when read.** A secret or token that goes into a header — an access key id, a session
   token, `AWS_CONTAINER_AUTHORIZATION_TOKEN` (trimmed), `IDENTITY_HEADER`, a bearer a token endpoint answers — is
   printable ASCII or refused naming its setting, never its value.
@@ -431,8 +436,13 @@ export class EmbeddingsModelProvider {}
   `[model.unserved-embedding-model]`; a chat or decisions provider named for embeddings is
   `[model.incompatible-provider]`. So a profile that lists a local Ollama in place of the cloud provider
   changes no code.
-- **Batches.** A list of texts goes in requests of the driver's `maxBatchSize` (1–2048; default 100, on Vertex AI
-  1 for a `gemini-embedding-*` model and 250 for the others). Every request goes through the provider's `fetch`:
+- **Batches.** A list of texts goes in one request, whatever the model or the count (#1732): the framework sets no
+  ceiling of its own, so a model that takes fewer texts is refused by the provider, as a typed error
+  (`EmbeddingsApiError` for OpenAI-compatible endpoints, `GeminiApiError` on AI Studio and Vertex AI) with its HTTP
+  `status`. Set the driver's `maxBatchSize` (1–2048, on every batch-capable driver) to the ceiling of your model, such
+  as 1 for Vertex AI's `gemini-embedding-001` or 96 for Cohere on Bedrock, and a longer list is split into requests of
+  at most that many; a bulk `@Rag` index build over thousands of chunks wants it set to the provider's published limit.
+  Every request goes through the provider's `fetch`:
   its timeout, its retry policy with `Retry-After` on the runtime clock, its rate limit (`perMinute.tokens` reads
   the answer's `total_tokens` / `token_count`) and its breaker.
 - **Answers.** The vectors are read in the order of the texts (OpenAI's `index`, which must be 0 to n − 1, each

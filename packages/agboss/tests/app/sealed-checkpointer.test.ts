@@ -10,6 +10,11 @@ import {
   type BaseCheckpointSaver,
 } from "../../src/langchain-adapter/index.js";
 import { describe, expect, it } from "vitest";
+import { createDecipheriv } from "node:crypto";
+import { PiiKeyPurpose, purposeKeyOf } from "../../src/pii/key-hierarchy.js";
+import { Compression } from "../../src/storage/zlib-codecs.js";
+import { PayloadCodec } from "../../src/storage/payload-codec.js";
+import { bytes } from "../../src/units/index.js";
 import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
 import { LedgerState } from "../../src/finops/ledger-mark.js";
 import { serviceUsageOf } from "../../src/components/spend-recorder.js";
@@ -164,5 +169,56 @@ describe("#1401: sealed checkpoints", () => {
     const expected = { ...paid, ledger: { state: LedgerState.Written, ledgerId: "p:1", madeAt } };
     expect(tuple?.checkpoint.channel_values.usage).toEqual([expected]);
     expect(tuple?.pendingWrites?.[0]?.[2]).toEqual([expected]);
+  });
+});
+
+/**
+ * #1716: a checkpoint is compressed, then sealed, in the codec's binary envelope: the AEAD seal holds bytes, so the
+ * compressed bytes go in as they are, not as base64's third more. A takeover resumes from exactly these bytes.
+ */
+describe("#1716: a sealed and compressed checkpoint value", () => {
+  /** Every byte value, many times over: compressible, and not UTF-8 text. */
+  const binary = Uint8Array.from({ length: 8192 }, (_, index) => index % 256);
+
+  /** What the seal holds for `channel` of the first checkpoint: opened by hand under the seal's own key. */
+  async function openedByHand(inner: BaseCheckpointSaver, key: string): Promise<Buffer> {
+    const raw = await inner.getTuple(config());
+    const stored = raw?.checkpoint.channel_values.blob as { d: string; k: number };
+    const sealed = Buffer.from(stored.d, "base64");
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      purposeKeyOf(key, PiiKeyPurpose.CheckpointSeal),
+      sealed.subarray(0, 12),
+    );
+    decipher.setAAD(Buffer.from("thread-1\u0000\u0000blob"));
+    decipher.setAuthTag(sealed.subarray(sealed.length - 16));
+    return Buffer.concat([
+      decipher.update(sealed.subarray(12, sealed.length - 16)),
+      decipher.final(),
+    ]);
+  }
+
+  it("round-trips a binary value byte-exact, and what is sealed is the binary envelope, not the text one", async () => {
+    const compression = Compression.gzip({ minBytes: bytes(1) });
+    const inner: BaseCheckpointSaver = new MemorySaver();
+    const saver = new SealingCheckpointSaver(
+      inner,
+      { key: "key-a" },
+      new PayloadCodec(compression),
+    );
+    await saver.put(config(), checkpoint("c-1", { blob: binary }), META, { blob: 1 });
+
+    const read = (await saver.getTuple(config()))?.checkpoint.channel_values.blob;
+
+    expect(Buffer.from(read as Uint8Array).equals(Buffer.from(binary))).toBe(true);
+    const plain = await openedByHand(inner, "key-a");
+    const [type, serialised] = await inner.serde.dumpsTyped(binary);
+    const typed = Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(serialised)]);
+    const expected = await new PayloadCodec(compression).encode(typed, { isBinary: true });
+    // the compressed bytes themselves, not their base64: the same bytes, to the last one, and smaller than the text envelope
+    expect(plain.toString("latin1").startsWith("agboss:cmp:v1b:gzip:")).toBe(true);
+    expect(plain.equals(Buffer.from(expected))).toBe(true);
+    const asText = await new PayloadCodec(compression).encode(typed);
+    expect(plain.byteLength).toBeLessThan(asText.byteLength);
   });
 });

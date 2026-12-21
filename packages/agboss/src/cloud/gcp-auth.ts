@@ -13,15 +13,17 @@ import { serviceAccountOf } from "../models/gemini/vertex-credentials.js";
 import {
   CLOUD_PLATFORM_SCOPE,
   DEFAULT_TOKEN_URL,
-  VertexTokenSource,
+  signedAssertion,
 } from "../models/gemini/vertex-jwt-auth.js";
+import { firstLineOf } from "./first-line.js";
 import { RefreshingCache, type Fresh } from "./refreshing-cache.js";
 
 /**
  * A Google OAuth2 access token with no SDK (#1618), the one source of `GcpAuth`: a service-account key
  * (the RS256 assertion of `vertex-jwt-auth.ts`, for the scopes asked) or the identity the metadata server
- * gives GKE and Compute Engine workloads (`GcpAuth.workloadIdentity()`). One exchange at a time, renewed
- * five minutes before the end, kept while it holds if a renewal fails.
+ * gives GKE and Compute Engine workloads (`GcpAuth.workloadIdentity()`). Both are renewed as AWS keys and Entra
+ * tokens are (`RefreshingCache`): behind the token in hand, one exchange at a time, a failure backed off, and a
+ * token a header cannot carry refused.
  */
 
 /** `GcpAuth`, its secrets and settings read. */
@@ -51,6 +53,8 @@ export interface GcpTokenSourceOptions {
 }
 
 const METADATA = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts";
+const GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+const MOST_SHOWN = 200;
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9._@-]*$/;
 
 const refused = (what: string): ConfigError.ModelProvider =>
@@ -64,64 +68,86 @@ function tokenUrlOf(given: string | undefined, fromKey: string | undefined): str
   return url;
 }
 
-/** How a source gets and drops its token. */
-interface TokenSide {
-  token(): Promise<string>;
-  rejected(token: string): void;
-}
-
 export class GcpTokenSource {
-  readonly #side: TokenSide;
+  readonly #cache: RefreshingCache<string>;
 
   constructor(options: GcpTokenSourceOptions) {
-    const { auth, fetch, clock } = options;
-    const timed = clock ?? systemClock;
-    if (auth.kind === "service-account") {
-      // a malformed key fails where the source is made, naming the field and never the key
-      const account = serviceAccountOf(auth.credentials);
-      const source = new VertexTokenSource(account, {
-        tokenUrl: tokenUrlOf(auth.tokenUrl, account.tokenUri),
-        fetch: credentialFetchOf(
-          fetch,
-          timed,
-          auth.exchangeTimeout ?? DEFAULT_EXCHANGE_TIMEOUT,
-          "Google's token endpoint",
-        ),
-        clock,
-        scopes: auth.scopes,
-      });
-      this.#side = {
-        token: () => source.token(),
-        rejected: (token) => {
-          source.rejected(token);
-        },
-      };
-    } else {
-      const metadataFetch = credentialFetchOf(
-        fetch,
-        timed,
-        auth.metadataTimeout ?? DEFAULT_METADATA_TIMEOUT,
-        "Google's metadata server",
-      );
-      const cache = new RefreshingCache(() => metadataToken(auth, metadataFetch), timed);
-      this.#side = {
-        token: () => cache.get(),
-        rejected: (token) => {
-          cache.rejected((held) => held === token);
-        },
-      };
-    }
+    const { auth, fetch } = options;
+    const clock = options.clock ?? systemClock;
+    this.#cache = new RefreshingCache(
+      auth.kind === "service-account"
+        ? accountExchangeOf(auth, fetch, clock)
+        : metadataExchangeOf(auth, fetch, clock),
+      clock,
+    );
   }
 
-  /** A bearer token with more than five minutes left. */
+  /** A bearer token with more than five minutes left (renewed behind it when it nears its end). */
   token(): Promise<string> {
-    return this.#side.token();
+    return this.#cache.get();
   }
 
   /** The API refused `token`: it is not used again. */
   rejected(token: string): void {
-    this.#side.rejected(token);
+    this.#cache.rejected((held) => held === token);
   }
+}
+
+/**
+ * The exchange of a service-account key: its RS256 assertion for the scopes asked (`cloud-platform` when none)
+ * at its token endpoint. A malformed key fails where the source is made, naming the field and never the key.
+ */
+function accountExchangeOf(
+  auth: Extract<ResolvedGcpAuth, { kind: "service-account" }>,
+  fetch: typeof globalThis.fetch,
+  clock: Clock,
+): () => Promise<Fresh<string>> {
+  const account = serviceAccountOf(auth.credentials);
+  const tokenUrl = tokenUrlOf(auth.tokenUrl, account.tokenUri);
+  const scope = (auth.scopes ?? []).join(" ") || CLOUD_PLATFORM_SCOPE;
+  const send = credentialFetchOf(
+    fetch,
+    clock,
+    auth.exchangeTimeout ?? DEFAULT_EXCHANGE_TIMEOUT,
+    "Google's token endpoint",
+  );
+  return async () => {
+    const issuedAt = Math.floor(clock.now().getTime() / 1000);
+    const response = await send(tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: GRANT_TYPE,
+        assertion: signedAssertion(account, tokenUrl, issuedAt, scope),
+      }).toString(),
+    });
+    const body: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) throw refusalOf(response.status, body);
+    return tokenFreshOf(body, "the token endpoint");
+  };
+}
+
+/** A refused exchange: its OAuth2 error code and the first line of its description, never what was sent. */
+function refusalOf(status: number, body: unknown): ConfigError.ModelProvider {
+  const code = isRecord(body) && typeof body.error === "string" ? body.error : "no error code";
+  const text = isRecord(body) ? body.error_description : undefined;
+  const detail = typeof text === "string" ? `: ${firstLineOf(text, MOST_SHOWN)}` : "";
+  return refused(`the token endpoint answered ${String(status)} (${code}${detail})`);
+}
+
+/** The exchange of the metadata server's identity. */
+function metadataExchangeOf(
+  auth: Extract<ResolvedGcpAuth, { kind: "workload-identity" }>,
+  fetch: typeof globalThis.fetch,
+  clock: Clock,
+): () => Promise<Fresh<string>> {
+  const send = credentialFetchOf(
+    fetch,
+    clock,
+    auth.metadataTimeout ?? DEFAULT_METADATA_TIMEOUT,
+    "Google's metadata server",
+  );
+  return () => metadataToken(auth, send);
 }
 
 /** A token of the metadata server for the workload's service account (`default` unless one is named). */
@@ -138,17 +164,14 @@ async function metadataToken(
   const response = await fetch(url.href, { headers: { "metadata-flavor": "Google" } });
   if (!response.ok) throw refused(`the metadata server answered ${String(response.status)}`);
   const body: unknown = await response.json().catch(() => undefined);
-  return metadataFresh(body);
+  return tokenFreshOf(body, "the metadata server");
 }
 
-/** The token and lifetime a metadata answer holds; one with neither usable is refused. */
-function metadataFresh(body: unknown): Fresh<string> {
+/** The token and lifetime an answer holds; one with neither usable is refused, naming `who` answered. */
+function tokenFreshOf(body: unknown, who: string): Fresh<string> {
   const token = isRecord(body) ? body.access_token : undefined;
   const seconds = Number(isRecord(body) ? body.expires_in : undefined);
   if (typeof token !== "string" || token === "" || !Number.isFinite(seconds) || seconds <= 0)
-    throw refused("the metadata server answered no usable token");
-  return {
-    value: headerValueOf(token, "the metadata server's access_token"),
-    lifetimeMs: seconds * 1000,
-  };
+    throw refused(`${who} answered no usable token`);
+  return { value: headerValueOf(token, `${who}'s access_token`), lifetimeMs: seconds * 1000 };
 }

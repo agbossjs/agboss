@@ -1,3 +1,4 @@
+import { ConfigError } from "../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 
 /**
@@ -11,6 +12,12 @@ import { systemClock, type Clock } from "../infrastructure/clock.js";
  * - An exchange that fails is not tried again before its backoff ends — `FIRST_BACKOFF_MS`, doubled after each
  *   failure in a row up to `MOST_BACKOFF_MS`: until then a caller with no valid value gets the same failure at
  *   once, and a caller with one keeps using it.
+ * - A value that lives five minutes or less (IMDS near its rotation) is renewed behind its callers at most once
+ *   every half of its life, and never more often than `MOST_REFRESH_GAP_MS`: a short life is no storm of
+ *   exchanges against STS or a metadata service.
+ * - An exchange that answers a value already expired (a wall clock ahead of the service's, or keys handed out
+ *   at their end) is a failed one, backed off like every failed exchange: such a value would only be refused, and used
+ *   anyway it would start an exchange at every call. It fails closed, with the reason.
  */
 
 /** A token with less than this left is renewed. */
@@ -19,6 +26,8 @@ export const REFRESH_AHEAD_MS = 5 * 60_000;
 export const FIRST_BACKOFF_MS = 1_000;
 /** The longest wait between failed exchanges. */
 export const MOST_BACKOFF_MS = 60_000;
+/** The longest wait between two renewals of a value that lives five minutes or less. */
+export const MOST_REFRESH_GAP_MS = 60_000;
 
 /** What an exchange gives: the value and how long it lives from now (`Infinity`: never). */
 export interface Fresh<T> {
@@ -30,6 +39,8 @@ interface Held<T> {
   readonly value: T;
   /** When it expires, on the clock's monotonic time. */
   readonly expiresAt: number;
+  /** When it may be renewed behind its callers, on the clock's monotonic time. */
+  readonly renewableAt: number;
 }
 
 interface Failed {
@@ -37,6 +48,15 @@ interface Failed {
   /** When the next exchange may be tried, on the clock's monotonic time. */
   readonly until: number;
   readonly backoff: number;
+}
+
+/** An exchange's answer, when it has life left: one already expired is a failure of the exchange. */
+function unexpired<T>(fresh: Fresh<T>): Fresh<T> {
+  if (fresh.lifetimeMs > 0) return fresh;
+  throw new ConfigError.ModelProvider({
+    message:
+      "the credential service answered a value that has already expired (is this host's clock ahead of it?)",
+  });
 }
 
 export class RefreshingCache<T> {
@@ -55,7 +75,12 @@ export class RefreshingCache<T> {
   async get(): Promise<T> {
     const held = this.#held;
     if (held !== undefined && this.#remaining(held) > 0) {
-      if (this.#remaining(held) <= REFRESH_AHEAD_MS && this.#backingOff() === undefined)
+      const now = this.#clock.monotonicNow();
+      if (
+        this.#remaining(held) <= REFRESH_AHEAD_MS &&
+        now >= held.renewableAt &&
+        this.#backingOff() === undefined
+      )
         this.#refresh().catch(() => undefined);
       return held.value;
     }
@@ -81,11 +106,14 @@ export class RefreshingCache<T> {
 
   #refresh(): Promise<Held<T>> {
     this.#refreshing ??= this.#exchange()
+      .then(unexpired)
       .then(
         (fresh) => {
+          const now = this.#clock.monotonicNow();
           const held = {
             value: fresh.value,
-            expiresAt: this.#clock.monotonicNow() + fresh.lifetimeMs,
+            expiresAt: now + fresh.lifetimeMs,
+            renewableAt: now + Math.min(fresh.lifetimeMs / 2, MOST_REFRESH_GAP_MS),
           };
           this.#held = held;
           this.#failed = undefined;

@@ -1,4 +1,3 @@
-import { embeddingBatchOf as bedrockEmbeddingBatchOf } from "../models/bedrock/bedrock-embedding-family.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { BaseChatModel } from "../langchain-adapter/models.js";
 import type { ResolvedModelSettings } from "../config/types.js";
@@ -177,27 +176,18 @@ function embeddingClientsOf(
 /** The batch size of the provider an embedding model resolves to (#1519), read off its driver: no connection. */
 export const embeddingBatchSizeIn = (directory: ModelProviderDirectory) => {
   const providerOf = embeddingsProviderIn(directory);
-  return (modelProvider: string | undefined, model: string): number =>
-    embeddingBatchOf(providerOf(modelProvider, model), model);
+  return (modelProvider: string | undefined, model: string): number | undefined =>
+    embeddingBatchOf(providerOf(modelProvider, model));
 };
 
-/** The texts one embeddings request carries when the driver names no `maxBatchSize` (#1519). */
-const DEFAULT_EMBEDDING_BATCH = 100;
-
 /**
- * The most texts of one request to an embeddings provider: its driver's `maxBatchSize`, else 100 — on Vertex
- * AI 1 for a `gemini-embedding-*` model (one text a request), else 250.
+ * The most texts of one request to an embeddings provider: its driver's `maxBatchSize`, else none (#1732): the
+ * texts go in one request, no model name or default lowers it, and what the provider refuses is its typed error.
  */
-function embeddingBatchOf(provider: RegisteredModelProvider, model: string): number {
+function embeddingBatchOf(provider: RegisteredModelProvider): number | undefined {
   const driver = isDriverOptions(provider.options) ? provider.options.driver : undefined;
   const given = driver?.requestFields.maxBatchSize;
-  if (typeof given === "number") return given;
-  if (driver?.dialect === "vertex-gemini-embeddings")
-    return /(^|\/)gemini-embedding/.test(model) ? 1 : 250;
-  // Bedrock (#1618): Titan's and Nova's wire takes one text a request; Cohere's a list, as long as the batch
-  if (driver?.dialect === "bedrock-embeddings")
-    return bedrockEmbeddingBatchOf(model) ?? DEFAULT_EMBEDDING_BATCH;
-  return DEFAULT_EMBEDDING_BATCH;
+  return typeof given === "number" ? given : undefined;
 }
 
 /**

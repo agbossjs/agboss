@@ -417,16 +417,13 @@ describe("#1618 AC3: Amazon Nova embeddings", () => {
 });
 
 describe("#1618 AC3: batch sizes and budgets", () => {
-  it("is 1 for Titan and Nova (their wire takes one text), none of its own for Cohere, and the driver's own maxBatchSize when it names one", async () => {
-    const { embeddingBatchOf } =
-      await import("../../../src/models/bedrock/bedrock-embedding-family.js");
-
-    expect(embeddingBatchOf("amazon.titan-embed-text-v2:0")).toBe(1);
-    expect(embeddingBatchOf("us.cohere.embed-v4:0")).toBeUndefined();
-    expect(embeddingBatchOf("amazon.nova-2-multimodal-embeddings-v1:0")).toBe(1);
+  it("is the driver's own maxBatchSize when it names one, and none of the model's (#1732)", () => {
     expect(
       BedrockEmbeddingsDriver({ region: "us-east-1", maxBatchSize: 10 }).requestFields.maxBatchSize,
     ).toBe(10);
+    expect(BedrockEmbeddingsDriver({ region: "us-east-1" }).requestFields).not.toHaveProperty(
+      "maxBatchSize",
+    );
   });
 
   it("each Titan request's worst case is checked against the budget before it is sent", async () => {

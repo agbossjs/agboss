@@ -1,15 +1,30 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { timeoutOn, type Clock } from "../infrastructure/clock.js";
+import { ModelFailure, failureOfStatus } from "../models/model-failure.js";
+import { ModelProviderFailureError } from "../models/transport/failure-error.js";
 import { seconds, type Milliseconds } from "../units/index.js";
+import { bytesWithin } from "./bounded-body.js";
 
 /**
  * The `fetch` of a credential request (#1618): a metadata service, STS, Microsoft Entra ID, Google's token
  * endpoint. Never the model provider's — a model's retries, rate limit and breaker are not a credential's, and
  * a credential that fails must not open the breaker of the model it was for. It follows no redirect (a
  * credential is sent to the address it was meant for and nowhere else), reads the whole body within its
- * timeout, and turns every failure of the request into a refusal that names the service and nothing it was
- * sent: a header value the platform refuses would otherwise be echoed in its error.
+ * timeout and `MOST_CREDENTIAL_BYTES`, and names the service and nothing it was sent in every failure: a header
+ * value the platform refuses would otherwise be echoed in its error. A failure that is the service's — no
+ * answer in time, the network, a 408, a 429 or a 5xx — is a `ModelProviderFailureError`: the call fails over to
+ * the provider's fallback as a model's outage would. A refusal (a 4xx) stays the configuration's error.
  */
+
+/** The largest answer a credential service is read: its keys or its token fit in a few kilobytes. */
+export const MOST_CREDENTIAL_BYTES = 1024 * 1024;
+
+/** A failure of the credential service's own: the provider's outage, its cause naming the service only. */
+export const credentialOutageOf = (
+  failure: ModelFailure,
+  message: string,
+): ModelProviderFailureError =>
+  new ModelProviderFailureError({ failure, cause: new ConfigError.ModelProvider({ message }) });
 
 /** The default `metadataTimeout` (`MetadataTimeoutOption`): a link-local service answers in milliseconds. */
 export const DEFAULT_METADATA_TIMEOUT: Milliseconds = seconds(1);
@@ -42,28 +57,36 @@ export function credentialFetchOf(
   what: string,
 ): CredentialFetch {
   return async (input, init = {}) => {
-    const timer = timeoutOn(
-      clock,
-      timeout,
-      () =>
-        new ConfigError.ModelProvider({
-          message: `${what} did not answer within ${String(timeout)} ms`,
-        }),
+    const timer = timeoutOn(clock, timeout, () =>
+      credentialOutageOf(
+        ModelFailure.Timeout,
+        `${what} did not answer within ${String(timeout)} ms`,
+      ),
     );
+    let answer: { readonly response: Response; readonly body: Uint8Array | undefined };
     try {
       const response = await base(input, { ...init, redirect: "error", signal: timer.signal });
-      const body = await response.arrayBuffer();
-      return new Response(body.byteLength === 0 ? null : body, {
-        status: response.status,
-        headers: response.headers,
-      });
+      answer = { response, body: await bytesWithin(response, MOST_CREDENTIAL_BYTES) };
     } catch {
       // no cause: the platform's own error may quote a header's value
       throw timer.signal.aborted
-        ? (timer.signal.reason as ConfigError.ModelProvider)
-        : new ConfigError.ModelProvider({ message: `${what} could not be reached` });
+        ? (timer.signal.reason as ModelProviderFailureError)
+        : credentialOutageOf(ModelFailure.NetworkError, `${what} could not be reached`);
     } finally {
       timer.release();
     }
+    const { response, body } = answer;
+    const failure = failureOfStatus(response.status);
+    if (failure !== undefined)
+      throw credentialOutageOf(failure, `${what} answered ${String(response.status)}`);
+    if (body === undefined)
+      throw credentialOutageOf(
+        ModelFailure.ServerError,
+        `${what} answered more than ${String(MOST_CREDENTIAL_BYTES)} bytes`,
+      );
+    return new Response(body.byteLength === 0 ? null : body, {
+      status: response.status,
+      headers: response.headers,
+    });
   };
 }

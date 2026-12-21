@@ -19,6 +19,8 @@ export function dryRunShard() {
       "src/app/dry-run-step.ts",
       "src/app/dry-run-pause.ts",
       "src/app/dry-run-dto.ts",
+      "src/app/dry-run-json-schema.ts",
+      "src/app/dry-run-answers.ts",
       "src/app/dry-run-stores.ts",
       "src/app/dry-run-file-stores.ts",
       "src/components/dry-tool.ts",

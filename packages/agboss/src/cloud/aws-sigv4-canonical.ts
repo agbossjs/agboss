@@ -92,6 +92,14 @@ const UNSIGNABLE = new Set([
 ]);
 
 /**
+ * A header's value as it is signed: the HTTP whitespace at its ends dropped — what `fetch` drops before it sends
+ * the value — and each inner run of spaces and tabs made one space. Only those: a no-break space or another
+ * Unicode space goes on the wire as it is, so it is signed as it is.
+ */
+const canonicalValueOf = (value: string): string =>
+  value.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "").replace(/[\t ]+/g, " ");
+
+/**
  * The headers that are signed, lowercased and trimmed with inner runs of spaces made one, sorted by name. Names
  * that differ only in case are one header, their values joined by commas in the order given, as the
  * specification joins a header's repeated values.
@@ -104,7 +112,7 @@ export function signedHeadersOf(
     const lower = name.toLowerCase();
     if (UNSIGNABLE.has(lower)) continue;
     const values = merged.get(lower) ?? [];
-    values.push(value.trim().replace(/\s+/g, " "));
+    values.push(canonicalValueOf(value));
     merged.set(lower, values);
   }
   return [...merged]
