@@ -51,8 +51,7 @@ export function transportOf(
   connection: ProviderConnection,
 ): AzureTransport {
   const { auth } = protocol;
-  // the endpoint the key or the bearer goes to: https (or http to this machine), no query, no fragment
-  connectionEndpointOf(connection);
+  // the endpoint is checked where the route is built (connectionEndpointOf): every request is sent to that route
   const entra =
     auth.kind === "entra-id"
       ? new EntraTokenSource({
