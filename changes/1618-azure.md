@@ -13,3 +13,6 @@ skipped, `content_filter` is the finish reason it means, and cached input tokens
 `AzureOpenAIEmbeddingsDriver` embeds in the same three modes. Tokens come over the connection's raw transport
 (never the model's retries or breaker); the endpoint must be `https:` (or `http:` to this machine) and no redirect
 is followed; an api key a header cannot carry is refused by name. No migration.
+An error event's code is the status it means (a rate limit a 429, a content filter or a bad request a 400); `foundry`
+mode defaults to `2024-05-01-preview`; a missing api key is said to be missing; the endpoint may carry no query or
+fragment; answers are read within a bound.

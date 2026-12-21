@@ -430,7 +430,8 @@ Chat Completions and its server-sent events over `fetch`: no `openai`, no `@azur
 model is addressed: `"deployments"` (default) `POST {endpoint}/openai/deployments/{deployment}/chat/completions?api-version=…`
 (the deployment is one URL segment, checked), `"v1"` `POST {endpoint}/openai/v1/chat/completions` with the
 deployment as the body's `model`, `"foundry"` `POST {endpoint}/models/chat/completions?api-version=…`. `apiVersion`
-defaults to `2025-04-01-preview` (the `v1` API takes none). `deployments` maps a canonical model name to a
+defaults to `2025-04-01-preview` in `deployments` mode and to `2024-05-01-preview` in `foundry` mode — the one version
+the Azure AI Model Inference API's specification defines (the `v1` API takes none). `deployments` maps a canonical model name to a
 deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is `o4-mini` behind `corp-o4`.
 
 - **Capabilities, by the canonical name.** `gpt-4.1`, `gpt-4o`: `temperature`, `max_tokens`, images and files,
@@ -443,14 +444,17 @@ deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is 
   effort is `reasoning_effort`, its answer bounded by `max_completion_tokens`.
 - **Streams.** `stream_options: { include_usage: true }`; the first chunk Azure sends can carry no choice, only the
   prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
-  kept as `FinishReason.ContentFilter`. A stream that ends before its usage is an incomplete call, charged what
-  it had.
+  kept as `FinishReason.ContentFilter`. An `error` event is the status its code means — `rate_limit_exceeded` a
+  `429` (retried, the provider's), `content_filter` and `invalid_request_error` a `400` (the caller's), any other
+  the server's. A stream that ends before its usage is an incomplete call, charged what it had.
 - **Entra tokens.** A bearer is read for each request and renewed behind the one in hand before it ends; a `401`
   drops it, one new token is exchanged for every request in flight and the call is made again once. Its requests
   go over the connection's raw transport, never the model's — they never open the model's breaker. An `api-key`
-  is not renewed; one a header cannot carry is refused naming `AzureAuth.apiKey`, never its value.
-- **Where it goes.** `endpoint` must be `https:` (or `http:` only to `localhost`, `127.0.0.1` or `[::1]`), and a
-  completion follows no redirect: a key or a bearer reaches the endpoint it was meant for and nowhere else.
+  is not renewed; a missing one is said to be missing, and one a header cannot carry is refused naming
+  `AzureAuth.apiKey`, never its value.
+- **Where it goes.** `endpoint` must be `https:` (or `http:` only to `localhost`, `127.0.0.1` or `[::1]`), with no
+  query and no fragment, and a completion follows no redirect: a key or a bearer reaches the endpoint it was meant
+  for and nowhere else. An answer is read up to 64 MiB, an error's body up to 1 MiB.
 
 ### Embeddings (#1519)
 
