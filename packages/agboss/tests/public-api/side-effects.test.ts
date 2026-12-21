@@ -139,8 +139,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,910 at #1703 (the root loads 1,902): the decision models' media — `Decision.audio` / `.video` / `.file` and their
  * parts (a root value by contract), the media guard of a decision's PII reading and the audit of what was sent, a module
  * each under the line limits.
+ * 1,920 with #1611 and #1703 both in main (the root loads 1,911): each line above was measured on its own branch; together
+ * they load the modules of both, nothing new.
  */
-const MODULE_BUDGET = 1_910;
+const MODULE_BUDGET = 1_920;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
