@@ -15,4 +15,5 @@ skipped, `content_filter` is the finish reason it means, and cached input tokens
 is followed; an api key a header cannot carry is refused by name. No migration.
 An error event's code is the status it means (a rate limit a 429, a content filter or a bad request a 400); `foundry`
 mode defaults to `2024-05-01-preview`; a missing api key is said to be missing; the endpoint may carry no query or
-fragment; answers are read within a bound.
+fragment; answers are read within a bound. The endpoint may hold no `?` or `#`, not even a bare one, and the provider's fetch reads an answer no further than
+64 MiB.

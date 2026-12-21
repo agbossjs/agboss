@@ -456,8 +456,9 @@ deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is 
   is not renewed; a missing one is said to be missing, and one a header cannot carry is refused naming
   `AzureAuth.apiKey`, never its value.
 - **Where it goes.** `endpoint` must be `https:` (or `http:` only to `localhost`, `127.0.0.1` or `[::1]`), with no
-  query and no fragment, and a completion follows no redirect: a key or a bearer reaches the endpoint it was meant
-  for and nowhere else. An answer is read up to 64 MiB, an error's body up to 1 MiB.
+  `?` and no `#` anywhere in it (not even a bare one), and a completion follows no redirect: a key or a bearer reaches
+  the endpoint it was meant for and nowhere else. The provider's fetch reads an answer up to 64 MiB and stops there;
+  an error's body is read up to 1 MiB.
 
 ### Embeddings (#1519)
 
