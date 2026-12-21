@@ -423,7 +423,10 @@ describe("#1492 a poll that fails", () => {
 
   it("a candidateId that is no printable ASCII text is an invalid outcome, told by its own code", async () => {
     const unit = setup();
-    unit.poll.mockResolvedValue({ ...ChannelOutcome.decided({ approved: true }), candidateId: "a b" });
+    unit.poll.mockResolvedValue({
+      ...ChannelOutcome.decided({ approved: true }),
+      candidateId: "a b",
+    });
 
     await run(unit);
 
