@@ -1,3 +1,4 @@
+import { bytesWithin } from "../../cloud/bounded-body.js";
 import { ModelCallError } from "../circuit-breaker.js";
 import type { ModelInputKind } from "../content.js";
 
@@ -63,6 +64,21 @@ export interface RefusedCall {
   readonly provider: string;
   /** The request body as it was sent. */
   readonly body: string | undefined;
+  /** The most of the answer's body that is read (the caller's own bound, #1618); none: all of it. */
+  readonly mostBytes?: number | undefined;
+}
+
+/**
+ * The text of an answer's body, read whole — or, under the caller's bound, up to it: past it, no text (the rest is
+ * not read).
+ */
+export async function bodyTextOf(
+  response: Response,
+  mostBytes: number | undefined,
+): Promise<string | undefined> {
+  if (mostBytes === undefined) return await response.text();
+  const bytes = await bytesWithin(response, mostBytes);
+  return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
 }
 
 /** The `ModelCallError` of a refused input, from the response of the call that was sent; none for any other response. */
@@ -71,7 +87,10 @@ export async function refusalOfResponse(
   call: RefusedCall,
 ): Promise<ModelCallError | undefined> {
   if (!REFUSING_STATUSES.has(response.status)) return undefined;
-  const kind = refusedKindOf(response.status, await response.clone().text());
+  const kind = refusedKindOf(
+    response.status,
+    (await bodyTextOf(response.clone(), call.mostBytes)) ?? "",
+  );
   if (kind === undefined) return undefined;
   const sent = call.body ?? "";
   const mediaType = mediaTypeSentOf(sent, kind);

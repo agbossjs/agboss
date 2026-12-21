@@ -20,16 +20,7 @@ import { VirtualClock } from "../../../src/testing/clock.js";
 import { minutes, seconds } from "../../../src/units/index.js";
 import { instanceCalls } from "../gateway.js";
 import { advanceUntil } from "../slow-provider.js";
-import { milliseconds } from "../time.js";
-import {
-  BASE_URL,
-  KEYS,
-  MODEL,
-  REGION,
-  chatOn,
-  converse,
-  fakeConnection,
-} from "./bedrock.fixture.js";
+import { KEYS, REGION, chatOn, converse, fakeConnection } from "./bedrock.fixture.js";
 
 const KEYS_AUTH = AwsAuth.credentials({
   accessKeyId: secret("AWS_ACCESS_KEY_ID"),
@@ -105,7 +96,6 @@ describe("#1618 review 2 (M2): each attempt is signed again", () => {
           ),
         ),
     ).toBeGreaterThanOrEqual(30_000);
-    expect(milliseconds(1)).toBe(1);
   });
 });
 
@@ -215,7 +205,5 @@ describe("#1618 review 2 (L1): answers read within a bound", () => {
       `Bedrock's Converse answered more than ${String(MOST_ANSWER_BYTES)} bytes`,
     );
     expect(MOST_ANSWER_BYTES).toBe(64 * 1024 * 1024);
-    expect(MODEL.length).toBeGreaterThan(0);
-    expect(BASE_URL.startsWith("https:")).toBe(true);
   });
 });

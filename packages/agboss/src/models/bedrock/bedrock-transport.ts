@@ -2,8 +2,12 @@ import type { AwsCredentialSource } from "../../cloud/aws-credentials.js";
 import { signAwsRequest } from "../../cloud/aws-sigv4.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
-import { HEADERS_PER_ATTEMPT, type PerAttemptRequestInit } from "../resilient-fetch.js";
-import { errorOfResponse, isExpiredToken } from "./bedrock-errors.js";
+import {
+  ANSWER_BYTES_AT_MOST,
+  HEADERS_PER_ATTEMPT,
+  type PerAttemptRequestInit,
+} from "../resilient-fetch.js";
+import { errorOfResponse, isExpiredToken, MOST_ANSWER_BYTES } from "./bedrock-errors.js";
 
 /**
  * The headers as the platform takes them. A value it refuses (a line break) would be quoted in its error: the
@@ -88,6 +92,8 @@ export class BedrockTransport {
       signal: request.signal,
       // a signed request goes where it was signed for, never on to another host
       redirect: "error",
+      // the provider's fetch reads an answer, or a refusal's text, no further than the driver will
+      [ANSWER_BYTES_AT_MOST]: MOST_ANSWER_BYTES,
       [HEADERS_PER_ATTEMPT]: async () => {
         const again = await this.#signed(request, base, path);
         accessKeyId = again.accessKeyId;
