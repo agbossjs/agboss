@@ -5,7 +5,7 @@ import type { Milliseconds } from "../../units/index.js";
 import { ModelCallError, type CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
 import { delayBefore, isRetried, longestWaitOf, type RetryPolicy } from "../retry-policy.js";
-import { attemptOnce, type Attempt, type AttemptCarrier } from "./model-call.js";
+import { attemptOnce, UnpreparedAttempt, type Attempt, type AttemptCarrier } from "./model-call.js";
 import type { ProviderGate } from "./provider-gate.js";
 
 /**
@@ -142,9 +142,17 @@ export async function runModelCall<T>(
     clock,
   };
   // open, or half-open with every probe taken: the call is refused
-  if ((await options.breaker?.admit()) === "refused") throw circuitOpenError(options.provider);
+  const admission = await options.breaker?.admit();
+  if (admission === "refused") throw circuitOpenError(options.provider);
   for (let tries = 1; ; tries++) {
-    const attempt = await modelCalls.run(true, () => attemptOnce(carrier, limits, caller));
+    const attempt = await modelCalls
+      .run(true, () => attemptOnce(carrier, limits, caller))
+      .catch(async (error: unknown) => {
+        if (!(error instanceof UnpreparedAttempt)) throw error;
+        // no attempt reached the provider: a probe tested nothing, so its slot is given back
+        if (admission === "probe") await options.breaker?.releaseProbes();
+        throw error.cause;
+      });
     const outcome = await outcomeOf(attempt, tries, options, carrier);
     if (outcome.kind === "answer") return outcome.answer;
     if (outcome.kind === "failed") throw outcome.error;

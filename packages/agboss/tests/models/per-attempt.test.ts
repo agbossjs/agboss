@@ -1,0 +1,249 @@
+/**
+ * #1618 third review: a request that makes its headers for each attempt (`HEADERS_PER_ATTEMPT`) makes them outside
+ * the attempt's timeout, under the caller's own signal; a failure to make them ends the call as it is — never
+ * retried, never counted by the breaker, a half-open probe given back — and a caller's bound on the answer
+ * (`ANSWER_BYTES_AT_MOST`) stops the provider's fetch reading at it, a request without one read whole.
+ */
+import { describe, expect, it } from "vitest";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
+import type { CircuitBreaker } from "../../src/models/circuit-breaker.js";
+import { ModelFailure, RetryPolicy } from "../../src/models/index.js";
+import {
+  ANSWER_BYTES_AT_MOST,
+  HEADERS_PER_ATTEMPT,
+  resilientFetch,
+  type PerAttemptRequestInit,
+} from "../../src/models/resilient-fetch.js";
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { minutes, seconds } from "../../src/units/index.js";
+import { instanceCalls } from "./gateway.js";
+import { advanceUntil } from "./slow-provider.js";
+
+const URL = "https://provider.test/v1/call";
+
+/** A provider that answers `replies` in order (the last repeats), honours the attempt's signal and records each request. */
+function providerOf(replies: readonly (() => Response)[]) {
+  const sent: Headers[] = [];
+  const send = (_input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+    if (init?.signal?.aborted === true) return Promise.reject(init.signal.reason as Error);
+    sent.push(new Headers(init?.headers));
+    const reply = replies[Math.min(sent.length - 1, replies.length - 1)];
+    return Promise.resolve(reply === undefined ? new Response("", { status: 500 }) : reply());
+  };
+  return { send, sent };
+}
+
+/** A body of `size` bytes in chunks of `chunk`, counting what was pulled from it. */
+function countedBody(size: number, chunk: number) {
+  const pulled = { bytes: 0 };
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const next = Math.min(chunk, size - pulled.bytes);
+      if (next <= 0) {
+        controller.close();
+        return;
+      }
+      pulled.bytes += next;
+      controller.enqueue(new Uint8Array(next).fill(120));
+    },
+  });
+  return { body, pulled };
+}
+
+function breakerOf(clock: VirtualClock): CircuitBreaker {
+  return instanceCalls(clock, new InMemoryDatabase(), "instance-1").breakerOf(
+    "per-attempt-provider",
+    CircuitBreakerPolicy.fixed({
+      failureThreshold: 1,
+      failureWindow: minutes(10),
+      openDuration: seconds(60),
+    }),
+  );
+}
+
+/** The provider's fetch with a 5 s attempt timeout, three attempts on any failure, and `breaker`. */
+function clientOf(
+  send: ReturnType<typeof providerOf>["send"],
+  clock: VirtualClock,
+  breaker?: CircuitBreaker,
+) {
+  return resilientFetch(
+    {
+      provider: "per-attempt-provider",
+      timeout: seconds(5),
+      maxStreamDuration: minutes(1),
+      retryPolicy: RetryPolicy.fixed({
+        maxAttempts: 3,
+        delay: seconds(1),
+        retryOn: [ModelFailure.ServerError, ModelFailure.Timeout, ModelFailure.NetworkError],
+      }),
+      ...(breaker === undefined ? {} : { breaker }),
+      clock,
+    },
+    send,
+  );
+}
+
+/** A request whose headers `make` makes for each attempt. */
+const perAttempt = (make: () => Promise<Headers>): PerAttemptRequestInit => ({
+  method: "POST",
+  body: "{}",
+  [HEADERS_PER_ATTEMPT]: make,
+});
+
+const outage = (): ModelProviderFailureError =>
+  new ModelProviderFailureError({ failure: ModelFailure.ServerError });
+
+describe("#1618 review 3 (item 3): the headers are made outside the attempt's timeout", () => {
+  it("a credential service slower than the model's timeout is not the model's timeout", async () => {
+    const clock = new VirtualClock();
+    const provider = providerOf([() => Response.json({ ok: true })]);
+    const client = clientOf(provider.send, clock);
+
+    const response = await advanceUntil(
+      clock,
+      client(
+        URL,
+        perAttempt(async () => {
+          await clock.sleep(seconds(10));
+          return new Headers({ authorization: "signed" });
+        }),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(provider.sent.map((headers) => headers.get("authorization"))).toEqual(["signed"]);
+  });
+
+  it("the caller's abort ends the making of the headers at once: nothing is sent", async () => {
+    const clock = new VirtualClock();
+    const provider = providerOf([() => Response.json({ ok: true })]);
+    const caller = new AbortController();
+    const reason = new Error("the caller gave up");
+    const call = clientOf(provider.send, clock)(URL, {
+      ...perAttempt(() => new Promise<Headers>(() => undefined)),
+      signal: caller.signal,
+    });
+
+    caller.abort(reason);
+
+    await expect(advanceUntil(clock, call, seconds(1), 3)).rejects.toBe(reason);
+    expect(provider.sent).toHaveLength(0);
+  });
+});
+
+describe("#1618 review 3 (items 3, 4): a failure to make the headers", () => {
+  it("ends the call with that error: not retried, and the breaker counts nothing", async () => {
+    const clock = new VirtualClock();
+    const provider = providerOf([() => Response.json({ ok: true })]);
+    const breaker = breakerOf(clock);
+    const client = clientOf(provider.send, clock, breaker);
+    const failure = outage();
+    let made = 0;
+
+    const failed = client(
+      URL,
+      perAttempt(() => {
+        made += 1;
+        return Promise.reject(failure);
+      }),
+    );
+
+    await expect(advanceUntil(clock, failed)).rejects.toBe(failure);
+    expect(made).toBe(1);
+    expect(provider.sent).toHaveLength(0);
+    expect(await breaker.isOpen()).toBe(false);
+    const next = await client(
+      URL,
+      perAttempt(() => Promise.resolve(new Headers())),
+    );
+    expect(next.status).toBe(200);
+  });
+
+  it("a half-open breaker's probe whose request could not be made gives its slot back", async () => {
+    const clock = new VirtualClock();
+    const provider = providerOf([
+      () => new Response("down", { status: 503 }),
+      () => Response.json({ ok: true }),
+    ]);
+    const breaker = breakerOf(clock);
+    const client = resilientFetch(
+      {
+        provider: "per-attempt-provider",
+        timeout: seconds(5),
+        maxStreamDuration: minutes(1),
+        breaker,
+        clock,
+      },
+      provider.send,
+    );
+    const signed = () => perAttempt(() => Promise.resolve(new Headers()));
+    expect((await client(URL, signed())).status).toBe(503);
+    expect(await breaker.isOpen()).toBe(true);
+    await clock.advance(seconds(61));
+    const failure = outage();
+
+    await expect(
+      client(
+        URL,
+        perAttempt(() => Promise.reject(failure)),
+      ),
+    ).rejects.toBe(failure);
+    const probe = await client(URL, signed());
+
+    expect(probe.status).toBe(200);
+    expect(provider.sent).toHaveLength(2);
+  });
+});
+
+describe("#1618 review 3 (item 1): the caller's bound on what of an answer is read", () => {
+  const MOST = 1000;
+  const bounded = (): RequestInit & { readonly [ANSWER_BYTES_AT_MOST]: number } => ({
+    method: "POST",
+    body: "{}",
+    [ANSWER_BYTES_AT_MOST]: MOST,
+  });
+
+  it("an answer is read up to the bound and one byte more, the rest left unread", async () => {
+    const { body, pulled } = countedBody(100_000, 100);
+    const provider = providerOf([() => new Response(body, { status: 200 })]);
+
+    const response = await clientOf(provider.send, new VirtualClock())(URL, bounded());
+
+    expect((await response.arrayBuffer()).byteLength).toBe(MOST + 1);
+    expect(pulled.bytes).toBeLessThanOrEqual(MOST + 300);
+  });
+
+  it("a refusal's body is read within the bound too", async () => {
+    const { body, pulled } = countedBody(100_000, 100);
+    const provider = providerOf([() => new Response(body, { status: 400 })]);
+
+    const response = await clientOf(provider.send, new VirtualClock())(URL, bounded());
+
+    expect(response.status).toBe(400);
+    expect(pulled.bytes).toBeLessThanOrEqual(MOST + 300);
+  });
+
+  it("an answer within the bound is read whole, as it is", async () => {
+    const provider = providerOf([() => new Response("x".repeat(MOST), { status: 200 })]);
+
+    const response = await clientOf(provider.send, new VirtualClock())(URL, bounded());
+
+    expect(await response.text()).toBe("x".repeat(MOST));
+  });
+
+  it("a request that sets no bound is read whole: no provider gets a limit it did not ask for", async () => {
+    const { body, pulled } = countedBody(100_000, 100);
+    const provider = providerOf([() => new Response(body, { status: 200 })]);
+
+    const response = await clientOf(provider.send, new VirtualClock())(URL, {
+      method: "POST",
+      body: "{}",
+    });
+
+    expect((await response.arrayBuffer()).byteLength).toBe(100_000);
+    expect(pulled.bytes).toBe(100_000);
+  });
+});

@@ -173,6 +173,15 @@ export class CircuitBreaker {
     return this.#told({ from: isHalfOpen ? "half-open" : "closed", to: "open" });
   }
 
+  /**
+   * A probe that never reached the provider (#1618: its request could not be signed): it tested nothing, so the
+   * half-open breaker's probe slots are free again — all of them, as a success or a trip frees them, since the
+   * store counts slots in a window and gives none back one by one. Failures and the open state are untouched.
+   */
+  async releaseProbes(): Promise<void> {
+    await this.store.rateLimits.clearWindow(this.#probes);
+  }
+
   /** A call that succeeded: the failures counted so far are forgotten; half-open, the breaker closes. */
   async recordSuccess(): Promise<CircuitTransition | undefined> {
     const { rateLimits } = this.store;

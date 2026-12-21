@@ -1,3 +1,4 @@
+import { bytesUpTo } from "../cloud/bounded-body.js";
 import { systemClock, type Clock } from "../infrastructure/clock.js";
 import type { CircuitBreaker } from "./circuit-breaker.js";
 import { readAsStream } from "./calls/json-as-stream.js";
@@ -9,7 +10,8 @@ import {
 } from "./calls/event-stream-guard.js";
 import { runModelCall, type ResilienceOptions } from "./calls/attempt-runner.js";
 import type { Attempt, AttemptCarrier, AttemptRun, ProviderFetch } from "./calls/model-call.js";
-import { refusalOfResponse } from "./calls/input-refusal.js";
+import { bodyTextOf, refusalOfResponse } from "./calls/input-refusal.js";
+import { attemptRequestOf, mostBytesOf, untilAborted } from "./calls/per-attempt.js";
 import { releasedAtBodyEnd } from "./calls/response-usage.js";
 import {
   failureOfError,
@@ -20,6 +22,11 @@ import {
 } from "./model-failure.js";
 
 export type { ProviderFetch } from "./calls/model-call.js";
+export {
+  ANSWER_BYTES_AT_MOST,
+  HEADERS_PER_ATTEMPT,
+  type PerAttemptRequestInit,
+} from "./calls/per-attempt.js";
 export type { ResilienceOptions } from "./calls/attempt-runner.js";
 
 const isEventStream = (response: Response): boolean =>
@@ -60,32 +67,23 @@ async function streamedAttempt(
     : { kind: "answered", answer: guarded.response };
 }
 
-/** What a signal aborted with, as an error (a `TimeoutError` stays the one it is). */
-const abortErrorOf = (signal: AbortSignal): Error =>
-  signal.reason instanceof Error ? signal.reason : new Error("the request was aborted");
-
-/** `promise`, or what `signal` aborted with, whichever comes first. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortErrorOf(signal));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => {
-      reject(abortErrorOf(signal));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => {
-      signal.removeEventListener("abort", onAbort);
-    });
-  });
-}
-
 /**
  * The answer with its body read whole, under `signal` (the attempt's timeout and the caller's own):
- * a body that stalls fails the attempt as a timeout. A body-less answer is as it is.
+ * a body that stalls fails the attempt as a timeout. A body-less answer is as it is. Under the caller's
+ * bound (`ANSWER_BYTES_AT_MOST`) no more than the bound and one byte is read: the caller tells a body
+ * that ran past it.
  */
-async function bufferedWithin(response: Response, signal: AbortSignal): Promise<Response> {
+async function bufferedWithin(
+  response: Response,
+  signal: AbortSignal,
+  mostBytes: number | undefined,
+): Promise<Response> {
   if (response.body === null) return response;
   try {
-    const bytes = await untilAborted(response.arrayBuffer(), signal);
+    const bytes = await untilAborted<ArrayBuffer | Uint8Array>(
+      mostBytes === undefined ? response.arrayBuffer() : bytesUpTo(response, mostBytes),
+      signal,
+    );
     const headers = new Headers(response.headers);
     headers.delete("content-length");
     headers.delete("content-encoding");
@@ -106,6 +104,7 @@ async function outcomeOf(
   breaker: CircuitBreaker | undefined,
   limits: AttemptRun,
   signal: AbortSignal,
+  mostBytes: number | undefined,
 ): Promise<Attempt<Response>> {
   if (failure === undefined && (isEventStream(response) || isBinaryEventStream(response))) {
     return await streamedAttempt(response, caller, breaker, {
@@ -117,7 +116,7 @@ async function outcomeOf(
   // a plain answer's body is read here, under the attempt's timeout: a stall after the headers
   // times the attempt out like one before them, and is retried as such (#1125)
   if (failure === undefined)
-    return { kind: "answered", answer: await bufferedWithin(response, signal) };
+    return { kind: "answered", answer: await bufferedWithin(response, signal, mostBytes) };
   const retryAfter = retryAfterOf(response, clock.now().getTime());
   return retryAfter === undefined
     ? { kind: "answered", answer: response, failure }
@@ -134,7 +133,11 @@ async function refusedBy(
   init: RequestInit | undefined,
 ): Promise<Attempt<Response> | undefined> {
   const body = typeof init?.body === "string" ? init.body : undefined;
-  const refused = await refusalOfResponse(response, { provider, body });
+  const refused = await refusalOfResponse(response, {
+    provider,
+    body,
+    mostBytes: mostBytesOf(init),
+  });
   if (refused === undefined) return undefined;
   await response.body?.cancel();
   return { kind: "threw", error: refused, isRejected: true };
@@ -143,38 +146,17 @@ async function refusedBy(
 const HTTP_FORBIDDEN = 403;
 
 /** The attempt, told what an error status that is no retried failure means to the breaker. */
-async function withRefusal(attempt: Attempt<Response>, status: number): Promise<Attempt<Response>> {
+async function withRefusal(
+  attempt: Attempt<Response>,
+  status: number,
+  mostBytes: number | undefined,
+): Promise<Attempt<Response>> {
   const body =
     attempt.kind === "answered" && status >= HTTP_FORBIDDEN
-      ? await attempt.answer
-          .clone()
-          .text()
-          .catch(() => undefined)
+      ? await bodyTextOf(attempt.answer.clone(), mostBytes).catch(() => undefined)
       : undefined;
   const refusal = refusalOfStatus(status, body);
   return refusal === undefined || attempt.kind !== "answered" ? attempt : { ...attempt, refusal };
-}
-
-/**
- * A request whose headers are made afresh for each attempt (#1618): a SigV4 signature holds the time it was made
- * and the keys it was made with, so a retry — or a request that waited in the rate limit's queue — is signed
- * again just before it goes. The headers are made before the attempt is timed and sent: a failure to make them
- * (a credential service's outage) is no failed attempt of the model's, never retried as one and never counted
- * by its breaker.
- */
-export const HEADERS_PER_ATTEMPT = Symbol("the headers of each attempt");
-
-/** A `RequestInit` that makes its headers for each attempt (`HEADERS_PER_ATTEMPT`). */
-export interface PerAttemptRequestInit extends RequestInit {
-  readonly [HEADERS_PER_ATTEMPT]: () => Promise<Headers>;
-}
-
-const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>
-  init !== undefined && HEADERS_PER_ATTEMPT in init;
-
-/** The request of one attempt: its headers made now when the request makes them per attempt. */
-async function attemptInitOf(init: RequestInit | undefined): Promise<RequestInit | undefined> {
-  return isPerAttempt(init) ? { ...init, headers: await init[HEADERS_PER_ATTEMPT]() } : init;
 }
 
 /**
@@ -190,12 +172,13 @@ function httpCarrier(
   clock: Clock,
   breaker: CircuitBreaker | undefined,
 ): AttemptCarrier<Response> {
+  const mostBytes = mostBytesOf(init);
+  const request = attemptRequestOf(init);
   return {
+    ...(request.prepare === undefined ? {} : { prepare: request.prepare }),
     send: async (signal, limits): Promise<Attempt<Response>> => {
-      // made before the attempt's try: a failure to make them is the caller's, not the attempt's
-      const attemptInit = await attemptInitOf(init);
       try {
-        const sent = await send(input, { ...attemptInit, signal });
+        const sent = await send(input, { ...request.current(), signal });
         const failure = failureOfStatus(sent.status);
         if (failure === undefined) {
           const refused = await refusedBy(sent, provider, init);
@@ -211,8 +194,9 @@ function httpCarrier(
           breaker,
           limits,
           signal,
+          mostBytes,
         );
-        return failure === undefined ? await withRefusal(attempt, sent.status) : attempt;
+        return failure === undefined ? await withRefusal(attempt, sent.status, mostBytes) : attempt;
       } catch (error) {
         if (init?.signal?.aborted === true) throw error;
         return { kind: "threw", error, failure: failureOfError(error) };
