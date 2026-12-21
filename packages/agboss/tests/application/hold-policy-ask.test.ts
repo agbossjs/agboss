@@ -221,7 +221,9 @@ describe("#1571 AC1: [hold-policy.invalid-channel] and [hold-policy.invalid-dura
 
 describe("#1571: the ask on the edges of its levels", () => {
   it("a level with other reasons but none for the ask says nothing of it", () => {
-    expect(resolvedAskMissingInput({ escalation: false } as HoldPolicy, {})).toStrictEqual({
+    expect(
+      resolvedAskMissingInput({ [HoldReason.NoCompatibleBuild]: { autoLift: false } }, {}),
+    ).toStrictEqual({
       enabled: false,
       channel: undefined,
       assignees: [],
