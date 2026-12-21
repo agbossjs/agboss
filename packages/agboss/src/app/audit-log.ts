@@ -8,13 +8,13 @@ import {
   ExecutionAuditEventKind,
   type IdempotencyRunEventOutcome,
   type IdempotencyRunRecord,
-  type ExecutionAuditEventRecord,
   type LeaseTakeoverRecord,
   type StepHandedOverRecord,
 } from "../infrastructure/execution-audit-log.repository.js";
 import type { FencedEffectOrigin } from "../infrastructure/fenced-effect.repository.js";
 import {} from "./lease-lost.js";
 import type { AuditLogWriter } from "./execution-leases.js";
+import { saved } from "./audit-log-save.js";
 
 /**
  * The audit log of an application instance (#501): each takeover and hand-over is masked like an
@@ -30,19 +30,6 @@ function definedOf<T extends object>(event: T): T {
 }
 
 export { recordOutboundCall, type OutboundCallReport } from "./outbound-call-events.js";
-
-/** Writes `row`; a store that fails is a warning, never the caller's failure. */
-export async function saved(events: AuditLogWriter, row: ExecutionAuditEventRecord): Promise<void> {
-  try {
-    await events.repository.save(row);
-  } catch (error) {
-    const text = `the audit log could not keep a ${row.kind} of execution ${row.executionId}: ${String(error)}`;
-    events.log.warn("audit-log.failed", text, {
-      executionId: row.executionId,
-      tenantId: row.tenantId,
-    });
-  }
-}
 
 /** The row of a takeover. */
 const takeoverRowOf = (event: ExecutionLeaseTakeoverEvent, at: Date): LeaseTakeoverRecord =>

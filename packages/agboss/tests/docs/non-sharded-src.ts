@@ -394,7 +394,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "writes takeover, hand-over and fenced-effect events to the audit log; it records what happened and enforces nothing",
-    ["src/app/audit-log.ts", "src/app/hand-over-event.ts"],
+    ["src/app/audit-log.ts", "src/app/audit-log-save.ts", "src/app/hand-over-event.ts"],
   ),
   ...reviewed(
     "builds the app object per workflow and wires leases, cancel and budgets to the helpers that enforce them",
