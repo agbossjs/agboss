@@ -1207,7 +1207,7 @@ type CacheSetting = boolean | {
 };
 
 // @public
-export interface CallOptions {
+export interface CallOptions extends TraceCallOptions {
     readonly configurable?: Readonly<Record<string, unknown>>;
     readonly includeRecord?: boolean;
     readonly onStream?: (event: ExecutionStreamEvent) => void;
@@ -2658,10 +2658,24 @@ export const Decision: {
     }) => BooleanQuestion;
     readonly score: (instructions: string, levels: readonly string[]) => ScoreQuestion;
     readonly image: (dataUrl: string, detail?: ImageDetail) => DecisionImage;
+    readonly audio: (dataUrl: string) => DecisionAudio;
+    readonly video: (dataUrl: string) => DecisionVideo;
+    readonly file: (dataUrl: string, filename: string) => DecisionFile;
 };
 
 // @public (undocumented)
 export type DecisionAnswer = ChoiceAnswer | BooleanAnswer | ScoreAnswer;
+
+// @public
+export interface DecisionAudio {
+    // (undocumented)
+    readonly input_audio: {
+        readonly data: string;
+        readonly format: string;
+    };
+    // (undocumented)
+    readonly type: "input_audio";
+}
 
 // @public
 export type DecisionError = DecisionError.InvalidRequest | DecisionError.InvalidResponse;
@@ -2687,6 +2701,17 @@ export enum DecisionErrorKind {
 }
 
 // @public
+export interface DecisionFile {
+    // (undocumented)
+    readonly file: {
+        readonly file_data: string;
+        readonly filename: string;
+    };
+    // (undocumented)
+    readonly type: "file";
+}
+
+// @public
 export interface DecisionImage {
     // (undocumented)
     readonly image_url: {
@@ -2708,6 +2733,9 @@ export interface DecisionModelOptions {
     readonly model?: string;
     readonly modelProvider?: Class;
 }
+
+// @public
+export type DecisionPart = string | DecisionImage | DecisionAudio | DecisionVideo | DecisionFile;
 
 // @public (undocumented)
 export type DecisionQuestion = ChoiceQuestion | BooleanQuestion | ScoreQuestion;
@@ -2732,7 +2760,17 @@ export interface DecisionResumeRequest {
 }
 
 // @public
-export type DecisionState = string | Readonly<Record<string, unknown>> | readonly (string | DecisionImage)[];
+export type DecisionState = string | Readonly<Record<string, unknown>> | readonly DecisionPart[];
+
+// @public
+export interface DecisionVideo {
+    // (undocumented)
+    readonly type: "video_url";
+    // (undocumented)
+    readonly video_url: {
+        readonly url: string;
+    };
+}
 
 // @public
 type DeclarativeJudgeClass<C extends Class> = C & ("judge" extends keyof InstanceType<C> ? never : unknown);
@@ -3873,6 +3911,7 @@ export interface ExecutionLeaseTakeoverEvent {
     // (undocumented)
     readonly tenantId: string;
     readonly token: number;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -5098,7 +5137,9 @@ export interface GuardrailDecisionRecord {
     readonly guardrail: ComponentRecord;
     // (undocumented)
     readonly isBlocked: boolean;
-    readonly probability: number;
+    readonly isCallFailure?: true;
+    readonly media?: readonly MediaSentRecord[];
+    readonly probability?: number;
     // (undocumented)
     readonly side: GuardrailSide;
 }
@@ -6379,8 +6420,10 @@ export const JudgeVerdict: {
 // @public
 export interface JudgeVerdictRecord {
     readonly attempt: number;
+    readonly isCallFailure?: true;
     // (undocumented)
     readonly judge: ComponentRecord;
+    readonly media?: readonly MediaSentRecord[];
     // (undocumented)
     readonly metrics?: JudgeMetrics;
     // (undocumented)
@@ -6509,6 +6552,7 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
     readonly previousToken?: number;
     // (undocumented)
     readonly reason: LeaseTakeoverReason;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -6850,9 +6894,6 @@ export interface MaskPartAction {
 }
 
 // @public
-export const MAX_DECISION_QUESTIONS = 200;
-
-// @public
 export interface MaxItemsOptions {
     // (undocumented)
     readonly maxConcurrency?: number | undefined;
@@ -6870,6 +6911,17 @@ export interface McpServerOverlay {
     readonly maxConcurrentCalls?: number;
     readonly timeout?: Milliseconds;
     readonly url?: string | EnvRef<string>;
+}
+
+// @public
+export interface MediaSentRecord {
+    // (undocumented)
+    readonly caller: string;
+    // (undocumented)
+    readonly mediaType: string;
+    // (undocumented)
+    readonly model: string;
+    readonly provider?: string;
 }
 
 // @public
@@ -7714,6 +7766,8 @@ export interface OutboundCall<TRequest> {
     readonly signal: AbortSignal;
     // (undocumented)
     readonly target: string;
+    readonly traceHeaders: Readonly<Record<string, string>>;
+    readonly traceparent: string;
 }
 
 // @public
@@ -8519,6 +8573,7 @@ export interface PauseRecord extends PauseSite, PausePollFields {
     readonly step: string;
     readonly target: string;
     readonly toolCall?: PauseToolCallSummary;
+    readonly traceparent?: string;
     readonly trail: readonly PauseTrailEntry[];
 }
 
@@ -10069,6 +10124,9 @@ export interface SimulateCommands {
 }
 
 // @public
+export type SimulatedEffect = "read" | "write" | "unknown";
+
+// @public
 export interface SimulatedEffectEntry {
     // (undocumented)
     readonly businessKey?: string;
@@ -10076,6 +10134,7 @@ export interface SimulatedEffectEntry {
     readonly component: string;
     // (undocumented)
     readonly declaredEffect?: StepEffectClass | ServiceEffectClass;
+    readonly effect?: SimulatedEffect;
     readonly input: unknown;
     // (undocumented)
     readonly kind: SimulatedEffectKind;
@@ -11143,6 +11202,7 @@ export interface StepHandedOverEvent extends NodeEvent {
     // (undocumented)
     readonly site: HandOverSite;
     readonly token: number;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -11156,6 +11216,7 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     readonly site: HandOverSite;
     // (undocumented)
     readonly step: AuditEventStep;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -11908,6 +11969,12 @@ export function totalCost(records: readonly {
 export function toWorkflow<const TRef extends TargetRef>(target: TRef & TargetCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, SideHead<SideClaimsOf<InstanceType<ClassOf<TRef>>>, ClassOf<TRef>>>;
 
 // @public
+export interface TraceCallOptions {
+    readonly isNextTurn?: boolean | undefined;
+    readonly traceContext?: W3CTraceContext | undefined;
+}
+
+// @public
 export interface TraceLinkContext {
     readonly runId: string;
     readonly tenantId: string;
@@ -12256,6 +12323,12 @@ type VariantFacts<TVariant extends AGBossError> = Omit<TVariant, keyof AGBossErr
 
 // @public
 type VariantOptions<TVariant extends AGBossError> = VariantFacts<TVariant> & PaidFacts<TVariant> & VariantCommon;
+
+// @public
+export interface W3CTraceContext {
+    readonly traceparent: string;
+    readonly tracestate?: string | undefined;
+}
 
 // @public
 export type WaitingPause = PendingPause & {
@@ -13606,6 +13679,9 @@ export interface ZlibCodecOptions {
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "reason".
 // src/flow/runtime/scope.ts - (ae-undocumented) Missing documentation for "value".
 // src/flow/runtime/scope.ts - (ae-undocumented) Missing documentation for "variant".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "mediaType".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "model".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "caller".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "judge".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "passed".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "metrics".
@@ -14039,6 +14115,12 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "input_audio".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "video_url".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "type".
+// src/llm/decision-media.ts - (ae-undocumented) Missing documentation for "file".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Auto".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "Low".
 // src/llm/decisions.ts - (ae-undocumented) Missing documentation for "High".

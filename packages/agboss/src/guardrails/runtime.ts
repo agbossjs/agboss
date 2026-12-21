@@ -14,7 +14,11 @@ import { isModelGuardrail, type AssembledGuardrails, type LoadedGuardrail } from
 import type { GuardedText } from "./guarded-text.js";
 import { CODE_GUARDRAIL_THRESHOLD, codeGuardrailDecision, contentOf } from "./code-guardrail.js";
 import type { GuardrailContent } from "../components/guardrail-handler.js";
-import { guardrailDecisionOf, type GuardrailDecisionRecord } from "../flow/runtime/step-records.js";
+import {
+  guardrailDecisionOf,
+  type GuardrailDecisionRecord,
+  type MediaSentRecord,
+} from "../flow/runtime/step-records.js";
 import { carryRecords } from "../flow/runtime/carried-records.js";
 import { modelDecisionOf } from "./model-decision.js";
 
@@ -32,7 +36,11 @@ import { modelDecisionOf } from "./model-decision.js";
  * What a guardrail decided on one text: its outcome, and — a code guardrail's `blocked(refusal)` —
  * the refusal of this call. The refusal is the call's own, never read from the shared instance.
  */
-export type GuardrailDecided = GuardrailOutcome & { readonly refusal?: string };
+export type GuardrailDecided = GuardrailOutcome & {
+  readonly refusal?: string;
+  /** The media a model guardrail's call sent unmasked under PII policies (audit, #1703). */
+  readonly media?: readonly MediaSentRecord[];
+};
 
 /** How one guardrail decides on a text: its outcome; a model's spend goes into `spent`. */
 export type GuardrailDecision = (

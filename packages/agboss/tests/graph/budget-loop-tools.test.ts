@@ -112,7 +112,12 @@ const endedTaskOf = (end: Record<string, unknown>) =>
 const SITE = { agent: "alpha", visit: 2, branch: "run-1" };
 
 function setup(
-  options: { tool?: object | undefined; isExhausted?: boolean; observer?: object } = {},
+  options: {
+    tool?: object | undefined;
+    isExhausted?: boolean;
+    observer?: object;
+    agentMaxResultSize?: number;
+  } = {},
 ) {
   const exhausted = new AbortController();
   if (options.isExhausted === true) exhausted.abort();
@@ -120,7 +125,12 @@ function setup(
     records.map((r) => ({ ...r, tallied: true })),
   );
   const deps = {
-    agent: { name: "alpha", tools: [], maxResultSize: undefined, limits: { modelCalls: 12 } },
+    agent: {
+      name: "alpha",
+      tools: [],
+      maxResultSize: options.agentMaxResultSize,
+      limits: { modelCalls: 12 },
+    },
     budgets: { exhausted: exhausted.signal, tally, remaining: () => 5, deadline: undefined },
     observer: options.observer,
   };
@@ -566,6 +576,22 @@ describe("#1366: what a guarded call gives, with what its guardrails spent", () 
     expect(guardedOf().output).toEqual({ kind: "ok", value: { ok: true } });
     expect(guardedOf().replied).toBeUndefined();
     expect(guardedOf().stop).toBeUndefined();
+  });
+
+  it("the tool is invoked under its own bound, else its agent's, else none", async () => {
+    const boundOf = async (setupOptions: Parameters<typeof setup>[0]) => {
+      vi.mocked(runTool).mockClear();
+      const { node } = setup(setupOptions);
+      await node(taskOf(), undefined);
+      return (vi.mocked(runTool).mock.calls[0]?.[2] as { maxResultSize?: number }).maxResultSize;
+    };
+
+    expect(await boundOf({ tool: toolOf({ maxResultSize: 77 }), agentMaxResultSize: 5000 })).toBe(
+      77,
+    );
+    expect(await boundOf({ agentMaxResultSize: 5000 })).toBe(5000);
+    expect(await boundOf({ tool: toolOf({ maxResultSize: 77 }) })).toBe(77);
+    expect(await boundOf({})).toBeUndefined();
   });
 
   it("the tool runs with the arguments as prepared and its after hooks read them, and an agent's bound is the default of its tools", async () => {

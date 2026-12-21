@@ -7,6 +7,7 @@ export function takeoverShard() {
     mutate: [
       "src/app/lease-yields.ts",
       "src/app/execution-leases.ts",
+      "src/app/head-checkpoint.ts",
       "src/app/handed-over.ts",
       // #1614: the hand-over and fenced-refusal guards, a leaf the interrupt cleanups import without a cycle
       "src/app/handed-over-error.ts",
@@ -54,6 +55,9 @@ export function fenceTreeShard() {
     mutate: [
       "src/app/orphan-tree.ts",
       "src/app/tree-expiry.ts",
+      // #1065: the drain's passes (answers marked taken, the rest a cancel or a stop met, a hold raised) and the timer look that expires due pauses
+      "src/app/drain-passes.ts",
+      "src/application/pause-expiry-look.ts",
       "src/flow/runtime/child-failure.ts",
     ],
   };

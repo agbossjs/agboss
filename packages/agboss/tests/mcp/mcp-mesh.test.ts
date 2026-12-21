@@ -105,7 +105,7 @@ describe('#398 PR 1: an MCP server reads _meta["agboss.dev/mesh"]', () => {
     });
   });
 
-  it("an admitted start runs with the chain: its own calls carry it on, the trace continued", async () => {
+  it("an admitted start runs with the chain: its own calls carry it on, the trace of an unverified caller linked to, not continued (#1611)", async () => {
     // the peer is an A2A v1.0 agent (#809): the chain rides its message's metadata, the trace a header
     const remote = new SdkAgent({
       script: scripts.completeWith({ data: { text: "peer says hi" } }),
@@ -134,7 +134,9 @@ describe('#398 PR 1: an MCP server reads _meta["agboss.dev/mesh"]', () => {
       callChain: [elsewhere, { application: "orders-application", start: "orders-workflow-start" }],
     });
     const sent = remote.received.find((request) => request.method === "SendMessage");
-    expect(sent?.headers.traceparent).toMatch(new RegExp(`^00-${trace}-`));
+    // an unclaimed-by-signature caller does not pick the trace of the call (#1611): a trace of its own
+    expect(sent?.headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(sent?.headers.traceparent).not.toContain(trace);
   });
 
   it("a malformed envelope is ignored: the call runs", async () => {

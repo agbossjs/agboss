@@ -8,7 +8,7 @@
  * (#1070, #1072).
  */
 import { describe, expect, it, vi } from "vitest";
-import { EXPIRY_PAGE, ExpiryLook } from "../../src/application/pause-expiry-look.js";
+import { EXPIRY_PAGE, ExpiryLook, expiryLookOf } from "../../src/application/pause-expiry-look.js";
 
 const due = (tenantId: string, rootExecutionId: string, pauseId: string) =>
   ({ tenantId, rootExecutionId, pauseId, expiresAt: new Date(0) }) as never;
@@ -77,11 +77,27 @@ describe("#941: the expiry look", () => {
   });
 
   it("a root with no record (another application's tree) or no workflow here is skipped", async () => {
-    const { expire, run } = look([due("acme", "orphan", "p-1")]);
+    const { expire, warn, run } = look([due("acme", "orphan", "p-1")]);
 
     await run();
 
     expect(expire).not.toHaveBeenCalled();
+    // skipped, not failed: nothing is told
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("a root whose record names a workflow this instance does not run is skipped, not failed", async () => {
+    const { expire, warn, records, run } = look([due("acme", "root-1", "p-1")]);
+    records.findByTenantIdAndRunId.mockResolvedValue({
+      tenantId: "acme",
+      runId: "root-1",
+      workflow: "another-workflow",
+    });
+
+    await run();
+
+    expect(expire).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("a root that fails is told (pause.expiry-failed, its ids) and the next goes on", async () => {
@@ -334,5 +350,161 @@ describe("#941: the expiry look", () => {
 
     expect(find).toHaveBeenNthCalledWith(1, expect.any(Date), EXPIRY_PAGE, undefined);
     expect(find).toHaveBeenNthCalledWith(2, expect.any(Date), EXPIRY_PAGE, undefined);
+  });
+
+  it("a page shorter than a full one is the last: the look reads no page after it", async () => {
+    const { find, expired, run } = look([]);
+    find
+      .mockResolvedValueOnce([due("acme", "root-1", "p-1")])
+      .mockRejectedValue(new Error("a page after the last one was read"));
+
+    await run();
+
+    expect(find).toHaveBeenCalledOnce();
+    expect(expired).toEqual(["root-1"]);
+  });
+
+  it("a pause the scan found without a deadline is an invariant broken, told as such", async () => {
+    const { run } = look([{ tenantId: "acme", rootExecutionId: "root-1", pauseId: "p-1" }]);
+
+    await expect(run()).rejects.toThrow(
+      "unreachable: a pause the expiry scan found has a deadline",
+    );
+  });
+
+  it("the keyset after a pause is its deadline, tenant and id", async () => {
+    const pauses = Array.from(
+      { length: EXPIRY_PAGE },
+      (_, index) =>
+        ({
+          tenantId: `tenant-${String(index)}`,
+          rootExecutionId: "foreign-root",
+          pauseId: `p-${String(index)}`,
+          expiresAt: new Date(1000 + index),
+        }) as never,
+    );
+    const { find, run } = look([]);
+    find.mockResolvedValueOnce(pauses).mockResolvedValueOnce([]);
+
+    await run();
+
+    expect(find).toHaveBeenLastCalledWith(expect.any(Date), EXPIRY_PAGE, {
+      at: new Date(1000 + EXPIRY_PAGE - 1),
+      tenantId: `tenant-${String(EXPIRY_PAGE - 1)}`,
+      pauseId: `p-${String(EXPIRY_PAGE - 1)}`,
+    });
+  });
+});
+
+describe("#941: the expiry look as a look of the pause timers", () => {
+  function timers(extra: { capacity?: { maxConcurrentSteps: number } } = {}) {
+    const find = vi.fn((..._args: unknown[]) =>
+      Promise.resolve([due("acme", "root-1", "p-1"), due("acme", "root-2", "p-2")]),
+    );
+    const record = (workflow: string) => ({ tenantId: "acme", runId: "root", workflow });
+    const findRecord = vi.fn((_tenantId: string, runId: string) =>
+      Promise.resolve(record(runId === "root-1" ? "desk" : "other")),
+    );
+    const finishers: (() => void)[] = [];
+    const deskExpire = vi.fn(
+      (_record: unknown, _signal: unknown, onTaken: () => void): Promise<void> =>
+        new Promise<void>((resolve) => {
+          onTaken();
+          finishers.push(resolve);
+        }),
+    );
+    const otherExpire = vi.fn((): Promise<void> => Promise.resolve());
+    const warn = vi.fn();
+    const controller = new AbortController();
+    const infrastructure = {
+      pausedExecutions: { findPendingByExpiresAtBefore: find },
+      records: { findByTenantIdAndRunId: findRecord },
+      clock: { now: () => new Date("2026-02-02T00:00:00.000Z") },
+    };
+    const timer = expiryLookOf(
+      infrastructure as never,
+      { warn } as never,
+      [
+        { deps: { config: { name: "desk" } }, expire: deskExpire as never },
+        { deps: { config: { name: "other" } }, expire: otherExpire },
+      ],
+      controller.signal,
+      extra.capacity,
+    );
+    return { timer, find, findRecord, deskExpire, otherExpire, warn, controller, finishers };
+  }
+
+  it("is the look named expiry, which reads the infrastructure's due pauses at its clock", async () => {
+    const { timer, find, finishers } = timers();
+
+    await timer.run();
+    finishers.forEach((finish) => {
+      finish();
+    });
+    await timer.settled?.();
+
+    expect(timer.name).toBe("expiry");
+    expect(find).toHaveBeenCalledWith(new Date("2026-02-02T00:00:00.000Z"), EXPIRY_PAGE, undefined);
+  });
+
+  it("expires each root by the workflow its record names, under the instance's signal", async () => {
+    const { timer, findRecord, deskExpire, otherExpire, controller, finishers } = timers();
+
+    await timer.run();
+    finishers.forEach((finish) => {
+      finish();
+    });
+    await timer.settled?.();
+
+    expect(findRecord).toHaveBeenCalledWith("acme", "root-1");
+    expect(deskExpire).toHaveBeenCalledExactlyOnceWith(
+      { tenantId: "acme", runId: "root", workflow: "desk" },
+      controller.signal,
+      expect.any(Function),
+    );
+    expect(otherExpire).toHaveBeenCalledOnce();
+  });
+
+  it("settled waits for the expiries in flight", async () => {
+    const { timer, finishers } = timers();
+    await timer.run();
+    let settled = false;
+    const waiting = timer.settled?.().then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(settled).toBe(false);
+    finishers.forEach((finish) => {
+      finish();
+    });
+    await waiting;
+
+    expect(settled).toBe(true);
+  });
+
+  it("passes the capacity on: a full cap cuts the look before the next root", async () => {
+    const { timer, otherExpire, finishers } = timers({ capacity: { maxConcurrentSteps: 1 } });
+
+    await timer.run();
+
+    expect(otherExpire).not.toHaveBeenCalled();
+    finishers.forEach((finish) => {
+      finish();
+    });
+    await timer.settled?.();
+  });
+
+  it("tells a failed expiry through the log it was given", async () => {
+    const { timer, deskExpire, warn } = timers();
+    deskExpire.mockRejectedValueOnce(new Error("the store is down"));
+
+    await timer.run();
+    await timer.settled?.();
+
+    expect(warn).toHaveBeenCalledWith("pause.expiry-failed", expect.stringContaining("root-1"), {
+      tenantId: "acme",
+      executionId: "root-1",
+    });
   });
 });

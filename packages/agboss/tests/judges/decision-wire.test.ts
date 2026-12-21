@@ -142,7 +142,7 @@ describe("AC3: a router on openai/gpt-6-luna-decisions decides through the Decis
 });
 
 describe("the default gateway's decide", () => {
-  const asked: unknown[] = [];
+  const asked: { readonly questions: Record<string, unknown> }[] = [];
   const gateway = createModelGateway({
     chatModel: () => {
       throw new Error("no chat");
@@ -171,15 +171,17 @@ describe("the default gateway's decide", () => {
     },
   });
 
-  it("refuses more than 200 questions before any call", async () => {
+  it("AC3: more than 200 questions are asked as they are: no count is refused before the call", async () => {
     const questions = Object.fromEntries(
       Array.from({ length: 201 }, (_, i) => [`q${String(i)}`, Decision.boolean("Is it?")]),
     );
 
+    // this stub answers two other questions: the answer is judged, the request was not
     await expect(
       gateway.decide({ caller: "judge:x", model: LUNA, request: { state: "s", questions } }),
-    ).rejects.toBeInstanceOf(DecisionError.InvalidRequest);
-    expect(asked).toEqual([]);
+    ).rejects.toBeInstanceOf(DecisionError.InvalidResponse);
+    expect(asked).toHaveLength(1);
+    expect(Object.keys(asked[0]?.questions ?? {})).toHaveLength(201);
   });
 
   it("refuses an answer outside its question (a score past the levels)", async () => {
