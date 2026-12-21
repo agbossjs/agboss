@@ -361,7 +361,10 @@ call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and `circu
 encoded (`.` and `..` are refused: they would be resolved away). `baseUrl` defaults to
 `https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise — `https:`, or `http:` only
 to `localhost`, `127.0.0.1` or `[::1]` (LocalStack). The keys of `AwsAuth.iam()` come over the connection's raw
-transport, never the model's: their requests have their own timeouts and never open the model's breaker. The role needs
+transport, never the model's: their requests have their own timeouts and never open the model's breaker. Each attempt
+of a call is signed when it is sent — a retry, or a wait in the rate limit's queue, never sends an aged signature —
+and what is signed is the request's headers as they go on the wire. An answer is read up to 64 MiB, an error's body up
+to 1 MiB. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.
 
@@ -452,8 +455,9 @@ export class EmbeddingsModelProvider {}
   and the breaker read) and the API's message, never a key or a text.
 - **Bedrock** (#1618) speaks `InvokeModel` in the dialect of the model's family. Amazon Titan Text Embeddings v2
   takes one text a request (`{ inputText, dimensions?, normalize }`; `normalize` is on unless the driver says
-  `normalize: false`), so a batch is one request per text, one after the other through the
-  provider's gate, retries and breaker, each charged its `inputTextTokenCount`. Cohere Embed v3 and v4 take a
+  `normalize: false`), so the driver sends a batch's texts one request after the other through the provider's
+  gate, retries and breaker, the call charged their `inputTextTokenCount`s together; `maxBatchSize: 1` makes each
+  text a call of its own, checked against the budget before it goes. Cohere Embed v3 and v4 take a
   batch's texts in one request — the driver holds no ceiling of its own: set `maxBatchSize` to what the model
   accepts, a request above it is the service's typed refusal (`input_type: "search_query" | "search_document"`, `embedding_types: ["float"]`, `truncate: "NONE"`,
   v4's `output_dimension`), the tokens read from `x-amzn-bedrock-input-token-count`. Amazon Nova's takes one
