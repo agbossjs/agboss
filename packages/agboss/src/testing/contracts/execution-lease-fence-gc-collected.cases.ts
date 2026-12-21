@@ -66,11 +66,17 @@ export const LEASE_FENCE_GC_COLLECTED_CASES: readonly ContractCase<ExecutionLeas
       expect(rootsOf(await collect(second, clock.now(), 10, nothingHeld))).toEqual(["marked"]);
       const tree = { tenantId: TENANT, rootExecutionId: "marked" };
 
-      await first.requestCancel(tree);
+      // a collected tree is over: the cancel is answered, and nothing is written
+      expect(await first.requestCancel(tree)).toBe(true);
       await first.requestStop(tree, InterruptMode.Immediate);
       await first.requestPause(tree, { mode: InterruptMode.Immediate, reason: "late" });
-      await first.recordSteer(tree, steerRecordingOf("late-steer"));
-      await first.markErased({ ...tree, ownerId: "owner-of-marked", threadId: undefined });
+      expect(await first.recordSteer(tree, steerRecordingOf("late-steer"))).toStrictEqual({
+        superseded: undefined,
+      });
+      // nothing newly erased: a collected tree holds nothing
+      expect(
+        await first.markErased({ ...tree, ownerId: "owner-of-marked", threadId: undefined }),
+      ).toBe(false);
 
       expect(await tenantsTrees(second)).toEqual([]);
       expect(await ownersTrees(second, "owner-of-marked")).toEqual([]);

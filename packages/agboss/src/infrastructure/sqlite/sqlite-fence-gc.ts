@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { HoldsData, ProbedTree } from "../tree-data-probe.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
-import { markedFenceCollected } from "./sqlite-erasure-trees.js";
+import { markFenceCollected } from "./sqlite-erasure-trees.js";
 
 /**
  * The GC of the trees' fence rows on a SQLite file (#1689, decision C). A fence row (`agboss_tree_fences`) is the locator an
@@ -93,8 +93,8 @@ function questionOf(
     .map((found) => String(found.execution_id));
   const base = { tenantId: row.tenant_id, rootExecutionId: row.root_execution_id, executionIds };
   // a row without an owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
-  if (row.owner_id === null || row.thread_id === null)
-    return { tree: base, reliesOnSibling: false };
+  const thread = row.owner_id === null ? null : row.thread_id;
+  if (thread === null) return { tree: base, reliesOnSibling: false };
   const sibling =
     database
       .prepare(
@@ -104,7 +104,7 @@ function questionOf(
       .get(row.tenant_id, row.root_execution_id) !== undefined;
   return sibling
     ? { tree: base, reliesOnSibling: true }
-    : { tree: { ...base, threadId: row.thread_id }, reliesOnSibling: false };
+    : { tree: { ...base, threadId: thread }, reliesOnSibling: false };
 }
 
 /** The row removed in one transaction, only while it is still what the look found; whether it was. */
@@ -121,9 +121,11 @@ function removed(
       )
       .get(row.tenant_id, row.root_execution_id, row.lease_ended_at, look.cutoff);
     if (still === undefined) return false;
-    // #1689 review: the root's id row says its fence row went — else the fence row stays
-    const tree = { tenantId: row.tenant_id, rootExecutionId: row.root_execution_id };
-    if (!markedFenceCollected(connection.database, tree)) return false;
+    // #1689 review: the root's id row says its fence row went
+    markFenceCollected(connection.database, {
+      tenantId: row.tenant_id,
+      rootExecutionId: row.root_execution_id,
+    });
     connection.database
       .prepare("DELETE FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?")
       .run(row.tenant_id, row.root_execution_id);

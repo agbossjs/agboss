@@ -171,14 +171,16 @@ export const isLeaseEnded = (database: DatabaseSync, lease: LeaseKey): boolean =
     )
     .get(lease.rootExecutionId, lease.tenantId) !== undefined;
 
-/** The tree's fence row went: said on its root's id row; `false` when there is none (the fence row must then stay). */
-export function markedFenceCollected(database: DatabaseSync, tree: LeaseKey): boolean {
-  const { changes } = database
+/**
+ * The tree's fence row went: said on its root's id row. A fence row is a candidate only once the lease sweep kept its lease's
+ * last token on that row (`markedLeaseEnded` before it stamps `lease_ended_at`), so the row is there.
+ */
+export function markFenceCollected(database: DatabaseSync, tree: LeaseKey): void {
+  database
     .prepare(
       "UPDATE execution_ids SET fence_collected = 1 WHERE execution_id = ? AND tenant_id = ?",
     )
     .run(tree.rootExecutionId, tree.tenantId);
-  return Number(changes) === 1;
 }
 
 /** Whether the tree's fence row was collected: nothing writes one for it again. */

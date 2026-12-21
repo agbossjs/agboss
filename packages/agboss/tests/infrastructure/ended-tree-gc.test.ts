@@ -331,6 +331,51 @@ describe.each([
     expect(world.hasLease("bare")).toBe(false);
   });
 
+  it("#1689 review: a take refuses a live lease and a retired one, takes an expired or a released one, and refuses one the sweep removed", async () => {
+    const world = worldOf();
+    for (const root of ["live", "retired", "expired", "released", "swept"])
+      await world.leases.claimExecutionId({ tenantId: "default", executionId: root });
+    const take = (root: string) => world.leases.acquire("default", root, seconds(30));
+    await take("live");
+    const retired = await take("retired");
+    if (retired === undefined) throw new Error("the lease is taken");
+    await world.leases.retire(retired);
+    await take("expired");
+    const released = await take("released");
+    if (released === undefined) throw new Error("the lease is taken");
+    await world.leases.release(released);
+    const swept = await take("swept");
+    if (swept === undefined) throw new Error("the lease is taken");
+    await world.leases.release(swept);
+    await world.clock.advance(seconds(10));
+
+    expect(await take("live")).toBeUndefined();
+    expect(await take("retired")).toBeUndefined();
+    // #534: at its expiry a lease is over — taken at that very instant
+    await world.clock.advance(seconds(20));
+    expect((await take("live"))?.token).toBe(2);
+    expect((await take("released"))?.token).toBe(2);
+    await world.clock.advance(minutes(10));
+    expect((await take("expired"))?.token).toBe(2);
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    expect(world.hasLease("swept")).toBe(false);
+    expect(await take("swept")).toBeUndefined();
+  });
+
+  it("#1689 review: a lease whose id was claimed in another tenant stays — its tenant never claimed it", async () => {
+    const world = worldOf();
+    await world.leases.claimExecutionId({ tenantId: "other", executionId: "shared-id" });
+    const lease = await world.leases.acquire("default", "shared-id", seconds(30));
+    if (lease === undefined) throw new Error("the lease is taken");
+    await world.leases.release(lease);
+    await world.clock.advance(minutes(10));
+
+    expect(
+      await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded),
+    ).toEqual([]);
+    expect(world.hasLease("shared-id")).toBe(true);
+  });
+
   it("#1689 review: a lease of an id never claimed in its tenant stays — nothing would refuse a take of it once gone", async () => {
     const world = worldOf();
     const lease = await world.leases.acquire("default", "unclaimed", seconds(30));

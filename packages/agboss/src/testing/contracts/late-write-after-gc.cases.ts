@@ -106,8 +106,12 @@ export const fencedEffectLateWriteCases = (): ContractGroup<FencedEffectTarget> 
         await releasedAndCollected(second.leases, clock, lease);
         const count: WriteCount = { runs: 0 };
 
+        // the key names its old holder too: a missing lease row refuses it as it refuses a key that names none
+        const late = effectKeyForTesting(keyOf(lease), {
+          holderInstanceId: lease.holderInstanceId,
+        });
         const refused = await rejectionOf(
-          first.effects.runOnce(keyOf(lease), writing(first.rows, "late", count)),
+          first.effects.runOnce(late, writing(first.rows, "late", count)),
         );
 
         expect(refused).toBeInstanceOf(ExecutionError.Fenced);
@@ -128,7 +132,8 @@ export const outboundLateWriteCases = (): ContractGroup<OutboundCallTarget> => (
       const lease = await claimedAndTaken(first.leases, `late-${method}`);
       await releasedAndCollected(second.leases, clock, lease);
 
-      const refused = await rejectionOf(call(first, keyOf(lease)));
+      const late = effectKeyForTesting(keyOf(lease), { holderInstanceId: lease.holderInstanceId });
+      const refused = await rejectionOf(call(first, late));
 
       expect(refused).toBeInstanceOf(ExecutionError.Fenced);
     },

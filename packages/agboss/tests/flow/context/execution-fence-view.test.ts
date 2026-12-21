@@ -30,6 +30,7 @@ const SYNC_MEMBERS = [
   ["tenantId", (fence: ReturnType<typeof liveFenceOf>) => fence.tenantId],
   ["leaseExecutionId", (fence: ReturnType<typeof liveFenceOf>) => fence.leaseExecutionId],
   ["token", (fence: ReturnType<typeof liveFenceOf>) => fence.token],
+  ["holderInstanceId", (fence: ReturnType<typeof liveFenceOf>) => fence.holderInstanceId],
   ["trustedUntil", (fence: ReturnType<typeof liveFenceOf>) => fence.trustedUntil],
   [
     "assertHeld",
@@ -110,5 +111,17 @@ describe("#471: fenceOver", () => {
     const fence = fenceOver(() => leaseWith({}));
 
     expect(Object.isFrozen(fence)).toBe(true);
+  });
+});
+
+describe("#1689 review: the fence names its lease's holder", () => {
+  it("reads the holder the lease names, at each use, and none where the lease names none", () => {
+    let holder: string | undefined = "instance-1";
+    const fence = fenceOver(() => leaseWith({ holderInstanceId: holder }));
+
+    expect(fence.holderInstanceId).toBe("instance-1");
+    holder = "instance-2";
+    expect(fence.holderInstanceId).toBe("instance-2");
+    expect(fenceOver(() => leaseWith({})).holderInstanceId).toBeUndefined();
   });
 });

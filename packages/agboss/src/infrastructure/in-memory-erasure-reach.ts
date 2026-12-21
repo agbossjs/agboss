@@ -121,8 +121,9 @@ export function markedInMemoryLeaseEnded(
   lease: LeaseKey,
   token: number,
 ): boolean {
-  const root = database.executionIds.get(lease.rootExecutionId);
-  if (root === undefined || database.rootTenants.get(root) !== lease.tenantId) return false;
+  // the tenant of the tree the id was claimed for (an id never claimed has none)
+  const root = database.executionIds.get(lease.rootExecutionId) ?? "";
+  if (database.rootTenants.get(root) !== lease.tenantId) return false;
   const key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
   database.treeEnds.set(key, { ...database.treeEnds.get(key), endedToken: token });
   return true;
@@ -130,15 +131,12 @@ export function markedInMemoryLeaseEnded(
 
 /** Whether the sweep removed this key's lease: a take of it is refused for good. */
 export const isInMemoryLeaseEnded = (database: InMemoryDatabase, lease: LeaseKey): boolean =>
-  database.treeEnds.has(treeKeyOf(lease.tenantId, lease.rootExecutionId));
+  database.treeEnds.get(treeKeyOf(lease.tenantId, lease.rootExecutionId))?.endedToken !== undefined;
 
-/** The tree's fence row went; `false` when its lease end was never kept (the fence row must then stay). */
-export function markedInMemoryFenceCollected(database: InMemoryDatabase, tree: LeaseKey): boolean {
+/** The tree's fence row went (a candidate's lease end was kept by the sweep before its fence row was stamped). */
+export function markInMemoryFenceCollected(database: InMemoryDatabase, tree: LeaseKey): void {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  const ended = database.treeEnds.get(key);
-  if (ended === undefined) return false;
-  database.treeEnds.set(key, { ...ended, isCollected: true });
-  return true;
+  database.treeEnds.set(key, { ...database.treeEnds.get(key), isCollected: true });
 }
 
 /** Whether the tree's fence row was collected: nothing writes one for it again. */

@@ -109,6 +109,8 @@ export const LEASE_FENCE_GC_KEEP_CASES: readonly ContractCase<ExecutionLeaseRepo
     run: async (instances: Instances): Promise<void> => {
       const { clock, first, second } = instances;
       await endedTree(first, "root-1");
+      // an id of another tree is no execution of this one
+      await first.claimExecutionId({ tenantId: TENANT, executionId: "another-root" });
       await leasesSwept(instances);
       const { holdsData, asked } = asking(() => false);
 
@@ -117,7 +119,7 @@ export const LEASE_FENCE_GC_KEEP_CASES: readonly ContractCase<ExecutionLeaseRepo
       expect(rootsOf(gone)).toEqual(["root-1"]);
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatchObject({ tenantId: TENANT, rootExecutionId: "root-1" });
-      expect(asked[0]?.executionIds).toContain("root-1/child");
+      expect([...(asked[0]?.executionIds ?? [])].sort()).toEqual(["root-1", "root-1/child"]);
       expect(await ownersTrees(first, "owner-of-root-1")).toEqual([]);
       for (const executionId of ["root-1", "root-1/child"])
         expect(

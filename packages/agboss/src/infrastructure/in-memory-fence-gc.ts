@@ -2,7 +2,8 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import { isStartBlockedInMemory } from "./in-memory-erasure.js";
 import { treeOfKey, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 import type { HoldsData, ProbedTree } from "./tree-data-probe.js";
-import { markedInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
+import { markInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
+import { compareText } from "./in-memory-erase.js";
 
 /**
  * The GC of the trees' fence rows in memory (#1689): what `sqlite-fence-gc.ts` does on a file — a row whose lease ended
@@ -11,18 +12,21 @@ import { markedInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
  * synchronous step that removes it, after the stores were asked.
  */
 
-/** Whether the row of `key` may go at `cutoff` (ms): the look's test and the removal's. */
-function isCollectable(database: InMemoryDatabase, key: string, cutoff: number): boolean {
+/**
+ * The row of `key` when it may go at `cutoff` (ms), else `undefined`: the look's test and the removal's. Its lease row is
+ * gone — the lease sweep stamps `leaseEndedAt` as it removes it, and a take of the tree is refused from then on.
+ */
+function collectableRow(
+  database: InMemoryDatabase,
+  key: string,
+  cutoff: number,
+): TreeFenceRow | undefined {
   const fence = database.treeFences.get(key);
-  if (fence?.leaseEndedAt === undefined || fence.leaseEndedAt >= cutoff) return false;
-  if (fence.erasedAt !== undefined || fence.hold !== undefined) return false;
-  if (database.executionLeases.has(key)) return false;
+  if (fence?.leaseEndedAt === undefined || fence.leaseEndedAt >= cutoff) return undefined;
+  if (fence.erasedAt !== undefined || fence.hold !== undefined) return undefined;
   const { tenantId } = treeOfKey(key);
-  return !isStartBlockedInMemory(database, {
-    tenantId,
-    ownerId: fence.ownerId,
-    threadId: fence.threadId,
-  });
+  const keys = { tenantId, ownerId: fence.ownerId, threadId: fence.threadId };
+  return isStartBlockedInMemory(database, keys) ? undefined : fence;
 }
 
 /** Whether another row of the same tenant, owner and thread is there. */
@@ -48,30 +52,24 @@ function questionOf(
     root === rootExecutionId ? [id] : [],
   );
   const base = { tenantId, rootExecutionId, executionIds };
-  if (fence.ownerId === undefined || fence.threadId === undefined)
-    return { tree: base, reliesOnSibling: false };
-  return hasSibling(database, key, fence)
-    ? { tree: base, reliesOnSibling: true }
-    : { tree: { ...base, threadId: fence.threadId }, reliesOnSibling: false };
+  // a row of no owner locates no thread for one (an owner's erasure reads the threads of its own rows only)
+  const thread = fence.ownerId === undefined ? undefined : fence.threadId;
+  const reliesOnSibling = thread !== undefined && hasSibling(database, key, fence);
+  return { tree: reliesOnSibling ? base : { ...base, threadId: thread }, reliesOnSibling };
 }
 
 /** The row removed, only while it is still what the look found and the row of the thread it relied on is there. */
 function removed(
   database: InMemoryDatabase,
-  {
-    key,
-    fence,
-    tree,
-  }: { readonly key: string; readonly fence: TreeFenceRow; readonly tree: ProbedTree },
+  { key, tree }: { readonly key: string; readonly tree: ProbedTree },
   look: { readonly cutoff: number; readonly reliesOnSibling: boolean },
 ): boolean {
-  // the stores took time: the row must still be what it was
-  const now = database.treeFences.get(key);
-  if (now === undefined || now.leaseEndedAt !== fence.leaseEndedAt) return false;
-  if (!isCollectable(database, key, look.cutoff)) return false;
+  // the stores took time: the row must still be one that may go (still there, not erased, held or blocked)
+  const now = collectableRow(database, key, look.cutoff);
+  if (now === undefined) return false;
   if (look.reliesOnSibling && !hasSibling(database, key, now)) return false;
-  // #1689 review: the tree's end says its fence row went — else the fence row stays
-  if (!markedInMemoryFenceCollected(database, tree)) return false;
+  // #1689 review: the tree's end says its fence row went
+  markInMemoryFenceCollected(database, tree);
   database.treeFences.delete(key);
   return true;
 }
@@ -106,10 +104,10 @@ export async function deleteInMemoryCollectableFences(
   const size = Math.min(look.limit, CANDIDATES_PER_ASK);
   const page = [...database.treeFences]
     .filter((entry) => isAfter(entry, look.cursor.position))
-    .filter(([key]) => isCollectable(database, key, cutoff))
+    .filter(([key]) => collectableRow(database, key, cutoff) !== undefined)
     .sort(
       ([keyA, a], [keyB, b]) =>
-        (a.leaseEndedAt ?? 0) - (b.leaseEndedAt ?? 0) || (keyA < keyB ? -1 : 1),
+        (a.leaseEndedAt ?? 0) - (b.leaseEndedAt ?? 0) || compareText(keyA, keyB),
     )
     .slice(0, size);
   const gone: ExecutionTree[] = [];
@@ -117,7 +115,7 @@ export async function deleteInMemoryCollectableFences(
     look.cursor.position = { endedAt: fence.leaseEndedAt ?? 0, key };
     const { tree, reliesOnSibling } = questionOf(database, key, fence);
     if (await look.holdsData(tree)) continue;
-    if (removed(database, { key, fence, tree }, { cutoff, reliesOnSibling }))
+    if (removed(database, { key, tree }, { cutoff, reliesOnSibling }))
       gone.push({ tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId });
   }
   // a short page: every candidate was read, the next ask starts over

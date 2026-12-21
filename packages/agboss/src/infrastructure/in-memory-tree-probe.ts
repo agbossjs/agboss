@@ -20,7 +20,7 @@ export function isRowOf(row: ProbedRow, tree: ProbedTree): boolean {
   const executions = [tree.rootExecutionId, ...tree.executionIds];
   return (
     row.rootExecutionId === tree.rootExecutionId ||
-    (row.executionId !== undefined && executions.includes(row.executionId)) ||
+    executions.some((id) => id === row.executionId) ||
     (tree.threadId !== undefined && row.threadId === tree.threadId)
   );
 }

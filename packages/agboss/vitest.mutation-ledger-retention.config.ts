@@ -11,6 +11,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      "tests/infrastructure/sqlite/sqlite-tree-probe.test.ts",
       // #1620: a dry run writes no knowledge base
       "tests/app/dry-run-seams.test.ts",
       "tests/budgets/ledger-entry-retention.test.ts",
@@ -20,6 +21,7 @@ export default defineConfig({
       // #1689: the GC of fence rows — the lease store's cases, the stores' probes, the thread locator and the sabotages
       "tests/infrastructure/ended-tree-contract.test.ts",
       "tests/infrastructure/tree-data-probe-contract.test.ts",
+      "tests/infrastructure/fence-gc-units.test.ts",
       "tests/testing/contracts/fence-gc-sabotage.test.ts",
       "tests/infrastructure/erase-files.test.ts",
       "tests/turns/prune-turns.test.ts",

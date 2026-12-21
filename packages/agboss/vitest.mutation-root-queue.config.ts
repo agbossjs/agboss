@@ -12,6 +12,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      // #1689: the GC of fence rows — the probes, a collected tree's marks and the holder of a key
+      "tests/infrastructure/tree-data-probe-contract.test.ts",
       "tests/app/enqueue*.test.ts",
       "tests/app/root-worker*.test.ts",
       "tests/app/root-queue-payload.test.ts",

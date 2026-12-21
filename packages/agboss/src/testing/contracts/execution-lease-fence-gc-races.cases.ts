@@ -5,6 +5,7 @@ import type { ProbedTree } from "../../infrastructure/tree-data-probe.js";
 import { days, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { LEASE_FENCE_GC_COLLECTED_CASES } from "./execution-lease-fence-gc-collected.cases.js";
+import { LEASE_FENCE_GC_PAGE_CASES } from "./execution-lease-fence-gc-pages.cases.js";
 import {
   LEASE,
   LEASE_FENCE_GC_KEEP_CASES,
@@ -79,6 +80,46 @@ const LATER_CASES: readonly ContractCase<ExecutionLeaseRepository>[] = [
     },
   },
   {
+    name: "#1689 race: an erasure's mark between the stores' answer and the removal keeps the row for good (P9)",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      await endedTree(first, "erased-meanwhile");
+      await leasesSwept(instances);
+
+      const gone = await collect(second, clock.now(), 10, async (tree) => {
+        await first.markErased({ ...tree, ownerId: undefined, threadId: undefined });
+        return false;
+      });
+
+      expect(gone).toEqual([]);
+      expect(await ownersTrees(first, "owner-of-erased-meanwhile")).toEqual(["erased-meanwhile"]);
+    },
+  },
+  {
+    name: "#1689 thread locator: a row of the same owner and thread in another tenant is no sibling — each asks about its thread",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      for (const tenantId of [TENANT, "another-tenant"]) {
+        // an id is one across tenants: each tenant's tree has its own
+        const root = `root-of-${tenantId}`;
+        const keys = { tenantId, executionId: root, rootExecutionId: root };
+        await first.claimExecutionId({ ...keys, ownerId: "same-owner", threadId: "same-thread" });
+        const lease = await first.acquire(tenantId, root, LEASE);
+        if (lease === undefined) throw new Error("a free tree's first acquire must take it");
+        await first.release(lease);
+      }
+      await leasesSwept(instances);
+      const threads: (string | undefined)[] = [];
+
+      await collect(second, clock.now(), 10, (tree) => {
+        threads.push(tree.threadId);
+        return Promise.resolve(true);
+      });
+
+      expect(threads).toEqual(["same-thread", "same-thread"]);
+    },
+  },
+  {
     name: "#1689 race: the sibling row the look relied on going before the removal keeps the row — the thread is never left without a locator",
     run: async (instances: Instances): Promise<void> => {
       const { clock, first, second } = instances;
@@ -124,4 +165,5 @@ export const LEASE_FENCE_GC_CASES: readonly ContractCase<ExecutionLeaseRepositor
   ...LEASE_FENCE_GC_KEEP_CASES,
   ...LATER_CASES,
   ...LEASE_FENCE_GC_COLLECTED_CASES,
+  ...LEASE_FENCE_GC_PAGE_CASES,
 ];

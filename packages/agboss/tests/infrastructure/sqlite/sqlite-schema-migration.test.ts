@@ -114,3 +114,43 @@ describe("#1614 AC2: a 107 and a 108 file gain the root queue at open", () => {
     });
   }
 });
+
+describe("#1689: the GC of fence rows' columns and index are added to a file that lacks them", () => {
+  it("a 0.1.3 file opens with lease_ended_at, ended_token, fence_collected (INTEGER) and the lease-end index, its rows kept", () => {
+    const path = temporarySqlitePath();
+    connectionTo(path).onDestroy();
+    const old = openSqliteDatabase(path);
+    old.exec("DROP INDEX agboss_tree_fences_lease_ended");
+    old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
+    old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");
+    old.exec("ALTER TABLE execution_ids DROP COLUMN fence_collected");
+    old
+      .prepare(
+        "INSERT INTO execution_ids (execution_id, tenant_id, root_execution_id) VALUES (?, ?, ?)",
+      )
+      .run("root-1", "default", "root-1");
+    old.close();
+
+    const connection = connectionTo(path);
+
+    const typeOf = (table: string, column: string): unknown =>
+      connection.database
+        .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
+        .get(column);
+    expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
+    expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
+    expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
+    const index = connection.database
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get("agboss_tree_fences_lease_ended");
+    expect(String((index as { sql: unknown } | undefined)?.sql)).toMatch(
+      /\(lease_ended_at, tenant_id, root_execution_id\) WHERE lease_ended_at IS NOT NULL/u,
+    );
+    expect(
+      connection.database
+        .prepare("SELECT ended_token, fence_collected FROM execution_ids WHERE execution_id = ?")
+        .get("root-1"),
+    ).toEqual({ ended_token: null, fence_collected: null });
+    connection.onDestroy();
+  });
+});
