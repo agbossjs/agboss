@@ -37,6 +37,29 @@ export function checkedKeys(
   return keys;
 }
 
+/**
+ * The keys of the process's environment (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`); none
+ * when neither is set. A key id with no secret, or a secret with no key id, is a mistake, never a reason to look
+ * elsewhere: it fails closed.
+ */
+export function environmentKeysOf(env: NodeJS.ProcessEnv): AwsTemporaryCredentials | undefined {
+  const { AWS_ACCESS_KEY_ID: keyId, AWS_SECRET_ACCESS_KEY: secret, AWS_SESSION_TOKEN: token } = env;
+  if (isSet(keyId) && isSet(secret))
+    return checkedKeys(
+      {
+        accessKeyId: keyId,
+        secretAccessKey: secret,
+        ...(isSet(token) ? { sessionToken: token } : {}),
+      },
+      { accessKeyId: "AWS_ACCESS_KEY_ID", sessionToken: "AWS_SESSION_TOKEN" },
+    );
+  if (isSet(keyId) || isSet(secret))
+    throw refused("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set one without the other");
+  return undefined;
+}
+
+const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
+
 /** The credentials of the JSON the container and instance services answer. */
 export function credentialsOfJson(body: unknown): AwsTemporaryCredentials {
   if (!isRecord(body)) throw refused("the metadata service answered no credentials");
