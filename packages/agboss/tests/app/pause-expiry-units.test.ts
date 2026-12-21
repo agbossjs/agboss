@@ -249,6 +249,8 @@ describe("#941: the pass an expiry starts (expiredPassOf)", () => {
       expect.anything(),
       expect.objectContaining({ turnId: "turn-1", runId: "root-1" }),
       expect.anything(),
+      // no take of a lease in this unit: no facts for the link (#1611)
+      undefined,
     );
   });
 
