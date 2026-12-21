@@ -365,7 +365,11 @@ export class JobsJudge implements JudgeHandler<readonly JobDto[]> {
 `JudgeInput.files` holds the files the agent's model read in the visit, in the views it got them (an
 original as the file, a transcription as a `text/plain` file of its masked text); `[]` for an agent without
 `files`. `judgeModel.invoke` and `judgeModel.decide` carry them as parts of their input (a decision model:
-png, jpeg, webp and text). A judge's model that cannot take a file's kind is `[model.unsupported-input]`.
+text, images, audio, video and files as the wire parts of [Core quality gates](Core-Quality-Gates); the
+provider decides what it takes, the start check declares no input kinds of a decision model). A chat
+judge's model that cannot take a file's kind is `[model.unsupported-input]`. Under a `@PiiPolicy` the pieces
+a file view let through reach the decision model; a media part your code puts in the state is refused
+(`DecisionError.InvalidRequest`).
 
 ## A judge that reads the tool calls
 

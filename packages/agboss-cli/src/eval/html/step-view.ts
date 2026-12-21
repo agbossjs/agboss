@@ -76,7 +76,7 @@ const verdictText = (verdict: EvalJudgeVerdictTrace): string => {
     ([name, value]) => `${name}: ${String(value)}`,
   );
   return [
-    `${verdict.judge} on reply ${String(verdict.attempt + 1)}: ${verdict.passed ? "passed" : "failed"}`,
+    `${verdict.judge} on reply ${String(verdict.attempt + 1)}: ${verdict.isCallFailure === true ? "model call failed, no verdict" : verdict.passed ? "passed" : "failed"}`,
     verdict.reason ?? "",
     metrics.join(", "),
   ]
@@ -118,9 +118,10 @@ export function stepView(step: EvalStepTrace, id?: string): HtmlElement {
     ...step.toolCalls.map(toolCallView),
     listOf(
       "Guardrails",
-      step.guardrailDecisions.map(
-        (decision) =>
-          `${decision.guardrail} (${decision.side}): ${decision.isBlocked ? "blocked" : "passed"}, p = ${String(decision.probability)}`,
+      step.guardrailDecisions.map((decision) =>
+        decision.isCallFailure === true
+          ? `${decision.guardrail} (${decision.side}): model call failed, blocked (fail closed), no answer`
+          : `${decision.guardrail} (${decision.side}): ${decision.isBlocked ? "blocked" : "passed"}, p = ${String(decision.probability)}`,
       ),
     ),
     listOf("Judges", step.judgeVerdicts.map(verdictText)),

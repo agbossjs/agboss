@@ -167,6 +167,7 @@ function runTask(
     const context: ToolInvocationContext = {
       signal: call.signal,
       clock: runCtx.clock,
+      maxResultSize: tool.maxResultSize ?? deps.agent.maxResultSize,
       reportCost: (usd) => {
         keep(recordReportedCost(tool, usd));
       },

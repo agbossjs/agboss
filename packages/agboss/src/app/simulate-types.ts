@@ -22,6 +22,9 @@ export type DryRunResolution =
   | "idempotency-replayed-in-run"
   | "schema-synthesized";
 
+/** What a faked call would have done, as far as its server says. */
+export type SimulatedEffect = "read" | "write" | "unknown";
+
 /** The seam an intercepted write went through. */
 export type SimulatedEffectKind =
   "tool" | "action" | "run-once" | "send-once" | "fenced" | "mcp" | "a2a" | "rag-write" | "channel";
@@ -35,6 +38,12 @@ export interface SimulatedEffectEntry {
   readonly seamName?: string;
   readonly target?: string;
   readonly operation?: string;
+  /**
+   * What a synthesized MCP or A2A answer stood for (#1708): `"read"` / `"write"` from the tool's MCP `readOnlyHint`
+   * (`"read"` when true, `"write"` when false), else `"unknown"` — an A2A call is always `"unknown"`. A label only:
+   * it never changes what a dry run does.
+   */
+  readonly effect?: SimulatedEffect;
   readonly businessKey?: string;
   /** PII-masked input/request payload. */
   readonly input: unknown;

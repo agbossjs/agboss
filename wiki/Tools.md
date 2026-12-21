@@ -895,3 +895,9 @@ In a workflow test the tool's dependencies are replaced with `mockService(Servic
 `app.runTool(CountIssues, input)` runs the tool alone with the app's real (or mocked)
 dependencies, in an execution of its own (its `ExecutionContext` reads `step.callId`
 `"tool-slice"`) ([Testing](Testing)).
+
+#### MCP facade tools in a dry run (#1708)
+
+With no `mocks.mcp["<server>__<tool>"]`, a dry run answers a facade tool from the `outputSchema` the server listed
+(deterministic, checked by the facade's own output); a tool with no `outputSchema` is refused, and says so. See
+[ADR-0046](ADR-0046-Dry-run-intercepts-writes-at-the-effect-and-idempotency-seams).

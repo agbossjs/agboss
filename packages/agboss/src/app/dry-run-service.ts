@@ -1,7 +1,7 @@
 import { tokenName, type Class, type Token } from "../components/injection.js";
 import { componentOf } from "../components/metadata.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
-import { isWriting, type ServiceEffectClass } from "../components/service-effect.js";
+import { isWriting } from "../components/service-effect.js";
 import {
   currentDryRunScope,
   currentStep,
@@ -21,6 +21,10 @@ import {
   WRAPPED,
 } from "./dry-run-refusing.js";
 import type { GuardedCall } from "./effect-guard.js";
+import type { DtoClass } from "../dto/types.js";
+import { peerOf, synthesizedPeer } from "./dry-run-answers.js";
+
+export { dryRunMcp, dryRunPeer, type McpDryRunTool } from "./dry-run-answers.js";
 
 /**
  * A writing service called in a dry run (#1620, ADR-0046), where nothing around the call protects
@@ -32,6 +36,8 @@ import type { GuardedCall } from "./effect-guard.js";
 export interface MockTarget {
   readonly mockKeys: readonly string[];
   readonly kind: "mcp" | "a2a" | undefined;
+  /** A typed call of an A2A peer (`execute`): its name and its contract's output DTO, the shape of a synthesized answer (#1708). */
+  readonly peer?: { readonly name: string; readonly output: DtoClass };
 }
 
 /** The mock target of a call of `property` on the service of `cls`. */
@@ -39,8 +45,14 @@ function mockTargetOf(cls: Class, property: string | symbol, args: readonly unkn
   const meta = componentOf(cls);
   if (meta?.kind === "mcp-server")
     return { kind: "mcp", mockKeys: [`${meta.meta.name}__${String(args[0])}`] };
-  if (meta?.kind === "a2a-agent")
-    return { kind: "a2a", mockKeys: [`${meta.meta.name}.${String(property)}`, meta.meta.name] };
+  if (meta?.kind === "a2a-agent") {
+    const output = property === "execute" ? meta.meta.output : undefined;
+    return {
+      kind: "a2a",
+      mockKeys: [`${meta.meta.name}.${String(property)}`, meta.meta.name],
+      ...(output === undefined ? {} : { peer: { name: meta.meta.name, output } }),
+    };
+  }
   return { kind: undefined, mockKeys: [] };
 }
 
@@ -75,7 +87,11 @@ function simulatedService(
   const facts = factsOf(call, found?.key, input);
   const mock = found?.mock;
   // an unanswered write throws at the call, not in a promise nobody may read
-  if (mock === undefined) return unanswered(run, facts);
+  if (mock === undefined) {
+    if (call.peer !== undefined && run.options.onUnstubbedWrite !== "fail")
+      return Promise.resolve(synthesizedPeer(run, call.peer, input, facts.seamName));
+    return unanswered(run, facts);
+  }
   return mockedValue(mock.mock, input).then((output) => {
     run.record({ ...facts, resolution: "mock", output, hasOutput: true });
     return output;
@@ -96,40 +112,6 @@ export function dryRunWrite(
   const run = currentDryRunScope();
   if (run === undefined || !isWriting(call.effect)) return undefined;
   return simulatedService(run, { ...call, ...mockTargetOf(service, property, args) }, args);
-}
-
-/**
- * An MCP facade tool called in a dry run: the caller's `mocks.mcp["<server>__<tool>"]` answers; with
- * none the run is refused (`SimulationError.Refused`) — a facade says nothing of reading or writing, and
- * nothing may reach a server it cannot tell. `undefined` outside a dry run.
- */
-export async function dryRunMcp(
-  key: string,
-  input: unknown,
-): Promise<{ readonly value: unknown } | undefined> {
-  const run = currentDryRunScope();
-  if (run === undefined) return undefined;
-  const mock = mockOf(run.options.mocks.mcp, key);
-  if (mock === undefined) return refuseSeam("mcp.call", `answer it with mocks.mcp["${key}"]`);
-  const output = await mockedValue(mock.mock, input);
-  run.record({
-    kind: "mcp",
-    component: currentStep().nodeId,
-    seamName: key,
-    input,
-    output,
-    hasOutput: true,
-    resolution: "mock",
-  });
-  return { value: output };
-}
-
-/** An A2A agent's name and the effect its class declares: what it says, else `writes-external`. */
-function peerOf(client: object): { readonly name: string; readonly effect: ServiceEffectClass } {
-  const meta = componentOf(client.constructor);
-  return meta?.kind === "a2a-agent"
-    ? { name: meta.meta.name, effect: meta.meta.effect ?? "writes-external" }
-    : { name: client.constructor.name, effect: "writes-external" };
 }
 
 /** A call to a peer that can write, reaching the wire in a dry run: refused, nothing is sent. */

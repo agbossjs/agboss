@@ -63,6 +63,14 @@ export class DeskApplication {}
   the database (table `execution_history` on SQLite); a store of your own `extends
   ExecutionHistoryRepository` ([Several instances → Your own implementation](Several-instances#your-own-implementation)).
 
+## Its size (#1689)
+
+The history record is stored as it is: it is **not compressed** (`@DatabaseStorage({ compression })` compresses checkpoints and the
+payloads of queued roots, not this table) — compressing it would put a read-merge-write loop on the path that anonymises an actor, and
+that is not worth the risk in 0.1.4. Two tools keep it small: `historyTtl` (and `retention.executionRecords`), which says how long a
+record is kept, and `{ observability: "summary" }` on a heavy DTO field, which keeps a summary of it in place of the value, so a megabyte
+series never reaches this table.
+
 ## What a record holds: `ExecutionHistoryRecord`
 
 The execution's `ExecutionRecord` — what `app.execute(…, { record: true })` returns — with who and
