@@ -1,4 +1,3 @@
-import { currentDryRunScope } from "../../app/dry-run-scope.js";
 import { dryRunPeer } from "../../app/dry-run-service.js";
 import type { DtoClass } from "../../dto/types.js";
 import { isHandedOver } from "../../app/handed-over.js";
@@ -90,10 +89,9 @@ async function recorded(
   }
 }
 
-/** A dry run answers a typed `execute` of a peer that can write (#1708) before it is made: `undefined` for any other call. */
+/** A dry run answers a typed `execute` of a peer that can write (#1708) before it is made: `undefined` for any other call, and outside a dry run (`dryRunPeer` answers nothing there). */
 function dryRunExecute(client: object, operation: A2ACallOperation, args: readonly unknown[]) {
-  if (operation !== A2ACallOperation.Execute || currentDryRunScope() === undefined)
-    return undefined;
+  if (operation !== A2ACallOperation.Execute) return undefined;
   const output = (client as { readonly contract?: { readonly output?: DtoClass } }).contract
     ?.output;
   if (output === undefined) return undefined;
