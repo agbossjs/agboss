@@ -165,7 +165,8 @@ describe("#1618 review 3 (item 5): each attempt is signed after its wait, with t
     await advanceUntil(clock, chat.invoke([new HumanMessage("second")]), seconds(5), 30);
 
     expect(sent).toHaveLength(2);
-    expect(signedAt(sent[1]) - queuedAt).toBeGreaterThanOrEqual(50_000);
+    // signed on the clock once the window let it go, not when it was queued
+    expect(signedAt(sent[1])).toBeGreaterThanOrEqual(queuedAt + 50_000);
   });
 
   it("a retry after a 429's pause is signed when it goes", async () => {
@@ -185,7 +186,7 @@ describe("#1618 review 3 (item 5): each attempt is signed after its wait, with t
     await advanceUntil(clock, chat.invoke([new HumanMessage("hi")]));
 
     expect(sent).toHaveLength(2);
-    expect(signedAt(sent[1]) - signedAt(sent[0])).toBeGreaterThanOrEqual(30_000);
+    expect(signedAt(sent[1])).toBeGreaterThanOrEqual(signedAt(sent[0]) + 30_000);
     expect(sent[1]?.headers.authorization).not.toBe(sent[0]?.headers.authorization);
   });
 
