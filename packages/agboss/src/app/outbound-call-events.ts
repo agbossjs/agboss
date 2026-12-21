@@ -9,7 +9,7 @@ import {
 import type { FencedEffectOrigin } from "../infrastructure/fenced-effect.repository.js";
 import type { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
 import type { AuditLogWriter } from "./execution-leases.js";
-import { saved } from "./audit-log.js";
+import { saved } from "./audit-log-save.js";
 
 /**
  * The moves of a call that leaves the system (#505), told to the lease it runs under: each one

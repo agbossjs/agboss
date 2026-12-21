@@ -107,6 +107,14 @@ export const SHARDS = {
       "src/pii/detector-timeout.ts",
     ],
   },
+  // #1611: the W3C trace context across hops — the strict reader, where a pass's trace begins (a caller's, a queued child's, a resume's, a takeover's) and the links it carries
+  tracing: {
+    configFile: "vitest.mutation-tracing.config.ts",
+    mutate: [
+      "src/tracing/{w3c-trace-context,trace-origin,frame-trace-of,pause-links,takeover-link,queued-child-link}.ts",
+      "src/mesh/inbound-trace.ts",
+    ],
+  },
   // #1613: the execution stream — its stores, the reader and its views, the masker and the recorder, the server-sent events
   "execution-stream": {
     configFile: "vitest.mutation-execution-stream.config.ts",

@@ -32,6 +32,14 @@ vi.mock("../../src/app/pause-frame.js", async () => {
 vi.mock("../../src/run/versions.js", () => ({
   executionVersions: () => ({ configHash: "hash-of-the-config" }),
 }));
+// the spans the poll makes, told with the work they wrap (#1611)
+const spans = vi.hoisted(() => ({ made: [] as unknown[] }));
+vi.mock("../../src/tracing/internal-spans.js", () => ({
+  withSpan: (spec: unknown, work: (handle: unknown) => Promise<unknown>) => {
+    spans.made.push(spec);
+    return work({});
+  },
+}));
 vi.mock("../../src/app/pause-notice-call.js", () => ({
   callInFrame: (_call: unknown, hook: () => Promise<unknown>) => hook(),
 }));
@@ -152,6 +160,7 @@ const run = async (
 
 beforeEach(() => {
   frames.unseal = false;
+  spans.made.length = 0;
 });
 
 describe("#1492 a pause left alone: nothing is claimed, nothing written", () => {
@@ -266,6 +275,21 @@ describe("#1492 the claim and the ask", () => {
       lastPolledAt: at(3),
       signal: expect.any(AbortSignal),
     });
+  });
+
+  it("#1611: the channel's poll is a client span named after the channel", async () => {
+    const unit = setup();
+
+    await run(unit);
+
+    expect(spans.made).toStrictEqual([
+      {
+        name: "channel.refund-approval-channel.poll",
+        operation: "channel",
+        kind: "client",
+        safeAttributes: { "agboss.channel": "refund-approval-channel" },
+      },
+    ]);
   });
 
   it("leaves out what the pause does not have: no reference, deadline or last poll, an external task's no tool call", async () => {
