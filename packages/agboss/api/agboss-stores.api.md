@@ -2017,6 +2017,7 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
     readonly previousToken?: number;
     // (undocumented)
     readonly reason: LeaseTakeoverReason;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -2788,6 +2789,7 @@ export interface PauseRecord extends PauseSite, PausePollFields {
     readonly step: string;
     readonly target: string;
     readonly toolCall?: PauseToolCallSummary;
+    readonly traceparent?: string;
     readonly trail: readonly PauseTrailEntry[];
 }
 
@@ -3541,6 +3543,7 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     readonly site: HandOverSite;
     // (undocumented)
     readonly step: AuditEventStep;
+    readonly traceparent?: string;
 }
 
 // @public

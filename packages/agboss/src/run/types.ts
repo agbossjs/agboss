@@ -24,6 +24,9 @@ import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import type { FeatureSet } from "../llm/features/feature-set.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
+import type { TakeoverFacts } from "../tracing/takeover-link.js";
+import type { TraceOrigin } from "../tracing/trace-origin.js";
+export type { TraceCallOptions } from "../tracing/trace-origin.js";
 
 /** Graph dependencies plus the application's budgets and the Turn store. */
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
@@ -151,6 +154,10 @@ export interface AgentExecutionOptions {
   readonly contexts?: ExecutionContextValues | undefined;
   /** Extra LangGraph `configurable` keys for the run's nodes (the framework's own keys win). */
   readonly configurable?: Readonly<Record<string, unknown>> | undefined;
+  /** Where this pass's trace begins (#1611): its remote parent and its span links; none: a trace of its own. */
+  readonly traceOrigin?: TraceOrigin | undefined;
+  /** Why and how this pass took the execution over (#1611): what its `lease-takeover` link says. */
+  readonly takeover?: TakeoverFacts | undefined;
 }
 
 /** What the execution kept of its data when it stopped (the record, #270 AC16). */

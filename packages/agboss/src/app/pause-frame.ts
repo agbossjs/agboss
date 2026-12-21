@@ -1,3 +1,5 @@
+import { parseTraceparent } from "../tracing/w3c-trace-context.js";
+import type { FrameTrace } from "../flow/context/frame-trace.js";
 import { nodeRecordIn, workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
 import type { StepDescriptor, WorkflowDescriptor } from "../flow/context/execution-context.js";
 import type { FrameSpec } from "../flow/context/frame.js";
@@ -93,7 +95,7 @@ function pauseStepOf(pause: PauseRecord, own: GraphDeps<string>): StepDescriptor
 
 /** The frame of a pause's execution (tenant, fields, owner) and waiting step; `signal` its own. */
 export function pauseFrameOf(
-  deps: GraphDeps<string>,
+  deps: GraphDeps<string> & Pick<AppDeps, "tracing">,
   pause: PauseRecord,
   tree: PauseTree,
   signal: AbortSignal = new AbortController().signal,
@@ -111,7 +113,21 @@ export function pauseFrameOf(
       tenant: tenantOfExecution(contexts, tenant),
       values: execution,
       itemIndex: pause.itemIndex,
+      // what a poll, a notice or a send made at pause time makes its spans with (#1611)
+      ...(deps.tracing?.emitter === undefined ? {} : { tracing: deps.tracing.emitter }),
     }),
     step: pauseStepOf(pause, own),
+    // under the span of the step that paused: the spans these calls make nest there
+    ...pauseTraceOf(pause),
   };
+}
+
+/** The trace the pausing step was in, as a frame's (#1611); none for a pause that kept no valid `traceparent`. */
+function pauseTraceOf(pause: PauseRecord): { readonly trace?: FrameTrace } {
+  const parsed = parseTraceparent(pause.traceparent);
+  return parsed === undefined
+    ? {}
+    : {
+        trace: { traceId: parsed.traceId, spanId: parsed.spanId, traceFlags: parsed.traceFlags },
+      };
 }

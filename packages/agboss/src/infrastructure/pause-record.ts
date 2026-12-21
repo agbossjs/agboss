@@ -280,6 +280,12 @@ export interface PauseRecord extends PauseSite, PausePollFields {
   readonly reassignedTo?: string;
   /** The pause this one replaces (#946): made unsent, its channel asked again. */
   readonly reassignedFrom?: string;
+  /**
+   * The W3C `traceparent` of the step that paused (#1611): what the resumed pass links to
+   * (`pause-resume`) instead of continuing a trace that may be days old. Only the validated hex
+   * `traceparent` — no `tracestate`, no personal data. Absent on a pause opened before it, or outside a traced step.
+   */
+  readonly traceparent?: string;
 }
 
 /**

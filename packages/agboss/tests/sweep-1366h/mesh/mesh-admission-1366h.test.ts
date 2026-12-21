@@ -62,6 +62,7 @@ describe("#1366: a claim the request does not make is an absent key", () => {
     expect(inboundMeshOfRequest(undefined, traceparent, "orders-application")).toStrictEqual({
       chain: [],
       traceId: "0af7651916cd43dd8448eb211c80319c",
+      traceparent,
     });
   });
 
