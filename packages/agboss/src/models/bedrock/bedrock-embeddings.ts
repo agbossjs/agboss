@@ -1,5 +1,7 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { textWithin } from "../../cloud/bounded-body.js";
 import { isRecord, parsedJson, NOT_JSON } from "../calls/event-stream.js";
+import { MOST_ANSWER_BYTES } from "./bedrock-errors.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type {
   DriverEmbeddingRequest,
@@ -41,7 +43,9 @@ const malformed = (what: string): ConfigError.ModelProvider =>
   new ConfigError.ModelProvider({ message: `${DIALECT}: the embeddings API sent ${what}` });
 
 async function jsonOf(response: Response): Promise<unknown> {
-  const body = parsedJson(await response.text());
+  const body = parsedJson(
+    await textWithin(response, MOST_ANSWER_BYTES, `${DIALECT}: the embeddings API`),
+  );
   if (body === NOT_JSON) throw malformed("an answer that is no JSON");
   return body;
 }

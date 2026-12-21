@@ -10,4 +10,3 @@ export function embeddingFamilyOf(model: string): EmbeddingFamily | undefined {
   if (base.startsWith("cohere.embed")) return "cohere";
   return /^amazon\.nova.*embed/.test(base) ? "nova" : undefined;
 }
-

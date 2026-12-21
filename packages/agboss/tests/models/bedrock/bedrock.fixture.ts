@@ -215,6 +215,7 @@ export function transportOn(
     baseUrl: connection.baseUrl,
     region: REGION,
     fetch: connection.fetch,
+    headers: connection.headers,
     source: new AwsCredentialSource({
       auth: { kind: "credentials", keys: KEYS },
       region: REGION,

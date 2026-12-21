@@ -156,6 +156,28 @@ async function withRefusal(attempt: Attempt<Response>, status: number): Promise<
 }
 
 /**
+ * A request whose headers are made afresh for each attempt (#1618): a SigV4 signature holds the time it was made
+ * and the keys it was made with, so a retry — or a request that waited in the rate limit's queue — is signed
+ * again just before it goes. The headers are made before the attempt is timed and sent: a failure to make them
+ * (a credential service's outage) is no failed attempt of the model's, never retried as one and never counted
+ * by its breaker.
+ */
+export const HEADERS_PER_ATTEMPT = Symbol("the headers of each attempt");
+
+/** A `RequestInit` that makes its headers for each attempt (`HEADERS_PER_ATTEMPT`). */
+export interface PerAttemptRequestInit extends RequestInit {
+  readonly [HEADERS_PER_ATTEMPT]: () => Promise<Headers>;
+}
+
+const isPerAttempt = (init: RequestInit | undefined): init is PerAttemptRequestInit =>
+  init !== undefined && HEADERS_PER_ATTEMPT in init;
+
+/** The request of one attempt: its headers made now when the request makes them per attempt. */
+async function attemptInitOf(init: RequestInit | undefined): Promise<RequestInit | undefined> {
+  return isPerAttempt(init) ? { ...init, headers: await init[HEADERS_PER_ATTEMPT]() } : init;
+}
+
+/**
  * One HTTP request as the attempts' carrier: its status says the failure, its headers `Retry-After`;
  * a streamed answer (#1005) is read up to its first content — an `{error}` there fails the attempt
  * like the same status — and its end tells the breaker.
@@ -170,8 +192,10 @@ function httpCarrier(
 ): AttemptCarrier<Response> {
   return {
     send: async (signal, limits): Promise<Attempt<Response>> => {
+      // made before the attempt's try: a failure to make them is the caller's, not the attempt's
+      const attemptInit = await attemptInitOf(init);
       try {
-        const sent = await send(input, { ...init, signal });
+        const sent = await send(input, { ...attemptInit, signal });
         const failure = failureOfStatus(sent.status);
         if (failure === undefined) {
           const refused = await refusedBy(sent, provider, init);

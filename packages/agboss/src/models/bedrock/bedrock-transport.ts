@@ -2,6 +2,7 @@ import type { AwsCredentialSource } from "../../cloud/aws-credentials.js";
 import { signAwsRequest } from "../../cloud/aws-sigv4.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { systemClock, type Clock } from "../../infrastructure/clock.js";
+import { HEADERS_PER_ATTEMPT, type PerAttemptRequestInit } from "../resilient-fetch.js";
 import { errorOfResponse, isExpiredToken } from "./bedrock-errors.js";
 
 /**
@@ -17,6 +18,10 @@ function wireHeadersOf(headers: Readonly<Record<string, string>>): Headers {
     });
   }
 }
+
+/** Headers with their names lowercased: one header per name, the later of a clash of case kept. */
+const lowercased = (headers: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
 
 /** What a Bedrock transport is made of. */
 export interface BedrockTransportParts {
@@ -72,36 +77,48 @@ export class BedrockTransport {
         message: `Bedrock: "${request.model}" is no model id`,
       });
     const path = `${base.pathname.replace(/\/$/, "")}/model/${encodeURIComponent(request.model)}/${request.operation}`;
-    const credentials = await source.credentials();
-    const headers: Record<string, string> = {
-      ...this.#parts.headers,
-      "content-type": "application/json",
-      accept:
-        request.operation === "converse-stream"
-          ? "application/vnd.amazon.eventstream"
-          : "application/json",
+    const state = { accessKeyId: "" };
+    // signed now, and again before each attempt of the provider's fetch: a retry, or a wait in the rate limit's
+    // queue, never sends a signature that has aged, nor keys that have expired since
+    const signedHeaders = async (): Promise<Headers> => {
+      const credentials = await source.credentials();
+      state.accessKeyId = credentials.accessKeyId;
+      // what goes on the wire is what is signed: names one per header (the driver's win a clash of case), values
+      // as the platform sends them
+      const wire = wireHeadersOf({
+        ...lowercased(this.#parts.headers ?? {}),
+        "content-type": "application/json",
+        accept:
+          request.operation === "converse-stream"
+            ? "application/vnd.amazon.eventstream"
+            : "application/json",
+      });
+      const signed = signAwsRequest(
+        {
+          method: "POST",
+          host: base.host,
+          path,
+          headers: Object.fromEntries(wire),
+          body: request.body,
+          service: "bedrock",
+          region,
+          now: this.#clock.now(),
+        },
+        credentials,
+      );
+      for (const [name, value] of Object.entries(signed)) wire.set(name, value);
+      return wire;
     };
-    const signed = signAwsRequest(
-      {
-        method: "POST",
-        host: base.host,
-        path,
-        headers,
-        body: request.body,
-        service: "bedrock",
-        region,
-        now: this.#clock.now(),
-      },
-      credentials,
-    );
-    const response = await this.#parts.fetch(`${base.origin}${path}`, {
+    const init: PerAttemptRequestInit = {
       method: "POST",
-      headers: wireHeadersOf({ ...headers, ...signed }),
+      headers: await signedHeaders(),
       body: request.body,
       signal: request.signal,
       // a signed request goes where it was signed for, never on to another host
       redirect: "error",
-    });
-    return { response, accessKeyId: credentials.accessKeyId };
+      [HEADERS_PER_ATTEMPT]: signedHeaders,
+    };
+    const response = await this.#parts.fetch(`${base.origin}${path}`, init);
+    return { response, accessKeyId: state.accessKeyId };
   }
 }
