@@ -12,6 +12,7 @@ import {
   outboundMeshOf,
   outboundMeshOfHash,
   traceIdOf,
+  traceOfCall,
   type OutboundMesh,
 } from "../../src/mesh/outbound-mesh.js";
 import { readMeshEnvelope } from "../../src/mesh/mesh-envelope-codec.js";
@@ -391,6 +392,39 @@ describe("#1366: the trace a call continues", () => {
     const match = traceOf(await outboundIn(frameOf({ mesh: { chain: CHAIN } })));
 
     expect(match?.[1]).toBe(sha("root-exec", 32));
+  });
+
+  const SPAN = "00f067aa0ba902b7";
+  const withTrace = (trace: NonNullable<FrameSpec["trace"]>): FrameSpec => ({
+    ...frameOf(),
+    trace,
+  });
+
+  it("a step with a span of its own: its traceparent, flags included, and its tracestate", async () => {
+    const frame = withTrace({ traceId: TRACE, spanId: SPAN, traceFlags: 0, tracestate: "a=1" });
+
+    expect(traceOfCall(frame as never)).toStrictEqual({
+      traceparent: `00-${TRACE}-${SPAN}-00`,
+      tracestate: "a=1",
+    });
+    const sent = await outboundIn(frame);
+    expect(sent?.traceparent).toBe(`00-${TRACE}-${SPAN}-00`);
+    expect(sent?.tracestate).toBe("a=1");
+  });
+
+  it("a span with no tracestate sends none: no key on the call", async () => {
+    const sent = await outboundIn(withTrace({ traceId: TRACE, spanId: SPAN, traceFlags: 1 }));
+
+    expect(sent?.traceparent).toBe(`00-${TRACE}-${SPAN}-01`);
+    expect(sent).not.toHaveProperty("tracestate");
+  });
+
+  it("a step with no span of its own and a tree with no mesh: derived from the root execution", () => {
+    const frame = frameOf({ mesh: undefined });
+
+    expect(traceOfCall(frame as never)).toStrictEqual({
+      traceparent: `00-${sha("root-exec", 32)}-${sha(frame.step.idempotencyKey, 16)}-01`,
+    });
   });
 });
 

@@ -9,15 +9,7 @@ import {
   type ExecutionHistoryRecord,
   type ExecutionTreeSummary,
 } from "./execution-history.repository.js";
-import {
-  ExecutionAuditEventKind,
-  IdempotencyRunEventOutcome,
-  HandOverReason,
-  HandOverSite,
-  LeaseTakeoverReason,
-  OutboundCallEventOutcome,
-  type ExecutionAuditEventRecord,
-} from "./execution-audit-log.repository.js";
+import {} from "./execution-audit-log.repository.js";
 import { OutboundCallStatus } from "./outbound-call.repository.js";
 import type { OutboundCallRecord } from "./outbound-call-record.js";
 import {
@@ -33,6 +25,8 @@ import {
   StoredWorkflow,
 } from "./stored-record-parts.js";
 import { storedCallsShape, storedEndedShape } from "./stored-ended.js";
+import { StoredAuditEvent } from "./stored-audit-event.js";
+export { auditEventRecordOfJson } from "./stored-audit-event.js";
 import { PauseAnswerRecordSchema, readStored, StoredComponent } from "./stored-step.js";
 
 /**
@@ -64,64 +58,6 @@ const executed = {
 const Child: z.ZodType<ChildExecutionRecord> = z.lazy(() =>
   z.object({ ...storedEndedShape, pauses: executed.pauses, children: z.array(Child) }),
 );
-
-const eventBase = {
-  occurredAt: text,
-  tenantId: text,
-  rootExecutionId: text,
-  executionId: text,
-  scopeKey: text,
-  token: count,
-  holderInstanceId: text,
-};
-const auditStep = z.object({ nodeId: text, visitNumber: count, idempotencyKey: text });
-const origin = z.object({ executionId: text, nodeId: text, visitNumber: count });
-
-/** A row of the audit log (#501): who took a lease over, what was handed over, the effects. */
-const StoredAuditEvent: z.ZodType<ExecutionAuditEventRecord> = z.discriminatedUnion("kind", [
-  z.object({
-    ...eventBase,
-    kind: z.literal(ExecutionAuditEventKind.Takeover),
-    reason: z.enum(LeaseTakeoverReason),
-    previousHolderInstanceId: text.optional(),
-    previousToken: count.optional(),
-    checkpointId: text.optional(),
-  }),
-  z.object({
-    ...eventBase,
-    kind: z.literal(ExecutionAuditEventKind.HandedOver),
-    reason: z.enum(HandOverReason),
-    site: z.enum(HandOverSite),
-    step: auditStep,
-    observedToken: count.optional(),
-  }),
-  z.object({
-    ...eventBase,
-    kind: z.literal(ExecutionAuditEventKind.IdempotencyRun),
-    name: text,
-    outcome: z.enum(IdempotencyRunEventOutcome),
-    step: auditStep,
-    writtenToken: count.optional(),
-    replayedFrom: origin.optional(),
-    observedToken: count.optional(),
-  }),
-  z.object({
-    ...eventBase,
-    kind: z.literal(ExecutionAuditEventKind.OutboundCall),
-    name: text,
-    target: text,
-    operation: text,
-    status: z.enum(OutboundCallStatus),
-    attempt: count,
-    outcome: z.enum(OutboundCallEventOutcome),
-    step: auditStep,
-    replayedFrom: origin.optional(),
-    supersededBy: count.optional(),
-    closedLease: z
-      .object({ rootExecutionId: text, leaseExecutionId: text, token: count })
-      .optional(),
-  }),
-]);
 
 /** A call that left the system (#505), as the history keeps it. */
 const StoredOutboundCall: z.ZodType<OutboundCallRecord> = z.object({

@@ -465,6 +465,8 @@ function outboundCallsScripted(...steps: ("send" | OutboundCallSendStatus | Erro
         target: options.target,
         operation: options.operation ?? options.name,
         signal: new AbortController().signal,
+        traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        traceHeaders: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" },
       };
       const result = step === "send" ? await options.send(call) : replayed;
       const status = step === "send" ? OutboundCallSendStatus.Sent : step;
