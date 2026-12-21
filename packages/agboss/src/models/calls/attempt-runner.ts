@@ -149,8 +149,11 @@ export async function runModelCall<T>(
       .run(true, () => attemptOnce(carrier, limits, caller))
       .catch(async (error: unknown) => {
         if (!(error instanceof UnpreparedAttempt)) throw error;
-        // no attempt reached the provider: a probe tested nothing, so its slot is given back
-        if (admission === "probe") await options.breaker?.releaseProbes();
+        // No attempt reached the provider. Outside a probe that counts for nothing: the failure is the
+        // credential service's, and the call fails over. A half-open probe is settled as a failure,
+        // which opens the breaker again: a probe that could not be sent cannot show the provider is
+        // back, and giving its slot back would admit more probes than `halfOpenProbes`.
+        if (admission === "probe") await options.breaker?.recordFailure();
         throw error.cause;
       });
     const outcome = await outcomeOf(attempt, tries, options, carrier);

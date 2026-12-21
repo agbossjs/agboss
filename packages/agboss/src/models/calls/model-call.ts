@@ -77,7 +77,7 @@ export interface AttemptCarrier<TAnswer> {
   /**
    * Readies the next attempt (#1618: a SigV4 request is signed again), once its room in the rate limit is taken and
    * before it is timed: under the caller's own signal only, never the attempt's timeout. A failure ends the call
-   * with that error as it is — no attempt was made, so nothing is retried and the breaker is told nothing.
+   * with that error as it is — no attempt was made, so nothing is retried (the runner settles a half-open probe).
    */
   readonly prepare?: (signal: AbortSignal | undefined) => Promise<void>;
 }

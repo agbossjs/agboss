@@ -4,7 +4,7 @@
  * retried, never counted by the breaker, a half-open probe given back — and a caller's bound on the answer
  * (`ANSWER_BYTES_AT_MOST`) stops the provider's fetch reading at it, a request without one read whole.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
 import type { CircuitBreaker } from "../../src/models/circuit-breaker.js";
@@ -162,27 +162,47 @@ describe("#1618 review 3 (items 3, 4): a failure to make the headers", () => {
     expect(next.status).toBe(200);
   });
 
-  it("a half-open breaker's probe whose request could not be made gives its slot back", async () => {
+  it("a half-open probe whose request could not be made is settled as a failure: the breaker opens again", async () => {
     const clock = new VirtualClock();
+    let answerFirstProbe: (response: Response) => void = () => undefined;
+    const firstProbeAnswer = new Promise<Response>((resolve) => {
+      answerFirstProbe = resolve;
+    });
     const provider = providerOf([
       () => new Response("down", { status: 503 }),
-      () => Response.json({ ok: true }),
+      // the first probe's answer comes only when the test gives it: that probe stays in flight
+      () => new Response(new ReadableStream()),
     ]);
-    const breaker = breakerOf(clock);
+    const send = (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> =>
+      provider.sent.length === 1
+        ? provider.send(input, init).then(() => firstProbeAnswer)
+        : provider.send(input, init);
+    const breaker = instanceCalls(clock, new InMemoryDatabase(), "instance-1").breakerOf(
+      "per-attempt-provider",
+      CircuitBreakerPolicy.fixed({
+        failureThreshold: 1,
+        failureWindow: minutes(10),
+        openDuration: seconds(60),
+        halfOpenProbes: 2,
+      }),
+    );
     const client = resilientFetch(
       {
         provider: "per-attempt-provider",
-        timeout: seconds(5),
-        maxStreamDuration: minutes(1),
+        timeout: minutes(5),
+        maxStreamDuration: minutes(5),
         breaker,
         clock,
       },
-      provider.send,
+      send,
     );
     const signed = () => perAttempt(() => Promise.resolve(new Headers()));
     expect((await client(URL, signed())).status).toBe(503);
-    expect(await breaker.isOpen()).toBe(true);
     await clock.advance(seconds(61));
+    const inFlight = client(URL, signed());
+    await vi.waitFor(() => {
+      expect(provider.sent).toHaveLength(2);
+    });
     const failure = outage();
 
     await expect(
@@ -191,10 +211,37 @@ describe("#1618 review 3 (items 3, 4): a failure to make the headers", () => {
         perAttempt(() => Promise.reject(failure)),
       ),
     ).rejects.toBe(failure);
-    const probe = await client(URL, signed());
+    const third = client(URL, signed());
 
-    expect(probe.status).toBe(200);
+    await expect(third).rejects.toMatchObject({ code: "model.circuit-open" });
     expect(provider.sent).toHaveLength(2);
+    expect(await breaker.isOpen()).toBe(true);
+    answerFirstProbe(Response.json({ ok: true }));
+    expect((await inFlight).status).toBe(200);
+  });
+
+  it("outside a probe a failure to make the headers leaves the breaker closed", async () => {
+    const clock = new VirtualClock();
+    const provider = providerOf([() => Response.json({ ok: true })]);
+    const breaker = breakerOf(clock);
+    const client = clientOf(provider.send, clock, breaker);
+
+    await expect(
+      client(
+        URL,
+        perAttempt(() => Promise.reject(outage())),
+      ),
+    ).rejects.toBeInstanceOf(ModelProviderFailureError);
+
+    expect(await breaker.isOpen()).toBe(false);
+    expect(
+      (
+        await client(
+          URL,
+          perAttempt(() => Promise.resolve(new Headers())),
+        )
+      ).status,
+    ).toBe(200);
   });
 });
 
