@@ -5,7 +5,9 @@ import type {
   ProviderConnection,
   ProviderHandler,
 } from "../handler.js";
+import { textWithin } from "../../cloud/bounded-body.js";
 import { NOT_JSON, parsedJson } from "../calls/event-stream.js";
+import { MOST_ANSWER_BYTES } from "./azure-errors.js";
 import {
   checkedVectors,
   malformed,
@@ -14,7 +16,7 @@ import {
 } from "../embeddings/embedding-wire.js";
 import { transportOf, type AzureProtocol } from "./azure-handler.js";
 import type { AzureTransport } from "./azure-transport.js";
-import { azureRequestOf, deploymentOf } from "./azure-url.js";
+import { azureEndpointOf, azureRequestOf, deploymentOf } from "./azure-url.js";
 
 const DIALECT = "azure-openai-embeddings";
 
@@ -46,7 +48,7 @@ export class AzureEmbeddingsHandler implements ProviderHandler {
     const route = {
       mode: this.protocol.mode,
       apiVersion: this.protocol.apiVersion,
-      endpoint: connection.baseUrl,
+      endpoint: azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`),
       deployment: deploymentOf(model, connection.parameters),
     };
     const { url, model: bodyModel } = azureRequestOf(route, "embeddings");
@@ -61,7 +63,9 @@ export class AzureEmbeddingsHandler implements ProviderHandler {
       .catch((error: unknown) => {
         throw tooLongRefusalOf(error, DIALECT) ?? error;
       });
-    const parsed = parsedJson(await response.text());
+    const parsed = parsedJson(
+      await textWithin(response, MOST_ANSWER_BYTES, `${DIALECT}: the embeddings API`),
+    );
     if (parsed === NOT_JSON) throw malformed(DIALECT, "an answer that is no JSON");
     const answer = openAiAnswerOf(parsed, texts, DIALECT);
     return {

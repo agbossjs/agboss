@@ -1,8 +1,33 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { secureEndpointOf } from "../../cloud/secure-endpoint.js";
 import type { AzureEndpointMode } from "./azure-capabilities.js";
 
-/** The API version `AzureOpenAIDriver` sends in `deployments` and `foundry` modes unless told another. */
+/** The API version `AzureOpenAIDriver` sends in `deployments` mode unless told another. */
 export const AZURE_API_VERSION = "2025-04-01-preview";
+
+/**
+ * The API version sent in `foundry` mode unless told another: the one version the Azure AI Model Inference API's
+ * specification (`specification/ai/data-plane/ModelInference`) defines for its `/models` routes.
+ */
+export const AZURE_FOUNDRY_API_VERSION = "2024-05-01-preview";
+
+/** The API version a mode is sent with unless the driver names one. */
+export const apiVersionOf = (mode: AzureEndpointMode): string =>
+  mode === "foundry" ? AZURE_FOUNDRY_API_VERSION : AZURE_API_VERSION;
+
+/**
+ * The endpoint of a connection as the route's base (#1618): an `https:` URL (or `http:` to this machine), with no
+ * query and no fragment — a route's own path and `api-version` are put after it, so either would change the URL a
+ * key or a bearer is sent to.
+ */
+export function azureEndpointOf(text: string, setting: string): string {
+  const url = secureEndpointOf(text, setting);
+  if (url.search !== "" || url.hash !== "")
+    throw new ConfigError.ModelProvider({
+      message: `${setting} must have no query and no fragment`,
+    });
+  return url.href;
+}
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 

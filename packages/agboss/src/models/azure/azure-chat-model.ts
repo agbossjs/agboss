@@ -16,6 +16,9 @@ import type { Reasoning } from "../reasoning.js";
 import { eventsOf } from "../anthropic/anthropic-sse.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
+import { textWithin } from "../../cloud/bounded-body.js";
+import { parsedJson } from "../calls/event-stream.js";
+import { MOST_ANSWER_BYTES } from "./azure-errors.js";
 import { messageOfResponse } from "./azure-response.js";
 import { CompletionAssembly } from "./azure-stream.js";
 import type { AzureTransport } from "./azure-transport.js";
@@ -121,7 +124,9 @@ export class AzureChatModel extends BaseChatModel<AzureCallOptions> {
   ): Promise<ChatResult> {
     const { url, body } = this.#requestOf(messages, options, false);
     const response = await this.parts.transport.post(url, body, options.signal);
-    const answer: unknown = await response.json().catch(() => undefined);
+    const answer: unknown = parsedJson(
+      await textWithin(response, MOST_ANSWER_BYTES, "Azure OpenAI's completion"),
+    );
     const { message } = messageOfResponse(answer, this.parts.connection.provider);
     if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
     return { generations: [{ text: message.text, message }] };

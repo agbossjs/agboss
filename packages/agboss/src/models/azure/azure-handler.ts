@@ -1,14 +1,14 @@
 import type { AzureAuth } from "../../cloud/auth-descriptors.js";
+import { ConfigError } from "../../core/error-families/config-errors.js";
 import { EntraTokenSource, type ResolvedEntra } from "../../cloud/azure-entra-auth.js";
 import { headerValueOf } from "../../cloud/credential-fetch.js";
-import { secureEndpointOf } from "../../cloud/secure-endpoint.js";
 import type { BaseChatModel } from "../../langchain-adapter/models.js";
 import type { ModelCapabilities } from "../capabilities.js";
 import type { ChatRequest, ProviderConnection, ProviderHandler } from "../handler.js";
 import { azureCapabilitiesOf, type AzureEndpointMode } from "./azure-capabilities.js";
 import { AzureChatModel } from "./azure-chat-model.js";
 import { AzureTransport } from "./azure-transport.js";
-import { deploymentOf } from "./azure-url.js";
+import { azureEndpointOf, deploymentOf } from "./azure-url.js";
 
 /** What an Azure driver tells its handler. */
 export interface AzureProtocol {
@@ -36,14 +36,23 @@ function entraOf(
   };
 }
 
+/** The key of `AzureAuth.apiKey`: missing is said so, and one a header cannot carry is refused by name. */
+function apiKeyOf(connection: ProviderConnection): string {
+  if (connection.apiKey === undefined)
+    throw new ConfigError.ModelProvider({
+      message: `${connection.provider}: AzureAuth.apiKey is not set (its secret was not read)`,
+    });
+  return headerValueOf(connection.apiKey, "AzureAuth.apiKey");
+}
+
 /** The transport of a connection: one token source per connection, so concurrent calls share one exchange. */
 export function transportOf(
   protocol: AzureProtocol,
   connection: ProviderConnection,
 ): AzureTransport {
   const { auth } = protocol;
-  // the endpoint the key or the bearer goes to: https, or http only to this machine
-  secureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`);
+  // the endpoint the key or the bearer goes to: https (or http to this machine), no query, no fragment
+  azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`);
   const entra =
     auth.kind === "entra-id"
       ? new EntraTokenSource({
@@ -56,8 +65,7 @@ export function transportOf(
       : undefined;
   return new AzureTransport({
     fetch: connection.fetch,
-    apiKey:
-      auth.kind === "api-key" ? headerValueOf(connection.apiKey, "AzureAuth.apiKey") : undefined,
+    apiKey: auth.kind === "api-key" ? apiKeyOf(connection) : undefined,
     entra,
     headers: connection.headers,
   });
@@ -84,7 +92,7 @@ export class AzureHandler implements ProviderHandler {
       route: {
         mode: this.protocol.mode,
         apiVersion: this.protocol.apiVersion,
-        endpoint: connection.baseUrl,
+        endpoint: azureEndpointOf(connection.baseUrl, `${connection.provider}: endpoint`),
         deployment: deploymentOf(settings.model, connection.parameters),
       },
     });

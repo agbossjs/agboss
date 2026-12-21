@@ -16,7 +16,7 @@ import {
 import { ModelKind } from "../model-kind.js";
 import type { AzureEndpointMode } from "./azure-capabilities.js";
 import { LazyAzureEmbeddingsHandler, LazyAzureHandler } from "./azure-lazy.js";
-import { AZURE_API_VERSION } from "./azure-url.js";
+import { apiVersionOf } from "./azure-url.js";
 
 export type { AzureEndpointMode } from "./azure-capabilities.js";
 
@@ -27,7 +27,10 @@ export interface AzureOpenAIDriverOptions {
   readonly auth: AzureAuth;
   /** `"deployments"` (default: `/openai/deployments/{deployment}/…`), `"v1"` (`/openai/v1`) or `"foundry"` (`/models`). */
   readonly mode?: AzureEndpointMode;
-  /** Sent in `deployments` and `foundry` modes; default `2025-04-01-preview`; the `v1` API takes none. */
+  /**
+   * Sent in `deployments` and `foundry` modes; the `v1` API takes none. Default `2025-04-01-preview` in `deployments`
+   * mode, `2024-05-01-preview` in `foundry` mode (the Azure AI Model Inference API's version).
+   */
   readonly apiVersion?: string;
   /** Canonical model names (`"gpt-4.1"`, `"o4-mini"`) to the deployment names of the resource (`"corp-gpt41"`): capability checks stay by the canonical name. */
   readonly deployments?: Readonly<Record<string, TextSetting>>;
@@ -96,7 +99,7 @@ function connectionSettings(options: {
 export function AzureOpenAIDriver(options: AzureOpenAIDriverOptions): ChatModelDriver {
   const { endpoint, auth, headers, deployments, knownModels } = options;
   const mode = options.mode ?? "deployments";
-  const apiVersion = options.apiVersion ?? AZURE_API_VERSION;
+  const apiVersion = options.apiVersion ?? apiVersionOf(mode);
   const { azure, settings } = connectionSettings({ endpoint, auth, deployments, headers });
   const driver = defineModelDriver<ModelKind.Chat>({
     kind: ModelKind.Chat,
@@ -122,7 +125,7 @@ export function AzureOpenAIEmbeddingsDriver(
 ): EmbeddingsModelDriver {
   const { endpoint, auth, headers, deployments, maxBatchSize, knownModels } = options;
   const mode = options.mode ?? "deployments";
-  const apiVersion = options.apiVersion ?? AZURE_API_VERSION;
+  const apiVersion = options.apiVersion ?? apiVersionOf(mode);
   const { azure, settings } = connectionSettings({ endpoint, auth, deployments, headers });
   const driver = defineModelDriver<ModelKind.Embeddings>({
     kind: ModelKind.Embeddings,
