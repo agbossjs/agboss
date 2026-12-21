@@ -17,7 +17,6 @@ import type { Class } from "../../components/injection.js";
 import type { GraphDeps } from "../../graph/deps.js";
 import type { StepEntries } from "./step-entries.js";
 import type { Milliseconds } from "../../units/index.js";
-import { reportOutdating } from "./outdating-report.js";
 import type { RuntimeProvenance } from "./provenance.js";
 import { startedVersionOf, stepFrameOf, type StepFrameDeps, inTreeSlot } from "./step-frame.js";
 import type { ExecutionStateType, ExecutionStateUpdate } from "./state.js";
@@ -25,10 +24,10 @@ import { exitOf, visitWrite, type SpentOutcome, type VisitWrite } from "./visit-
 import { succeededStepsOf, type VisitAt } from "./visit-step.js";
 import { caught, visited } from "./visit-failure.js";
 import { handledFailure, stoppedAtDispatch } from "./visit-handled.js";
-import { itemBoundOf, type FlowEdge } from "../analyse/flow-graph.js";
+import type { FlowEdge } from "../analyse/flow-graph.js";
 import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./launch/launch-exit.js";
 import { launchAttemptOf, type Launched } from "./launch/launch-attempt.js";
-import { reportTruncation } from "./launch/launch-report.js";
+import { reportedWrite } from "./visit-reported.js";
 import { readInput } from "./scope.js";
 import { askedRun, keptScope, notAsked, withAskedUsage } from "./missing-input-visit.js";
 import type { MissingInputAsk } from "./missing-input-pause.js";
@@ -65,7 +64,7 @@ export interface VisitDeps extends StepFrameDeps {
 }
 
 /** A visit that succeeded: its bookkeeping, its way out and what its write did to the scope. */
-interface Succeeded {
+export interface Succeeded {
   readonly update: ExecutionStateUpdate;
   readonly write: VisitWrite;
   readonly launched: Launched | undefined;
@@ -165,30 +164,6 @@ function visitFrameOf(
   };
 }
 
-/** What a visit's write outdated and a launch's truncation, told to the observers (#271, #273). */
-async function reportedWrite(
-  done: Succeeded,
-  state: ExecutionStateType,
-  at: {
-    config: RunnableConfig | undefined;
-    frame: ReturnType<typeof visitFrameOf>;
-    deps: VisitDeps;
-  },
-): Promise<void> {
-  const { write, launched } = done;
-  const { config, frame, deps } = at;
-  const outdatedSoFar = [...state.outdatedValues, ...write.outdated];
-  await reportOutdating(write.cascades, {
-    observer: deps.observer,
-    config,
-    ...frame,
-    outdatedSoFar,
-  });
-  if (launched === undefined) return;
-  const reportSite = { observer: deps.observer, config, frame };
-  await reportTruncation(reportSite, launched.ticket, itemBoundOf(launched.launch.launch));
-}
-
 /**
  * Wraps a node's runner with the execution's bookkeeping; the runner runs in the step's frame (what
  * an injected `ExecutionContext` reads), closed when it returns (#280 S18).
@@ -215,9 +190,8 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       const outcome = await inTreeSlot(slot, async () => {
         ranAsStep = await checkVisit(state, node, deps.limits, deps.workflow, frame.step.component);
         limitsChecked.isDone = true;
-        // the ask and the step run in the frame's span (#1611); a required field without a value holds before the step (#1458)
-        const inFrame = <T>(work: () => Promise<T>): Promise<T> => boundInFrame(frame, work);
-        return askedRun({ runner, deps, node, state, config, frame, inFrame }, asked);
+        // the step runs in the frame's span (#1611); a required field without a value holds before the step (#1458)
+        return askedRun({ runner, deps, node, state, config, frame, bound: boundInFrame }, asked);
       });
       const spent = withAskedUsage(spentOf(outcome, reported), asked);
       const at = { executionId: frame.execution.executionId, now: clock.now(), frame, startedAt };
