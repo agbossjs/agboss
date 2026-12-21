@@ -143,16 +143,21 @@ describe("#1618 AC1: the chat model tells what it is and what it spent", () => {
   });
 
   it("a failure before the message started is the failure itself, whatever was thrown", async () => {
-    const { connection } = fakeConnection([]);
-    const boom = new Error("boom");
-    const thrown = {
-      ...connection,
-      fetch: (): Promise<Response> => {
-        throw boom;
-      },
-    };
+    // a body that fails with a value that is no error object: it is the call's failure as it is
+    const boom = "boom, not an error object";
+    const { connection } = fakeConnection([
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(boom);
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/vnd.amazon.eventstream" } },
+        ),
+    ]);
 
-    const failure = await drain(chatOn(thrown)._streamResponseChunks(hi, {})).catch(
+    const failure = await drain(chatOn(connection)._streamResponseChunks(hi, {})).catch(
       (error: unknown) => error,
     );
 
