@@ -3,7 +3,8 @@ import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { InterruptReason } from "../../app/interrupt-types.js";
 import { nodeEventOf } from "../observers/execution-event.js";
 import { extractRunContext } from "../../core/run-context.js";
-import type { FrameServices } from "../context/frame.js";
+import { formatTraceparent } from "../../tracing/w3c-trace-context.js";
+import { runInFrame, type FrameServices, type FrameSpec } from "../context/frame.js";
 import { withTaken } from "./compensation/held-entries.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { handledErrorFrame } from "./handled-error-frame.js";
@@ -104,12 +105,23 @@ async function succeeded(
     ...(launched === undefined ? {} : { launch: launched.ticket }),
     ...dispatch?.stoppedBy,
     ...recordsOf(outcome),
+    ...(at.frame.trace === undefined
+      ? {}
+      : { lastPassTraceparent: formatTraceparent(at.frame.trace) }),
     ...(outcome.fileTranscripts === undefined ? {} : { fileTranscripts: outcome.fileTranscripts }),
     ...(outcome.finish === undefined ? {} : { finish: node.id, output: outcome.finish.output }),
     stepRecords: succeededStepsOf({ ...at, node, state, endedAt: at.now }, outcome),
   };
   return { update, write, launched, stopped: dispatch?.failure };
 }
+
+/** Runs the step in its frame, with its span the active OpenTelemetry one when a `tracerProvider` traces (#1611). */
+const boundInFrame = <T>(frame: FrameSpec, work: () => Promise<T>): Promise<T> =>
+  runInFrame(frame, () =>
+    frame.trace === undefined || frame.execution.tracing === undefined
+      ? work()
+      : frame.execution.tracing.bind(frame.trace, work),
+  );
 
 /** The step's frame with the services its code reports through (#280 S43) and its interruption's (#1341b). */
 function visitFrameOf(
@@ -203,7 +215,9 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       const outcome = await inTreeSlot(slot, async () => {
         ranAsStep = await checkVisit(state, node, deps.limits, deps.workflow, frame.step.component);
         limitsChecked.isDone = true;
-        return askedRun({ runner, deps, node, state, config, frame }, asked);
+        // the ask and the step run in the frame's span (#1611); a required field without a value holds before the step (#1458)
+        const inFrame = <T>(work: () => Promise<T>): Promise<T> => boundInFrame(frame, work);
+        return askedRun({ runner, deps, node, state, config, frame, inFrame }, asked);
       });
       const spent = withAskedUsage(spentOf(outcome, reported), asked);
       const at = { executionId: frame.execution.executionId, now: clock.now(), frame, startedAt };

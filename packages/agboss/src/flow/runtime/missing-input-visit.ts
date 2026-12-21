@@ -1,6 +1,6 @@
 import type { RunnableConfig } from "../../langchain-adapter/runnables.js";
 import type { UsageRecord } from "../../finops/usage.js";
-import { runInFrame, type FrameSpec } from "../context/frame.js";
+import type { FrameSpec } from "../context/frame.js";
 import type { NodeOutcome, NodeRunner } from "./node-runner.js";
 import type { RuntimeNode } from "./graph-model.js";
 import { suppliedInputsOf } from "./missing-input-pause.js";
@@ -75,13 +75,12 @@ export async function askedRun(
     readonly state: ExecutionStateType;
     readonly config: RunnableConfig | undefined;
     readonly frame: FrameSpec;
+    /** Runs work in the visit's frame (its span bound, #1611): the ask's and the step's. */
+    readonly inFrame: <T>(work: () => Promise<T>) => Promise<T>;
   },
   asked: AskedVisit,
 ): Promise<NodeOutcome> {
-  const { runner, deps, node, state, config, frame } = site;
-  Object.assign(
-    asked,
-    await runInFrame(frame, () => askedVisitOf(deps, node, state, config, frame)),
-  );
-  return runInFrame(frame, () => runner(asked.state, config));
+  const { runner, deps, node, state, config, frame, inFrame } = site;
+  Object.assign(asked, await inFrame(() => askedVisitOf(deps, node, state, config, frame)));
+  return inFrame(() => runner(asked.state, config));
 }

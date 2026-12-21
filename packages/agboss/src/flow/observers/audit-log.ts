@@ -35,6 +35,8 @@ export interface ExecutionLeaseTakeoverEvent {
   readonly previousToken?: number;
   /** The tree's head checkpoint when the lease was taken, where the take reads it. */
   readonly checkpointId?: string;
+  /** The W3C `traceparent` of the last span the lost pass got to (#1611), from the checkpoint; the hex only. */
+  readonly traceparent?: string;
   readonly reason: LeaseTakeoverReason;
 }
 
@@ -57,6 +59,8 @@ export interface StepHandedOverEvent extends NodeEvent {
   readonly token: number;
   /** The newer token the external system saw, when it said (`ExecutionError.Fenced.observedToken`). */
   readonly observedToken?: number;
+  /** The W3C `traceparent` of the step that stopped (#1611): the hex only. */
+  readonly traceparent?: string;
 }
 
 /**

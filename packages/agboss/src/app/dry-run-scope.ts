@@ -69,7 +69,7 @@ export type EffectFacts = Pick<SimulatedEffectEntry, "kind" | "component" | "res
   Partial<
     Pick<
       SimulatedEffectEntry,
-      "declaredEffect" | "seamName" | "target" | "operation" | "businessKey"
+      "declaredEffect" | "seamName" | "target" | "operation" | "businessKey" | "effect"
     >
   > & { readonly input: unknown; readonly output?: unknown; readonly hasOutput?: boolean };
 
@@ -111,6 +111,11 @@ export class DryRunScope {
     private readonly now: () => Date,
   ) {}
 
+  /** The application's clock, as the run reads it: the dates of a synthesized answer come from it. */
+  clockNow(): Date {
+    return this.now();
+  }
+
   /** The overlay store of `contract` (created once), or `undefined` where the live store serves. */
   overlay(contract: Class, production: object): object | undefined {
     if (this.#overlays.has(contract)) return this.#overlays.get(contract);
@@ -123,13 +128,13 @@ export class DryRunScope {
   record(facts: EffectFacts): PendingEffect {
     const frame = currentFrame();
     if (frame === undefined) throw new TypeError(NOT_IN_A_STEP);
-    const { declaredEffect, seamName, target, operation, businessKey } = facts;
+    const { declaredEffect, seamName, target, operation, businessKey, effect } = facts;
     const entry: PendingEffect = {
       kind: facts.kind,
       step: frame.step,
       component: facts.component,
       resolution: facts.resolution,
-      ...definedOf({ declaredEffect, seamName, target, operation, businessKey }),
+      ...definedOf({ declaredEffect, seamName, target, operation, businessKey, effect }),
       input: facts.input,
       hasOutput: facts.hasOutput ?? facts.output !== undefined,
       simulatedOutput: facts.output,
