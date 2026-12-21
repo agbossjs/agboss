@@ -14,6 +14,7 @@ import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy
 import type { ProviderConnection } from "../../../src/models/handler.js";
 import { PromptCaching, Reasoning } from "../../../src/models/index.js";
 import { resilientFetch } from "../../../src/models/resilient-fetch.js";
+import { ModelProviderFailureError } from "../../../src/models/transport/failure-error.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { seconds } from "../../../src/units/index.js";
 import { instanceCalls } from "../gateway.js";
@@ -106,8 +107,9 @@ describe("#1618 review: Azure's bearer on a transport of its own", () => {
     );
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      // the identity endpoint's 503 is its outage: a failure that fails over, never one the model's breaker counts
       await expect(chat.invoke([new HumanMessage("hi")])).rejects.toBeInstanceOf(
-        ConfigError.ModelProvider,
+        ModelProviderFailureError,
       );
       await clock.advance(seconds(61));
     }
