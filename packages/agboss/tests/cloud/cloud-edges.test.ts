@@ -4,6 +4,7 @@
  * the headers a signature never covers, the frames a decoder refuses. Nothing here leaves the process: every
  * answer is a scripted fetch, every file a temporary one.
  */
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -105,21 +106,16 @@ describe("#1618 AC1: which source a half-set environment reaches", () => {
     },
   );
 
-  it("a web identity token file with no role is no IRSA: the chain goes on to the instance", async () => {
-    const { source, stub } = awsOf(
-      [
-        on("PUT", `${IMDS}/latest/api/token`, () => new Response("tok")),
-        on("GET", ROLES, (asked) =>
-          asked.url === ROLES
-            ? new Response("web-role")
-            : Response.json(credentialsJson("EC2", "")),
-        ),
-      ],
-      { AWS_WEB_IDENTITY_TOKEN_FILE: "/web/identity" },
-    );
+  it("a web identity token file with no role fails closed, naming the variables: never a fall through", async () => {
+    const { source, stub } = awsOf([], { AWS_WEB_IDENTITY_TOKEN_FILE: "/web/identity" });
 
-    expect((await source.credentials()).accessKeyId).toBe("EC2");
-    expect(stub.asked.some((asked) => asked.url.includes("sts."))).toBe(false);
+    const failure = await failureOf(() => source.credentials());
+
+    expect(failure).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(failure.message).toBe(
+      "AWS credentials: AWS_WEB_IDENTITY_TOKEN_FILE is set without AWS_ROLE_ARN",
+    );
+    expect(stub.asked).toHaveLength(0);
   });
 
   it("IRSA reads the token file from the disk when no reader is given, trimmed", async () => {
@@ -305,7 +301,9 @@ describe("#1618 AC1: the metadata services' refusals", () => {
     expect(noList.message).toBe(
       "AWS credentials: the instance metadata service listed no role (404)",
     );
-    expect(noKeys.message).toBe("AWS credentials: the instance metadata service answered 500");
+    // the service's 500 is its outage, named by its cause
+    expect(noKeys).toBeInstanceOf(ModelProviderFailureError);
+    expect((noKeys.cause as Error).message).toBe("the AWS metadata service answered 500");
     expect(listed.stub.asked.at(-1)?.url).toBe(`${ROLES}web-role`);
     expect(listed.stub.asked.at(-1)?.headers["x-aws-ec2-metadata-token"]).toBe("tok");
   });
@@ -576,8 +574,8 @@ describe("#1618 AC2: Entra ID's edges", () => {
     expect(await refusal(Response.json({ error: 5 }, { status: 400 }))).toBe(
       "Entra ID: the token endpoint answered 400 (no error code)",
     );
-    expect(await refusal(new Response("<html>", { status: 502 }))).toBe(
-      "Entra ID: the token endpoint answered 502 (no error code)",
+    expect(await refusal(new Response("<html>", { status: 400 }))).toBe(
+      "Entra ID: the token endpoint answered 400 (no error code)",
     );
   });
 

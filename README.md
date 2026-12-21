@@ -1097,11 +1097,35 @@ model of OpenRouter's Decisions API: `typesafe/jev-1.13`, `openai/gpt-6-luna-dec
 `inception/mercury-decide` (`DECISION_MODELS`; a provider with a `DecisionsDriver` serves them).
 Questions come from `Decision.boolean` (yes/no → `probability` = P(yes)), `Decision.choice` (→ `choice`,
 `probabilities`, `confidence`) and `Decision.score` (levels lowest first → `score` = the level's index);
-the answers are typed by them. `state` is a text, a JSON object, or text and image parts
-(`Decision.image(dataUrl)` — png/jpeg/webp data URLs; Luna, pplx-decider and Clef read images).
+the answers are typed by them. `state` is a text, a JSON object, or text and media parts: `Decision.image(dataUrl)`,
+`Decision.audio(dataUrl)` (sent as `input_audio`, raw base64 and the media type's format),
+`Decision.video(dataUrl)` (`video_url`) and `Decision.file(dataUrl, filename)` (`file`) — base64 data
+URLs only, never an address. **The provider decides the limits.** The language limits no question count,
+no image, audio or video count, size, duration or media type, and splits nothing into several calls: the
+request goes as asked. What the provider refuses (a 400, 413 or 422: too many questions, a clip too
+long, a format it does not take) is `DecisionError.InvalidRequest` (`model.decision.invalid-request`) with the
+provider's status (`details.status`) and its own words; what it echoes of your state and the key are
+left out of the message. Only the structure is checked before the call: at least one question, at
+least 2 options or levels, a valid data URL. An answer that does not fit its question fails with
+`model.decision.invalid-response`.
 
-At most 200 questions per call; an answer that does not fit its question fails with
-`model.decision.invalid-response`. `decide` on a chat model or `invoke` on a decision model throws
+Under a `@PiiPolicy` PII reads text, never bytes: an audio, a video, a file and an image of a kind other
+than png, jpeg or webp cannot be masked, so a decision's state holding one is refused before the call
+(`DecisionError.InvalidRequest`), fail closed. They reach a decision model only through
+`PiiFileAction.AllowOriginal` on the file view: the pieces of the agent's files that a view with
+`FileView.Original` (every applying policy saying `AllowOriginal`) already let through; media your code
+puts in the state is refused, and so is a media-typed part of any shape other than the framework's own wire
+shape (an address, a `file_id`, an extra key). Each media part sent unmasked to a decision model under a
+policy is recorded, at the send, on the judge's verdict (`judgeVerdicts[].media`) or the model guardrail's
+decision (`guardrailDecisions[].media`) in the step's record: media type, provider, model and caller; never
+bytes or file names. One record per provider and model the request is sent to (a fallback hop is its own),
+a failure after the send keeps it (a judge's or guardrail's call that fails carries a record marked
+`isCallFailure`, with the media: not a verdict, and a guardrail's has no probability), and the retries inside one provider are one send: one record covers them. A redacted copy is not
+counted as unmasked, nor are the png, jpeg and webp images PII exempts. A file's name is masked like any
+text the model reads. Known limits: a model router keeps no such record; a tool's `DecisionModel.decide`
+refuses media only while the agent's reading is active. Without a policy nothing changes.
+
+`decide` on a chat model or `invoke` on a decision model throws
 `ConfigError.ModelKind` (`config.model-kind`).
 
 <!-- snippet-context

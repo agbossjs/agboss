@@ -2,6 +2,7 @@
  * #1618: Google tokens with no SDK for `GcpAuth` — a service-account key (a signed assertion for the scopes
  * asked, as `VertexGeminiDriver`'s) and the identity the metadata server gives GKE and Compute Engine.
  */
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { verify } from "node:crypto";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
@@ -171,7 +172,9 @@ describe("#1618: GcpAuth.workloadIdentity", () => {
     expect(stub.asked).toHaveLength(2);
     down = true;
     await clock.advance(milliseconds(3600_000));
-    await expect(source.token()).rejects.toThrow(/answered 503/);
+    const outage = (await source.token().catch((error: unknown) => error)) as Error;
+    expect(outage).toBeInstanceOf(ModelProviderFailureError);
+    expect((outage.cause as Error).message).toBe("Google's metadata server answered 503");
   });
 
   it.each([{}, { access_token: "x" }, { access_token: "x", expires_in: -1 }])(

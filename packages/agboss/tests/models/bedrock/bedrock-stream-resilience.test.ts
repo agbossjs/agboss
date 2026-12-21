@@ -196,7 +196,7 @@ describe("#1618 AC5: exception frames", () => {
     expect((chunks as { text: string }[]).map((chunk) => chunk.text).join("")).toBe("after");
   });
 
-  it.each(["serviceUnavailableException", "internalServerException", "modelStreamErrorException"])(
+  it.each(["serviceUnavailableException", "internalServerException"])(
     "%s before content is the server's failure and is retried",
     async (type) => {
       const clock = new VirtualClock();
@@ -211,8 +211,8 @@ describe("#1618 AC5: exception frames", () => {
     },
   );
 
-  it.each(["validationException", "accessDeniedException"])(
-    "%s is a client error: never retried, never counted against the provider",
+  it.each(["validationException", "accessDeniedException", "modelStreamErrorException"])(
+    "%s is no failure of the provider's (a 4xx; the model's own for a 424): never retried, never counted against it",
     async (type) => {
       const clock = new VirtualClock();
       const { run, seen, breaker } = setup(clock, [[at(exceptionFrame(type, "bad request"))]], 1);
@@ -226,7 +226,7 @@ describe("#1618 AC5: exception frames", () => {
     },
   );
 
-  it("a modelStreamErrorException mid-stream fails the call, trips the breaker, and charges the tokens already consumed (#1399)", async () => {
+  it("a modelStreamErrorException mid-stream fails the call and charges the tokens already consumed (#1399); a 424 is the model's own, so the breaker stays closed", async () => {
     const clock = new VirtualClock();
     const { run, breaker, seen } = setup(
       clock,
@@ -241,9 +241,9 @@ describe("#1618 AC5: exception frames", () => {
     const failure = await advanceUntil(clock, failureOf(run()));
 
     expect(failure).toBeInstanceOf(BedrockError);
-    expect(failure).toMatchObject({ status: 500, type: "modelStreamErrorException" });
+    expect(failure).toMatchObject({ status: 424, type: "modelStreamErrorException" });
     expect(seen.calls).toBe(1);
-    expect(await breaker.isOpen()).toBe(true);
+    expect(await breaker.isOpen()).toBe(false);
     // 8 characters streamed: 2 output tokens; the input is the request's estimate, never nothing
     const spent = partialSpendOf(failure);
     expect(spent?.usage.outputTokens).toBe(2);

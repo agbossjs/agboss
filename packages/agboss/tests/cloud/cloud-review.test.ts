@@ -4,6 +4,8 @@
  * binary decoder's copies bounded, token files that are regular files of a bounded size, the canonical request
  * of a refused signature kept out of an STS refusal, and the edges of SigV4's canonical headers.
  */
+import { ModelFailure } from "../../src/models/model-failure.js";
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +47,10 @@ import {
 const SECRET = "s3cr3t\nInjected: 1";
 const POD = "http://169.254.170.23/v1/credentials";
 const IMDS = "http://169.254.169.254";
+
+/** What a failure says: an outage's by its cause, a refusal by itself. */
+const reasonOf = (failure: Error): string =>
+  failure.cause instanceof Error ? failure.cause.message : failure.message;
 
 /** A failure, awaited. */
 const failureOf = async (run: () => Promise<unknown>): Promise<Error> =>
@@ -111,8 +117,9 @@ describe("#1618 review: a credential request's own fetch", () => {
     await clock.advance(milliseconds(1));
     const failure = (await asked) as Error;
 
-    expect(failure).toBeInstanceOf(ConfigError.ModelProvider);
-    expect(failure.message).toBe("the test service did not answer within 2000 ms");
+    expect(failure).toBeInstanceOf(ModelProviderFailureError);
+    expect(failure).toMatchObject({ failure: ModelFailure.Timeout });
+    expect(reasonOf(failure)).toBe("the test service did not answer within 2000 ms");
   });
 
   it("reads the whole body within its time, and keeps the status and the headers", async () => {
@@ -150,8 +157,10 @@ describe("#1618 review: a credential request's own fetch", () => {
 
     const failure = await failureOf(() => send("http://a.test/"));
 
-    expect(failure.message).toBe("the test service could not be reached");
-    expect(failure.cause).toBeUndefined();
+    expect(failure).toMatchObject({ failure: ModelFailure.NetworkError });
+    expect(reasonOf(failure)).toBe("the test service could not be reached");
+    // the platform's error, which quotes the value, is no cause of it
+    expect((failure.cause as Error).cause).toBeUndefined();
     expect(textsOf(failure)).not.toContain("s3cr3t");
   });
 
@@ -175,7 +184,7 @@ describe("#1618 review: a credential request's own fetch", () => {
     const patientFailure = patient.source.credentials().catch((error: unknown) => error);
     await quick.clock.advance(milliseconds(1000));
     await patient.clock.advance(milliseconds(1000));
-    expect(((await quickFailure) as Error).message).toBe(
+    expect(reasonOf((await quickFailure) as Error)).toBe(
       "the AWS metadata service did not answer within 1000 ms",
     );
     let settledEarly = false;
@@ -183,7 +192,7 @@ describe("#1618 review: a credential request's own fetch", () => {
     await patient.clock.advance(milliseconds(1000));
     expect(settledEarly).toBe(false);
     await patient.clock.advance(milliseconds(1000));
-    expect(((await patientFailure) as Error).message).toBe(
+    expect(reasonOf((await patientFailure) as Error)).toBe(
       "the AWS metadata service did not answer within 3000 ms",
     );
   });
@@ -637,7 +646,7 @@ describe("#1618 review: each source's own timeouts and names", () => {
     const { early, failure } = await settledIn(clock, source.credentials(), 10_000);
 
     expect(early).toBe(false);
-    expect(failure.message).toBe("STS did not answer within 10000 ms");
+    expect(reasonOf(failure)).toBe("STS did not answer within 10000 ms");
     expect(calls).toBe(1);
   });
 
@@ -661,8 +670,8 @@ describe("#1618 review: each source's own timeouts and names", () => {
     const quick = await settledIn(managed, identity.token(), 1_000);
 
     expect([slow.early, quick.early]).toEqual([false, false]);
-    expect(slow.failure.message).toBe("Entra ID's token endpoint did not answer within 10000 ms");
-    expect(quick.failure.message).toBe(
+    expect(reasonOf(slow.failure)).toBe("Entra ID's token endpoint did not answer within 10000 ms");
+    expect(reasonOf(quick.failure)).toBe(
       "the managed identity endpoint did not answer within 1000 ms",
     );
   });
@@ -692,8 +701,8 @@ describe("#1618 review: each source's own timeouts and names", () => {
     const quick = await settledIn(metadataClock, metadata.token(), 1_000);
 
     expect([slow.early, quick.early]).toEqual([false, false]);
-    expect(slow.failure.message).toMatch(/Google's token endpoint did not answer within 10000 ms/);
-    expect(quick.failure.message).toBe("Google's metadata server did not answer within 1000 ms");
+    expect(reasonOf(slow.failure)).toBe("Google's token endpoint did not answer within 10000 ms");
+    expect(reasonOf(quick.failure)).toBe("Google's metadata server did not answer within 1000 ms");
   });
 
   it("a request that answered in time is no longer timed: its signal is never aborted after", async () => {

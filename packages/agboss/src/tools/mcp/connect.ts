@@ -49,6 +49,7 @@ interface ListedTool {
   readonly name: string;
   readonly inputSchema: unknown;
   readonly outputSchema?: unknown;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
 }
 
 /**
@@ -195,7 +196,7 @@ export async function connectMcpServers(
       const problems = contractProblems(used, tools);
       if (problems.length > 0)
         throw new McpError.Contract({ message: `MCP contract drift:\n- ${problems.join("\n- ")}` });
-      handle.bind(callerFor(client, config.target?.application));
+      handle.bind(callerFor(client, config.target?.application), tools);
     }
   } catch (error) {
     await closeAll();

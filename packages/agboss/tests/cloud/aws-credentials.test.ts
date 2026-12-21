@@ -3,6 +3,7 @@
  * role, the EC2 instance profile (IMDSv2) and a signed `AssumeRole` — renewed single-flight, five minutes
  * early, kept while they hold, and never fetched from an address that is not a metadata service.
  */
+import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import {
@@ -462,7 +463,8 @@ describe("#1618 AC1: renewal", () => {
     await clock.advance(milliseconds(3600_000 - 1));
     expect((await source.credentials()).accessKeyId).toBe("K1");
     await clock.advance(milliseconds(1));
-    await expect(source.credentials()).rejects.toBeInstanceOf(ConfigError.ModelProvider);
+    // STS's 503 is its outage: the call fails over
+    await expect(source.credentials()).rejects.toBeInstanceOf(ModelProviderFailureError);
   });
 
   it("rejected(accessKeyId) drops those keys: the next caller renews, one exchange for all", async () => {

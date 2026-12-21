@@ -93,6 +93,22 @@ class UnnormalizedProvider {}
 })
 class GatedProvider {}
 
+@ModelProvider({
+  name: "bedrock-one-by-one-provider",
+  description: "Titan, a text a call: each request checked against the budget before it goes",
+  driver: BedrockEmbeddingsDriver({
+    region: "us-east-1",
+    maxBatchSize: 1,
+    auth: AwsAuth.credentials({
+      accessKeyId: secret("BEDROCK_KEY"),
+      secretAccessKey: secret("BEDROCK_SECRET"),
+    }),
+  }),
+  timeout: seconds(30),
+  cost: ModelCost.fromPrices(PRICES),
+})
+class OneByOneProvider {}
+
 /** The request the fake runtime got. */
 interface Seen {
   readonly url: string;
@@ -158,8 +174,8 @@ describe("#1618 AC3: Titan Text Embeddings v2", () => {
     );
     expect(run.value.vectors).toHaveLength(3);
     expect(run.value.vectors[0]).toHaveLength(256);
-    // one request a text: each charged apart, its tokens exact
-    expect(run.usage.map((record) => record.inputTokens)).toEqual([3, 3, 3]);
+    // one call of the batch (#1732: no batch of the model's), its requests' tokens summed, exact
+    expect(run.usage.map((record) => record.inputTokens)).toEqual([9]);
     expect(run.value.tokens).toBe(9);
     expect(run.value.costUsd).toBeCloseTo((9 * 0.02) / 1_000_000, 15);
   });
@@ -303,9 +319,8 @@ describe("#1618 AC3: Cohere Embed v3 and v4", () => {
       ),
     );
 
-    expect(server.seen.map((request) => (request.body.texts as string[]).length)).toEqual([
-      100, 100,
-    ]);
+    // no batch of the driver's or the model's (#1732): the texts in one request, the provider says
+    expect(server.seen.map((request) => (request.body.texts as string[]).length)).toEqual([200]);
     expect(server.seen[0]?.body).toMatchObject({
       input_type: "search_document",
       embedding_types: ["float"],
@@ -417,25 +432,22 @@ describe("#1618 AC3: Amazon Nova embeddings", () => {
 });
 
 describe("#1618 AC3: batch sizes and budgets", () => {
-  it("is 1 for Titan and Nova (their wire takes one text), none of its own for Cohere, and the driver's own maxBatchSize when it names one", async () => {
-    const { embeddingBatchOf } =
-      await import("../../../src/models/bedrock/bedrock-embedding-family.js");
-
-    expect(embeddingBatchOf("amazon.titan-embed-text-v2:0")).toBe(1);
-    expect(embeddingBatchOf("us.cohere.embed-v4:0")).toBeUndefined();
-    expect(embeddingBatchOf("amazon.nova-2-multimodal-embeddings-v1:0")).toBe(1);
+  it("is the driver's own maxBatchSize when it names one, and none of the model's (#1732)", () => {
     expect(
       BedrockEmbeddingsDriver({ region: "us-east-1", maxBatchSize: 10 }).requestFields.maxBatchSize,
     ).toBe(10);
+    expect(BedrockEmbeddingsDriver({ region: "us-east-1" }).requestFields).not.toHaveProperty(
+      "maxBatchSize",
+    );
   });
 
-  it("each Titan request's worst case is checked against the budget before it is sent", async () => {
+  it("with maxBatchSize: 1 each Titan request's worst case is checked against the budget before it is sent", async () => {
     const server = runtime(titan(1));
     let asked = 0;
 
     const failure = await inStepFrame(
       () =>
-        embed([BedrockEmbeddingsProvider], server.fetch).embed("amazon.titan-embed-text-v2:0", [
+        embed([OneByOneProvider], server.fetch).embed("amazon.titan-embed-text-v2:0", [
           "aa",
           "bb",
           "cc",

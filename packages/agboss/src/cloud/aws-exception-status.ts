@@ -18,6 +18,8 @@ const STATUS: ReadonlyMap<string, number> = new Map([
   ["servicequotaexceeded", 429],
   ["toomanyrequests", 429],
   ["modelerror", 424],
+  // a model's own failure in a stream, as Bedrock answers it outside one
+  ["modelstreamerror", 424],
   ["serviceunavailable", 503],
 ]);
 

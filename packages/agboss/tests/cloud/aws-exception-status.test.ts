@@ -15,7 +15,7 @@ describe("#1618 AC5: AWS exception types", () => {
       ["modelNotReadyException", 429],
       ["serviceQuotaExceededException", 429],
       ["modelErrorException", 424],
-      ["modelStreamErrorException", 500],
+      ["modelStreamErrorException", 424],
       ["internalServerException", 500],
       ["serviceUnavailableException", 503],
       ["somethingNewException", 500],
@@ -27,7 +27,7 @@ describe("#1618 AC5: AWS exception types", () => {
     ["UnrecognizedClientException", 403],
     ["InvalidSignatureException", 403],
     ["TooManyRequestsException", 429],
-    ["ModelStreamErrorException", 500],
+    ["ModelStreamErrorException", 424],
     ["InternalServerException", 500],
     ["ThrottlingException:http://x", 429],
   ])("%s is %i", (type, status) => {

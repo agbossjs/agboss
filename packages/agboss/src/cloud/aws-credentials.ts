@@ -4,6 +4,7 @@ import type { Milliseconds } from "../units/index.js";
 import {
   checkedKeys,
   ecsCredentials,
+  environmentKeysOf,
   instanceCredentials,
   podIdentityCredentials,
   type MetadataIo,
@@ -166,28 +167,17 @@ export class AwsCredentialSource {
   async #fromChain(): Promise<Fresh<AwsTemporaryCredentials>> {
     const { environment: env } = this.#options;
     const io = this.#io();
-    const { AWS_ACCESS_KEY_ID: keyId, AWS_SECRET_ACCESS_KEY: secret } = env;
-    if (isSet(keyId) && isSet(secret))
-      return {
-        value: checkedKeys(
-          {
-            accessKeyId: keyId,
-            secretAccessKey: secret,
-            ...(isSet(env.AWS_SESSION_TOKEN) ? { sessionToken: env.AWS_SESSION_TOKEN } : {}),
-          },
-          { accessKeyId: "AWS_ACCESS_KEY_ID", sessionToken: "AWS_SESSION_TOKEN" },
-        ),
-        lifetimeMs: FOREVER,
-      };
-    // a key id with no secret, or a secret with no key id, is a mistake, never a reason to look elsewhere
-    if (isSet(keyId) || isSet(secret))
-      throw refused("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set one without the other");
+    const keys = environmentKeysOf(env);
+    if (keys !== undefined) return { value: keys, lifetimeMs: FOREVER };
     if (isSet(env.AWS_CONTAINER_CREDENTIALS_FULL_URI))
       return this.#fresh(await podIdentityCredentials(io, env.AWS_CONTAINER_CREDENTIALS_FULL_URI));
     if (isSet(env.AWS_WEB_IDENTITY_TOKEN_FILE) && isSet(env.AWS_ROLE_ARN))
       return this.#fresh(
         await this.#webIdentity(env.AWS_WEB_IDENTITY_TOKEN_FILE, env.AWS_ROLE_ARN),
       );
+    // a web identity token with no role to exchange it for is half of IRSA: a mistake, never a fall through
+    if (isSet(env.AWS_WEB_IDENTITY_TOKEN_FILE))
+      throw refused("AWS_WEB_IDENTITY_TOKEN_FILE is set without AWS_ROLE_ARN");
     if (isSet(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI))
       return this.#fresh(await ecsCredentials(io, env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI));
     return this.#fresh(await instanceCredentials(io));

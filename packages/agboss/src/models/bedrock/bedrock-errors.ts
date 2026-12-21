@@ -1,4 +1,6 @@
 import { awsErrorTextOf } from "../../cloud/aws-error-text.js";
+import { bytesWithin } from "../../cloud/bounded-body.js";
+import { parsedJson } from "../calls/event-stream.js";
 import { statusOfException } from "../../cloud/aws-exception-status.js";
 import { isRecord } from "./bedrock-types.js";
 
@@ -9,6 +11,16 @@ import { isRecord } from "./bedrock-types.js";
  */
 
 const MAX_MESSAGE = 500;
+
+/** The most of an error's body that is read: its type and message fit in far less. */
+export const MOST_ERROR_BYTES = 1024 * 1024;
+
+/**
+ * The most of an answer that is read (#1618): a Converse answer or an embedding's is text and numbers, and one
+ * that runs past this is no answer but a fault. A bound on what is read, never on what a model may answer: a
+ * longer answer is the provider's to give as a stream.
+ */
+export const MOST_ANSWER_BYTES = 64 * 1024 * 1024;
 
 export class BedrockError extends Error {
   override name = "BedrockError";
@@ -33,7 +45,10 @@ export function errorOfException(type: string | undefined, payload: unknown): Be
 
 /** The error a non-2xx answer is: its type from the header, its message from the body. */
 export async function errorOfResponse(response: Response): Promise<BedrockError> {
-  const body: unknown = await response.json().catch(() => undefined);
+  // an error's body is read up to MOST_ERROR_BYTES: past it, none — which decodes to no text, so no JSON: no body
+  const body: unknown = parsedJson(
+    new TextDecoder().decode(await bytesWithin(response, MOST_ERROR_BYTES)),
+  );
   const header = response.headers.get("x-amzn-errortype");
   const type =
     header !== null && header !== ""

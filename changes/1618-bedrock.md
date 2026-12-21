@@ -16,3 +16,5 @@ fails the call, and the driver sets no batch ceiling of its own (`maxBatchSize` 
 connection's raw transport (never the model's retries or breaker); Converse follows no redirect, goes only to an
 `https:` `baseUrl` (or `http:` to this machine), never to a `.` or `..` model id; a thinking budget is sent as asked. No `@aws-sdk/*` is
 installed or loaded. No migration.
+Each attempt is signed when it is sent (a retry or a queue wait never sends an aged signature), the signature covers
+exactly the headers on the wire, and answers are read within a bound.

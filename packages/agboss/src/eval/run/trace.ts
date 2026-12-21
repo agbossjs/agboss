@@ -61,7 +61,9 @@ export interface EvalGuardrailDecisionTrace {
   readonly guardrail: string;
   readonly side: GuardrailSide;
   readonly isBlocked: boolean;
-  readonly probability: number;
+  /** Absent when the guardrail's model call failed (`isCallFailure`): it blocked, closed, and gave no answer. */
+  readonly probability?: number;
+  readonly isCallFailure?: true;
 }
 
 /** One judge's verdict on one reply of an agent's visit: `attempt` 0 is its first reply. */
@@ -71,6 +73,8 @@ export interface EvalJudgeVerdictTrace {
   readonly passed: boolean;
   readonly reason?: string;
   readonly metrics?: JudgeMetrics;
+  /** The judge's call failed: no verdict was given. */
+  readonly isCallFailure?: true;
 }
 
 /** One visit of a node, in the order the visits ended. */

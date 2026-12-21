@@ -639,8 +639,9 @@ describe("#1618 AC5: the signals of a binary stream", () => {
     expect(exception("throttlingException", '{"message":"slow"}')).toEqual([
       { kind: "error", message: "slow", failure: "rate-limited" },
     ]);
+    // a model's own failure in a stream is a 424: no outage of the provider's, not retried
     expect(exception("modelStreamErrorException", "{}")).toEqual([
-      { kind: "error", message: "the stream failed", failure: "server-error" },
+      { kind: "error", message: "the stream failed", failure: undefined },
     ]);
     expect(exception("serviceUnavailableException", '{"message":5}')[0]).toMatchObject({
       message: "the stream failed",

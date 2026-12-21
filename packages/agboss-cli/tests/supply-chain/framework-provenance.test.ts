@@ -22,6 +22,8 @@ describe("the table of origins", () => {
     ["@agboss/github", "https://github.com/agbossjs/github", RELEASE, "github-"],
     ["@agboss/telegram", "https://github.com/agbossjs/telegram", RELEASE, "telegram-"],
     ["@agboss/slack", "https://github.com/agbossjs/slack", RELEASE, "slack-"],
+    // #701: the 0.1.4 car
+    ["@agboss/opensearch", "https://github.com/agbossjs/opensearch", RELEASE, "opensearch-"],
   ])(
     "%s is built from %s by %s, from tags with the prefix %j",
     (name, repository, workflow, prefix) => {
@@ -45,6 +47,9 @@ describe("the table of origins", () => {
     expect(originOf("@agboss/postgres")?.ref.test("refs/tags/redis-v1.0.0")).toBe(false);
     expect(originOf("@agboss/telegram")?.ref.test("refs/tags/slack-v1.0.0")).toBe(false);
     expect(originOf("@agboss/github")?.ref.test("refs/tags/mysql-v1.0.0")).toBe(false);
+    expect(originOf("@agboss/opensearch")?.ref.test("refs/tags/v0.1.4")).toBe(false);
+    expect(originOf("@agboss/opensearch")?.ref.test("refs/tags/postgres-v0.1.4")).toBe(false);
+    expect(originOf("@agboss/postgres")?.ref.test("refs/tags/opensearch-v0.1.4")).toBe(false);
   });
 
   it("is the same on every look, and a change of what a look gave changes nothing", () => {

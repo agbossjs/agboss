@@ -4,6 +4,7 @@
  * the evidence — a tampered tarball, a tampered bundle, a bundle genuine for another package, another version,
  * another repository or another workflow — and each is refused with exit-7's own codes.
  */
+import { TrustedRoot } from "@sigstore/protobuf-specs";
 import { describe, expect, it } from "vitest";
 import { originOf } from "../../src/supply-chain/framework-provenance.js";
 import {
@@ -261,6 +262,85 @@ describe("a tampered bundle is refused by the signature, the certificate or the 
     });
     const failure = failureOf(await verifyPackage(locked("@agboss/core"), REGISTRY, empty));
     expect(failure.code).toBe("supply-chain.provenance-mismatch");
+  });
+
+  it("the entry's time moved off the certificate's ten minutes: the certificate was not valid then, and the log's promise no longer covers it", async () => {
+    for (const shift of [86_400, -86_400]) {
+      const bundle = copyOf(bundleOf("@agboss/core"));
+      const [entry] = (bundle.verificationMaterial as { tlogEntries: { integratedTime: string }[] })
+        .tlogEntries;
+      if (entry === undefined) throw new Error("no recorded log entry");
+      entry.integratedTime = String(Number(entry.integratedTime) + shift);
+      const failure = await attempt(bundle);
+      expect(failure.code).toBe("supply-chain.provenance-mismatch");
+      expect(failure.message).toMatch(/\((?:TLOG_|CERTIFICATE_)[A-Z_]+\)/u);
+    }
+  });
+
+  /** The recorded trusted root with `edit` applied to a copy of its JSON. */
+  const rootWith = (
+    edit: (root: {
+      certificateAuthorities: { validFor: { start?: string; end?: string } }[];
+      tlogs: { publicKey: { validFor: { start?: string; end?: string } } }[];
+    }) => void,
+  ) => {
+    const json = copyOf(recorded.trustedRoot) as Parameters<typeof edit>[0];
+    edit(json);
+    return ports(() => responseOf(bundleOf("@agboss/core")), {
+      trustedRoot: () => Promise.resolve(TrustedRoot.fromJSON(json)),
+    });
+  };
+  const refusedUnder = async (root: ReturnType<typeof rootWith>) =>
+    failureOf(await verifyPackage(locked("@agboss/core"), REGISTRY, root));
+
+  it("a Fulcio authority that expired before the release was signed is not trusted for it", async () => {
+    const failure = await refusedUnder(
+      rootWith((root) => {
+        for (const authority of root.certificateAuthorities)
+          authority.validFor.end = "2026-01-01T00:00:00.000Z";
+      }),
+    );
+    expect(failure.code).toBe("supply-chain.provenance-mismatch");
+    expect(failure.message).toContain("CERTIFICATE_ERROR");
+  });
+
+  it("a Fulcio authority that becomes valid only after the release was signed is not trusted for it", async () => {
+    const failure = await refusedUnder(
+      rootWith((root) => {
+        for (const authority of root.certificateAuthorities)
+          authority.validFor.start = "2027-01-01T00:00:00.000Z";
+      }),
+    );
+    expect(failure.code).toBe("supply-chain.provenance-mismatch");
+    expect(failure.message).toContain("CERTIFICATE_ERROR");
+  });
+
+  it("a Rekor key that expired before the entry was logged vouches for no entry", async () => {
+    const failure = await refusedUnder(
+      rootWith((root) => {
+        for (const log of root.tlogs) log.publicKey.validFor.end = "2026-01-01T00:00:00.000Z";
+      }),
+    );
+    expect(failure.code).toBe("supply-chain.provenance-mismatch");
+    expect(failure.message).toMatch(/\(TLOG_[A-Z_]+\)/u);
+  });
+
+  it("a root with no Rekor key: no entry can be shown to be in the log", async () => {
+    const failure = await refusedUnder(
+      rootWith((root) => {
+        root.tlogs = [];
+      }),
+    );
+    expect(failure.code).toBe("supply-chain.provenance-mismatch");
+  });
+
+  it("the same release under the untouched root still verifies (the edits above are what is refused)", async () => {
+    const entry = await verifyPackage(
+      locked("@agboss/core"),
+      REGISTRY,
+      rootWith(() => undefined),
+    );
+    expect(isFailure(entry)).toBe(false);
   });
 
   it("a root that cannot be loaded is a failure, not a pass", async () => {

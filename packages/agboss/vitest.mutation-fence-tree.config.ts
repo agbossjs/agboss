@@ -16,6 +16,9 @@ export default defineConfig({
       "tests/app/fence-tree-expiry-units.test.ts",
       "tests/app/tree-moves-units.test.ts",
       "tests/app/pause-expiry-units.test.ts",
+      // #1065: the drain's passes and the expiry look
+      "tests/app/drain-passes-units.test.ts",
+      "tests/application/pause-expiry-look.test.ts",
     ],
   },
 });

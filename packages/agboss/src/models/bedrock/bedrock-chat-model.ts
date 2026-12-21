@@ -15,6 +15,9 @@ import type { PromptCaching } from "../prompt-caching.js";
 import type { Reasoning } from "../reasoning.js";
 import { ModelProviderInputError, unsupportedInputOf } from "../transport/input-error.js";
 import { withPartialSpend } from "../transport/stream-partial.js";
+import { textWithin } from "../../cloud/bounded-body.js";
+import { parsedJson } from "../calls/event-stream.js";
+import { MOST_ANSWER_BYTES } from "./bedrock-errors.js";
 import { eventsOf } from "./bedrock-frames.js";
 import { messageOfResponse } from "./bedrock-response.js";
 import { MessageAssembly } from "./bedrock-stream.js";
@@ -115,7 +118,9 @@ export class BedrockChatModel extends BaseChatModel {
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
     const response = await this.#post(this.#bodyOf(messages, options), "converse", options.signal);
-    const body: unknown = await response.json().catch(() => undefined);
+    const body: unknown = parsedJson(
+      await textWithin(response, MOST_ANSWER_BYTES, "Bedrock's Converse"),
+    );
     const { provider } = this.parts.connection;
     const { message } = messageOfResponse(body, provider, this.parts.settings.model);
     if (message.text !== "") await runManager?.handleLLMNewToken(message.text);
