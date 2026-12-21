@@ -111,7 +111,8 @@ export interface EmbeddingTarget {
 export interface EmbeddingService {
   /** The provider of `model` (`[model.unserved-embedding-model]` when none, or several, serve it). */
   readonly target: (model: string, modelProvider?: Class) => EmbeddingTarget;
-  readonly batchSize: (target: EmbeddingTarget) => number;
+  /** The driver's `maxBatchSize`; none: the texts go in one request and the provider says what it refuses. */
+  readonly batchSize: (target: EmbeddingTarget) => number | undefined;
   /** Its price per million input tokens; none for an unpriced provider (0 USD, tokens counted). */
   readonly priceOf: (target: EmbeddingTarget) => ModelPrice | undefined;
   readonly call: (spec: EmbedSpec) => Promise<EmbeddingOutcome>;
@@ -143,7 +144,7 @@ export function embeddingServiceOf(
         throw new ConfigError.ModelSettings({ problems: [resolution.problem] });
       return { model, modelProvider: resolution.provider.options.name };
     },
-    batchSize: ({ model, modelProvider }) => embeddingBatchSize?.(modelProvider, model) ?? 100,
+    batchSize: ({ model, modelProvider }) => embeddingBatchSize?.(modelProvider, model),
     priceOf: ({ model, modelProvider }) => {
       const use: PricedUse = { model, modelProvider };
       return pricing(use).price;

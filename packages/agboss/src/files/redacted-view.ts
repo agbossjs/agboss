@@ -7,7 +7,7 @@ import { InlineFileRepository } from "../infrastructure/file.repository.js";
 import { kindsOf } from "../pii/kinds.js";
 import { fileContentOf, sha256Of, type FileContent } from "./file-bytes.js";
 import { fileUnavailable, FileUnavailableReason } from "./file-errors.js";
-import { originalPieces, type MadeEntry } from "./file-pieces.js";
+import { markRedacted, originalPieces, type MadeEntry } from "./file-pieces.js";
 import type { FileMask } from "./file-mask.js";
 import { valuesForRedactor } from "./redaction-values.js";
 import type { FileBatch } from "./visit-files.js";
@@ -158,7 +158,11 @@ export async function redactedViewOf(
 ): Promise<RedactedView> {
   const { runtime, mask } = batch;
   const shown = (file: FileContent, made?: MadeEntry, usage: readonly UsageRecord[] = []) => ({
-    pieces: originalPieces(heading, file, runtime.maxResultSize),
+    // with a mask the file is the redactor's copy: its parts are marked, never counted as unmasked (#1703)
+    pieces:
+      mask === undefined
+        ? originalPieces(heading, file, runtime.maxResultSize)
+        : markRedacted(originalPieces(heading, file, runtime.maxResultSize)),
     viewed: file,
     ...(made === undefined ? {} : { made }),
     usage,

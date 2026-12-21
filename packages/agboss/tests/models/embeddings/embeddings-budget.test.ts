@@ -56,11 +56,14 @@ function perTextServer() {
   return { fetch, seen };
 }
 
-/** $1 a token: a budget of dollars is a budget of tokens. */
+/** $1 a token: a budget of dollars is a budget of tokens; the driver's `maxBatchSize` splits into requests of 100. */
 @ModelProvider({
   name: "pricey-embeddings-provider",
   description: "A dollar a token",
-  driver: OpenAiCompatibleEmbeddingsDriver({ baseUrl: "https://pricey.test/v1" }),
+  driver: OpenAiCompatibleEmbeddingsDriver({
+    baseUrl: "https://pricey.test/v1",
+    maxBatchSize: 100,
+  }),
   timeout: seconds(30),
   cost: ModelCost.fromPrices({
     "pricey-model": { inputPerMillion: usd(1_000_000), outputPerMillion: usd(0) },
@@ -73,7 +76,7 @@ const texts = (count: number): string[] =>
   Array.from({ length: count }, (_, at) => String(at % 10));
 
 describe("#1519 AC2: batches inputs, records ledger spend & enforces @Budget", () => {
-  it("250 texts go as 3 requests of at most 100, each charged its exact tokens and USD", async () => {
+  it("250 texts with no maxBatchSize go as one request, charged its exact tokens and USD (#1732)", async () => {
     const server = perTextServer();
     const embeddings = new LiveEmbeddings(
       "docs-rag",
@@ -81,9 +84,9 @@ describe("#1519 AC2: batches inputs, records ledger spend & enforces @Budget", (
     );
     const run = await inStepFrame(() => embeddings.embed("text-embedding-3-small", texts(250)));
 
-    expect(server.seen.map((batch) => batch.length)).toStrictEqual([100, 100, 50]);
+    expect(server.seen.map((batch) => batch.length)).toStrictEqual([250]);
     expect(run.value.vectors).toHaveLength(250);
-    expect(run.usage.map((record) => record.inputTokens)).toStrictEqual([100, 100, 50]);
+    expect(run.usage.map((record) => record.inputTokens)).toStrictEqual([250]);
     expect(run.usage.every((record) => record.caller === "embeddings:docs-rag")).toBe(true);
     expect(run.value.tokens).toBe(250);
     expect(run.value.costUsd).toBeCloseTo((250 * 0.02) / 1_000_000, 15);

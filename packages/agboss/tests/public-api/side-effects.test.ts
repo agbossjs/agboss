@@ -134,8 +134,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,900 at #1613 (the root loads 1,875): the execution stream — its store contract and in-memory default, the reader, the
  * recorder, masker and observer, the retentions and the wire helpers, modules of their own under the line limits (the SQLite
  * store, the SSE writers, the CLI's reader and the inspector load on first use or live in the CLI).
+ * 1,910 at #1703 (the root loads 1,902): the decision models' media — `Decision.audio` / `.video` / `.file` and their
+ * parts (a root value by contract), the media guard of a decision's PII reading and the audit of what was sent, a module
+ * each under the line limits.
  */
-const MODULE_BUDGET = 1_900;
+const MODULE_BUDGET = 1_910;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

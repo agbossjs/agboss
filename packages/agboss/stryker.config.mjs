@@ -197,6 +197,12 @@ export const SHARDS = {
       "src/rag/metered-retrieval.ts",
     ],
   },
+  // #1623: the $0 path fuzzer — the seeded generator, the DTO values, the regex sampler, the path's orders and drivers,
+  // the edges it reads, the undo checks: a mutant no test kills is a search that passes what it never explored
+  fuzz: {
+    configFile: "vitest.mutation-fuzz.config.ts",
+    mutate: ["src/testing/fuzz/*.ts"],
+  },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),
   // #1519: embeddings — the drivers' wire, the batched run and its budget check, the priced call, the assembly checks
