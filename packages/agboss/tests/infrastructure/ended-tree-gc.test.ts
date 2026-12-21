@@ -351,10 +351,11 @@ describe.each([
 
     expect(await take("live")).toBeUndefined();
     expect(await take("retired")).toBeUndefined();
+    // a released lease is taken at once, within the time it had left
+    expect((await take("released"))?.token).toBe(2);
     // #534: at its expiry a lease is over — taken at that very instant
     await world.clock.advance(seconds(20));
     expect((await take("live"))?.token).toBe(2);
-    expect((await take("released"))?.token).toBe(2);
     await world.clock.advance(minutes(10));
     expect((await take("expired"))?.token).toBe(2);
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);

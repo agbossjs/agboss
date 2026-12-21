@@ -122,6 +122,7 @@ export function markedInMemoryLeaseEnded(
   token: number,
 ): boolean {
   // the tenant of the tree the id was claimed for (an id never claimed has none)
+  // Stryker disable next-line StringLiteral: equivalent: no tree's root is any text an id never claimed falls back to
   const root = database.executionIds.get(lease.rootExecutionId) ?? "";
   if (database.rootTenants.get(root) !== lease.tenantId) return false;
   const key = treeKeyOf(lease.tenantId, lease.rootExecutionId);
