@@ -69,56 +69,68 @@ export class BedrockTransport {
   }
 
   async #send(request: ModelRequest): Promise<{ response: Response; accessKeyId: string }> {
-    const { baseUrl, region, source } = this.#parts;
-    const base = new URL(baseUrl);
+    const base = new URL(this.#parts.baseUrl);
     // a dot segment would be resolved away: the request would reach another path than the model's
     if (request.model === "." || request.model === "..")
       throw new ConfigError.ModelProvider({
         message: `Bedrock: "${request.model}" is no model id`,
       });
     const path = `${base.pathname.replace(/\/$/, "")}/model/${encodeURIComponent(request.model)}/${request.operation}`;
-    const state = { accessKeyId: "" };
     // signed now, and again before each attempt of the provider's fetch: a retry, or a wait in the rate limit's
     // queue, never sends a signature that has aged, nor keys that have expired since
-    const signedHeaders = async (): Promise<Headers> => {
-      const credentials = await source.credentials();
-      state.accessKeyId = credentials.accessKeyId;
-      // what goes on the wire is what is signed: names one per header (the driver's win a clash of case), values
-      // as the platform sends them
-      const wire = wireHeadersOf({
-        ...lowercased(this.#parts.headers ?? {}),
-        "content-type": "application/json",
-        accept:
-          request.operation === "converse-stream"
-            ? "application/vnd.amazon.eventstream"
-            : "application/json",
-      });
-      const signed = signAwsRequest(
-        {
-          method: "POST",
-          host: base.host,
-          path,
-          headers: Object.fromEntries(wire),
-          body: request.body,
-          service: "bedrock",
-          region,
-          now: this.#clock.now(),
-        },
-        credentials,
-      );
-      for (const [name, value] of Object.entries(signed)) wire.set(name, value);
-      return wire;
-    };
+    const first = await this.#signed(request, base, path);
+    // the keys of the last attempt: the ones a refusal of expired keys names
+    let accessKeyId = first.accessKeyId;
     const init: PerAttemptRequestInit = {
       method: "POST",
-      headers: await signedHeaders(),
+      headers: first.headers,
       body: request.body,
       signal: request.signal,
       // a signed request goes where it was signed for, never on to another host
       redirect: "error",
-      [HEADERS_PER_ATTEMPT]: signedHeaders,
+      [HEADERS_PER_ATTEMPT]: async () => {
+        const again = await this.#signed(request, base, path);
+        accessKeyId = again.accessKeyId;
+        return again.headers;
+      },
     };
     const response = await this.#parts.fetch(`${base.origin}${path}`, init);
-    return { response, accessKeyId: state.accessKeyId };
+    return { response, accessKeyId };
+  }
+
+  /**
+   * The headers of `request` as they go on the wire, signed now with the source's keys, and those keys' id. What
+   * is signed is what is sent: one header per name (the driver's win a clash of case), values as the platform sends
+   * them.
+   */
+  async #signed(
+    request: ModelRequest,
+    base: URL,
+    path: string,
+  ): Promise<{ readonly headers: Headers; readonly accessKeyId: string }> {
+    const credentials = await this.#parts.source.credentials();
+    const wire = wireHeadersOf({
+      ...lowercased(this.#parts.headers ?? {}),
+      "content-type": "application/json",
+      accept:
+        request.operation === "converse-stream"
+          ? "application/vnd.amazon.eventstream"
+          : "application/json",
+    });
+    const signature = signAwsRequest(
+      {
+        method: "POST",
+        host: base.host,
+        path,
+        headers: Object.fromEntries(wire),
+        body: request.body,
+        service: "bedrock",
+        region: this.#parts.region,
+        now: this.#clock.now(),
+      },
+      credentials,
+    );
+    for (const [name, value] of Object.entries(signature)) wire.set(name, value);
+    return { headers: wire, accessKeyId: credentials.accessKeyId };
   }
 }

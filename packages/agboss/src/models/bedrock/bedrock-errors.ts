@@ -45,10 +45,10 @@ export function errorOfException(type: string | undefined, payload: unknown): Be
 
 /** The error a non-2xx answer is: its type from the header, its message from the body. */
 export async function errorOfResponse(response: Response): Promise<BedrockError> {
-  // an error's body is read up to MOST_ERROR_BYTES: past it, it is no body
-  const bytes = await bytesWithin(response, MOST_ERROR_BYTES);
-  const body: unknown =
-    bytes === undefined ? undefined : parsedJson(new TextDecoder().decode(bytes));
+  // an error's body is read up to MOST_ERROR_BYTES: past it, none — which decodes to no text, so no JSON: no body
+  const body: unknown = parsedJson(
+    new TextDecoder().decode(await bytesWithin(response, MOST_ERROR_BYTES)),
+  );
   const header = response.headers.get("x-amzn-errortype");
   const type =
     header !== null && header !== ""

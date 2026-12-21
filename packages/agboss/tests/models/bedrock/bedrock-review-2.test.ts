@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { signAwsRequest } from "../../../src/cloud/aws-sigv4.js";
+import { AwsAuth } from "../../../src/cloud/auth-descriptors.js";
+import { secret } from "../../../src/environments/index.js";
 import { HumanMessage } from "../../../src/langchain-adapter/index.js";
+import { BedrockEmbeddingsHandler } from "../../../src/models/bedrock/bedrock-embeddings.js";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { BedrockError, errorOfResponse } from "../../../src/models/bedrock/bedrock-errors.js";
 import { MOST_ANSWER_BYTES, MOST_ERROR_BYTES } from "../../../src/models/bedrock/bedrock-errors.js";
@@ -27,6 +30,11 @@ import {
   converse,
   fakeConnection,
 } from "./bedrock.fixture.js";
+
+const KEYS_AUTH = AwsAuth.credentials({
+  accessKeyId: secret("AWS_ACCESS_KEY_ID"),
+  secretAccessKey: secret("AWS_SECRET_ACCESS_KEY"),
+});
 
 /** A body of `size` bytes, in chunks of a mebibyte. */
 function bodyOf(size: number): ReadableStream<Uint8Array> {
@@ -175,6 +183,23 @@ describe("#1618 review 2 (L1): answers read within a bound", () => {
     expect(error.message).toBe("the API answered 400");
     expect(small.message).toBe("bad");
     expect(MOST_ERROR_BYTES).toBe(1_048_576);
+  });
+
+  it("an embeddings answer past the bound fails the call, named by its dialect", async () => {
+    const { connection } = fakeConnection([
+      () => new Response(bodyOf(MOST_ANSWER_BYTES + 1), { status: 200 }),
+    ]);
+    const handler = new BedrockEmbeddingsHandler({ auth: KEYS_AUTH }, undefined, true);
+
+    await expect(
+      handler.embed({
+        model: "amazon.titan-embed-text-v2:0",
+        texts: ["a"],
+        connection: { ...connection, secrets: { accessKeyId: "K", secretAccessKey: "S" } },
+      }),
+    ).rejects.toThrow(
+      `bedrock-embeddings: the embeddings API answered more than ${String(MOST_ANSWER_BYTES)} bytes`,
+    );
   });
 
   it("a Converse answer past the bound fails the call, read no further", async () => {
