@@ -7,8 +7,8 @@ import { currentFrame } from "../flow/context/frame.js";
 export const shownOf = (data: unknown, scope: SummaryScope): unknown =>
   redactedFilesIn(summarisedForObservers(data, scope));
 
-/** No key: a value is shown with its kind, count and bytes and no digest. */
-export const NO_SUMMARY_KEY: SummaryScope = { key: undefined, tenantId: "" };
+/** The tenant of the step that is running, `""` outside a step: what a digest made at an observer's call is bound to (#1689). */
+export const currentTenantId = (): string => currentFrame()?.execution.tenant.tenantId ?? "";
 
 /**
  * The scope an observer's value is summarised under, read at the call (#1689): the application's summary key and the tenant of the
@@ -16,5 +16,5 @@ export const NO_SUMMARY_KEY: SummaryScope = { key: undefined, tenantId: "" };
  */
 export const observerScopeOf = (key: Buffer | undefined) => (): SummaryScope => ({
   key,
-  tenantId: currentFrame()?.execution.tenant.tenantId ?? "",
+  tenantId: currentTenantId(),
 });

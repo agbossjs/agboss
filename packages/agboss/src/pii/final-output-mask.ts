@@ -210,22 +210,24 @@ export async function storedStartLine(
   );
 }
 
-/** The classes of a graph with a `sensitive` field, once per graph's index. */
-const sensitiveClasses = new WeakMap<object, readonly DtoClass[]>();
-const summarisedClasses = new WeakMap<object, readonly DtoClass[]>();
+/** The classes of a graph with a `sensitive` field, and those that also have a summary field (#1689), once per graph's index. */
+const classesOfGraph = new WeakMap<
+  object,
+  { readonly sensitive: readonly DtoClass[]; readonly summarised: readonly DtoClass[] }
+>();
+
+const classesOf = (classes: readonly DtoClass[]) => ({
+  sensitive: classes.filter(hasSensitiveFields),
+  summarised: classes.filter((dto) => hasSensitiveFields(dto) || hasSummaryFields(dto)),
+});
 
 function sensitiveClassesOf(
   dtos: ReadonlyMap<string, DtoClass>,
   summary: SummaryScope | undefined,
 ): readonly DtoClass[] {
-  const cache = summary === undefined ? sensitiveClasses : summarisedClasses;
-  const known = cache.get(dtos);
-  if (known !== undefined) return known;
-  const found = [...dtos.values()].filter(
-    (dto) => hasSensitiveFields(dto) || (summary !== undefined && hasSummaryFields(dto)),
-  );
-  cache.set(dtos, found);
-  return found;
+  const known = classesOfGraph.get(dtos) ?? classesOf([...dtos.values()]);
+  classesOfGraph.set(dtos, known);
+  return summary === undefined ? known.sensitive : known.summarised;
 }
 
 /**

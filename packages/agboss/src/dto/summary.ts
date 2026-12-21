@@ -33,13 +33,9 @@ function summaryBelow(dto: DtoClass, seen: Set<DtoClass>): boolean {
 export const summarisedDto = (dto: DtoClass, value: unknown, scope: SummaryScope): unknown =>
   maskedDtoValue(dto, value, displayMask, undefined, scope);
 
-/** The class of a hydrated DTO (#1288): its prototype's `constructor`, when the prototype is marked as a DTO's. */
-function dtoClassOf(value: Record<string, unknown>): DtoClass | undefined {
-  if (!isDtoOrPlainObject(value)) return undefined;
-  const proto = Object.getPrototypeOf(value) as { constructor?: unknown } | null;
-  if (proto === null || proto === Object.prototype) return undefined;
-  return typeof proto.constructor === "function" ? (proto.constructor as DtoClass) : undefined;
-}
+/** The class of a value that is a hydrated DTO (#1288) or a plain object (`Object`): its prototype's `constructor`; none for a null prototype. */
+const dtoClassOf = (value: object): DtoClass | undefined =>
+  (Object.getPrototypeOf(value) as { readonly constructor?: DtoClass } | null)?.constructor;
 
 /** A hydrated DTO's entries and every other walkable object's, each walked: what an object holds may be a DTO of its own. */
 function walkedEntries(
@@ -48,12 +44,15 @@ function walkedEntries(
   seen: WeakSet<object>,
 ): Record<string, unknown> {
   seen.add(data);
-  return likeOriginal(
+  const walked = likeOriginal(
     data,
     Object.fromEntries(
       Object.entries(data).map(([key, item]) => [key, summarisedForObservers(item, scope, seen)]),
     ),
   );
+  // `seen` is the path from the top, not everything met: a value held twice (a diamond) is shown the same both times
+  seen.delete(data);
+  return walked;
 }
 
 /**
@@ -67,10 +66,15 @@ export function summarisedForObservers(
   scope: SummaryScope,
   seen = new WeakSet<object>(),
 ): unknown {
-  if (typeof data !== "object" || data === null || seen.has(data)) return data;
+  // a value on the path from the top is left as it is: a cycle ends here (`has` of a primitive is `false`)
+  if (seen.has(data as object)) return data;
   if (Array.isArray(data)) {
     seen.add(data);
-    return (data as readonly unknown[]).map((item) => summarisedForObservers(item, scope, seen));
+    const walked = (data as readonly unknown[]).map((item) =>
+      summarisedForObservers(item, scope, seen),
+    );
+    seen.delete(data);
+    return walked;
   }
   if (!isWalkable(data) || !isDtoOrPlainObject(data)) return data;
   const dto = dtoClassOf(data);

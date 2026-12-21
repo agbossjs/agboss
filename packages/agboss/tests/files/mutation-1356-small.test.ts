@@ -52,8 +52,12 @@ describe("#1356: what a history record says of a finish", () => {
   it("nothing while there is none, the finish's record and its stored output when there is", () => {
     const base = { start: "s", startInput: {}, contexts: {} };
 
-    expect(finishPartOf(deps, { ...base, finish: "", output: { a: 1 } } as never)).toEqual({});
-    expect(finishPartOf(deps, { ...base, finish: "f", output: { a: 1 } } as never)).toEqual({
+    expect(
+      finishPartOf(deps, { ...base, finish: "", output: { a: 1 } } as never, "default"),
+    ).toEqual({});
+    expect(
+      finishPartOf(deps, { ...base, finish: "f", output: { a: 1 } } as never, "default"),
+    ).toEqual({
       finish: { recordOf: "f" },
       output: { a: 1 },
     });

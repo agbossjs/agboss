@@ -42,10 +42,12 @@ const itemTypeOf = (field: FieldSpec): string | undefined => {
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return (value as readonly unknown[]).map(sorted);
   if (typeof value !== "object" || value === null) return value;
+  const fields = value as Readonly<Record<string, unknown>>;
+  // the default order of `sort` is by UTF-16 code unit, the same on every machine
   return Object.fromEntries(
-    Object.entries(value)
-      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, item]) => [key, sorted(item)]),
+    Object.keys(fields)
+      .sort()
+      .map((key) => [key, sorted(fields[key])]),
   );
 }
 

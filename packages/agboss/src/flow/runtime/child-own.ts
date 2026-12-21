@@ -1,7 +1,7 @@
 import type { EndedChildRecord } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import { carriedRecordsOf, type CarriedRecords } from "./carried-records.js";
-import { currentFrame } from "../context/frame.js";
+import { currentTenantId } from "../../pii/observed-value.js";
 import {
   maskedSensitiveValue,
   storedFieldMask,
@@ -117,5 +117,5 @@ export const maskedOwnOf = (
     { graph: child.records.graph, pii: child.stored?.pii },
     own,
     // a child belongs to its root's tenant: the step that records it runs in it
-    currentFrame()?.execution.tenant.tenantId ?? "",
+    currentTenantId(),
   );
