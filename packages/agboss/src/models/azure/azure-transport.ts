@@ -1,6 +1,7 @@
 import type { EntraTokenSource } from "../../cloud/azure-entra-auth.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { errorOfResponse } from "./azure-errors.js";
+import { ANSWER_BYTES_AT_MOST } from "../resilient-fetch.js";
+import { errorOfResponse, MOST_ANSWER_BYTES } from "./azure-errors.js";
 
 /**
  * The headers as the platform takes them. A value it refuses (a line break) would be quoted in its error: the
@@ -62,7 +63,7 @@ export class AzureTransport {
   ): Promise<{ response: Response; token: string | undefined }> {
     const { entra, apiKey } = this.parts;
     const token = entra === undefined ? undefined : await entra.token();
-    const response = await this.parts.fetch(url, {
+    const init: RequestInit & { readonly [ANSWER_BYTES_AT_MOST]: number } = {
       method: "POST",
       headers: wireHeadersOf({
         ...this.parts.headers,
@@ -74,7 +75,10 @@ export class AzureTransport {
       signal,
       // a key or a bearer goes where it was meant for, never on to another host
       redirect: "error",
-    });
+      // the provider's fetch reads an answer, or a refusal's text, no further than the driver will
+      [ANSWER_BYTES_AT_MOST]: MOST_ANSWER_BYTES,
+    };
+    const response = await this.parts.fetch(url, init);
     return { response, token };
   }
 }

@@ -19,15 +19,15 @@ export const apiVersionOf = (mode: AzureEndpointMode): string =>
 /**
  * The endpoint of a connection as the route's base (#1618): an `https:` URL (or `http:` to this machine), with no
  * query and no fragment — a route's own path and `api-version` are put after it, so either would change the URL a
- * key or a bearer is sent to.
+ * key or a bearer is sent to. The text is checked, not the parsed URL: a bare `?` or `#` parses to an empty query or
+ * fragment, yet stays in the URL's `href`.
  */
 function azureEndpointOf(text: string, setting: string): string {
-  const url = secureEndpointOf(text, setting);
-  if (url.search !== "" || url.hash !== "")
+  if (/[?#]/.test(text))
     throw new ConfigError.ModelProvider({
       message: `${setting} must have no query and no fragment`,
     });
-  return url.href;
+  return secureEndpointOf(text, setting).href;
 }
 
 /** The endpoint of a connection, checked as `azureEndpointOf` checks it and named by the connection's provider. */
