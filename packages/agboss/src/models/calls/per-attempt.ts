@@ -29,6 +29,11 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
  * timeout. A failure to make them (a credential service's outage, a `ModelProviderFailureError` that fails over)
  * ends the call with that error as it is: no attempt was made, so it is not retried and, outside a probe, the
  * breaker counts nothing; a half-open breaker's probe is settled as a failure (it cannot show the provider is back).
+ * A cancel while they are made (the caller's signal, or `app.cancel`) tells the breaker nothing, as a cancel during
+ * the send does. On a retry too: a failure to sign the second attempt ends the call with the credential's error
+ * (it fails over), and the breaker never hears of the failure that was to be retried (a 503 before it).
+ * Making them waits no longer than the credential service's own bounds (`metadataTimeout`, `exchangeTimeout` of
+ * the auth descriptor) — the attempt's room in the rate limit is held that long at most — or until the caller leaves.
  */
 export const HEADERS_PER_ATTEMPT = Symbol("the headers of each attempt");
 

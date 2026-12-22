@@ -145,7 +145,8 @@ export class CircuitBreaker {
   /** A change of state, told to the store's listener — which never fails the call that made it. */
   #told(transition: CircuitTransition): CircuitTransition {
     try {
-      (this.store.onTransition ?? ignored)(transition);
+      // called on its store, as a method: a listener of a class reads its own fields
+      (this.store.onTransition ?? ignored).call(this.store, transition);
     } catch {
       // a listener that throws is its own: the breaker's state is already written
     }

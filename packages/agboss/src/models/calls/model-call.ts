@@ -84,10 +84,16 @@ export interface AttemptCarrier<TAnswer> {
   readonly prepare?: ((signal: AbortSignal) => Promise<void>) | undefined;
 }
 
-/** A call that ended before an attempt was made: its carrier could not ready one (`cause`, thrown as it is). */
+/**
+ * A call that ended before an attempt was made: its carrier could not ready one (`cause`, thrown as it is), or the
+ * caller left while it was readied (`isCancelled`: its own signal or the execution's aborted).
+ */
 export class UnpreparedAttempt extends Error {
   // never shown: the runner throws its `cause`
-  constructor(override readonly cause: unknown) {
+  constructor(
+    override readonly cause: unknown,
+    readonly isCancelled: boolean,
+  ) {
     super();
   }
 }
@@ -170,11 +176,12 @@ export async function attemptOnce<TAnswer>(
     limits.gate === undefined
       ? FREE_PASS
       : await limits.gate.enter(ticketOf(caller, limits.gate.tenantWeight));
+  const callerSignal = callerSignalOf(caller);
   try {
-    await carrier.prepare?.(callerSignalOf(caller));
+    await carrier.prepare?.(callerSignal);
   } catch (error) {
     await pass.release(0);
-    throw new UnpreparedAttempt(error);
+    throw new UnpreparedAttempt(error, callerSignal.aborted);
   }
   let attempt: Attempt<TAnswer>;
   try {

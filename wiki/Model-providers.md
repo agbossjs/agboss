@@ -367,7 +367,8 @@ signature or keys rotated since — and what is signed is the request's headers 
 before the attempt's `timeout` starts, under the call's own signal: a slow credential service is never the model's
 timeout, and its outage fails the call over to the provider's `fallback` without counting against the breaker — but a
 half-open breaker's probe that could not be signed counts as a failed probe and opens it again: it cannot show the
-provider is back. The provider's fetch reads an answer up to 64 MiB and stops there; an
+provider is back. A cancel while signing tells the breaker nothing, as a cancel during the send does; the signing waits
+no longer than the credential service's own `metadataTimeout` / `exchangeTimeout`. The provider's fetch reads an answer up to 64 MiB and stops there; an
 error's body is read up to 1 MiB. The role needs
 `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
 `ListFoundationModels`.

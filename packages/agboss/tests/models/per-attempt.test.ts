@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
-import type { CircuitBreaker } from "../../src/models/circuit-breaker.js";
+import { CircuitBreaker } from "../../src/models/circuit-breaker.js";
 import { ModelFailure, RetryPolicy } from "../../src/models/index.js";
 import {
   ANSWER_BYTES_AT_MOST,
@@ -292,5 +292,75 @@ describe("#1618 review 3 (item 1): the caller's bound on what of an answer is re
 
     expect((await response.arrayBuffer()).byteLength).toBe(100_000);
     expect(pulled.bytes).toBe(100_000);
+  });
+});
+
+describe("#1618 review 4: a cancel, and a listener of a class", () => {
+  it("a caller who leaves while a half-open probe is signed tells the breaker nothing, as during the send", async () => {
+    const clock = new VirtualClock();
+    const provider = providerOf([() => new Response("down", { status: 503 })]);
+    const breaker = instanceCalls(clock, new InMemoryDatabase(), "instance-1").breakerOf(
+      "per-attempt-provider",
+      CircuitBreakerPolicy.fixed({
+        failureThreshold: 1,
+        failureWindow: minutes(10),
+        openDuration: seconds(60),
+      }),
+    );
+    const client = resilientFetch(
+      {
+        provider: "per-attempt-provider",
+        timeout: seconds(5),
+        maxStreamDuration: minutes(1),
+        breaker,
+        clock,
+      },
+      provider.send,
+    );
+    await client(
+      URL,
+      perAttempt(() => Promise.resolve(new Headers())),
+    );
+    await clock.advance(seconds(61));
+    const caller = new AbortController();
+    const reason = new Error("the caller left");
+
+    const call = client(URL, {
+      ...perAttempt(() => new Promise<Headers>(() => undefined)),
+      signal: caller.signal,
+    });
+    caller.abort(reason);
+
+    await expect(call).rejects.toBe(reason);
+    expect(await breaker.isOpen()).toBe(false);
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("the breaker's listener is called on its store: a listener of a class reads its own fields", async () => {
+    const clock = new VirtualClock();
+    const calls = instanceCalls(clock, new InMemoryDatabase(), "instance-1");
+    /** A store whose listener is a method: it reads its own field. */
+    class RecordingStore {
+      readonly rateLimits = calls.rateLimits;
+      readonly clock = clock;
+      readonly told: string[] = [];
+      onTransition(transition: { readonly from: string; readonly to: string }): void {
+        this.told.push(`${transition.from}→${transition.to}`);
+      }
+    }
+    const store = new RecordingStore();
+    const breaker = new CircuitBreaker(
+      "listened-provider",
+      CircuitBreakerPolicy.fixed({
+        failureThreshold: 1,
+        failureWindow: minutes(10),
+        openDuration: seconds(60),
+      }),
+      store,
+    );
+
+    await breaker.recordFailure();
+
+    expect(store.told).toEqual(["closed→open"]);
   });
 });
