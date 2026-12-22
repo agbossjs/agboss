@@ -68,14 +68,17 @@ export const RetryPolicy = {
   },
 };
 
-/** Whether a failure after `attempt` attempts (1 = the first) is tried again. */
+/**
+ * Whether a failure after `attempt` attempts (1 = the first) is tried again; one that is no `ModelFailure` (an
+ * error of no known kind) is in no `retryOn`, so it never is.
+ */
 export function isRetried(
   policy: RetryPolicy | undefined,
-  failure: ModelFailure,
+  failure: ModelFailure | undefined,
   attempt: number,
 ): boolean {
   if (policy === undefined) return false;
-  return attempt < policy.maxAttempts && policy.retryOn.includes(failure);
+  return attempt < policy.maxAttempts && policy.retryOn.some((each) => each === failure);
 }
 
 /** The longest wait the policy allows: a longer `Retry-After` ends the retries. */

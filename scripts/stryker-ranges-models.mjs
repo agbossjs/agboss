@@ -37,3 +37,24 @@ export function bedrockShard() {
     mutate: ["src/models/bedrock/*.ts"],
   };
 }
+
+/**
+ * #1745: a model call's attempts over HTTP — the attempt runner (retries, the 429's pause, the breaker told of each
+ * end), the circuit breaker, the provider's fetch (`resilientFetch`: the answer read under the attempt's timeout and
+ * within the caller's bound, a refusal of an input), one attempt under its gate and timer, and the headers made anew for
+ * each attempt (#1618: the per-attempt signing and the half-open probe it settles). A retry too many is a bill, a
+ * breaker that never opens is an outage passed on, a body read whole is memory: no mutant lives.
+ */
+export function modelCallsShard() {
+  return {
+    configFile: "vitest.mutation-model-calls.config.ts",
+    mutate: [
+      "src/models/calls/attempt-runner.ts",
+      "src/models/calls/model-call.ts",
+      "src/models/calls/per-attempt.ts",
+      "src/models/calls/input-refusal.ts",
+      "src/models/circuit-breaker.ts",
+      "src/models/resilient-fetch.ts",
+    ],
+  };
+}

@@ -35,7 +35,7 @@ export type Attempt<TAnswer> =
       readonly kind: "answered";
       readonly answer: TAnswer;
       readonly failure?: ModelFailure;
-      readonly retryAfter?: number;
+      readonly retryAfter?: number | undefined;
       /**
        * A streamed answer whose end is told to the breaker by its own body (#1005): a stream that
        * is cut after its text is no success, so the headers do not count as one.
@@ -47,19 +47,21 @@ export type Attempt<TAnswer> =
        * as a failure of the breaker, `request` — the request was wrong (a 400, a 422) — tells it
        * nothing. Neither is a success: a breaker never closes on an error answer.
        */
-      readonly refusal?: "provider" | "request";
+      readonly refusal?: "provider" | "request" | undefined;
     }
   | {
       readonly kind: "threw";
       readonly error: unknown;
-      /**
-       * The provider refused the request itself — a part it cannot take (#899): `error` is thrown as
-       * it is, not retried, and the breaker is not told: a client's input error is no failure of the
-       * provider.
-       */
-      readonly isRejected?: true;
       readonly failure?: ModelFailure;
       readonly retryAfter?: number;
+    }
+  | {
+      /**
+       * The provider refused the request itself — a part it cannot take (#899): `error` is thrown as it is, not
+       * retried, and the breaker is not told: a client's input error is no failure of the provider.
+       */
+      readonly kind: "rejected";
+      readonly error: unknown;
     };
 
 /** What carries a call's attempts: `fetch` for an HTTP provider, `complete()` for a transport. */
@@ -79,13 +81,14 @@ export interface AttemptCarrier<TAnswer> {
    * before it is timed: under the caller's own signal only, never the attempt's timeout. A failure ends the call
    * with that error as it is — no attempt was made, so nothing is retried (the runner settles a half-open probe).
    */
-  readonly prepare?: (signal: AbortSignal | undefined) => Promise<void>;
+  readonly prepare?: ((signal: AbortSignal) => Promise<void>) | undefined;
 }
 
 /** A call that ended before an attempt was made: its carrier could not ready one (`cause`, thrown as it is). */
 export class UnpreparedAttempt extends Error {
+  // never shown: the runner throws its `cause`
   constructor(override readonly cause: unknown) {
-    super("no attempt was made", { cause });
+    super();
   }
 }
 
@@ -130,12 +133,13 @@ export function ticketOf(
   };
 }
 
-/** The call's own signal and the current execution's (`app.cancel`), as one; none when there is neither. */
-function callerSignalOf(signal: AbortSignal | null | undefined): AbortSignal | undefined {
-  const signals = [signal ?? undefined, currentFrame()?.execution.signal].filter(
-    (each): each is AbortSignal => each !== undefined,
+/** The call's own signal and the current execution's (`app.cancel`), as one (with neither, one that never aborts). */
+function callerSignalOf(signal: AbortSignal | null | undefined): AbortSignal {
+  return AbortSignal.any(
+    [signal ?? undefined, currentFrame()?.execution.signal].filter(
+      (each): each is AbortSignal => each !== undefined,
+    ),
   );
-  return signals.length === 0 ? undefined : AbortSignal.any(signals);
 }
 
 /** The attempt under its timeout on the clock (and the caller's own signal). */

@@ -54,13 +54,9 @@ export const mostBytesOf = (init: RequestInit | undefined): number | undefined =
     ? (init as { readonly [ANSWER_BYTES_AT_MOST]: number })[ANSWER_BYTES_AT_MOST]
     : undefined;
 
-/** `promise`, or what `signal` aborted with, whichever comes first; `promise` alone without a signal. */
-const untilAbortedBy = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> =>
-  signal === undefined ? promise : untilAborted(promise, signal);
-
 /** The request of the next attempt, and how it is readied (made anew) when it makes its headers per attempt. */
 export interface AttemptRequest {
-  readonly prepare: ((caller: AbortSignal | undefined) => Promise<void>) | undefined;
+  readonly prepare: ((caller: AbortSignal) => Promise<void>) | undefined;
   readonly current: () => RequestInit | undefined;
 }
 
@@ -70,7 +66,7 @@ export function attemptRequestOf(init: RequestInit | undefined): AttemptRequest 
   let current: RequestInit = init;
   return {
     prepare: async (caller) => {
-      current = { ...init, headers: await untilAbortedBy(init[HEADERS_PER_ATTEMPT](), caller) };
+      current = { ...init, headers: await untilAborted(init[HEADERS_PER_ATTEMPT](), caller) };
     },
     current: () => current,
   };
