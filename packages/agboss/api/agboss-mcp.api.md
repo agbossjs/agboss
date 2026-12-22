@@ -116,6 +116,7 @@ export interface McpHttpListenerOptions {
     readonly onError?: (error: unknown, req: IncomingMessage) => void;
     readonly publicUrl?: string | (() => string);
     readonly sessionIdleTimeout?: Milliseconds;
+    readonly trustIncomingTraceContext?: boolean;
 }
 
 // @public

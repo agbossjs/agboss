@@ -14,6 +14,13 @@ export type McpCaller = (
   signal: AbortSignal,
 ) => Promise<unknown>;
 
+/** A tool as the server's `tools/list` gave it: what a dry run (#1708) makes an answer from and labels it with. */
+export interface McpListedTool {
+  readonly name: string;
+  readonly outputSchema?: unknown;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
+}
+
 /** Where a facade points: server name and the tool's name on that server. */
 export interface McpToolRef {
   readonly server: string;
@@ -59,7 +66,8 @@ export interface McpServerHandle<TServer extends string> {
   readonly tool: <TTool extends string, TInput extends Record<string, unknown>, TOutput>(
     definition: McpFacadeDefinition<TTool, TInput, TOutput>,
   ) => McpFacade<`${TServer}__${TTool}`, TInput, TOutput>;
-  readonly bind: (caller: McpCaller | undefined) => void;
+  /** Binds the connected server's caller and the tools it listed (`undefined` unbinds). */
+  readonly bind: (caller: McpCaller | undefined, tools?: readonly McpListedTool[]) => void;
 }
 
 const CallResultSchema = z.object({
@@ -107,11 +115,13 @@ export function mcpServer<TServer extends string>(
   options: McpServerHandleOptions = {},
 ): McpServerHandle<TServer> {
   let caller: McpCaller | undefined;
+  let listed: readonly McpListedTool[] = [];
   return {
     name,
     headers: options.headers ?? (() => Promise.resolve({})),
-    bind: (next) => {
+    bind: (next, tools = []) => {
       caller = next;
+      listed = tools;
     },
     tool: (definition) => {
       const facade = defineTool({
@@ -122,8 +132,19 @@ export function mcpServer<TServer extends string>(
         timeout: definition.timeout ?? options.timeout,
         run: async (input, ctx) => {
           if (caller === undefined) throw new McpError.Unavailable();
-          // #1620: a facade carries no effect class, so a dry run answers it from a mock or refuses it
-          const dry = await dryRunMcp(`${name}__${definition.tool}`, input);
+          // #1620: a facade carries no effect class, so a dry run answers it from a mock or the tool's outputSchema, else refuses it
+          const dry = await dryRunMcp(`${name}__${definition.tool}`, input, {
+            listed: listed.find((tool) => tool.name === definition.tool),
+            maxResultSize: ctx.maxResultSize,
+            // a synthesized answer goes through the check a live result does
+            check: (value) => {
+              const parsed = definition.output.safeParse(
+                mcpResultValue({ content: [], structuredContent: value }, definition.output),
+              );
+              if (!parsed.success) throw new McpError.Contract();
+              return parsed.data;
+            },
+          });
           if (dry !== undefined) return dry.value as never;
           const raw = await caller(definition.tool, input, ctx.signal);
           const parsed = definition.output.safeParse(mcpResultValue(raw, definition.output));

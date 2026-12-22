@@ -724,6 +724,14 @@ export interface ClusterOutage {
 }
 
 // @public
+export interface CodecBlocked {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly rows: readonly QueuedRootExecution[];
+}
+
+// @public
 export interface Compacted {
     readonly fromTurn: number;
     readonly memory: string;
@@ -1493,6 +1501,7 @@ export enum ExecutionStatus {
 // @public
 export interface ExecutionStepRecord {
     readonly decision?: string;
+    readonly decisions?: readonly DecisionRecord[];
     // (undocumented)
     readonly endedAt: string;
     readonly error?: ErrorRecord;
@@ -1710,7 +1719,9 @@ export interface GuardrailDecisionRecord {
     readonly guardrail: ComponentRecord;
     // (undocumented)
     readonly isBlocked: boolean;
-    readonly probability: number;
+    readonly isCallFailure?: true;
+    readonly media?: readonly MediaSentRecord[];
+    readonly probability?: number;
     // (undocumented)
     readonly side: GuardrailSide;
 }
@@ -1961,8 +1972,10 @@ export type JudgeMetrics = Readonly<Record<string, number | string | boolean>>;
 // @public
 export interface JudgeVerdictRecord {
     readonly attempt: number;
+    readonly isCallFailure?: true;
     // (undocumented)
     readonly judge: ComponentRecord;
+    readonly media?: readonly MediaSentRecord[];
     // (undocumented)
     readonly metrics?: JudgeMetrics;
     // (undocumented)
@@ -2012,6 +2025,7 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
     readonly previousToken?: number;
     // (undocumented)
     readonly reason: LeaseTakeoverReason;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -2050,6 +2064,17 @@ export function matchesSearch(record: ExecutionHistoryRecord, search: ExecutionH
 
 // @public
 export const MAX_STORED_JSON_DEPTH = 512;
+
+// @public
+export interface MediaSentRecord {
+    // (undocumented)
+    readonly caller: string;
+    // (undocumented)
+    readonly mediaType: string;
+    // (undocumented)
+    readonly model: string;
+    readonly provider?: string;
+}
 
 // @public
 export interface MeshOrigin {
@@ -2721,6 +2746,7 @@ export interface PausePollFields {
     readonly pollClaimedUntil?: Date;
     readonly pollClaimToken?: string;
     readonly pollConsecutiveFailures?: number;
+    readonly refusedCandidateIds?: readonly string[];
 }
 
 // @public
@@ -2772,6 +2798,7 @@ export interface PauseRecord extends PauseSite, PausePollFields {
     readonly step: string;
     readonly target: string;
     readonly toolCall?: PauseToolCallSummary;
+    readonly traceparent?: string;
     readonly trail: readonly PauseTrailEntry[];
 }
 
@@ -2953,6 +2980,7 @@ export enum PiiKeyPurpose {
     ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
     CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
     ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
+    FieldSummary = "agboss-field-summary-v1",
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
@@ -2992,6 +3020,7 @@ export interface PollSchedule {
     readonly externalRef?: string | undefined;
     readonly failures: number;
     readonly nextPollAt: Date;
+    readonly refusedCandidateId?: string | undefined;
 }
 
 // @public
@@ -3051,6 +3080,7 @@ export interface QueuedRootExecution {
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
+    readonly payloadCodec?: string | undefined;
     // (undocumented)
     readonly previousFingerprint?: string | undefined;
     readonly previousKeyDigest?: string | undefined;
@@ -3196,6 +3226,12 @@ export interface RewriteRow {
 export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap): unknown;
 
 // @public
+export interface RootClaimCodecs {
+    readonly giveUpBefore: Date;
+    readonly known: readonly string[];
+}
+
+// @public
 export interface RootClaimEligibility {
     readonly buildSequence: number;
     // (undocumented)
@@ -3222,7 +3258,8 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
@@ -3525,6 +3562,7 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     readonly site: HandOverSite;
     // (undocumented)
     readonly step: AuditEventStep;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -4016,7 +4054,7 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
 export const unrecordedEntriesOf: (entries: readonly LedgerEntry[], isNew: (ledgerId: string, madeAt: Date) => boolean) => readonly LedgerEntry[];
 
 // @public
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, Decided {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -4181,6 +4219,9 @@ export interface WrittenTree {
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "slot".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "reason".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "outdated".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "mediaType".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "model".
+// src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "caller".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "judge".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "passed".
 // src/flow/runtime/step-records.ts - (ae-undocumented) Missing documentation for "metrics".
@@ -4448,6 +4489,8 @@ export interface WrittenTree {
 // src/infrastructure/pause-transitions.ts - (ae-undocumented) Missing documentation for "notices".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "count".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "rows".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "queuedAt".
 // src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimedAt".
@@ -4550,21 +4593,21 @@ export interface WrittenTree {
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveInstances".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "rollout".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".

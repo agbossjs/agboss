@@ -17,11 +17,11 @@ import {
   withHoldPoints,
   type HeldOperationsReport,
 } from "../../../src/testing/faults/held-stores.js";
-import { HoldPhase, HoldPoints } from "../../../src/testing/faults/hold-points.js";
-import { OperationHistory, OperationPhase } from "../../../src/testing/faults/operation-history.js";
+import { HoldPhase, HoldPoints } from "../../../src/testing/holds/hold-points.js";
+import { OperationHistory, OperationPhase } from "../../../src/testing/holds/operation-history.js";
 import { PAUSE_METHODS } from "../../../src/testing/faults/a2a-points.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
-import { StoreOutageError, StoreOutageMode } from "../../../src/testing/faults/store-outage.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
+import { StoreOutageError, StoreOutageMode } from "../../../src/testing/holds/store-outage.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
 import { ExecutionRecordStatus } from "../../../src/infrastructure/execution-record.repository.js";
 import { seconds } from "../../../src/units/index.js";

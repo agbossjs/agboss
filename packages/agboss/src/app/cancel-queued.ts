@@ -12,7 +12,7 @@ import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { InterruptKind, STOPPED_STOP_REASON } from "./interrupt-requests.js";
 import type { ThreadKey } from "./live-runs.js";
 import { queuedTurnOf } from "./queued-record.js";
-import { openedQueuedPayload } from "./root-queue-payload.js";
+import { isUndecodable, openedQueuedPayload } from "./root-queue-payload.js";
 
 /**
  * `app.cancel` and `app.stop` of the roots that wait in the durable queue (#1614, ADR-0045). A root nobody claimed has run no
@@ -54,10 +54,18 @@ const contextOf = (command: CancelCommand): StatusContext => ({
 });
 
 /** The input of a withdrawn row's start, for the task line of a record the ingress never wrote; empty when the payload cannot be read. */
-function inputOf(deps: AppDeps, row: QueuedRootExecution): unknown {
-  const opened =
-    row.payload === null ? undefined : openedQueuedPayload(deps.steering.seal, row, row.payload);
-  return opened?.input ?? {};
+async function inputOf(deps: AppDeps, row: QueuedRootExecution): Promise<unknown> {
+  try {
+    const opened =
+      row.payload === null
+        ? undefined
+        : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
+    return opened?.input ?? {};
+  } catch (error) {
+    // a codec this build has no decoder for: the cancel needs no input, only the task line of a record does
+    if (isUndecodable(error)) return {};
+    throw error;
+  }
 }
 
 /**
@@ -83,7 +91,7 @@ export async function endedRecord(
     threadId: row.threadId,
     ownerId: row.ownerId,
   });
-  const queued = await queuedTurnOf(deps, { ...row, input: inputOf(deps, row) });
+  const queued = await queuedTurnOf(deps, { ...row, input: await inputOf(deps, row) });
   await deps.turns.appendIfRunAbsent({ ...queued, ...outcome }, context);
 }
 

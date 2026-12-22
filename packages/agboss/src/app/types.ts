@@ -17,7 +17,7 @@ import type { TenantValues } from "../flow/context/context-values.js";
 import type { PauseActor, PauseToolCallSummary } from "../channels/pause-contexts.js";
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
-import type { ExecutionStreamEvent } from "../run/types.js";
+import type { ExecutionStreamEvent, TraceCallOptions } from "../run/types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
@@ -60,7 +60,7 @@ export enum ExecutionStatus {
 }
 
 /** What every leg of an execution takes, `execute` and `resume` alike. */
-export interface CallOptions {
+export interface CallOptions extends TraceCallOptions {
   /** Stops the run, like `app.cancel(threadId)`. */
   readonly signal?: AbortSignal | undefined;
   /**

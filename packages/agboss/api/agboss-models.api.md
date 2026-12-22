@@ -29,6 +29,78 @@ export interface AnthropicDriverOptions {
 }
 
 // @public
+export type AwsAuth = ({
+    readonly kind: "iam";
+    readonly roleArn?: TextSetting;
+    readonly externalId?: TextSetting;
+    readonly roleSessionName?: TextSetting;
+} & MetadataTimeoutOption & ExchangeTimeoutOption) | {
+    readonly kind: "credentials";
+    readonly accessKeyId: SecretRef;
+    readonly secretAccessKey: SecretRef;
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
+};
+
+// @public (undocumented)
+export const AwsAuth: {
+    iam: (options?: AwsIamOptions) => AwsAuth;
+    credentials: (options: AwsCredentialsOptions) => AwsAuth;
+};
+
+// @public
+export interface AwsCredentialsOptions {
+    // (undocumented)
+    readonly accessKeyId: SecretRef;
+    // (undocumented)
+    readonly secretAccessKey: SecretRef;
+    // (undocumented)
+    readonly sessionToken?: SecretRef | OptionalSecretRef;
+}
+
+// @public
+export interface AwsIamOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
+    // (undocumented)
+    readonly externalId?: TextSetting;
+    // (undocumented)
+    readonly roleArn?: TextSetting;
+    // (undocumented)
+    readonly roleSessionName?: TextSetting;
+}
+
+// @public
+export type AzureAuth = {
+    readonly kind: "api-key";
+    readonly apiKey: SecretRef;
+} | ({
+    readonly kind: "entra-id";
+    readonly clientId?: TextSetting;
+    readonly tenantId?: TextSetting;
+    readonly clientSecret?: SecretRef;
+    readonly scope?: TextSetting;
+    readonly authorityHost?: TextSetting;
+} & MetadataTimeoutOption & ExchangeTimeoutOption);
+
+// @public (undocumented)
+export const AzureAuth: {
+    apiKey: (apiKey: SecretRef) => AzureAuth;
+    entraId: (options?: AzureEntraOptions) => AzureAuth;
+};
+
+// @public
+export interface AzureEntraOptions extends MetadataTimeoutOption, ExchangeTimeoutOption {
+    // (undocumented)
+    readonly authorityHost?: TextSetting;
+    // (undocumented)
+    readonly clientId?: TextSetting;
+    // (undocumented)
+    readonly clientSecret?: SecretRef;
+    // (undocumented)
+    readonly scope?: TextSetting;
+    // (undocumented)
+    readonly tenantId?: TextSetting;
+}
+
+// @public
 export enum Backoff {
     // (undocumented)
     Exponential = "exponential",
@@ -197,6 +269,11 @@ export type EmbeddingTask = "query" | "document";
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 // @public
+export interface ExchangeTimeoutOption {
+    readonly exchangeTimeout?: Milliseconds;
+}
+
+// @public
 export interface ExponentialCircuitBreakerOptions {
     // (undocumented)
     readonly failureThreshold: number;
@@ -250,6 +327,40 @@ export interface FixedRetryOptions {
 }
 
 // @public
+export type GcpAuth = ({
+    readonly kind: "service-account";
+    readonly credentials: SecretRef;
+    readonly tokenUrl?: TextSetting;
+    readonly scopes?: readonly string[];
+} & ExchangeTimeoutOption) | ({
+    readonly kind: "workload-identity";
+    readonly serviceAccountEmail?: TextSetting;
+    readonly scopes?: readonly string[];
+} & MetadataTimeoutOption);
+
+// @public (undocumented)
+export const GcpAuth: {
+    serviceAccount: (credentials: SecretRef, options?: GcpServiceAccountOptions) => GcpAuth;
+    workloadIdentity: (options?: GcpWorkloadIdentityOptions) => GcpAuth;
+};
+
+// @public
+export interface GcpServiceAccountOptions extends ExchangeTimeoutOption {
+    // (undocumented)
+    readonly scopes?: readonly string[];
+    // (undocumented)
+    readonly tokenUrl?: TextSetting;
+}
+
+// @public
+export interface GcpWorkloadIdentityOptions extends MetadataTimeoutOption {
+    // (undocumented)
+    readonly scopes?: readonly string[];
+    // (undocumented)
+    readonly serviceAccountEmail?: TextSetting;
+}
+
+// @public
 export function GeminiDriver(options: GeminiDriverOptions): ChatModelDriver;
 
 // @public
@@ -287,6 +398,11 @@ export type MaxTokens = number;
 export interface MessageErrorOptions extends AGBossErrorOptions {
     // (undocumented)
     readonly message: string;
+}
+
+// @public
+export interface MetadataTimeoutOption {
+    readonly metadataTimeout?: Milliseconds;
 }
 
 // @public
@@ -1106,6 +1222,24 @@ export interface WireTool {
 
 // Warnings were encountered during analysis:
 //
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "roleArn".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "externalId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "roleSessionName".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "accessKeyId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "secretAccessKey".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "sessionToken".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "clientId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "clientSecret".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "scope".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "authorityHost".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "tokenUrl".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "scopes".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "serviceAccountEmail".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "scopes".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "AwsAuth".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "AzureAuth".
+// src/cloud/auth-descriptors.ts - (ae-undocumented) Missing documentation for "GcpAuth".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "model".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "temperature".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "reasoning".

@@ -1,8 +1,8 @@
 import { ProxyState } from "../database-proxy.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
-import { OperationPhase } from "../operation-history.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import {
   endedOn,
   eventsOf,

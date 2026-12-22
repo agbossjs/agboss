@@ -420,7 +420,7 @@ describe("#1519: the service over a gateway, and the priced call", () => {
   const gateway = (extra: Partial<ModelGateway> = {}): ModelGateway =>
     ({ chatModel: () => undefined, routeTo: () => undefined, ...extra }) as never;
 
-  it("a gateway that does not embed gives no service; one without a batch size, 100", () => {
+  it("a gateway that does not embed gives no service; one without a batch size, none (#1732)", () => {
     expect(embeddingServiceOf([OpenAiEmbeddingsProvider], gateway(), asDeclared)).toBeUndefined();
     expect(embeddingServicesOf([OpenAiEmbeddingsProvider], gateway(), asDeclared)).toStrictEqual(
       {},
@@ -432,9 +432,9 @@ describe("#1519: the service over a gateway, and the priced call", () => {
         asDeclared,
       ),
     );
-    expect(service.batchSize({ model: "m", modelProvider: "openai-embeddings-provider" })).toBe(
-      100,
-    );
+    expect(
+      service.batchSize({ model: "m", modelProvider: "openai-embeddings-provider" }),
+    ).toBeUndefined();
     expect(service.target("m", OpenAiEmbeddingsProvider)).toStrictEqual({
       model: "m",
       modelProvider: "openai-embeddings-provider",

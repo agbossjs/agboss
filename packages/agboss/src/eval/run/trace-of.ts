@@ -90,7 +90,8 @@ function stepOf(record: ExecutionStepRecord, calls: readonly ToolCallRecord[]): 
       guardrail: decision.guardrail.name,
       side: decision.side,
       isBlocked: decision.isBlocked,
-      probability: decision.probability,
+      ...(decision.probability === undefined ? {} : { probability: decision.probability }),
+      ...(decision.isCallFailure === true ? { isCallFailure: true as const } : {}),
     })),
     judgeVerdicts: record.judgeVerdicts.map((verdict) => ({
       judge: verdict.judge.name,
@@ -98,6 +99,7 @@ function stepOf(record: ExecutionStepRecord, calls: readonly ToolCallRecord[]): 
       passed: verdict.passed,
       ...(verdict.reason === undefined ? {} : { reason: verdict.reason }),
       ...(verdict.metrics === undefined ? {} : { metrics: verdict.metrics }),
+      ...(verdict.isCallFailure === true ? { isCallFailure: true as const } : {}),
     })),
     spentUsd: record.spend.totalUsd,
     startedAt: new Date(record.startedAt),

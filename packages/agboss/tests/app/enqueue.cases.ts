@@ -552,7 +552,7 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     const site = siteOf(queued.executionId, row);
 
     const keys = variant.sealKey === undefined ? undefined : { key: variant.sealKey };
-    const opened = openedQueuedPayload(keys, site, stored);
+    const opened = await openedQueuedPayload(keys, site, stored);
 
     if (variant.sealKey === undefined) expect(stored.startsWith("{")).toBe(true);
     else {
@@ -567,12 +567,18 @@ export function enqueueCases(test: TestAPI<WorkflowFixtures>, variant: EnqueueVa
     // bound to its row: moved to another execution it does not open
     if (variant.sealKey !== undefined) {
       expect(
-        openedQueuedPayload(keys, { ...site, executionId: "another" }, stored),
+        await openedQueuedPayload(keys, { ...site, executionId: "another" }, stored),
       ).toBeUndefined();
-      expect(openedQueuedPayload(keys, { ...site, tenantId: "other" }, stored)).toBeUndefined();
-      expect(openedQueuedPayload({ key: "wrong" }, site, stored)).toBeUndefined();
-      expect(openedQueuedPayload(keys, { ...site, threadId: "another" }, stored)).toBeUndefined();
-      expect(openedQueuedPayload(keys, { ...site, ownerId: "another" }, stored)).toBeUndefined();
+      expect(
+        await openedQueuedPayload(keys, { ...site, tenantId: "other" }, stored),
+      ).toBeUndefined();
+      expect(await openedQueuedPayload({ key: "wrong" }, site, stored)).toBeUndefined();
+      expect(
+        await openedQueuedPayload(keys, { ...site, threadId: "another" }, stored),
+      ).toBeUndefined();
+      expect(
+        await openedQueuedPayload(keys, { ...site, ownerId: "another" }, stored),
+      ).toBeUndefined();
     }
   });
 }

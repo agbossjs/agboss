@@ -1,5 +1,5 @@
 import { Injectable } from "../../../components/decorators.js";
-import { HoldPhase, processHoldPoints } from "../hold-points.js";
+import { HoldPhase, processHoldPoints } from "../../holds/hold-points.js";
 import type { FromPod, GatewayCall, PodEvent } from "../pod-protocol.js";
 
 /**

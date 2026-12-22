@@ -425,3 +425,35 @@ compression, or with another built-in codec, still read — switching codecs str
 in `additionalDecoders`, else the row is `StoreError.UnknownCompressionCodec`. A payload that would expand past
 `maxDecompressedBytes` (32 MB) is refused (`StoreError.PayloadTooLarge`) without being held whole. The scope a node reads is never
 compressed or summarised: only what the store keeps is smaller.
+
+The same codec compresses the payload of a root queued with `app.enqueue` (`root_execution_queue.payload`: the input and the
+contexts), before it is sealed and expanded after it is opened, so a worker runs exactly the input that was queued. A payload under
+`minBytes` is stored as it was before. An enqueue whose payload is past the compressor's `maxDecompressedBytes` is refused up front (`StoreError.PayloadTooLarge`, nothing
+queued); a row past it that an older build wrote ends its root `failed`, recorded, and is not claimed again.
+
+A row whose codec no worker has a decoder for does not spin a worker. The row keeps the codec id beside the payload, in the clear
+(`root_execution_queue.payload_codec`), and the claim skips a row whose codec the claiming worker does not read — and the later rows of
+its thread, which wait behind it: a thread never runs out of order past an unread row. Every look that passes over such a row logs
+`root-queue.codec-skipped` (its codec, how long it has waited) and the gauge `agboss.instance.roots.codec_skipped` counts them; a worker
+that knows the codec (a newer build in a rolling deployment, or one that lists it in `additionalDecoders`) claims the row. After
+`@DatabaseStorage({ unknownCodecWait })` (default ten minutes: twenty claim timeouts) the row is claimed by any worker and its root
+ends `failed` with `queue.codec-unknown` (`StoreError.QueueCodecUnknown`). A store of your own that keeps no `payloadCodec` is met at
+the claim instead: the worker puts the row back until the same instant, but cannot hold the thread behind it.
+
+A profile may set the codec per environment, in TypeScript (a codec is code; a `.config.yaml` refuses it): `dev` stays plain
+readable JSON, `prod` compresses.
+
+```ts no-check: @agboss/postgres is a package of agbossjs/postgres, not installed in this repository
+import { Compression, defineConfig } from "@agboss/core";
+
+// src/config/prod.config.ts
+export default defineConfig({
+  databaseStorages: {
+    "app-database-storage": {
+      compression: Compression.zstd(),
+      additionalDecoders: [Compression.gzip()], // the codec the declaration used to name, so its rows still read
+    },
+  },
+});
+// src/config/dev.config.ts: `compression: Compression.none()` switches the declared compression off
+```
