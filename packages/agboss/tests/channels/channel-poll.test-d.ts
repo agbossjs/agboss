@@ -33,6 +33,8 @@ describe("#1492: the options and the ask of a poll", () => {
       | "expiresAt"
       | "attempt"
       | "lastPolledAt"
+      | "refusedCandidateIds"
+      | "lastRefusedCandidateId"
       | "signal"
     >();
     expectTypeOf<ChannelPollAsk<unknown>["attempt"]>().toEqualTypeOf<number>();

@@ -1,9 +1,8 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { NO_PROVIDER } from "./no-provider.js";
 import { isFiniteNumber } from "../graph/count-limit.js";
-import { checkedPrice } from "../models/cost.js";
+import { checkedPrice, type ModelPrice } from "../models/cost.js";
 import type { ResolvedModelSettings } from "../config/types.js";
-import type { ModelPrice } from "../models/cost.js";
 import { usd, type Usd } from "../units/index.js";
 import { fallbackMarkOf } from "./fallback-mark.js";
 import { assertHourPrice, oneHourWritesOf } from "./one-hour-writes.js";
@@ -12,6 +11,7 @@ import { CostSource } from "./cost-source.js";
 import { servedByOf } from "./served-by.js";
 import { tellUsage } from "./usage-listener.js";
 import type { LedgerKey, LedgerMark } from "./ledger-mark.js";
+import type { Decided } from "./feature-answer.js";
 
 /** Anything a chat model returns that may carry token usage (AIMessage, AIMessageChunk). */
 export interface UsageCarrier {
@@ -42,7 +42,7 @@ export interface TokenUsage {
 }
 
 /** One model call: who made it, on which model, what it cost. */
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, Decided {
   readonly caller: string;
   readonly model: string;
   readonly costUsd: Usd;

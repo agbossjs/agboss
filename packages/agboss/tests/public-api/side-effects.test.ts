@@ -141,6 +141,9 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * each under the line limits.
  * 1,920 with #1611 and #1703 both in main (the root loads 1,911): each line above was measured on its own branch; together
  * they load the modules of both, nothing new.
+ * 1,920 at #1618, over main's two above (the root loads 1,911 here, main's 1,910 and one more): the cloud auth
+ * descriptors — `AwsAuth`, `AzureAuth`, `GcpAuth`, root values by contract, one module of type-only imports; the drivers
+ * and the credential sources load on first use. CI counts a few modules more than a local run; the step leaves room.
  */
 const MODULE_BUDGET = 1_920;
 
@@ -180,6 +183,22 @@ describe("the root entry has no side effects (#195)", () => {
     expect(root.loaded.length).toBeLessThan(MODULE_BUDGET);
     expect(root.loaded.filter((url) => CLI_ONLY.test(url))).toEqual([]);
     expect(root.loaded.filter((url) => url.endsWith("/dist/internal.js"))).toEqual([]);
+  });
+
+  it("#1618: loads the cloud auth descriptors only — no signer, no credential chain, no token source, no Bedrock or Azure wire", async () => {
+    const root = await importInFreshProcess(fileURLToPath(new URL("index.js", dist)));
+
+    const cloud = root.loaded.filter((url) =>
+      /\/dist\/(?:cloud|models\/(?:bedrock|azure))\//.test(url),
+    );
+    expect(cloud.map((url) => url.split("/dist/")[1])).toEqual(
+      expect.not.arrayContaining([
+        expect.stringMatching(
+          /aws-sigv4|aws-credentials|aws-event-stream|azure-entra|gcp-auth|-handler|-chat-model|-transport|-wire|-embeddings\.js/,
+        ),
+      ]),
+    );
+    expect(root.reads).toEqual([]);
   });
 
   it("the probe sees modules and env reads: agboss/mcp loads the MCP SDK", async () => {

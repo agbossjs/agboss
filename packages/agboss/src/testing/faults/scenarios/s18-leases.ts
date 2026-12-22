@@ -1,6 +1,6 @@
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { a2aCall, type A2AAnswer } from "./a2a-kit.js";
 import { eventsOf, holdStore, release } from "./kit.js";
 

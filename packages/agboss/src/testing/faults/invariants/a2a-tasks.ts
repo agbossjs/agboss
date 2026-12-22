@@ -5,8 +5,8 @@ import {
   isTerminalA2ATaskState,
 } from "../../../infrastructure/a2a-task.repository.js";
 import type { FaultRun, PodEventFact } from "../facts.js";
-import { compareAt, type HistoryOperation } from "../operation-history.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { compareAt, type HistoryOperation } from "../../holds/operation-history.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { canceledViolations, effectsOf, factsOf, outputOf } from "./a2a-cancels.js";
 import { FaultInvariant, violation, type FaultViolation } from "./violations.js";
 
