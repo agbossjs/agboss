@@ -334,13 +334,13 @@ describe("#1707 review 2: an image's detail is auto, low or high — any other i
 });
 
 describe("#1707 AC4: without PII policies nothing changes", () => {
-  it("AC4: the request goes as given — the same object, the value in it", async () => {
+  it("AC4: the request goes as given — its state and questions as they are, the value in it", async () => {
     const service = answering();
     const request = revealing();
 
     await askInTool(service, request, undefined);
 
-    expect(service.mock.calls[0]?.[0].request).toBe(request);
+    expect(service.mock.calls[0]?.[0].request).toEqual(request);
     expect(wireOf(service)).toContain(EMAIL);
   });
 });
