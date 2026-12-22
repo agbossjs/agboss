@@ -18,6 +18,12 @@ export default defineConfig({
       "tests/application/hold-notices.test.ts",
       "tests/application/hold-policy-look.test.ts",
       "tests/flow/analyse/hold-policy-rules.test.ts",
+      "tests/application/hold-policy-ask.test.ts",
+      "tests/flow/runtime/missing-input-{pause,answer,visit,epoch}.test.ts",
+      // #1571 end to end: the one pause, its answer, the poll, an expired ask and the lift's new epoch
+      "tests/app/missing-input-ask.test.ts",
+      "tests/app/hold-policy-ask-assembly.test.ts",
+      "tests/channels/pause-step-interrupts.test.ts",
     ],
   },
 });
