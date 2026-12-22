@@ -203,6 +203,18 @@ export const SHARDS = {
       "src/rag/metered-retrieval.ts",
     ],
   },
+  // #1703: decision feature sets — what a feature's version is made of, the set's, a pick, the xor of questions and features,
+  // the answers kept with their versions, a workflow's sets checked: a mutant no test kills is a changed feature that keeps
+  // its version (a stale build or recording taken as current) or a version that moves with a group; the cassette's check
+  // of what changed since it was recorded (vcr-feature-check) is in it
+  features: {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/llm/features/*.ts",
+      "src/components/feature-sets.ts",
+      "src/testing/vcr-feature-check.ts",
+    ],
+  },
   // #1623: the $0 path fuzzer — the seeded generator, the DTO values, the regex sampler, the path's orders and drivers,
   // the edges it reads, the undo checks: a mutant no test kills is a search that passes what it never explored
   fuzz: {

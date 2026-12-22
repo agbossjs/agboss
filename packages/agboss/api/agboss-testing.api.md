@@ -241,6 +241,7 @@ export type CardRef<TTarget extends Class> = TTarget | SimulatedCard<InstanceTyp
 
 // @public
 export enum CassetteChange {
+    Feature = "feature",
     Prompt = "prompt",
     Removed = "removed",
     Schema = "schema"
@@ -1388,6 +1389,7 @@ export class StaleCassetteError extends TestFailure {
     // (undocumented)
     readonly code: typeof StaleCassetteError.code;
     readonly component: string;
+    readonly features?: readonly string[];
     readonly file: string;
     // (undocumented)
     name: string;
@@ -1402,6 +1404,7 @@ export interface StaleCassetteErrorOptions {
     readonly changes: readonly CassetteChange[];
     // (undocumented)
     readonly component: string;
+    readonly features?: readonly string[];
     // (undocumented)
     readonly file: string;
 }

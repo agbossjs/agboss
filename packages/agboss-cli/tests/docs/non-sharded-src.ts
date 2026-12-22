@@ -124,6 +124,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/operator-option-specs.ts",
       "src/cli/executions-commands.ts",
       "src/cli/health-commands.ts",
+      "src/cli/features-commands.ts",
       "src/cli/db-commands.ts",
       "src/cli/executions-write-commands.ts",
       "src/cli/threads-commands.ts",
@@ -339,6 +340,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/cli-codes-source.ts",
       "src/cli/cli-codes-supply-chain.ts",
       "src/cli/cli-codes-log.ts",
+      "src/cli/cli-codes-features.ts",
     ],
   ),
   ...reviewed(
