@@ -19,6 +19,8 @@ export default defineConfig({
       "tests/infrastructure/store-conformance.sqlite.test.ts",
       "tests/graph/agent-loop/steer-delivery.test.ts",
       "tests/app/steer*.test.ts",
+      // #1614: steer with `unpause` on an Ingress instance
+      "tests/app/ingress-controls.test.ts",
     ],
   },
 });

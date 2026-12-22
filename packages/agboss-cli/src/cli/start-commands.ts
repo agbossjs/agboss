@@ -40,9 +40,9 @@ export const START_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     category: "Runtime & Operations",
     summary: "one execution of a start (or --pause resume), the reply to stdout",
     description:
-      "Runs one execution of a start with a text task or a JSON input checked against the start's input field by field, or resumes a pending pause directly with --pause and --decision or --reply (plus --answered-by for channel pauses or --owner for owned threads). When the application uses default in-memory stores, threads and pending pauses persist across invocations in .agboss/cli.sqlite unless --ephemeral is given. Without a terminal, under --json, or with --non-interactive, a pausing workflow exits 0 at once with a structured paused result and its pending pause ids instead of prompting. Calls the application's models and spends; the cost of the run is printed on stderr.",
+      "Runs one execution of a start with a text task or a JSON input checked against the start's input field by field, or resumes a pending pause directly with --pause and --decision or --reply (plus --answered-by for channel pauses or --owner for owned threads). When the application uses default in-memory stores, threads and pending pauses persist across invocations in .agboss/cli.sqlite unless --ephemeral is given. Without a terminal, under --json, or with --non-interactive, a pausing workflow exits 0 at once with a structured paused result and its pending pause ids instead of prompting. With --enqueue the run is not made here: the root is queued (an ingress instance of the application) and the command exits 0 at once with its executionId, threadId and status queued; a worker (agboss dev with the worker role, or any instance of the application with the role worker or all on the same stores) claims and runs it. With --dry-run the run is simulated: its reads and model calls are live, none of its writes happens and the result lists each one that was intercepted. Calls the application's models and spends; the cost of the run is printed on stderr.",
     usage:
-      'agboss run [--start <name>] ("<task>" | --input <json> | --input-file <file>) [--thread <id>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId>] [--non-interactive] [--ephemeral] [--profile <list>] [--application <path>] | agboss run --pause <pauseId> (--decision <json> | --reply <text>) [--tenant <id|json>] [--execution <json>] [--answered-by <actor> | --owner <ownerId>] [--non-interactive] [--ephemeral] [--profile <list>] [--application <path>]',
+      'agboss run [--start <name>] ("<task>" | --input <json> | --input-file <file>) [--thread <id>] [--tenant <id|json>] [--execution <json>] [--owner <ownerId>] [--dry-run [--strict-dry-run] [--auto-approve] [--mock-tool <name=json|@file>...] [--mock-action <name=json|@file>...] [--mock-a2a <agent[.op]=json|@file>...] [--mock-mcp <server__tool=json|@file>...]] [--non-interactive] [--enqueue] [--ephemeral] [--profile <list>] [--application <path>] | agboss run --pause <pauseId> (--decision <json> | --reply <text>) [--tenant <id|json>] [--execution <json>] [--answered-by <actor> | --owner <ownerId>] [--non-interactive] [--ephemeral] [--profile <list>] [--application <path>]',
     positionals: "<task…> (a start taking WorkflowStartTextDto)",
     options: [
       START,
@@ -64,6 +64,46 @@ export const START_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "non-interactive",
         "never prompt in the terminal when a workflow pauses; exit 0 with the paused result",
       ),
+      flag(
+        "enqueue",
+        "queue the run for a worker (agboss dev --role worker) and exit at once with its executionId, threadId and status queued; runs nothing here",
+      ),
+      flag(
+        "dry-run",
+        "simulate the run: live reads and models, no write — every write is answered and listed in the result's simulation",
+      ),
+      flag(
+        "strict-dry-run",
+        "with --dry-run: a write nothing answers fails the run (simulation.unstubbed-write)",
+      ),
+      flag(
+        "auto-approve",
+        "with --dry-run: answer every tool approval approved instead of pausing",
+      ),
+      text(
+        "mock-tool",
+        "<name=json|@file>",
+        "with --dry-run: the answer of a write tool (repeatable)",
+        { multiple: true },
+      ),
+      text(
+        "mock-action",
+        "<name=json|@file>",
+        "with --dry-run: the answer of a write action (repeatable)",
+        { multiple: true },
+      ),
+      text(
+        "mock-a2a",
+        "<agent[.op]=json|@file>",
+        "with --dry-run: the answer of an A2A agent's write (repeatable)",
+        { multiple: true },
+      ),
+      text(
+        "mock-mcp",
+        "<server__tool=json|@file>",
+        "with --dry-run: the answer of an MCP server's write tool (repeatable)",
+        { multiple: true },
+      ),
       APPLICATION,
       THREAD,
       ...RUN_CONTEXT_OPTIONS,
@@ -72,6 +112,14 @@ export const START_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     examples: [
       { command: 'agboss run "Where is order 7?" --json' },
       { command: 'agboss run --start refund-workflow-start --input \'{"orderId":"7"}\' --json' },
+      {
+        command: 'agboss run --enqueue --input \'{"query":"hello"}\' --json',
+        description: "queue a run for a worker and return at once",
+      },
+      {
+        command: 'agboss run "Refund order 7" --dry-run --auto-approve --json',
+        description: "simulate it: nothing is written or sent",
+      },
       {
         command: "agboss run --pause pause-1 --decision '{\"approved\":true}' --json",
         description: "resume a paused execution across CLI invocations",

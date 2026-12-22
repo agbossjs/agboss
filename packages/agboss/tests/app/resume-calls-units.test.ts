@@ -1,0 +1,63 @@
+/**
+ * #1614 AC3: `app.resume` is the first phase and then the tree moved as the thread's owner: the owner the thread was
+ * created with goes on to the move with the call's own options.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { resumeOf } from "../../src/app/resume-calls.js";
+
+const pause = { pauseId: "p-1", threadId: "th-1", rootExecutionId: "r-1", tenantId: "acme" };
+const answer = { pause, answer: "recorded" };
+
+vi.mock("../../src/app/pause-respondent.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/pause-respondent.js")>()),
+  pauseOf: vi.fn(() => Promise.resolve(pause)),
+}));
+vi.mock("../../src/app/external-pause.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/external-pause.js")>()),
+  assertNotExternallyPaused: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("../../src/app/resume.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/resume.js")>()),
+  recordAnswer: vi.fn(() => Promise.resolve(answer)),
+}));
+
+describe("#1614 AC3: app.resume", () => {
+  it("AC3: moves the tree with the call's options and the thread's owner", async () => {
+    const output = { status: "finished" };
+    const parts = {
+      admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
+      accepting: () => undefined,
+      pauses: {},
+      leases: {},
+      ownerOf: vi.fn(() => Promise.resolve("owner-1")),
+      moves: { resumed: vi.fn(() => Promise.resolve(output)) },
+    };
+
+    const done = await resumeOf(parts as never)(
+      { pauseId: "p-1", decision: { approved: true } },
+      { tenantId: "acme", ownerId: "someone-else" },
+    );
+
+    expect(done).toBe(output);
+    expect(parts.ownerOf).toHaveBeenCalledWith("acme", "th-1");
+    expect(parts.moves.resumed).toHaveBeenCalledWith(answer, {
+      tenantId: "acme",
+      ownerId: "owner-1",
+    });
+  });
+
+  it("AC3: with no options at all the tree is moved as the thread's owner", async () => {
+    const parts = {
+      admit: (_request: unknown, checks: () => Promise<unknown>) => checks(),
+      accepting: () => undefined,
+      pauses: {},
+      leases: {},
+      ownerOf: vi.fn(() => Promise.resolve(undefined)),
+      moves: { resumed: vi.fn(() => Promise.resolve({})) },
+    };
+
+    await resumeOf(parts as never)({ pauseId: "p-1", decision: {} });
+
+    expect(parts.moves.resumed).toHaveBeenCalledWith(answer, { ownerId: undefined });
+  });
+});

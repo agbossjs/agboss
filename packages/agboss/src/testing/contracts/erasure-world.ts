@@ -40,6 +40,8 @@ const OPTIONAL: readonly (keyof ErasureStores)[] = [
   "a2aDirectMessages",
   "executionHistory",
   "childQueue",
+  "rootQueue",
+  "executionStreams",
   "fencedEffects",
   "outboundCalls",
 ];

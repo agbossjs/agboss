@@ -48,12 +48,18 @@ suffixes scrapes `agboss_cluster_children_oldest_queued_age_seconds`, never a do
 | `agboss.cluster.children.queued` (`agboss_cluster_children_queued`)                       | gauge | `{execution}` | children launched with `ChildPlacement.AnyWorker` waiting to be claimed, every tenant and tree |
 | `agboss.cluster.children.running` (`agboss_cluster_children_running`)                     | gauge | `{execution}` | those claimed by an instance                                                                     |
 | `agboss.cluster.children.oldest_queued.age` (`agboss_cluster_children_oldest_queued_age`) | gauge | `s`           | how long the longest-waiting queued child has waited, on the app's `Clock`; `0` when none        |
+| `agboss.cluster.roots.queued` (`agboss_cluster_roots_queued`)                             | gauge | `{execution}` | roots `app.enqueue` accepted on any instance and no worker has claimed yet (#1614), every tenant |
+| `agboss.cluster.roots.oldest_queued.age` (`agboss_cluster_roots_oldest_queued_age`)       | gauge | `s`           | how long the longest-waiting queued root has waited, on the app's `Clock`; `0` when none         |
 
 All three come from **one** call of `ChildExecutionQueueRepository.countByStatus()` per
 collection — an aggregate, never a read per tree (the SQLite store: one statement over its claims
 index). A read that fails reports none of the three for that collection — never a stale or zero
 value — and the log warns `metrics.child-queue-unreadable` once per failure streak.
 | `agboss.cluster.models.circuit.state` | gauge | `{state}` | `provider`, `state` | a provider's breaker as the shared `RateLimitRepository` holds it, as a state set: `1` for the state it is in (`closed`, `open`, `half-open`), `0` for the other two; aggregate with `max`. A store that cannot be read reports no point (`metrics.circuit-breaker-unreadable`, once per streak of failures), never a stale one (#1612) |
+
+The two root gauges come from **one** call of `RootExecutionQueueRepository.countByStatus()` per collection, the same way; a failed read reports
+neither and the log warns `metrics.root-queue-unreadable` once per streak. Aggregate both with `max`. A queue that grows while its oldest age
+rises means no worker claims: an `Ingress` front with no `Worker` (or `All`) instance on the same database ([Several instances](Several-instances#roles-and-the-root-queue-1614)).
 
 ### Per instance — this pod's own numbers
 

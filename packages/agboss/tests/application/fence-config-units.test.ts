@@ -305,7 +305,7 @@ describe("#1366: a retention stays above the lease", () => {
     expect(retentionViolations("desk-app", { pauseRecord: 5 })).toEqual([
       {
         code: "application.retention-invalid",
-        message: `its retention.pauseRecord is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick) — ${hint}`,
+        message: `its retention.pauseRecord is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl, fullPayloadGraceWindow, runTtl, sweepBudgetPerTick, executionStream, maxStreamEventsPerTree) — ${hint}`,
         nodes: ["desk-app"],
       },
     ]);

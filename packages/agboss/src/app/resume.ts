@@ -1,9 +1,6 @@
 import { isDeadlineDue } from "../infrastructure/instants.js";
-import { assertNotExternallyPaused } from "./external-pause.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 import { answerValidatorOf, type AnswerChecks } from "../channels/decision.js";
-import { checkedCallers } from "../flow/context/context-values.js";
-import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { PauseStatus, type PauseRecord } from "../infrastructure/paused-execution.repository.js";
 import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
 import { decideResume } from "./resume-gate.js";
@@ -11,8 +8,9 @@ import type { OwnBuild } from "./own-build.js";
 import type { ThreadAccess } from "../run/thread.js";
 import type { AgentExecutionOutput } from "../run/types.js";
 import type { AnyTool } from "../tools/index.js";
-import type { AnyTenantApp, ResumeOptions, ResumeRequest } from "./types.js";
+import type { ResumeOptions, ResumeRequest } from "./types.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
 import {
   logPauseAnswer,
@@ -22,7 +20,6 @@ import {
 import type { ReplyAnswering, ReadReply } from "./reply-answer.js";
 import type { AppDeps } from "./app-deps.js";
 import { invalidDto } from "../dto/errors.js";
-import { ExecutionOperation } from "../core/observability.js";
 import type { ExecutionRequest } from "./run-events.js";
 import type { TreeMoves } from "./tree-moves.js";
 import { markAnswered, refusedAnswer } from "./paused-runs.js";
@@ -30,7 +27,7 @@ import { noticesWritten, recipientsIn, type PauseNotices } from "../pause/index.
 import { pauseTallyOf } from "../pause/pause-tally.js";
 import { pauseClosed } from "./pause-closed.js";
 import { recordedOnStore } from "./answer-write.js";
-import { actorOf, pauseOf } from "./pause-respondent.js";
+import { actorOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { assertAnswerPermitted, isPersonsAnswer } from "./answer-permit.js";
 import type { InlineFiles } from "../files/inline-offload.js";
@@ -54,7 +51,7 @@ type GivenAnswer =
   | { readonly kind: "reply"; readonly reply: string };
 
 /** The request's answer; a request with both, or an empty reply, is refused (`ValidationError.DtoInvalid`). */
-function answerGivenBy(request: ResumeRequest): GivenAnswer {
+export function answerGivenBy(request: ResumeRequest): GivenAnswer {
   // read as an untyped caller may pass it: the types rule both forms together out already
   const reply: unknown = Reflect.get(request, "reply");
   const decision: unknown = Reflect.get(request, "decision");
@@ -241,7 +238,7 @@ export async function recordedAnswer(
 }
 
 /** The tree a pause belongs to: its tenant and its root execution. */
-const treeOfPause = (pause: PauseRecord) => ({
+export const treeOfPause = (pause: PauseRecord): ExecutionTree => ({
   tenantId: pause.tenantId,
   rootExecutionId: pause.rootExecutionId,
 });
@@ -258,27 +255,3 @@ export interface ResumeParts extends AnswerParts {
   /** The tree's lease marks (#1341c): an answer on a tree frozen by `app.pause` is refused. */
   readonly leases?: Pick<ExecutionLeases, "pauseOf"> | undefined;
 }
-
-/**
- * `app.resume` in two phases (Q58): the answer recorded on its pause (`Pending → Resolved`, atomic,
- * a refusal observed — naming the thread once the pause is known), then the tree moved under its
- * lease, as the thread's owner (`executionContext.ownerId`).
- */
-export const resumeOf =
-  (parts: ResumeParts): AnyTenantApp["resume"] =>
-  async (request, call = {}) => {
-    const tenantId = call.tenantId ?? DEFAULT_TENANT_ID;
-    const requested = { operation: ExecutionOperation.Resume, tenantId };
-    const pause = await parts.admit(requested, () => {
-      parts.accepting();
-      checkedCallers("ResumeOptions", { ...call, tenantId });
-      answerGivenBy(request);
-      return pauseOf(parts.pauses, request, tenantId);
-    });
-    const answer = await parts.admit({ ...requested, threadId: pause.threadId }, async () => {
-      await assertNotExternallyPaused(parts.leases, treeOfPause(pause));
-      return recordAnswer(parts, pause, request, call);
-    });
-    const ownerId = await parts.ownerOf(tenantId, pause.threadId);
-    return parts.moves.resumed(answer, { ...call, ownerId });
-  };

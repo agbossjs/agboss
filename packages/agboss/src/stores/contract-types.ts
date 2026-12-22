@@ -9,6 +9,7 @@ export {
   CostLedgerRepository,
   ExecutionAuditLogRepository,
   ExecutionHistoryRepository,
+  ExecutionStreamRepository,
   ExecutionLeaseRepository,
   ExecutionRecordRepository,
   ExecutionTreeRepository,
@@ -97,6 +98,12 @@ export type {
   ExecutionContextRecord,
   ExecutionData,
   ExecutionHistorySearch,
+  ExecutionStreamAppendOptions,
+  ExecutionStreamSlice,
+  ExecutionStreamTreeKey,
+  ExecutionStreamWatch,
+  ExecutionTimelineEvent,
+  SequencedExecutionEvent,
   ExecutionFeedbackEntry,
   ExecutionAnomalyMark,
   ExecutionRecordStatusQuery,
@@ -190,20 +197,10 @@ export {
   type NewA2ATask,
 } from "../infrastructure/a2a-task.repository.js";
 export * from "../infrastructure/a2a-direct-message.repository.js";
+export * from "../infrastructure/root-execution-queue.repository.js";
 // store contracts whose values the root names as types only (#1324)
 export { CompensationEntryStatus } from "../flow/compensation.js";
 export { InMemoryA2ATaskRepository } from "../infrastructure/in-memory-a2a-task.repository.js";
 export { InMemoryA2ADirectMessageRepository } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
 export { SqliteA2ATaskRepository } from "../infrastructure/sqlite/sqlite-a2a-task.repository.js";
 export { SqliteA2ADirectMessageRepository } from "../infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
-
-// store-implementer names no application code needs (moved out of the root entry, #1307)
-export { pauseKeyOf } from "../infrastructure/pause-record.js";
-export type { PauseAnswer, PauseSite } from "../infrastructure/pause-record.js";
-export type {
-  PauseDeadlineSet,
-  PauseSeen,
-  PauseInPlaceReassignment,
-  PauseReassignmentChange,
-  PauseReplacement,
-} from "../infrastructure/pause-notices.js";

@@ -11,6 +11,7 @@
 import "./polyfills/symbol-metadata.js";
 
 export * from "./public/components.js";
+export * from "./public/features.js";
 export * from "./public/flow.js";
 export * from "./public/observers.js";
 // types only: the root loads no module for them (#1552)
@@ -21,9 +22,12 @@ export * from "./public/calendar.js";
 export * from "./public/http.js";
 export * from "./public/app.js";
 export * from "./public/logging.js";
+export * from "./public/execution-roles.js";
+export * from "./public/root-queue.js";
 export * from "./public/retrieval.js";
 export * from "./public/environments.js";
 export * from "./public/infrastructure.js";
+export * from "./public/execution-stream.js";
 export * from "./public/interrupt.js";
 // where the application's rows go (#1321)
 export * from "./storage/index.js";
@@ -43,6 +47,7 @@ export type { UnprotectedWriteFacts } from "./core/error-families/effect-guard-f
 export * from "./core/error-families/limit-errors.js";
 export * from "./core/error-families/pause-errors.js";
 export { ExecutionError, ExecutionErrorKind } from "./core/error-families/run-errors.js";
+export { SimulationError, SimulationErrorKind } from "./core/error-families/simulation-errors.js";
 export { FileError, FileErrorKind } from "./core/error-families/remote-errors.js";
 export * from "./core/error-families/step-errors.js";
 /** @beta Type machinery of the error families: not a contract, names may change. */

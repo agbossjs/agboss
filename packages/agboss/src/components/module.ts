@@ -85,6 +85,7 @@ export function moduleOf(workflow: Class): WorkflowMeta {
     providers: options.providers,
     services: options.services,
     promptVariables: options.promptVariables,
+    features: options.features,
   });
   modules.set(workflow, module);
   return module;

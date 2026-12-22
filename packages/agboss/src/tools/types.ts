@@ -13,6 +13,8 @@ export interface ToolInvocationContext {
   readonly signal: AbortSignal;
   /** The application's clock: the tool's `timeout` runs on it (default: the system's, #262). */
   readonly clock?: Clock;
+  /** What the call's result may be at most (#336): the tool's own `maxResultSize`, else its workflow's; a dry run bounds a synthesized answer by it (#1708). */
+  readonly maxResultSize?: Bytes;
   /** USD of this call; it counts against the budgets as the tool's spend. */
   readonly reportCost: (usd: number) => void;
 }

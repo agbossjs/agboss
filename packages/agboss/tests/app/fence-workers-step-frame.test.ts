@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newRunContext } from "../../src/core/run-context.js";
 import { currentFrame } from "../../src/flow/context/frame.js";
+import { spanIdOfStep } from "../../src/tracing/w3c-trace-context.js";
 import {
   startedVersionOf,
   stepFrameAt,
@@ -151,6 +152,30 @@ describe("#1366: the frame of one visit of a node", () => {
 
     expect(observed.execution.observer).toBe(observer);
     expect(Object.keys(bare.execution)).not.toContain("observer");
+  });
+
+  it("#1611: carries the application's span emitter when its run has one, and none otherwise", () => {
+    const tracing = { span: vi.fn() };
+
+    const traced = stepFrameOf(node, stateOf(), configOf({ tracing }), deps);
+    const bare = stepFrameOf(node, stateOf(), configOf(), deps);
+
+    expect(traced.execution.tracing).toBe(tracing);
+    expect(Object.keys(bare.execution)).not.toContain("tracing");
+  });
+
+  it("#1611: its trace is its pass's, with the span id its idempotency key gives; none without a pass trace", () => {
+    const trace = { traceId: "a".repeat(32), traceFlags: 1 };
+
+    const traced = stepFrameOf(node, stateOf(), configOf({ trace }), deps);
+    const bare = stepFrameOf(node, stateOf(), configOf(), deps);
+
+    expect(traced.trace).toStrictEqual({
+      traceId: "a".repeat(32),
+      spanId: spanIdOfStep(traced.step.idempotencyKey),
+      traceFlags: 1,
+    });
+    expect(bare.trace).toBeUndefined();
   });
 
   it("knows where its request came from and its deadlines, when its contexts hold them", () => {

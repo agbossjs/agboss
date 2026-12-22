@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/app/effect-guard.test.ts",
       "tests/app/effect-guard-app.test.ts",
       "tests/app/effect-guard-pins.test.ts",
+      "tests/app/dry-run-guard.test.ts",
     ],
   },
 });

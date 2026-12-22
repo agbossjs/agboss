@@ -1,0 +1,102 @@
+# ADR-0045: Execution roles and a durable root queue
+
+Status: accepted (#1614; the spec answers of the maintainer on #1614 and the answer on a keyed replay of a cancelled root). Builds on
+ADR-0040 (the hold), ADR-0042 and ADR-0043 (the build, the resume proof), ADR-0044 (online `N-1` schema safety), and on the
+child queue of #333. The scheduler (#1615) and the fairness of tenants (#1616) build on it.
+
+## Context
+
+Every instance of an application ran every background duty: it claimed `AnyWorker` children, ran the 30 s recovery sweep, ticked
+the 5 s pause timers and beat `agboss_build_instances` as a worker. A root execution could only start in the process that called
+`app.execute`, which then held the tree's 30 s lease. Four deployments need one attested build (ADR-0042) to run in four shapes:
+
+1. a request-billed or stateless **front** (AWS Lambda, Cloud Run with request-based CPU, a webhook gateway): no CPU outside a
+   request, so no lease may be held, no loop may run, and a request must be accepted in milliseconds;
+2. a long-lived **API pod** that serves `app.execute` and `app.resume` in the foreground, without its CPU and step slots
+   being taken by queue claims, `@Schedule` firings or recovery sweeps;
+3. a **worker pool** that scales out and to zero (#786) on queued and recoverable work alone;
+4. the **single service** that does it all, as today.
+
+## Decision
+
+1. **`ExecutionRole` is an option of the instance, not of the build.** `createApp(App, { role })` takes `All` (the default),
+   `Ingress`, `Api` or `Worker`; `app.role` reads it. It changes neither `configHash` nor a `ResumeSnapshot` nor `buildId`: the same
+   artifact runs in every tier, and a deployment that changes a role is not a deployment of a new build. A value outside the four is a
+   `ConfigError.Option`.
+2. **The matrix.**
+
+   | | `All` | `Ingress` | `Api` | `Worker` |
+   | --- | --- | --- | --- | --- |
+   | `execute`, `resume`, `unpause` | yes | `ExecutionError.RoleForbidden` | yes | yes |
+   | `enqueue`, `enqueueResume` | yes | yes | yes | yes |
+   | `cancel`, `stop`, `pause`, `steer`, `eraseData`, reads | yes | yes, without a lease (below) | yes | yes |
+   | recovery sweep, pause timers, child and root claims, isolated forks | yes | no | no | yes |
+   | `agboss_build_instances` row | worker | none | beats with `isWorker = false` | worker |
+
+   `Ingress` registers its build (`registerBuild`: an enqueued root carries its provenance) and writes no liveness row. `Api` beats
+   with `isWorker = false`, so `buildLook` never counts an API-only fleet as background workers able to continue a resting
+   checkpoint. `checkLiveness()` omits `recovery-loop` and `pause-timers` where the role starts no such loop.
+3. **`Ingress` never holds a tree lease and never runs user code or an undo.** `cancel` and `stop` of a queued root withdraw its
+   row and end its record; of a running or paused root they write the durable cancel request (a mark on the tree's fence row), and
+   the holder, or a worker's sweep for a paused tree, ends it. `eraseData` opens the durable job — an erasure block from that
+   moment — and answers `running`; a worker's sweep runs both phases. `unpause` returns an `ExecutionOutput` that only a run
+   under the lease can build, so it is `RoleForbidden` like `execute`.
+4. **A durable root queue in `@DatabaseStorage`.** `RootExecutionQueueRepository` (`root_execution_queue`; in-memory and SQLite
+   built in; `rootExecutionQueueContract` in `@agboss/core/testing/contracts`) holds the roots `app.enqueue` accepted. It is a
+   database store, never `@ClusterStorage`: an acknowledged `202 Accepted` root with no parent checkpoint is lost with a Redis that
+   restarts (`RedisDurabilityOptOut`, A17). A push wake-up (`watchQueued`, `notifyWorkAvailable`) makes the claim immediate; the
+   30 s sweep claims whatever a lost wake-up left. The same sweep removes an ended row once the pause records' retention (24 h by default) passed, and a keyed
+   one the retention after its business key ran out (`deleteExpiredBefore`).
+5. **The order of `app.enqueue` is the order of its guarantees.** Validate and claim the execution id (an erasure block on the
+   tenant, owner or thread refuses it here) → check the budgets → offload inline files under `fileOwnerId = executionId` → `rootQueue.enqueue`
+   (the commit point and the deduplication) → the thread and the root's `queued` record, written by `(tenantId, runId)` at most once
+   (`appendIfRunAbsent`: whoever of the ingress and a fast worker comes first writes it, nobody moves `running` back to `queued`) →
+   wake the workers. A crash anywhere leaves a row a worker repairs: it creates the thread and the record itself.
+6. **The payload is sealed for exactly its row.** `{ input, contexts }` (the contexts carry the absolute deadline and the mesh
+   data; more top-level keys are kept, for `traceparent` of #1611) is sealed under `piiSecret`, its AAD the JSON array
+   `[tenantId, executionId, ownerId, threadId, workflow, start]`: a row moved to another owner, thread or workflow does not open. With
+   keys configured a plain payload is refused; an unreadable one is requeued, paced and warned, never guessed.
+7. **A business key deduplicates retries.** `idempotencyKey` and `idempotencyTtl` (default 24 h, or `Ttl.Forever`) on `app.enqueue`
+   use `@DatabaseStorage({ idempotencySecret })` (#825): per `(tenantId, key)`, the fingerprint of `(workflow, start, input)`; the same
+   input answers the first root's ids with `deduplicated: true`, another is `IdempotencyError.KeyConflict`, a replay by another owner,
+   or on another named thread, is a `KeyConflict` that tells nothing. **A replay answers the root's status as it is now**
+   (`EnqueuedExecution.status` is an `ExecutionRecordStatus`): a retry that arrives after the root was cancelled gets `cancelled`, never a
+   resurrected run, and after the root ran, `running` or `answered`. A replay writes no record, reopens no `queued` one and deletes the
+   files it offloaded again. A cancelled keyed row stays, without its payload, until its key expires.
+8. **Children first.** A worker claims queued children (`depth >= 2`) before queued roots, and a root only while it has a free step
+   slot and no child waits: a parent that waits for `AnyWorker` children never deadlocks behind queued roots (#332, #333).
+9. **A root is claimed once, and a crash between the claim and the start loses nothing.** A worker claims the row, takes the tree
+   lease at token 1 (no false `Takeover` row), moves the record `queued -> running` with a compare-and-set under the lease, emits
+   `onExecutionStart` and runs the first pass. A lost lease puts the row back (`requeueIfClaimed`); the sweep requeues a `Running` row
+   whose record is still `queued` and whose claim is older than a lease, and ends a row whose record is over or at rest
+   (`completeIfClaimed`). Once the record is `running` or `paused` the recovery sweep owns the tree.
+10. **The build gate.** The row carries the enqueuing build (`buildId`, `snapshotHash`, `buildSequence`); a worker claims it only if its
+    own build may start the workflow and start (R11, ADR-0043), so an older or incompatible build never takes a root it cannot run.
+11. **GDPR.** `ROOT_EXECUTION_QUEUE_DATA_MAP`: a keyed row's payload is tombstoned (`erased = 1`) and kept until its key expires, so a
+    replay is refused as erased; an unkeyed row is deleted. Phase 1 of an erasure withdraws the queued roots of the scope, ends their
+    records as cancelled and refuses a new `enqueue` of the scope from the first moment.
+12. **A2A.** On an `Ingress` instance `a2aHttpListener` queues each task under `withReservedExecutionId(task.taskId)` and a follow-up
+    with `app.enqueueResume`; a worker's projection moves the task. A skill with `A2AReply.Message` needs a run made where it is
+    answered, so the listener of an `Ingress` instance is not created for it (`ConfigError.Option`, `[a2a.message-skill-on-ingress]`).
+13. **Observability and the CLI.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` (cluster gauges: aggregate
+    with `max`); `agboss run --enqueue` and `agboss dev --role <all|ingress|api|worker>`.
+
+## Consequences
+
+- Satellite stores implement `RootExecutionQueueRepository` and `ExecutionRecordRepository.appendIfRunAbsent` and pass the contract suites
+  (#1628).
+- SQLite stamps 107 and 108 migrate to 109 (`root_execution_queue`, `agboss_build_instances.is_worker`, default `1`): both are online-safe
+  for an `N-1` instance (ADR-0044).
+- A deployment with `Ingress` fronts needs workers on the same database: an enqueued root waits otherwise, visible in the two cluster gauges.
+- A root claimed by a dead worker is requeued after the lease and the next sweep (up to about 60 s).
+- Fairness between tenants is not in this ADR (#1616); a claim takes the longest-waiting root.
+
+## Rejected
+
+- *The queue in `@ClusterStorage`*: a restart of the cluster store would lose acknowledged roots.
+- *`Ingress` takes a short lease to run `cancel` or `unpause` itself*: it would run an undo or a step in a process that has no CPU outside a
+  request.
+- *A deterministic turn id for the queued record*: uniqueness by `(tenantId, runId)` in one atomic write is what makes the ingress and the
+  worker safe against each other; an id would need the same check.
+- *A replay of a cancelled keyed root treated as a new root, or refused with an error*: the first resurrects a cancelled run on a
+  network retry; the second makes every retry middleware special-case it. The replay says what the root is.

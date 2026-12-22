@@ -5,7 +5,7 @@ import { PauseStatus, type PauseRecord } from "./pause-record.js";
 
 const POLL_FIELDS: ReadonlySet<string> = new Set([
   ...["nextPollAt", "pollClaimedUntil", "pollClaimToken"],
-  ...["pollAttempts", "pollConsecutiveFailures", "lastPolledAt"],
+  ...["pollAttempts", "pollConsecutiveFailures", "lastPolledAt", "refusedCandidateIds"],
 ]);
 
 const CLAIM_FIELDS: ReadonlySet<string> = new Set(["pollClaimedUntil", "pollClaimToken"]);

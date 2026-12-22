@@ -148,6 +148,11 @@ describe("#1366: the errors of the ids a generator mints and a caller picks", ()
   it.each([
     [ExecutionError.UnknownThread, "ExecutionError.UnknownThread", "execution.unknown-thread"],
     [
+      ExecutionError.UnknownExecution,
+      "ExecutionError.UnknownExecution",
+      "execution.unknown-execution",
+    ],
+    [
       ExecutionError.ThreadOwnerMismatch,
       "ExecutionError.ThreadOwnerMismatch",
       "execution.thread-owner-mismatch",

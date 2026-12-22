@@ -10,6 +10,7 @@ import {
   UnknownReceiverError,
   type ReceiveParts,
 } from "../../src/app/pause-notice-receive.js";
+import { DryRunScope, inDryRun, resolvedDryRun } from "../../src/app/dry-run-scope.js";
 import { PauseNoticeKind, type PauseNotice } from "../../src/infrastructure/pause-notices.js";
 import { PauseKind, type PauseRecord } from "../../src/infrastructure/pause-record.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -597,5 +598,39 @@ describe("#1612: a notice to a channel is counted, once, by its channel's name",
     await tellOn(deps, parts, "listener:refund");
 
     expect(delivered).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1620: a notice is never told in a dry run", () => {
+  const scope = () =>
+    new DryRunScope(
+      {},
+      resolvedDryRun(true),
+      undefined,
+      () => new Date("2026-11-20T10:00:00.000Z"),
+    );
+
+  it("a channel's notice is refused naming the seam, and its hook never runs", async () => {
+    seen.own = {
+      channelOf: () => ({ sender: senderWith(Object.keys(HOOKS)) }),
+      tools: () => ({ timeout: seconds(7) }),
+    };
+    const { parts } = partsOf();
+
+    await expect(
+      inDryRun(scope(), () => tell(parts, "channel:refund", PauseNoticeKind.Closed)),
+    ).rejects.toMatchObject({ seam: "channel.notice" });
+    expect(told).toEqual([]);
+  });
+
+  it("a listener's notice is refused naming the seam, and its hook never runs", async () => {
+    const { parts } = partsOf({
+      audit: { handler: { onPauseClosed: hookOf("onPauseClosed") }, includePauseIds: true },
+    });
+
+    await expect(
+      inDryRun(scope(), () => tell(parts, "listener:audit", PauseNoticeKind.Closed)),
+    ).rejects.toMatchObject({ seam: "channel.notice" });
+    expect(told).toEqual([]);
   });
 });

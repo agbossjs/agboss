@@ -13,6 +13,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/app/erase-*.test.ts",
+      // #1614: the erasure of queued roots, and of an Ingress instance that only opens the job
+      "tests/app/{enqueue-erasure,ingress-controls}.test.ts",
+      "tests/infrastructure/root-queue-erasure.test.ts",
       "tests/rag/erase-rag*.test.ts",
       "tests/pii/key-hierarchy.test.ts",
       "tests/resume/build-commands.test.ts",
@@ -27,6 +30,10 @@ export default defineConfig({
       "tests/run/new-run-id.test.ts",
       // #1529: an erased tree's pending directive goes, on both lease stores
       "tests/infrastructure/steer-fence-stores.test.ts",
+      // #1613: the streams of an execution tree go with their owner, thread or tenant, on both stores
+      "tests/execution-stream/stream-erasure-by-root.test.ts",
+      // #1661: the ended trees a lease store drops (its erasure leases are what the sweep calls)
+      "tests/infrastructure/ended-tree-gc.test.ts",
     ],
     exclude: ["tests/app/erase-kill.test.ts"],
   },

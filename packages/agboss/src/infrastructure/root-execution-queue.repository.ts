@@ -1,0 +1,142 @@
+import { ExecutionRecordStatus } from "./execution-record.repository.js";
+import type { RootClaimEligibility } from "./root-claim.js";
+import {
+  type EnqueueRootOutcome,
+  type RootExecutionQueueCounts,
+  type RunningRootPage,
+} from "./root-queue-results.js";
+import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
+
+export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
+export type { RootClaimEntry } from "./root-claim.js";
+
+/** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
+export interface QueuedRootExecution {
+  /** The tenant of its tree. */
+  readonly tenantId: string;
+  /** The root's own execution id, claimed in the lease store before the row is written. */
+  readonly executionId: string;
+  /** The thread it runs on. */
+  readonly threadId: string;
+  readonly ownerId?: string | undefined;
+  /** The workflow's `name` whose start it is. */
+  readonly workflow: string;
+  /** The start's name. */
+  readonly start: string;
+  /** `Queued` → `Running` (claimed) → `Paused` (rests at a pause) or `Answered` / `Failed` / `Cancelled`. */
+  readonly status: ExecutionRecordStatus;
+  /**
+   * JSON (or AEAD ciphertext when `piiSecret` is configured, AAD `${tenantId}:${executionId}`) of
+   * `{ input, contexts, deadlineAt?, inboundMesh?, traceparent? }`; `null` once an erasure tombstoned the row.
+   */
+  readonly payload: string | null;
+  /** The tenant's weight in a fair claim (#1616); `1` until then. */
+  readonly tenantWeight: number;
+  readonly queuedAt: Date;
+  /** The instance that claimed it (`applicationContext.instanceId`). */
+  readonly instanceId?: string | undefined;
+  readonly claimedAt?: Date | undefined;
+  readonly endedAt?: Date | undefined;
+  /** The build that queued it (#1465): its `buildId`, the hash of its resume snapshot, its rank. */
+  readonly buildId?: string | undefined;
+  readonly snapshotHash?: string | undefined;
+  readonly buildSequence?: number | undefined;
+  /** The digest of the business key (#825) under the current idempotency secret. */
+  readonly idempotencyKeyDigest?: string | undefined;
+  /** The same digest under the previous secret, during a rotation: matched, never stored. */
+  readonly previousKeyDigest?: string | undefined;
+  /** The fingerprint of `(workflow, start, input)` under the current secret. */
+  readonly fingerprint?: string | undefined;
+  readonly previousFingerprint?: string | undefined;
+  /** When the business key stops replaying; `null` = never. */
+  readonly idempotencyExpiresAt?: Date | null | undefined;
+  /** Reserved for `#1615` `@Schedule` slot uniqueness (`"${application}:${schedule}:${slotMs}"`). */
+  readonly scheduleSlotKey?: string | undefined;
+  /** Optional `#1665` (`ADR-0048`) online experiment and canary build affinity fields. */
+  readonly targetBuildId?: string | undefined;
+  readonly targetProfile?: string | undefined;
+  readonly experimentId?: string | undefined;
+  readonly variantId?: string | undefined;
+  readonly isShadowDryRun?: boolean | undefined;
+  /** Set once an erasure tombstoned the row: its payload is gone, its key still refuses a replay. */
+  readonly erased?: boolean | undefined;
+}
+
+/**
+ * Infrastructure (#1614, ADR-0045): the durable queue of root executions accepted by `app.enqueue`. An `Ingress` or
+ * `Api` instance writes a row and answers at once; any `Worker` (or `All`) instance with a free step slot claims the
+ * longest-waiting row — atomically, so of two instances exactly one gets it — and runs it under the tree's lease.
+ * Keyed by `(tenantId, executionId)`; with a business key, also by `(tenantId, idempotencyKeyDigest)`. It lives in
+ * `@DatabaseStorage`, never in `@ClusterStorage`: an acknowledged `202 Accepted` root with no checkpoint must survive a
+ * restart of a cache. Listed only in `@Application({ providers })`; the built-in default is in memory.
+ */
+export abstract class RootExecutionQueueRepository {
+  /** Whether the store answers (#300): one fast round trip, never a scan. */
+  abstract ping(): Promise<void>;
+  /**
+   * Saves a `Queued` root, in one atomic step: `erased` when its tree was erased (never written) or the row it would replay is an erased root's (never handed back), `replayed` with the
+   * earlier row when its business key (`idempotencyKeyDigest`, or `previousKeyDigest` of a rotation) is live and its
+   * fingerprint is the same, `conflict` when the fingerprint differs, else `enqueued`. A key that ran out is no key.
+   */
+  abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
+  /** The root by its tenant and id; `undefined` when it is not (or no longer) kept. */
+  abstract findByTenantIdAndExecutionId(
+    tenantId: string,
+    executionId: string,
+  ): Promise<QueuedRootExecution | undefined>;
+  /**
+   * Claims the longest-waiting `Queued` root for this instance: `Running`, with its `instanceId` and `claimedAt`.
+   * Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start.
+   */
+  abstract claimNextQueued(
+    eligibility?: RootClaimEligibility,
+  ): Promise<QueuedRootExecution | undefined>;
+  /** Queues a claimed root again (its worker could not take the tree's lease): only when it is still the claim made at `claimedAt`. */
+  abstract requeueIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * Ends a claim whatever instance made it — the recovery sweep's: a worker died after it began the root and a sweep continued
+   * the tree, so the claimer's own end never came. Only while the row is still the claim made at `claimedAt` (`Running`);
+   * `false` when it is not. The row is `status`, ended now.
+   */
+  abstract completeIfClaimed(
+    tenantId: string,
+    executionId: string,
+    claimedAt: Date,
+    status: ExecutionRecordStatus,
+  ): Promise<boolean>;
+  /** Ends a root this instance claimed (`Running`, its `instanceId`); `false` when it is not this instance's running root. */
+  abstract completeByTenantIdAndExecutionId(
+    tenantId: string,
+    executionId: string,
+    status: ExecutionRecordStatus,
+  ): Promise<boolean>;
+  /**
+   * Withdraws the `Queued` roots of a thread, atomically: a claim and a withdrawal of one row never both win. A row with a
+   * business key stays as a `Cancelled` row with no payload (a replay finds it), any other is removed. Those withdrawn.
+   */
+  abstract withdrawQueuedByThread(
+    tenantId: string,
+    threadId: string,
+  ): Promise<readonly QueuedRootExecution[]>;
+  /** `withdrawQueuedByThread` for one root; `true` when this call withdrew it. */
+  abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+  /** Releases unstarted `targetBuildId`-pinned roots back to `NULL` (and drops queued shadow forks) when `#1665` aborts an experiment. */
+  abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+  /** The `Running` roots, a page at a time in key order: what the recovery sweep looks at for a claim whose worker died. */
+  abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+  /** Removes the ended rows that ended before `cutoff` and whose business key ran out by then; how many. */
+  abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+  /** How many roots are `Queued` and `Running` over every tenant, and when the longest-waiting queued one was queued: one round trip. */
+  abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+  /**
+   * Wakes this instance's claimer soon after a root is queued by any instance, in any process: `onQueued` is a hint that
+   * names no root, a wake-up lost costs at most one sweep. Optional: a store without it is never woken from outside.
+   */
+  watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+  /** Tells the workers a root was queued (PostgreSQL `NOTIFY`): called after `enqueue`. Optional. */
+  notifyWorkAvailable?(): Promise<void>;
+}

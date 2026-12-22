@@ -12,6 +12,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      // #1620: a dry run asks no channel
+      "tests/app/dry-run-seams.test.ts",
       "tests/app/cancel-x-pauses-units.test.ts",
       "tests/app/tree-end-pauses-units.test.ts",
       "tests/app/pause-expiry-units.test.ts",

@@ -14,6 +14,7 @@ import {
 import { refuseUnknownFields } from "../app/query-fields.js";
 import type { ExecutionTreeQuery, AnyTenantApp, PendingOutboundCallsQuery } from "../app/types.js";
 import type { InstanceSurface } from "./compose-app.js";
+import { watchExecutionOf } from "./instance-watch.js";
 import { executionReadsOf } from "./execution-listing.js";
 import {
   currentAuditEventOf,
@@ -93,6 +94,7 @@ export type InstanceReads = Pick<
   | "checkReadiness"
   | "executionExpectations"
   | "auditLogOf"
+  | "watchExecution"
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "getExecution"
@@ -100,43 +102,41 @@ export type InstanceReads = Pick<
   | "getStatusHistory"
 >;
 
-export const instanceReadsOf = ({
-  health,
-  auditLog,
-  outboundCalls,
-  executionHistory,
-  records,
-  expectations,
-}: InstanceSurface): InstanceReads => ({
-  ...executionReadsOf(executionHistory),
-  // #1341d: a thread's status history, oldest first — another tenant's thread has none
-  // a thread id is a key's text, as at execute and cancel: refused, never echoed or read
-  getStatusHistory: async (threadId, options) => {
-    const tenantId = options?.tenantId ?? DEFAULT_TENANT_ID;
-    return tenantRead(tenantId, () => {
-      const rule = keyTextRuleOf(threadId);
-      if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
-      return records.statusHistory(tenantId, threadId);
-    });
-  },
-  // every call that returns a promise is async: a failure rejects, it is never thrown at the call (#1325)
-  checkLiveness: async () => health.checkLiveness(),
-  checkReadiness: async () => health.checkReadiness(),
-  // #1550: the instance's window of ended executions; numbers only, no tenant or execution id
-  executionExpectations: async (query) => expectations?.expectations(query) ?? [],
-  // #568, #580: a tenant id and a root execution id are keys' text here too — on UTF-8 stores
-  // t\uD800 would read t\uFFFD's rows
-  // rows written before #825 read with this version's names
-  auditLogOf: async (tree) => treeRead(tree, () => auditLogIn(auditLog, tree)),
-  // stored masked by the calling workflow's policies (#505); a business key by its handle (#508)
-  outboundCallsOf: async ({ tenantId, rootExecutionId }) =>
-    treeRead({ tenantId, rootExecutionId }, async () =>
-      (await outboundCalls.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId)).map(
-        shownCallOf,
+export const instanceReadsOf = (surface: InstanceSurface): InstanceReads => {
+  const { health, auditLog, outboundCalls, executionHistory, records, expectations } = surface;
+  return {
+    ...executionReadsOf(executionHistory),
+    // #1613: a tree's stream from a cursor, read from the stream store
+    watchExecution: watchExecutionOf(surface),
+    // #1341d: a thread's status history, oldest first — another tenant's thread has none
+    // a thread id is a key's text, as at execute and cancel: refused, never echoed or read
+    getStatusHistory: async (threadId, options) => {
+      const tenantId = options?.tenantId ?? DEFAULT_TENANT_ID;
+      return tenantRead(tenantId, () => {
+        const rule = keyTextRuleOf(threadId);
+        if (rule !== undefined) throw new ExecutionError.InvalidThreadId({ rule });
+        return records.statusHistory(tenantId, threadId);
+      });
+    },
+    // every call that returns a promise is async: a failure rejects, it is never thrown at the call (#1325)
+    checkLiveness: async () => health.checkLiveness(),
+    checkReadiness: async () => health.checkReadiness(),
+    // #1550: the instance's window of ended executions; numbers only, no tenant or execution id
+    executionExpectations: async (query) => expectations?.expectations(query) ?? [],
+    // #568, #580: a tenant id and a root execution id are keys' text here too — on UTF-8 stores
+    // t\uD800 would read t\uFFFD's rows
+    // rows written before #825 read with this version's names
+    auditLogOf: async (tree) => treeRead(tree, () => auditLogIn(auditLog, tree)),
+    // stored masked by the calling workflow's policies (#505); a business key by its handle (#508)
+    outboundCallsOf: async ({ tenantId, rootExecutionId }) =>
+      treeRead({ tenantId, rootExecutionId }, async () =>
+        (await outboundCalls.findAllByTenantIdAndRootExecutionId(tenantId, rootExecutionId)).map(
+          shownCallOf,
+        ),
       ),
-    ),
-  // #825: a page at a time, by the store's cursor — never every pending call of a tenant at once
-  pendingOutboundCallsOf: async (query) => pendingCallsOf(outboundCalls, query),
-});
+    // #825: a page at a time, by the store's cursor — never every pending call of a tenant at once
+    pendingOutboundCallsOf: async (query) => pendingCallsOf(outboundCalls, query),
+  };
+};
 
 export { listPausesOf } from "./pause-masks.js";

@@ -1579,7 +1579,8 @@ export class GithubCiChannel {
 ```
 
 - **What `poll` is asked**: `ChannelPollAsk` — `pauseId`, `externalRef` (what `send` or an earlier `poll` returned), `input`,
-  `toolCall`, `askedAt`, `expiresAt`, `attempt` (this poll's number, from 1), `lastPolledAt` and a `signal` that aborts at
+  `toolCall`, `askedAt`, `expiresAt`, `attempt` (this poll's number, from 1), `lastPolledAt`, `refusedCandidateIds` and `lastRefusedCandidateId` (the candidates
+  the core refused on earlier polls, see below) and a `signal` that aborts at
   the channel's `timeout` and when the instance stops. It runs in the pause's execution frame, like a notice hook.
 - **When it runs**: the first poll is due `nextPollIn` (else `pollInterval`) after `send` returned — never before, so a
   poll never races an unfinished `send` or the re-send of a reassigned pause. Each `poll` that waits on says when the next
@@ -1689,11 +1690,17 @@ stores.
   `agboss check` generates, and give `MissingGeneratedTypes` without them — on purpose: a target the generator has not seen has no
   type to trust. A package's own unit test, which has no generated file, types its channel's notice handlers through the
   contract's erased `TransportChannel` and passes `input` as data, or casts the event once at the call (`event as never`).
-- **Polling.** `testUnit(Channel)` hands out the channel with `poll` under the read-only effect guard; every method runs on the
-  channel itself, so a `#private` member of your class works in `send`, `poll` and the notices alike. `poll` is not told which
-  candidate the core refused last: a channel that scans a thread keeps its own cursor (`ask.attempt` and `ask.lastPolledAt` say
-  how far the polling has come) — the refused person's answer is refused again on the next round until a later candidate
-  replaces it.
+- **Polling.** `testUnit(Channel)` hands out the channel with `poll` under the read-only effect guard; every method runs on
+  the channel itself, so a `#private` member of your class works in `send`, `poll` and the notices alike. `poll` is told
+  which candidates the core refused (#1569): name the candidate of an outcome, `ChannelOutcome.decided(answer, { candidateId })`
+  or `ChannelOutcome.replied(text, { candidateId })` (an opaque id of 1 to 256 printable ASCII characters without a space,
+  such as a comment id — never the text), and when the core refuses it (`permitAnswer`, the respondent, the answer DTO, a reply
+  no interpreter reads) the id is kept on the pause, deduplicated, newest last and at most 64, and handed back on every
+  later poll as `ask.refusedCandidateIds` (empty when none) and `ask.lastRefusedCandidateId`. Skip those and the thread is
+  not rescanned from its first refused comment, nor a model interpreter called again for it. They are cleared when the pause
+  closes or is reassigned. A malformed id is an invalid outcome (backed off, nothing kept); a channel that names no
+  candidate keeps its own cursor (`ask.attempt`, `ask.lastPolledAt`) as before. A store keeps them inside the pause record
+  (`PausePollFields.refusedCandidateIds`, written by `reschedulePoll`'s `PollSchedule.refusedCandidateId`): no schema change.
 
 In a test, `testWith(App)`'s clock drives the polls: `await clock.advance(minutes(2))` runs the due ones and waits for them
 to settle; `testUnit(GithubCiChannel).run((channel) => channel.poll(ask))` calls `poll` on its own.

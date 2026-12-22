@@ -1,3 +1,5 @@
+import { ExecutionRole } from "../app/execution-role.js";
+import { foregroundOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -27,6 +29,8 @@ import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
 import { feedbackCallOf } from "./execution-feedback.js";
 import { rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { meshSettingsFor } from "../mesh/mesh-start.js";
+import type { DryRunHost } from "./dry-run-host.js";
+import { dryRunCallsOf } from "./dry-run-execute.js";
 import type { LogPipeline } from "../logging/log-pipeline.js";
 
 /**
@@ -48,6 +52,18 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
   return starts;
 }
 
+/** `enqueue` and `enqueueResume` take no lease and run no step here: every role may call them (#1614). */
+const intakeOf = (
+  starts: ReadonlyMap<Class, BuiltApp>,
+  first: BuiltApp,
+  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
+): Pick<AnyTenantApp, "enqueue" | "enqueueResume"> => ({
+  enqueue: (start, input, ...options) =>
+    (starts.get(start) ?? first).app.enqueue(start, input, ...options),
+  enqueueResume: async (request, options) =>
+    (await ofPause(request.pauseId, options?.tenantId)).app.enqueueResume(request, options),
+});
+
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
@@ -56,7 +72,7 @@ export interface InstanceSurface
       "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
     >,
     EraseStores,
-    Pick<InstanceParts, "ownBuild"> {
+    Pick<InstanceParts, "ownBuild" | "role"> {
   readonly stop: GracefulStop;
   /** The application's knowledge bases, for an erasure (#1471). */
   readonly rags: () => readonly RagTarget[];
@@ -70,6 +86,8 @@ export interface InstanceSurface
   readonly outboundCalls: OutboundCallRepository;
   /** `app.executionExpectations` (#1550): the instance's window of ended executions. */
   readonly expectations?: ExpectationRecorder | undefined;
+  /** What answers a dry run (#1620): its stores' overlays; absent for an instance that has none. */
+  readonly dryRun?: DryRunHost | undefined;
   /** The instance's log pipeline (#1610): `app.flushLogs()`, and what a call settles before it returns. */
   readonly logs?: LogPipeline | undefined;
 }
@@ -136,7 +154,7 @@ export function composeApp(
   surface: InstanceSurface,
   processEnv: NodeJS.ProcessEnv = process.env,
 ): AnyTenantApp {
-  const { stop, warnings } = surface;
+  const { stop, warnings, role = ExecutionRole.All } = surface;
   const settled = logsSettled(surface.logs);
   const [first] = workflows;
   // the assembly rejects an application without workflows
@@ -151,12 +169,15 @@ export function composeApp(
     // the start a plain text goes to: the first listed workflow's that has one
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
-    execute: async (start, input, ...options) =>
-      settled(async () => (starts.get(start) ?? first).app.execute(start, input, ...options)),
-    resume: async (request, options) =>
-      settled(async () =>
-        (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
-      ),
+    role,
+    ...foregroundOf(role, {
+      ...dryRunCallsOf(surface, (start) => (starts.get(start) ?? first).app, settled),
+      resume: async (request, options) =>
+        settled(async () =>
+          (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
+        ),
+    }),
+    ...intakeOf(starts, first, ofPause),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
@@ -191,6 +212,8 @@ export interface InstanceAppParts extends InstanceParts {
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
   readonly build?: StartedBuild | undefined;
+  /** What answers a dry run (#1620). */
+  readonly dryRun?: DryRunHost | undefined;
   /** The instance's window of ended executions (#1550). */
   readonly expectations?: ExpectationRecorder | undefined;
 }
@@ -211,7 +234,9 @@ export function instanceAppOf(
   const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = {
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
+    dryRun: parts.dryRun,
     logs: parts.logs,
+    role: parts.role,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);

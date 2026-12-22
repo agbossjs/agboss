@@ -22,6 +22,8 @@ processors:
           - agboss.cluster.models.circuit.state
           - agboss.cluster.pauses.notices.dead
           - agboss.cluster.pauses.notices.waiting
+          - agboss.cluster.roots.oldest_queued.age
+          - agboss.cluster.roots.queued
           - agboss.instance.build
           - agboss.instance.channels.deliveries
           - agboss.instance.channels.delivery.duration

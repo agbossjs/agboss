@@ -1,7 +1,7 @@
 /** `agboss hub show` (#401): one command of subcommands, each its own schema. */
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
-import { HEADLESS, text } from "./options.js";
+import { HEADLESS, flag, text } from "./options.js";
 
 export const HUB_COMMAND: CommandSpec = {
   category: "Runtime & Operations",
@@ -41,17 +41,24 @@ export const HUB_COMMAND: CommandSpec = {
       summary:
         "the same files served on 127.0.0.1 behind a token: the mesh, a search of the kept executions, a JSON API — read-only, nothing runs",
       description:
-        "Serves the mesh of the files given on 127.0.0.1 behind a token printed at start. Read-only; requires a terminal unless --headless is given; stops on SIGINT.",
-      usage: "agboss hub ui <path…> [--port N] [--headless]",
+        "Serves the mesh of the files given on 127.0.0.1 behind a token printed at start. Read-only; requires a terminal unless --headless is given; stops on SIGINT. With --live (#1613) it also starts the live timeline inspector of the application's execution streams (the application set in package.json), on a free port of its own and behind a token of its own, printed at start.",
+      usage: "agboss hub ui <path…> [--port N] [--live] [--headless]",
       positionals: "<path…>",
       options: [
         text("port", "N", "the port on 127.0.0.1; 0 for a free one", { default: "4318" }),
+        flag(
+          "live",
+          "also serve the live timeline inspector of the application's execution streams",
+        ),
         HEADLESS,
       ],
-      examples: [{ command: "agboss hub ui snapshots/ exports/ --port 4318" }],
+      examples: [
+        { command: "agboss hub ui snapshots/ exports/ --port 4318" },
+        { command: "agboss hub ui snapshots/ --live" },
+      ],
       layer: "operations",
       cost: "free",
-      network: "offline",
+      network: "optional",
       mutates: "read-only",
       interactive: "tty-optional",
       exitCodes: [EXIT.ok, EXIT.usage],

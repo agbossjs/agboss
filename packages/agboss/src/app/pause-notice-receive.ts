@@ -1,4 +1,5 @@
 import { channelReassignedOf, listenerReassignedOf } from "./pause-reassigned-events.js";
+import { liveSeam } from "./dry-run-registry.js";
 import type { ChannelSender } from "../channels/channel-sender.js";
 import type { ChannelListenerHandler } from "../pause/channel-listener.js";
 
@@ -91,6 +92,7 @@ function laterChannelHook(sender: ChannelSender, kind: PauseNoticeKind): Hook | 
 }
 
 function channelHook(sender: ChannelSender, kind: PauseNoticeKind): Hook | undefined {
+  liveSeam("channel.notice");
   if (kind === PauseNoticeKind.Closed && hookOverridden(sender, "onPauseClosed"))
     return async (sources) => {
       const event = await channelClosedOf(sources);
@@ -137,6 +139,7 @@ function laterListenerHook(listener: ListenerReceiver, kind: PauseNoticeKind): H
 }
 
 function listenerHook(listener: ListenerReceiver, kind: PauseNoticeKind): Hook | undefined {
+  liveSeam("channel.notice");
   const { handler, includePauseIds } = listener;
   if (kind === PauseNoticeKind.Opened && handler.onPauseOpened !== undefined)
     return async (sources) => {

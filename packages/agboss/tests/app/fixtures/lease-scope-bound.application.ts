@@ -19,8 +19,8 @@ import {
 } from "../../../src/infrastructure/execution-tree.repository.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import type { TurnOutcome } from "../../../src/turns/index.js";
-import { processHoldPoints } from "../../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { processHoldPoints } from "../../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 import { withHoldPoints } from "../../../src/testing/faults/held-stores.js";
 import { hours, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";

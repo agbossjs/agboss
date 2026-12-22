@@ -40,6 +40,8 @@ const Recorded = {
   schemaHash: z.string().optional(),
   /** What the request was, for a person (#1622): optional, so a cassette recorded before it replays as it did. */
   requestSummary: z.custom<RecordedRequestSummary>(isObject).optional(),
+  /** The version of each feature a decision over a feature set asked (#1703), by id; staleness is per feature. */
+  features: z.record(z.string(), z.string()).optional(),
 };
 
 const ChatInteraction = z.strictObject({

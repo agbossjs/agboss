@@ -31,6 +31,13 @@ export interface OutboundCall<TRequest> {
   readonly operation: string;
   /** The step's signal (`executionContext.signal`): pass it to the client. */
   readonly signal: AbortSignal;
+  /**
+   * The W3C `traceparent` of this attempt's `outbound.<target>.<operation>` span (#1611): send it, or
+   * `traceHeaders`, with the request, and the other system's trace joins this one.
+   */
+  readonly traceparent: string;
+  /** `{ traceparent, tracestate? }` as the HTTP headers to send with the request (#1611). */
+  readonly traceHeaders: Readonly<Record<string, string>>;
 }
 
 /**
@@ -103,6 +110,13 @@ export interface IdempotencySendOptions<TRequest, TResult> {
   readonly isDefiniteFailure?: (error: unknown) => boolean;
   /** The largest request and the largest result, each in UTF-8 bytes of its JSON (default `kilobytes(64)`). */
   readonly maxPayloadSize?: Bytes;
+  /**
+   * What a dry run (#1620, ADR-0046) answers instead of `send`, from the request the call was made
+   * with: it reads live and writes nothing (`[effect.simulate-writes]`, and the runtime refuses a write in it).
+   */
+  readonly simulate?: (
+    request: TRequest,
+  ) => Promise<TResult & JsonValue<TResult>> | (TResult & JsonValue<TResult>);
 }
 
 /**

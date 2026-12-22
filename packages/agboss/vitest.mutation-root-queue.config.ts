@@ -1,0 +1,35 @@
+import { defineConfig } from "vitest/config";
+
+/**
+ * The tests Stryker runs on the root queue (#1614, shard `root-queue` of `stryker.config.mjs`): `app.enqueue` and
+ * `app.enqueueResume` on the in-memory and SQLite stores, the worker that claims and runs a queued root, the sealed payload,
+ * the cancel and the erasure of a queued root, the roles, and the published store contract on both stores. One process, no sockets.
+ */
+export default defineConfig({
+  test: {
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+    expect: { requireAssertions: true },
+    setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
+    include: [
+      "tests/app/enqueue*.test.ts",
+      "tests/app/root-worker*.test.ts",
+      "tests/app/root-queue-payload.test.ts",
+      "tests/app/root-queue-retention.test.ts",
+      "tests/resume/enqueue-build-gate.test.ts",
+      "tests/app/execution-roles.test.ts",
+      "tests/app/execution-role-units.test.ts",
+      "tests/app/resume-first-phase.test.ts",
+      "tests/app/resume-calls-units.test.ts",
+      "tests/a2a/enqueued-task-units.test.ts",
+      "tests/a2a/ingress-task-enqueue.test.ts",
+      "tests/app/ingress-controls.test.ts",
+      "tests/app/cancel-tree-units.test.ts",
+      "tests/app/cancel-queued-units.test.ts",
+      "tests/app/interrupt-thread-units.test.ts",
+      "tests/infrastructure/root-queue-erasure.test.ts",
+      "tests/infrastructure/store-conformance.in-memory.test.ts",
+      "tests/infrastructure/store-conformance.sqlite.test.ts",
+    ],
+  },
+});

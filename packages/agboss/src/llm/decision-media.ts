@@ -52,7 +52,7 @@ function dataUrlOf(
   const groups = DATA_URL.exec(dataUrl)?.groups;
   if (groups === undefined || (kind !== undefined && groups.kind !== kind))
     return refuse(builder, `data:${kind ?? "…"}/…;base64,…`);
-  return { subtype: groups.subtype ?? "", data: groups.data ?? "" };
+  return { subtype: String(groups.subtype), data: String(groups.data) };
 }
 
 /** An audio clip of a data URL (`data:audio/wav;base64,…`); its format is the media type's. */

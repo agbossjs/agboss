@@ -85,7 +85,7 @@ function removed(connection: SqliteConnection, tree: ExecutionTree, cutoff: numb
 
 /** Where the last look of a store stopped: the next goes on from there, so trees the look kept never starve the ones behind them. */
 export interface EndedTreeCursor {
-  position: Position | undefined;
+  position?: Position | undefined;
 }
 
 /** The trees whose metadata this look removed, at most `limit`. */
