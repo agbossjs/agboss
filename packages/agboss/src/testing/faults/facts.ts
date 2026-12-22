@@ -1,7 +1,7 @@
 import type { ExecutionHistoryRecord } from "../../infrastructure/execution-history.repository.js";
 import type { ExecutionAuditEventRecord } from "../../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRecord } from "../../infrastructure/outbound-call.repository.js";
-import type { OperationHistory } from "./operation-history.js";
+import type { OperationHistory } from "../holds/operation-history.js";
 import type { PodEvent } from "./pod-protocol.js";
 
 /**

@@ -19,6 +19,7 @@ export const TIMEOUTS_MS = {
   metrics: 120_000,
   features: 120_000,
   fuzz: 120_000,
+  chaos: 120_000,
   "fencing-effects": 240_000,
   "sqlite-stores": 120_000,
   "sqlite-tx": 120_000,

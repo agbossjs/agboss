@@ -1,6 +1,6 @@
 import type { FaultRun } from "../facts.js";
-import { compareAt } from "../operation-history.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { compareAt } from "../../holds/operation-history.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { cancelAnchorOf, effectsOf } from "./a2a-cancels.js";
 import { FaultInvariant, violation, type FaultViolation } from "./violations.js";
 

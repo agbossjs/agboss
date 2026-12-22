@@ -11,6 +11,7 @@
     "vitest.mutation-metrics.config.ts",
     "vitest.mutation-features.config.ts",
     "vitest.mutation-fuzz.config.ts",
+    "vitest.mutation-chaos.config.ts",
     "vitest.mutation-takeover.config.ts",
     "vitest.mutation-cancel.config.ts",
     "vitest.mutation-undo.config.ts",
