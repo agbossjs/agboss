@@ -16,8 +16,8 @@ import {
   type FencingState,
 } from "../../../src/testing/contracts/models/lease-model.js";
 import { linearizabilityOf } from "../../../src/testing/faults/linearizability/check.js";
-import { OperationHistory, OperationPhase } from "../../../src/testing/faults/operation-history.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { OperationHistory, OperationPhase } from "../../../src/testing/holds/operation-history.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 
 const LEASE = 50;
 const TREE = treeOf("default", "tree-1");

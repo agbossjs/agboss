@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CostSource } from "../../src/finops/cost-source.js";
 import { decisionSpendOf } from "../../src/finops/failed-decision.js";
+import type { MediaSentRecord } from "../../src/flow/runtime/step-records.js";
+import { sentAndRecorded } from "../../src/llm/media-audit.js";
 import { createProviderGateway } from "../../src/llm/gateway.js";
 import {
   CircuitBreakerPolicy,
@@ -120,5 +122,62 @@ describe("#1313d: a decision call down the fallback chain", () => {
       costSource: CostSource.Api,
       inputTokens: 4,
     });
+  });
+});
+
+describe("#1703 audit: media is recorded at each send, to the provider and model that got it", () => {
+  const withMedia = { ...asked, request: { ...asked.request, state: ["x"] } };
+
+  it("a 503 primary then an answering backup: one record per hop, each under its own provider and model", async () => {
+    const { gateway } = gatewayOver([{ status: 503 }], [answer(0.004)]);
+    const record: MediaSentRecord[] = [];
+
+    await sentAndRecorded(["audio/wav"], "primary/decide", "judge:j", record, () =>
+      gateway.decide(withMedia),
+    );
+
+    expect(record).toEqual([
+      {
+        mediaType: "audio/wav",
+        provider: "primary-decisions",
+        model: "primary/decide",
+        caller: "judge:j",
+      },
+      {
+        mediaType: "audio/wav",
+        provider: "backup-decisions",
+        model: "backup/decide",
+        caller: "judge:j",
+      },
+    ]);
+  });
+
+  it("a call that fails after the send keeps its record", async () => {
+    const { gateway } = gatewayOver([{ status: 400 }], []);
+    const record: MediaSentRecord[] = [];
+
+    await expect(
+      sentAndRecorded(["application/pdf"], "primary/decide", "judge:j", record, () =>
+        gateway.decide(withMedia),
+      ),
+    ).rejects.toThrow();
+
+    expect(record).toEqual([
+      {
+        mediaType: "application/pdf",
+        provider: "primary-decisions",
+        model: "primary/decide",
+        caller: "judge:j",
+      },
+    ]);
+  });
+
+  it("a call through no provider chain is recorded under its own model; no media, no record", async () => {
+    const record: MediaSentRecord[] = [];
+
+    await sentAndRecorded(["video/mp4"], "m", "judge:j", record, () => Promise.resolve(1));
+    await sentAndRecorded([], "m", "judge:j", record, () => Promise.resolve(1));
+
+    expect(record).toEqual([{ mediaType: "video/mp4", model: "m", caller: "judge:j" }]);
   });
 });

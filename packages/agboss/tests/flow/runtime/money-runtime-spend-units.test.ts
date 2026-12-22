@@ -161,19 +161,27 @@ describe("#1366: what a visit's outcome and its code's services record", () => {
   it("#1586: a record's own data masks what it holds, and adds no field it does not hold", () => {
     const deps = { graph: { dtos: new Map() } };
 
-    const none = maskedOwnRecords(deps, {});
-    const some = maskedOwnRecords(deps, {
-      scope: [{ value: 1 }] as never,
-      outdatedValues: [{ value: 2 }] as never,
-      actionCalls: [{ input: 3, output: 4 }] as never,
-      a2aCalls: [{ input: 5 }] as never,
-    });
+    const none = maskedOwnRecords(deps, {}, "default");
+    const some = maskedOwnRecords(
+      deps,
+      {
+        scope: [{ value: 1 }] as never,
+        outdatedValues: [{ value: 2 }] as never,
+        actionCalls: [{ input: 3, output: 4 }] as never,
+        a2aCalls: [{ input: 5 }] as never,
+      },
+      "default",
+    );
 
     expect(none).toStrictEqual({});
-    expect(Object.keys(maskedOwnRecords(deps, { scope: [] }))).toEqual(["scope"]);
-    expect(Object.keys(maskedOwnRecords(deps, { outdatedValues: [] }))).toEqual(["outdatedValues"]);
-    expect(Object.keys(maskedOwnRecords(deps, { actionCalls: [] }))).toEqual(["actionCalls"]);
-    expect(Object.keys(maskedOwnRecords(deps, { a2aCalls: [] }))).toEqual(["a2aCalls"]);
+    expect(Object.keys(maskedOwnRecords(deps, { scope: [] }, "default"))).toEqual(["scope"]);
+    expect(Object.keys(maskedOwnRecords(deps, { outdatedValues: [] }, "default"))).toEqual([
+      "outdatedValues",
+    ]);
+    expect(Object.keys(maskedOwnRecords(deps, { actionCalls: [] }, "default"))).toEqual([
+      "actionCalls",
+    ]);
+    expect(Object.keys(maskedOwnRecords(deps, { a2aCalls: [] }, "default"))).toEqual(["a2aCalls"]);
     expect(some).toStrictEqual({
       scope: [{ value: 1 }],
       outdatedValues: [{ value: 2 }],

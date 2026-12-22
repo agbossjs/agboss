@@ -93,6 +93,11 @@ export interface ResumeNode {
   readonly piiFingerprint?: string;
   /** An external task: the DTOs its answer is validated as (the class, or the variants of a `oneOf`). */
   readonly answer?: readonly string[];
+  /**
+   * `holdPolicy["required-input-missing"].ask` is on (#1571): an execution may rest here with an open ask for a
+   * required read, answered as that field's DTO — the new build must still read it, and as a DTO that takes the answer.
+   */
+  readonly askMissingInput?: true;
   readonly agent?: ResumeAgentLoop;
   readonly undo?: ResumeUndo;
   /** A router: its routes' targets, by name. */

@@ -174,6 +174,28 @@ describe("#1030: the five buckets", () => {
     ]);
   });
 
+  it("#1703: a judge's or a guardrail's model call that failed is no retry and no block of its own", () => {
+    const { report } = mined([
+      historyRecordOf("a", {
+        steps: [
+          stepOf("desk-agent", {
+            judgeVerdicts: [{ ...passed("tone-judge", false), isCallFailure: true }],
+            guardrailDecisions: [
+              {
+                guardrail: bareRecordOf("pii-guard", ComponentKind.Guardrail),
+                side: "input",
+                isBlocked: true,
+                isCallFailure: true,
+              } as never,
+            ],
+          }),
+        ],
+      }),
+    ]);
+
+    expect(report.buckets[MiningBucket.Incident].clusters).toEqual([]);
+  });
+
   it("a judge that passed what a person called bad is a judge-human disagreement, per node and judge", () => {
     const lines: string[] = [];
     const miner = new Miner({ now: NOW });

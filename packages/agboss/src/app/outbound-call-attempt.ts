@@ -1,10 +1,10 @@
+import { sentInSpan } from "./outbound-call-span.js";
 import { definedOf } from "../infrastructure/clock.js";
 import { OutboundCallEventOutcome } from "../infrastructure/execution-audit-log.repository.js";
 import { OutboundCallStatus } from "../infrastructure/outbound-call.repository.js";
 import { failedOrPending, leftPending } from "./outbound-call-ambiguity.js";
 import { fencedEnd, supersededErrorOf } from "./outbound-call-endings.js";
 import {
-  callOf,
   endExpiryOf,
   outcomeOf,
   storedResultOf,
@@ -100,11 +100,11 @@ export async function sendNow<TRequest, TResult>(
   const attemptEnd = new AbortController();
   const stepSignal = run.frame.execution.signal;
   const timedOut = attemptTimeoutOf(run, attemptEnd);
-  const call = callOf(run, attempt, AbortSignal.any([stepSignal, attemptEnd.signal]));
+  const signal = AbortSignal.any([stepSignal, attemptEnd.signal]);
   // nothing leaves after the holder's fence (#533): checked on its monotonic clock right before
   lease.assertHeld();
   let answer: TResult;
-  const sending = (async () => run.options.send(call))();
+  const sending = sentInSpan(run, attempt, signal);
   try {
     answer = await Promise.race([sending, timedOut.promise]);
   } catch (error) {
@@ -121,7 +121,7 @@ export async function sendNow<TRequest, TResult>(
       throw error;
     }
     // aborted (a lost lease, a cancel): nobody knows what arrived — the intent stays pending
-    const superseded = call.signal.aborted
+    const superseded = signal.aborted
       ? undefined
       : await failedOrPending(run, attempt, owner, error);
     throw superseded ?? error;

@@ -17,6 +17,7 @@ import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
 import { CostCategory, CostSource, type CostReport } from "../finops/usage.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
+import { StoredAnswerSchema } from "../llm/decision-response.js";
 import { StoredComponent } from "./stored-step.js";
 
 /**
@@ -99,19 +100,36 @@ export const StoredCostReport: z.ZodType<CostReport> = z.object({
   trace: z.array(StoredCostLine),
 });
 
+/** The media parts a decision call sent (#1703). */
+const StoredMedia = z.array(
+  z.object({ mediaType: text, model: text, provider: text.optional(), caller: text }),
+);
+
 export const StoredJudgeVerdict: z.ZodType<JudgeVerdictRecord> = z.object({
   judge: StoredComponent,
   attempt: count,
   passed: z.boolean(),
   reason: text.optional(),
   metrics: z.record(text, z.union([count, text, z.boolean()])).optional(),
+  isCallFailure: z.literal(true).optional(),
+  media: StoredMedia.optional(),
 });
 
 export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.object({
   guardrail: StoredComponent,
   side: z.enum(GuardrailSide),
   isBlocked: z.boolean(),
-  probability: count,
+  probability: count.optional(),
+  isCallFailure: z.literal(true).optional(),
+  media: StoredMedia.optional(),
+});
+
+/** One `decide` call over a feature set (#1703): its answers with the versions of their features. */
+const StoredDecisionRecord = z.object({
+  set: text,
+  setHash: text,
+  model: text,
+  answers: z.record(text, z.object({ hash: text, answer: StoredAnswerSchema })),
 });
 
 /** One visit of a node (#395 C3). */
@@ -119,6 +137,7 @@ export const StoredExecutionStep: z.ZodType<ExecutionStepRecord> = z.object({
   step: StoredStepRecord,
   inputHash: text,
   decision: text.optional(),
+  decisions: z.array(StoredDecisionRecord).optional(),
   judgeVerdicts: z.array(StoredJudgeVerdict),
   guardrailDecisions: z.array(StoredGuardrailDecision),
   spend: StoredCostReport,

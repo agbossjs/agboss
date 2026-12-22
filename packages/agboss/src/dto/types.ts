@@ -36,11 +36,21 @@ export type FieldKind = ScalarKind | "one-of" | "list-of" | "nested";
  */
 export type Sensitivity = MaskingPiiAction;
 
+/** How observability shows a field (#1689). */
+export type FieldObservability = "full" | "summary";
+
 /** Options every field decorator takes. */
 export interface FieldOptions<T> {
   /** What the model reads about the field (its JSON Schema `description`). */
   readonly prompt?: string;
   readonly sensitive?: Sensitivity;
+  /**
+   * How what outlives the run — the execution history, a span, a log line, an observer event, an operator stream — shows this
+   * field (#1689): `"full"` (the default) as it is, PII-masked; `"summary"` as `{ $summary, count?, bytes, sha256 }`, for a
+   * field that is megabytes (a week of candles). Only that projection changes: the scope a node reads, the checkpoint, the
+   * model's input and a stored output stay whole.
+   */
+  readonly observability?: FieldObservability;
   readonly example?: T;
 }
 

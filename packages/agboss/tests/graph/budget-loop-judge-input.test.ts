@@ -17,6 +17,7 @@ import { loopPoliciesOf } from "../../src/graph/agent-loop/model-pii.js";
 import { modelReadingMaskOf } from "../../src/pii/model-boundary.js";
 import { makeJudgeNode } from "../../src/graph/agent-loop/judge-node.js";
 import { retryPrompt } from "../../src/graph/agent-loop/judge-retry-prompt.js";
+import { carriedRecordsOf } from "../../src/flow/runtime/carried-records.js";
 import { reportNodeEvent } from "../../src/flow/observers/execution-event.js";
 
 vi.mock("../../src/graph/agent-loop/judge-model.js", () => ({ meteredModel: vi.fn(() => ({})) }));
@@ -332,6 +333,7 @@ describe("#1366: a judge's model reads as the agent's model does", () => {
       mask,
       ["p"],
       expect.any(Function),
+      [], // the media this judge sent unmasked (#1703): none
     );
   });
 });
@@ -366,5 +368,36 @@ describe("#1366: what the gate records of a verdict, and sends back", () => {
     ).toBe(
       "Your reply did not pass the quality gate. Fix the following and reply again:\n- [j1] too long\n- [j2] rude",
     );
+  });
+});
+
+describe("#1703: a judge call that fails after its media was sent keeps the record", () => {
+  it("the failure carries a verdict record with the media, the media list given to the model", async () => {
+    vi.mocked(meteredModel).mockImplementation(((
+      _judge: unknown,
+      _usage: unknown,
+      _mask: unknown,
+      _pieces: unknown,
+      _before: unknown,
+      media: { mediaType: string; model: string; caller: string }[],
+    ) => {
+      media.push({ mediaType: "audio/wav", model: "m", caller: "judge:j" });
+      return {};
+    }) as never);
+    const { judge } = judgeOf("j", PlainTextDto);
+    judge.handler.judge.mockRejectedValue(new Error("provider down"));
+
+    const error = await nodeOf([judge], single)(stateOf(), undefined).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(StepError.Agent);
+    expect(carriedRecordsOf(error).judgeVerdicts).toMatchObject([
+      {
+        passed: false,
+        isCallFailure: true,
+        media: [{ mediaType: "audio/wav", model: "m", caller: "judge:j" }],
+      },
+    ]);
   });
 });

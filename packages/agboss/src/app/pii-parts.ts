@@ -1,3 +1,4 @@
+import { summaryKeyOf } from "../pii/key-hierarchy.js";
 import type { AgentsConfigOf, ResolvedModelSettings } from "../config/types.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
@@ -72,6 +73,7 @@ export function piiFor(
     contexts: parts.contexts,
     fieldKey: key.key,
     previousFieldKey: key.previousKey,
+    summaryKey: summaryKeyOf(key.summaryRoot),
     isInstanceKey: key.isInstanceKey,
     clock: instance.infrastructure.clock,
     detectionOf: (policy, model) => {

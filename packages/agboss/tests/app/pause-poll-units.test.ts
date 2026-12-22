@@ -32,6 +32,14 @@ vi.mock("../../src/app/pause-frame.js", async () => {
 vi.mock("../../src/run/versions.js", () => ({
   executionVersions: () => ({ configHash: "hash-of-the-config" }),
 }));
+// the spans the poll makes, told with the work they wrap (#1611)
+const spans = vi.hoisted(() => ({ made: [] as unknown[] }));
+vi.mock("../../src/tracing/internal-spans.js", () => ({
+  withSpan: (spec: unknown, work: (handle: unknown) => Promise<unknown>) => {
+    spans.made.push(spec);
+    return work({});
+  },
+}));
 vi.mock("../../src/app/pause-notice-call.js", () => ({
   callInFrame: (_call: unknown, hook: () => Promise<unknown>) => hook(),
 }));
@@ -152,6 +160,7 @@ const run = async (
 
 beforeEach(() => {
   frames.unseal = false;
+  spans.made.length = 0;
 });
 
 describe("#1492 a pause left alone: nothing is claimed, nothing written", () => {
@@ -264,8 +273,36 @@ describe("#1492 the claim and the ask", () => {
       expiresAt: at(50),
       attempt: 2,
       lastPolledAt: at(3),
+      refusedCandidateIds: [],
       signal: expect.any(AbortSignal),
     });
+  });
+
+  it("hands on the candidates the pause's earlier polls refused, oldest first, and the newest as the last", async () => {
+    const unit = setup();
+    unit.pauses.claimPoll.mockResolvedValue(claimed({ refusedCandidateIds: ["c-1", "c-2"] }));
+
+    await run(unit);
+
+    expect(askOf(unit)).toMatchObject({
+      refusedCandidateIds: ["c-1", "c-2"],
+      lastRefusedCandidateId: "c-2",
+    });
+  });
+
+  it("#1611: the channel's poll is a client span named after the channel", async () => {
+    const unit = setup();
+
+    await run(unit);
+
+    expect(spans.made).toStrictEqual([
+      {
+        name: "channel.refund-approval-channel.poll",
+        operation: "channel",
+        kind: "client",
+        safeAttributes: { "agboss.channel": "refund-approval-channel" },
+      },
+    ]);
   });
 
   it("leaves out what the pause does not have: no reference, deadline or last poll, an external task's no tool call", async () => {
@@ -276,7 +313,14 @@ describe("#1492 the claim and the ask", () => {
     await run(unit);
 
     const ask = askOf(unit);
-    expect(Object.keys(ask).sort()).toEqual(["askedAt", "attempt", "input", "pauseId", "signal"]);
+    expect(Object.keys(ask).sort()).toEqual([
+      "askedAt",
+      "attempt",
+      "input",
+      "pauseId",
+      "refusedCandidateIds",
+      "signal",
+    ]);
     expect(ask.attempt).toBe(1);
   });
 });
@@ -398,6 +442,23 @@ describe("#1492 a poll that fails", () => {
       "pause.poll-invalid-outcome",
       expect.any(String),
       expect.anything(),
+    );
+  });
+
+  it("a candidateId that is no printable ASCII text is an invalid outcome, told by its own code", async () => {
+    const unit = setup();
+    unit.poll.mockResolvedValue({
+      ...ChannelOutcome.decided({ approved: true }),
+      candidateId: "a b",
+    });
+
+    await run(unit);
+
+    expect(unit.decide).not.toHaveBeenCalled();
+    expect(unit.warn).toHaveBeenCalledWith(
+      "pause.poll-invalid-outcome",
+      expect.stringContaining("(invalid-outcome)"),
+      { tenantId: "default", executionId: "run-1" },
     );
   });
 

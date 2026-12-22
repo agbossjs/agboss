@@ -7,8 +7,8 @@ import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
  */
 import { describe, expect, it } from "vitest";
 import { linearizabilityOf } from "../../../src/testing/faults/linearizability/check.js";
-import { OperationHistory, OperationPhase } from "../../../src/testing/faults/operation-history.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+import { OperationHistory, OperationPhase } from "../../../src/testing/holds/operation-history.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 
 /** A history being written: each operation from `from` to `to` ms of the store's time. */
 class Recorded {

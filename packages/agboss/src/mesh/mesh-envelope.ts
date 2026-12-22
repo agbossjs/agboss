@@ -131,3 +131,6 @@ export const MESH_REPORT_META_KEY = "agboss.dev/report";
 
 /** The W3C trace-context header (`_meta.traceparent` over MCP). */
 export const TRACEPARENT = "traceparent";
+
+/** The W3C `tracestate` header, beside it (#1611). */
+export const TRACESTATE = "tracestate";

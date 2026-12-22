@@ -29,8 +29,8 @@ export const MOST_BATCH_SIZE = 2048;
 /** What every embeddings driver takes besides its connection. */
 export interface EmbeddingsDriverLimits {
   /**
-   * The most texts sent in one request; a longer list is split into requests of at most this many. Default 100
-   * (Vertex AI: 1 for a `gemini-embedding-*` model, which takes one text a request, else 250).
+   * The most texts sent in one request; a longer list is split into requests of at most this many. No default: without it
+   * all the texts go in one request and a provider that takes fewer refuses it, a typed error; set its ceiling here.
    */
   readonly maxBatchSize?: number;
   /** The models the server serves; a `@Rag({ embeddingModel })` outside it is `[model.unserved-embedding-model]`. Omit: any. */

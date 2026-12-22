@@ -7,6 +7,7 @@ export function takeoverShard() {
     mutate: [
       "src/app/lease-yields.ts",
       "src/app/execution-leases.ts",
+      "src/app/head-checkpoint.ts",
       "src/app/handed-over.ts",
       // #1614: the hand-over and fenced-refusal guards, a leaf the interrupt cleanups import without a cycle
       "src/app/handed-over-error.ts",
@@ -54,6 +55,9 @@ export function fenceTreeShard() {
     mutate: [
       "src/app/orphan-tree.ts",
       "src/app/tree-expiry.ts",
+      // #1065: the drain's passes (answers marked taken, the rest a cancel or a stop met, a hold raised) and the timer look that expires due pauses
+      "src/app/drain-passes.ts",
+      "src/application/pause-expiry-look.ts",
       "src/flow/runtime/child-failure.ts",
     ],
   };
@@ -124,14 +128,19 @@ export function cancelPausesShard() {
 /**
  * The `hold-policy` shard (#1552): what the framework does on its own about a held tree — the policy and its defaults,
  * the strict proof before an automatic lift, the one notice per hold and stage across the cluster, the look that lifts,
- * cancels on an opt-in ttl (fail closed on a blocked undo) and escalates, and the assembly rules of `holdPolicy`.
+ * cancels on an opt-in ttl (fail closed on a blocked undo) and escalates, and the assembly rules of `holdPolicy`;
+ * #1571: the ask for a missing required input.
  */
 export function holdPolicyShard() {
   return {
     configFile: "vitest.mutation-hold-policy.config.ts",
     mutate: [
       "src/application/{hold-policy,hold-auto-lift,hold-notices,hold-policy-look,hold-policy-actions}.ts",
-      "src/flow/analyse/rules/hold-policy-rules.ts",
+      "src/flow/analyse/rules/hold-policy{,-ask}-rules.ts",
+      // #1571: the ask for a missing required input — its pauses, its answer's shape, its fallback to a hold
+      "src/flow/runtime/missing-input-{pause,answer,visit,epoch}.ts",
+      // its resolved form as `agboss describe` tells it
+      "src/describe/hold-ask.ts",
     ],
   };
 }

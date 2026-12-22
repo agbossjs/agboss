@@ -45,8 +45,17 @@ interface TracedRun {
 
 const decisionsOf = (step: EvalStepTrace): string =>
   JSON.stringify([
-    step.judgeVerdicts.map((verdict) => [verdict.judge, verdict.attempt, verdict.passed]),
-    step.guardrailDecisions.map((decision) => [decision.guardrail, decision.isBlocked]),
+    step.judgeVerdicts.map((verdict) => [
+      verdict.judge,
+      verdict.attempt,
+      verdict.passed,
+      verdict.isCallFailure === true,
+    ]),
+    step.guardrailDecisions.map((decision) => [
+      decision.guardrail,
+      decision.isBlocked,
+      decision.isCallFailure === true,
+    ]),
   ]);
 
 const toolCallsOf = (step: EvalStepTrace): string =>

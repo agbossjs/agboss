@@ -36,6 +36,7 @@ export type {
   DtoClass,
   FieldDecorator,
   FieldFactory,
+  FieldObservability,
   FieldOptions,
   OptionalField,
   RequiredField,

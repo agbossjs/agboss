@@ -1,9 +1,9 @@
-import { OperationPhase } from "../operation-history.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import {
   a2aCall,
   a2aCallInFlight,

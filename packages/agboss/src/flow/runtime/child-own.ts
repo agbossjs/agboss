@@ -1,7 +1,12 @@
 import type { EndedChildRecord } from "./child-records.js";
 import type { ExecutionStateType } from "./state.js";
 import { carriedRecordsOf, type CarriedRecords } from "./carried-records.js";
-import { maskedSensitiveValue, storedFieldMask } from "../../pii/final-output-mask.js";
+import { currentTenantId } from "../../pii/observed-value.js";
+import {
+  maskedSensitiveValue,
+  storedFieldMask,
+  summaryScopeOf,
+} from "../../pii/final-output-mask.js";
 import type { EndedChild } from "./child-exit.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { PiiRuntime } from "../../pii/runtime.js";
@@ -75,9 +80,12 @@ export function maskedOwnRecords<T extends Own>(
     readonly pii?: PiiRuntime | undefined;
   },
   own: T,
+  tenantId: string,
 ): T {
   const mask = storedFieldMask(deps.pii);
-  const hide = (value: unknown): unknown => maskedSensitiveValue(deps.graph.dtos, value, mask);
+  const summaryScope = summaryScopeOf(deps, tenantId);
+  const hide = (value: unknown): unknown =>
+    maskedSensitiveValue(deps.graph.dtos, value, mask, summaryScope);
   const valueOf = <V extends { readonly value: unknown }>(record: V): V => ({
     ...record,
     value: hide(record.value),
@@ -105,4 +113,9 @@ export const maskedOwnOf = (
   child: Pick<EndedChild, "stored" | "records">,
   own: ReturnType<typeof ownRecordsOf>,
 ): ReturnType<typeof ownRecordsOf> =>
-  maskedOwnRecords({ graph: child.records.graph, pii: child.stored?.pii }, own);
+  maskedOwnRecords(
+    { graph: child.records.graph, pii: child.stored?.pii },
+    own,
+    // a child belongs to its root's tenant: the step that records it runs in it
+    currentTenantId(),
+  );

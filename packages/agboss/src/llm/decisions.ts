@@ -1,4 +1,13 @@
 import { DecisionError } from "../core/error-families/decision-errors.js";
+import type { FeatureHashes } from "./features/feature-hash.js";
+import {
+  decisionAudio,
+  decisionFile,
+  decisionVideo,
+  type DecisionAudio,
+  type DecisionFile,
+  type DecisionVideo,
+} from "./decision-media.js";
 
 /** How closely a decision model looks at an image (`Auto` when omitted, #269). */
 export enum ImageDetail {
@@ -7,15 +16,17 @@ export enum ImageDetail {
   High = "high",
 }
 
-/** An image in a decision's state: a data URL (png, jpeg or webp), sent as a top-level part. */
+/** An image in a decision's state: a data URL, sent as a top-level part. */
 export interface DecisionImage {
   readonly type: "image_url";
   readonly image_url: { readonly url: string; readonly detail?: ImageDetail };
 }
 
-/** What a decision is made about: a text, a JSON object, or text and image parts. */
-export type DecisionState =
-  string | Readonly<Record<string, unknown>> | readonly (string | DecisionImage)[];
+/** One part of a decision's state: a text, an image, an audio clip, a video or a file. */
+export type DecisionPart = string | DecisionImage | DecisionAudio | DecisionVideo | DecisionFile;
+
+/** What a decision is made about: a text, a JSON object, or text and media parts. */
+export type DecisionState = string | Readonly<Record<string, unknown>> | readonly DecisionPart[];
 
 /** Pick one option; each option's description (or `null`) tells the model what it means. */
 export interface ChoiceQuestion<O extends string = string> {
@@ -57,10 +68,17 @@ export interface BooleanAnswer {
   readonly probability: number;
 }
 
+/** Which rule gave a score answer's `level`: the argmax of the provider's level probabilities, or the rounded score. */
+export type LevelBy = "probabilities" | "rounded";
+
 export interface ScoreAnswer {
   readonly type: "score";
-  /** The index of the level, 0 = the lowest. */
+  /** The provider's expected level, a finite number in [0, levels - 1]: fractional (1.73) when the model says so. */
   readonly score: number;
+  /** The level the answer lands on, 0 = the lowest: the argmax of `probabilities`, else `score` rounded; a tie is the lower level. */
+  readonly level: number;
+  /** Which rule gave `level`. */
+  readonly levelBy: LevelBy;
   /** By level index (`"0"`, `"1"`, …). */
   readonly probabilities: Readonly<Record<string, number>>;
   /** Each level index's text. */
@@ -87,16 +105,23 @@ export type AnswersOf<Q extends DecisionQuestions> = { readonly [K in keyof Q]: 
 export interface DecisionRequest<Q extends DecisionQuestions = DecisionQuestions> {
   readonly state: DecisionState;
   readonly questions: Q;
+  /** Not with `questions`: a decision takes one of the two (#1703). */
+  readonly features?: undefined;
+  /** Set when the questions are a feature set's (#1703): which set, and each feature's version, kept with its answer. */
+  readonly featureSet?: {
+    readonly name: string | undefined;
+    readonly hash: string;
+    readonly origin: string;
+    readonly hashes: FeatureHashes;
+  };
 }
 
-/** The Decisions API's limit of questions per call. */
-export const MAX_DECISION_QUESTIONS = 200;
-
-const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,/;
+const IMAGE_DATA_URL = /^data:image\/[^;,\s]+;base64,[A-Za-z0-9+/]+={0,2}$/u;
 
 /**
- * Builders of decision questions (`ctx.model.decide({ state, questions })`) and image parts of a
- * state; the answers are typed from them.
+ * Builders of decision questions (`ctx.model.decide({ state, questions })`) and media parts of a
+ * state (image, audio, video, file: data URLs only); the answers are typed from them. The framework
+ * limits no count, size, duration or format: the provider decides and says so as a `DecisionError`.
  */
 export const Decision = {
   choice<const C extends Readonly<Record<string, string | null>>>(
@@ -132,8 +157,7 @@ export const Decision = {
   image(dataUrl: string, detail?: ImageDetail): DecisionImage {
     if (!IMAGE_DATA_URL.test(dataUrl)) {
       throw new DecisionError.InvalidRequest({
-        message:
-          "Decision.image: only data URLs of png, jpeg or webp images (data:image/png;base64,…)",
+        message: "Decision.image: only base64 data URLs of images (data:image/png;base64,…)",
       });
     }
     return {
@@ -141,17 +165,22 @@ export const Decision = {
       image_url: detail === undefined ? { url: dataUrl } : { url: dataUrl, detail },
     };
   },
+
+  audio(dataUrl: string): DecisionAudio {
+    return decisionAudio(dataUrl);
+  },
+
+  video(dataUrl: string): DecisionVideo {
+    return decisionVideo(dataUrl);
+  },
+
+  file(dataUrl: string, filename: string): DecisionFile {
+    return decisionFile(dataUrl, filename);
+  },
 } as const;
 
-/** The checks the Decisions API would fail a request with, made before the call. */
+/** The structural check made before the call: a decision asks something. Limits are the provider's. */
 export function checkDecisionRequest(request: DecisionRequest): void {
-  const count = Object.keys(request.questions).length;
-  if (count === 0)
+  if (Object.keys(request.questions).length === 0)
     throw new DecisionError.InvalidRequest({ message: "a decision needs at least one question" });
-  if (count > MAX_DECISION_QUESTIONS) {
-    throw new DecisionError.InvalidRequest({
-      message: `${String(count)} questions in one decision: the Decisions API takes at most ${String(MAX_DECISION_QUESTIONS)}`,
-      details: { count, max: MAX_DECISION_QUESTIONS },
-    });
-  }
 }

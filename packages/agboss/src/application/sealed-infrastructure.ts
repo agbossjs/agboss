@@ -17,17 +17,19 @@ export function sealedInfrastructureOf(
   assembled: AssembledApplication,
 ): Infrastructure {
   const meta = assembled.storage?.database?.meta;
-  const { compression, additionalDecoders } = meta ?? {};
+  const { compression, additionalDecoders, unknownCodecWait } = meta ?? {};
   const isCompressing = compression !== undefined || additionalDecoders !== undefined;
-  const codec = new PayloadCodec(compression, additionalDecoders);
+  const codec = new PayloadCodec(compression, additionalDecoders, unknownCodecWait);
   if (piiKey.isInstanceKey || meta?.piiSecret === undefined)
     // no seal: a value is compressed (or only read) by a wrapper of its own (#1661)
     return isCompressing
       ? {
           ...infrastructure,
           checkpointer: new CompressingCheckpointSaver(infrastructure.checkpointer, codec),
+          payloadCodec: codec,
         }
-      : infrastructure;
+      : // compression turned off never strands a queued row an earlier configuration compressed (#1689)
+        { ...infrastructure, payloadCodec: codec };
   return {
     ...infrastructure,
     checkpointer: new SealingCheckpointSaver(
@@ -37,5 +39,7 @@ export function sealedInfrastructureOf(
     ),
     // an operator's directive on the fence row is sealed with the same keys (#1529)
     steerSeal: { key: piiKey.key, previousKey: piiKey.previousKey },
+    // the root queue's payloads are compressed before they are sealed, and read with every decoder (#1689)
+    payloadCodec: codec,
   };
 }

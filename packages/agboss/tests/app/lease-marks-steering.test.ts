@@ -20,6 +20,16 @@ describe("#1529: steeringOf", () => {
     expect(seam.history).toBe(parts.executionHistory);
     expect(seam.clock).toBe(parts.clock);
     expect(Object.keys(seam)).not.toContain("seal");
+    expect(Object.keys(seam)).not.toContain("codec");
+  });
+
+  it("carries the application's payload codec as it is when it has one (#1689: the queue's unread-codec wait and the enqueue read it there)", () => {
+    const payloadCodec = { unknownWait: 5_000 };
+
+    const seam = steeringOf({ ...parts, payloadCodec } as never);
+
+    expect(seam.codec).toBe(payloadCodec);
+    expect(Object.keys(seam)).not.toContain("seal");
   });
 
   it("carries the application's seal keys when it seals", () => {
