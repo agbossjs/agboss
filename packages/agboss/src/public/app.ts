@@ -104,17 +104,7 @@ export {
   type IncompatibleResumePolicy,
   type ResumeVersions,
 } from "../run/resume-guard.js";
-export { agbossTenantContext } from "../app/tenant-args.js";
-export type {
-  HasTenantContext,
-  TenantContextBranded,
-  TenantIdOption,
-  TenantListArgs,
-  TenantListScope,
-  TenantOptionalListScope,
-  TenantPointArgs,
-  TenantRequestArgs,
-} from "../app/tenant-args.js";
+export * from "../app/tenant-args.js";
 export type { Page, PageQuery } from "../app/page.js";
 export type * from "../app/execution-output.js";
 export type * from "../app/simulate-types.js";
