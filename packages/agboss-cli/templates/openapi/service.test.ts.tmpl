@@ -2,14 +2,14 @@ import { testService } from "@agboss/core/testing";
 import { {{vitest}} } from "vitest";
 {{import}}
 
-{{hooks}}afterEach(() => {
+{{stubTokens}}{{hooks}}afterEach(() => {
   vi.unstubAllGlobals();
 {{unstub}}});
 
 const stubFetch = (response: Response): { url: string; init: RequestInit }[] => {
   const calls: { url: string; init: RequestInit }[] = [];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-    calls.push({ url, init });
+{{tokenRoute}}    calls.push({ url, init });
     return Promise.resolve(response);
   });
   return calls;
@@ -18,7 +18,7 @@ const stubFetch = (response: Response): { url: string; init: RequestInit }[] => 
 describe("{{service}}", () => {
   it("calls the API with its credentials and the caller's headers, and parses the answer", async () => {
     const calls = stubFetch(new Response(JSON.stringify({ ok: true })));
-    const api = testService({{service}}, { allowNetwork: [{{host}}] });
+    const api = testService({{service}}, { allowNetwork: [{{host}}]{{extraServices}} });
 
     const { output } = await api.run((service) =>
       service.request({
@@ -38,7 +38,7 @@ describe("{{service}}", () => {
 
   it("sends a body as JSON and answers a text that is not JSON as it is", async () => {
     const calls = stubFetch(new Response("done"));
-    const api = testService({{service}}, { allowNetwork: [{{host}}] });
+    const api = testService({{service}}, { allowNetwork: [{{host}}]{{extraServices}} });
 
     const { output } = await api.run((service) =>
       service.request({ method: "POST", path: "/status", body: { name: "rex" } }),
@@ -51,7 +51,7 @@ describe("{{service}}", () => {
 
   it("fails with the status and the start of the answer when the API refuses", async () => {
     stubFetch(new Response("nope", { status: 503 }));
-    const api = testService({{service}}, { allowNetwork: [{{host}}] });
+    const api = testService({{service}}, { allowNetwork: [{{host}}]{{extraServices}} });
 
     await expect(api.run((service) => service.request({ method: "GET", path: "/status" }))).rejects.toThrow(
       "GET /status answered 503: nope",

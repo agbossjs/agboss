@@ -14,6 +14,8 @@ export interface CliIo {
   readonly trustedEnv?: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly stdinIsTTY?: boolean;
+  /** The byte stream a long-lived stdio command (`agboss mcp-cli`) reads its requests from: the process's stdin; a test hands in its own. */
+  readonly stdin?: NodeJS.ReadableStream;
   /** false where TypeScript is already compiled (tests); the CLI registers tsx itself by default. */
   readonly registerTypeScript?: boolean;
   /**

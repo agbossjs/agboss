@@ -71,6 +71,31 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<Header-Name>",
         "openapi: the header that keys a POST/PATCH (besides Idempotency-Key and X-Idempotency-Key)",
       ),
+      text(
+        "timeout",
+        "<ms>",
+        "openapi: the longest a call of the generated client may take (default 30000)",
+      ),
+      text(
+        "auth",
+        "<kind>",
+        "openapi: how the client authenticates: auto (from the document, the default), none, bearer, basic, api-key, oauth2-client-credentials or oidc-port",
+        {
+          choices: [
+            "auto",
+            "none",
+            "bearer",
+            "basic",
+            "api-key",
+            "oauth2-client-credentials",
+            "oidc-port",
+          ],
+        },
+      ),
+      flag(
+        "sync",
+        "openapi: update the integration already generated for <name> from its document (--url, else the one it was made from): new operations added, changed ones updated, removed ones unwired and deleted",
+      ),
       ...EVAL_CASE_OPTIONS,
       APPLICATION,
       flag(
