@@ -7,8 +7,8 @@
 import { afterEach, beforeEach, describe, expect } from "vitest";
 import { BOUNDED_CONTRACTS } from "../../src/infrastructure/contracts.js";
 import { testWith } from "../../src/testing/index.js";
-import { processHoldPoints } from "../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { processHoldPoints } from "../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { EXECUTION_LEASE, RENEW_EVERY } from "../../src/app/lease-fence.js";
 import { waitOf } from "../../src/infrastructure/clock.js";
 import { execute } from "../helpers/flow.js";

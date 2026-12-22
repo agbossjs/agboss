@@ -1278,7 +1278,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/kinds.ts",
       "src/pii/masking.ts",
       "src/pii/message-mask.ts",
+      "src/pii/no-observability-mask.ts",
+      "src/pii/no-pii.ts",
       "src/pii/observability-mask.ts",
+      "src/pii/parsed-json.ts",
       "src/pii/pii-policy.decorator.ts",
       "src/pii/policy-checks.ts",
       "src/pii/policy-keys.ts",
@@ -1291,6 +1294,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/tokenize-use.ts",
     ],
   ),
+  ...reviewed(
+    "a type: the answer a decision over a feature set gave, with the version of its feature (#1703) — an interface, no code; the line that fills it is `withFeatureAnswers` of the shard `features`",
+    ["src/finops/feature-answer.ts"],
+  ),
+  ...reviewed(
+    "wiring moved out of `createWorkflowDeps` for the line limit: a workflow's components at start and the budgets the container makes lazily; no decision of its own; covered by tests/llm/feature-record.test.ts",
+    ["src/app/components-and-budgets.ts"],
+  ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
@@ -1302,6 +1313,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/components.ts",
     "src/public/dsl-types.ts",
     "src/public/error-types.ts",
+    "src/public/features.ts",
     "src/public/execution-stream.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
@@ -1383,7 +1395,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the studio entry: tooling", ["src/studio.ts"]),
   ...reviewed(
-    "test support shipped for users' tests (fakes, contracts, fault harness): no production decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests. `src/testing/fuzz/` is the shard `fuzz` (#1623), so the folder's other files are named one by one",
+    "test support shipped for users' tests (fakes, contracts, fault harness): no production decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests. `src/testing/fuzz/` and `src/testing/chaos/` are the shards `fuzz` and `chaos` (#1623), so the folder's other files are named one by one",
     [
       "src/testing/a2a-server.ts",
       "src/testing/action-output.ts",
@@ -1429,6 +1441,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/gated-lease-repository.ts",
       "src/testing/gateway/**",
       "src/testing/gateway-seam.ts",
+      "src/testing/holds/**",
       "src/testing/id-generator.ts",
       "src/testing/in-memory-vector-rag.ts",
       "src/testing/index.ts",
@@ -1448,6 +1461,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/network-guard.ts",
       "src/testing/only-workflows.ts",
       "src/testing/pii-parts.ts",
+      "src/testing/proofs.ts",
       "src/testing/public-types.ts",
       "src/testing/rag-doubles.ts",
       "src/testing/retrieval-matchers.ts",
@@ -1639,9 +1653,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/pause-resend.ts"],
   ),
   ...reviewed(
-    "declarations of the poll of a pause (#1492): the fields a pause records of its channel's poll (`PausePollFields`, an interface), the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
+    "declarations of the poll of a pause (#1492): the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
     [
-      "src/infrastructure/pause-poll-fields.ts",
       "src/infrastructure/pause-poll.repository.ts",
       "src/infrastructure/sqlite/sqlite-poll-delegates.ts",
     ],

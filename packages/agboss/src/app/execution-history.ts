@@ -1,5 +1,5 @@
 import { isExecutionCancelled } from "../core/execution-cancelled.js";
-import { storedInputOf } from "../pii/final-output-mask.js";
+import { historyInputOf } from "../pii/final-output-mask.js";
 import { ExecutionStoppedError } from "../app/lease-stopped.js";
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
@@ -102,15 +102,19 @@ const originOf = (trusted: TrustedMesh | undefined) =>
   trusted === undefined ? {} : { origin: trusted.origin };
 
 /** What the flow kept, as `{ includeRecord: true }` gives it, and where a trusted mesh request came from. */
-const recordPartOf = (deps: AppDeps, values: RecordedState, end: HistoryEnd) => ({
+const recordPartOf = (deps: AppDeps, values: RecordedState, end: HistoryEnd, tenantId: string) => ({
   path: values.path,
   // the same mask a child's ended record keeps its own data by (#1586): its DTOs' `sensitive` fields never reach the store
-  ...maskedOwnRecords(deps, {
-    scope: Object.values(values.scope),
-    outdatedValues: values.outdatedValues,
-    actionCalls: values.actionCalls,
-    a2aCalls: values.a2aCalls,
-  }),
+  ...maskedOwnRecords(
+    deps,
+    {
+      scope: Object.values(values.scope),
+      outdatedValues: values.outdatedValues,
+      actionCalls: values.actionCalls,
+      a2aCalls: values.a2aCalls,
+    },
+    tenantId,
+  ),
   ...(values.lastError === null ? {} : { lastError: values.lastError }),
   spend: CostReport.fromUsage([...values.usage, ...(end.lostUsage ?? [])]),
   children: withChildPauses(values.children, []),
@@ -154,15 +158,15 @@ function historyRecordOf(
   end: HistoryEnd,
 ): ExecutionHistoryRecord {
   return {
-    ...recordPartOf(deps, values, end),
+    ...recordPartOf(deps, values, end, state.tenantId),
     ...(end.compensations === undefined ? {} : { compensations: end.compensations }),
     ...identityOf(deps, keeper, state),
     status: end.status,
     ...timesOf(values, end.status, keeper.clock.now().toISOString()),
     start: nodeRecordIn(deps, values.start),
     // a JSON store drops an `undefined` (a root that ended before its first checkpoint): `null`, as the header's (#1666)
-    input: storedInputOf(deps, values.start, values.startInput) ?? null,
-    ...finishPartOf(deps, values),
+    input: historyInputOf(deps, values.start, values.startInput, state.tenantId) ?? null,
+    ...finishPartOf(deps, values, state.tenantId),
     contexts: { tenant: values.contexts.tenant, execution: values.contexts.execution },
     ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),
     // the store keeps what people said and what was marked (#1030): a save never carries it
@@ -182,7 +186,7 @@ function headerOf(
   state: TreeState,
 ): ExecutionHistoryRecord {
   return {
-    ...recordPartOf(deps, EMPTY_STATE, historyRestOf(ExecutionStatus.Paused)),
+    ...recordPartOf(deps, EMPTY_STATE, historyRestOf(ExecutionStatus.Paused), state.tenantId),
     ...identityOf(deps, keeper, state),
     status: ExecutionHistoryStatus.Running,
     startedAt: keeper.clock.now().toISOString(),

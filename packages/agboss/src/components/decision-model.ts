@@ -3,7 +3,13 @@ import { assertMaskable } from "../pii/decision-media-guard.js";
 import { modelReadingNow } from "../pii/model-boundary.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
+import type { DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
+import {
+  questionsOf,
+  withFeatureAnswers,
+  type AnswersOfRequest,
+  type AskedDecision,
+} from "../llm/features/feature-request.js";
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type { Class } from "./injection.js";
 import { takeModelCall } from "./model-call-bound.js";
@@ -32,10 +38,10 @@ export interface DecisionModelOptions {
  * used (a billed but invalid answer is still spent).
  */
 export abstract class DecisionModel {
-  abstract decide<const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
+  abstract decide<const R extends AskedDecision>(
+    request: R,
     options?: DecisionModelOptions,
-  ): Promise<AnswersOf<Q>>;
+  ): Promise<AnswersOfRequest<R>>;
 }
 
 /** One call as the application's decision service takes it: who asks and what, under which cost caller. */
@@ -61,10 +67,11 @@ export class LiveDecisionModel extends DecisionModel {
     Object.freeze(this);
   }
 
-  async decide<const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
+  async decide<const R extends AskedDecision>(
+    request: R,
     options: DecisionModelOptions = {},
-  ): Promise<AnswersOf<Q>> {
+  ): Promise<AnswersOfRequest<R>> {
+    const asked = questionsOf(request); // a feature set's questions (#1703), or the ad hoc ones
     // a store may run a `runOnce`'s `execute` again: a decision paid in it would be paid twice
     assertOutsideRunOnce(`DecisionModel.decide of ${this.consumer}`);
     const frame = currentFrame();
@@ -82,7 +89,7 @@ export class LiveDecisionModel extends DecisionModel {
     }
     // under the agent's PII policies bytes that cannot be masked do not leave (#1703)
     // what is checked is what is sent: the serialised form, where a `toJSON` has already spoken
-    const sent = modelReadingNow() === undefined ? request : checkedForSending(request);
+    const sent = modelReadingNow() === undefined ? asked : checkedForSending(asked);
     // a tool's `maxModelCalls` (#1462): the call past it is refused before any request
     takeModelCall();
     // an exhausted budget (or a cancel) aborts the execution's signal: no request is made after it
@@ -97,9 +104,10 @@ export class LiveDecisionModel extends DecisionModel {
       if (billed !== undefined) report(billed); // an answer it billed and could not use (#1399)
       throw error;
     });
-    report(outcome.usage);
+    const decided = withFeatureAnswers(outcome, asked);
+    report(decided.usage);
     // validated against these very questions by the gateway: each id answered with its own type
-    return outcome.answers as AnswersOf<Q>;
+    return decided.answers as AnswersOfRequest<R>;
   }
 }
 

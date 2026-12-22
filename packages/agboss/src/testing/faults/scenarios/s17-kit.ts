@@ -1,10 +1,10 @@
 import { A2A_START_LOST } from "../../../a2a/tasks/a2a-task-repair.js";
 import { A2ATaskState } from "../../../infrastructure/a2a-task.repository.js";
 import type { FaultCluster } from "../cluster.js";
-import { HoldPhase } from "../hold-points.js";
-import { OperationPhase } from "../operation-history.js";
+import { HoldPhase } from "../../holds/hold-points.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { FaultPod } from "../pod.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { a2aCall, a2aCallInFlight, FaultSkill, orderMessage, type A2AAnswer } from "./a2a-kit.js";
 import { eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
 

@@ -21,6 +21,8 @@ export interface StatusSuite {
   /** Why the baseline is not fresh; empty for a fresh one or one nothing could be said of. */
   readonly reasons: readonly AffectedReason[];
   readonly drafts: number;
+  /** Its baseline predates feature versions (#1703): the staleness of its decision features is unknown; nothing fails for it. */
+  readonly isFeaturesUnknown?: true;
 }
 
 /** What the derived cache holds: regular files directly in the folder; a link is not counted, it is a finding. */

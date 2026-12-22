@@ -11,6 +11,7 @@
 import "./polyfills/symbol-metadata.js";
 
 export * from "./public/components.js";
+export * from "./public/features.js";
 export * from "./public/flow.js";
 export * from "./public/observers.js";
 // types only: the root loads no module for them (#1552)
