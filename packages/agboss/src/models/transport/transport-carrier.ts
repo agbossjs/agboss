@@ -44,7 +44,7 @@ export function failedAttempt<T>(
 ): Attempt<T> {
   // a part the transport cannot take (#899): its own error, not a failure of the provider
   if (error instanceof ModelProviderInputError)
-    return { kind: "threw", error: unsupportedInputOf(error, call), isRejected: true };
+    return { kind: "rejected", error: unsupportedInputOf(error, call) };
   if (error instanceof ModelProviderFailureError) {
     return error.retryAfter === undefined
       ? { kind: "threw", error, failure: error.failure }

@@ -109,6 +109,7 @@ const connectionOf = (
   baseUrl: "https://e.test/v1/",
   apiKey: undefined,
   fetch,
+  send: fetch,
   ...extra,
 });
 

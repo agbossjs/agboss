@@ -1,0 +1,4 @@
+# a codec is code: a .config.yaml cannot hold one
+databaseStorages:
+  shelf-database-storage:
+    compression: zstd

@@ -579,6 +579,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/components/prompt-render.ts",
     "src/components/render-template.ts",
     "src/components/workflow-settings.ts",
+    "src/components/workflow-tool-classes.ts",
   ]),
   ...reviewed("the dependency container's assembly: wiring of the components", [
     "src/components/container/container.ts",
@@ -1188,12 +1189,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     // #1552: the shape of a metric and its builders, and the hold policy's metrics, split out for the line limit
     "src/metrics/metric-spec.ts",
     "src/metrics/metric-catalog-holds.ts",
+    "src/metrics/metric-catalog-roots.ts",
   ]),
   ...reviewed("counts takeovers, hand-overs and ended executions into OpenTelemetry counters", [
     "src/metrics/metrics-observer.ts",
-  ]),
-  ...reviewed("the model call's gate, queue and attempts: no spend rule (the usage is sharded)", [
-    "src/models/calls/input-refusal.ts",
   ]),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 16 mutants, 16 killed in the final run; the 4 that had lived in the first run each got a test (4), an equivalence reason (0) or was classed message text (0); covered by tests/sweep-1366h/models/provider-calls-1366h.test.ts, tests/models/transport/transport-resilience.test.ts, tests/models/retry.test.ts; survivors listed in the #1366 round-8 notes",
@@ -1245,9 +1244,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the Reasoning setting types with their option validation and labels", [
     "src/models/reasoning.ts",
-  ]),
-  ...reviewed("wraps the provider fetch with retry, stream guard and circuit breaker calls", [
-    "src/models/resilient-fetch.ts",
   ]),
   ...reviewed("checks reasoning, caching and parameter settings against the model capabilities", [
     "src/models/setting-problems.ts",
@@ -1904,10 +1900,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/mesh/mesh-errors.ts"],
   ),
   ...reviewed(
-    "holds spend, rate-limit or deadline sites (retry-after min; retry longest wait >=) - not mutated: covered by tests/infrastructure/store-conformance.in-memory.test.ts, tests/models/retry.test.ts, tests/models/rate-limit-429.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/models/calls/attempt-runner.ts"],
-  ),
-  ...reviewed(
     "holds spend, rate-limit or deadline sites (concurrencyAt no cap; halved no min 1; halved not halved) - not mutated: covered by tests/models/rate-limit-429.test.ts, tests/infrastructure/store-conformance.in-memory.test.ts, each sabotage of it (3 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/models/calls/concurrency-level.ts"],
   ),
@@ -1918,10 +1910,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (waiter not removed on abort) - not mutated: covered by tests/models/gate-waiter.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/models/calls/gate-waiter.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (model-call error pass not released; model-call end pass not released; model-call hold dropped) - not mutated: covered by tests/models/streaming/stall-timeout.test.ts, tests/models/gate-pass-release.test.ts, each sabotage of it (3 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/models/calls/model-call.ts"],
   ),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 161 mutants, 146 killed in the final run; the 37 that had lived in the first run each got a test (29), an equivalence reason (8) or was classed message text (0); covered by tests/sweep-1366h/models/provider-gate-1366h.test.ts, tests/models/transport/transport-resilience.test.ts, tests/models/provider-gate-accounting.test.ts; survivors listed in the #1366 round-8 notes",
@@ -1941,7 +1929,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (breaker failure not counted; breaker threshold >; breaker window not cleared; and 2 more) - not mutated: covered by tests/models/circuit-breaker-policy.test.ts, tests/models/streaming/stall-timeout.test.ts, tests/models/circuit-breaker-count.test.ts, each sabotage of it (5 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/models/circuit-breaker.ts", "src/models/circuit-breaker-policy.ts"],
+    ["src/models/circuit-breaker-policy.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (fallback priced dropped; fallback usage priced marks) - not mutated: covered by tests/models/streaming/http-streaming-failures.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",

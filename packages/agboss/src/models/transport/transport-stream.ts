@@ -222,7 +222,7 @@ export function transportStreamCarrier(
       } catch (error) {
         if (iterator !== undefined) closeQuietly(iterator);
         if (caller?.aborted === true) throw error;
-        if (error instanceof ModelProvider) return { kind: "threw", error, isRejected: true };
+        if (error instanceof ModelProvider) return { kind: "rejected", error };
         return failedAttempt(error, signal, { provider: limits.provider, model: request.model });
       }
     },

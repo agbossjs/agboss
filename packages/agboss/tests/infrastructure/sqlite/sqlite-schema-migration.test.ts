@@ -183,3 +183,24 @@ describe("#1689: what a migrated file has still to apply", () => {
     expect((await inspectedSqliteSchema(at(110))).rollout).toBe("current");
   });
 });
+
+describe("#1689: root_execution_queue.payload_codec is added to a file that lacks it", () => {
+  it("an older file's table gains payload_codec, declared TEXT as a fresh file declares it, its rows kept", () => {
+    const path = temporarySqlitePath();
+    connectionTo(path).onDestroy();
+    const old = openSqliteDatabase(path);
+    old.exec("ALTER TABLE root_execution_queue DROP COLUMN payload_codec");
+    old.close();
+
+    const connection = connectionTo(path);
+
+    expect(connection.columnsOf("root_execution_queue")).toContain("payload_codec");
+    const declared = connection.database
+      .prepare(
+        "SELECT type FROM pragma_table_info('root_execution_queue') WHERE name = 'payload_codec'",
+      )
+      .get();
+    expect(declared).toEqual({ type: "TEXT" });
+    connection.onDestroy();
+  });
+});

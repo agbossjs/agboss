@@ -172,6 +172,10 @@ export const SHARDS = {
   anthropic: models.anthropicShard(),
   // #1618: the cloud auth (SigV4, credentials, tokens) and the binary event stream's framing
   "cloud-auth": models.cloudAuthShard(),
+  // #1618: the native Bedrock drivers over it
+  "models-bedrock": models.bedrockShard(),
+  // #1745: a model call's attempts over HTTP — the runner, the breaker, the provider's fetch, the per-attempt headers
+  "model-calls": models.modelCallsShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows

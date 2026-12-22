@@ -268,6 +268,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
 export interface AssembledWorkflow<TName extends string = string> {
     readonly application?: Class | undefined;
     readonly arbiters?: readonly ModelArbiterUse[];
+    readonly askMissingInput?: ResolvedAskMissingInput;
     readonly budgetOverlays?: BudgetOverlays | undefined;
     readonly businessKeyWriter?: BusinessKeyWriterUse;
     readonly componentOptions?: ComponentOptions | undefined;
@@ -1138,6 +1139,7 @@ export function describedLimitsOf(bundle: AssembledWorkflow, siblings?: readonly
 export interface DescribedModelProvider {
     // (undocumented)
     readonly className: string;
+    readonly driver?: string;
     readonly isNamed: boolean;
     readonly isTransport: boolean;
     // (undocumented)
@@ -2117,6 +2119,7 @@ export const genesisHashOf: (first: RegistryRecord) => string;
 export interface GraphDeps<TName extends string> {
     readonly arbiterModelFor?: (arbiter: ArbiterClass) => ArbiterModels | undefined;
     readonly arbiters?: readonly ModelArbiterUse[];
+    readonly askMissingInput?: ResolvedAskMissingInput | undefined;
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
     readonly build?: StartedBuild | undefined;
@@ -3104,6 +3107,9 @@ export const METRICS: {
     readonly modelCircuitState: MetricSpec;
     readonly modelCircuitTransitions: MetricSpec;
     readonly modelFallbacks: MetricSpec;
+    readonly rootsQueued: MetricSpec;
+    readonly rootsCodecSkipped: MetricSpec;
+    readonly rootsOldestQueued: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -3135,8 +3141,6 @@ export const METRICS: {
     readonly childrenQueued: MetricSpec;
     readonly childrenRunning: MetricSpec;
     readonly childrenOldestQueued: MetricSpec;
-    readonly rootsQueued: MetricSpec;
-    readonly rootsOldestQueued: MetricSpec;
     readonly slotLimit: MetricSpec;
     readonly slotsBusy: MetricSpec;
     readonly slotsFree: MetricSpec;
@@ -5629,6 +5633,7 @@ export interface WorkflowSnapshot {
     readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
+    readonly holdAsk: DescribedHoldAsk;
     // (undocumented)
     readonly launches: readonly LaunchSnapshot[];
     readonly modelComponents: readonly ComponentRecord[];

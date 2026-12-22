@@ -96,6 +96,39 @@ function driverParametersOf(
   );
 }
 
+/** A driver's further secrets (`settings.secrets`) read; a missing optional one — and, when not `required`, any — is left out. */
+function driverSecretsOf(
+  options: KeptModelProviderOptions & {
+    readonly driver: { readonly settings: { readonly secrets?: unknown } };
+  },
+  source: ProviderSettingSource,
+  required: boolean,
+): Readonly<Record<string, string>> | undefined {
+  const { secrets } = options.driver.settings;
+  if (secrets === undefined) return undefined;
+  const entries = Object.entries(secrets as Readonly<Record<string, unknown>>).flatMap(
+    ([name, reference]) => {
+      try {
+        const value = driverSettingOf(options, `secrets.${name}`, reference, source);
+        return value instanceof Secret ? [[name, value.reveal()] as const] : [];
+      } catch (error) {
+        if (required) throw error;
+        return [];
+      }
+    },
+  );
+  return Object.fromEntries(entries);
+}
+
+/** The driver's further secrets (an AWS access key pair); none for a transport provider or a driver without. */
+export function providerSecretsOf(
+  options: KeptModelProviderOptions,
+  source: ProviderSettingSource,
+  required: boolean,
+): Readonly<Record<string, string>> | undefined {
+  return isDriverOptions(options) ? driverSecretsOf(options, source, required) : undefined;
+}
+
 /** The driver's further settings read from the process (Vertex AI's project and location); none for a transport provider or a driver without. */
 export function providerParametersOf(
   options: KeptModelProviderOptions,

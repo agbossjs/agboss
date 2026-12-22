@@ -1,5 +1,6 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { timeoutOn, type Clock } from "../infrastructure/clock.js";
+import { untilAborted } from "../models/calls/per-attempt.js";
 import { ModelFailure, failureOfStatus } from "../models/model-failure.js";
 import { ModelProviderFailureError } from "../models/transport/failure-error.js";
 import { seconds, type Milliseconds } from "../units/index.js";
@@ -65,8 +66,15 @@ export function credentialFetchOf(
     );
     let answer: { readonly response: Response; readonly body: Uint8Array | undefined };
     try {
-      const response = await base(input, { ...init, redirect: "error", signal: timer.signal });
-      answer = { response, body: await bytesWithin(response, MOST_CREDENTIAL_BYTES) };
+      // raced with the timer too: a transport that does not heed its signal, or a body that stalls, still ends at it
+      const response = await untilAborted(
+        base(input, { ...init, redirect: "error", signal: timer.signal }),
+        timer.signal,
+      );
+      answer = {
+        response,
+        body: await untilAborted(bytesWithin(response, MOST_CREDENTIAL_BYTES), timer.signal),
+      };
     } catch {
       // no cause: the platform's own error may quote a header's value
       throw timer.signal.aborted

@@ -262,6 +262,35 @@ export class ManualsRag extends RagSource {
 }
 ```
 
+On AWS the embeddings provider is a driver of its own (#1618), with the role of the workload and no SDK:
+
+```ts file=src/model-providers/bedrock-embeddings.model-provider.ts
+import { env } from "@agboss/core";
+import {
+  AwsAuth,
+  BedrockEmbeddingsDriver,
+  ModelCost,
+  ModelProvider,
+} from "@agboss/core/models";
+import { seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  name: "bedrock-embeddings-provider",
+  description: "Titan Text Embeddings v2 on Bedrock",
+  driver: BedrockEmbeddingsDriver({ region: env("AWS_REGION"), auth: AwsAuth.iam() }),
+  timeout: seconds(30),
+  cost: ModelCost.fromPrices({
+    "amazon.titan-embed-text-v2:0": { inputPerMillion: usd(0.02), outputPerMillion: usd(0) },
+  }),
+})
+export class BedrockEmbeddings {}
+```
+
+`embeddingModel: "amazon.titan-embed-text-v2:0"` (Titan sends one text a request, so an index of many chunks is
+many requests, each checked against the budget before it goes), `"cohere.embed-v4:0"` (a batch a request: the provider says how many texts it takes, and a refusal is a typed
+error — set `maxBatchSize` to what your model accepts) resolves to the provider that serves it; a vector of another length than `dimensions`
+fails the call.
+
 `embeddingModel` + `dimensions` is the shorthand of `retrieval: { mode: "dense", dense: { embeddingModel,
 dimensions } }` (next section). A source that injects `Embeddings` (`deps: [Embeddings]`) for something else — a
 re-ranking by vectors, a cache — is charged the same way.

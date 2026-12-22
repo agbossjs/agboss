@@ -54,7 +54,7 @@ for (const on of ["memory", "sqlite"] as const) {
       const row = await queue.findByTenantIdAndExecutionId("default", real.executionId);
       if (row?.payload == null) throw new Error("no row");
       const site = { ...row };
-      const plain = JSON.stringify(openedQueuedPayload({ key: KEY }, site, row.payload));
+      const plain = JSON.stringify(await openedQueuedPayload({ key: KEY }, site, row.payload));
       // a row edited in place by someone with store write access: same ids and seal, another owner, thread or workflow
       const edits = [
         { ownerId: "mallory" },

@@ -54,6 +54,7 @@ processors:
           - agboss.instance.rag.retrieval.results
           - agboss.instance.rag.retrievals
           - agboss.instance.resume.skipped_newer_format
+          - agboss.instance.roots.codec_skipped
           - agboss.instance.step_slots.busy
           - agboss.instance.step_slots.free
           - agboss.instance.step_slots.limit

@@ -1,6 +1,7 @@
 import type { BaseCheckpointSaver } from "../langchain-adapter/checkpoints.js";
 import type { PauseToolCallSummary, PauseTrailEntry } from "../channels/pause-contexts.js";
 import type { PauseAnswerLog } from "../infrastructure/pause-answer-log.js";
+import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "./pause-tally.js";
 import {
@@ -24,6 +25,11 @@ export interface PauseSeam {
   readonly answers: PauseAnswerLog;
   /** Who is told of a pause's changes, and the fast path of telling (#940); absent: nobody. */
   readonly notices?: PauseNotices;
+  /**
+   * The threads' status history (#1571): how many times a tree was lifted from a hold — a lift starts a new ask for a
+   * missing input. Absent: no lift is counted (a unit runner).
+   */
+  readonly history?: Pick<ExecutionRecordRepository, "statusHistory">;
 }
 
 /**

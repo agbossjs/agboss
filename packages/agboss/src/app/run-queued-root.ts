@@ -1,5 +1,6 @@
 import type { ExecutionContextValues } from "../flow/context/context-values.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
+import { unreadableFor } from "./queued-unreadable.js";
 import { startNamed, validStartInput } from "../flow/runtime/start-input.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
@@ -113,6 +114,31 @@ interface PreparedRoot {
 const isEnd = (prepared: PreparedRoot | QueuedRootEnd): prepared is QueuedRootEnd =>
   "kind" in prepared;
 
+/**
+ * The payload of a claimed row, `undefined` when it cannot be opened here, `"failed"` once its root was ended for a payload no
+ * worker can ever read — a codec this build has no decoder for, one past its limit (#1689): retrying cannot change it, so the
+ * root ends failed, recorded, and the row with it, never a row every worker claims and puts back.
+ */
+async function openedPayloadOf(
+  parts: QueuedRootParts,
+  row: QueuedRootExecution,
+): Promise<Awaited<ReturnType<typeof openedQueuedPayload>> | "failed"> {
+  const { deps } = parts;
+  try {
+    return row.payload === null
+      ? undefined
+      : await openedQueuedPayload(deps.steering.seal, row, row.payload, deps.steering.codec);
+  } catch (error) {
+    const reason = unreadableFor(deps, row, error);
+    // an unknown codec within its wait: the row goes back to the queue, for a worker that reads it
+    if (reason === undefined) return undefined;
+    const { tenantId, executionId, threadId } = row;
+    const state = { runId: executionId, threadId, tenantId, startedVersion: deps.config.version };
+    await failedStart(parts, state, reason);
+    return "failed";
+  }
+}
+
 /** Steps 1 and 2: the payload opened, the input valid, the thread (never another owner's) and the `queued` record in place. */
 async function preparedRoot(
   parts: QueuedRootParts,
@@ -120,8 +146,8 @@ async function preparedRoot(
 ): Promise<PreparedRoot | QueuedRootEnd> {
   const { deps } = parts;
   const { tenantId, executionId, threadId, ownerId } = row;
-  const opened =
-    row.payload === null ? undefined : openedQueuedPayload(deps.steering.seal, row, row.payload);
+  const opened = await openedPayloadOf(parts, row);
+  if (opened === "failed") return failed;
   if (opened === undefined) return { kind: "unreadable" };
   const { contexts } = opened;
   const state: TreeState = {

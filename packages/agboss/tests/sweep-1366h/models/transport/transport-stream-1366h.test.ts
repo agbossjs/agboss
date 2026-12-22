@@ -144,8 +144,8 @@ describe("#1366: a stream that breaks the transport's contract is the project's 
       carrierOf(() => ({ textStream: bad, result: Promise.resolve({ usage: USAGE }) })),
     );
 
-    expect(attempt).toMatchObject({ kind: "threw", isRejected: true });
-    expect(attempt.kind === "threw" && attempt.error).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(attempt).toMatchObject({ kind: "rejected" });
+    expect(attempt.kind === "rejected" && attempt.error).toBeInstanceOf(ConfigError.ModelProvider);
   });
 
   it("a later chunk that is no string rejects with it, tells the breaker nothing, releases the usage", async () => {
@@ -180,8 +180,8 @@ describe("#1366: a stream that breaks the transport's contract is the project's 
   it("a stream of the wrong shape is a rejected attempt, not a failure to retry", async () => {
     const attempt = await sendOn(carrierOf(() => ({}) as never));
 
-    expect(attempt).toMatchObject({ kind: "threw", isRejected: true });
-    expect(attempt.kind === "threw" && attempt.error).toBeInstanceOf(ConfigError.ModelProvider);
+    expect(attempt).toMatchObject({ kind: "rejected" });
+    expect(attempt.kind === "rejected" && attempt.error).toBeInstanceOf(ConfigError.ModelProvider);
   });
 
   it("a part the SDK cannot take is a rejected attempt with a ModelCallError naming provider and model", async () => {
@@ -192,8 +192,8 @@ describe("#1366: a stream that breaks the transport's contract is the project's 
       }),
     );
 
-    expect(attempt).toMatchObject({ kind: "threw", isRejected: true });
-    const error = attempt.kind === "threw" ? attempt.error : undefined;
+    expect(attempt).toMatchObject({ kind: "rejected" });
+    const error = attempt.kind === "rejected" ? attempt.error : undefined;
     expect(error).toBeInstanceOf(ModelCallError);
     expect(error).toMatchObject({
       code: "model.unsupported-input",

@@ -4,6 +4,7 @@ import { SqliteDriver, secret } from "../../../src/index.js";
 import { DatabaseStorage } from "../../../src/storage/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { defineStorageDriver, StorageRole } from "../../../src/stores/index.js";
+import type { PayloadCompressor } from "../../../src/storage/compression.js";
 import { hours } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { JobSearch, RunIds } from "./run-input.workflow.js";
@@ -68,4 +69,55 @@ export function sealedJobSearchApplication(on: "sqlite" | "memory"): Class {
   })
   class SealedJobSearchApplication {}
   return SealedJobSearchApplication;
+}
+
+/** The variables the compressing job search application reads: set by the test. */
+export const COMPRESSED_ROOT_PII_VARIABLE = "ROOT_COMPRESSED_PII_SECRET";
+export const COMPRESSED_ROOT_IDEMPOTENCY_VARIABLE = "ROOT_COMPRESSED_IDEMPOTENCY_SECRET";
+
+/**
+ * The job search application whose queued payloads are compressed (#1689): `compression` set, sealed with `piiSecret` or not,
+ * on SQLite or the in-memory stores; `additionalDecoders` for a rotated-out codec.
+ */
+export function compressingJobSearchApplication(options: {
+  readonly on: "sqlite" | "memory";
+  readonly isSealed: boolean;
+  readonly compression?: PayloadCompressor | undefined;
+  readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
+}): Class {
+  @DatabaseStorage({
+    driver:
+      options.on === "sqlite"
+        ? SqliteDriver.inMemory()
+        : defineStorageDriver({
+            role: StorageRole.Database,
+            backend: "in-memory",
+            describes: "in memory",
+            settings: { kind: "in-memory" },
+            providers: [],
+          }),
+    auditLogTtl: hours(1),
+    ledgerEntriesTtl: hours(1),
+    ...(options.isSealed
+      ? {
+          piiSecret: secret(COMPRESSED_ROOT_PII_VARIABLE),
+          idempotencySecret: secret(COMPRESSED_ROOT_IDEMPOTENCY_VARIABLE),
+        }
+      : {}),
+    compression: options.compression,
+    additionalDecoders: options.additionalDecoders,
+  })
+  class CompressedRootStorage {}
+
+  @Application({
+    name: "job-search-compressed-application",
+    modelProvider: TestModelProvider,
+    version: "1.0.0",
+    workflows: [JobSearch],
+    observers: [RunIds],
+    budgets: TEST_BUDGETS,
+    storage: CompressedRootStorage,
+  })
+  class CompressedJobSearchApplication {}
+  return CompressedJobSearchApplication;
 }

@@ -84,6 +84,8 @@ function addedColumns(database: DatabaseSync): void {
     // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
     ["execution_ids", "ended_token", "INTEGER"],
     ["execution_ids", "fence_collected", "INTEGER"],
+    // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
+    ["root_execution_queue", "payload_codec", "TEXT"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();
