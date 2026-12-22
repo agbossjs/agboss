@@ -15,6 +15,7 @@ import { acrossInstances, collect, collectAll, instanceMeters } from "./support/
 
 const QUEUED = "agboss.cluster.roots.queued";
 const OLDEST = "agboss.cluster.roots.oldest_queued.age";
+const SKIPPED = "agboss.instance.roots.codec_skipped";
 const INPUT = { text: "find", limit: 3 };
 
 const two = instanceMeters(2);
@@ -49,6 +50,32 @@ describe("#1614 AC5: root queue gauges", () => {
     expect(ages[0]).toBeGreaterThanOrEqual(42);
     const store = await ingress.resolve(RootExecutionQueueRepository).countByStatus();
     expect(Math.max(...acrossInstances(collections, QUEUED).map(Number))).toBe(store.queued);
+  });
+
+  test("#1689: the roots this instance passes over for a codec it cannot read are a gauge: 0 for a root it reads, the unread root and the thread behind it counted", async ({
+    apps,
+    clock,
+  }) => {
+    const [ingress, api] = apps;
+    if (ingress === undefined || api === undefined) throw new Error("two instances");
+    await ingress.ready();
+    await api.ready();
+    const queue = ingress.resolve(RootExecutionQueueRepository);
+    const head = await ingress.enqueue(SearchStart, INPUT as never);
+    await ingress.enqueue(SearchStart, INPUT as never, { threadId: head.threadId });
+    await ingress.enqueue(SearchStart, INPUT as never);
+    await clock.advance(seconds(1));
+    const before = await collectAll(two);
+    const row = await queue.findByTenantIdAndExecutionId("default", head.executionId);
+    if (row === undefined) throw new Error("no row");
+    expect(await queue.withdrawQueuedByExecutionId("default", head.executionId)).toBe(true);
+    await queue.enqueue({ ...row, payloadCodec: "foreign-1" });
+
+    const after = await collectAll(two);
+
+    expect(acrossInstances(before, SKIPPED)).toEqual([0, 0]);
+    // the unread head and the later root of its thread; the third root, of another thread, is free
+    expect(acrossInstances(after, SKIPPED)).toEqual([2, 2]);
   });
 
   failingStore(

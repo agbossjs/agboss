@@ -1,5 +1,5 @@
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import type { RootClaimEligibility } from "./root-claim.js";
+import type { CodecBlocked, RootClaimCodecs, RootClaimEligibility } from "./root-claim.js";
 import {
   type EnqueueRootOutcome,
   type RootExecutionQueueCounts,
@@ -8,7 +8,7 @@ import {
 import type { ChildExecutionQueueWatch } from "./child-queue-results.js";
 
 export type { EnqueueRootOutcome, RootClaimEligibility, RootExecutionQueueCounts, RunningRootPage };
-export type { RootClaimEntry } from "./root-claim.js";
+export type { CodecBlocked, RootClaimCodecs, RootClaimEntry } from "./root-claim.js";
 
 /** One queued root execution, as the queue keeps it (#1614, ADR-0045). */
 export interface QueuedRootExecution {
@@ -41,6 +41,11 @@ export interface QueuedRootExecution {
   readonly buildId?: string | undefined;
   readonly snapshotHash?: string | undefined;
   readonly buildSequence?: number | undefined;
+  /**
+   * The id of the compression codec the payload was written with (#1689), kept beside it in the clear — never inside the seal —
+   * so a claim can tell without decoding whether this worker can read it; `undefined` when the payload is not compressed.
+   */
+  readonly payloadCodec?: string | undefined;
   /** The digest of the business key (#825) under the current idempotency secret. */
   readonly idempotencyKeyDigest?: string | undefined;
   /** The same digest under the previous secret, during a rotation: matched, never stored. */
@@ -86,11 +91,19 @@ export abstract class RootExecutionQueueRepository {
   ): Promise<QueuedRootExecution | undefined>;
   /**
    * Claims the longest-waiting `Queued` root for this instance: `Running`, with its `instanceId` and `claimedAt`.
-   * Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start.
+   * Atomic: a root is claimed once. With `eligibility` (#1465 R11) it skips every row the claiming build may not start; with
+   * `codecs` (#1689) every row whose payload codec the claimer cannot read, and the later rows of that row's thread.
    */
   abstract claimNextQueued(
     eligibility?: RootClaimEligibility,
+    codecs?: RootClaimCodecs,
   ): Promise<QueuedRootExecution | undefined>;
+  /**
+   * The rows `claimNextQueued` skips for `codecs` (#1689): `count` of the `Queued` rows it passes over — the unread ones and the
+   * later rows of their threads — and the oldest unread `rows`, at most `limit`, for the log. Optional: a store without it skips
+   * nothing by codec, and the worker meets an unread row when it claims it.
+   */
+  codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
   /** Queues a claimed root again (its worker could not take the tree's lease): only when it is still the claim made at `claimedAt`. */
   abstract requeueIfClaimed(
     tenantId: string,

@@ -19,8 +19,10 @@ import { agentMetasOf } from "../flow/runtime/agents.js";
 import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { loadRouters } from "../flow/runtime/routers.js";
 import type { AssembledWorkflow } from "../workflow.js";
+import type { HoldPolicy } from "../application/hold-policy.js";
+import { askOf, toolClassesOf } from "./workflow-tool-classes.js";
 import { providerModulesOf, ragParts, toolBuilder } from "./runtime.js";
-import { mcpOf, mcpPartsOf, mcpServerClassesOf, toolsOf } from "./assemble-tools.js";
+import { mcpOf, mcpPartsOf, mcpServerClassesOf } from "./assemble-tools.js";
 import { checkedRagClassesOf } from "./rag.js";
 import type { Class, Provider, Token } from "./injection.js";
 import type { ProviderModule } from "./container/registrations.js";
@@ -28,8 +30,7 @@ import { containerPartsOf, toolDependenciesOf } from "./assemble-parts.js";
 import { checkComponents, componentClassesOf, promptsOf } from "./assemble-checks.js";
 import type { AgentMeta, WorkflowMeta } from "./meta-types.js";
 import type { ApplicationStorage } from "../storage/storage-assembly.js";
-import { channelPartsOf, questionRolesOf } from "./channel-parts.js";
-import type { ToolClasses } from "./assemble-checks.js";
+import { channelPartsOf } from "./channel-parts.js";
 import { checkedChannelsOf, createdClassesOf } from "./channel-parts.js";
 import { PromptLoader } from "./prompt-render.js";
 import { configDefaultsOf, moduleOf, workflowDeclarationOf } from "./module.js";
@@ -69,6 +70,8 @@ type WorkflowOwner = NonNullable<DefaultsLevels["application"]> & {
   readonly toolInterceptors?: readonly Class[];
   /** `@Application({ modelProvider })`: the provider of every model that names none (#1313). */
   readonly modelProvider?: Class;
+  /** `@Application({ holdPolicy })`: what a workflow's own `holdPolicy` is read over (#1571: whether a missing input is asked for). */
+  readonly holdPolicy?: HoldPolicy;
   /** `@Application({ promptVariables })`: under every workflow's and component's own (#1347c). */
   readonly promptVariables?: PromptVariables;
 };
@@ -93,20 +96,6 @@ function configOf(
       ]),
     ),
   };
-}
-
-/**
- * The agents' tool classes, and the question roles asked — by the flow's steps (#659) and by the
- * agents' tool loops (#712).
- */
-function toolClassesOf(
-  bundle: WorkflowMeta,
-  agents: readonly AgentMeta[],
-  graph: RuntimeGraph,
-): ToolClasses {
-  const tools = toolsOf(bundle, agents);
-  const questions = [...new Set([...questionRolesOf(graph), ...(tools.asked ?? [])])];
-  return { ...tools, questions };
 }
 
 /** The config's bounds — a ceiling that is no whole number, a thinking with no budget (#1462) — before its schema reads it. */
@@ -202,7 +191,7 @@ export async function workflowOf(
   const loader = PromptLoader.of(bundle, owner, env);
   const resolver = resolverOf(bundle, agents);
   const routers = await loadRouters(graph, loader, bundle.defaults.router?.model, resolver);
-  const tools = toolClassesOf(bundle, agents, graph);
+  const tools = toolClassesOf(bundle, agents, graph, askOf(workflow, owner));
   const rags = await checkedRagClassesOf(bundle, agents, tools.local);
   const { judges, modelPrompts } = await checkedJudgesOf(bundle, agents, loader, graph, rags);
   const sources = { workflow, bundle, owner, agents, graph, loader };

@@ -144,11 +144,13 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,920 at #1618, over main's two above (the root loads 1,911 here, main's 1,910 and one more): the cloud auth
  * descriptors — `AwsAuth`, `AzureAuth`, `GcpAuth`, root values by contract, one module of type-only imports; the drivers
  * and the credential sources load on first use. CI counts a few modules more than a local run; the step leaves room.
- * 1,930 at #1707 over main (the root loads 1,925 here; this branch adds no module to the root — a tool's decision reads
- * through the judge's reading, which loads on first use): the budget of the lines above, each measured on its own branch,
- * with #1703 lane B's feature-set modules and #1618 together in main.
+ * 1,930 with #1703's feature sets, #1569, #1689's observability summary and #1623 in main together (CI counts 1,925):
+ * each merged under 1,920 on its own branch; together they load the modules of all four, nothing else.
+ * 1,940 at #1571 (CI counts 1,933): the ask of a missing required input — its pause, epoch, answer and visit, the
+ * hold policy's ask rules and its describe line, a module each under the line limits; and the visit's reported write,
+ * split out of `visit.ts` for its line limit.
  */
-const MODULE_BUDGET = 1_930;
+const MODULE_BUDGET = 1_940;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
