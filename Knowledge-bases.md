@@ -262,12 +262,14 @@ export class ManualsRag extends RagSource {
 }
 ```
 
-On AWS the embeddings provider is a driver of its own (#1618), with the role of the workload and no SDK:
+On AWS or Azure the embeddings provider is a driver of its own (#1618), with the role of the workload and no SDK:
 
-```ts file=src/model-providers/bedrock-embeddings.model-provider.ts
+```ts file=src/model-providers/cloud-embeddings.model-provider.ts
 import { env } from "@agboss/core";
 import {
   AwsAuth,
+  AzureAuth,
+  AzureOpenAIEmbeddingsDriver,
   BedrockEmbeddingsDriver,
   ModelCost,
   ModelProvider,
@@ -284,11 +286,27 @@ import { seconds, usd } from "@agboss/core/units";
   }),
 })
 export class BedrockEmbeddings {}
+
+@ModelProvider({
+  name: "azure-embeddings-provider",
+  description: "text-embedding-3-small on an Azure OpenAI deployment",
+  driver: AzureOpenAIEmbeddingsDriver({
+    endpoint: env("AZURE_OPENAI_ENDPOINT"),
+    auth: AzureAuth.entraId(),
+    deployments: { "text-embedding-3-small": env("AZURE_EMBEDDING_DEPLOYMENT") },
+  }),
+  timeout: seconds(30),
+  cost: ModelCost.fromPrices({
+    "text-embedding-3-small": { inputPerMillion: usd(0.02), outputPerMillion: usd(0) },
+  }),
+})
+export class AzureEmbeddings {}
 ```
 
 `embeddingModel: "amazon.titan-embed-text-v2:0"` (Titan sends one text a request, so an index of many chunks is
 many requests, each checked against the budget before it goes), `"cohere.embed-v4:0"` (a batch a request: the provider says how many texts it takes, and a refusal is a typed
-error — set `maxBatchSize` to what your model accepts) resolves to the provider that serves it; a vector of another length than `dimensions`
+error — set `maxBatchSize` to what your model accepts) or
+`"text-embedding-3-small"` resolves to the provider that serves it; a vector of another length than `dimensions`
 fails the call.
 
 `embeddingModel` + `dimensions` is the shorthand of `retrieval: { mode: "dense", dense: { embeddingModel,
