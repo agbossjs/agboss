@@ -61,6 +61,20 @@ describe("a store's parsed JSON is read through the core", () => {
     }
   });
 
+  it("#1569: the refused candidates are read as stored: 1 to 64 ids of 1 to 256 characters; more, none or longer are refused", () => {
+    const refused = (ids: readonly string[]) =>
+      pauseRecordOfJson({ ...PAUSE, refusedCandidateIds: ids });
+    const longest = "x".repeat(256);
+    const most = Array.from({ length: 64 }, (_, at) => `id-${String(at)}`);
+
+    expect(refused(["a"]).refusedCandidateIds).toEqual(["a"]);
+    expect(refused([longest]).refusedCandidateIds).toEqual([longest]);
+    expect(refused(most).refusedCandidateIds).toEqual(most);
+    expect(() => refused([...most, "one-more"])).toThrow(StoreError.UnreadableRecord);
+    expect(() => refused([""])).toThrow(StoreError.UnreadableRecord);
+    expect(() => refused([`${longest}x`])).toThrow(StoreError.UnreadableRecord);
+  });
+
   it("a question's input is the role's own", () => {
     const stored = {
       ...PAUSE,
