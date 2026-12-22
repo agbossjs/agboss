@@ -13,7 +13,10 @@ export function dryRun(context: CommandContext, plan: Changes, what: string): Co
   skipped.forEach((line) => {
     context.say(`  skipped: ${line}`);
   });
-  return { result: { dryRun: true, plan }, warnings: skipped };
+  (plan.delete ?? []).forEach((path) => {
+    context.say(`  delete ${path}`);
+  });
+  return { result: { ...plan.report, dryRun: true, plan }, warnings: skipped };
 }
 
 /**
@@ -28,7 +31,12 @@ export async function write(
 ): Promise<CommandOutcome> {
   const applied = await apply(root, plan, options);
   return {
-    result: { ...result, written: [...applied.created, ...applied.modified] },
+    result: {
+      ...plan.report,
+      ...result,
+      written: [...applied.created, ...applied.modified],
+      ...(applied.deleted.length === 0 ? {} : { deleted: applied.deleted }),
+    },
     created: applied.created,
     modified: applied.modified,
     warnings: [

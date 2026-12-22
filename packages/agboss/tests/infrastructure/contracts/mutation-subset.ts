@@ -12,6 +12,7 @@ const SUBSET: Readonly<Record<string, readonly (keyof StoreSet)[]>> = {
   pauses: ["pausedExecution"],
   "pauses-sqlite": ["pausedExecution"],
   "rate-limits": ["rateLimit"],
+  "execution-stream": ["executionStream"],
 };
 
 /** `stores` with the contracts `MUTATION_SHARD` needs, or all of them when it names no such shard. */

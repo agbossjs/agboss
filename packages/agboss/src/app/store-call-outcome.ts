@@ -18,6 +18,8 @@ export interface StoreCallParts {
   readonly log?: FrameworkLog | undefined;
   /** Counts a timeout: `agboss.instance.store_calls.timed_out`. */
   readonly timedOut?: StoreCallCounter | undefined;
+  /** Whether a dry run in progress (#1620) answers these stores from its own overlays: the application's own bounds only. */
+  readonly routesDryRun?: boolean | undefined;
 }
 
 /** The facts of one call a bound reports. */

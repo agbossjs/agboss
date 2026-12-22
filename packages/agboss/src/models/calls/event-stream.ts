@@ -233,6 +233,14 @@ function signalsOfData(payload: string): StreamSignal[] {
   return signalsOfEvent(parsedJson(payload));
 }
 
+/** What the guard reads a body with: server-sent events (`EventScanner`), or another framing's (AWS's binary event stream, #1618). */
+export interface SignalScanner {
+  /** Whether the last `push` carried progress: what restarts the stall bound. */
+  readonly progressed: boolean;
+  push(bytes: Uint8Array): StreamSignal[];
+  finish(): StreamSignal[];
+}
+
 /** Reads a stream's bytes as events: the signals of every complete event's payload (its `data:` lines joined, #1329), a partial one kept. */
 export class EventScanner {
   readonly #events = new EventReader();

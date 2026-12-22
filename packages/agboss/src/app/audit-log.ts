@@ -6,20 +6,15 @@ import type {
 } from "../flow/observers/audit-log.js";
 import {
   ExecutionAuditEventKind,
-  HandOverReason,
   type IdempotencyRunEventOutcome,
   type IdempotencyRunRecord,
-  type ExecutionAuditEventRecord,
-  type HandOverSite,
   type LeaseTakeoverRecord,
   type StepHandedOverRecord,
 } from "../infrastructure/execution-audit-log.repository.js";
 import type { FencedEffectOrigin } from "../infrastructure/fenced-effect.repository.js";
-import { ApplicationStoppingError } from "../core/errors.js";
-import type { HandedOver } from "./handed-over.js";
 import {} from "./lease-lost.js";
-import { ExecutionError } from "../core/error-families/run-errors.js";
 import type { AuditLogWriter } from "./execution-leases.js";
+import { saved } from "./audit-log-save.js";
 
 /**
  * The audit log of an application instance (#501): each takeover and hand-over is masked like an
@@ -36,19 +31,6 @@ function definedOf<T extends object>(event: T): T {
 
 export { recordOutboundCall, type OutboundCallReport } from "./outbound-call-events.js";
 
-/** Writes `row`; a store that fails is a warning, never the caller's failure. */
-export async function saved(events: AuditLogWriter, row: ExecutionAuditEventRecord): Promise<void> {
-  try {
-    await events.repository.save(row);
-  } catch (error) {
-    const text = `the audit log could not keep a ${row.kind} of execution ${row.executionId}: ${String(error)}`;
-    events.log.warn("audit-log.failed", text, {
-      executionId: row.executionId,
-      tenantId: row.tenantId,
-    });
-  }
-}
-
 /** The row of a takeover. */
 const takeoverRowOf = (event: ExecutionLeaseTakeoverEvent, at: Date): LeaseTakeoverRecord =>
   definedOf({
@@ -64,6 +46,7 @@ const takeoverRowOf = (event: ExecutionLeaseTakeoverEvent, at: Date): LeaseTakeo
     previousHolderInstanceId: event.previousHolderInstanceId,
     previousToken: event.previousToken,
     checkpointId: event.checkpointId,
+    traceparent: event.traceparent,
   });
 
 /** A takeover: its row first, then `onExecutionLeaseTakeover`; never throws. */
@@ -85,45 +68,8 @@ export async function recordTakeover(
   }
 }
 
-/** The lease a handed-over step held: what its row names when no fenced write says otherwise. */
-export interface HandedOverLease {
-  readonly scopeKey: string;
-  readonly holderInstanceId: string;
-  /** Its token when the step stopped (the last one held, when it was yielded). */
-  readonly token: number;
-}
-
-/** What a site saw of a hand-over: the step's event, the error, where it was found. */
-export interface HandOverReport {
-  readonly event: NodeEvent;
-  readonly error: HandedOver;
-  readonly site: HandOverSite;
-}
-
-/** Why the step was handed over, and the scope and tokens its event names. */
-function causeOf(error: HandedOver, lease: HandedOverLease) {
-  if (error instanceof ExecutionError.Fenced || error instanceof ExecutionError.Fenced) {
-    const { scopeKey, token, observedToken } = error;
-    const observed = observedToken === undefined ? {} : { observedToken };
-    return { reason: HandOverReason.Fenced, scopeKey, token, ...observed };
-  }
-  const reason =
-    error instanceof ApplicationStoppingError
-      ? HandOverReason.ApplicationStopping
-      : HandOverReason.LeaseLost;
-  return { reason, scopeKey: lease.scopeKey, token: lease.token };
-}
-
-/** The event of a hand-over: the step's own event (as every node event), why, where, the lease. */
-export const handOverEventOf = (
-  report: HandOverReport,
-  lease: HandedOverLease,
-): StepHandedOverEvent => ({
-  ...report.event,
-  ...causeOf(report.error, lease),
-  site: report.site,
-  holderInstanceId: lease.holderInstanceId,
-});
+import { handOverEventOf, type HandedOverLease, type HandOverReport } from "./hand-over-event.js";
+export { handOverEventOf, type HandedOverLease, type HandOverReport };
 
 /** The row of a hand-over. */
 const handOverRowOf = (event: StepHandedOverEvent, at: Date): StepHandedOverRecord =>
@@ -144,6 +90,7 @@ const handOverRowOf = (event: StepHandedOverEvent, at: Date): StepHandedOverReco
       idempotencyKey: event.step.idempotencyKey,
     },
     observedToken: event.observedToken,
+    traceparent: event.traceparent,
   });
 
 /** A hand-over: its row first, then `onStepHandedOver`; never throws. */

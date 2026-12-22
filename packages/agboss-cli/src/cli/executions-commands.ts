@@ -119,6 +119,32 @@ export const EXECUTIONS_COMMAND: CommandSpec = {
       examples: [{ command: "agboss executions outbound 7f3a9c --json" }],
       seeAlso: ["agboss executions pending-outbound", "agboss executions audit"],
     }),
+    watch: reads({
+      summary:
+        "tail an execution's live stream: its text, steps, tool calls, pauses, lease take-overs and its end, from any cursor",
+      usage:
+        "agboss executions watch <executionId> [--tenant <id>] [--after <seq>] [--no-follow] [--json] [--profile <list>] [--application <path>]",
+      positionals: "<executionId>",
+      options: [
+        TENANT,
+        text(
+          "after",
+          "<seq>",
+          "yield the events after this sequence (default 0: the whole buffer)",
+        ),
+        flag("no-follow", "print what is buffered and return, without waiting for the end"),
+        ...OPERATOR_BASE,
+      ],
+      description:
+        "Tails the stream of one execution (#1613) from the application's execution stream store — running, paused or ended, on whatever instance runs it. Text mode shows the timeline and the streamed text (a retraction is marked; terminal controls a model or a tool said are shown escaped, never written); under --json one event per line (NDJSON) and the command's envelope as the last line. Ends when the execution ends, or after the buffered events with --no-follow. It needs an application that records its streams (@Application({ retention: { executionStream } })): execution.unknown-execution and execution.erased are its refusals.",
+      examples: [
+        {
+          command: "agboss executions watch 4f1c2e9a --tenant acme --after 5 --json",
+          description: "resume a stream after sequence 5, one event per line",
+        },
+      ],
+      seeAlso: ["agboss executions get", "agboss executions audit"],
+    }),
     "pending-outbound": reads({
       summary:
         "a page of the tenant's outbound calls left pending: what waits for reconciliation or for an operator",

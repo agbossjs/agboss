@@ -1428,6 +1428,97 @@ mockModel(MainRouter).respondWith((request) =>
 
 `.reset()` on a `mockModel`, `mockTool`, `mockAction` or `mockMcp` script (as on `mockRag` and `mockA2A`) forgets what was scripted and what was called, so one test can script a second round from nothing.
 
+## The graph at `$0` — `fuzzWorkflowPaths` and `generateDtoValues` (#1623)
+
+A scripted test proves the paths you wrote it for. `fuzzWorkflowPaths(Application, { seed })` explores
+the compiled graph itself, on the real runtime, at `$0`: each path is a fresh in-memory test
+environment (virtual clock, network blocked, no model, no service mock) whose agents, routers and
+actions answer with generated `@Dto` values, steered at every node to an edge no earlier path took —
+a `.toOneOf([…])` branch, a route, an `.onError(E, …)` side path (an `E` is thrown), a join's
+`.onError` (a branch throws, or a `forEachItem` gets `maxItems + 1` items) — until every edge of
+every workflow is covered or `maxPathsPerWorkflow` (default 128) paths ran. Each path's undo
+actions are checked: every wave newest first (`fuzz.compensation-order-violated`), each one
+`Compensated`, nothing left open by a run that ended without a finish
+(`fuzz.dangling-compensation`); a run that rejects is `fuzz.unexpected-runtime-error`; an edge no
+path took is `fuzz.uncovered-edges`, its message the counts the search explored — a search that
+stops at its limit never passes. Any violation throws `GraphFuzzError` (its `report`, each
+violation with the `seed` and `pathIndex` that reproduce it); `throwOnViolation: false` returns
+the report instead. The report is plain JSON (`GraphFuzzReport`).
+
+<!-- snippet-context
+import { expect } from "vitest";
+import { fuzzWorkflowPaths, generateDtoValues } from "@agboss/core/testing";
+import { ChosenJobs, JobScoutApplication } from "./job-scout.js";
+export async function fuzz(): Promise<void> {
+// @snippet
+}
+-->
+
+```ts
+const report = await fuzzWorkflowPaths(JobScoutApplication, { seed: 42 });
+expect(report.workflows.every((workflow) => workflow.uncoveredEdges.length === 0)).toBe(true);
+
+// the values themselves: the nominal one, one per boundary of each field, seeded mixes — each validated
+const shortlists = generateDtoValues(ChosenJobs, { seed: 42, count: 8 });
+expect(shortlists.length).toBeGreaterThan(0);
+```
+
+- **Seeded.** The same `seed` gives the same values, paths and report on every machine (no
+  `Math.random()`, no wall clock). Without one, `AGBOSS_FUZZ_SEED` (`FUZZ_SEED_ENV_VARIABLE`) when it
+  holds a whole number, else `DEFAULT_FUZZ_SEED`.
+- **Values.** `generateDtoValues` reads the DTO's decorators: every `@Enum` value, an optional
+  field absent and present, a number's `min` / `max`, a text's lengths and its anchored `pattern`
+  (a pattern it cannot generate — a look-around, a back-reference — is refused by name), a list at
+  `minItems` and `maxItems`, nested DTOs, the codes, dates, phones and keys of the scalar
+  decorators; every value passes the DTO's `validate()` and its `@Validate` checks, and a DTO none
+  passes after `maxValidateAttempts` is `DtoFuzzError` (`[fuzz.dto-unsatisfiable]`).
+- **Real code.** `realComponents` runs those classes' own code (an action's `execute`, a code
+  router's `route`) on the generated values — `services` replaces what they reach; with any, every
+  path the limit allows runs and edge coverage is not required (`requireFullEdgeCoverage`).
+- **Loops.** A path visits a node of a loop at most `maxLoopVisits` times (default 1) before it is
+  steered to a way out.
+- **Not steered yet (#1736).** Four kinds of edge are covered only when the generated values
+  happen to reach them, else they are reported as `fuzz.uncovered-edges`: a quorum's arbiters
+  (`joinQuorum` / `joinQuorumGroups`), a child workflow's finish and failure (the parent's
+  `.onFinish(F, …)` and its `.onError(…)` after `.toWorkflow(W)`), pauses (external tasks, tool
+  approvals) and a model router in `toRouter(R).chooseMany([…])`. Scope such a run with `workflows`
+  or `requireFullEdgeCoverage: false`; the report lists every uncovered edge either way.
+- **Failures read as a summary.** `GraphFuzzError.message` opens with the count by code and the seed
+  to rerun with, then one line per violation: its code, workflow, path index and what was found
+  (an uncovered edge as `from|to|kind|error|writes|case`).
+
+## Crash and takeover at `$0` — `verifyCrashRecovery` (#1623)
+
+`verifyCrashRecovery(Application, { setup, execute, assertRecovered?, seams?, allowZeroSeams? })`
+holds the primary instance at every `Idempotency.runOnce` and `sendOnce` the execution reaches,
+lets a second instance take the tree over, thaws the primary, and checks that every effect
+happened once and the run ended as the clean one did.
+
+- `setup` and `execute` get a `CrashRecoveryContext`: `app` and `apps`, `clock`, `mockModel`,
+  `mockAction`, `mockTool`, `mockService`, `mockMcp`, and `recordSideEffect(key)` for a fake's own
+  effects.
+- It returns a `CrashRecoveryReport`, or throws `CrashRecoveryViolationError`.
+- The phases, the invariants and what it catches:
+  [Guarantees across processes](Guarantees-across-processes#your-own-workflows-seams--verifycrashrecovery-1623).
+- `AGBOSS_CHAOS` (`CHAOS_ENV_VARIABLE`) is the variable the CLI's chaos run (#1625) sets for the suites that run it.
+
+<!-- snippet-context
+import { expect } from "vitest";
+import { verifyCrashRecovery } from "@agboss/core/testing";
+import { ChatWorkflowStart, JobScoutApplication } from "./job-scout.js";
+export async function chaos(): Promise<void> {
+// @snippet
+}
+-->
+
+```ts
+const report = await verifyCrashRecovery(JobScoutApplication, {
+  execute: ({ app }) => app.execute(ChatWorkflowStart, { text: "save the jobs" }),
+  allowZeroSeams: true, // this example's workflow protects no effect; a real one leaves it out
+});
+expect(report.scenarios.every((scenario) => scenario.zombieFenced)).toBe(true);
+```
+
 ## Blind spots
 
 1. **Child workflows** (#263) run fully: script the child's agents like the parent's —
@@ -1437,6 +1528,16 @@ mockModel(MainRouter).respondWith((request) =>
    call and cannot be replaced with `mockService` — put side effects in `@Injectable` services.
 3. **The graph is tested by running it**: assembly rules are checked when the test starts; the paths
    a run can take are proven by the runs you script (`toFollowPath`).
+
+## `agboss test` — the project's tests as one envelope (#1625)
+
+`agboss test [<target…>] [--vcr <mode>] [--vcr-node <name>] --json` runs the project's vitest and prints a single `agboss`
+envelope (`jq .schema` is `1`) instead of the runner's output, which goes to stderr. A target is a file or a glob, or the name of a
+component or workflow (`agboss test billing-agent`) resolved, from the source, to the tests that cover it; a component with no test
+is exit 7 (`test.missing`), an unknown name exit 2. `--vcr replay|record|auto|record-stale|update-missing` sets
+`AGBOSS_VCR_MODE` for the run and `--vcr-node <name>` sets `AGBOSS_VCR_TARGETS` (#1622); each failure carries the file, the test, the
+message and, for a cassette that no longer matches, the lines of its `cassetteDiff`. Exit 0 when everything passes, 7
+(`tests.failed`) when anything fails or the run outlasts `--timeout`. `--fuzz` and `--chaos` come with #1623.
 
 ## VCR — recorded runs
 

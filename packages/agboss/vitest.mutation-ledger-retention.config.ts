@@ -11,6 +11,8 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
+      // #1620: a dry run writes no knowledge base
+      "tests/app/dry-run-seams.test.ts",
       "tests/budgets/ledger-entry-retention.test.ts",
       "tests/infrastructure/recovery-log-repair.test.ts",
       // #1661: the ended trees' metadata and the adaptive look of the sweep

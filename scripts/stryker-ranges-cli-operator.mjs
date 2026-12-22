@@ -22,3 +22,16 @@ export function operatorShard() {
     ],
   };
 }
+
+/** The `executions-watch` shard (#1613): `agboss executions watch` and the live timeline inspector, as `stryker-shards.mjs` names it. */
+export function executionsWatchShard() {
+  return {
+    configFile: "vitest.mutation-executions-watch.config.ts",
+    mutate: [
+      "src/executions/watch.ts",
+      "src/cli/printable.ts",
+      "src/live/inspector.ts",
+      "src/live/inspector-start.ts",
+    ],
+  };
+}

@@ -3,6 +3,7 @@ import type { PiiTokenMap } from "../../pii/tokens.js";
 import { StreamDiscardReason, StreamEventKind, type StreamStep } from "../types.js";
 import type { RunStream } from "./run-stream.js";
 import { Trimmer } from "./trim.js";
+import type { AttemptTap } from "./stream-tap.js";
 import { Unmasker } from "./unmask.js";
 
 /**
@@ -24,6 +25,7 @@ export class AttemptStream {
   readonly #tokens: PiiTokenMap | undefined;
   #unmask: Unmasker | undefined;
   #trim = new Trimmer();
+  #tap: AttemptTap | undefined;
 
   /** `tokens`: the run's PII tokens, set when the agent's model reads through PII policies. */
   constructor(
@@ -34,6 +36,7 @@ export class AttemptStream {
   ) {
     this.#tokens = tokens;
     this.#unmask = tokens === undefined ? undefined : new Unmasker(tokens);
+    this.#tap = sink.tap?.attempt(step, isHeld);
   }
 
   /**
@@ -42,6 +45,7 @@ export class AttemptStream {
    */
   restart(reason: StreamDiscardReason): void {
     this.discard(reason);
+    this.#tap = this.sink.tap?.attempt(this.step, this.isHeld);
     this.#discarded = false;
     this.#released = false;
     this.#emitted = false;
@@ -51,11 +55,13 @@ export class AttemptStream {
 
   /** One token of the model's text, revealed and trimmed as the reply will be (#1007). */
   push(token: string): void {
+    this.#tap?.push(token);
     this.#show(this.#unmask?.push(token) ?? token);
   }
 
   /** The model call ended: what was held back for a possible token is text now. */
   end(): void {
+    this.#tap?.end();
     this.#show(this.#unmask?.end() ?? "");
     this.#trim.end();
   }
@@ -75,6 +81,7 @@ export class AttemptStream {
   discard(reason: StreamDiscardReason): void {
     if (this.#discarded) return;
     this.#discarded = true;
+    this.#tap?.discard(reason);
     this.#held.length = 0;
     if (this.#emitted) this.sink.emit({ kind: StreamEventKind.Discarded, step: this.step, reason });
   }
@@ -88,6 +95,7 @@ export class AttemptStream {
   release(finalText?: string): void {
     if (this.#released) return;
     this.#released = true;
+    if (!this.#discarded) this.#tap?.release(finalText);
     const held = this.#held.splice(0);
     const parts = this.isHeld && finalText !== undefined && !this.#discarded ? [finalText] : held;
     for (const part of parts) {
@@ -120,6 +128,7 @@ export class AgentStream {
    * of the model call that asked for it (#1311) — that call's `attempt`.
    */
   toolCall(tool: string, attempt: number): void {
+    this.sink.tap?.toolCall({ ...this.site, attempt }, tool);
     this.sink.emit({ kind: StreamEventKind.ToolCall, tool, step: { ...this.site, attempt } });
   }
 

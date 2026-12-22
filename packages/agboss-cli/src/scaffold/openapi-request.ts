@@ -36,6 +36,7 @@ export function requestLines(op: OperationModel, pad: string): string[] {
       `${pad}},`,
     );
   if (op.body !== undefined) lines.push(`${pad}body: ${access("input", op.body.name)},`);
+  if (op.security !== undefined) lines.push(`${pad}auth: ${JSON.stringify(op.security)},`);
   return lines;
 }
 

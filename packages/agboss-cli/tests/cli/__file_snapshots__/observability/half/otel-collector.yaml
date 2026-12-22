@@ -24,6 +24,8 @@ processors:
           - agboss.cluster.models.circuit.state
           - agboss.cluster.pauses.notices.dead
           - agboss.cluster.pauses.notices.waiting
+          - agboss.cluster.roots.oldest_queued.age
+          - agboss.cluster.roots.queued
           - agboss.cluster.roots.unleased
           - agboss.instance.build
           - agboss.instance.channels.deliveries
@@ -65,6 +67,7 @@ processors:
           - agboss.instance.rag.retrieval.results
           - agboss.instance.rag.retrievals
           - agboss.instance.resume.skipped_newer_format
+          - agboss.instance.roots.codec_skipped
           - agboss.instance.step_slots.busy
           - agboss.instance.step_slots.free
           - agboss.instance.step_slots.limit

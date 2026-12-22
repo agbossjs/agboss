@@ -127,6 +127,31 @@ export {
   type VertexGeminiDriverOptions,
 } from "./model-drivers.js";
 export {
+  BedrockDriver,
+  BedrockEmbeddingsDriver,
+  type BedrockDriverOptions,
+  type BedrockEmbeddingsDriverOptions,
+} from "./bedrock/bedrock-drivers.js";
+export {
+  AzureOpenAIDriver,
+  AzureOpenAIEmbeddingsDriver,
+  type AzureEndpointMode,
+  type AzureOpenAIDriverOptions,
+  type AzureOpenAIEmbeddingsDriverOptions,
+} from "./azure/azure-drivers.js";
+export {
+  AwsAuth,
+  AzureAuth,
+  GcpAuth,
+  type AwsCredentialsOptions,
+  type AwsIamOptions,
+  type AzureEntraOptions,
+  type ExchangeTimeoutOption,
+  type GcpServiceAccountOptions,
+  type GcpWorkloadIdentityOptions,
+  type MetadataTimeoutOption,
+} from "../cloud/auth-descriptors.js";
+export {
   GeminiEmbeddingsDriver,
   OpenAiCompatibleEmbeddingsDriver,
   VertexGeminiEmbeddingsDriver,

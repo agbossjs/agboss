@@ -1,3 +1,4 @@
+import { tracedDecision, tracedEmbedding, tracedRoute } from "./gateway-spans.js";
 import { servedDecisionOf } from "./decisions-failover.js";
 import { operationOfCaller, withOperation } from "../models/calls/operation-scope.js";
 import { billedDecisionRecord, withDecisionSpend } from "../finops/failed-decision.js";
@@ -120,7 +121,10 @@ export interface ModelGateway {
   /** One batch of texts embedded (#1519), priced by its provider; absent: the gateway embeds nothing. */
   readonly embed?: (spec: EmbedSpec) => Promise<EmbeddingOutcome>;
   /** The most texts one embeddings request of a provider carries (#1519): its driver's `maxBatchSize`. */
-  readonly embeddingBatchSize?: (modelProvider: string | undefined, model: string) => number;
+  readonly embeddingBatchSize?: (
+    modelProvider: string | undefined,
+    model: string,
+  ) => number | undefined;
 }
 
 /** A gateway that also decides (the default, scripted and recording gateways). */
@@ -182,8 +186,10 @@ const embeddingsOf = (clients: ModelClients): Pick<ModelGateway, "embed" | "embe
   clients.embedClient === undefined
     ? {}
     : {
-        embed: async (spec) =>
-          (await lazyLoad(import("./embedding-call.js"))).embeddingOf(clients, spec),
+        embed: (spec) =>
+          tracedEmbedding(spec, async () =>
+            (await lazyLoad(import("./embedding-call.js"))).embeddingOf(clients, spec),
+          ),
         ...(clients.embeddingBatchSize === undefined
           ? {}
           : { embeddingBatchSize: clients.embeddingBatchSize }),
@@ -213,10 +219,11 @@ export function createModelGateway(clients: ModelClients): DecidingGateway {
           model: chatModel({ user: { kind: "router", router }, settings: model.settings }),
           settings: model.settings,
         });
-  const decide = (spec: DecideSpec): Promise<DecisionOutcome> => decisionOf(clients, spec);
+  const decide = (spec: DecideSpec): Promise<DecisionOutcome> =>
+    tracedDecision(spec, () => decisionOf(clients, spec));
   return {
     chatModel,
-    routeTo: (spec) => strategyOf(spec).route(spec.request),
+    routeTo: (spec) => tracedRoute(spec, () => strategyOf(spec).route(spec.request)),
     decide,
     ...(clients.kindOf === undefined ? {} : { kindOf: clients.kindOf }),
     ...embeddingsOf(clients),

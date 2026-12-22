@@ -179,6 +179,24 @@ See [Metrics](Metrics) and [CLI](CLI#observability-1612).
 | `retention.executionRecords` | set, when anyone reads the history | `agboss executions export` |
 | Scale-in | stabilization 300 s, one pod per minute | a lull does not kill pods about to get work |
 
+### An ingress and a worker Deployment (#1614)
+
+One build can run as two Deployments by the instance's **execution role** ([Several instances](Several-instances#roles-and-the-root-queue-1614),
+[ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)): the same image, `createApp(App, { role })` read from an environment variable.
+
+| Deployment | Role | Scales on | Does |
+| --- | --- | --- | --- |
+| `ingress` (or a request-billed service) | `ExecutionRole.Ingress` | requests (HPA on CPU, or to zero) | `app.enqueue` / `app.enqueueResume` answer in milliseconds; no lease, no loop, no liveness row |
+| `api` (optional) | `ExecutionRole.Api` | requests | foreground `app.execute` / `app.resume`; no background claim, sweep or timer |
+| `worker` | `ExecutionRole.Worker` | `max(agboss_cluster_roots_queued)` + [the demand](Autoscaling) | claims queued children, then queued roots; the sweep; the pause timers |
+
+All of them share the same `@DatabaseStorage` (the queue, the leases and the records are in it: PostgreSQL, not a file). An ingress that is
+frozen between requests loses nothing: the root is in the database before the request is answered. Probe the ingress with
+`app.checkLiveness()` as any pod: it reports `Healthy` without `recovery-loop` and `pause-timers`. The worker's liveness window stays above a
+takeover (R4). The same shape works on Cloud Run (the ingress as a request-billed service, the worker as an instance-billed one with a
+minimum of one instance, or scaled on the queue gauges) and for a Lambda or Cloud Run function that is only a thin front calling
+`app.enqueue`: see [below](#not-the-runtime-aws-lambda-cloud-functions).
+
 ## Kubernetes-like platforms
 
 The requirements are the same on every platform; what changes is where each one is set and what a
@@ -295,8 +313,9 @@ environment is frozen") and its invocation is bounded (Lambda: at most 900 s; Cl
 [Lambda timeout](https://docs.aws.amazon.com/lambda/latest/dg/configuration-timeout.html),
 [Cloud Run functions quotas](https://docs.cloud.google.com/functions/quotas)). Nothing renews a
 lease between invocations, nothing sweeps, nothing claims queued children (R1): a tree started there
-is a frozen pod by design. A function works only as a thin front: it starts an execution on a
-worker's API (or writes a request the workers read) and returns. P1–P5 then hold on the workers;
+is a frozen pod by design. A function works only as a thin front: an `ExecutionRole.Ingress` instance
+calls `app.enqueue` (#1614), which writes the root into the database and returns, or it starts an
+execution on a worker's API and returns. P1–P5 then hold on the workers;
 none of them is a property of the function.
 
 ## Known limitations

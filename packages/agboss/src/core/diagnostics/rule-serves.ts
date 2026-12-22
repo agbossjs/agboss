@@ -68,7 +68,7 @@ S9:
   a2a.message-skill-compensation a2a.message-skill-effect a2a.message-skill-tool effect.ambient-io
   effect.idempotent-unprotected effect.invalid effect.port-incompatible effect.read-only-kind
   effect.read-only-reaches-write effect.read-only-with-undo effect.reason-required
-  effect.service-undeclared effect.undeclared effect.undo-not-idempotent effect.unprotected-write
+  effect.service-undeclared effect.simulate-on-read-only effect.simulate-writes effect.undeclared effect.undo-not-idempotent effect.unprotected-write
 assumption:
   state.instance-field state.module-binding state.static-field
 shape:
@@ -118,7 +118,7 @@ naming:
   model.duplicate-provider-name name.kind-suffix name.not-kebab-case observer.duplicate-name
   tool.duplicate-name tool.name-invalid tool.name-too-long working-calendar.duplicate-name
 advice:
-  a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
+  ask.channel-ignored a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
   application.in-memory-cost-ledger application.in-memory-execution-history
   application.in-memory-pauses flow.path-too-deep
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries

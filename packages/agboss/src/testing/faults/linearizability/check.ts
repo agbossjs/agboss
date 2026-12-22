@@ -1,5 +1,5 @@
 import type { FaultRun } from "../facts.js";
-import type { OperationHistory } from "../operation-history.js";
+import type { OperationHistory } from "../../holds/operation-history.js";
 import { FaultInvariant, violation, type FaultViolation } from "../invariants/violations.js";
 import { checkedOperationsOf, UNKNOWN, type CheckedOperation } from "./operations.js";
 import { notLinearizable, type NotLinearizable } from "./search.js";

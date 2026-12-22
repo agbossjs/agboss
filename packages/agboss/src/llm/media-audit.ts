@@ -14,7 +14,6 @@ export async function sentAndRecorded<TResult>(
   record: MediaSentRecord[],
   call: () => Promise<TResult>,
 ): Promise<TResult> {
-  if (mediaTypes.length === 0) return call();
   const own = mediaTypes.map((mediaType): MediaSentRecord => ({ mediaType, model, caller }));
   record.push(...own);
   let isHopped = false;

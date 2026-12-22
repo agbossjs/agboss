@@ -23,11 +23,13 @@ import {
   COST_LEDGER_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_IDS_SCHEMA,
+  EXECUTION_STREAM_SCHEMA,
   EXECUTION_TREE_SCHEMA,
   FENCED_EFFECTS_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
+  ROOT_QUEUE_SCHEMA,
 } from "./sqlite-tables.js";
 
 /**
@@ -55,8 +57,11 @@ const BASELINE_DDL: readonly string[] = [
   NOTICES_SCHEMA,
   COST_LEDGER_SCHEMA,
   CHILD_QUEUE_SCHEMA,
+  ROOT_QUEUE_SCHEMA,
   EXECUTION_HISTORY_SCHEMA,
   EXECUTION_TREE_SCHEMA,
+  // #1613: pure additions, so a 0.1.3 file opens with no stamp change (online-safe, #1617)
+  EXECUTION_STREAM_SCHEMA,
   MESH_REQUESTS_SCHEMA,
   RATE_LIMIT_SLOTS_SCHEMA,
   RATE_LIMIT_WINDOWS_SCHEMA,
@@ -74,6 +79,8 @@ const BASELINE_DDL: readonly string[] = [
 function addedColumns(database: DatabaseSync): void {
   const added: readonly (readonly [table: string, column: string, type: string])[] = [
     ["agboss_tree_fences", "pending_steer", "TEXT"],
+    // #1689: the codec id of a queued payload, in the clear beside the sealed bytes
+    ["root_execution_queue", "payload_codec", "TEXT"],
   ];
   for (const [table, column, type] of added) {
     const columns = database.prepare(`PRAGMA table_info(${table})`).all();
@@ -124,6 +131,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "execution_ids",
   "execution_lease_events",
   "execution_leases",
+  "execution_stream_events",
+  "execution_stream_heads",
   "execution_tree_keys",
   "fenced_effect_business_results",
   "fenced_effect_marks",
@@ -137,5 +146,6 @@ export const BASELINE_TABLES: readonly string[] = [
   "rate_limit_pauses",
   "rate_limit_slots",
   "rate_limit_window_entries",
+  "root_execution_queue",
   "thread_status_transitions",
 ];

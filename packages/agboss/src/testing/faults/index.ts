@@ -25,10 +25,10 @@ export {
   type HeldOperation,
   type HoldReach,
   type HoldRequest,
-} from "./hold-points.js";
+} from "../holds/hold-points.js";
 export { reportHeldOperations, withHoldPoints, type HeldOperationsReport } from "./held-stores.js";
-export { StoreHoldPoint } from "./store-points.js";
-export { OperationPhase, type OperationEvent } from "./operation-history.js";
+export { StoreHoldPoint } from "../holds/store-points.js";
+export { OperationPhase, type OperationEvent } from "../holds/operation-history.js";
 export { faultSuite, type FaultShard, type FaultSuiteOptions } from "./fault-suite.js";
 export type { FaultScenario, FaultScenarioOptions } from "./scenario.js";
 export type { FaultDatabase } from "./cluster-options.js";

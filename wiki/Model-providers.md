@@ -107,6 +107,10 @@ never asked at startup.
 | `VertexGeminiDriver({ project, location, credentials, tokenUrl?, headers? })` | the same wire on Vertex AI (a region or `global`), authenticated by a service-account key exchanged for an OAuth2 token, signed with `node:crypto` — [below](#gemini-on-ai-studio-and-vertex-ai-1518) |
 | `DecisionsDriver({ baseUrl, apiKey?, headers?, path?, knownModels? })`    | OpenRouter's Decisions API: the decision models (`DECISION_MODELS`: `typesafe/jev-*`, `openai/gpt-6-luna-decisions`, pplx-decider, Clef, …) for **decisions only** — routers, guardrails, judges; no chat |
 | `AnthropicDriver({ apiKey, baseUrl?, anthropicVersion?, betas?, headers? })` | Anthropic's own API, no SDK (#1517): `POST /v1/messages` (JSON and SSE) and `GET /v1/models`, native `cache_control`, `thinking` blocks, image and PDF blocks |
+| `BedrockDriver({ region, auth?, baseUrl?, headers?, guardrail?, knownModels? })` | Claude, Nova, Llama, Mistral, DeepSeek on Amazon Bedrock, with no AWS SDK (#1618): `Converse` and `ConverseStream`, SigV4-signed by the workload's IAM role or by keys — [below](#aws-bedrock-bedrockdriver-1618) |
+| `BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })` | Titan Text Embeddings v2, Cohere Embed v3 and v4, Amazon Nova's, by `InvokeModel` — [Embeddings](#embeddings-1519) |
+| `AzureOpenAIDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, knownModels? })` | Azure OpenAI and Azure AI Foundry with no SDK (#1618): Chat Completions and SSE over `fetch`, an `api-key` or a Microsoft Entra ID bearer — [below](#azure-openai-azureopenaidriver-1618) |
+| `AzureOpenAIEmbeddingsDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, maxBatchSize?, knownModels? })` | Azure OpenAI's `…/embeddings` in the same three modes — [Embeddings](#embeddings-1519) |
 | a transport class                                                         | `complete(request)`, below — an SDK, a corporate gateway                                                                                                                                                  |
 
 `baseUrl`, `apiKey` and header values are text, `env(…)` or `secret(…)` references read from the process
@@ -143,7 +147,7 @@ class Anthropic {}
 The driver speaks Anthropic's Messages API itself — no `@anthropic-ai/sdk`, no OpenAI-compatible shim — over the
 provider's connection, so every call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and
 `circuitBreakerPolicy`. `baseUrl` defaults to `https://api.anthropic.com`, `anthropicVersion` to `2023-06-01`;
-`betas` are sent as `anthropic-beta`. AWS Bedrock and Vertex authentication are not part of it.
+`betas` are sent as `anthropic-beta`. Claude on AWS Bedrock is `BedrockDriver` ([below](#aws-bedrock-bedrockdriver-1618)); Claude on Vertex AI is not part of it.
 
 - **Prompt caching.** `PromptCaching.on()` (and the provider's automatic caching) places at most four
   `cache_control: { type: "ephemeral" }` breakpoints, the API's ceiling: the last tool (`CachedPart.Tools`), the last
@@ -265,6 +269,199 @@ export class VertexModelProvider {}
   and is never handed on as a short reply. `modelVersion` is the model the API says it served: a sealed
   `modelSnapshot` ([ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)) holds the reply to it.
 
+### Cloud auth: `AwsAuth`, `AzureAuth`, `GcpAuth` (#1618)
+
+How a cloud driver authenticates is a value of its own, plain frozen data — nothing is loaded, read or signed
+until a call is made, and every `env(…)` and `secret(…)` in it is found by `agboss check`:
+
+| Descriptor | What it is | What `agboss check` asks of the process |
+| --- | --- | --- |
+| `AwsAuth.iam({ roleArn?, externalId?, roleSessionName?, metadataTimeout?, exchangeTimeout? })` | the role the workload runs as (the default of `BedrockDriver`) | nothing: no `AWS_ACCESS_KEY_ID` |
+| `AwsAuth.credentials({ accessKeyId, secretAccessKey, sessionToken? })` | keys held in `secret(…)`s; never looked for on the machine | each secret (`sessionToken` may be `secret.optional`) |
+| `AzureAuth.apiKey(secret("…"))` | an Azure OpenAI key, sent as `api-key` | the secret |
+| `AzureAuth.entraId({ clientId?, tenantId?, clientSecret?, scope?, authorityHost?, metadataTimeout?, exchangeTimeout? })` | a Microsoft Entra ID bearer token | `clientSecret` only when given |
+| `GcpAuth.serviceAccount(secret("…"), { tokenUrl?, scopes?, exchangeTimeout? })`, `GcpAuth.workloadIdentity({ serviceAccountEmail?, scopes?, metadataTimeout? })` | a service-account key, or the metadata server's identity | the secret, if any |
+
+`AwsAuth.iam()` finds its keys the way the SDKs do, in this order: `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` of the process; EKS Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI` and
+`AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`); IRSA (`AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, one unsigned
+`AssumeRoleWithWebIdentity`); the ECS task role (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`); the EC2 instance
+profile (IMDSv2). A `roleArn` then assumes that role over the keys found (a SigV4-signed STS `AssumeRole`, with
+`externalId` and `roleSessionName`). `AzureAuth.entraId()` is, in this order: a service principal when
+`clientSecret` is given (`client_credentials`); AKS Workload Identity (`AZURE_FEDERATED_TOKEN_FILE`, with
+`AZURE_CLIENT_ID` and `AZURE_TENANT_ID`: the projected token is the client assertion); a managed identity
+(`IDENTITY_ENDPOINT` and `IDENTITY_HEADER` on App Service and Container Apps, else the instance metadata
+service). The default `scope` is `https://cognitiveservices.azure.com/.default`.
+
+`AWS_ACCESS_KEY_ID` set without `AWS_SECRET_ACCESS_KEY`, or the other way round, fails closed, naming the two
+variables: it never falls through to a metadata service. So does `AWS_WEB_IDENTITY_TOKEN_FILE` without
+`AWS_ROLE_ARN`.
+
+- **Renewed before they end.** Temporary keys and tokens are renewed on the runtime clock five minutes before
+  they expire, behind the ones in hand: a call that has valid keys never waits for STS or Entra ID, and one
+  exchange runs for every caller (single flight). With no valid keys the callers wait for that one exchange
+  together. An exchange that fails is not tried again for a backoff — one second, doubled after each failure in
+  a row up to a minute — during which a caller with valid keys keeps using them and one without gets the same
+  failure at once. A key the service refuses (`ExpiredToken`, a `401`) is dropped and the call is made once more
+  with a new one. A value that lives five minutes or less is renewed behind its callers at most once every half of
+  its life (and at least a minute apart), and one that arrives already expired — a clock ahead of the service's —
+  is a failed exchange, backed off, never a storm of them. `GcpAuth.serviceAccount` is renewed the same way.
+- **Never anywhere else.** A credential is fetched from the URL a variable names only when it is the identity
+  agent's own address: EKS Pod Identity's `AWS_CONTAINER_CREDENTIALS_FULL_URI` (`169.254.170.23`,
+  `[fd00:ec2::23]`, `127.0.0.1`, `[::1]`, `localhost`) and Azure's `IDENTITY_ENDPOINT` (a loopback or an IPv4
+  link-local address, never a name such as `169.254.1.1.evil.com`). A variable that names another host
+  (`AWS_CONTAINER_CREDENTIALS_FULL_URI=https://evil.example.com`) is refused before a request is made, naming the
+  variable and never the URL. Every other service is at its fixed address — ECS `169.254.170.2`
+  (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` is only a path on it), EC2 and Azure IMDS `169.254.169.254`, Google's
+  `metadata.google.internal` — and a refused exchange names its error code, never a key, a token or a signature.
+- **A fetch of their own.** Token and metadata requests never go through the model provider's `fetch`: no model
+  retry, rate limit or breaker — a credential that fails never opens the breaker of the model it was for. They
+  follow no redirect, and each — its body included — is bounded by `metadataTimeout` (a metadata service, default
+  `seconds(1)`) or `exchangeTimeout` (STS, Entra ID, Google's token endpoint, default `seconds(10)`), settings of
+  `AwsAuth.iam`, `AzureAuth.entraId` and `GcpAuth`, on the runtime clock. An answer is read up to 1 MiB. A request
+  that fails names the service, never what it sent. A failure of the service's own — no answer in time, the
+  network, a `408`, `429` or `5xx` — is a `ModelProviderFailureError`: the call fails over to the provider's
+  `fallback` as a model's outage would. A refusal (a `4xx`) is a `ConfigError`.
+- **Header values checked when read.** A secret or token that goes into a header — an access key id, a session
+  token, `AWS_CONTAINER_AUTHORIZATION_TOKEN` (trimmed), `IDENTITY_HEADER`, a bearer a token endpoint answers — is
+  printable ASCII or refused naming its setting, never its value.
+- **Token files.** A token file a variable names (`AWS_WEB_IDENTITY_TOKEN_FILE`,
+  `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AZURE_FEDERATED_TOKEN_FILE`) is followed through its symbolic links,
+  as Kubernetes projects it, and read only when it is a regular file of at most 64 KiB: a FIFO or a device is
+  refused, never read.
+
+### AWS Bedrock: `BedrockDriver` (#1618)
+
+```ts file=src/model-providers/bedrock.driver-provider.ts
+import { env } from "@agboss/core";
+import { AwsAuth, BedrockDriver, ModelCost, ModelProvider, PromptCaching, Reasoning } from "@agboss/core/models";
+import { minutes, seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  driver: BedrockDriver({ region: env("AWS_REGION"), auth: AwsAuth.iam() }),
+  model: "us.anthropic.claude-sonnet-4-20250514-v1:0",
+  timeout: seconds(60),
+  maxStreamDuration: minutes(5),
+  reasoning: Reasoning.off(),
+  promptCaching: PromptCaching.on(),
+  cost: ModelCost.fromPrices({
+    "us.anthropic.claude-sonnet-4-20250514-v1:0": {
+      inputPerMillion: usd(3),
+      outputPerMillion: usd(15),
+      cacheReadPerMillion: usd(0.3),
+      cacheWritePerMillion: usd(3.75),
+    },
+  }),
+})
+class BedrockClaude {}
+```
+
+The driver speaks Bedrock's runtime API itself — no `@aws-sdk/*` — over the provider's connection, so every
+call keeps the provider's `timeout`, `retryPolicy`, `rateLimitPolicy` and `circuitBreakerPolicy`:
+`POST /model/{id}/converse` and `/converse-stream`, signed with SigV4 (service `bedrock`; the session token as
+`x-amz-security-token`), following no redirect. The model id is one path segment, its ARN colons and slashes
+encoded (`.` and `..` are refused: they would be resolved away). `baseUrl` defaults to
+`https://bedrock-runtime.<region>.amazonaws.com`; a VPC endpoint or a proxy otherwise — `https:`, or `http:` only
+to `localhost`, `127.0.0.1` or `[::1]` (LocalStack). The keys of `AwsAuth.iam()` come over the connection's raw
+transport, never the model's: their requests have their own timeouts and never open the model's breaker. Each attempt
+of a call is signed when it is sent — a retry, a 429's pause or a wait in the rate limit's queue never sends an aged
+signature or keys rotated since — and what is signed is the request's headers as they go on the wire. The signing runs
+before the attempt's `timeout` starts, under the call's own signal: a slow credential service is never the model's
+timeout, and its outage fails the call over to the provider's `fallback` without counting against the breaker — but a
+half-open breaker's probe that could not be signed counts as a failed probe and opens it again: it cannot show the
+provider is back. A cancel while signing tells the breaker nothing, as a cancel during the send does; the signing waits
+no longer than the credential service's own `metadataTimeout` / `exchangeTimeout`. The provider's fetch reads an answer up to 64 MiB and stops there; an
+error's body is read up to 1 MiB. The role needs
+`bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` and nothing else: the driver never calls
+`ListFoundationModels`.
+
+- **Capabilities, offline.** What a model supports is told from its id with no network call, so `agboss check`
+  and `agboss gate check --models` decide the same everywhere. A cross-region inference profile (`us.`, `eu.`,
+  `apac.`, `amer.`, `global.`) is its model's family. An application inference profile or a custom model — an
+  ARN — is served when `knownModels` lists it, with the baseline of a text model; an unlisted one is
+  `[model.unknown-model]`. Claude 3.7 and 4 take `Reasoning.on({ budget })`; Claude 3.5 Haiku and Sonnet v2, 3.7,
+  4 and Nova (Micro, Lite, Pro, Premier) cache at `CacheRetention.FiveMinutes`; Nova Premier and Nova 2 take
+  `Reasoning.on({ effort })` of low, medium or high; Llama, Mistral, DeepSeek and Cohere Command have no caching
+  to set. An hour of caching, an effort on Claude or a budget on Nova is refused at start.
+- **Prompt caching.** At most four `cachePoint` blocks, the API's ceiling: after the last tool, the last
+  system block, and with `History` the penultimate assistant turn and the newest turn — never after an empty
+  text or a `reasoningContent`.
+- **Extended thinking.** A budget on Claude is `additionalModelRequestFields.thinking: { type: "enabled",
+  budget_tokens }` with `inferenceConfig.maxTokens = maxTokens + budget.tokens` and no `temperature`; the budget
+  is sent as asked (the smallest Claude takes is Bedrock's to say: its refusal is a `BedrockError` of status 400). The
+  `reasoningContent` of an answer (its text and signature, or a redacted block) stays in the message and goes back
+  with the tool results of the same turn; a tool turn another provider began is continued without thinking.
+- **Files and guardrails.** An image (JPEG, PNG, GIF, WebP), a document (PDF, CSV, DOC, XLS, HTML, TXT, MD) or a
+  video is a Converse block; any other part is `model.unsupported-input`. `guardrail: { guardrailIdentifier,
+  guardrailVersion }` is sent as `guardrailConfig`; an intervention is the `content_filter` finish reason.
+- **Usage and cost.** `inputTokens = inputTokens + cacheReadInputTokens + cacheWriteInputTokens`, so the ledger and
+  the budgets price the cache reads and writes exactly. Converse names no model in its answer: the snapshot guard
+  reads the model that was asked for.
+- **Streams.** `ConverseStream` is `application/vnd.amazon.eventstream`: binary frames, each checked
+  (CRC32 of the prelude and of the message, a 16 MiB cap) however the bytes are split. The stream is complete at
+  its `metadata` frame, which carries the usage. A `throttlingException` before any content is a rate limit,
+  `serviceUnavailableException`, `internalServerException` and `modelStreamErrorException` a server's — retried
+  under the `retryPolicy`; `validationException` and `accessDeniedException` are the caller's own. A corrupt frame,
+  an exception after content, a stall past `timeout` or a run past `maxStreamDuration` fails the call and the
+  breaker counts it; what the stream had used (Converse reports usage only at the end: the request's own estimate
+  of the input, the output counted from what came) is charged (#1399).
+
+### Azure OpenAI: `AzureOpenAIDriver` (#1618)
+
+```ts file=src/model-providers/azure.driver-provider.ts
+import { env } from "@agboss/core";
+import { AzureAuth, AzureOpenAIDriver, ModelCost, ModelProvider, Reasoning } from "@agboss/core/models";
+import { minutes, seconds, usd } from "@agboss/core/units";
+
+@ModelProvider({
+  driver: AzureOpenAIDriver({
+    endpoint: env("AZURE_OPENAI_ENDPOINT"),
+    auth: AzureAuth.entraId(),
+    // canonical model names keep the checks; the resource names its deployments as it likes
+    deployments: { "gpt-4.1": env("AZURE_DEPLOYMENT") },
+  }),
+  model: "gpt-4.1",
+  timeout: seconds(60),
+  maxStreamDuration: minutes(5),
+  reasoning: Reasoning.off(),
+  cost: ModelCost.fromPrices({
+    "gpt-4.1": { inputPerMillion: usd(2), outputPerMillion: usd(8), cacheReadPerMillion: usd(0.5) },
+  }),
+})
+class AzureGpt {}
+```
+
+Chat Completions and its server-sent events over `fetch`: no `openai`, no `@azure/identity`. `mode` says how a
+model is addressed: `"deployments"` (default) `POST {endpoint}/openai/deployments/{deployment}/chat/completions?api-version=…`
+(the deployment is one URL segment, checked), `"v1"` `POST {endpoint}/openai/v1/chat/completions` with the
+deployment as the body's `model`, `"foundry"` `POST {endpoint}/models/chat/completions?api-version=…`. `apiVersion`
+defaults to `2025-04-01-preview` in `deployments` mode and to `2024-05-01-preview` in `foundry` mode — the one version
+the Azure AI Model Inference API's specification defines (the `v1` API takes none). `deployments` maps a canonical model name to a
+deployment name (a text or an `env(…)`), so `agboss check` knows `o4-mini` is `o4-mini` behind `corp-o4`.
+
+- **Capabilities, by the canonical name.** `gpt-4.1`, `gpt-4o`: `temperature`, `max_tokens`, images and files,
+  caching of five minutes or a day. `o1`, `o3`, `o4-mini`, `gpt-5`: `max_completion_tokens` and `Reasoning.on({
+  effort })` (low, medium, high; gpt-5 also minimal), no `temperature` — a use that sets one is
+  `model.unsupported-setting`. A catalog model (Llama, Phi, DeepSeek) is served in `foundry` mode or when
+  `knownModels` lists it.
+- **Caching and reasoning.** `PromptCaching.on({ key })` sends `prompt_cache_key`, a day's retention
+  `prompt_cache_retention: "24h"`; the reported `cached_tokens` are the cache reads, exact. A reasoning model's
+  effort is `reasoning_effort`, its answer bounded by `max_completion_tokens`.
+- **Streams.** `stream_options: { include_usage: true }`; the first chunk Azure sends can carry no choice, only the
+  prompt's content-filter annotation (`prompt_filter_results`), and is skipped. A `content_filter` finish reason is
+  kept as `FinishReason.ContentFilter`. An `error` event is the status its code means — `rate_limit_exceeded` a
+  `429` (retried, the provider's), `content_filter` and `invalid_request_error` a `400` (the caller's), any other
+  the server's. A stream that ends before its usage is an incomplete call, charged what it had.
+- **Entra tokens.** A bearer is read for each request and renewed behind the one in hand before it ends; a `401`
+  drops it, one new token is exchanged for every request in flight and the call is made again once. Its requests
+  go over the connection's raw transport, never the model's — they never open the model's breaker. An `api-key`
+  is not renewed; a missing one is said to be missing, and one a header cannot carry is refused naming
+  `AzureAuth.apiKey`, never its value.
+- **Where it goes.** `endpoint` must be `https:` (or `http:` only to `localhost`, `127.0.0.1` or `[::1]`), with no
+  `?` and no `#` anywhere in it (not even a bare one), and a completion follows no redirect: a key or a bearer reaches
+  the endpoint it was meant for and nowhere else. The provider's fetch reads an answer up to 64 MiB and stops there;
+  an error's body is read up to 1 MiB.
+
 ### Embeddings (#1519)
 
 `ModelKind.Embeddings` is a third kind of provider: texts in, vectors out. Three zero-SDK drivers speak it —
@@ -272,7 +469,9 @@ export class VertexModelProvider {}
 (`POST {baseUrl}/embeddings`: OpenAI, Ollama, vLLM, TEI, LiteLLM, Jina), `GeminiEmbeddingsDriver({ apiKey,
 baseUrl?, headers?, maxBatchSize?, knownModels? })` (AI Studio's `:batchEmbedContents`) and
 `VertexGeminiEmbeddingsDriver({ project, location, credentials, tokenUrl?, headers?, maxBatchSize?, knownModels? })`
-(Vertex AI's `:predict`, signed in as #1518's Gemini driver is).
+(Vertex AI's `:predict`, signed in as #1518's Gemini driver is), and, on the clouds (#1618),
+`BedrockEmbeddingsDriver({ region, auth?, baseUrl?, headers?, normalize?, maxBatchSize?, knownModels? })` and
+`AzureOpenAIEmbeddingsDriver({ endpoint, auth, mode?, apiVersion?, deployments?, headers?, maxBatchSize?, knownModels? })`.
 
 ```ts file=src/model-providers/embeddings.model-provider.ts
 import { secret } from "@agboss/core";
@@ -304,8 +503,13 @@ export class EmbeddingsModelProvider {}
   `[model.unserved-embedding-model]`; a chat or decisions provider named for embeddings is
   `[model.incompatible-provider]`. So a profile that lists a local Ollama in place of the cloud provider
   changes no code.
-- **Batches.** A list of texts goes in requests of the driver's `maxBatchSize` (1–2048; default 100, on Vertex AI
-  1 for a `gemini-embedding-*` model and 250 for the others). Every request goes through the provider's `fetch`:
+- **Batches.** A list of texts goes in one request, whatever the model or the count (#1732): the framework sets no
+  ceiling of its own, so a model that takes fewer texts is refused by the provider, as a typed error
+  (`EmbeddingsApiError` for OpenAI-compatible endpoints, `GeminiApiError` on AI Studio and Vertex AI) with its HTTP
+  `status`. Set the driver's `maxBatchSize` (1–2048, on every batch-capable driver) to the ceiling of your model, such
+  as 1 for Vertex AI's `gemini-embedding-001` or 96 for Cohere on Bedrock, and a longer list is split into requests of
+  at most that many; a bulk `@Rag` index build over thousands of chunks wants it set to the provider's published limit.
+  Every request goes through the provider's `fetch`:
   its timeout, its retry policy with `Retry-After` on the runtime clock, its rate limit (`perMinute.tokens` reads
   the answer's `total_tokens` / `token_count`) and its breaker.
 - **Answers.** The vectors are read in the order of the texts (OpenAI's `index`, which must be 0 to n − 1, each
@@ -313,6 +517,19 @@ export class EmbeddingsModelProvider {}
   fails the call (`ConfigError.ModelProvider`). Vertex AI's `autoTruncate` is off: a text too long fails rather
   than being searched for what it no longer says. A failed call is an error with its HTTP `status` (what the failover
   and the breaker read) and the API's message, never a key or a text.
+- **Bedrock** (#1618) speaks `InvokeModel` in the dialect of the model's family. Amazon Titan Text Embeddings v2
+  takes one text a request (`{ inputText, dimensions?, normalize }`; `normalize` is on unless the driver says
+  `normalize: false`), so the driver sends a batch's texts one request after the other through the provider's
+  gate, retries and breaker, the call charged their `inputTextTokenCount`s together; `maxBatchSize: 1` makes each
+  text a call of its own, checked against the budget before it goes. Cohere Embed v3 and v4 take a
+  batch's texts in one request — the driver holds no ceiling of its own: set `maxBatchSize` to what the model
+  accepts, a request above it is the service's typed refusal (`input_type: "search_query" | "search_document"`, `embedding_types: ["float"]`, `truncate: "NONE"`,
+  v4's `output_dimension`), the tokens read from `x-amzn-bedrock-input-token-count`. Amazon Nova's takes one
+  text a request (`SINGLE_EMBEDDING`, `truncationMode: "NONE"`, `embeddingPurpose` `TEXT_RETRIEVAL` for a query,
+  `GENERIC_INDEX` for a document). A text too long is the service's refusal, never a cut text; a vector of
+  another length than asked is `ConfigError.ModelProvider`.
+- **Azure OpenAI** (#1618) takes `…/embeddings` in the three modes of its chat driver, `input` a list of at most
+  `maxBatchSize` texts, `dimensions` when asked, the tokens of `usage.prompt_tokens`.
 - **Spend.** Each request is one `UsageRecord`: its input tokens (reported by OpenAI and Vertex AI; AI Studio
   reports none, so one token per three UTF-8 bytes of each text is billed) at the table's input price, or 0 USD
   with its tokens for a provider with no `cost`. A model the table does not price, or a provider priced from its
@@ -330,7 +547,7 @@ export class EmbeddingsModelProvider {}
 
 ## A custom transport: `complete(request)` (#385)
 
-A provider that is not an OpenAI-compatible HTTP server — AWS Bedrock through its SDK, Vertex AI, a
+A provider that is not an OpenAI-compatible HTTP server and has no driver — a vendor's SDK, a
 corporate gateway with its own authorisation — `implements ModelProviderHandler` with
 `complete(request)` instead of a `driver`, and takes its services through
 `deps`:

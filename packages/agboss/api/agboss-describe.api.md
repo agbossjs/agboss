@@ -307,6 +307,15 @@ export interface DescribedExecutionBudget {
 }
 
 // @public
+export interface DescribedHoldAsk {
+    readonly assignees: readonly string[];
+    readonly channel?: string;
+    readonly channelIgnoredAt?: readonly string[];
+    readonly enabled: boolean;
+    readonly timeout?: number;
+}
+
+// @public
 export interface DescribedImplementation {
     // (undocumented)
     readonly contract: string;
@@ -351,6 +360,7 @@ export interface DescribedLimits {
 export interface DescribedModelProvider {
     // (undocumented)
     readonly className: string;
+    readonly driver?: string;
     readonly isNamed: boolean;
     readonly isTransport: boolean;
     // (undocumented)
@@ -808,6 +818,7 @@ export interface ResumeNode {
     // (undocumented)
     readonly agent?: ResumeAgentLoop;
     readonly answer?: readonly string[];
+    readonly askMissingInput?: true;
     readonly child?: {
         readonly workflow: string;
         readonly outputs: readonly string[];
@@ -1033,6 +1044,7 @@ export interface WorkflowSnapshot {
     readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
+    readonly holdAsk: DescribedHoldAsk;
     // (undocumented)
     readonly launches: readonly LaunchSnapshot[];
     readonly modelComponents: readonly ComponentRecord[];

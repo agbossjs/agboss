@@ -1,3 +1,4 @@
+import { DAY2_HANDLERS } from "./day2-handlers.js";
 import { inspect } from "node:util";
 import { AGBossError, BacktraceMode } from "@agboss/core";
 import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
@@ -24,6 +25,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   hub: async () => (await import("../hub/hub-cli.js")).handle,
   holds: async () => (await import("../holds.js")).handle,
   pauses: async () => (await import("../pauses.js")).handle,
+  features: async () => (await import("../features.js")).handle,
   health: async () => (await import("../health.js")).handle,
   doctor: async () => (await import("../doctor.js")).handle,
   db: async () => (await import("../db.js")).handle,
@@ -40,6 +42,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   create: async () => (await import("./create.js")).handle,
   generate: async () => (await import("./generate.js")).handle,
   migrate: async () => (await import("./migrate.js")).handle,
+  ...DAY2_HANDLERS,
 };
 
 interface Call {

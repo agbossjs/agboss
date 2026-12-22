@@ -1,3 +1,4 @@
+import type { StreamRecording } from "../app/stream-recording.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { describedDataOf } from "../describe/describe-data.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
@@ -14,6 +15,7 @@ import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import type { AssembledApplication } from "./assemble.js";
 import { applicationDeclarationOf } from "./application.js";
 import type { InstanceParts } from "./graceful-stop.js";
+import type { ExecutionRole } from "../app/execution-role.js";
 
 /**
  * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
@@ -33,6 +35,8 @@ export function ownBuildOf(
     readonly onNewerFormat?: (() => void) | undefined;
     /** `false`: an operator's read of the store: the instance registers no build. */
     readonly registers?: boolean | undefined;
+    /** The instance's execution role (#1614). */
+    readonly role?: ExecutionRole | undefined;
   },
 ): OwnBuild | undefined {
   const { records, clock } = parts.infrastructure;
@@ -60,6 +64,7 @@ export function ownBuildOf(
     clock,
     log: parts.log,
     registers: parts.registers,
+    role: parts.role,
     ...(parts.onNewerFormat === undefined ? {} : { onNewerFormat: parts.onNewerFormat }),
   });
 }
@@ -88,6 +93,7 @@ export const expectationsOf = async (
 export async function buildPartsOf(
   assembled: AssembledApplication,
   observed: Pick<InstanceParts, "onHoldPolicyAction"> & {
+    readonly streamRecording: StreamRecording | undefined;
     readonly onNewerFormat: Parameters<typeof ownBuildOf>[2]["onNewerFormat"];
     readonly expectationMeters: Pick<ExpectationParts, "onEnded" | "onSoftLimit">;
   },
@@ -101,6 +107,7 @@ export async function buildPartsOf(
   Pick<InstanceParts, "holdPolicy" | "onHoldPolicyAction"> & {
     ownBuild: OwnBuild | undefined;
     expectations: ExpectationRecorder;
+    streamRecording: StreamRecording | undefined;
   }
 > {
   const { build, clock, ...rest } = parts;
@@ -114,5 +121,6 @@ export async function buildPartsOf(
     }),
     holdPolicy: applicationDeclarationOf(assembled.application)?.options.holdPolicy,
     onHoldPolicyAction: observed.onHoldPolicyAction,
+    streamRecording: observed.streamRecording,
   };
 }

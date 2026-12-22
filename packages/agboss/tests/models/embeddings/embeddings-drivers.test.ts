@@ -303,7 +303,13 @@ describe("#1519: the drivers' factories", () => {
     const handler = driverHandlerOf(
       OpenAiCompatibleEmbeddingsDriver({ baseUrl: "https://x.test/v1", knownModels: ["a"] }),
     );
-    const connection = { provider: "p", baseUrl: "https://x.test/v1", apiKey: undefined, fetch };
+    const connection = {
+      provider: "p",
+      baseUrl: "https://x.test/v1",
+      apiKey: undefined,
+      fetch,
+      send: fetch,
+    };
     await expect(handler.capabilities?.("a", connection)).resolves.toStrictEqual({
       model: "a",
       inputs: ["text"],
@@ -321,6 +327,7 @@ describe("#1519: the drivers' factories", () => {
       baseUrl: "https://x.test",
       apiKey: undefined,
       fetch: stub.fetch,
+      send: stub.fetch,
     };
     await expect(handler.embed?.({ model: "m", texts: [], connection })).resolves.toStrictEqual({
       vectors: [],

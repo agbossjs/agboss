@@ -724,6 +724,14 @@ export interface ClusterOutage {
 }
 
 // @public
+export interface CodecBlocked {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly rows: readonly QueuedRootExecution[];
+}
+
+// @public
 export interface Compacted {
     readonly fromTurn: number;
     readonly memory: string;
@@ -1086,6 +1094,19 @@ export const endedStatuses: () => readonly ExecutionHistoryStatus[];
 export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 
 // @public
+export type EnqueueRootOutcome = {
+    readonly kind: "enqueued";
+    readonly row: QueuedRootExecution;
+} | {
+    readonly kind: "replayed";
+    readonly row: QueuedRootExecution;
+} | {
+    readonly kind: "conflict";
+} | {
+    readonly kind: "erased";
+};
+
+// @public
 export function erasedByMap(database: DatabaseSync, map: DataMap, scope: ErasureScope, lists?: ScopeKeys): StoreErasure;
 
 // @public
@@ -1411,6 +1432,10 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
 export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
     abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
+    abstract appendIfRunAbsent(turn: NewTurn, context?: StatusContext): Promise<{
+        readonly turn: Turn;
+        readonly isNew: boolean;
+    }>;
     abstract before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
     abstract readonly builds: BuildStore;
     // (undocumented)
@@ -1461,7 +1486,7 @@ export interface ExecutionRecordStatusQuery extends PageQuery {
     readonly status: ExecutionRecordStatus;
 }
 
-// @public
+// @public (undocumented)
 export enum ExecutionStatus {
     // (undocumented)
     Cancelled = "cancelled",
@@ -1476,6 +1501,7 @@ export enum ExecutionStatus {
 // @public
 export interface ExecutionStepRecord {
     readonly decision?: string;
+    readonly decisions?: readonly DecisionRecord[];
     // (undocumented)
     readonly endedAt: string;
     readonly error?: ErrorRecord;
@@ -1487,6 +1513,124 @@ export interface ExecutionStepRecord {
     readonly startedAt: string;
     readonly step: StepRecord;
 }
+
+// @public
+export interface ExecutionStreamAppendOptions {
+    readonly expiresAt?: Date | undefined;
+    readonly isTerminal?: boolean | undefined;
+    readonly maxEventsPerTree: number;
+}
+
+// @public
+export abstract class ExecutionStreamRepository {
+    abstract appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
+    abstract deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
+    abstract ping(): Promise<void>;
+    abstract readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
+    watchTree?(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch>;
+}
+
+// @public
+export interface ExecutionStreamSlice {
+    readonly events: readonly SequencedExecutionEvent[];
+    readonly firstAvailableSequence: number;
+    readonly isTerminal: boolean;
+    readonly lastSequence: number;
+}
+
+// @public
+export interface ExecutionStreamTreeKey {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
+export interface ExecutionStreamWatch {
+    // (undocumented)
+    close(): Promise<void>;
+}
+
+// @public
+export type ExecutionTimelineEvent = {
+    readonly kind: "cursor-expired";
+    readonly requestedAfterSequence: number;
+    readonly firstAvailableSequence: number;
+} | {
+    readonly kind: "execution-started";
+    readonly start: string;
+    readonly threadId: string;
+} | {
+    readonly kind: "text-delta";
+    readonly step: StreamStep;
+    readonly delta: string;
+} | {
+    readonly kind: "discarded";
+    readonly step: StreamStep;
+    readonly reason: StreamDiscardReason;
+} | {
+    readonly kind: "tool-call";
+    readonly step: StreamStep;
+    readonly tool: string;
+} | {
+    readonly kind: "execution-paused";
+    readonly isHeld?: boolean;
+    readonly holdReason?: HoldReason;
+    readonly pendingCount: number;
+} | {
+    readonly kind: "execution-resumed";
+    readonly reason: ResumeReason;
+} | {
+    readonly kind: "execution-ended";
+    readonly status: "finished" | "stopped" | "cancelled" | "failed";
+    readonly finish?: string;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "step-started";
+    readonly step: StepRecord;
+} | {
+    readonly kind: "step-ended";
+    readonly step: StepRecord;
+    readonly decision?: string;
+    readonly costUsd?: number;
+    readonly durationMs: number;
+    readonly errorCode?: string;
+} | {
+    readonly kind: "tool-ended";
+    readonly step: StepRecord;
+    readonly status: ToolCallStatus;
+    readonly isResultTruncated: boolean;
+} | {
+    readonly kind: "rag-retrieved";
+    readonly step: StepRecord;
+    readonly rag: string;
+    readonly mode: "lexical" | "dense" | "hybrid";
+    readonly resultsCount: number;
+} | {
+    readonly kind: "lease-takeover";
+    readonly leaseExecutionId: string;
+    readonly token: number;
+    readonly previousToken?: number;
+    readonly holderInstanceId: string;
+    readonly reason: LeaseTakeoverReason;
+} | {
+    readonly kind: "step-handed-over";
+    readonly step: AuditEventStep;
+    readonly token: number;
+    readonly holderInstanceId: string;
+    readonly reason: HandOverReason;
+    readonly site: HandOverSite;
+} | {
+    readonly kind: "execution-steered";
+    readonly steerId: string;
+    readonly outcome: SteerOutcome;
+    readonly targetAgent?: string;
+};
 
 // @public
 export interface ExecutionTree {
@@ -1881,6 +2025,7 @@ export interface LeaseTakeoverRecord extends ExecutionAuditEventBase {
     readonly previousToken?: number;
     // (undocumented)
     readonly reason: LeaseTakeoverReason;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -2601,6 +2746,7 @@ export interface PausePollFields {
     readonly pollClaimedUntil?: Date;
     readonly pollClaimToken?: string;
     readonly pollConsecutiveFailures?: number;
+    readonly refusedCandidateIds?: readonly string[];
 }
 
 // @public
@@ -2652,6 +2798,7 @@ export interface PauseRecord extends PauseSite, PausePollFields {
     readonly step: string;
     readonly target: string;
     readonly toolCall?: PauseToolCallSummary;
+    readonly traceparent?: string;
     readonly trail: readonly PauseTrailEntry[];
 }
 
@@ -2833,11 +2980,13 @@ export enum PiiKeyPurpose {
     ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
     CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
     ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
+    FieldSummary = "agboss-field-summary-v1",
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
     PolicyHash = "agboss/pii/policy-hash/v2",
     Pseudonym = "agboss/pii/pseudonym/v2",
+    RootQueueSeal = "agboss/pii/root-queue-seal/v1",
     SteerSeal = "agboss/pii/steer-seal/v1"
 }
 
@@ -2871,6 +3020,7 @@ export interface PollSchedule {
     readonly externalRef?: string | undefined;
     readonly failures: number;
     readonly nextPollAt: Date;
+    readonly refusedCandidateId?: string | undefined;
 }
 
 // @public
@@ -2905,6 +3055,50 @@ export interface QueuedChildExecution {
     readonly snapshotHash?: string | undefined;
     readonly status: ExecutionRecordStatus;
     readonly tenantId: string;
+    readonly workflow: string;
+}
+
+// @public
+export interface QueuedRootExecution {
+    readonly buildId?: string | undefined;
+    // (undocumented)
+    readonly buildSequence?: number | undefined;
+    // (undocumented)
+    readonly claimedAt?: Date | undefined;
+    // (undocumented)
+    readonly endedAt?: Date | undefined;
+    readonly erased?: boolean | undefined;
+    readonly executionId: string;
+    // (undocumented)
+    readonly experimentId?: string | undefined;
+    readonly fingerprint?: string | undefined;
+    readonly idempotencyExpiresAt?: Date | null | undefined;
+    readonly idempotencyKeyDigest?: string | undefined;
+    readonly instanceId?: string | undefined;
+    // (undocumented)
+    readonly isShadowDryRun?: boolean | undefined;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    readonly payload: string | null;
+    readonly payloadCodec?: string | undefined;
+    // (undocumented)
+    readonly previousFingerprint?: string | undefined;
+    readonly previousKeyDigest?: string | undefined;
+    // (undocumented)
+    readonly queuedAt: Date;
+    readonly scheduleSlotKey?: string | undefined;
+    // (undocumented)
+    readonly snapshotHash?: string | undefined;
+    readonly start: string;
+    readonly status: ExecutionRecordStatus;
+    readonly targetBuildId?: string | undefined;
+    // (undocumented)
+    readonly targetProfile?: string | undefined;
+    readonly tenantId: string;
+    readonly tenantWeight: number;
+    readonly threadId: string;
+    // (undocumented)
+    readonly variantId?: string | undefined;
     readonly workflow: string;
 }
 
@@ -3032,12 +3226,68 @@ export interface RewriteRow {
 export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap): unknown;
 
 // @public
+export interface RootClaimCodecs {
+    readonly giveUpBefore: Date;
+    readonly known: readonly string[];
+}
+
+// @public
+export interface RootClaimEligibility {
+    readonly buildSequence: number;
+    // (undocumented)
+    readonly entries: readonly RootClaimEntry[];
+    readonly selfBuildId?: string | undefined;
+}
+
+// @public
+export interface RootClaimEntry {
+    readonly entryKey: string;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
 export function rootExecutionIdOf(configurable: Readonly<Record<string, unknown>> | undefined): string | undefined;
+
+// @public
+export interface RootExecutionQueueCounts {
+    readonly oldestQueuedAt: Date | undefined;
+    readonly queued: number;
+    readonly running: number;
+}
+
+// @public
+export abstract class RootExecutionQueueRepository {
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
+    abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
+    abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    abstract countByStatus(): Promise<RootExecutionQueueCounts>;
+    abstract deleteExpiredBefore(cutoff: Date): Promise<number>;
+    abstract enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
+    abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    abstract findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    notifyWorkAvailable?(): Promise<void>;
+    abstract ping(): Promise<void>;
+    abstract releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    abstract requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
+    watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+    abstract withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    abstract withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+}
 
 // @public
 export const routeSignatureOf: (path: readonly string[]) => string;
 
 export { RunnableConfig }
+
+// @public
+export interface RunningRootPage {
+    // (undocumented)
+    readonly items: readonly QueuedRootExecution[];
+    // (undocumented)
+    readonly nextCursor?: string;
+}
 
 // @public
 export const RUNTIME_CLOCK: InjectionToken<Clock>;
@@ -3083,6 +3333,24 @@ export const seenOf: (pause: PauseRecord) => PauseSeen;
 
 // @public
 export function selectorKeyOf(selector: ErasureSelector): string;
+
+// @public
+export interface SequencedExecutionEvent {
+    readonly at: string;
+    // (undocumented)
+    readonly event: ExecutionTimelineEvent;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly parentExecutionId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    readonly sequence: number;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
 
 // @public
 export interface SetAsideMailbox {
@@ -3294,6 +3562,7 @@ export interface StepHandedOverRecord extends ExecutionAuditEventBase {
     readonly site: HandOverSite;
     // (undocumented)
     readonly step: AuditEventStep;
+    readonly traceparent?: string;
 }
 
 // @public
@@ -3785,7 +4054,7 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
 export const unrecordedEntriesOf: (entries: readonly LedgerEntry[], isNew: (ledgerId: string, madeAt: Date) => boolean) => readonly LedgerEntry[];
 
 // @public
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, Decided {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -3837,6 +4106,7 @@ export interface WrittenTree {
 // Warnings were encountered during analysis:
 //
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
+// src/app/types.ts - (ae-undocumented) Missing documentation for "ExecutionStatus".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Finished".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Paused".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Stopped".
@@ -4103,6 +4373,17 @@ export interface WrittenTree {
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/execution-record-status-page.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "parentExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "event".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-stream-types.ts - (ae-undocumented) Missing documentation for "close".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "fingerprint".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "withoutFingerprint".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "withoutFingerprint".
@@ -4206,6 +4487,23 @@ export interface WrittenTree {
 // src/infrastructure/pause-replacement.ts - (ae-undocumented) Missing documentation for "reassignedFrom".
 // src/infrastructure/pause-transitions.ts - (ae-undocumented) Missing documentation for "pause".
 // src/infrastructure/pause-transitions.ts - (ae-undocumented) Missing documentation for "notices".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "count".
+// src/infrastructure/root-claim.ts - (ae-undocumented) Missing documentation for "rows".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "queuedAt".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimedAt".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "previousFingerprint".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "targetProfile".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "experimentId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "variantId".
+// src/infrastructure/root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "isShadowDryRun".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/root-queue-results.ts - (ae-undocumented) Missing documentation for "nextCursor".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
@@ -4295,21 +4593,21 @@ export interface WrittenTree {
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveInstances".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "rollout".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".

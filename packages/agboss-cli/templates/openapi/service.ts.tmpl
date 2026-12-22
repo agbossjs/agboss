@@ -1,3 +1,4 @@
+{{provenance}}
 {{imports}}
 
 type Scalar = string | number | boolean;
@@ -14,7 +15,7 @@ export interface ApiRequest {
   readonly headers?: Readonly<Record<string, string>>;
   /** Aborts the call: a step's cancel and its timeout. */
   readonly signal?: AbortSignal;
-}
+{{schemesField}}}
 
 /** The URL with its query: a value left `undefined` is not sent, a list repeats its name. */
 const urlOf = (address: string, query: NonNullable<ApiRequest["query"]>): URL => {
@@ -46,7 +47,7 @@ const parsed = (text: string): unknown => {
 @AllowAmbientEffects({ reason: {{allowance}} })
 {{decorator}}
 {{header}}
-  /** Where the API lives: change it here, or read it from the environment. */
+  /** Where the API lives: the environment's, defaulting to the document's server. */
 {{baseUrl}}
 {{constructor}}
   async request({
@@ -56,7 +57,7 @@ const parsed = (text: string): unknown => {
     body,
     headers: extra = {},
     signal,
-  }: ApiRequest): Promise<unknown> {
+{{schemes}}  }: ApiRequest): Promise<unknown> {
     const url = urlOf(`${this.baseUrl}${path}`, query);
     const headers: Record<string, string> = { accept: "application/json", ...extra };
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -64,7 +65,10 @@ const parsed = (text: string): unknown => {
       method,
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      ...(signal === undefined ? {} : { signal }),
+      signal:
+        signal === undefined
+          ? AbortSignal.timeout({{timeout}})
+          : AbortSignal.any([signal, AbortSignal.timeout({{timeout}})]),
     });
     const text = await response.text();
     if (!response.ok) {

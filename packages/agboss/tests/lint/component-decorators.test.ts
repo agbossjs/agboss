@@ -218,6 +218,12 @@ const NOT_COMPONENTS: Readonly<Record<string, string>> = {
   VertexGeminiDriver: "a driver factory (#1518): settings for a model provider, not a class",
   OpenAiCompatibleEmbeddingsDriver:
     "a driver factory (#1519): settings for an embeddings model provider, not a class",
+  BedrockDriver: "a driver factory (#1618): settings for a model provider, not a class",
+  AzureOpenAIDriver: "a driver factory (#1618): settings for a model provider, not a class",
+  BedrockEmbeddingsDriver:
+    "a driver factory (#1618): settings for an embeddings model provider, not a class",
+  AzureOpenAIEmbeddingsDriver:
+    "a driver factory (#1618): settings for an embeddings model provider, not a class",
   GeminiEmbeddingsDriver:
     "a driver factory (#1519): settings for an embeddings model provider, not a class",
   VertexGeminiEmbeddingsDriver:

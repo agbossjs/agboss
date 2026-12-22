@@ -283,3 +283,24 @@ describe("#1459 Decision 146 item 2: static toolEffects on @McpServer in AST", (
     ]);
   });
 });
+
+describe("#1620 [effect.simulate-writes]: a simulate reads only", () => {
+  const STEP =
+    'import { Tool, Action, Injectable, Idempotency } from "@agboss/core";\n@Injectable({ effect: "writes-db" })\nexport class Writer { insert(x: string) { return x; } }\n@Injectable({ effect: "reads" })\nexport class Reader { find(x: string) { return x; } }\n';
+
+  it("AC3: a write reached from simulate() is a finding; a read is not", () => {
+    expect(
+      findingsOf({
+        "src/a.tool.ts": `${STEP}@Tool({ name: "bad-tool", effect: "idempotent", deps: [Idempotency, Writer, Reader] })\nexport class BadTool {\n  constructor(private readonly idempotency: Idempotency, private readonly writer: Writer, private readonly reader: Reader) {}\n  async execute() { await this.idempotency.runOnce({ name: "n", ttl: 1, execute: () => this.writer.insert("a") }); }\n  simulate() { this.reader.find("a"); this.writer.insert("a"); }\n}\n@Tool({ name: "good-tool", effect: "idempotent", deps: [Idempotency, Writer, Reader] })\nexport class GoodTool {\n  constructor(private readonly idempotency: Idempotency, private readonly writer: Writer, private readonly reader: Reader) {}\n  async execute() { await this.idempotency.runOnce({ name: "n", ttl: 1, execute: () => this.writer.insert("a") }); }\n  simulate() { return this.reader.find("a"); }\n}\n`,
+      }).filter((one) => one.startsWith("effect.simulate-writes")),
+    ).toEqual(["effect.simulate-writes BadTool"]);
+  });
+
+  it("AC3: Idempotency inside simulate(), and a write in an Idempotency simulate callback, are findings", () => {
+    expect(
+      findingsOf({
+        "src/a.action.ts": `${STEP}@Action({ timeout: 30000, effect: "idempotent", deps: [Idempotency, Writer, Reader] })\nexport class Nested {\n  constructor(private readonly idempotency: Idempotency, private readonly writer: Writer, private readonly reader: Reader) {}\n  async execute() {\n    await this.idempotency.runOnce({ name: "n", ttl: 1, execute: () => this.writer.insert("a"), simulate: () => this.writer.insert("b") });\n    await this.idempotency.runOnce({ name: "m", ttl: 1, execute: () => this.writer.insert("a"), simulate: () => this.reader.find("b") });\n  }\n  async simulate() { await this.idempotency.runOnce({ name: "x", ttl: 1, execute: () => 1 }); }\n}\n`,
+      }).filter((one) => one.startsWith("effect.simulate-writes")),
+    ).toEqual(["effect.simulate-writes Nested", "effect.simulate-writes Nested"]);
+  });
+});

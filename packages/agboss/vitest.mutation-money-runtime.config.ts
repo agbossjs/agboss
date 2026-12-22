@@ -15,6 +15,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts", "./tests/setup/private-tmpdir.ts"],
     include: [
       "tests/flow/runtime/money-runtime-units.test.ts",
+      // #1689: a heavy field is a summary in what an observer keeps, whole in the run
+      "tests/dto/observability-summary.test.ts",
+      "tests/dto/observability-summary-corners.test.ts",
       "tests/flow/runtime/money-runtime-side-path.test.ts",
       "tests/flow/runtime/money-runtime-router.test.ts",
       "tests/flow/runtime/money-runtime-execute.test.ts",
@@ -28,6 +31,9 @@ export default defineConfig({
       // the spend of the loops a pause leaves, found in the checkpoints of a run that waits (src/run/paused.ts)
       "tests/pause.test.ts",
       "tests/run/ledger-run-finish.test.ts",
+      // the failure a run had before an `Immediate` pause aborted it (src/flow/runtime/run-failure.ts, #1700)
+      "tests/flow/runtime/run-failure-units.test.ts",
+      "tests/app/pause-failed-step.test.ts",
     ],
   },
 });

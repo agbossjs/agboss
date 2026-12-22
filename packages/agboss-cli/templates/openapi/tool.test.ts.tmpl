@@ -2,7 +2,7 @@ import { testUnit } from "@agboss/core/testing";
 import { {{vitest}} } from "vitest";
 {{imports}}
 
-{{hooks}}afterEach(() => {
+{{stubTokens}}{{hooks}}afterEach(() => {
   vi.unstubAllGlobals();
 {{unstub}}});
 
@@ -11,13 +11,13 @@ describe("{{snake}}", () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const answer: unknown = {{answer}};
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-      calls.push({ url, init });
+{{tokenRoute}}      calls.push({ url, init });
       return Promise.resolve(new Response(JSON.stringify(answer)));
     });
     const input: {{inputType}} = {{input}};
 
     // the tool on its own container (the API's client created there), in a tool call's frame
-    await testUnit({{pascal}}Tool, { allowNetwork: [{{host}}], services: [{{service}}] })(input);
+    await testUnit({{pascal}}Tool, { allowNetwork: [{{host}}], services: [{{service}}{{extraServices}}] })(input);
 
     expect(calls).toHaveLength(1);
 {{urlCheck}}

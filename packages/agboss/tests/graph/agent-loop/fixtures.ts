@@ -155,6 +155,7 @@ const executionStateOf = (): ExecutionStateType => ({
   actionCalls: [],
   a2aCalls: [],
   stepRecords: [],
+  lastPassTraceparent: "",
   launch: null,
   child: null,
   children: [],

@@ -10,6 +10,7 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
 import { instanceAppOf } from "./compose-app.js";
+import { dryRunHostOf } from "./dry-run-host.js";
 import { closeOnStopSignals } from "./stop-signals.js";
 import { sourcesOf } from "./instance-sources.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
@@ -144,14 +145,20 @@ function sharedOf(
   const { clock, contexts, processEnv, onCreate } = parts;
   const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
   const { database, reused: instances, quiet, storeClock } = seams;
-  return applicationContainerOf(
-    {
-      ...sources,
-      ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
-      ...{ outboundMasking: assembled.outboundMasking },
-    },
-    { ...options.container, onCreate },
-  );
+  const own = {
+    ...sources,
+    ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
+    ...{ outboundMasking: assembled.outboundMasking },
+  };
+  const shared = applicationContainerOf(own, { ...options.container, onCreate });
+  // #1620: a dry run of this instance is answered by overlays of its stores, over the same clock and ids
+  const { bounds } = shared;
+  if (bounds === undefined) return { shared, dryRun: undefined };
+  bounds.routesDryRun = true;
+  return {
+    shared,
+    dryRun: dryRunHostOf({ ...own, instances: undefined, database: undefined }, bounds),
+  };
 }
 
 async function builtOn(
@@ -166,7 +173,8 @@ async function builtOn(
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
   const contexts = contextsOf(assembled, options, seams, clock);
   const processEnv = options.processEnv ?? process.env;
-  const shared = sharedOf(assembled, options, seams, { clock, contexts, processEnv, onCreate });
+  const sharedParts = { clock, contexts, processEnv, onCreate };
+  const { shared, dryRun } = sharedOf(assembled, options, seams, sharedParts);
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
   const gated = gatedInfrastructure(resolved, seams.leaseGate);
@@ -180,12 +188,12 @@ async function builtOn(
   const observed = await observersOf(seen, { ...container, onCreate }, options);
   const { observer, auditLog } = observed;
   const own = await buildPartsOf(assembled, observed, {
-    ...{ build, infrastructure, log, contexts, clock },
+    ...{ build, infrastructure, log, contexts, clock, role: options.role },
     registers: seams.registersBuild,
   });
   const common = withBuild(
     {
-      ...{ infrastructure, created, auditLog, processEnv, build },
+      ...{ infrastructure, created, auditLog, processEnv, build, role: options.role },
       ...own,
     },
     instance,
@@ -198,7 +206,7 @@ async function builtOn(
     { options: { ...options, container }, parts, mask, created },
     workflows,
   );
-  const surface = surfaceOf(common, { observer, log, contexts, logs }, seams);
+  const surface = surfaceOf(common, { observer, log, contexts, logs, dryRun }, seams);
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   // `reportChannelInbound(app, …)` counts on this instance's meters (#1612)

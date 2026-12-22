@@ -2,6 +2,7 @@ import { LimitError } from "../../core/error-families/limit-errors.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import { isGraphInterrupt } from "../../langchain-adapter/graph.js";
+import { SimulationError } from "../../core/error-families/simulation-errors.js";
 import { HeldStepError } from "./hold-errors.js";
 
 /**
@@ -19,4 +20,6 @@ export const passesThrough = (error: unknown): boolean =>
   isExecutionCancelled(error) ||
   error instanceof ExecutionError.Erased ||
   // a step that must not run (#1458): the pass ends with the execution held, never the step's failure
-  error instanceof HeldStepError;
+  error instanceof HeldStepError ||
+  // a dry run (#1620) that cannot answer a write or refuses a seam ends the run, never a step's failure
+  error instanceof SimulationError;

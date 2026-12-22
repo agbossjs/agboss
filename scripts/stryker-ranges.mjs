@@ -6,14 +6,16 @@ export function filesPiiShard() {
     configFile: "vitest.mutation-files-pii.config.ts",
     mutate: [
       "src/files/*.ts",
-      "src/pii/{key-hierarchy,tokens}.ts",
+      // the keys and tokens; the hashing, the masking and the spend of the policies' model detectors, taken up by a search
+      // and carried by a refusal; #1713: an embedding's placeholders (no token), what an action's model calls read through
+      "src/pii/{key-hierarchy,tokens,policy-set,policy-hash,placeholder-reading,action-reading}.ts",
+      // the masking of a text under the policies: the lines of its walk, where a mutant is a value that goes unmasked
+      "src/pii/masking.ts:55-100",
       // #1703: media in a decision's state PII cannot mask (the guard), and the builders that refuse an address
       "src/{llm/{decision-media,media-audit},pii/decision-media-guard}.ts",
-      // the policies' hashing, masking and detector spend; #1713: an embedding's placeholders, an action's reading
-      "src/pii/{policy-set,policy-hash,placeholder-reading,action-reading}.ts",
-      "src/pii/masking.ts:55-100",
-      // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value
-      "src/pii/final-output-mask.ts",
+      // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value;
+      // #1689: what an observer sees of a value — a heavy DTO field as its summary, a file never as its bytes
+      "src/pii/{final-output-mask,observed-value}.ts",
       "src/app/history-finish.ts",
       // #1401: a checkpoint sealed at rest under the piiSecret, and its infrastructure (the rule `pii-secret-rule.ts` is reviewed as not sharded)
       "src/{app/sealed-checkpointer,application/sealed-infrastructure}.ts",
@@ -168,7 +170,7 @@ export function pausePollShard() {
       "src/application/pause-poll-look.ts",
       "src/flow/runtime/pause-first-poll.ts",
       "src/channels/{channel-polling,channel-poll-rules}.ts",
-      "src/infrastructure/{pause-poll-state,pause-poll-transitions}.ts",
+      "src/infrastructure/{pause-poll-state,pause-poll-transitions,pause-poll-fields}.ts",
     ],
   };
 }
@@ -307,6 +309,7 @@ export function rateLimitsShard() {
 
 export * from "./stryker-ranges-money.mjs";
 export * from "./stryker-ranges-steer.mjs";
+export * from "./stryker-ranges-root-queue.mjs";
 export * from "./stryker-ranges-once.mjs";
 export * from "./stryker-ranges-fence.mjs";
 export * from "./stryker-ranges-ledger.mjs";

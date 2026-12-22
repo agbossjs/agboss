@@ -1,5 +1,6 @@
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
+import { assertMayUnpause } from "./role-refusal.js";
 import type { TreeMoves } from "./tree-move-types.js";
 import type { OwnBuild } from "./own-build.js";
 import type { WorkflowApp } from "./workflow-app.js";
@@ -27,6 +28,7 @@ export function interruptControlsOf(
     pause: async (threadId, options = {}) =>
       (await lazyLoad(import("./pause-thread.js"))).pauseThread(parts, threadId, options),
     unpause: async (threadId, options = {}) => {
+      assertMayUnpause(parts.role);
       ownBuild?.assertRegistered();
       return (await lazyLoad(import("./unpause-thread.js"))).unpauseThread(
         { ...parts, moves },

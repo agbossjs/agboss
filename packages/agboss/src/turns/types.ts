@@ -185,6 +185,16 @@ export interface TurnStore extends MemoryStore, BuildStore {
     threadId: string,
   ) => Promise<{ readonly owner: string | undefined; readonly isSwept?: true } | undefined>;
   readonly append: (turn: NewTurn, context?: StatusContext) => Promise<Turn>;
+  /**
+   * Appends the Turn only while its run (`turn.runId`, in its tenant) has none yet — one atomic step (#1614, ADR-0045): of an
+   * ingress that queued a root and the worker that claimed it, whoever comes second finds the first's record and writes
+   * nothing, so a run has one record and a late write never moves `running` or `answered` back to `queued`.
+   * `isNew: false` and the record that is there when the run had one.
+   */
+  readonly appendIfRunAbsent: (
+    turn: NewTurn,
+    context?: StatusContext,
+  ) => Promise<{ readonly turn: Turn; readonly isNew: boolean }>;
   /** Completes a paused Turn (same id) with its final outcome. */
   readonly complete: (
     turnId: string,

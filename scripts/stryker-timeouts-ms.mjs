@@ -17,6 +17,9 @@
 export const TIMEOUTS_MS = {
   fencing: 200_000,
   metrics: 120_000,
+  features: 120_000,
+  fuzz: 120_000,
+  chaos: 120_000,
   "fencing-effects": 240_000,
   "sqlite-stores": 120_000,
   "sqlite-tx": 120_000,
@@ -51,8 +54,13 @@ export const TIMEOUTS_MS = {
   trust: 120_000,
   manifest: 120_000,
   anthropic: 120_000,
+  "cloud-auth": 120_000,
+  "models-bedrock": 120_000,
+  "models-azure": 120_000,
+  "model-calls": 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
+  "dry-run": 120_000,
   "flow-compensation": 120_000,
   "scope-runtime": 120_000,
   dto: 120_000,
@@ -69,6 +77,8 @@ export const TIMEOUTS_MS = {
   "fence-config": 120_000,
   "hold-policy": 120_000,
   logging: 120_000,
+  tracing: 120_000,
+  "execution-stream": 120_000,
   "cancel-x-runs": 120_000,
   "cancel-x-pauses": 120_000,
   "ledger-run": 120_000,
@@ -92,12 +102,15 @@ export const TIMEOUTS_MS = {
   expectations: 120_000,
   // #1529: 3 x the shard's overhead on its first local run, 120 s at least
   steer: 120_000,
+  // #1614: the floor; the first run of the shard (deferred to the coordinator) sets it from its overhead
+  "root-queue": 120_000,
   shadow: 120_000,
   gemini: 120_000,
   embeddings: 120_000,
   "rag-hybrid": 120_000,
   // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
   "cli-stream": 120_000,
+  "cli-executions-watch": 120_000,
   "cli-observability": 120_000,
   "cli-supply-chain": 120_000,
   "cli-source-digest": 120_000,
@@ -111,9 +124,11 @@ export const TIMEOUTS_MS = {
   "cli-eval-gates": 120_000,
   "cli-eval-triage": 120_000,
   "cli-operator": 120_000,
+  "cli-day2": 120_000,
   "cli-source-digest-grammar": 120_000,
   "cli-source-digest-closure": 120_000,
   "cli-raw-console": 120_000,
+  "cli-features": 120_000,
 };
 
 /**

@@ -70,6 +70,9 @@ export type RunTtlRuleCode =
 /** The rule codes that live beside their feature, not in the one list. */
 export type ExtraRuleCode =
   | A2AEndpointRuleCode
+  // a dry run's `simulate` (#1620): on a read-only step, or reaching a write
+  | "effect.simulate-on-read-only"
+  | "effect.simulate-writes"
   // an agent's declared spin protection (#1525), reported at assembly by `src/graph/agent-loop/limits.ts`
   | "limits.loop-policy-invalid"
   // a declared `softLimits` (#1550): a factor not above 1 or a ceiling not above 0
@@ -91,6 +94,8 @@ export type ExtraRuleCode =
   | "hold-policy.ttl-without-undo"
   | "hold-policy.invalid-channel"
   | "hold-policy.invalid-duration"
+  // the ask's warning (#1571): a level that names a channel beside `enabled: false`, reported by `start-log.ts`
+  | "ask.channel-ignored"
   | ModelProviderRuleCode
   | ParallelLaunchRuleCode
   | PauseTargetRuleCode

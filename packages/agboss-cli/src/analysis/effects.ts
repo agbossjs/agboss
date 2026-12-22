@@ -1,6 +1,7 @@
 import type { SourceComponent } from "./components.js";
 import { ambientFindings, kindFindings } from "./effects/component.js";
 import { serviceFindings } from "./effects/service.js";
+import { simulateFindings } from "./effects/simulate.js";
 import { pollFindings, readOnlyMcpFindings, writeFindings } from "./effects/writes.js";
 import type { EffectFinding } from "./effects/model.js";
 import type { SourceProject } from "./source-project.js";
@@ -27,5 +28,6 @@ export function effectFindingsOf(
     ...readOnlyMcpFindings(project, component),
     ...writeFindings(project, component),
     ...pollFindings(project, component),
+    ...simulateFindings(project, component),
   ]);
 }

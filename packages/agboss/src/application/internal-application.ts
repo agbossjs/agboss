@@ -2,3 +2,8 @@
 export { applicationOf, type AssembledApplication } from "./assemble.js";
 export { observabilityFactsOf, type ObservabilityFacts } from "./observability-facts.js";
 export { METRICS, MetricKind, type MetricSpec } from "../metrics/metric-catalog.js";
+export {
+  openExecutionStream,
+  serveExecutionSse,
+  type OpenedExecutionStream,
+} from "./execution-stream-open.js";

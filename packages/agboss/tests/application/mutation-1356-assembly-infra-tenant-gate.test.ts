@@ -209,3 +209,43 @@ describe("#1356: checkedTenant", () => {
     expect(checkedTenant(false, TenantOperation.Pause, 5)).toBeUndefined();
   });
 });
+
+describe("#1613: watching an execution is gated by its tenant, as a rejection of the first read", () => {
+  const watcher = () => {
+    const seen: unknown[][] = [];
+    const app = {
+      watchExecution: async function* (...args: unknown[]) {
+        await Promise.resolve();
+        seen.push(args);
+        yield "event-1";
+      },
+    };
+    return { seen, gated: tenantGated(true, app as never) };
+  };
+
+  it("with no tenant it refuses at the first read and asks the app for nothing", async () => {
+    const { gated, seen } = watcher();
+
+    const error = await rejection(
+      (async () => {
+        const got: unknown[] = [];
+        for await (const event of gated.watchExecution("e1")) got.push(event);
+      })(),
+    );
+
+    expect(error).toBeInstanceOf(ValidationError.TenantRequired);
+    expect(error).toMatchObject({ operation: "watchExecution" });
+    expect(seen).toEqual([]);
+  });
+
+  it("with a tenant it yields what the app yields, with its own arguments", async () => {
+    const { gated, seen } = watcher();
+    const options = { tenantId: "acme", afterSequence: 3 };
+    const got: unknown[] = [];
+
+    for await (const event of gated.watchExecution("e1", options)) got.push(event);
+
+    expect(got).toEqual(["event-1"]);
+    expect(seen).toEqual([["e1", options]]);
+  });
+});

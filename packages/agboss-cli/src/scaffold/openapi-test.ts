@@ -1,38 +1,78 @@
 import { dtoFileStem, sampleOf } from "./openapi-dto.js";
 import { access, importLine, literal, type Sample } from "./openapi-format.js";
 import type { OperationModel } from "./openapi-spec.js";
-import type { AuthModel } from "./openapi-auth.js";
+import { secretsOf, type AuthModel } from "./openapi-auth.js";
 import { effectOf, type ApiNames } from "./openapi-effect.js";
 import { inputTypeOf } from "./openapi-request.js";
 import { render } from "./plan.js";
+import { authHeaders, SECRET, TOKEN, usedBy } from "./openapi-test-auth.js";
 
 const WIDTH = 100;
 
-/** What the generated tests set the API's secrets to. */
-const SECRET = "test-secret-value";
-
-/** The credential headers the client sends for `auth`, as a test expects them (lower-case names). */
-function authHeaders(auth: readonly AuthModel[]): [string, string][] {
-  return auth.flatMap((a): [string, string][] => {
-    if (a.kind === "bearer") return [["authorization", `Bearer ${SECRET}`]];
-    if (a.kind === "basic")
-      return [["authorization", `Basic ${Buffer.from(SECRET).toString("base64")}`]];
-    return a.kind === "header" ? [[(a.parameter ?? "").toLowerCase(), SECRET]] : [];
-  });
-}
-
 /** `vi.stubEnv` of each secret, before every test. */
-const stubEnvs = (auth: readonly AuthModel[]): string =>
-  auth.length === 0
+const stubEnvs = (auth: readonly AuthModel[]): string => {
+  const variables = secretsOf(auth).flatMap((a) => [
+    a.variable,
+    ...(a.oauth === undefined ? [] : [a.oauth.idVariable]),
+  ]);
+  return variables.length === 0
     ? ""
     : [
         "beforeEach(() => {",
-        ...auth.map(
-          (a) => `  vi.stubEnv(${JSON.stringify(a.variable)}, ${JSON.stringify(SECRET)});`,
-        ),
+        ...variables.map((v) => `  vi.stubEnv(${JSON.stringify(v)}, ${JSON.stringify(SECRET)});`),
         "});",
         "",
       ].join("\n");
+};
+
+/** The token endpoints of the schemes: the stubbed `fetch` answers them, the tests never count them. */
+const tokenUrlsOf = (auth: readonly AuthModel[]): string[] =>
+  auth.flatMap((a) => (a.oauth === undefined || a.oauth.tokenUrl === "" ? [] : [a.oauth.tokenUrl]));
+
+/** The first lines of the stubbed `fetch`: a token request is answered and left out of `calls`. */
+const tokenRouteOf = (auth: readonly AuthModel[], pad: string): string =>
+  tokenUrlsOf(auth)
+    .map(
+      (url) =>
+        `${pad}if (url === ${JSON.stringify(url)}) {\n${pad}  return Promise.resolve(\n${pad}    new Response(JSON.stringify({ access_token: ${JSON.stringify(TOKEN)}, expires_in: 3600 })),\n${pad}  );\n${pad}}\n`,
+    )
+    .join("");
+
+/** The hosts the tests open to the network: the API's, and each token endpoint's. */
+const hostsOf = (baseUrl: string, auth: readonly AuthModel[]): string =>
+  [...new Set([allowedHostOf(baseUrl), ...tokenUrlsOf(auth).map(allowedHostOf)])]
+    .map((host) => JSON.stringify(host))
+    .join(", ");
+
+const hasPort = (auth: readonly AuthModel[]): boolean => auth.some((a) => a.kind === "oidc");
+
+/** The core import the stub of a token port needs; none without an OpenID Connect scheme. */
+const coreImportOf = (auth: readonly AuthModel[]): readonly string[] =>
+  hasPort(auth) ? [importLine(["Injectable"], "@agboss/core")] : [];
+
+/** The names a test imports from the service: the client, and the token port it needs a stub of. */
+const serviceNamesOf = (api: ApiNames, auth: readonly AuthModel[]): string[] => [
+  api.className,
+  ...(hasPort(auth) ? [`${api.port}TokenPort`] : []),
+];
+
+/** The stub that answers the token port, in the test: the project writes the real one. */
+const stubTokensOf = (api: ApiNames, auth: readonly AuthModel[]): string =>
+  hasPort(auth)
+    ? [
+        `@Injectable({ effect: "reads", injectAs: [${api.port}TokenPort] })`,
+        `class StubTokens implements ${api.port}TokenPort {`,
+        `  getBearerToken(): Promise<string> {`,
+        `    return Promise.resolve(${JSON.stringify(TOKEN)});`,
+        "  }",
+        "}",
+        "",
+        "",
+      ].join("\n")
+    : "";
+
+const extraServicesOf = (auth: readonly AuthModel[]): string =>
+  hasPort(auth) ? ", StubTokens" : "";
 
 /** The vitest imports, the secrets' stubs and their removal, shared by the two kinds of generated test. */
 function hooksOf(auth: readonly AuthModel[]): Record<"vitest" | "hooks" | "unstub", string> {
@@ -43,7 +83,7 @@ function hooksOf(auth: readonly AuthModel[]): Record<"vitest" | "hooks" | "unstu
         ? "afterEach, describe, expect, it, vi"
         : "afterEach, beforeEach, describe, expect, it, vi",
     hooks,
-    unstub: auth.length === 0 ? "" : "  vi.unstubAllEnvs();\n",
+    unstub: hooks === "" ? "" : "  vi.unstubAllEnvs();\n",
   };
 }
 
@@ -117,18 +157,22 @@ export function testSource(
   auth: readonly AuthModel[],
 ): string {
   const input = op.input === undefined ? {} : sampleOf(op.input);
-  const url = JSON.stringify(expectedUrl(op, baseUrl, input, auth));
+  const url = JSON.stringify(expectedUrl(op, baseUrl, input, usedBy(op, auth)));
   const urlCheck = `    expect(calls[0]?.url).toBe(${url});`;
   const body = op.body;
   const effect = effectOf(op);
   return render("openapi/tool.test.ts.tmpl", {
     ...hooksOf(auth),
     imports: [
+      ...coreImportOf(auth),
       typeImportOf(op),
       importLine([`${op.names.pascal}Tool`], `./${op.names.kebab}.tool.js`),
-      importLine([api.className], `../services/${api.module}.service.js`),
+      importLine(serviceNamesOf(api, auth), `../services/${api.module}.service.js`),
     ].join("\n"),
-    host: JSON.stringify(allowedHostOf(baseUrl)),
+    stubTokens: stubTokensOf(api, auth),
+    tokenRoute: tokenRouteOf(auth, "      "),
+    extraServices: extraServicesOf(auth),
+    host: hostsOf(baseUrl, auth),
     service: api.className,
     snake: `${op.names.kebab}-tool`,
     method: op.method,
@@ -144,7 +188,7 @@ export function testSource(
       body === undefined || body.optional
         ? ""
         : `    expect(calls[0]?.init.body).toBe(JSON.stringify(${access("input", body.name)}));\n`,
-    headerCheck: headerCheckOf(auth),
+    headerCheck: headerCheckOf(usedBy(op, auth)),
     keyCheck:
       effect === "keyed"
         ? `    expect(calls[0]?.init.headers).toHaveProperty([${JSON.stringify(op.idempotencyHeader)}]);\n`
@@ -164,9 +208,15 @@ export function serviceTestSource(
     url.searchParams.set(a.parameter ?? "", SECRET);
   return render("openapi/service.test.ts.tmpl", {
     ...hooksOf(auth),
-    import: importLine([api.className], `./${api.module}.service.js`),
+    import: [
+      ...coreImportOf(auth),
+      importLine(serviceNamesOf(api, auth), `./${api.module}.service.js`),
+    ].join("\n"),
+    stubTokens: stubTokensOf(api, auth),
+    tokenRoute: tokenRouteOf(auth, "    "),
+    extraServices: extraServicesOf(auth),
     service: api.className,
-    host: JSON.stringify(allowedHostOf(baseUrl)),
+    host: hostsOf(baseUrl, auth),
     url: JSON.stringify(url.toString()),
     headerCheck: headerCheckOf(auth),
   });

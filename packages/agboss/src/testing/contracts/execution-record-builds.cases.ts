@@ -138,6 +138,29 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
+    name: "an instance that is no worker (an Api one, #1614) beats but is not counted alive; one that says nothing is a worker",
+    run: async ({ clock, first, second }) => {
+      await first.builds.registerBuild(registration("build-1", "snap-a"));
+      const beat = (instanceId: string, isWorker?: boolean) => ({
+        application: APP,
+        instanceId,
+        buildId: "build-1",
+        snapshotHash: "snap-a",
+        at: clock.now().getTime(),
+        ...(isWorker === undefined ? {} : { isWorker }),
+      });
+      await first.builds.heartbeatBuild(beat("api-pod", false));
+      expect(await first.builds.liveBuilds(APP, clock.now().getTime())).toEqual([]);
+
+      await second.builds.heartbeatBuild(beat("quiet-pod"));
+      await second.builds.heartbeatBuild(beat("worker-pod", true));
+
+      expect(await first.builds.liveBuilds(APP, clock.now().getTime())).toEqual([
+        { ...ref("build-1", "snap-a", 1), instances: 2 },
+      ]);
+    },
+  },
+  {
     name: "a build that did not beat within the window is not alive, and another application's instance is never counted",
     run: async ({ clock, first, second }) => {
       await first.builds.registerBuild(registration("build-1", "snap-a"));

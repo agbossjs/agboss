@@ -50,13 +50,21 @@ export type TenantListScope =
   | { readonly allTenants: true; readonly tenantId?: never };
 
 /**
+ * A listing's scope without a `tenantContext` (#1690): one `tenantId` (default `"default"`), or
+ * every tenant with `allTenants: true`, never both.
+ */
+export type TenantOptionalListScope =
+  | { readonly tenantId?: string; readonly allTenants?: never }
+  | { readonly allTenants: true; readonly tenantId?: never };
+
+/**
  * The query of a listing (`listExecutions`, `listPauses`, `listOutboundCalls`, `listAuditEvents`):
  * optional while the application has no `tenantContext`, else required and naming either one
  * `tenantId` or `allTenants: true`.
  */
 export type TenantListArgs<TApp, TQuery extends object = object> =
   HasTenantContext<TApp> extends false
-    ? [query?: TQuery & { readonly tenantId?: string }]
+    ? [query?: TQuery & TenantOptionalListScope]
     : [query: TQuery & TenantListScope];
 
 /**

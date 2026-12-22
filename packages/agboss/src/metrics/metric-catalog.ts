@@ -9,6 +9,7 @@
 import { counter, gauge, histogram, MetricKind, type MetricSpec } from "./metric-spec.js";
 import { EXECUTION_METRICS } from "./execution-metric-specs.js";
 import { HOLD_METRICS } from "./metric-catalog-holds.js";
+import { ROOT_METRICS } from "./metric-catalog-roots.js";
 import { MODEL_METRICS } from "./model-metric-specs.js";
 import { RAG_METRICS } from "./rag-metric-specs.js";
 import { CHANNEL_METRICS } from "./channel-metric-specs.js";
@@ -56,7 +57,7 @@ export const METRICS = {
     "{execution}",
     "Children launched on any instance claimed by an instance, over the whole application (aggregate with max)",
   ),
-  oldestQueued: gauge(
+  childrenOldestQueued: gauge(
     "agboss.cluster.children.oldest_queued.age",
     "s",
     "How long the longest-waiting queued child has waited; 0 when none (aggregate with max)",
@@ -182,6 +183,7 @@ export const METRICS = {
     "Execution trees the framework holds now, over the whole application (aggregate with max)",
   ),
   ...HOLD_METRICS,
+  ...ROOT_METRICS,
   ...MODEL_METRICS,
   ...RAG_METRICS,
   ...CHANNEL_METRICS,
