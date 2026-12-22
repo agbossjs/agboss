@@ -5,6 +5,7 @@
  */
 import { APPLICATION_COMMANDS } from "./application-commands.js";
 import type { CommandSpec } from "./command-spec.js";
+import { DAY2_COMMANDS } from "./day2-commands.js";
 import { EXPLAIN_COMMAND } from "./explain-command.js";
 import { SCAFFOLD_COMMANDS } from "./scaffold-commands.js";
 import { SKILLS_COMMAND } from "./skills-command.js";
@@ -19,6 +20,7 @@ export const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   explain: EXPLAIN_COMMAND,
   skills: SKILLS_COMMAND,
   ...SCAFFOLD_COMMANDS,
+  ...DAY2_COMMANDS,
 };
 
 /** Short names, Angular-style: `agboss c <name>`, `agboss g tool <name>`. */

@@ -65,6 +65,12 @@ export interface GenerateOptions {
   readonly operations?: string | undefined;
   /** `openapi`: the request header that carries an operation's idempotency key. */
   readonly idempotencyHeader?: string | undefined;
+  /** `openapi`: the longest a call of the generated client may take, in milliseconds. */
+  readonly timeout?: string | undefined;
+  /** `openapi`: how the client authenticates (`auto`: from the document). */
+  readonly auth?: string | undefined;
+  /** `openapi`: re-synchronize an existing integration with its document. */
+  readonly sync?: boolean | undefined;
   /** `channel`: the `@ToolApproval` / `@ExternalTask` class it serves. */
   readonly target?: string | undefined;
 }
@@ -106,7 +112,7 @@ export async function planGenerate(
   if (!(KINDS as readonly string[]).includes(resolved))
     throw new ScaffoldUsageError(`Unknown kind "${kind}" — one of: ${KINDS.join(", ")}`);
   const plan = await PLANS[resolved as Kind](root, name, options);
-  return { create: placeTests(root, withDrafts(plan.create)), modify: plan.modify };
+  return { ...plan, create: placeTests(root, withDrafts(plan.create)), modify: plan.modify };
 }
 
 /** The decorator each kind of generated file carries, by its file name. */
