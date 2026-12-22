@@ -1,10 +1,12 @@
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
-import { assertMaskable } from "../pii/decision-media-guard.js";
-import { modelReadingNow } from "../pii/model-boundary.js";
+import { modelReadingNow, type ModelReadingMask } from "../pii/model-boundary.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
+import type { UsageRecord } from "../finops/usage.js";
+import { lazyLoad } from "../infrastructure/clock.js";
 import type { DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
 import {
+  featuresKept,
   questionsOf,
   withFeatureAnswers,
   type AnswersOfRequest,
@@ -35,7 +37,9 @@ export interface DecisionModelOptions {
  * Asks a decisions model closed questions (`deps: [DecisionModel]`). The call is checked against the
  * execution's budgets first (an exhausted budget stops it before any request) and stops with the
  * execution's cancel; what it spent is recorded in the step's usage even when the answer cannot be
- * used (a billed but invalid answer is still spent).
+ * used (a billed but invalid answer is still spent). Asked inside a tool of an agent with PII
+ * policies, the request is read as that agent's model reads it (#1707): every text masked, a
+ * detector that fails refuses the call with a `PiiError` — never sent unmasked.
  */
 export abstract class DecisionModel {
   abstract decide<const R extends AskedDecision>(
@@ -87,14 +91,12 @@ export class LiveDecisionModel extends DecisionModel {
     if (this.service === undefined) {
       throw new TypeError(`${this.consumer}: this application has no model gateway for decisions`);
     }
-    // under the agent's PII policies bytes that cannot be masked do not leave (#1703)
-    // what is checked is what is sent: the serialised form, where a `toJSON` has already spoken
-    const sent = modelReadingNow() === undefined ? asked : checkedForSending(asked);
+    const reading = modelReadingNow();
     // a tool's `maxModelCalls` (#1462): the call past it is refused before any request
     takeModelCall();
-    // an exhausted budget (or a cancel) aborts the execution's signal: no request is made after it
     const { report, signal } = live;
-    if (signal.aborted) throw signal.reason;
+    // the masking reads the request as plain data: the versions of its features are put back (#1703)
+    const sent = featuresKept(await readForSending(asked, reading, { report, signal }), asked);
     const outcome = await this.service({
       caller: decisionCaller(this.consumer),
       options,
@@ -111,13 +113,30 @@ export class LiveDecisionModel extends DecisionModel {
   }
 }
 
-/** The request as it would be serialised, checked for media PII cannot mask; that very copy is what is sent. */
-function checkedForSending<const Q extends DecisionQuestions>(
+/**
+ * The request as the agent's model would read it (#1707, #1703), the judge's rules (`JudgeReading`):
+ * serialised as it would go (a `toJSON` has spoken), media it cannot mask refused, every string of the
+ * state and of the questions masked under the agent's policies, a png, jpeg or webp image as it is; a
+ * detector's failure refuses the call. What the masking cost is the step's,
+ * spent or not. An exhausted budget (or a cancel) aborts the execution's signal: no request is made
+ * after it, nor any masking paid for.
+ */
+async function readForSending<const Q extends DecisionQuestions>(
   request: DecisionRequest<Q>,
-): DecisionRequest<Q> {
-  const plain = JSON.parse(JSON.stringify(request)) as DecisionRequest<Q>;
-  assertMaskable(plain);
-  return plain;
+  mask: ModelReadingMask | undefined,
+  live: { readonly report: (usage: UsageRecord) => void; readonly signal: AbortSignal },
+): Promise<DecisionRequest<Q>> {
+  live.signal.throwIfAborted();
+  if (mask === undefined) return request;
+  const { JudgeReading } = await lazyLoad(import("../graph/agent-loop/judge-reading.js"));
+  const reading = new JudgeReading(mask);
+  try {
+    const sent = await reading.request(request);
+    live.signal.throwIfAborted();
+    return sent;
+  } finally {
+    for (const usage of reading.usage) live.report(usage);
+  }
 }
 
 /** The model and provider (its `name`) a call goes to. */
