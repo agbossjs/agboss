@@ -250,3 +250,34 @@ describe("#1618 review 3 (item 1): the provider's fetch reads no further than Be
     expect(pulled.bytes).toBeLessThanOrEqual(MOST_ANSWER_BYTES + 2 * 1024 * 1024);
   });
 });
+
+describe("#1618 review 4: signing holds the rate limit's room no longer than the credential service's bound", () => {
+  it("a credential service that never answers frees the room at its metadataTimeout: the next call goes", async () => {
+    const clock = new VirtualClock();
+    const gate = instanceCalls(clock, new InMemoryDatabase(), "instance-1").gateOf(
+      "bedrock-test",
+      RateLimitPolicy.of({ maxConcurrentCalls: 1 }),
+    );
+    const room = gate === undefined ? {} : { gate };
+    const stalled = fakeConnection([() => converse([{ text: "never" }])]);
+    // a transport that heeds no signal and never answers
+    const silent = { fetch: () => new Promise<Response>(() => undefined), asked: () => 0 };
+    const healthy = fakeConnection([() => converse([{ text: "hi" }])]);
+    const steady = containerOf(() =>
+      Response.json(credentialsJson("STEADY", isoIn(clock, 6 * 3600))),
+    );
+
+    const first = bedrockOn(stalled.connection, silent, clock, room)
+      .invoke([new HumanMessage("first")])
+      .catch((error: unknown) => error);
+    const second = bedrockOn(healthy.connection, steady, clock, room).invoke([
+      new HumanMessage("second"),
+    ]);
+
+    const answer = await advanceUntil(clock, second, seconds(1), 10);
+
+    expect(await first).toBeInstanceOf(ModelProviderFailureError);
+    expect(answer.text).toBe("hi");
+    expect(stalled.sent).toHaveLength(0);
+  });
+});

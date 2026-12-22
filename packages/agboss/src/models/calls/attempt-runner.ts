@@ -153,8 +153,9 @@ export async function runModelCall<T>(
         // No attempt reached the provider. Outside a probe that counts for nothing: the failure is the
         // credential service's, and the call fails over. A half-open probe is settled as a failure,
         // which opens the breaker again: a probe that could not be sent cannot show the provider is
-        // back, and giving its slot back would admit more probes than `halfOpenProbes`.
-        await probed?.recordFailure();
+        // back, and giving its slot back would admit more probes than `halfOpenProbes`. A caller that
+        // left while it was readied tells the breaker nothing, as a cancel during the send does.
+        if (!error.isCancelled) await probed?.recordFailure();
         throw error.cause;
       });
     const outcome = await outcomeOf(attempt, tries, options, carrier);
