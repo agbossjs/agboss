@@ -7,8 +7,15 @@ issue: 1689
 sweep removes its `agboss_tree_fences` row when no store an erasure reaches holds data of it — every store answers the
 new `holdsDataOf(tree)` probe, the built-in ones from their data map — and, for the last row of an owner's thread, of the
 thread too, so `eraseData({ ownerId | threadId })` finds the same rows as before. Erased and held trees keep their rows,
-execution ids are never removed, and a fenced write of a collected tree is refused. A store without `holdsDataOf` stops
+execution ids are never removed, and a fenced write of a collected tree is refused. The sweep marks a tree before it asks
+the stores, and a checkpoint, tree key, queued child, history row, stream append or pause of a marked tree is refused
+(`ExecutionError.Erased`), so nothing lands between the answer and the removal. A store without `holdsDataOf` stops
 the GC for the whole application (`retention.fence-gc-blocked-by-store`, shown by `agboss doctor`): store packages need
 the probe. A tree whose lease row the sweep removed is never taken again (its last token is kept on its id's row), and a fenced
-write now compares the lease's holder beside its token. SQLite gains `agboss_tree_fences.lease_ended_at`,
-`execution_ids.ended_token` / `fence_collected` and an index (online-safe additions, no stamp change).
+write and `leaseStateOf` now compare the lease's holder beside its token; a cluster mirror, `claimExecutionId` and
+`raiseFrameworkHold` write nothing for a collected tree. SQLite gains `agboss_tree_fences.lease_ended_at`,
+`execution_ids.ended_token` / `fence_collected` and an index, under the schema stamp `110`: opening a 0.1.3 file
+migrates it (`agboss db status` shows the step `tree-ends-fence-gc`, stop-required), and a 0.1.3 instance then refuses
+the file (`StoreError.SchemaTooNew`) — stop the 0.1.3 instances before the first 0.1.4 one opens it. A development file
+whose lease rows an unreleased #1661 build swept keeps no last token for those trees: they could be taken again at
+token 1 — recreate such a file.

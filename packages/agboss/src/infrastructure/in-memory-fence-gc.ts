@@ -2,7 +2,12 @@ import type { ExecutionTree } from "./execution-tree.repository.js";
 import { isStartBlockedInMemory } from "./in-memory-erasure.js";
 import { treeOfKey, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 import type { HoldsData, ProbedTree } from "./tree-data-probe.js";
-import { markInMemoryFenceCollected } from "./in-memory-erasure-reach.js";
+import { randomInt } from "node:crypto";
+import {
+  isInMemoryMarkedBy,
+  markInMemoryFenceCollected,
+  unmarkInMemoryFenceCollected,
+} from "./in-memory-erasure-reach.js";
 import { compareText } from "./in-memory-erase.js";
 
 /**
@@ -24,6 +29,8 @@ function collectableRow(
   const fence = database.treeFences.get(key);
   if (fence?.leaseEndedAt === undefined || fence.leaseEndedAt >= cutoff) return undefined;
   if (fence.erasedAt !== undefined || fence.hold !== undefined) return undefined;
+  // its lease row gone, as SQLite's candidates (a lease store that forgot the tree's end could have one back)
+  if (database.executionLeases.has(key)) return undefined;
   const { tenantId } = treeOfKey(key);
   const keys = { tenantId, ownerId: fence.ownerId, threadId: fence.threadId };
   return isStartBlockedInMemory(database, keys) ? undefined : fence;
@@ -58,21 +65,51 @@ function questionOf(
   return { tree: reliesOnSibling ? base : { ...base, threadId: thread }, reliesOnSibling };
 }
 
-/** The row removed, only while it is still what the look found and the row of the thread it relied on is there. */
-function removed(
+/**
+ * The collection settled in one synchronous step: the row removed while the stores hold nothing, the mark is still this
+ * sweep's and the row is still one that may go (and the row of the thread the look relied on is there) — else this
+ * sweep's mark lifted (never another's) and the row kept.
+ */
+function settled(
   database: InMemoryDatabase,
   { key, tree }: { readonly key: string; readonly tree: ProbedTree },
-  look: { readonly cutoff: number; readonly reliesOnSibling: boolean },
+  look: {
+    readonly cutoff: number;
+    readonly reliesOnSibling: boolean;
+    readonly isHeld: boolean;
+    readonly mark: number;
+  },
 ): boolean {
-  // the stores took time: the row must still be one that may go (still there, not erased, held or blocked)
   const now = collectableRow(database, key, look.cutoff);
-  if (now === undefined) return false;
-  if (look.reliesOnSibling && !hasSibling(database, key, now)) return false;
-  // #1689 review: the tree's end says its fence row went
-  markInMemoryFenceCollected(database, tree);
+  const isGoing =
+    !look.isHeld &&
+    isInMemoryMarkedBy(database, tree, look.mark) &&
+    now !== undefined &&
+    (!look.reliesOnSibling || hasSibling(database, key, now));
+  if (!isGoing) {
+    unmarkInMemoryFenceCollected(database, tree, look.mark);
+    return false;
+  }
   database.treeFences.delete(key);
   return true;
 }
+
+/** What the stores answer once the tree is marked; a store that fails lifts this sweep's mark and fails the ask. */
+async function heldAfterMark(
+  database: InMemoryDatabase,
+  { tree, mark }: { readonly tree: ProbedTree; readonly mark: number },
+  ask: HoldsData,
+): Promise<boolean> {
+  try {
+    return await ask(tree);
+  } catch (error) {
+    unmarkInMemoryFenceCollected(database, tree, mark);
+    throw error;
+  }
+}
+
+/** Above every sweep's mark (2^47). */
+const MARK_RANGE = 140_737_488_355_328;
 
 /** The most candidates one ask reads (#1689 review): the sweep's budget is checked between asks. */
 const CANDIDATES_PER_ASK = 100;
@@ -113,9 +150,15 @@ export async function deleteInMemoryCollectableFences(
   const gone: ExecutionTree[] = [];
   for (const [key, fence] of page) {
     look.cursor.position = { endedAt: fence.leaseEndedAt ?? 0, key };
-    const { tree, reliesOnSibling } = questionOf(database, key, fence);
-    if (await look.holdsData(tree)) continue;
-    if (removed(database, { key, tree }, { cutoff, reliesOnSibling }))
+    // an earlier candidate's stores took time: this row must still be one that may go
+    const current = collectableRow(database, key, cutoff);
+    if (current === undefined) continue;
+    const { tree, reliesOnSibling } = questionOf(database, key, current);
+    // #1689 re-review: marked before the stores are asked — a payload write of the tree is refused from here on
+    const mark = randomInt(1, MARK_RANGE);
+    markInMemoryFenceCollected(database, tree, mark);
+    const isHeld = await heldAfterMark(database, { tree, mark }, look.holdsData);
+    if (settled(database, { key, tree }, { cutoff, reliesOnSibling, isHeld, mark }))
       gone.push({ tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId });
   }
   // a short page: every candidate was read, the next ask starts over

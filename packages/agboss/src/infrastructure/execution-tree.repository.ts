@@ -1,5 +1,5 @@
 import { inMemoryProbing, executionTreeRows } from "./in-memory-tree-probe.js";
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
 import { erasing, erasedExecutionTrees } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
@@ -81,7 +81,7 @@ export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
     value: ExecutionTreeValue,
   ): Promise<boolean> {
     return stepOf(() => {
-      refusedIfErasedInMemory(this.database, tree, "saveInTree");
+      refusedIfGoneInMemory(this.database, tree, "saveInTree");
       const treeKey = treeKeyOf(tree.tenantId, tree.rootExecutionId);
       const keys =
         this.database.executionTrees.get(treeKey) ?? new Map<string, ExecutionTreeValue>();

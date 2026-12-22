@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import type { HoldsData, ProbedTree } from "../tree-data-probe.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
-import { markFenceCollected } from "./sqlite-erasure-trees.js";
+import { randomInt } from "node:crypto";
+import { isMarkedBy, markFenceCollected, unmarkFenceCollected } from "./sqlite-erasure-trees.js";
 
 /**
  * The GC of the trees' fence rows on a SQLite file (#1689, decision C). A fence row (`agboss_tree_fences`) is the locator an
@@ -107,30 +108,95 @@ function questionOf(
     : { tree: { ...base, threadId: thread }, reliesOnSibling: false };
 }
 
-/** The row removed in one transaction, only while it is still what the look found; whether it was. */
-function removed(
+/** Whether the row is still what the look found (and, when the look relied on it, its sibling still there): in the caller's transaction. */
+function isStill(
   connection: SqliteConnection,
   row: CandidateRow,
   look: { readonly cutoff: number; readonly reliesOnSibling: boolean },
 ): boolean {
-  return connection.transaction(() => {
-    const still = connection.database
+  return (
+    connection.database
       .prepare(
         `SELECT 1 AS found FROM agboss_tree_fences f WHERE f.tenant_id = ? AND f.root_execution_id = ?
          AND f.lease_ended_at = ? AND ${COLLECTABLE} ${look.reliesOnSibling ? `AND ${SIBLING}` : ""}`,
       )
-      .get(row.tenant_id, row.root_execution_id, row.lease_ended_at, look.cutoff);
-    if (still === undefined) return false;
-    // #1689 review: the root's id row says its fence row went
-    markFenceCollected(connection.database, {
-      tenantId: row.tenant_id,
-      rootExecutionId: row.root_execution_id,
-    });
+      .get(row.tenant_id, row.root_execution_id, row.lease_ended_at, look.cutoff) !== undefined
+  );
+}
+
+const treeOf = (row: CandidateRow): ExecutionTree => ({
+  tenantId: row.tenant_id,
+  rootExecutionId: row.root_execution_id,
+});
+
+/**
+ * The tree marked as being collected (#1689 re-review), while its row is still a candidate: from here on a payload write of
+ * the tree is refused, so what the stores answer next is all the tree will ever hold. The sweep's own mark, or `undefined`
+ * when the row is no candidate any more. Random: two instances' sweeps never share one.
+ */
+function marked(
+  connection: SqliteConnection,
+  row: CandidateRow,
+  cutoff: number,
+): number | undefined {
+  return connection.transaction(() => {
+    if (!isStill(connection, row, { cutoff, reliesOnSibling: false })) return undefined;
+    const mark = randomInt(1, MARK_RANGE);
+    markFenceCollected(connection.database, treeOf(row), mark);
+    return mark;
+  });
+}
+
+/** Above every mark (2^47): a safe integer, a 64-bit SQLite one. */
+const MARK_RANGE = 140_737_488_355_328;
+
+/**
+ * The collection settled in one transaction: the row removed while the stores hold nothing, the mark is still this sweep's
+ * and the row is still what the look found — else this sweep's mark lifted (never another's) and the row kept.
+ */
+function settled(
+  connection: SqliteConnection,
+  row: CandidateRow,
+  look: {
+    readonly cutoff: number;
+    readonly reliesOnSibling: boolean;
+    readonly isHeld: boolean;
+    readonly mark: number;
+  },
+): boolean {
+  return connection.transaction(() => {
+    const tree = treeOf(row);
+    const isGoing =
+      !look.isHeld &&
+      isMarkedBy(connection.database, tree, look.mark) &&
+      isStill(connection, row, look);
+    if (!isGoing) {
+      unmarkFenceCollected(connection.database, tree, look.mark);
+      return false;
+    }
     connection.database
       .prepare("DELETE FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?")
       .run(row.tenant_id, row.root_execution_id);
     return true;
   });
+}
+
+/** What the stores answer about the tree once it is marked; a store that fails lifts this sweep's mark and fails the ask. */
+async function heldAfterMark(
+  connection: SqliteConnection,
+  { row, mark }: { readonly row: CandidateRow; readonly mark: number },
+  ask: () => Promise<boolean>,
+): Promise<boolean> {
+  try {
+    return await ask();
+  } catch (error) {
+    await connection.serve(() => {
+      connection.transaction(() => {
+        unmarkFenceCollected(connection.database, treeOf(row), mark);
+      });
+    });
+    throw error;
+  }
 }
 
 /**
@@ -161,9 +227,11 @@ export async function deleteCollectableFences(
       rootExecutionId: row.root_execution_id,
     };
     const { tree, reliesOnSibling } = await connection.serve(() => questionOf(connection, row));
-    if (await look.holdsData(tree)) continue;
-    if (await connection.serve(() => removed(connection, row, { cutoff, reliesOnSibling })))
-      gone.push({ tenantId: row.tenant_id, rootExecutionId: row.root_execution_id });
+    const mark = await connection.serve(() => marked(connection, row, cutoff));
+    if (mark === undefined) continue;
+    const isHeld = await heldAfterMark(connection, { row, mark }, () => look.holdsData(tree));
+    const decided = { cutoff, reliesOnSibling, isHeld, mark };
+    if (await connection.serve(() => settled(connection, row, decided))) gone.push(treeOf(row));
   }
   if (page.length < Math.min(look.limit, CANDIDATES_PER_READ)) look.cursor.position = undefined;
   return gone;

@@ -1,4 +1,4 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
@@ -47,7 +47,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
 
   #saved(tree: ExecutionTree, key: string, json: string): boolean {
     return this.connection.transaction(() => {
-      refusedIfErased(this.connection.database, tree, "saveInTree");
+      refusedIfGone(this.connection.database, tree, "saveInTree");
       const { changes } = this.connection.database
         .prepare("INSERT OR IGNORE INTO execution_tree_keys VALUES (?, ?, ?, ?)")
         .run(tree.tenantId, tree.rootExecutionId, key, json);

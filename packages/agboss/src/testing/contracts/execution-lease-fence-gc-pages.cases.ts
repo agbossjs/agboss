@@ -144,12 +144,12 @@ export const LEASE_FENCE_GC_PAGE_CASES: readonly ContractCase<ExecutionLeaseRepo
       await clock.advance(seconds(1));
       await endedTree(first, "twin-b", keys);
       await leasesSwept(instances);
+      // the first instance's cursor past twin-a (kept): its next ask reads twin-b alone, never marks twin-a again
+      expect(await collect(first, clock.now(), 1, () => Promise.resolve(true))).toEqual([]);
 
       const gone = await collect(second, clock.now(), 1, async (tree) => {
         if (tree.rootExecutionId === "twin-a")
-          await collect(first, clock.now(), 10, (other) =>
-            Promise.resolve(other.rootExecutionId === "twin-a"),
-          );
+          expect(rootsOf(await collect(first, clock.now(), 1, nothingHeld))).toEqual(["twin-b"]);
         return false;
       });
 

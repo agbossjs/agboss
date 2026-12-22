@@ -1,4 +1,4 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
@@ -76,7 +76,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
   save(record: ExecutionHistoryRecord): Promise<void> {
     return stepOf(() => {
       this.connection.transaction(() => {
-        refusedIfErased(this.connection.database, record, "saveExecutionHistory");
+        refusedIfGone(this.connection.database, record, "saveExecutionHistory");
         this.#write(savedOverStored(record, this.#find(record.tenantId, record.executionId)));
       });
     });

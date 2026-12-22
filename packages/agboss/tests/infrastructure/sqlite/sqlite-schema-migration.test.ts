@@ -15,6 +15,7 @@ import {
   stampOf,
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
+import { inspectedSqliteSchema } from "../../../src/storage/sqlite-schema-report.js";
 
 const TREE = { tenantId: "default", rootExecutionId: "root-1" } as const;
 
@@ -46,7 +47,7 @@ const versionOf = (path: string): number => {
 describe("#1529: the 0.1.2 baseline is migrated, not refused", () => {
   it("a 0.1.2 file opens: stamped with this build's version, pending_steer added, its rows kept", () => {
     expect(MIGRATED_FROM).toBe(107);
-    expect(SQLITE_SCHEMA_VERSION).toBe(109);
+    expect(SQLITE_SCHEMA_VERSION).toBe(110);
     const path = releasedFile(MIGRATED_FROM);
 
     const connection = connectionTo(path);
@@ -121,6 +122,7 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
     connectionTo(path).onDestroy();
     const old = openSqliteDatabase(path);
     old.exec("DROP INDEX agboss_tree_fences_lease_ended");
+    old.prepare("UPDATE agboss_schema SET version = 109 WHERE id = 1").run();
     old.exec("ALTER TABLE agboss_tree_fences DROP COLUMN lease_ended_at");
     old.exec("ALTER TABLE execution_ids DROP COLUMN ended_token");
     old.exec("ALTER TABLE execution_ids DROP COLUMN fence_collected");
@@ -137,6 +139,8 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
       connection.database
         .prepare(`SELECT type FROM pragma_table_info('${table}') WHERE name = ?`)
         .get(column);
+    // a 0.1.3 file is stamped 110 at open: a 0.1.3 build then refuses it (it would ignore a collected tree's last token)
+    expect(versionOf(path)).toBe(110);
     expect(typeOf("agboss_tree_fences", "lease_ended_at")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "ended_token")).toEqual({ type: "INTEGER" });
     expect(typeOf("execution_ids", "fence_collected")).toEqual({ type: "INTEGER" });
@@ -152,5 +156,30 @@ describe("#1689: the GC of fence rows' columns and index are added to a file tha
         .get("root-1"),
     ).toEqual({ ended_token: null, fence_collected: null });
     connection.onDestroy();
+  });
+});
+
+describe("#1689: what a migrated file has still to apply", () => {
+  it("a 0.1.3 file (109) has the trees' ends pending, stop-required; a 0.1.2 file (107) the steer's column too; a current one nothing", async () => {
+    const at = (stamp: number): string => {
+      const path = temporarySqlitePath();
+      connectionTo(path).onDestroy();
+      const file = openSqliteDatabase(path);
+      file.prepare("UPDATE agboss_schema SET version = ? WHERE id = 1").run(stamp);
+      file.close();
+      return path;
+    };
+
+    const of013 = await inspectedSqliteSchema(at(109));
+    expect(of013.rollout).toBe("stop-required");
+    expect(of013.pending.map((step) => [step.name, step.version, step.safety])).toEqual([
+      ["tree-ends-fence-gc", 110, "stop-required"],
+    ]);
+    const of012 = await inspectedSqliteSchema(at(107));
+    expect(of012.pending.map((step) => step.name)).toEqual([
+      "tree-fences-pending-steer",
+      "tree-ends-fence-gc",
+    ]);
+    expect((await inspectedSqliteSchema(at(110))).rollout).toBe("current");
   });
 });

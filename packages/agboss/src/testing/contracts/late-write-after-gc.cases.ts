@@ -1,12 +1,13 @@
 import { expect } from "vitest";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
+import { OutboundCallLeaseState } from "../../infrastructure/execution-audit-log.repository.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import type {
   ExecutionLease,
   ExecutionLeaseRepository,
 } from "../../infrastructure/execution-lease.repository.js";
 import { days, seconds } from "../../units/index.js";
-import type { ContractGroup } from "./define.js";
+import type { ContractCase, ContractGroup } from "./define.js";
 import { effectKeyForTesting } from "./effect-key.js";
 import {
   keyOf,
@@ -126,16 +127,39 @@ export const fencedEffectLateWriteCases = (): ContractGroup<FencedEffectTarget> 
 export const outboundLateWriteCases = (): ContractGroup<OutboundCallTarget> => ({
   title: "a late write after the GC of the tree's rows (#1689)",
   isFencing: true,
-  cases: fencedCalls().map(([method, call]) => ({
-    name: `#1689: once the ended tree's lease row and fence row are collected, ${method} at its last token is refused`,
-    run: async ({ clock, first, second }) => {
-      const lease = await claimedAndTaken(first.leases, `late-${method}`);
-      await releasedAndCollected(second.leases, clock, lease);
+  cases: [
+    {
+      name: "#1689 re-review: leaseStateOf of a lease that names another holder at the live token is Ended, never Live — and closes nothing",
+      run: async ({ first, second }) => {
+        const lease = await leaseOf(first, "state-of-holder");
+        const asked = {
+          tenantId: lease.tenantId,
+          leaseExecutionId: lease.rootExecutionId,
+          token: lease.token,
+        };
 
-      const late = effectKeyForTesting(keyOf(lease), { holderInstanceId: lease.holderInstanceId });
-      const refused = await rejectionOf(call(first, late));
-
-      expect(refused).toBeInstanceOf(ExecutionError.Fenced);
+        expect(await second.calls.leaseStateOf({ ...asked, holderInstanceId: "an-intruder" })).toBe(
+          OutboundCallLeaseState.Ended,
+        );
+        expect(
+          await second.calls.leaseStateOf({ ...asked, holderInstanceId: lease.holderInstanceId }),
+        ).toBe(OutboundCallLeaseState.Live);
+        expect(await second.calls.leaseStateOf(asked)).toBe(OutboundCallLeaseState.Live);
+      },
     },
-  })),
+    ...fencedCalls().map(([method, call]): ContractCase<OutboundCallTarget> => ({
+      name: `#1689: once the ended tree's lease row and fence row are collected, ${method} at its last token is refused`,
+      run: async ({ clock, first, second }) => {
+        const lease = await claimedAndTaken(first.leases, `late-${method}`);
+        await releasedAndCollected(second.leases, clock, lease);
+
+        const late = effectKeyForTesting(keyOf(lease), {
+          holderInstanceId: lease.holderInstanceId,
+        });
+        const refused = await rejectionOf(call(first, late));
+
+        expect(refused).toBeInstanceOf(ExecutionError.Fenced);
+      },
+    })),
+  ],
 });

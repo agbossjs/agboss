@@ -80,7 +80,8 @@ export const FENCE_ROWS_PER_ASK = 100;
 /**
  * The stores' "holds" verdicts of each sources (#1689 review), by tree and thread asked, with the cutoff they were given
  * at: a tree a store holds is asked again only once a horizon later, so a look never lists a bucket per execution of every
- * candidate at every tick. A "holds" kept too long only keeps a row longer; a "holds nothing" is never kept.
+ * candidate at every tick. At most one ask's page of verdicts is kept, the oldest dropped first; a dropped verdict is only
+ * asked again. A "holds" kept only keeps a row longer; a "holds nothing" is never kept.
  */
 const heldVerdicts = new WeakMap<EndedTreeSources, Map<string, number>>();
 
@@ -99,8 +100,14 @@ function verdictsOf(
       const key = JSON.stringify([tree.tenantId, tree.rootExecutionId, tree.threadId ?? null]);
       if (kept.has(key)) return true;
       const isHeld = await ask();
-      if (isHeld) kept.set(key, now);
-      return isHeld;
+      if (!isHeld) return false;
+      kept.set(key, now);
+      // never more than one ask's page of candidates: the oldest verdict goes first (it is asked about again, no more)
+      for (const oldest of kept.keys()) {
+        if (kept.size <= FENCE_ROWS_PER_ASK) break;
+        kept.delete(oldest);
+      }
+      return true;
     },
   };
 }

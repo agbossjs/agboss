@@ -14,7 +14,7 @@ import {
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import { stepOf } from "../in-memory-step.js";
 import { eventOf, HeadRow, TreeRow } from "./sqlite-execution-stream-rows.js";
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfErased, refusedIfGone } from "./sqlite-erasure-late.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
@@ -57,7 +57,7 @@ export class SqliteExecutionStreamRepository extends ExecutionStreamRepository {
     options: ExecutionStreamAppendOptions,
   ): number {
     const { database } = this.connection;
-    refusedIfErased(database, tree, "appendExecutionStream");
+    refusedIfGone(database, tree, "appendExecutionStream");
     const head = database
       .prepare(
         "SELECT first_seq, last_seq, is_terminal FROM execution_stream_heads WHERE tenant_id = ? AND root_execution_id = ?",

@@ -1,5 +1,5 @@
 import { inMemoryProbing, historyRows } from "./in-memory-tree-probe.js";
-import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { refusedIfGoneInMemory } from "./in-memory-erasure-late.js";
 import { stepOf } from "./in-memory-step.js";
 import { erasing, erasedHistory } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
@@ -181,7 +181,7 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
   }
 
   #saved(record: ExecutionHistoryRecord): void {
-    refusedIfErasedInMemory(this.database, record, "saveExecutionHistory");
+    refusedIfGoneInMemory(this.database, record, "saveExecutionHistory");
     const key = historyKeyOf(record.tenantId, record.executionId);
     const stored = this.database.executionHistory.get(key);
     this.database.executionHistory.set(

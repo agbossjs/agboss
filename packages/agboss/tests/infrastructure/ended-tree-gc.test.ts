@@ -16,6 +16,10 @@ import type { ExecutionLeaseRepository } from "../../src/infrastructure/executio
 import { ErasureKind, type ErasureScope } from "../../src/infrastructure/execution-erasure.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import {
+  ClusterLeaseSyncOutcome,
+  type ClusterLeaseSync,
+} from "../../src/infrastructure/cluster-lease-types.js";
+import {
   endedTreesExpiry,
   ENDED_TREES_PER_ASK,
   MIN_TREE_METADATA_HORIZON,
@@ -44,6 +48,10 @@ interface World {
   readonly hasLease: (rootExecutionId: string) => boolean;
   /** When the stored lease row of the tree expires (ms). */
   readonly expiryOf: (rootExecutionId: string) => number;
+  /** A released lease row put back by hand (#1689: what a store that forgot the tree's end would hold). */
+  readonly putLease: (rootExecutionId: string) => void;
+  /** The cluster's take of the tree's lease mirrored into the row (#1596). */
+  readonly sync: (lease: ExecutionLease) => Promise<ClusterLeaseSync>;
 }
 
 const application = (clock: VirtualClock) =>
@@ -69,6 +77,14 @@ function inMemoryWorld(): World {
     hasLease: (root) => database.executionLeases.has(key(root)),
     expiryOf: (root) =>
       database.executionLeases.get(key(root))?.lease.expiresAt.getTime() ?? Number.NaN,
+    putLease: (root) => {
+      const lease = { ...tree(root), holderInstanceId: "elsewhere", token: 9 };
+      database.executionLeases.set(key(root), {
+        lease: { ...lease, expiresAt: new Date(0), remaining: ms(0) },
+        released: true,
+      });
+    },
+    sync: (lease) => leases.syncClusterLease(lease),
   };
 }
 
@@ -93,6 +109,15 @@ function sqliteWorld(): World {
       count("SELECT COUNT(*) AS n FROM execution_leases WHERE root_execution_id = ?", root) > 0,
     expiryOf: (root) =>
       count("SELECT expires_at AS n FROM execution_leases WHERE root_execution_id = ?", root),
+    putLease: (root) => {
+      connection.database
+        .prepare(
+          `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at,
+           released, yielded) VALUES ('default', ?, 'elsewhere', 9, 0, 1, 0)`,
+        )
+        .run(root);
+    },
+    sync: (lease) => leases.syncClusterLease(lease),
   };
 }
 
@@ -361,6 +386,33 @@ describe.each([
     await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
     expect(world.hasLease("swept")).toBe(false);
     expect(await take("swept")).toBeUndefined();
+  });
+
+  it("#1689 re-review: a fence row whose lease row is back (a store that forgot the tree's end) is no candidate", async () => {
+    const world = worldOf();
+    await endedTree(world, "lease-back");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+    world.putLease("lease-back");
+
+    const gone = await world.leases.deleteCollectableFencesBefore?.(world.clock.now(), 10, () =>
+      Promise.resolve(false),
+    );
+
+    expect(gone).toEqual([]);
+    expect(world.hasFence("lease-back")).toBe(true);
+  });
+
+  it("#1689 re-review: the cluster's take of a tree whose lease the sweep removed is refused like a retired one", async () => {
+    const world = worldOf();
+    const lease = await endedTree(world, "cluster-taken");
+    await world.clock.advance(minutes(10));
+    await world.leases.deleteEndedTreeMetadataBefore(world.clock.now(), 10, everyEnded);
+
+    expect(await world.sync({ ...lease, token: lease.token + 1 })).toEqual({
+      outcome: ClusterLeaseSyncOutcome.Retired,
+    });
+    expect(world.hasLease("cluster-taken")).toBe(false);
   });
 
   it("#1689 review: a lease whose id was claimed in another tenant stays — its tenant never claimed it", async () => {

@@ -5,6 +5,7 @@ import type { ProbedTree } from "../../infrastructure/tree-data-probe.js";
 import { days, seconds } from "../../units/index.js";
 import type { ContractCase } from "./define.js";
 import { LEASE_FENCE_GC_COLLECTED_CASES } from "./execution-lease-fence-gc-collected.cases.js";
+import { LEASE_FENCE_GC_OVERLAP_CASES } from "./execution-lease-fence-gc-overlap.cases.js";
 import { LEASE_FENCE_GC_PAGE_CASES } from "./execution-lease-fence-gc-pages.cases.js";
 import {
   LEASE,
@@ -165,5 +166,6 @@ export const LEASE_FENCE_GC_CASES: readonly ContractCase<ExecutionLeaseRepositor
   ...LEASE_FENCE_GC_KEEP_CASES,
   ...LATER_CASES,
   ...LEASE_FENCE_GC_COLLECTED_CASES,
+  ...LEASE_FENCE_GC_OVERLAP_CASES,
   ...LEASE_FENCE_GC_PAGE_CASES,
 ];

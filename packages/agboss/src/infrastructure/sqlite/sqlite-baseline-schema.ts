@@ -79,7 +79,7 @@ const BASELINE_DDL: readonly string[] = [
 function addedColumns(database: DatabaseSync): void {
   const added: readonly (readonly [table: string, column: string, type: string])[] = [
     ["agboss_tree_fences", "pending_steer", "TEXT"],
-    // #1689: a pure addition, online-safe — an older build neither reads nor writes it, so its fences are never collected
+    // #1689: the trees' ends, under the stamp 110 — a 0.1.3 build refuses the file rather than ignore them
     ["agboss_tree_fences", "lease_ended_at", "INTEGER"],
     // #1689 review: a collected tree's last token and its collected fence row, on its id's row (never removed)
     ["execution_ids", "ended_token", "INTEGER"],

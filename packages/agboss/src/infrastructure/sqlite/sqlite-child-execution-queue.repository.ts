@@ -1,4 +1,4 @@
-import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { refusedIfGone } from "./sqlite-erasure-late.js";
 import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn, probingOn } from "./sqlite-erase-by-map.js";
@@ -52,7 +52,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
     return stepOf(() =>
       this.connection.transaction((): boolean => {
-        refusedIfErased(this.connection.database, child, "saveQueuedChild");
+        refusedIfGone(this.connection.database, child, "saveQueuedChild");
         return savedChildOf(this.connection.database, child);
       }),
     );

@@ -62,7 +62,7 @@ export class InMemoryDatabase {
    */
   readonly treeEnds = new Map<
     string,
-    { readonly endedToken?: number; readonly isCollected?: true }
+    { readonly endedToken?: number; readonly collectedBy?: number }
   >();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();

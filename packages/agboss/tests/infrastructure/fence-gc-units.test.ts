@@ -88,6 +88,22 @@ describe("#1689: the fence rows' expiry", () => {
     expect(answers).toEqual([true, false, true, false, true, false]);
   });
 
+  it("#1689 re-review: at most one ask's page of verdicts is kept — a page's worth is asked once, one more and the oldest go", async () => {
+    const heldOf = (count: number) =>
+      Array.from({ length: count }, (_, at) => tree(`held-${String(at)}`));
+    const page = expiryAsking(seconds(60), heldOf(100), () => true);
+    const more = expiryAsking(seconds(60), heldOf(101), () => true);
+
+    for (const look of [page, more]) {
+      await look.expiry.remove?.(at(0));
+      await look.expiry.remove?.(at(seconds(1)));
+    }
+
+    expect(page.probed).toHaveLength(100);
+    // 101 verdicts never fit: each ask drops the oldest, the one asked next
+    expect(more.probed).toHaveLength(202);
+  });
+
   it("a horizon below the lease plus the margin keeps a verdict for the minimum horizon", async () => {
     const { expiry, probed } = expiryAsking(ms(0), [tree("held")], () => true);
 

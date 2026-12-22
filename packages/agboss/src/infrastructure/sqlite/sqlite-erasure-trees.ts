@@ -172,26 +172,58 @@ export const isLeaseEnded = (database: DatabaseSync, lease: LeaseKey): boolean =
     .get(lease.rootExecutionId, lease.tenantId) !== undefined;
 
 /**
- * The tree's fence row went: said on its root's id row. A fence row is a candidate only once the lease sweep kept its lease's
- * last token on that row (`markedLeaseEnded` before it stamps `lease_ended_at`), so the row is there.
+ * The tree's fence row is being collected (#1689 re-review), said on its root's id row before the stores are asked: from
+ * then on a payload write of the tree is refused (`refusedIfGone`), so nothing lands between the stores' "holds nothing"
+ * and the removal. `mark` is the sweep's own (#1689 security review): a sweep that overlaps another overwrites it, so the
+ * first neither removes the row nor lifts the mark the second set. A crashed sweep's mark is taken over by the next.
  */
-export function markFenceCollected(database: DatabaseSync, tree: LeaseKey): void {
+export function markFenceCollected(database: DatabaseSync, tree: LeaseKey, mark: number): void {
   database
     .prepare(
-      "UPDATE execution_ids SET fence_collected = 1 WHERE execution_id = ? AND tenant_id = ?",
+      "UPDATE execution_ids SET fence_collected = ? WHERE execution_id = ? AND tenant_id = ?",
     )
-    .run(tree.rootExecutionId, tree.tenantId);
+    .run(mark, tree.rootExecutionId, tree.tenantId);
 }
 
-/** Whether the tree's fence row was collected: nothing writes one for it again. */
-export const isFenceCollected = (database: DatabaseSync, tree: LeaseKey): boolean =>
+/** Whether the tree is still marked by this sweep's `mark`: no other sweep took the collection over or called it off. */
+export const isMarkedBy = (database: DatabaseSync, tree: LeaseKey, mark: number): boolean =>
+  database
+    .prepare(
+      "SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ? AND fence_collected = ?",
+    )
+    .get(tree.rootExecutionId, tree.tenantId, mark) !== undefined;
+
+/**
+ * The collection called off (a store still holds the tree's data, or the row changed): its writes are taken again — only
+ * while the mark is this sweep's own and the fence row is still there, so a tree another sweep collected stays collected.
+ */
+export function unmarkFenceCollected(database: DatabaseSync, tree: LeaseKey, mark: number): void {
+  database
+    .prepare(
+      `UPDATE execution_ids SET fence_collected = NULL WHERE execution_id = ? AND tenant_id = ? AND fence_collected = ?
+       AND EXISTS (SELECT 1 FROM agboss_tree_fences f WHERE f.tenant_id = ? AND f.root_execution_id = ?)`,
+    )
+    .run(tree.rootExecutionId, tree.tenantId, mark, tree.tenantId, tree.rootExecutionId);
+}
+
+/** Whether the tree is being or was collected: a payload write of it is refused. */
+export const isCollecting = (database: DatabaseSync, tree: LeaseKey): boolean =>
   database
     .prepare(
       `SELECT 1 AS found FROM execution_ids WHERE execution_id = ? AND tenant_id = ?
-       AND fence_collected = 1`,
+       AND fence_collected IS NOT NULL`,
     )
     .get(tree.rootExecutionId, tree.tenantId) !== undefined;
 
+/** Whether the tree's fence row was collected — marked and gone: no mark, claim, hold or erasure writes one again. */
+export const isFenceCollected = (database: DatabaseSync, tree: LeaseKey): boolean =>
+  isCollecting(database, tree) &&
+  database
+    .prepare(
+      "SELECT 1 AS found FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?",
+    )
+    .get(tree.tenantId, tree.rootExecutionId) === undefined;
+
 /** `e` an `execution_ids` row of a root: its tree's fence row was not collected (what a listing of unkeyed trees keeps). */
 export const NOT_COLLECTED = `NOT EXISTS (SELECT 1 FROM execution_ids c WHERE c.execution_id = e.root_execution_id
-  AND c.tenant_id = e.tenant_id AND c.fence_collected = 1)`;
+  AND c.tenant_id = e.tenant_id AND c.fence_collected IS NOT NULL)`;

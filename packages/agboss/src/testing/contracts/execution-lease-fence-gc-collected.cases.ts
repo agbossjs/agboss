@@ -1,5 +1,7 @@
 import { expect } from "vitest";
 import { InterruptMode } from "../../app/interrupt-types.js";
+import { ExecutionError } from "../../core/error-families/run-errors.js";
+import { HoldReason } from "../../infrastructure/execution-hold.js";
 import type { ExecutionLeaseRepository } from "../../infrastructure/execution-lease.repository.js";
 import { ErasureKind } from "../../infrastructure/execution-erasure.js";
 import type { ContractCase } from "./define.js";
@@ -55,6 +57,36 @@ export const LEASE_FENCE_GC_COLLECTED_CASES: readonly ContractCase<ExecutionLeas
 
       expect(await tenantsTrees(first)).toEqual([]);
       expect(await ownersTrees(first, "owner-of-listed")).toEqual([]);
+    },
+  },
+  {
+    name: "#1689 re-review: a claim under a collected tree and a hold of it write no fence row — the claim is no new id, the hold is refused",
+    run: async (instances: Instances): Promise<void> => {
+      const { clock, first, second } = instances;
+      await endedTree(first, "claimed-again");
+      await leasesSwept(instances);
+      expect(rootsOf(await collect(second, clock.now(), 10, nothingHeld))).toEqual([
+        "claimed-again",
+      ]);
+      const tree = { tenantId: TENANT, rootExecutionId: "claimed-again" };
+
+      expect(
+        await first.claimExecutionId({
+          tenantId: TENANT,
+          executionId: "claimed-again/late-child",
+          rootExecutionId: "claimed-again",
+          ownerId: "owner-of-claimed-again",
+          threadId: "thread-of-claimed-again",
+        }),
+      ).toBe(false);
+      await expect(
+        first.raiseFrameworkHold(tree, {
+          reason: HoldReason.CheckpointUnreadable,
+          heldByBuildId: "build-a",
+        }),
+      ).rejects.toBeInstanceOf(ExecutionError.Erased);
+      expect(await tenantsTrees(second)).toEqual([]);
+      expect(await ownersTrees(second, "owner-of-claimed-again")).toEqual([]);
     },
   },
   {
