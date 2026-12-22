@@ -144,8 +144,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,920 at #1618, over main's two above (the root loads 1,911 here, main's 1,910 and one more): the cloud auth
  * descriptors — `AwsAuth`, `AzureAuth`, `GcpAuth`, root values by contract, one module of type-only imports; the drivers
  * and the credential sources load on first use. CI counts a few modules more than a local run; the step leaves room.
+ * 1,940 with #1623 and #1689 in main (the root loads 1,925 here, as main's own sources at 6f1c4098 do: #1618's Bedrock
+ * part adds no module of the root).
  */
-const MODULE_BUDGET = 1_920;
+const MODULE_BUDGET = 1_940;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

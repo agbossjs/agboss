@@ -1192,9 +1192,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("counts takeovers, hand-overs and ended executions into OpenTelemetry counters", [
     "src/metrics/metrics-observer.ts",
   ]),
-  ...reviewed("the model call's gate, queue and attempts: no spend rule (the usage is sharded)", [
-    "src/models/calls/input-refusal.ts",
-  ]),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 16 mutants, 16 killed in the final run; the 4 that had lived in the first run each got a test (4), an equivalence reason (0) or was classed message text (0); covered by tests/sweep-1366h/models/provider-calls-1366h.test.ts, tests/models/transport/transport-resilience.test.ts, tests/models/retry.test.ts; survivors listed in the #1366 round-8 notes",
     ["src/models/calls/provider-calls.ts"],
@@ -1246,9 +1243,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the Reasoning setting types with their option validation and labels", [
     "src/models/reasoning.ts",
   ]),
-  ...reviewed("wraps the provider fetch with retry, stream guard and circuit breaker calls", [
-    "src/models/resilient-fetch.ts",
-  ]),
   ...reviewed("checks reasoning, caching and parameter settings against the model capabilities", [
     "src/models/setting-problems.ts",
   ]),
@@ -1278,7 +1272,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/kinds.ts",
       "src/pii/masking.ts",
       "src/pii/message-mask.ts",
+      "src/pii/no-observability-mask.ts",
+      "src/pii/no-pii.ts",
       "src/pii/observability-mask.ts",
+      "src/pii/parsed-json.ts",
       "src/pii/pii-policy.decorator.ts",
       "src/pii/policy-checks.ts",
       "src/pii/policy-keys.ts",
@@ -1291,6 +1288,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/tokenize-use.ts",
     ],
   ),
+  ...reviewed(
+    "a type: the answer a decision over a feature set gave, with the version of its feature (#1703) — an interface, no code; the line that fills it is `withFeatureAnswers` of the shard `features`",
+    ["src/finops/feature-answer.ts"],
+  ),
+  ...reviewed(
+    "wiring moved out of `createWorkflowDeps` for the line limit: a workflow's components at start and the budgets the container makes lazily; no decision of its own; covered by tests/llm/feature-record.test.ts",
+    ["src/app/components-and-budgets.ts"],
+  ),
   ...reviewed("a polyfill", ["src/polyfills/**"]),
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
@@ -1302,6 +1307,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/public/components.ts",
     "src/public/dsl-types.ts",
     "src/public/error-types.ts",
+    "src/public/features.ts",
     "src/public/execution-stream.ts",
     "src/public/files.ts",
     "src/public/flow-parallel.ts",
@@ -1383,7 +1389,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the studio entry: tooling", ["src/studio.ts"]),
   ...reviewed(
-    "test support shipped for users' tests (fakes, contracts, fault harness): no production decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests. `src/testing/fuzz/` is the shard `fuzz` (#1623), so the folder's other files are named one by one",
+    "test support shipped for users' tests (fakes, contracts, fault harness): no production decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests. `src/testing/fuzz/` and `src/testing/chaos/` are the shards `fuzz` and `chaos` (#1623), so the folder's other files are named one by one",
     [
       "src/testing/a2a-server.ts",
       "src/testing/action-output.ts",
@@ -1429,6 +1435,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/gated-lease-repository.ts",
       "src/testing/gateway/**",
       "src/testing/gateway-seam.ts",
+      "src/testing/holds/**",
       "src/testing/id-generator.ts",
       "src/testing/in-memory-vector-rag.ts",
       "src/testing/index.ts",
@@ -1448,6 +1455,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/testing/network-guard.ts",
       "src/testing/only-workflows.ts",
       "src/testing/pii-parts.ts",
+      "src/testing/proofs.ts",
       "src/testing/public-types.ts",
       "src/testing/rag-doubles.ts",
       "src/testing/retrieval-matchers.ts",
@@ -1639,9 +1647,8 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/app/pause-resend.ts"],
   ),
   ...reviewed(
-    "declarations of the poll of a pause (#1492): the fields a pause records of its channel's poll (`PausePollFields`, an interface), the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
+    "declarations of the poll of a pause (#1492): the repository's poll part (`PausePollRepository`, abstract signatures: the conditions are `pause-poll-transitions.ts`, mutated by the shards `pauses` and `pause-poll`, and each store's cases are `paused-execution-poll*.cases.ts`) and SQLite's delegation of it (`SqlitePollDelegates`, each method the store's own); no code of their own to decide anything",
     [
-      "src/infrastructure/pause-poll-fields.ts",
       "src/infrastructure/pause-poll.repository.ts",
       "src/infrastructure/sqlite/sqlite-poll-delegates.ts",
     ],
@@ -1891,10 +1898,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/mesh/mesh-errors.ts"],
   ),
   ...reviewed(
-    "holds spend, rate-limit or deadline sites (retry-after min; retry longest wait >=) - not mutated: covered by tests/infrastructure/store-conformance.in-memory.test.ts, tests/models/retry.test.ts, tests/models/rate-limit-429.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/models/calls/attempt-runner.ts"],
-  ),
-  ...reviewed(
     "holds spend, rate-limit or deadline sites (concurrencyAt no cap; halved no min 1; halved not halved) - not mutated: covered by tests/models/rate-limit-429.test.ts, tests/infrastructure/store-conformance.in-memory.test.ts, each sabotage of it (3 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/models/calls/concurrency-level.ts"],
   ),
@@ -1905,10 +1908,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (waiter not removed on abort) - not mutated: covered by tests/models/gate-waiter.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/models/calls/gate-waiter.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (model-call error pass not released; model-call end pass not released; model-call hold dropped) - not mutated: covered by tests/models/streaming/stall-timeout.test.ts, tests/models/gate-pass-release.test.ts, each sabotage of it (3 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/models/calls/model-call.ts"],
   ),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 161 mutants, 146 killed in the final run; the 37 that had lived in the first run each got a test (29), an equivalence reason (8) or was classed message text (0); covered by tests/sweep-1366h/models/provider-gate-1366h.test.ts, tests/models/transport/transport-resilience.test.ts, tests/models/provider-gate-accounting.test.ts; survivors listed in the #1366 round-8 notes",
@@ -1928,7 +1927,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (breaker failure not counted; breaker threshold >; breaker window not cleared; and 2 more) - not mutated: covered by tests/models/circuit-breaker-policy.test.ts, tests/models/streaming/stall-timeout.test.ts, tests/models/circuit-breaker-count.test.ts, each sabotage of it (5 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/models/circuit-breaker.ts", "src/models/circuit-breaker-policy.ts"],
+    ["src/models/circuit-breaker-policy.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (fallback priced dropped; fallback usage priced marks) - not mutated: covered by tests/models/streaming/http-streaming-failures.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",

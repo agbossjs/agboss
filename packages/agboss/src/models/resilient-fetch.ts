@@ -30,11 +30,11 @@ export {
 export type { ResilienceOptions } from "./calls/attempt-runner.js";
 
 const isEventStream = (response: Response): boolean =>
-  (response.headers.get("content-type") ?? "").includes("text/event-stream");
+  response.headers.get("content-type")?.includes("text/event-stream") === true;
 
 /** Whether an answer is Bedrock's binary `application/vnd.amazon.eventstream` (#1618). */
 const isBinaryEventStream = (response: Response): boolean =>
-  (response.headers.get("content-type") ?? "").includes("application/vnd.amazon.eventstream");
+  response.headers.get("content-type")?.includes("application/vnd.amazon.eventstream") === true;
 
 /** What a streamed call's end means to the breaker (#1005): its success or failure is told at the end. */
 const toldTo =
@@ -50,7 +50,7 @@ async function streamedAttempt(
   caller: AbortSignal | null | undefined,
   breaker: CircuitBreaker | undefined,
   idle: Idle,
-): Promise<Attempt<Response>> {
+): Promise<Answered> {
   const watch = {
     settle: toldTo(breaker),
     aborted: () => caller?.aborted === true,
@@ -95,6 +95,9 @@ async function bufferedWithin(
   }
 }
 
+/** An attempt that has an answer (a failed one too). */
+type Answered = Extract<Attempt<Response>, { readonly kind: "answered" }>;
+
 /** What an answer is to the attempt: its failure (and `Retry-After`), a streamed body watched, or a plain answer. */
 async function outcomeOf(
   response: Response,
@@ -105,7 +108,7 @@ async function outcomeOf(
   limits: AttemptRun,
   signal: AbortSignal,
   mostBytes: number | undefined,
-): Promise<Attempt<Response>> {
+): Promise<Answered> {
   if (failure === undefined && (isEventStream(response) || isBinaryEventStream(response))) {
     return await streamedAttempt(response, caller, breaker, {
       clock: limits.clock,
@@ -117,10 +120,12 @@ async function outcomeOf(
   // times the attempt out like one before them, and is retried as such (#1125)
   if (failure === undefined)
     return { kind: "answered", answer: await bufferedWithin(response, signal, mostBytes) };
-  const retryAfter = retryAfterOf(response, clock.now().getTime());
-  return retryAfter === undefined
-    ? { kind: "answered", answer: response, failure }
-    : { kind: "answered", answer: response, failure, retryAfter };
+  return {
+    kind: "answered",
+    answer: response,
+    failure,
+    retryAfter: retryAfterOf(response, clock.now().getTime()),
+  };
 }
 
 /**
@@ -139,24 +144,24 @@ async function refusedBy(
     mostBytes: mostBytesOf(init),
   });
   if (refused === undefined) return undefined;
+  // Stryker disable next-line OptionalChaining: a refused answer has a body: its refusal was read from it
   await response.body?.cancel();
-  return { kind: "threw", error: refused, isRejected: true };
+  return { kind: "rejected", error: refused };
 }
 
 const HTTP_FORBIDDEN = 403;
 
 /** The attempt, told what an error status that is no retried failure means to the breaker. */
 async function withRefusal(
-  attempt: Attempt<Response>,
+  attempt: Answered,
   status: number,
   mostBytes: number | undefined,
-): Promise<Attempt<Response>> {
+): Promise<Answered> {
   const body =
-    attempt.kind === "answered" && status >= HTTP_FORBIDDEN
+    status >= HTTP_FORBIDDEN
       ? await bodyTextOf(attempt.answer.clone(), mostBytes).catch(() => undefined)
       : undefined;
-  const refusal = refusalOfStatus(status, body);
-  return refusal === undefined || attempt.kind !== "answered" ? attempt : { ...attempt, refusal };
+  return { ...attempt, refusal: refusalOfStatus(status, body) };
 }
 
 /**
@@ -175,17 +180,16 @@ function httpCarrier(
   const mostBytes = mostBytesOf(init);
   const request = attemptRequestOf(init);
   return {
-    ...(request.prepare === undefined ? {} : { prepare: request.prepare }),
+    prepare: request.prepare,
     send: async (signal, limits): Promise<Attempt<Response>> => {
       try {
         const sent = await send(input, { ...request.current(), signal });
         const failure = failureOfStatus(sent.status);
-        if (failure === undefined) {
-          const refused = await refusedBy(sent, provider, init);
-          if (refused !== undefined) return refused;
-        }
-        // a streamed request answered 200 without events (#1049): JSON is told as a stream
-        const response = failure === undefined ? await readAsStream(sent, init) : sent;
+        // a refusal of an input is a status no failure has (400, 404, 422): it is read on those only
+        const refused = await refusedBy(sent, provider, init);
+        if (refused !== undefined) return refused;
+        // a streamed request answered 200 without events (#1049): JSON is told as a stream (a failure, not ok, as it is)
+        const response = await readAsStream(sent, init);
         const attempt = await outcomeOf(
           response,
           failure,
@@ -196,6 +200,7 @@ function httpCarrier(
           signal,
           mostBytes,
         );
+        // a failure's body is not read here: it may never end, and the call is retried or ends as it is
         return failure === undefined ? await withRefusal(attempt, sent.status, mostBytes) : attempt;
       } catch (error) {
         if (init?.signal?.aborted === true) throw error;

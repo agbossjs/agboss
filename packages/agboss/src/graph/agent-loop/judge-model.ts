@@ -9,7 +9,13 @@ import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
 import type { JudgeModelCalls } from "../../components/judge-call.js";
 import { recordUsage, type UsageRecord } from "../../finops/usage.js";
 import { ModelKind } from "../../llm/decision-errors.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../llm/decisions.js";
+import {
+  featuresKept,
+  questionsOf,
+  withFeatureAnswers,
+  type AnswersOfRequest,
+  type AskedDecision,
+} from "../../llm/features/feature-request.js";
 import type { JudgeBinding } from "../../llm/registry.js";
 import type { AgentJudge } from "./deps.js";
 import type { ModelReadingMask } from "../../pii/model-boundary.js";
@@ -89,9 +95,7 @@ function decideOf(
   beforeCall: BeforeCall,
   sentMedia: MediaSentRecord[],
 ): JudgeModelCalls["decide"] {
-  return async <const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
-  ): Promise<AnswersOf<Q>> => {
+  return async <const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> => {
     if (binding.kind !== ModelKind.Decisions) {
       throw new ConfigError.ModelKind({
         model: binding.model,
@@ -101,12 +105,14 @@ function decideOf(
     }
     await beforeCall(); // a budget of the execution that is spent stops the judge before this call
     const reading = mask === undefined ? undefined : await judgeReadingOf(mask);
+    const resolved = questionsOf(request); // a feature set's questions (#1703), or the ad hoc ones
     const asked = {
-      ...request,
-      state: decisionStateWith(request.state, pieces),
+      state: decisionStateWith(resolved.state, pieces),
+      questions: resolved.questions,
     };
     const allowed = mediaPayloadsOf(pieces);
-    const sent = reading === undefined ? asked : await reading.request(asked, allowed);
+    const read = reading === undefined ? asked : await reading.request(asked, allowed);
+    const sent = featuresKept(read, resolved);
     // each unmasked media part that goes to a model is on the record, at the send: type, provider, model, caller
     const mediaTypes =
       reading === undefined ? [] : sentMediaTypesIn(sent, mediaPayloadsOf(pieces, true));
@@ -122,9 +128,10 @@ function decideOf(
       if (billed !== undefined) spent.push(billed); // an answer it billed and could not use (#1399)
       throw error;
     });
-    spent.push(outcome.usage);
+    const decided = withFeatureAnswers(outcome, sent);
+    spent.push(decided.usage);
     // validated against these very questions (readDecision): each id answered with its own type
-    return outcome.answers as AnswersOf<Q>;
+    return decided.answers as AnswersOfRequest<R>;
   };
 }
 

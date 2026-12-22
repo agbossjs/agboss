@@ -45,6 +45,8 @@ function scoreAnswer(question: ScoreQuestion, value: ScriptedAnswer, wrong: Wron
   return {
     type: "score",
     score,
+    level: score,
+    levelBy: "probabilities",
     probabilities: certain(indexes, String(score)),
     legend: Object.fromEntries(levels.map((level, index) => [String(index), level])),
     confidence: 1,

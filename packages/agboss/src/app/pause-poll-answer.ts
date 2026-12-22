@@ -45,7 +45,12 @@ export async function waitingOn(
  * The answer the poll found was refused (#1520): told — the error's names, never its message, the actor or the reply —
  * and the pause, still pending under this claim, is polled again at the channel's usual pace (the poll itself worked).
  */
-export async function rejected(parts: PollParts, claim: Claimed, error: unknown): Promise<void> {
+export async function rejected(
+  parts: PollParts,
+  claim: Claimed,
+  error: unknown,
+  refusedCandidateId?: string,
+): Promise<void> {
   const { pause, token, polling } = claim;
   const text = `the answer a poll found for execution ${pause.rootExecutionId} was refused (${errorNamesOf(error)}): the pause waits on`;
   parts.deps.log.warn("pause.poll-rejected", text, {
@@ -58,6 +63,7 @@ export async function rejected(parts: PollParts, claim: Claimed, error: unknown)
     at,
     nextPollAt,
     failures: 0,
+    refusedCandidateId,
   });
 }
 
@@ -66,12 +72,15 @@ export async function answeredOn(
   parts: PollParts,
   claim: Claimed,
   answer: PolledAnswer,
+  candidateId?: string,
 ): Promise<void> {
   const { pause, token } = claim;
   if (answer.kind === "decision") {
     try {
       parts.validate(pause, answer.decision);
-    } catch {
+    } catch (error) {
+      // a candidate that names itself and fails the DTO is a refused one; an unnamed one is a bad outcome
+      if (candidateId !== undefined) return rejected(parts, claim, error, candidateId);
       return failed(parts, claim, "invalid-outcome");
     }
   }
@@ -81,7 +90,7 @@ export async function answeredOn(
     await parts.decide(pause, answer, token);
   } catch (error) {
     // refused before anything was marked or recorded: the pause waits on
-    if (isPollRejection(error)) return rejected(parts, claim, error);
+    if (isPollRejection(error)) return rejected(parts, claim, error, candidateId);
     // recorded or not, never a failure of the workflow: told; a pause still waiting under this claim is backed off
     const text = `the answer a poll found for execution ${pause.rootExecutionId} could not be applied (${errorNamesOf(error)})`;
     parts.deps.log.warn("pause.poll-failed", text, {
