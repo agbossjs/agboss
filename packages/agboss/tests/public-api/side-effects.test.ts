@@ -149,6 +149,8 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,940 at #1571 (CI counts 1,933): the ask of a missing required input — its pause, epoch, answer and visit, the
  * hold policy's ask rules and its describe line, a module each under the line limits; and the visit's reported write,
  * split out of `visit.ts` for its line limit.
+ * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
+ * add no module of the root, every module it loads is one of main's.
  */
 const MODULE_BUDGET = 1_940;
 
