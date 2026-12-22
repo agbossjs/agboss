@@ -263,43 +263,21 @@ describe("AC4: a guardrail's or a judge's model that cannot take a file's type s
     });
   };
 
-  it("AC4: a text-only decision model as the guardrail of an agent that reads PNGs → [model.unsupported-input]", async () => {
-    const files = filesOf({ allowedMediaTypes: ["image/png"], views: [FileView.Original] });
+  it("#1703 AC3: a decision model declares no input kinds: PNG, GIF and PDF start, the provider decides", async () => {
+    for (const [mediaType, view] of [
+      ["image/png", FileView.Original],
+      ["image/gif", FileView.Original],
+      ["application/pdf", FileView.Original],
+      ["application/pdf", FileView.Transcription],
+    ] as const) {
+      const files = filesOf({ allowedMediaTypes: [mediaType], views: [view] });
 
-    const { problems } = await checkGuardrail("typesafe/jev-1.13", files);
-
-    expect(problems.map((problem) => [problem.code, problem.key, problem.value])).toEqual([
-      ["model.unsupported-input", "guardrails.looks-guardrail", "image/png (original)"],
-    ]);
+      for (const model of ["typesafe/jev-1.13", "openai/gpt-6-luna-decisions"])
+        expect((await checkGuardrail(model, files)).problems).toEqual([]);
+    }
   });
 
-  it("AC4: a decision model with images takes png, jpeg and webp — and a gif is a start error", async () => {
-    const png = filesOf({ allowedMediaTypes: ["image/png"], views: [FileView.Original] });
-    const gif = filesOf({ allowedMediaTypes: ["image/gif"], views: [FileView.Original] });
-
-    expect((await checkGuardrail("openai/gpt-6-luna-decisions", png)).problems).toEqual([]);
-    const { problems } = await checkGuardrail("openai/gpt-6-luna-decisions", gif);
-    expect(problems.map((problem) => [problem.key, problem.value, problem.supported])).toEqual([
-      [
-        "guardrails.looks-guardrail",
-        "image/gif (original)",
-        "takes png, jpeg and webp images, not image/gif",
-      ],
-    ]);
-  });
-
-  it("AC4: a decision-model guardrail and a PDF or a transcription: a PDF fails, a transcription (text) starts", async () => {
-    const pdf = filesOf({ allowedMediaTypes: ["application/pdf"], views: [FileView.Original] });
-    const text = filesOf({
-      allowedMediaTypes: ["application/pdf"],
-      views: [FileView.Transcription],
-    });
-
-    expect((await checkGuardrail("typesafe/jev-1.13", pdf)).problems).toHaveLength(1);
-    expect((await checkGuardrail("typesafe/jev-1.13", text)).problems).toEqual([]);
-  });
-
-  it("AC4: a defaulted set starts on a decision-model guardrail, narrowed with the agent's own model's kinds", async () => {
+  it("AC4: a defaulted set starts on a decision-model guardrail and is not narrowed by it (#1703)", async () => {
     const files = filesOf({});
     const config = configOf("vision/full", files);
     const reads = guardrailReadersOf(config, guardedBy("looks-guardrail"), graph).get(
@@ -324,16 +302,11 @@ describe("AC4: a guardrail's or a judge's model that cannot take a file's type s
     const narrowed = withNarrowedFiles(config, inputs, uses).agents["reader-agent"]?.files;
 
     expect(problems).toEqual([]);
-    // text only: the agent's images and PDF wait for a guardrail that takes them
-    expect(narrowed?.allowedMediaTypes).toEqual([
-      "text/plain",
-      "text/markdown",
-      "text/csv",
-      "application/json",
-    ]);
+    // #1703 AC3: a decision model says nothing of its inputs, so the agent's own types stay as they are
+    expect(narrowed?.allowedMediaTypes).toEqual(files.allowedMediaTypes);
   });
 
-  it("AC4: guardToolResultFiles: false — tool-result files need nothing of the input guardrails' models", async () => {
+  it("AC4: guardToolResultFiles: false — tool-result files are not read by the input guardrails' models", async () => {
     const files = filesOf({
       sources: [FileSource.ToolResults],
       guardToolResultFiles: false,
@@ -342,12 +315,6 @@ describe("AC4: a guardrail's or a judge's model that cannot take a file's type s
     });
 
     expect((await checkGuardrail("typesafe/jev-1.13", files)).problems).toEqual([]);
-    const guarded = filesOf({
-      sources: [FileSource.ToolResults],
-      allowedMediaTypes: ["image/png"],
-      views: [FileView.Original],
-    });
-    expect((await checkGuardrail("typesafe/jev-1.13", guarded)).problems).toHaveLength(1);
   });
 
   it("AC4: an output guardrail on an answer that holds files reads the same kinds", async () => {

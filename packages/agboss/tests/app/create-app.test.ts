@@ -248,7 +248,7 @@ describe("#834 AC4: createApp takes profile and meterProvider only", () => {
     const seams = { clock: {}, gateway: createScriptedGateway(new ScriptBook()) };
 
     await expect(createApp(CodeReviewApplication, seams as never)).rejects.toThrow(
-      "createApp takes only profile, meterProvider, tracerProvider, loggerProvider, handleSignals, processEnv — not clock, gateway: infrastructure and settings go in @Application({ … }), test seams in testWith",
+      "createApp takes only profile, meterProvider, tracerProvider, loggerProvider, handleSignals, processEnv, role — not clock, gateway: infrastructure and settings go in @Application({ … }), test seams in testWith",
     );
   });
 
@@ -256,7 +256,7 @@ describe("#834 AC4: createApp takes profile and meterProvider only", () => {
     "options that are not an object of the four (%s) are refused",
     async (options) => {
       await expect(createApp(CodeReviewApplication, options as never)).rejects.toThrow(
-        /createApp takes an object of profile, meterProvider, tracerProvider, loggerProvider, handleSignals, processEnv — not/,
+        /createApp takes an object of profile, meterProvider, tracerProvider, loggerProvider, handleSignals, processEnv, role — not/,
       );
     },
   );
@@ -267,7 +267,7 @@ describe("#834 AC4: createApp takes profile and meterProvider only", () => {
       /createApp takes an object of profile/,
     );
     await expect(createApp(CodeReviewApplication, { [Symbol("seam")]: true })).rejects.toThrow(
-      /createApp takes only profile, meterProvider, tracerProvider, loggerProvider, handleSignals, processEnv — not Symbol\(seam\)/,
+      /createApp takes only profile, meterProvider, tracerProvider, loggerProvider, handleSignals, processEnv, role — not Symbol\(seam\)/,
     );
   });
 

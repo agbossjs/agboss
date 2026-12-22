@@ -25,6 +25,13 @@ export default defineConfig({
       "tests/run/ledger-run-pass.test.ts",
       "tests/run/ledger-run-errors.test.ts",
       "tests/run/ledger-run-finish.test.ts",
+      // a first pass's and a continued pass's failure before an `Immediate` pause (#1700)
+      "tests/app/pause-failed-step.test.ts",
+      // #1611: a recovery's pass links to the span the lost pass got to (`continueAgent`'s trace origin)
+      "tests/app/takeover-span-link.test.ts",
+      // #1614: a queued root's own record, and the build a run names on a store that keeps none
+      "tests/memory/queued-stateless.test.ts",
+      "tests/app/enqueue-checks.test.ts",
     ],
   },
 });

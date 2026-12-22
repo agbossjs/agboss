@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { fallbackHopsOf } from "../models/fallback-chain.js";
 import { isFailoverError } from "../models/failover-error.js";
@@ -21,6 +22,15 @@ export interface DecisionServer {
   readonly provider: string;
   readonly model: string;
 }
+
+/** Who is sent a decision, hop by hop: the primary, then each fallback that is asked (#1703 audit). */
+const sends = new AsyncLocalStorage<(hop: DecisionServer) => void>();
+
+/** Runs `work` telling `observer` of every provider and model the decision's request is sent to. */
+export const observingSends = <TResult>(
+  observer: (hop: DecisionServer) => void,
+  work: () => Promise<TResult>,
+): Promise<TResult> => sends.run(observer, work);
 
 const served = new WeakMap<object, DecisionServer>();
 
@@ -56,6 +66,7 @@ export async function decideDownChain(
 ): Promise<unknown> {
   const hops = fallbackHopsOf(primary.type, request.model);
   try {
+    sends.getStore()?.({ provider: primary.options.name, model: request.model });
     return await parts.decideOn(primary, request);
   } catch (error) {
     if (hops.length === 0 || !isFailoverError(error, parts.signal)) throw error;
@@ -72,6 +83,7 @@ async function decideOnHops(
   let last = failure;
   for (const hop of hops) {
     const asked = { ...request, model: hop.model };
+    sends.getStore()?.({ provider: hop.options.name, model: hop.model });
     try {
       const raw = await parts.decideOn(parts.registeredFor(hop.cls as ModelProviderType), asked);
       if (typeof raw === "object" && raw !== null)

@@ -2,6 +2,7 @@ import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { ProfileSelection } from "../config/profile-names.js";
 import type { TracingAdapter } from "../tracing/types.js";
 import type { LoggingAdapter, OtelLoggerProvider } from "../logging/otel-logs.js";
+import type { ExecutionRole } from "./execution-role.js";
 
 /**
  * `createApp` options (#834): the profiles layered on the application, and where the
@@ -56,4 +57,10 @@ export interface CreateAppOptions {
    * `process.env`; a map of your own keeps the process's untouched (as `testWith` does).
    */
   readonly processEnv?: NodeJS.ProcessEnv;
+  /**
+   * Which execution duties this process runs (#1614, ADR-0045). Default `ExecutionRole.All`. A runtime setting of
+   * the instance, outside the attested manifest: the same build runs as `Ingress`, `Api` and `Worker`, and `role`
+   * changes neither its `configHash` nor a `ResumeSnapshot`.
+   */
+  readonly role?: ExecutionRole | undefined;
 }

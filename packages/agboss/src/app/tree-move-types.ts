@@ -62,8 +62,16 @@ export interface AnsweredPass extends PlannedPass {
 export type TreeState = ObservedExecution;
 
 export interface TreeMoves {
-  /** A new tree's first pass (`app.execute`) under its lease, then the drain. */
-  first(state: TreeState, call: TreeCall, pass: TreePass): Promise<ExecutionOutput>;
+  /**
+   * A new tree's first pass (`app.execute`) under its lease, then the drain. A root worker (#1614) passes the lease it
+   * already took, and the pass moves under that one.
+   */
+  first(
+    state: TreeState,
+    call: TreeCall,
+    pass: TreePass,
+    held?: HeldExecutionLease,
+  ): Promise<ExecutionOutput>;
   /**
    * A resume's second phase: the tree's lease (waiting while another call holds it), then every
    * decision recorded for its waiting pauses; the tree's current output when a holder took them.

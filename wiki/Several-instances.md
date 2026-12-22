@@ -1953,6 +1953,57 @@ worker even kept that lease, renewed, until its instance stopped. Now:
 A root's lease is released, never finished: `app.resume` of a pause the holder already took waits
 for that lease and then returns the tree's current output.
 
+## Roles and the root queue (#1614)
+
+By default every instance does everything. `createApp(App, { role })` (`app.role`) gives an instance one of four **execution roles**
+([ADR-0045](ADR-0045-Execution-roles-and-durable-root-queue)) — an option of the instance, never of the build: the same attested artifact runs in every
+tier, and `configHash`, the resume snapshot and `buildId` do not change.
+
+| | `ExecutionRole.All` (default) | `Ingress` | `Api` | `Worker` |
+| --- | --- | --- | --- | --- |
+| `app.execute`, `app.resume`, `app.unpause` | yes | `ExecutionError.RoleForbidden` (`execution.role-forbidden`) | yes | yes |
+| `app.enqueue`, `app.enqueueResume` | yes | yes | yes | yes |
+| `cancel`, `stop`, `pause`, `steer`, `eraseData`, reads | yes | yes, no lease taken | yes | yes |
+| recovery sweep, pause timers, child and root claims | yes | none | none | yes |
+| liveness row in `agboss_build_instances` | worker | none | beats, not a worker | worker |
+
+- **Ingress** is for a front with no CPU outside a request (Lambda, Cloud Run with request-based billing, a webhook gateway): it starts no
+  loop, holds no lease and writes no liveness row, and `checkLiveness()` is `Healthy` without `recovery-loop` and `pause-timers`.
+- **Api** serves foreground `execute` and `resume` (renewing only its own leases) and `enqueue`, and runs no background claim, sweep or
+  timer, so queue claims never take its step slots. It beats `isWorker = false`: a fleet of API pods alone is never taken for workers that can
+  continue a resting checkpoint.
+- **Worker** claims queued children, then queued roots, runs the sweep and the pause timers. It scales out and to zero on queued work.
+
+`app.enqueue(Start, input, options)` accepts a root and answers at once, with no lease and no step in the process:
+
+```ts no-check: the application and its start are not written out on this page
+const queued = await app.enqueue(OrderWorkflowStart, { orderId: "7" }, { idempotencyKey: "webhook:evt_81" });
+// { executionId, threadId, tenantId, workflow, start, status: "queued", queuedAt, deduplicated: false }
+```
+
+It checks the input, the callers, the thread's owner and the budgets' `maxSpend()` as `execute` does, offloads inline files over the cap, writes the
+root into the `RootExecutionQueueRepository` (`@DatabaseStorage`: `InMemoryRootExecutionQueueRepository`, `SqliteRootExecutionQueueRepository`; the
+contract suite `rootExecutionQueueContract` is in `@agboss/core/testing/contracts`), and the thread's first record in the status `queued`. With
+`piiSecret` the payload is sealed for exactly its row. A worker claims it (woken by the store's push, else at the next sweep), takes the tree
+lease at token 1, moves the record `queued → running`, emits `onExecutionStart` and runs it — once, even when two workers race or one dies
+between the claim and the start (its row is requeued after the lease). Queued children are always claimed before queued roots, so a parent
+waiting for `AnyWorker` children never deadlocks behind roots.
+
+- **A business key** (`idempotencyKey`, `idempotencyTtl`, default 24 h, or `Ttl.Forever`): a retry of the same input under the same
+  `(tenant, key)` answers the first root's ids with `deduplicated: true` and **its status as it is now** (`cancelled` after a cancel, `running`,
+  `answered` …) — it never queues a second root, reopens a cancelled one or leaves its uploaded files behind. Another input is
+  `IdempotencyError.KeyConflict`; so is a key reused by another owner or on another named thread. It needs `idempotencySecret` (#825).
+- **`app.enqueueResume(request, options)`** records an answer to a pause (the permission check, the reply interpreter, the atomic
+  `Pending → Resolved`) and wakes the workers; a worker continues the tree. It is what a channel webhook calls on an `Ingress` instance.
+- **Cancelling a queued root** (`app.cancel`, `app.stop`) withdraws its row and ends its record `cancelled` before any worker claims it; a root a
+  worker claimed but did not start ends cancelled with no step. `app.eraseData` stops new `enqueue` calls of its scope at once and cancels
+  the queued roots of it; the rows' payloads are tombstoned or deleted ([the data map](Your-own-store)).
+- **Builds.** A worker claims a root only when its own build may start it (the gate of [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)).
+- **A2A.** On an `Ingress` instance `a2aHttpListener` queues each `A2AReply.Task` skill's task under the task's id and a follow-up through
+  `enqueueResume`; a skill with `A2AReply.Message` is refused when the listener is created (`[a2a.message-skill-on-ingress]`).
+- **Metrics.** `agboss.cluster.roots.queued` and `agboss.cluster.roots.oldest_queued.age` ([Metrics](Metrics)).
+- **The CLI.** `agboss run --enqueue` queues and exits; `agboss dev --role worker` runs a worker on the project's stores ([CLI](CLI)).
+
 ## Limits
 
 - With the in-memory defaults nothing is shared between instances and nothing survives a restart:

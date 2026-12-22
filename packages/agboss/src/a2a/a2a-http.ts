@@ -1,13 +1,16 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { executionControlOf } from "../app/execution-control.js";
+import { ExecutionRole } from "../app/execution-role.js";
+import { declarationOf } from "../flow/decorators/declaration.js";
+import { messageSkillsOf } from "./a2a-message-skill-rule.js";
 import type { Class } from "../components/injection.js";
 import { ComponentOptions } from "../components/component-options.js";
 import { A2ATaskRepository } from "../infrastructure/a2a-task.repository.js";
 import { Clock, IdGenerator, lazyLoad } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { kilobytes, type Bytes } from "../units/index.js";
-import type { A2AApp } from "./a2a-caller.js";
+import { isIngressApp, type A2AApp } from "./a2a-caller.js";
 import {
   listenerAuthenticatorOf,
   listenerOf,
@@ -104,6 +107,20 @@ export function maxBodySizeOf(
     ),
   );
   return Math.max(MAX_BODY_SIZE, Math.ceil((largest * 4) / 3) + kilobytes(256)) as Bytes;
+}
+
+/**
+ * An ingress instance (#1614, ADR-0045) runs no step: a skill that answers with a direct message
+ * (`A2AReply.Message`, #860) needs the answer of a run made here, so it is refused when the listener is
+ * created — only task skills are queued for a worker.
+ */
+function refusedOnIngress(app: A2AApp, endpoint: A2AEndpointMeta): void {
+  if (!isIngressApp(app)) return;
+  const direct = messageSkillsOf(endpoint);
+  if (direct.length === 0) return;
+  throw new ConfigError.Option({
+    message: `[a2a.message-skill-on-ingress] ${endpoint.name} serves ${direct.map((start) => declarationOf(start)?.options.name ?? start.name).join(", ")} with A2AReply.Message, which an instance with role "${ExecutionRole.Ingress}" cannot answer: serve them from an api or all instance, or make them A2AReply.Task`,
+  });
 }
 
 /** The server's modules, loaded with the first request (the root import stays lean). */
@@ -219,6 +236,7 @@ export function a2aHttpListener(
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const authenticator = listenerAuthenticatorOf(app, options.authenticator, options.allowAnonymous);
   const endpoint = endpointOf(app, options.endpoint);
+  refusedOnIngress(app, endpoint);
   const base = options.base ?? "";
   // a text is checked now; a function when the first request needs it (a port known once it listens)
   const url =

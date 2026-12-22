@@ -418,7 +418,8 @@ export interface EvalGuardrailDecisionTrace {
     // (undocumented)
     readonly isBlocked: boolean;
     // (undocumented)
-    readonly probability: number;
+    readonly isCallFailure?: true;
+    readonly probability?: number;
     // (undocumented)
     readonly side: GuardrailSide;
 }
@@ -469,6 +470,7 @@ export interface EvalJudgedSnapshot {
 export interface EvalJudgeVerdictTrace {
     // (undocumented)
     readonly attempt: number;
+    readonly isCallFailure?: true;
     // (undocumented)
     readonly judge: string;
     // (undocumented)
@@ -1815,7 +1817,7 @@ export enum VariantRelationKind {
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "guardrail".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "side".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "isBlocked".
-// src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "probability".
+// src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "isCallFailure".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "judge".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "attempt".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "passed".

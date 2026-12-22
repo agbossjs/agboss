@@ -4,6 +4,7 @@ import type { BudgetListing } from "./budget-listing.js";
 
 export type { BudgetListing } from "./budget-listing.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
+import type { ExecutionRole } from "./execution-role.js";
 import { runPartsOf } from "./run-parts.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import type { BuildDrift } from "../turns/index.js";
@@ -25,6 +26,8 @@ import type { AgentExecutionDeps } from "../run/types.js";
 import type { TracingAdapter } from "../tracing/index.js";
 import type { LoggingAdapter, OtelLoggerProvider } from "../logging/otel-logs.js";
 import type { ModelGateway } from "../llm/gateway.js";
+import { declaredFeaturesGateway } from "../llm/features/declared-gateway.js";
+import { componentsAndBudgetsOf } from "./components-and-budgets.js";
 import { createModelRegistry } from "../llm/registry.js";
 import type { ProviderFetch } from "../models/resilient-fetch.js";
 import type { ChaosOptions } from "../eval/chaos/chaos-failure.js";
@@ -48,14 +51,12 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
-  lazyBudgetsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
 import { ownNoticesOf } from "./own-notices.js";
 import { startedOwn } from "./own-start.js";
 import { historyKeeperOf, type ExecutionHistoryKeeper } from "./execution-history.js";
-import { componentsAtStart } from "./start-components.js";
 import { piiFor } from "./pii-parts.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
@@ -126,6 +127,8 @@ export type McpConnect = (
 export interface AppDepsOptions {
   /** The process environment: model provider keys, MCP servers, stores. Default: process.env. */
   readonly processEnv?: NodeJS.ProcessEnv;
+  /** Which execution duties the instance runs (#1614, `CreateAppOptions.role`); default `ExecutionRole.All`. */
+  readonly role?: ExecutionRole | undefined;
   /**
    * Every model call goes through it. Default: the workflow's model providers, credentials from
    * `processEnv`, each model's settings checked against what its provider says it supports.
@@ -253,7 +256,9 @@ export async function createWorkflowDeps(
   const { clock, records: turns, checkpointer } = parts.infrastructure;
   const contexts = parts.contexts ?? contextsOutsideExecution(bundle.config, clock);
   const started = await appModelsFor(bundle, options, parts);
-  const { gateway, evalGateway, pricing, ...models } = started;
+  const { gateway: provided, evalGateway, pricing, ...models } = started;
+  // a decision over a feature set its workflow does not declare fails before any request (#1703)
+  const gateway = declaredFeaturesGateway(provided, bundle.featureSets);
   const lifecycle = lifecycleOf(options.container, parts.infrastructure, parts.created);
   const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
@@ -262,8 +267,7 @@ export async function createWorkflowDeps(
   throwIfViolated(redactorValuesViolations(bundle, config, contexts));
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
   const tracing = await tracingFor(options, pii.observability, config.name, parts);
-  const components = componentsAtStart(bundle, services);
-  const budgets = await lazyBudgetsOf(parts.budgets, components.container, parts.infrastructure);
+  const { components, budgets } = await componentsAndBudgetsOf(bundle, services, parts);
   const own = ownNoticesOf(parts.notices);
   const deps = {
     config,

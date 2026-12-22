@@ -1,5 +1,5 @@
-import type { HistoryOperation, OperationHistory } from "../operation-history.js";
-import { StoreHoldPoint } from "../store-points.js";
+import type { HistoryOperation, OperationHistory } from "../../holds/operation-history.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 
 /**
  * The operations a linearizability check reads (#533 item 5): each store operation of a fault

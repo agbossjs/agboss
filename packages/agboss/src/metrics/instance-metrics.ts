@@ -13,7 +13,9 @@ import type { ChildExecutionQueueRepository } from "../infrastructure/child-exec
 import type { Clock } from "../infrastructure/clock.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { frameworkPackageJson } from "../package-json.js";
+import { versionOf } from "./framework-version.js";
+import { claimCodecsOf } from "../infrastructure/root-claim.js";
+import { rootGaugesOf, type RootQueueGaugeSources } from "./root-queue-gauges.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
 import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
@@ -46,6 +48,10 @@ export const METER_NAME = "@agboss/core";
 export interface MetricSources {
   readonly meterProvider: MeterProvider;
   readonly queue: ChildExecutionQueueRepository;
+  /** The root queue (#1614): its queued roots and the longest wait are gauges. */
+  readonly rootQueue: RootQueueGaugeSources["rootQueue"];
+  /** The instance's payload codec (#1689): the queued roots it passes over for want of a decoder are a gauge. */
+  readonly payloadCodec?: Parameters<typeof claimCodecsOf>[0];
   /** The pause store: its mailboxes are counted at collection (#943). */
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
   /** The lease store: the trees the framework holds are counted at collection (#1458). */
@@ -92,15 +98,6 @@ function buildGaugeOf(meter: Meter, sources: MetricSources): Registration {
   return { callback, observables: [gauge] };
 }
 
-const versionOf = (): string => {
-  const parsed = frameworkPackageJson();
-  const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed
-      ? parsed.version
-      : undefined;
-  return typeof version === "string" ? version : "unknown";
-};
-
 const gaugeOf = (meter: Meter, spec: MetricSpec): ObservableGauge =>
   meter.createObservableGauge(spec.name, { unit: spec.unit, description: spec.description });
 
@@ -114,7 +111,7 @@ interface Registration {
 function clusterGaugesOf(meter: Meter, sources: MetricSources): Registration {
   const queued = gaugeOf(meter, METRICS.childrenQueued);
   const running = gaugeOf(meter, METRICS.childrenRunning);
-  const oldest = gaugeOf(meter, METRICS.oldestQueued);
+  const oldest = gaugeOf(meter, METRICS.childrenOldestQueued);
   let isFailing = false;
   const callback: BatchObservableCallback = async (result) => {
     try {
@@ -229,6 +226,10 @@ export class InstanceMetrics {
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
+      rootGaugesOf(this.#meter, {
+        ...sources,
+        codecs: () => claimCodecsOf(sources.payloadCodec, sources.clock),
+      }),
       noticeGaugesOf(this.#meter, sources),
       heldGaugesOf(this.#meter, sources),
       buildGaugeOf(this.#meter, sources),

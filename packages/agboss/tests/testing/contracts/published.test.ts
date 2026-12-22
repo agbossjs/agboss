@@ -23,6 +23,7 @@ const SUITES: Readonly<Record<string, string>> = {
   a2aTaskContract: "A2A task contract",
   checkpointSaverContract: "checkpoint saver contract",
   childExecutionQueueContract: "child execution queue contract",
+  rootExecutionQueueContract: "root execution queue contract",
   costLedgerContract: "cost ledger contract",
   executionHistoryContract: "execution history contract",
   executionLeaseContract: "lease contract",

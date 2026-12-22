@@ -8,6 +8,10 @@ import { InterruptSettlement, remoteInterrupt } from "./cancel-remote.js";
 import { requestChecksOf } from "./request-checks.js";
 import { writeCancelRequest } from "./cancel-requests.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
+import type { ThreadKey } from "./live-runs.js";
+import type { QueuedSettlement } from "./cancel-queued.js";
+import { lazyLoad } from "../infrastructure/clock.js";
+import { DEFAULT_EXECUTION_ROLE, runsForeground } from "./execution-role.js";
 import { InterruptKind, maskedOperatorReason } from "./interrupt-requests.js";
 import {
   InterruptMode,
@@ -31,7 +35,6 @@ export async function stopThread(
   threadId: string,
   options: StopOptions,
 ): Promise<StopOutput> {
-  const { live } = parts;
   const thread = { tenantId: options.tenantId ?? DEFAULT_TENANT_ID, threadId };
   const request = { operation: ExecutionOperation.Stop, ...thread };
   const caller = await parts.admit(request, async () => {
@@ -54,23 +57,69 @@ export async function stopThread(
     kind: InterruptKind.Stop,
     mode,
   };
+  // an ingress holds no lease: it settles the queue's roots and writes the request, a worker ends the tree (#1614)
+  if (!runsForeground(parts.role ?? DEFAULT_EXECUTION_ROLE)) {
+    const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
+    const { markedOnly } = await lazyLoad(import("./cancel-marked.js"));
+    const queued = await interruptedQueued(parts, thread, command);
+    const isMarked = await markedOnly(parts, thread, command);
+    return { state: stateOfQueued(queued, isMarked) };
+  }
+  // the trees and the queued roots (#1614) are two stores' business: asked together, so a stop answers when it did before the queue
+  const [stopped, queued] = await Promise.all([
+    stoppedTrees(parts, thread, { command, reason, mode }),
+    queuedStopped(parts, thread, command),
+  ]);
+  return {
+    state: stopped === StopRequestState.NotRunning ? stateOfQueued(queued, false) : stopped,
+  };
+}
+
+/** The thread's queued roots, stopped: a row nobody claimed is withdrawn and stopped, one a worker claimed is left the request. */
+async function queuedStopped(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  command: CancelCommand,
+): Promise<QueuedSettlement> {
+  const { interruptedQueued } = await lazyLoad(import("./cancel-queued.js"));
+  return interruptedQueued(parts, thread, command);
+}
+
+/** The thread's trees this instance moves or can reach, stopped: marked and told, ended when paused, or asked of their holder elsewhere. */
+async function stoppedTrees(
+  parts: CancelThreadParts,
+  thread: ThreadKey,
+  call: {
+    readonly command: CancelCommand;
+    readonly reason: string | undefined;
+    readonly mode: InterruptMode;
+  },
+): Promise<StopRequestState> {
+  const { live } = parts;
+  const { command, reason, mode } = call;
   const requestedAt = parts.clock.now().toISOString();
   // a tree moved here: its mark and key first (#909, #1341b), then its holder is told at once
   const trees = live.treesOf(thread);
   for (const tree of trees)
     await writeCancelRequest(parts, tree, {
-      ...{ requestedAt, ownerId: caller.audit ?? null, reason },
-      ...{ threadId, kind: InterruptKind.Stop, mode },
+      ...{ requestedAt, ownerId: command.ownerId ?? null, reason },
+      ...{ threadId: thread.threadId, kind: InterruptKind.Stop, mode },
     });
   if (trees.length > 0) {
     await requestChecksOf(live).checked(thread);
-    return { state: StopRequestState.Stopping };
+    return StopRequestState.Stopping;
   }
-  if (await cancelledPaused(parts, thread, undefined, command))
-    return { state: StopRequestState.Stopped };
-  const settled = await remoteInterrupt(parts, thread, command);
-  return { state: stateOf(settled) };
+  if (await cancelledPaused(parts, thread, undefined, command)) return StopRequestState.Stopped;
+  return stateOf(await remoteInterrupt(parts, thread, command));
 }
+
+/** A stop's state from what became of the queue's roots: one ended here is stopped, one a worker was asked for is stopping. */
+const stateOfQueued = (queued: QueuedSettlement, isMarked: boolean): StopRequestState =>
+  queued.withdrawn > 0
+    ? StopRequestState.Stopped
+    : queued.requested > 0 || isMarked
+      ? StopRequestState.Stopping
+      : StopRequestState.NotRunning;
 
 const stateOf = (settled: InterruptSettlement): StopRequestState =>
   settled === InterruptSettlement.Ended

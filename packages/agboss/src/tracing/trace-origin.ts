@@ -25,6 +25,8 @@ export interface AgbossSpanLink {
 export interface TraceOrigin {
   readonly parent?: W3CTraceContext | undefined;
   readonly links?: readonly AgbossSpanLink[] | undefined;
+  /** The pass answers a follow-up message of a task (A2A): the pausing step is also the previous turn's (`a2a-previous-turn`). */
+  readonly isNextTurn?: boolean | undefined;
 }
 
 /** The attribute naming a link's kind. */
@@ -45,4 +47,6 @@ export interface TraceCallOptions {
    * ignored. Never stored with the execution: the next pass (a resume, a recovery) is given its own.
    */
   readonly traceContext?: W3CTraceContext | undefined;
+  /** Set by the A2A listener on a follow-up of a task: the pause it answers is the previous turn's last span (`a2a-previous-turn` link). */
+  readonly isNextTurn?: boolean | undefined;
 }

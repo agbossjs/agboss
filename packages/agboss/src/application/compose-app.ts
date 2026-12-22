@@ -1,3 +1,5 @@
+import { ExecutionRole } from "../app/execution-role.js";
+import { foregroundOf } from "./foreground-calls.js";
 import type { ExpectationRecorder } from "./expectation-reservoir.js";
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
@@ -50,6 +52,18 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
   return starts;
 }
 
+/** `enqueue` and `enqueueResume` take no lease and run no step here: every role may call them (#1614). */
+const intakeOf = (
+  starts: ReadonlyMap<Class, BuiltApp>,
+  first: BuiltApp,
+  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
+): Pick<AnyTenantApp, "enqueue" | "enqueueResume"> => ({
+  enqueue: (start, input, ...options) =>
+    (starts.get(start) ?? first).app.enqueue(start, input, ...options),
+  enqueueResume: async (request, options) =>
+    (await ofPause(request.pauseId, options?.tenantId)).app.enqueueResume(request, options),
+});
+
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface
   extends
@@ -58,7 +72,7 @@ export interface InstanceSurface
       "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
     >,
     EraseStores,
-    Pick<InstanceParts, "ownBuild"> {
+    Pick<InstanceParts, "ownBuild" | "role"> {
   readonly stop: GracefulStop;
   /** The application's knowledge bases, for an erasure (#1471). */
   readonly rags: () => readonly RagTarget[];
@@ -140,7 +154,7 @@ export function composeApp(
   surface: InstanceSurface,
   processEnv: NodeJS.ProcessEnv = process.env,
 ): AnyTenantApp {
-  const { stop, warnings } = surface;
+  const { stop, warnings, role = ExecutionRole.All } = surface;
   const settled = logsSettled(surface.logs);
   const [first] = workflows;
   // the assembly rejects an application without workflows
@@ -155,11 +169,15 @@ export function composeApp(
     // the start a plain text goes to: the first listed workflow's that has one
     textStart: workflows.map((one) => one.app.textStart).find((start) => start !== undefined),
     // a start no workflow has goes to the first, whose check rejects it (`onRunRejected`)
-    ...dryRunCallsOf(surface, (start) => (starts.get(start) ?? first).app, settled),
-    resume: async (request, options) =>
-      settled(async () =>
-        (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
-      ),
+    role,
+    ...foregroundOf(role, {
+      ...dryRunCallsOf(surface, (start) => (starts.get(start) ?? first).app, settled),
+      resume: async (request, options) =>
+        settled(async () =>
+          (await ofPause(request.pauseId, options?.tenantId)).app.resume(request, options),
+        ),
+    }),
+    ...intakeOf(starts, first, ofPause),
     ...pauseCallsOf(ofPause),
     ...threadCallsOf(ofThread, settled),
     close: async (options) => stop.close(options),
@@ -218,6 +236,7 @@ export function instanceAppOf(
     ...{ stop, warnings, health, rags, ownBuild: parts.ownBuild, expectations: parts.expectations },
     dryRun: parts.dryRun,
     logs: parts.logs,
+    role: parts.role,
     ...infrastructure,
   };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);

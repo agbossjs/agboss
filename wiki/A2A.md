@@ -303,6 +303,14 @@ object shaped as an `FileDto` — a `mediaType` with a `fileId`, `sha256`, `inli
 any depth is `-32602 a2a.file-field-in-data`, nothing resumed (the scan bounded: 64 levels, 10 000
 values, else `a2a.answer-shape`).
 
+### On an ingress instance (#1614)
+
+A listener of an `ExecutionRole.Ingress` instance ([Several instances](Several-instances#roles-and-the-root-queue-1614)) runs nothing itself: each new
+task is queued with `app.enqueue` under the task's id and answered `SUBMITTED`, a follow-up that answers a pause is recorded with
+`app.enqueueResume`, and a worker runs and continues the tree; the task's status is the worker's (`WORKING`, `INPUT_REQUIRED`, …), read
+from the shared task store. A skill with `A2AReply.Message` (below) needs a run made where it answers, so `a2aHttpListener` refuses to be
+created for an endpoint that has one (`ConfigError.Option`, `[a2a.message-skill-on-ingress]`): serve it from an `Api` or `All` instance.
+
 ### Direct replies — `A2AReply.Message` (#860)
 
 A skill may answer with a `Message` instead of a task — a quote, a lookup, a classification:

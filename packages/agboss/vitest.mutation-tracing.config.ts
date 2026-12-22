@@ -17,6 +17,7 @@ export default defineConfig({
       "tests/tracing/w3c-trace-context.test.ts",
       "tests/tracing/distributed-propagation.test.ts",
       "tests/tracing/temporal-span-links.test.ts",
+      "tests/tracing/trace-context-units.test.ts",
     ],
   },
 });

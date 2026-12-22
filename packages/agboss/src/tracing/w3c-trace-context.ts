@@ -25,34 +25,39 @@ export interface ParsedTraceparent {
 }
 
 // the ids are not all zeros (the lookaheads); version `ff` is no version 00, so it never matches
-const TRACEPARENT = /^00-(?!0{32}-)([0-9a-f]{32})-(?!0{16}-)([0-9a-f]{16})-([0-9a-f]{2})$/;
+const TRACEPARENT = /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/;
+// where the ids and the flags stand in a `traceparent` the pattern matched: `00-` (3), 32 + `-` (33), 16 + `-` (17)
+const TRACE_ID_AT = 3;
+const SPAN_ID_AT = 36;
+const FLAGS_AT = 53;
 
 /** The parts of a W3C `traceparent` (version 00, lowercase hex, no all-zero id); `undefined` otherwise. */
 export function parseTraceparent(value: unknown): ParsedTraceparent | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim();
-  const found = TRACEPARENT.exec(text);
-  if (found === null) return undefined;
-  const [, traceId = "", spanId = "", flags = ""] = found;
-  return { traceId, spanId, traceFlags: Number.parseInt(flags, 16), traceparent: text };
+  if (!TRACEPARENT.test(text)) return undefined;
+  return {
+    traceId: text.slice(TRACE_ID_AT, SPAN_ID_AT - 1),
+    spanId: text.slice(SPAN_ID_AT, FLAGS_AT - 1),
+    traceFlags: Number.parseInt(text.slice(FLAGS_AT), 16),
+    traceparent: text,
+  };
 }
 
 /** The most members and characters a `tracestate` keeps (W3C: 32 members; this bound: 512 characters). */
 export const MAX_TRACESTATE_MEMBERS = 32;
 export const MAX_TRACESTATE_LENGTH = 512;
 
-const TRACESTATE_KEY = /^[a-z0-9][_0-9a-z*/@-]{0,255}$/;
-// printable ASCII 0x20..0x7E without `,` and `=`
-const TRACESTATE_VALUE = /^[\x20-\x2b\x2d-\x3c\x3e-\x7e]{1,256}$/;
+// `key=value`: a key of at most 256 characters, a value of printable ASCII 0x20..0x7E without `,` and `=`
+const TRACESTATE_MEMBER = /^[a-z0-9][_0-9a-z*/@-]{0,255}=[\x20-\x2b\x2d-\x3c\x3e-\x7e]{1,256}$/;
 
 /** A trimmed `key=value` member of W3C's grammar: its key and the member; `undefined` for a malformed one. */
 function memberOf(raw: string): { readonly key: string; readonly member: string } | undefined {
   const member = raw.replace(/^[ \t]+|[ \t]+$/g, "");
-  const at = member.indexOf("=");
-  if (at <= 0) return undefined;
-  const key = member.slice(0, at);
-  const isValid = TRACESTATE_KEY.test(key) && TRACESTATE_VALUE.test(member.slice(at + 1));
-  return isValid ? { key, member } : undefined;
+  // the key holds no `=`: the first one parts the key from the value
+  return TRACESTATE_MEMBER.test(member)
+    ? { key: member.slice(0, member.indexOf("=")), member }
+    : undefined;
 }
 
 /**

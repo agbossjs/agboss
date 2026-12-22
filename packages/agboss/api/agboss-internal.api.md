@@ -48,6 +48,7 @@ export interface AGBossErrorOptions extends ErrorDiagnostics {
 // @public
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
     readonly budgets?: ApplicationBudgets | undefined;
+    readonly featureSets?: readonly FeatureSet[] | undefined;
     readonly isRunPinned?: PinnedRun | undefined;
     readonly log?: FrameworkLog | undefined;
     readonly modelProviders?: readonly ModelProviderType[] | undefined;
@@ -71,8 +72,10 @@ export interface AgentExecutionOptions {
     readonly executionId?: string;
     readonly onStream?: (event: ExecutionStreamEvent) => void;
     readonly ownerId?: string | undefined;
+    readonly queuedTurn?: string | undefined;
     readonly replayOf?: string;
     readonly signal?: AbortSignal | undefined;
+    readonly takeover?: TakeoverFacts | undefined;
     readonly traceOrigin?: TraceOrigin | undefined;
 }
 
@@ -106,6 +109,7 @@ export interface AppDepsOptions {
     readonly meterProvider?: MeterProvider;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly providerFetch?: ProviderFetch;
+    readonly role?: ExecutionRole | undefined;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
     readonly transport?: TransportFactory;
 }
@@ -264,6 +268,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields, Ch
 export interface AssembledWorkflow<TName extends string = string> {
     readonly application?: Class | undefined;
     readonly arbiters?: readonly ModelArbiterUse[];
+    readonly askMissingInput?: ResolvedAskMissingInput;
     readonly budgetOverlays?: BudgetOverlays | undefined;
     readonly businessKeyWriter?: BusinessKeyWriterUse;
     readonly componentOptions?: ComponentOptions | undefined;
@@ -271,6 +276,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly config: AgentsConfigOf<TName>;
     readonly decisionTargetOf?: DecisionTargetOf;
     readonly embeddings?: readonly RagEmbeddingUse[];
+    readonly featureSets?: readonly FeatureSet[];
     readonly graph: RuntimeGraph;
     readonly guardrails?: AssembledGuardrails;
     readonly hasFileStore?: boolean;
@@ -2109,6 +2115,7 @@ export const genesisHashOf: (first: RegistryRecord) => string;
 export interface GraphDeps<TName extends string> {
     readonly arbiterModelFor?: (arbiter: ArbiterClass) => ArbiterModels | undefined;
     readonly arbiters?: readonly ModelArbiterUse[];
+    readonly askMissingInput?: ResolvedAskMissingInput | undefined;
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
     readonly build?: StartedBuild | undefined;
@@ -3096,6 +3103,9 @@ export const METRICS: {
     readonly modelCircuitState: MetricSpec;
     readonly modelCircuitTransitions: MetricSpec;
     readonly modelFallbacks: MetricSpec;
+    readonly rootsQueued: MetricSpec;
+    readonly rootsCodecSkipped: MetricSpec;
+    readonly rootsOldestQueued: MetricSpec;
     readonly heldExecutionsByReason: MetricSpec;
     readonly oldestHeldExecutionAge: MetricSpec;
     readonly holdPolicyActions: MetricSpec;
@@ -3126,7 +3136,7 @@ export const METRICS: {
     readonly instanceBuild: MetricSpec;
     readonly childrenQueued: MetricSpec;
     readonly childrenRunning: MetricSpec;
-    readonly oldestQueued: MetricSpec;
+    readonly childrenOldestQueued: MetricSpec;
     readonly slotLimit: MetricSpec;
     readonly slotsBusy: MetricSpec;
     readonly slotsFree: MetricSpec;
@@ -4024,7 +4034,7 @@ export type ReplayMiss = {
 };
 
 // @public
-export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided;
+export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided_2;
 
 // @public
 export function replayReportOf(replay: EvalReplay, suite: string): EvalReplayReport;
@@ -4674,6 +4684,7 @@ export interface StaleCassette {
     readonly changes: readonly CassetteChange[];
     // (undocumented)
     readonly component: string;
+    readonly features?: readonly string[];
     // (undocumented)
     readonly file: string;
     readonly message: string;
@@ -5617,6 +5628,7 @@ export interface WorkflowSnapshot {
     readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
+    readonly holdAsk: DescribedHoldAsk;
     // (undocumented)
     readonly launches: readonly LaunchSnapshot[];
     readonly modelComponents: readonly ComponentRecord[];

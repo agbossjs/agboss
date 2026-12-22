@@ -1,5 +1,6 @@
 import type { CreateAppOptions } from "../app/create-app-options.js";
 import { shownValueOf } from "../core/shown-value.js";
+import { ExecutionRole } from "../app/execution-role.js";
 
 /** The options `createApp` takes (#834): a JavaScript caller's other keys are refused, never ignored. */
 const APP_OPTIONS: readonly (keyof CreateAppOptions)[] = [
@@ -9,6 +10,7 @@ const APP_OPTIONS: readonly (keyof CreateAppOptions)[] = [
   "loggerProvider",
   "handleSignals",
   "processEnv",
+  "role",
 ];
 
 const REFUSED = "infrastructure and settings go in @Application({ … }), test seams in testWith";
@@ -36,6 +38,15 @@ function checkedProcessOptions(given: CreateAppOptions): void {
   }
 }
 
+/** `role` is one of the `ExecutionRole` values — a JavaScript caller's other text is refused (#1614). */
+function checkedRole(given: CreateAppOptions): void {
+  if (given.role === undefined) return;
+  if (!(Object.values(ExecutionRole) as unknown[]).includes(given.role))
+    throw new TypeError(
+      `createApp's role is ExecutionRole.All, Ingress, Api or Worker — not ${shownValueOf(given.role)}`,
+    );
+}
+
 /**
  * `createApp`'s options as a fresh object of its keys only (#834) — so no seam reaches the
  * build through an inherited, a non-enumerable or a symbol key either.
@@ -56,6 +67,7 @@ export function productionOptionsOf(options: unknown): CreateAppOptions {
   }
   const given = options as CreateAppOptions;
   checkedProcessOptions(given);
+  checkedRole(given);
   return {
     // a library takes no signals unasked (the CLI asks)
     handleSignals: given.handleSignals ?? false,
@@ -64,5 +76,6 @@ export function productionOptionsOf(options: unknown): CreateAppOptions {
     ...(given.meterProvider === undefined ? {} : { meterProvider: given.meterProvider }),
     ...(given.tracerProvider === undefined ? {} : { tracerProvider: given.tracerProvider }),
     ...(given.loggerProvider === undefined ? {} : { loggerProvider: given.loggerProvider }),
+    ...(given.role === undefined ? {} : { role: given.role }),
   };
 }

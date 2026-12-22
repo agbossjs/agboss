@@ -55,6 +55,7 @@ import { SqliteMeshRequestRepository } from "../../src/infrastructure/sqlite/sql
 import { SqliteA2ATaskRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteA2ADirectMessageRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteExecutionHistoryRepository } from "../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
+import { SqliteRootExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { SqliteFencedEffectRepository } from "../../src/infrastructure/sqlite/sqlite-fenced-effect.repository.js";
 import { SqliteExecutionAuditLogRepository } from "../../src/infrastructure/sqlite/sqlite-execution-audit-log.repository.js";
@@ -79,6 +80,7 @@ const SQLITE_STORES: readonly Class[] = [
   SqliteA2ADirectMessageRepository,
   SqliteExecutionHistoryRepository,
   SqliteChildExecutionQueueRepository,
+  SqliteRootExecutionQueueRepository,
   SqliteFencedEffectRepository,
   SqliteExecutionAuditLogRepository,
   SqliteExecutionStreamRepository,

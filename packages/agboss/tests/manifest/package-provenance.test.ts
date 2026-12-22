@@ -83,6 +83,18 @@ describe("the installed packages against the sealed ones", () => {
     },
   );
 
+  it("@agboss/opensearch, the 0.1.4 car (#701), is read offline like any sealed package", () => {
+    const name = "@agboss/opensearch";
+    const sealed = manifestWith({ [name]: entry({ version: "0.1.4" }) });
+    expect(problems(sealed, installed({ [name]: "0.1.4" }))).toEqual([]);
+    expect(problems(sealed, installed({ [name]: "0.1.3" }))).toEqual([
+      `${name} is 0.1.3, the build was attested with 0.1.4`,
+    ]);
+    expect(problems(sealed, installed({}))).toEqual([
+      `${name} is sealed as a dependency of the build and is not installed`,
+    ]);
+  });
+
   it("a manifest that seals none holds nothing to account for", () => {
     expect(problems(manifestWith(null), installed({}))).toEqual([]);
     expect(

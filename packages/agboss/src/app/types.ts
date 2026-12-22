@@ -18,7 +18,6 @@ import type { PauseActor, PauseToolCallSummary } from "../channels/pause-context
 import type { PendingPauseBase } from "../pause/index.js";
 import type { PauseClosedReason, PauseKind, PauseStatus } from "../infrastructure/pause-record.js";
 import type { ExecutionStreamEvent, TraceCallOptions } from "../run/types.js";
-import type { OperatorCommands } from "./watch-types.js";
 import type { Milliseconds } from "../units/index.js";
 import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
@@ -26,9 +25,6 @@ import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.j
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
-import type { BuildCommands } from "./build-types.js";
-import type { HoldCommands } from "./hold-types.js";
-import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -53,6 +49,9 @@ import type {
  * `result.finish`), paused (`result.pending`), stopped (kept as it stood, nothing undone) or
  * cancelled (what it had left undoable was undone). A failure is never a status — the call rejects.
  */
+import type { ExecutionRole } from "./execution-role.js";
+import type { AppCommands } from "./app-commands.js";
+
 export enum ExecutionStatus {
   Finished = "finished",
   Paused = "paused",
@@ -233,8 +232,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown>
-  extends HoldCommands<TApp>, EraseCommands, BuildCommands, OperatorCommands<TApp> {
+export interface App<TApp = unknown> extends AppCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
@@ -243,6 +241,8 @@ export interface App<TApp = unknown>
   readonly models: readonly string[];
   /** The workflow start a plain text goes to (input `WorkflowStartTextDto`), if the graph has one. */
   readonly textStart: Class | undefined;
+  /** Which execution duties this instance runs (#1614, `CreateAppOptions.role`). */
+  readonly role: ExecutionRole;
   /**
    * Runs the workflow from a `@WorkflowStart` class; `input` is typed by the generated
    * `.agboss/types.d.ts` (`agboss check`) and checked against the start's `input` at run time.

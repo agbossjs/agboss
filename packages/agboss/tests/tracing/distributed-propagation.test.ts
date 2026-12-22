@@ -206,8 +206,25 @@ describe("AC1: a queued child continues the launching step's trace and links to 
     expect(origin?.links?.[0]?.attributes?.["agboss.queue.wait_ms"]).toBe(0);
   });
 
-  it("a child re-queued by a resume follows the pause rule: no queued-child parent or link", () => {
-    expect(queuedChildOriginOf(launch, { queuedAt }, queuedAt, true)).toBeUndefined();
+  it("a child re-queued by a resume: the resumed parent's span is its parent, linked to its pause, never to the queue", () => {
+    const pauseLink = {
+      traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+      kind: "pause-resume" as const,
+      attributes: { "agboss.pause.wait_ms": 7 },
+    };
+    const origin = queuedChildOriginOf(launch, { queuedAt }, queuedAt, true, [
+      pauseLink,
+      { ...pauseLink, traceparent: "garbage" },
+    ]);
+
+    expect(origin?.parent).toEqual({ traceparent: PARENT, tracestate: STATE });
+    expect(origin?.links).toEqual([pauseLink]);
+  });
+
+  it("a child re-queued by a resume with no pause link has only its parent", () => {
+    expect(queuedChildOriginOf(launch, { queuedAt }, queuedAt, true)).toEqual({
+      parent: { traceparent: PARENT, tracestate: STATE },
+    });
   });
 
   it("a run queued before #1611 (no traceContext), or with a broken one, has none: N-1 rolling deploy", () => {

@@ -110,6 +110,7 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
       "deleteByResolvedAtBefore",
       "deleteEndedTreeMetadataBefore",
       "deleteExpired",
+      "deleteExpiredBefore",
     ]);
     expect([...found].every((name) => MAINTENANCE_METHODS.test(name))).toBe(true);
   });

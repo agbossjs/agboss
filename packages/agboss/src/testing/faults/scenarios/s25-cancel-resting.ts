@@ -1,8 +1,8 @@
-import { HoldPhase } from "../hold-points.js";
+import { HoldPhase } from "../../holds/hold-points.js";
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
 import { answerOn, pausedOrderOn, pauseStateOn, type PausedOrder } from "./pause-kit.js";
 

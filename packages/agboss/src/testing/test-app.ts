@@ -1,4 +1,6 @@
 import { expectationsProbeOf } from "./test-app-expectations.js";
+import { intakeOf } from "./test-app-intake.js";
+import { ExecutionRole } from "../app/execution-role.js";
 import { simulatesOf } from "./test-app-simulate.js";
 import { rememberExecutionControl } from "../app/execution-control.js";
 import { LeaseGate, rememberLeaseGate } from "./leases.js";
@@ -37,6 +39,9 @@ import { watchOf } from "./test-app-watch.js";
 export interface TestApp extends Pick<
   AnyTenantApp,
   | "execute"
+  | "enqueue"
+  | "enqueueResume"
+  | "role"
   | "simulate"
   | "resume"
   | "setPauseTimeout"
@@ -196,6 +201,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     clock: environment.clock,
     settings: settingsOf(environment),
     ...runsOf(environment, built),
+    ...intakeOf(environment, built),
     ...simulatesOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
@@ -207,6 +213,10 @@ export function createTestApp(environment: TestEnvironment): TestApp {
         await built();
       }),
     ...resolvingOf(readyApp),
+    // the instance's role is its build's (an `instances: [{ role }]` entry goes to the i-th instance built): `All` until it is built
+    get role() {
+      return ready?.app.role ?? ExecutionRole.All;
+    },
     close: async (options) => {
       closed = true;
       if (building !== undefined) await (await building).app.close(options);

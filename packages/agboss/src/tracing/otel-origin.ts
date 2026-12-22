@@ -27,7 +27,7 @@ function remoteSpanContextOf(
 }
 
 /** The links of a span: each of a valid `traceparent`, with its kind and its numbers as attributes. */
-function otelLinksOf(links: readonly AgbossSpanLink[] | undefined): Link[] {
+export function otelLinksOf(links: readonly AgbossSpanLink[] | undefined): Link[] {
   const made: Link[] = [];
   for (const link of links ?? []) {
     const linked = remoteSpanContextOf(link.traceparent, link.tracestate);

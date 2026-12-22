@@ -13,8 +13,8 @@ import {
   OperationHistory,
   OperationPhase,
   type OperationEvent,
-} from "../../../src/testing/faults/operation-history.js";
-import { StoreHoldPoint } from "../../../src/testing/faults/store-points.js";
+} from "../../../src/testing/holds/operation-history.js";
+import { StoreHoldPoint } from "../../../src/testing/holds/store-points.js";
 
 interface Recorded {
   readonly timeScale: number;

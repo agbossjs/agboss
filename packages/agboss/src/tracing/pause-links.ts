@@ -31,7 +31,12 @@ export function resumeOriginOf(
   now: Date,
   given: TraceOrigin | undefined,
 ): TraceOrigin | undefined {
-  const links = pauses.flatMap((pause) => pauseResumeLinkOf(pause, now) ?? []);
+  const resumes = pauses.flatMap((pause) => pauseResumeLinkOf(pause, now) ?? []);
+  // a follow-up of an A2A task: the pausing step is the previous turn's last span too
+  const links =
+    given?.isNextTurn === true
+      ? [...resumes, ...resumes.map((link) => ({ ...link, kind: "a2a-previous-turn" as const }))]
+      : resumes;
   if (links.length === 0) return given;
   return { ...given, links: [...(given?.links ?? []), ...links] };
 }

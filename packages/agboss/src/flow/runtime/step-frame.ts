@@ -110,6 +110,7 @@ export function stepFrameAt(
       ...(run.lease === undefined ? {} : { lease: run.lease }),
       observability: run.observability,
       ...(observer === undefined ? {} : { observer }),
+      ...(run.tracing === undefined ? {} : { tracing: run.tracing }),
       correlationKey: state.piiKey ?? run.correlationKey,
       fingerprintKeys: run.fingerprintKeys,
       // a child execution (#263): its parent's execution and launching step, its item; a root: the

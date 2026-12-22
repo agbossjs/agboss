@@ -79,6 +79,7 @@ describe("guardedFilesOf", () => {
 
     expect(guarded.files).toStrictEqual([
       {
+        isMasked: true,
         content: { ...pdf, filename: "[a.pdf]" },
         pieces: [
           { kind: "text", text: "[H]" },
@@ -101,7 +102,7 @@ describe("guardedFilesOf", () => {
     const guarded = await guardedFilesOf([viewed(text, "T")], room, mask);
 
     expect(guarded.files).toStrictEqual([
-      { content: text, pieces: [{ kind: "text", text: "[T\nhello]" }] },
+      { isMasked: true, content: text, pieces: [{ kind: "text", text: "[T\nhello]" }] },
     ]);
     expect(asked).toStrictEqual([["T\nhello", true]]);
     expect(callers(guarded.usage)).toStrictEqual(["T\nhello"]);
@@ -116,6 +117,7 @@ describe("guardedFilesOf", () => {
 
     expect(guarded.files).toStrictEqual([
       {
+        isMasked: true,
         content: image,
         pieces: [
           { kind: "text", text: "[H]" },
@@ -123,6 +125,7 @@ describe("guardedFilesOf", () => {
         ],
       },
       {
+        isMasked: true,
         content: pdf,
         pieces: [
           { kind: "text", text: "[P]" },
