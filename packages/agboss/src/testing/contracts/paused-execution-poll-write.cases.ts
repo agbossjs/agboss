@@ -76,6 +76,61 @@ export const POLL_WRITE_CASES: readonly ContractCase<Store>[] = [
     },
   },
   {
+    name: "reschedulePoll with a refused candidate appends it deduplicated, newest last and at most 64; none given keeps them; a stale token writes none (#1569)",
+    run: async ({ first, second }: Instances): Promise<void> => {
+      await polled(first, "p1", 5);
+      const refuse = async (at: number, token: string, id?: string): Promise<boolean> => {
+        await claim(first, "p1", at, at + 3, token);
+        return second.reschedulePoll(DEFAULT, "p1", token, {
+          at: minute(at),
+          nextPollAt: minute(at),
+          failures: 0,
+          refusedCandidateId: id,
+        });
+      };
+
+      expect(await refuse(6, "t1", "c-1")).toBe(true);
+      expect(await refuse(7, "t2", "c-2")).toBe(true);
+      expect((await read(first, "p1")).refusedCandidateIds).toEqual(["c-1", "c-2"]);
+      // a repeat moves to the newest place and the list does not grow
+      expect(await refuse(8, "t3", "c-1")).toBe(true);
+      expect((await read(first, "p1")).refusedCandidateIds).toEqual(["c-2", "c-1"]);
+      // none given: they stay
+      expect(await refuse(9, "t4")).toBe(true);
+      expect((await read(first, "p1")).refusedCandidateIds).toEqual(["c-2", "c-1"]);
+      // a stale token writes none
+      await claim(first, "p1", 10, 13, "t5");
+      expect(
+        await second.reschedulePoll(DEFAULT, "p1", "stale", {
+          at: minute(10),
+          nextPollAt: minute(10),
+          failures: 0,
+          refusedCandidateId: "c-9",
+        }),
+      ).toBe(false);
+      expect((await read(first, "p1")).refusedCandidateIds).toEqual(["c-2", "c-1"]);
+      // the 65th evicts the oldest
+      await second.reschedulePoll(DEFAULT, "p1", "t5", {
+        at: minute(10),
+        nextPollAt: minute(10),
+        failures: 0,
+      });
+      for (let n = 0; n < 63; n += 1) {
+        await claim(first, "p1", 10, 13, `x-${String(n)}`);
+        await second.reschedulePoll(DEFAULT, "p1", `x-${String(n)}`, {
+          at: minute(10),
+          nextPollAt: minute(10),
+          failures: 0,
+          refusedCandidateId: `x-${String(n)}`,
+        });
+      }
+      const full = (await read(first, "p1")).refusedCandidateIds ?? [];
+      expect(full).toHaveLength(64);
+      expect(full.at(0)).toBe("c-1");
+      expect(full.at(-1)).toBe("x-62");
+    },
+  },
+  {
     name: "a stalled holder's late write changes nothing once a peer claimed after the claim lapsed",
     run: async ({ first, second }: Instances): Promise<void> => {
       await polled(first, "p1", 5);

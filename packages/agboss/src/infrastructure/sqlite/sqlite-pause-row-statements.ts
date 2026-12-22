@@ -131,6 +131,7 @@ const storedOf = (pause: PauseRecord): string => {
     pollAttempts: pause.pollAttempts,
     pollConsecutiveFailures: pause.pollConsecutiveFailures,
     lastPolledAt: pause.lastPolledAt,
+    refusedCandidateIds: pause.refusedCandidateIds,
   });
 };
 
