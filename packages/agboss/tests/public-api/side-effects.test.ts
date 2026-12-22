@@ -144,8 +144,12 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,920 at #1618, over main's two above (the root loads 1,911 here, main's 1,910 and one more): the cloud auth
  * descriptors — `AwsAuth`, `AzureAuth`, `GcpAuth`, root values by contract, one module of type-only imports; the drivers
  * and the credential sources load on first use. CI counts a few modules more than a local run; the step leaves room.
+ * 1,930 at #1689 (the root loads 1,928 here, main's 1,925 and three more): the fence-row GC's probes — the in-memory
+ * stores' `holdsDataOf` rows (`in-memory-tree-probe`), the local-disk file store's erase and probe (`local-disk-erase`)
+ * and the stores an erasure and the GC both ask (`erasure-stores`), a module each under the line limits; the GC itself
+ * and the probe's aggregation load on first use.
  */
-const MODULE_BUDGET = 1_920;
+const MODULE_BUDGET = 1_930;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

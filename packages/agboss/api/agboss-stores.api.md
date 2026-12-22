@@ -2336,6 +2336,7 @@ export interface OutboundCallKeyOptions extends BusinessKeyOptions {
 
 // @public
 export interface OutboundCallLease {
+    readonly holderInstanceId?: string | undefined;
     // (undocumented)
     readonly leaseExecutionId: string;
     // (undocumented)
