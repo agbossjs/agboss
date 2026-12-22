@@ -1,9 +1,6 @@
 import type { ModelCapabilities } from "./capabilities.js";
 import type { ModelProblem } from "./problems.js";
-import { ModelKind } from "./model-kind.js";
 import type { InputNeed, ModelUse } from "./uses.js";
-
-const DECISION_IMAGES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const problemOf = (
   use: ModelUse,
@@ -30,20 +27,9 @@ export function inputProblems(
 ): readonly ModelProblem[] {
   const { inputs } = capabilities;
   if (inputs === undefined || use.isNeedStrict !== true) return [];
-  return (use.needs ?? []).flatMap((need): ModelProblem[] => {
-    if (!inputs.includes(need.kind))
-      return [
-        problemOf(use, need, where, `takes ${inputs.join(", ") || "nothing"}, not ${need.kind}`),
-      ];
-    // a decision model's image is a png, jpeg or webp (`Decision.image`): a gif is no image to it
-    if (
-      use.purpose === ModelKind.Decisions &&
-      need.kind === "image" &&
-      !DECISION_IMAGES.has(need.mediaType)
-    )
-      return [
-        problemOf(use, need, where, "takes png, jpeg and webp images, not " + need.mediaType),
-      ];
-    return [];
-  });
+  return (use.needs ?? [])
+    .filter((need) => !inputs.includes(need.kind))
+    .map((need) =>
+      problemOf(use, need, where, `takes ${inputs.join(", ") || "nothing"}, not ${need.kind}`),
+    );
 }

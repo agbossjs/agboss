@@ -186,9 +186,10 @@ export function channelPartsOf(
   bundle: WorkflowMeta,
   tools: ToolClasses,
   modules: readonly ProviderModule[] = [],
-): Required<Pick<AssembledWorkflow, "pauseTargets">> {
+): Required<Pick<AssembledWorkflow, "pauseTargets">> & Pick<AssembledWorkflow, "askMissingInput"> {
   const targets = targetClassesOf(tools);
   return {
+    ...(tools.askMissingInput === undefined ? {} : { askMissingInput: tools.askMissingInput }),
     pauseTargets: (services: WorkflowServices) =>
       new Map(
         targets.map((cls) => {

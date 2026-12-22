@@ -70,12 +70,15 @@ checked; here the source is compiled again at every start.
    project's lockfile resolves (`package-lock.json` v2/v3, `pnpm-lock.yaml` v6/v9, Yarn Classic `yarn.lock`; the
    one `agboss build` digests) it fetches npm's attestation from
    `/-/npm/v1/attestations/<name with / as %2F>@<version>` and verifies, in pure JavaScript with
-   `@sigstore/verify` and `@sigstore/tuf` (in `@agboss/cli` only; the trusted root is cached in `.agboss/tuf`, so a
+   `@sigstore/verify` and `@sigstore/tuf` (in `@agboss/cli` only; the trusted root is cached in `<XDG_CACHE_HOME or ~/.cache>/agboss/tuf`, never inside
+   the project under review — a fresh temporary folder when that path falls inside it — so a
    rotation of Fulcio's or Rekor's keys arrives as a TUF update): the DSSE signature, the Fulcio certificate of
    GitHub Actions' issuer, the inclusion in Rekor; then that the statement is SLSA provenance of this package at
    this version, of the very bytes the lockfile's `sha512` integrity pins, built by the release workflow of the
    package's canonical repository (a table built into the CLI: `@agboss/core` and `cli`, `langfuse`, `skills`
-   from `agbossjs/agboss`; `postgres`, `mongodb`, `redis` from their own repositories), the certificate's identity
+   from `agbossjs/agboss`; `postgres`, `mongodb`, `redis`, `mysql`, `github`, `telegram`, `slack` and
+   `opensearch` from their own repositories, each released by its `.github/workflows/release.yml` from tags
+   `<name>-v<semver>`; a package of the scope the table does not name fails closed), the certificate's identity
    being that workflow, the ref a version tag of that package (never a branch), the runner GitHub-hosted and the
    event a push, a release or a dispatch — the last four read from the certificate's Fulcio extensions, never from
    the statement, and refused when missing. A project folder holding two lockfile formats (`npm-shrinkwrap.json`, `package-lock.json`, `pnpm-lock.yaml`,

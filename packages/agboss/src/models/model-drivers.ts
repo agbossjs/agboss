@@ -2,7 +2,6 @@ import { compareNames } from "../llm/canonical-order.js";
 import type { DecisionQuestion } from "../llm/decisions.js";
 import { createJevClient } from "../llm/jev-client.js";
 import type { ModelCapabilities } from "./capabilities.js";
-import type { ModelInputKind } from "./content.js";
 import type { DriverDecisionRequest, ProviderConnection, ProviderHandler } from "./handler.js";
 
 import {
@@ -131,7 +130,8 @@ class DecisionsHandler implements ProviderHandler {
   capabilities(model: string): Promise<ModelCapabilities | undefined> {
     if (this.knownModels !== undefined && !this.knownModels.includes(model))
       return Promise.resolve(undefined);
-    return Promise.resolve({ model, inputs: decisionInputsOf(model) });
+    // the provider decides what a model takes: no input kinds are declared, none is checked at start
+    return Promise.resolve({ model });
   }
 }
 
@@ -141,13 +141,6 @@ function sortedOptions(question: DecisionQuestion): DecisionQuestion {
   const criteria = Object.entries(question.criteria).sort(([a], [b]) => compareNames(a, b));
   return { ...question, criteria: Object.fromEntries(criteria) };
 }
-
-/** Decision models that read images besides text: Luna, pplx-decider, Clef. */
-const IMAGE_DECISION_MODEL =
-  /^(?:openai\/gpt-6-luna-decisions$|perplexity\/pplx-decider|cloudflare\/clef)/;
-
-const decisionInputsOf = (model: string): readonly ModelInputKind[] =>
-  IMAGE_DECISION_MODEL.test(model) ? ["text", "image"] : ["text"];
 
 /**
  * The driver with the keys it was given that its factory does not take recorded on it (bughunt

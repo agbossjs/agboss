@@ -10,6 +10,7 @@ import { ApplicationStoppingError, ExecutionCancelledError } from "../../../src/
 import { ExecutionPausedError } from "../../../src/app/lease-stopped.js";
 import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
 import {
+  failureBeforePauseIn,
   failureBeforePauseOf,
   failureNoted,
   noteNodeFailure,
@@ -131,5 +132,17 @@ describe("#1700 failureNoted: a graph node whose rejection is kept", () => {
       declined,
     );
     expect(failureBeforePauseOf(config, RUN_ID, pause())).toBe(declined);
+  });
+});
+
+describe("#1700 failureBeforePauseIn: a caller that holds the run (a queued child's worker)", () => {
+  it("#1700 the run's failure only when the caller found the pause; none otherwise", () => {
+    const { run, config } = runOf();
+    const declined = new Error("declined");
+    noteNodeFailure(config, RUN_ID, declined);
+
+    expect(failureBeforePauseIn(run, true)).toBe(declined);
+    expect(failureBeforePauseIn(run, false)).toBeUndefined();
+    expect(failureBeforePauseIn({}, true)).toBeUndefined();
   });
 });

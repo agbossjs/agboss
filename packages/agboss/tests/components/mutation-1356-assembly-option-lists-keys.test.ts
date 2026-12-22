@@ -173,6 +173,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "promptVariables",
       "softLimits",
       "holdPolicy",
+      "features",
     ],
     nested: {
       softLimits: {
@@ -494,6 +495,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "anonymisationSecret",
       "compression",
       "additionalDecoders",
+      "unknownCodecWait",
     ],
   },
   DECISIONS_DRIVER_KEYS: {

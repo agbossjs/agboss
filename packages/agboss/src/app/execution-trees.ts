@@ -9,6 +9,7 @@ import { readingGraphOf } from "../run/run-budgets.js";
 import type { Turn } from "../turns/index.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
 import { cancelledPaused } from "./cancel-paused.js";
+import { withdrawnRoot, type QueuedInterruptParts } from "./cancel-queued.js";
 import { endedResultOf } from "./ended-output.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
 import { currentOutputOf } from "./current-output.js";
@@ -30,7 +31,7 @@ import { ExecutionStatus } from "./types.js";
  */
 
 /** What reading and cancelling one tree needs from its workflow's app. */
-export interface ExecutionTreeParts extends CancelParts {
+export interface ExecutionTreeParts extends CancelParts, Pick<QueuedInterruptParts, "rootQueue"> {
   readonly live: LiveRuns;
 }
 
@@ -168,6 +169,9 @@ export async function cancelExecution(
       threadId: request.threadId,
     });
     if (live.abortExecution(tree, request.threadId)) return ExecutionCancelOutcome.Aborted;
+    // a root still in the durable queue (#1614) has run nothing: its row is withdrawn and its record ends cancelled here
+    if (await withdrawnRoot(parts, tree, { ownerId: request.ownerId }))
+      return ExecutionCancelOutcome.Ended;
     const durable = await executionStateOf(parts, request);
     switch (durable.status) {
       case DurableExecutionStatus.Paused: {

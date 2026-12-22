@@ -9,6 +9,7 @@ import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 import { executionRecordBuildCases } from "./execution-record-builds.cases.js";
 import { executionRecordBuildDriftCases } from "./execution-record-build-drift.cases.js";
+import { executionRecordAppendOnceCases } from "./execution-record-append-once.cases.js";
 import { executionRecordBuildStampCases } from "./execution-record-build-stamps.cases.js";
 import { executionRecordIdleSweepCases } from "./execution-record-idle-sweep.cases.js";
 import { executionRecordIdleStarvationCases } from "./execution-record-idle-starvation.cases.js";
@@ -220,6 +221,7 @@ export function executionRecordContract(target: ContractTarget<ExecutionRecordRe
       executionRecordBuildStampCases(),
       executionRecordIdleStarvationCases(),
       executionRecordStatusHistoryCases(),
+      executionRecordAppendOnceCases(),
     ],
     pingOf,
   );

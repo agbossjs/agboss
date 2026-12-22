@@ -241,6 +241,7 @@ export type CardRef<TTarget extends Class> = TTarget | SimulatedCard<InstanceTyp
 
 // @public
 export enum CassetteChange {
+    Feature = "feature",
     Prompt = "prompt",
     Removed = "removed",
     Schema = "schema"
@@ -320,6 +321,9 @@ export interface ChannelSimulatorForOptions {
 }
 
 // @public
+export const CHAOS_ENV_VARIABLE = "AGBOSS_CHAOS";
+
+// @public
 export interface ChatLine {
     // (undocumented)
     readonly role: string;
@@ -391,6 +395,65 @@ export type ComponentRunner<TInstance> = ServiceRunner<TInstance>;
 export type ConcurrencyMode = "sequential" | "real" | "in-order";
 
 // @public
+export type CrashRecoveryCode =
+/** The clean run reached no `Idempotency` seam: nothing would be verified. */
+"chaos.no-idempotency-seams"
+/** A seam's `execute` / `send`, or a `recordSideEffect` key, ran more often than in the clean run. */
+| "chaos.duplicate-side-effect"
+/** An undo action ended twice for one undone step. */
+| "chaos.undo-twice"
+/** The thawed primary was not refused: it went on past the takeover. */
+| "chaos.zombie-not-fenced"
+/** The other instance never took the tree over, or never ended it. */
+| "chaos.tree-unfinished"
+/** The recovered run ended elsewhere, or with another output, than the clean one. */
+| "chaos.output-mismatch"
+/** The primary never reached the seam the scenario held. */
+| "chaos.seam-not-reached";
+
+// @public
+export interface CrashRecoveryContext {
+    readonly app: TestApp;
+    readonly apps: readonly [TestApp, TestApp];
+    readonly clock: VirtualClock;
+    readonly mockAction: WorkflowFixtures["mockAction"];
+    readonly mockMcp: WorkflowFixtures["mockMcp"];
+    readonly mockModel: WorkflowFixtures["mockModel"];
+    readonly mockService: WorkflowFixtures["mockService"];
+    readonly mockTool: WorkflowFixtures["mockTool"];
+    readonly recordSideEffect: (key: string) => void;
+}
+
+// @public
+export interface CrashRecoveryReport {
+    readonly baselineFinish?: string;
+    readonly baselineStatus: ExecutionStatus;
+    readonly discoveredSeams: readonly DiscoveredSeam[];
+    readonly scenarios: readonly SeamFaultReport[];
+    readonly scenariosRun: number;
+}
+
+// @public
+export interface CrashRecoverySite {
+    readonly faultPhase: SeamFaultPhase;
+    readonly seam: DiscoveredSeam;
+}
+
+// @public
+export class CrashRecoveryViolationError extends Error {
+    constructor(options: {
+        readonly code: CrashRecoveryCode;
+        readonly site?: CrashRecoverySite;
+        readonly detail: string;
+        readonly cause?: unknown;
+    });
+    readonly code: CrashRecoveryCode;
+    readonly detail: string;
+    name: string;
+    readonly site: CrashRecoverySite | undefined;
+}
+
+// @public
 export interface DecideDetails {
     readonly cost?: Usd;
 }
@@ -423,7 +486,33 @@ export type DeepPartial<TValue> = TValue extends readonly (infer TElement)[] ? r
 } : TValue;
 
 // @public
+export const DEFAULT_FUZZ_SEED = 10924117;
+
+// @public
 export function deterministicHashVector(dimensions: number): EmbeddingFunction;
+
+// @public
+export interface DiscoveredSeam {
+    readonly kind: "runOnce" | "sendOnce";
+    readonly name: string;
+    readonly occurrence: number;
+}
+
+// @public
+export class DtoFuzzError extends Error {
+    constructor(options: {
+        readonly dto: string;
+        readonly constraint: string;
+        readonly seed: number;
+        readonly cause?: unknown;
+    });
+    static readonly code: "fuzz.dto-unsatisfiable";
+    readonly code: "fuzz.dto-unsatisfiable";
+    readonly constraint: string;
+    readonly dto: string;
+    name: string;
+    readonly seed: number;
+}
 
 // @public
 export interface DtoTestHarness<TDto extends object> {
@@ -481,6 +570,20 @@ export interface ExpectedRequest {
     readonly options?: readonly string[];
     // (undocumented)
     readonly system?: string;
+}
+
+// @public
+export interface ExploredFuzzPath {
+    readonly compensations: readonly FuzzedCompensation[];
+    readonly errorCode?: string;
+    readonly finish?: string;
+    readonly pathIndex: number;
+    readonly seed: number;
+    readonly start: string;
+    readonly status: ExecutionStatus | "failed";
+    readonly traversedEdges: readonly string[];
+    readonly visitedNodes: readonly string[];
+    readonly workflow: string;
 }
 
 // @public
@@ -614,6 +717,42 @@ type FieldPartial<TField> = TField extends undefined ? undefined : TField extend
 export const FULL_GATEWAY_CAPABILITIES: FakeGatewayCapabilities;
 
 // @public
+export const FUZZ_SEED_ENV_VARIABLE = "AGBOSS_FUZZ_SEED";
+
+// @public
+export interface FuzzDtoOptions {
+    readonly count?: number;
+    readonly dtoExamples?: ReadonlyMap<DtoClass, readonly unknown[]>;
+    readonly includeBoundaries?: boolean;
+    readonly maxValidateAttempts?: number;
+    readonly seed?: number;
+}
+
+// @public
+export interface FuzzedCompensation {
+    readonly action: string;
+    readonly compensator: string;
+    readonly reason: CompensationReason;
+    readonly sequence: number;
+}
+
+// @public
+export function fuzzWorkflowPaths<TApplication extends Class>(application: ApplicationClass<TApplication>, options?: FuzzWorkflowPathsOptions): Promise<GraphFuzzReport>;
+
+// @public
+export interface FuzzWorkflowPathsOptions extends FuzzDtoOptions {
+    readonly execution?: Readonly<Record<string, unknown>>;
+    readonly maxLoopVisits?: number;
+    readonly maxPathsPerWorkflow?: number;
+    readonly realComponents?: readonly Class[];
+    readonly requireFullEdgeCoverage?: boolean;
+    readonly services?: readonly ServiceEntry[];
+    readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
+    readonly throwOnViolation?: boolean;
+    readonly workflows?: readonly Class[];
+}
+
+// @public
 export interface GatewayChecklistClock {
     // (undocumented)
     advance(delay: Milliseconds): Promise<unknown>;
@@ -667,6 +806,42 @@ export enum GatewayRequirement {
     KeyRetention = "G3",
     LookupByKey = "G2"
 }
+
+// @public
+export function generateDtoValues<TDto extends DtoClass>(dto: TDto, options?: FuzzDtoOptions): readonly InstanceType<TDto>[];
+
+// @public
+export class GraphFuzzError extends Error {
+    constructor(options: {
+        readonly violations: readonly GraphFuzzViolation[];
+        readonly report: GraphFuzzReport;
+        readonly cause?: unknown;
+    });
+    readonly code: GraphFuzzViolation["code"];
+    name: string;
+    readonly report: GraphFuzzReport;
+    readonly violations: readonly GraphFuzzViolation[];
+}
+
+// @public
+export interface GraphFuzzReport {
+    readonly seed: number;
+    readonly totalPathsRun: number;
+    readonly violations: readonly GraphFuzzViolation[];
+    readonly workflows: readonly WorkflowFuzzReport[];
+}
+
+// @public
+export interface GraphFuzzViolation {
+    readonly code: GraphFuzzViolationCode;
+    readonly message: string;
+    readonly pathIndex?: number;
+    readonly seed: number;
+    readonly workflow: string;
+}
+
+// @public
+export type GraphFuzzViolationCode = "fuzz.compensation-order-violated" | "fuzz.dangling-compensation" | "fuzz.unexpected-runtime-error" | "fuzz.uncovered-edges";
 
 // @public
 export interface GuardrailCallOptions extends UnitCallOptions {
@@ -1043,6 +1218,13 @@ export type RecordedRequestSummary = {
 };
 
 // @public
+export interface RecoveredOutput {
+    readonly finish: string;
+    readonly output: unknown;
+    readonly status: ExecutionStatus;
+}
+
+// @public
 export interface RenderedPrompt {
     readonly instructions: string;
     readonly message: string;
@@ -1180,6 +1362,28 @@ export type ScriptedAnswer = number | string;
 export type ScriptedTurn = ReplyTurn | AnswerTurn | ToolCallTurn | ToolCallsTurn | InvalidToolCallTurn | TruncatedToolCallTurn | InvalidAnswerTurn | RouteTurn | DecideTurn | FailureTurn | StreamTurn | StreamFailureTurn | WaitTurn;
 
 // @public
+export type SeamFaultPhase =
+/** `runOnce`: its effect committed, the step not yet checkpointed. */
+"after-fenced-write-zombie-takeover"
+/** `sendOnce`: the intent recorded (`OutboundSaveIfAbsent`), `send` not yet run. */
+| "after-intent-before-send-takeover"
+/** `sendOnce`: `send` ran, its completion (`OutboundMarkCompleted`) not yet written. */
+| "after-send-before-complete-takeover";
+
+// @public
+export interface SeamFaultReport {
+    readonly executeCallCount: number;
+    readonly faultPhase: SeamFaultPhase;
+    readonly outputMatchesBaseline: boolean;
+    readonly primaryToken: number;
+    readonly reconcileCallCount: number;
+    readonly seam: DiscoveredSeam;
+    readonly sideEffectCounts: Readonly<Record<string, number>>;
+    readonly takeoverToken: number;
+    readonly zombieFenced: boolean;
+}
+
+// @public
 export class SequentialIdGenerator extends IdGenerator {
     newExecutionId(): string;
     newThreadId(): string;
@@ -1283,6 +1487,7 @@ export class StaleCassetteError extends TestFailure {
     // (undocumented)
     readonly code: typeof StaleCassetteError.code;
     readonly component: string;
+    readonly features?: readonly string[];
     readonly file: string;
     // (undocumented)
     name: string;
@@ -1297,6 +1502,7 @@ export interface StaleCassetteErrorOptions {
     readonly changes: readonly CassetteChange[];
     // (undocumented)
     readonly component: string;
+    readonly features?: readonly string[];
     // (undocumented)
     readonly file: string;
 }
@@ -1359,7 +1565,7 @@ export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> 
 }
 
 // @public
-export interface TestApp extends Pick<AnyTenantApp, "execute" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
+export interface TestApp extends Pick<AnyTenantApp, "execute" | "enqueue" | "enqueueResume" | "role" | "simulate" | "resume" | "setPauseTimeout" | "reassignPause" | "close" | "cancel" | "stop" | "pause" | "unpause" | "steer" | "getStatusHistory" | "checkLiveness" | "checkReadiness" | "executionExpectations" | "auditLogOf" | "watchExecution" | "outboundCallsOf" | "pendingOutboundCallsOf" | "listPauses" | "recordFeedback" | "listHeld" | "liftHold" | "cancelHeld" | "eraseData" | "cancelErasure" | "erasureStatus" | "resolve"> {
     // (undocumented)
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
@@ -1490,6 +1696,7 @@ declare namespace TestingTypes {
 export interface TestInstanceOptions {
     readonly clockSkew?: ClockSkew;
     readonly meterProvider?: MeterProvider;
+    readonly role?: ExecutionRole;
 }
 
 // @public
@@ -1819,6 +2026,19 @@ export enum VcrMode {
 }
 
 // @public
+export function verifyCrashRecovery<TApplication extends Class>(application: ApplicationClass<TApplication>, options: VerifyCrashRecoveryOptions): Promise<CrashRecoveryReport>;
+
+// @public
+export interface VerifyCrashRecoveryOptions {
+    readonly allowZeroSeams?: boolean;
+    readonly assertRecovered?: (recovered: RecoveredOutput, context: CrashRecoveryContext) => Promise<void> | void;
+    readonly execute: (context: CrashRecoveryContext) => Promise<ExecutionOutput>;
+    readonly seams?: readonly string[];
+    readonly setup?: (context: CrashRecoveryContext) => Promise<void> | void;
+    readonly testOptions?: Omit<TestWithOptions, "instances">;
+}
+
+// @public
 export class VirtualClock extends Clock {
     constructor(start?: Date, options?: VirtualClockOptions);
     advance(duration: ClockDuration | Milliseconds): Promise<void>;
@@ -1870,6 +2090,16 @@ export interface WorkflowFixtures {
     readonly mockTool: (tool: Class) => ToolScript;
     readonly recoverApp: () => Promise<TestApp>;
     readonly replyToPause: (target: Class, reply: string, options?: EvalPauseOptions) => Promise<ExecutionOutput>;
+}
+
+// @public
+export interface WorkflowFuzzReport {
+    readonly coveredEdges: readonly string[];
+    readonly paths: readonly ExploredFuzzPath[];
+    readonly pathsRun: number;
+    readonly totalEdges: number;
+    readonly uncoveredEdges: readonly string[];
+    readonly workflow: string;
 }
 
 // @public

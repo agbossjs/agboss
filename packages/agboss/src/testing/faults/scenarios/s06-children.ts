@@ -1,12 +1,12 @@
 import { seconds } from "../../../units/index.js";
 import { FaultStepPoint } from "../fixture/pod-link.js";
 import { FaultInvariant } from "../invariants/violations.js";
-import { OperationPhase } from "../operation-history.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import { FaultStoreSabotage } from "../pod-protocol.js";
 import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { heldChildOn, startBatch } from "./batch-kit.js";
 import type { FaultSabotage } from "./sabotages.js";
 import { endedOn, expectThat, heldAt, holdStep, holdStore, release, stoppedAt } from "./kit.js";

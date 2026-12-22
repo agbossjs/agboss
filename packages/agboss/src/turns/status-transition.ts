@@ -10,6 +10,8 @@ import type { TurnStatus } from "./types.js";
 
 /** Where a thread is, as the history names it (what a lease's marks and its record's status make together). */
 export enum ThreadStatus {
+  /** An `app.enqueue`d root waits in the root queue for a worker (#1614): it has not started. */
+  Queued = "queued",
   /** A tree of the thread moves. */
   Running = "running",
   /** It waits for a decision (`@ExternalTask`, `@ToolApproval`: a business pause). */
@@ -38,6 +40,8 @@ export enum ThreadStatus {
 
 /** What made the thread change its status. */
 export enum StatusTrigger {
+  /** `app.enqueue` accepted a root (#1614): the thread's first status, `queued`. */
+  Enqueue = "enqueue",
   /** A new execution began. */
   Start = "start",
   /** The graph asked for a decision (`@ExternalTask`, `@ToolApproval`). */
@@ -151,7 +155,7 @@ function ownTriggerOf(
 
 /**
  * The transition a record's status write makes, from the statuses alone (a command's context
- * overrides the trigger): `undefined` for a status that is no thread status (`queued`, `written`).
+ * overrides the trigger): `undefined` for a status that is no thread status (`written`).
  * An `ExecutionRecordStatus` is accepted as it is: each of its values is a `TurnStatus`.
  */
 export function recordTransitionOf(
@@ -178,10 +182,11 @@ const detailsOf = (context: StatusContext | undefined) => ({
   ...(context?.leaseToken === undefined ? {} : { leaseToken: context.leaseToken }),
 });
 
-/** The thread status each record status makes, and what made it when no command says so (`queued` and `written` make none). */
+/** The thread status each record status makes, and what made it when no command says so (`written` makes none; `queued` is an enqueued root's, #1614). */
 const RECORD_STATUS: Readonly<
   Record<string, { readonly status: ThreadStatus; readonly trigger: StatusTrigger } | undefined>
 > = {
+  queued: { status: ThreadStatus.Queued, trigger: StatusTrigger.Enqueue },
   running: { status: ThreadStatus.Running, trigger: StatusTrigger.Start },
   paused: { status: ThreadStatus.Paused, trigger: StatusTrigger.Ask },
   answered: { status: ThreadStatus.Finished, trigger: StatusTrigger.Finish },

@@ -24,6 +24,8 @@ export default defineConfig({
       "tests/execution-stream/cross-instance-watch.test.ts",
       // #1356: the claim timeout of an OtherWorker child
       "tests/flow/runtime/other-worker.test.ts",
+      // #1700: a queued child whose step failed before its tree's pause ends failed, never parked
+      "tests/app/queued-child-failed-vs-pause.test.ts",
     ],
   },
 });

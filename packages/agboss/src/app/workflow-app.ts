@@ -22,6 +22,7 @@ export type WorkflowApp = Omit<
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "flushLogs"
+  | "role"
   | "simulate"
   | keyof HoldCommands<unknown>
   | keyof EraseCommands

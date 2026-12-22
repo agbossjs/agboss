@@ -1,0 +1,87 @@
+import type { QueuedRootExecution } from "./root-execution-queue.repository.js";
+import { ExecutionRecordStatus } from "./execution-record.repository.js";
+
+/** What `RootExecutionQueueRepository` answers besides the root rows, and how an in-memory queue counts and matches them (#1614). */
+
+/** What `enqueue` answers (#1614): the root queued, the same business key's earlier root, a business key with other input, or an erased tree. */
+export type EnqueueRootOutcome =
+  | { readonly kind: "enqueued"; readonly row: QueuedRootExecution }
+  | { readonly kind: "replayed"; readonly row: QueuedRootExecution }
+  | { readonly kind: "conflict" }
+  | { readonly kind: "erased" };
+
+/** What the root queue holds now (#1614): read once per metrics collection (`agboss.cluster.roots.*`). */
+export interface RootExecutionQueueCounts {
+  /** Roots `Queued`: waiting for a worker to claim them. */
+  readonly queued: number;
+  /** Roots `Running`: claimed by an instance, not yet ended or resting. */
+  readonly running: number;
+  /** `queuedAt` of the longest-waiting `Queued` root; `undefined` when none is queued. */
+  readonly oldestQueuedAt: Date | undefined;
+}
+
+/** One page of the claimed roots (#1614): its rows and where the next page starts, none at the end. */
+export interface RunningRootPage {
+  readonly items: readonly QueuedRootExecution[];
+  readonly nextCursor?: string;
+}
+
+/** The depth of `roots`: what `countByStatus()` answers for these rows. */
+export function rootCountsOf(roots: Iterable<QueuedRootExecution>): RootExecutionQueueCounts {
+  let queued = 0;
+  let running = 0;
+  let oldest: number | undefined;
+  for (const root of roots) {
+    if (root.status === ExecutionRecordStatus.Running) running += 1;
+    if (root.status !== ExecutionRecordStatus.Queued) continue;
+    queued += 1;
+    const at = root.queuedAt.getTime();
+    oldest = oldest === undefined ? at : Math.min(oldest, at);
+  }
+  return { queued, running, oldestQueuedAt: oldest === undefined ? undefined : new Date(oldest) };
+}
+
+/** The order of the claims: the longest waiting first, then by id — the order a store's `ORDER BY queued_at, execution_id` gives. */
+export const rootClaimOrder = (left: QueuedRootExecution, right: QueuedRootExecution): number =>
+  left.queuedAt.getTime() - right.queuedAt.getTime() ||
+  (left.executionId < right.executionId ? -1 : left.executionId > right.executionId ? 1 : 0);
+
+/** Whether the row's business key has run out at `now` (`null` = never). */
+export const isKeyExpired = (root: QueuedRootExecution, now: Date): boolean =>
+  root.idempotencyExpiresAt !== undefined &&
+  root.idempotencyExpiresAt !== null &&
+  root.idempotencyExpiresAt.getTime() <= now.getTime();
+
+/** Whether `stored` is the root a new row with the same business key replays: its key digest is either of the new row's. */
+export const sameKey = (stored: QueuedRootExecution, next: QueuedRootExecution): boolean =>
+  stored.tenantId === next.tenantId &&
+  stored.idempotencyKeyDigest !== undefined &&
+  (stored.idempotencyKeyDigest === next.idempotencyKeyDigest ||
+    stored.idempotencyKeyDigest === next.previousKeyDigest);
+
+/** Whether `stored` was queued for the very input of `next`: its fingerprint is either of the new row's. */
+export const sameFingerprint = (stored: QueuedRootExecution, next: QueuedRootExecution): boolean =>
+  stored.fingerprint !== undefined &&
+  (stored.fingerprint === next.fingerprint || stored.fingerprint === next.previousFingerprint);
+
+/** The row as the instance `instanceId` claimed it at `at`: `Running`, with who claimed it and when. */
+export const claimedRoot = (
+  root: QueuedRootExecution,
+  instanceId: string,
+  at: Date,
+): QueuedRootExecution => ({
+  ...root,
+  status: ExecutionRecordStatus.Running,
+  instanceId,
+  claimedAt: at,
+});
+
+/** The row as a business key's digests and fingerprints leave it once it ran out: no key, a row that replays nothing. */
+export const withoutKey = (root: QueuedRootExecution): QueuedRootExecution => ({
+  ...root,
+  idempotencyKeyDigest: undefined,
+  previousKeyDigest: undefined,
+  fingerprint: undefined,
+  previousFingerprint: undefined,
+  idempotencyExpiresAt: undefined,
+});

@@ -6,8 +6,8 @@
 import { afterEach, beforeEach, describe, expect } from "vitest";
 import { STORE_CALL_BOUND } from "../../src/app/lease-fence.js";
 import { testWith } from "../../src/testing/index.js";
-import { HoldPhase, processHoldPoints } from "../../src/testing/faults/hold-points.js";
-import { StoreHoldPoint } from "../../src/testing/faults/store-points.js";
+import { HoldPhase, processHoldPoints } from "../../src/testing/holds/hold-points.js";
+import { StoreHoldPoint } from "../../src/testing/holds/store-points.js";
 import { execute } from "../helpers/flow.js";
 import { passLive } from "../helpers/live-time.js";
 import { logged, resetLogged } from "../helpers/log.js";

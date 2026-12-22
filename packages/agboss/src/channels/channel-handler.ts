@@ -61,6 +61,10 @@ export interface ChannelPollAsk<TTarget> {
   readonly attempt: number;
   /** When the last poll ended; absent before the first. */
   readonly lastPolledAt?: Date;
+  /** Candidate ids of earlier polls of this pause that the core refused, oldest first, at most 64 (#1569); empty when none. */
+  readonly refusedCandidateIds: readonly string[];
+  /** Convenience: the newest of `refusedCandidateIds`; absent when none was refused yet (#1569). */
+  readonly lastRefusedCandidateId?: string;
   /** Aborted when the call's `timeout` passes or the instance stops. */
   readonly signal: AbortSignal;
 }

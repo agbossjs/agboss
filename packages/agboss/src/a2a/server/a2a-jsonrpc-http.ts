@@ -46,6 +46,7 @@ import {
 const HTTP_NOT_FOUND = 404;
 
 const TRACEPARENT_HEADER = "traceparent";
+const TRACESTATE_HEADER = "tracestate";
 
 /** What the binding serves with. */
 export interface A2AHttpBinding {
@@ -53,6 +54,8 @@ export interface A2AHttpBinding {
   readonly handler: A2ARequestHandler;
   /** Absent: only signed mesh peers call (`a2aHttpListener` checked it may be). */
   readonly authenticator?: HttpAuthenticatorHandler;
+  /** The listener's `trustIncomingTraceContext` (#1611). */
+  readonly trustIncomingTraceContext?: boolean | undefined;
   /** The `@A2AEndpoint` it serves: what a peer's `allowEndpoints` is matched against. */
   readonly endpoint: Class;
   /** The origin the listener is reached at (`publicUrl`): a peer's signature must be made for it. */
@@ -187,7 +190,10 @@ async function serveAdmitted(binding: A2AHttpBinding, rpc: AdmittedRpc): Promise
       : await externalCallerOf({ ...binding, log }, request);
   if (!gate.isAdmitted) return;
   if (res.destroyed) closed.abort();
-  const mesh = requestMeshOf(verdict, gate.caller.peer, headerOf(req, TRACEPARENT_HEADER));
+  const mesh = requestMeshOf(verdict, gate.caller.peer, headerOf(req, TRACEPARENT_HEADER), {
+    tracestate: headerOf(req, TRACESTATE_HEADER),
+    trustIncoming: binding.trustIncomingTraceContext,
+  });
   const context = contextOf(req, closed.signal, gate.caller, admitted, mesh);
   const answer = await rpc.transport.handle(body as Record<string, unknown>, context);
   const headers = extensionHeadersOf(context);

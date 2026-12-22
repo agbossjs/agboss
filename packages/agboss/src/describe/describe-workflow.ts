@@ -1,4 +1,5 @@
 import { ComponentKind } from "../flow/runtime/records.js";
+import { holdAskLine } from "./hold-ask.js";
 import { embeddingText, retrievalText } from "./rag-text.js";
 import { resolveTools, type AssembledWorkflow, type WorkflowServices } from "../workflow.js";
 import type { Thinking } from "../config/types.js";
@@ -90,6 +91,8 @@ function flowSection(bundle: AssembledWorkflow): string[] {
     ...routerLines(bundle),
     ...compensationLines(bundle),
     ...effectLines(bundle.graph),
+    // a workflow whose policy says nothing of the ask prints nothing: it is off, as before #1571
+    ...(bundle.askMissingInput === undefined ? [] : [holdAskLine(bundle.askMissingInput)]),
   ];
 }
 

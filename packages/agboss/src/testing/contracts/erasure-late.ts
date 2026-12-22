@@ -10,7 +10,7 @@ import { CanaryLedger, type ErasureStores, type Subject } from "./erasure-data.j
 import { keyOf } from "./fenced-effect-data.js";
 import { recordOf } from "./execution-history-data.js";
 import { pauseOf } from "./paused-execution-data.js";
-import { queuedChild } from "./queued-child.js";
+import { QUEUE_LATE_WRITERS } from "./erasure-late-queues.js";
 
 /**
  * The writers of the erasure contract's fault cases (#1472, #1453 decisions 25 and 46): an instance frozen inside a write of
@@ -191,18 +191,7 @@ export const LATE_WRITERS: readonly LateWriter[] = [
         input: { text: w.ledger.of(w.subject, "pausedExecutions.pause") },
       }) ?? Promise.resolve(),
   },
-  {
-    name: "a queued child",
-    run: (w) =>
-      w.stores.childQueue?.saveIfAbsent(
-        queuedChild("child-late", {
-          tenantId: w.subject.tenantId,
-          rootExecutionId: w.subject.rootExecutionId,
-          parentExecutionId: w.subject.rootExecutionId,
-          run: JSON.stringify({ input: w.ledger.of(w.subject, "childQueue.run") }),
-        }),
-      ) ?? Promise.resolve(),
-  },
+  ...QUEUE_LATE_WRITERS,
   {
     name: "a key of the tree's shared state",
     run: (w) =>

@@ -1,7 +1,7 @@
-import type { HeldOperation, HoldRequest } from "./hold-points.js";
-import type { OperationEvent } from "./operation-history.js";
+import type { HeldOperation, HoldRequest } from "../holds/hold-points.js";
+import type { OperationEvent } from "../holds/operation-history.js";
 import type { FaultRunOrder } from "./facts.js";
-import type { StoreOutageMode } from "./store-outage.js";
+import type { StoreOutageMode } from "../holds/store-outage.js";
 
 /**
  * The control channel between a fault test and its pods (#484): Node's IPC channel of each child

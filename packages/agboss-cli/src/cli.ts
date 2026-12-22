@@ -5,7 +5,9 @@ import { type CommandContext, type CommandHandler } from "./cli/context.js";
 import { KeptText } from "./cli/kept-text.js";
 import { dryRunOptionsOf } from "./cli/run-dry-run.js";
 import { runContextOf } from "./cli/run-context.js";
-import { builtForPlan, runPlanOf, runPlanned } from "./cli/run-execute.js";
+import { builtForPlan } from "./cli/run-built.js";
+import { runPlanOf, runPlanned } from "./cli/run-execute.js";
+import { assertEnqueueStarts, ENQUEUE_ROLE, enqueueStart, isEnqueue } from "./cli/run-enqueue.js";
 import { pauseResumeCallOf } from "./cli/run-pause.js";
 
 /** The reply streams to stdout (stderr under --json); tool use and the summary go to stderr. */
@@ -30,15 +32,27 @@ function streamTo(context: CommandContext, kept: KeptText): (event: ExecutionStr
 
 /**
  * `agboss run` (#268 AC3, #998 PR 2 AC2): starts an execution of `--start` or resumes a pending
- * pause with `--pause <pauseId> (--decision <json> | --reply <text>)`.
+ * pause with `--pause <pauseId> (--decision <json> | --reply <text>)`; with `--enqueue` (#1614) the start is queued for
+ * a worker and the command answers at once with its ids.
  */
 export const handle: CommandHandler = async (context) => {
   const dryRun = dryRunOptionsOf(context);
   const runCtx = runContextOf(context);
+  assertEnqueueStarts(context);
   const plan = await runPlanOf(context, pauseResumeCallOf(context, runCtx));
-  const { built, verifyState, releaseState } = await builtForPlan(context, plan);
+  const enqueues = isEnqueue(context);
+  const { built, verifyState, releaseState } = await builtForPlan(
+    context,
+    plan,
+    enqueues ? ENQUEUE_ROLE : undefined,
+  );
   const { app } = built;
   try {
+    if (enqueues && plan.kind === "start") {
+      const queued = await enqueueStart(context, app, plan.start, plan.input, runCtx);
+      verifyState();
+      return { result: queued, warnings: app.warnings };
+    }
     const kept = new KeptText();
     const result = await runPlanned(
       context,

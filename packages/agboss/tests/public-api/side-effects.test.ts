@@ -134,8 +134,23 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,900 at #1613 (the root loads 1,875): the execution stream — its store contract and in-memory default, the reader, the
  * recorder, masker and observer, the retentions and the wire helpers, modules of their own under the line limits (the SQLite
  * store, the SSE writers, the CLI's reader and the inspector load on first use or live in the CLI).
+ * 1,910 at #1611 (the root loads 1,902): the spans and links of a pass — the trace a pass runs in, the link to the span a
+ * lost pass got to and the next turn's link to the previous one, a module each under the line limits.
+ * 1,910 at #1703 (the root loads 1,902): the decision models' media — `Decision.audio` / `.video` / `.file` and their
+ * parts (a root value by contract), the media guard of a decision's PII reading and the audit of what was sent, a module
+ * each under the line limits.
+ * 1,920 with #1611 and #1703 both in main (the root loads 1,911): each line above was measured on its own branch; together
+ * they load the modules of both, nothing new.
+ * 1,920 at #1618, over main's two above (the root loads 1,911 here, main's 1,910 and one more): the cloud auth
+ * descriptors — `AwsAuth`, `AzureAuth`, `GcpAuth`, root values by contract, one module of type-only imports; the drivers
+ * and the credential sources load on first use. CI counts a few modules more than a local run; the step leaves room.
+ * 1,930 with #1703's feature sets, #1569, #1689's observability summary and #1623 in main together (CI counts 1,925):
+ * each merged under 1,920 on its own branch; together they load the modules of all four, nothing else.
+ * 1,940 at #1571 (CI counts 1,933): the ask of a missing required input — its pause, epoch, answer and visit, the
+ * hold policy's ask rules and its describe line, a module each under the line limits; and the visit's reported write,
+ * split out of `visit.ts` for its line limit.
  */
-const MODULE_BUDGET = 1_900;
+const MODULE_BUDGET = 1_940;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
@@ -173,6 +188,22 @@ describe("the root entry has no side effects (#195)", () => {
     expect(root.loaded.length).toBeLessThan(MODULE_BUDGET);
     expect(root.loaded.filter((url) => CLI_ONLY.test(url))).toEqual([]);
     expect(root.loaded.filter((url) => url.endsWith("/dist/internal.js"))).toEqual([]);
+  });
+
+  it("#1618: loads the cloud auth descriptors only — no signer, no credential chain, no token source, no Bedrock or Azure wire", async () => {
+    const root = await importInFreshProcess(fileURLToPath(new URL("index.js", dist)));
+
+    const cloud = root.loaded.filter((url) =>
+      /\/dist\/(?:cloud|models\/(?:bedrock|azure))\//.test(url),
+    );
+    expect(cloud.map((url) => url.split("/dist/")[1])).toEqual(
+      expect.not.arrayContaining([
+        expect.stringMatching(
+          /aws-sigv4|aws-credentials|aws-event-stream|azure-entra|gcp-auth|-handler|-chat-model|-transport|-wire|-embeddings\.js/,
+        ),
+      ]),
+    );
+    expect(root.reads).toEqual([]);
   });
 
   it("the probe sees modules and env reads: agboss/mcp loads the MCP SDK", async () => {

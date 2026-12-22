@@ -152,7 +152,7 @@ export interface A2AAgentSkill {
 }
 
 // @public
-export type A2AApp = Pick<AnyTenantApp, "execute" | "resume" | "cancel" | "resolve">;
+export type A2AApp = Pick<AnyTenantApp, "execute" | "resume" | "cancel" | "resolve"> & Partial<Pick<AnyTenantApp, "role" | "enqueue" | "enqueueResume">>;
 
 // @public
 export interface A2AArtifact {
@@ -461,6 +461,7 @@ export interface A2AHttpListenerOptions {
     readonly maxBodySize?: Bytes;
     readonly onError?: (error: unknown, req: IncomingMessage) => void;
     readonly publicUrl: string | (() => string);
+    readonly trustIncomingTraceContext?: boolean;
 }
 
 // @public

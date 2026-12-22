@@ -18,7 +18,7 @@ import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execu
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { testWith } from "../../src/testing/index.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { processHoldPoints } from "../../src/testing/faults/hold-points.js";
+import { processHoldPoints } from "../../src/testing/holds/hold-points.js";
 import { seconds } from "../../src/units/index.js";
 import { logged } from "../helpers/log.js";
 import { execute } from "../helpers/flow.js";

@@ -22,7 +22,11 @@ import type { ModelProviderType } from "../models/model-provider.decorator.js";
 import type { Class } from "../components/injection.js";
 import type { AssembledReplyInterpreter } from "../channels/discovery.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
+import type { FeatureSet } from "../llm/features/feature-set.js";
 import type { ExecutionOrigin } from "../mesh/mesh-envelope.js";
+import type { TakeoverFacts } from "../tracing/takeover-link.js";
+import type { TraceOrigin } from "../tracing/trace-origin.js";
+export type { TraceCallOptions } from "../tracing/trace-origin.js";
 
 /** Graph dependencies plus the application's budgets and the Turn store. */
 export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TName> {
@@ -51,6 +55,8 @@ export interface AgentExecutionDeps<TName extends string> extends GraphDeps<TNam
   readonly streamRecording?: StreamRecording | undefined;
   /** Its reply interpreters (#267): a model one's rendered instructions are part of its prompt version (#1347c). */
   readonly replyInterpreters?: readonly AssembledReplyInterpreter[] | undefined;
+  /** Its `@Workflow({ features })` sets (#1703): their versions are part of its prompt version. */
+  readonly featureSets?: readonly FeatureSet[] | undefined;
   /** Its model rerankers' prompts, as assembly read them: part of its prompt version (#1347). */
   readonly rerankers?: readonly { readonly name: string; readonly prompt?: string }[] | undefined;
 }
@@ -127,6 +133,11 @@ export type ExecutionStreamEvent =
 export interface AgentExecutionOptions {
   /** The execution's id, made once by the app (its observer events use it too); default: a new one. */
   readonly executionId?: string;
+  /**
+   * The id of the root's record a worker already moved `queued → running` (#1614): the run keeps it instead of appending a
+   * second one — its steps, its end and its failure complete this record.
+   */
+  readonly queuedTurn?: string | undefined;
   /** Id of the Turn this run replays (eval). */
   readonly replayOf?: string;
   /** Aborts the run (graph and in-flight model calls), e.g. when the user presses Esc. */
@@ -143,6 +154,10 @@ export interface AgentExecutionOptions {
   readonly contexts?: ExecutionContextValues | undefined;
   /** Extra LangGraph `configurable` keys for the run's nodes (the framework's own keys win). */
   readonly configurable?: Readonly<Record<string, unknown>> | undefined;
+  /** Where this pass's trace begins (#1611): its remote parent and its span links; none: a trace of its own. */
+  readonly traceOrigin?: TraceOrigin | undefined;
+  /** Why and how this pass took the execution over (#1611): what its `lease-takeover` link says. */
+  readonly takeover?: TakeoverFacts | undefined;
 }
 
 /** What the execution kept of its data when it stopped (the record, #270 AC16). */

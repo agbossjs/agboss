@@ -3,6 +3,7 @@ import type { GuardrailSide } from "../../components/policy-decorators.js";
 import type { JudgeMetrics } from "../../components/judge-decorators.js";
 import { CostReport, type UsageRecord } from "../../finops/usage.js";
 import { versionOf } from "../../turns/index.js";
+import type { DecisionRecord } from "../../finops/feature-answer.js";
 import type { StepRecord } from "../context/execution-context.js";
 import { bareRecordOf, ComponentKind, type ComponentRecord } from "./records.js";
 
@@ -11,6 +12,18 @@ import { bareRecordOf, ComponentKind, type ComponentRecord } from "./records.js"
  * ended — which step it was, a hash of what it read, what its judges and guardrails decided, what it
  * spent and when — `result.record.steps`, masked like the rest of the record.
  */
+
+/**
+ * A media part sent unmasked to a decision model under PII policies (#1703): its media type, the model
+ * and the cost caller. Never its bytes or its file name.
+ */
+export interface MediaSentRecord {
+  readonly mediaType: string;
+  readonly model: string;
+  /** The provider's `name` that was sent it; absent when the call did not go through a provider chain. */
+  readonly provider?: string;
+  readonly caller: string;
+}
 
 /** One judge's verdict on one reply of an agent's visit. */
 export interface JudgeVerdictRecord {
@@ -21,6 +34,10 @@ export interface JudgeVerdictRecord {
   /** Why it failed the reply; `undefined` when it passed. */
   readonly reason?: string;
   readonly metrics?: JudgeMetrics;
+  /** The judge's call failed after its media was sent: no verdict was given, `passed` and `reason` only say so (#1703). */
+  readonly isCallFailure?: true;
+  /** The media parts its decision calls sent unmasked under PII policies (audit); absent when none. */
+  readonly media?: readonly MediaSentRecord[];
 }
 
 /** One guardrail's decision on what a model of the visit read or answered. */
@@ -28,20 +45,44 @@ export interface GuardrailDecisionRecord {
   readonly guardrail: ComponentRecord;
   readonly side: GuardrailSide;
   readonly isBlocked: boolean;
-  /** P(yes) of its question; a code guardrail's is 0 for a pass, 1 for a block. */
-  readonly probability: number;
+  /** P(yes) of its question; a code guardrail's is 0 for a pass, 1 for a block. Absent when the call failed: no answer was given. */
+  readonly probability?: number;
+  /** The guardrail's model call failed after its media was sent (it blocked, closed): no decision was made (#1703). */
+  readonly isCallFailure?: true;
+  /** The media parts its decision call sent to a model (audit, #1703); absent when none. */
+  readonly media?: readonly MediaSentRecord[];
 }
 
 /** A guardrail's outcome as the step's record keeps it. */
 export const guardrailDecisionOf = (
   name: string,
   side: GuardrailSide,
-  outcome: { readonly isBlocked: boolean; readonly probability: number },
+  outcome: {
+    readonly isBlocked: boolean;
+    readonly probability: number;
+    readonly media?: readonly MediaSentRecord[];
+  },
 ): GuardrailDecisionRecord => ({
   guardrail: bareRecordOf(name, ComponentKind.Guardrail),
   side,
   isBlocked: outcome.isBlocked,
   probability: outcome.probability,
+  ...(outcome.media === undefined || outcome.media.length === 0
+    ? {}
+    : { media: [...outcome.media] }),
+});
+
+/** A model guardrail's call that failed after its media was sent: it blocks, fail closed, but gave no answer. */
+export const failedGuardrailCallOf = (
+  name: string,
+  side: GuardrailSide,
+  media: readonly MediaSentRecord[],
+): GuardrailDecisionRecord => ({
+  guardrail: bareRecordOf(name, ComponentKind.Guardrail),
+  side,
+  isBlocked: true,
+  isCallFailure: true,
+  media: [...media],
 });
 
 /** One visit of a node, as the execution record keeps it. */
@@ -61,6 +102,12 @@ export interface ExecutionStepRecord {
    * hash, a route and a variant are component and class names. What the Mesh Hub's radar counts.
    */
   readonly decision?: string;
+  /**
+   * Each `decide` call of the visit over a feature set (#1703), in call order: the set, its version, the model and
+   * every feature's answer with the feature's version. Absent when the visit asked none; it lives in the step's blob,
+   * so compaction and erasure cover it. Never a cost: `spend` is money only.
+   */
+  readonly decisions?: readonly DecisionRecord[];
   /** Its agent's judges' verdicts, in the order they judged; empty for any other step. */
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   /** Its guardrails' decisions, in the order they decided. */
@@ -90,6 +137,16 @@ export interface VisitedStep {
   readonly isReplayed?: true | undefined;
 }
 
+/** The visit's `decisions` (#1703): one per `decide` call over a feature set, none for a visit that asked none. */
+const decisionsPartOf = (
+  usage: readonly UsageRecord[],
+): { readonly decisions?: DecisionRecord[] } => {
+  const decisions = usage.flatMap((record) =>
+    record.decision === undefined ? [] : [record.decision],
+  );
+  return decisions.length === 0 ? {} : { decisions };
+};
+
 /** The record of one visit. */
 export const executionStepRecordOf = (visited: VisitedStep): ExecutionStepRecord => ({
   step: visited.step,
@@ -97,6 +154,7 @@ export const executionStepRecordOf = (visited: VisitedStep): ExecutionStepRecord
   ...(visited.decision === undefined ? {} : { decision: visited.decision }),
   judgeVerdicts: [...(visited.judgeVerdicts ?? [])],
   guardrailDecisions: [...(visited.guardrailDecisions ?? [])],
+  ...decisionsPartOf(visited.usage),
   spend: CostReport.fromUsage(visited.usage),
   startedAt: visited.startedAt.toISOString(),
   endedAt: visited.endedAt.toISOString(),

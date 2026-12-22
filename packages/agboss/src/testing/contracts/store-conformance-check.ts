@@ -193,6 +193,7 @@ export const CONTRACTS: readonly string[] = [
   "a2aTask",
   "checkpointSaver",
   "childExecutionQueue",
+  "rootExecutionQueue",
   "costLedger",
   "executionHistory",
   "executionLease",

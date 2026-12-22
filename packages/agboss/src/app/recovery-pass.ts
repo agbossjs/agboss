@@ -18,6 +18,9 @@ import { ExecutionRecordStatus } from "../infrastructure/execution-record.reposi
 import { readingGraphOf } from "../run/run-budgets.js";
 import { waitingInterruptsOf } from "../run/waiting-pauses.js";
 import { callWithLostPasses, treeResumeNow } from "./tree-resume.js";
+import type { TakeoverFacts } from "../tracing/takeover-link.js";
+import { resumeOriginOf } from "../tracing/pause-links.js";
+import { systemClock } from "../infrastructure/clock.js";
 
 /** How recovery continues an interrupted tree: the pass, and the answers it takes (if any). */
 export interface RecoveryPass {
@@ -34,6 +37,7 @@ export async function recoveryPassOf(
   parts: Pick<TreeMoveParts, "deps" | "paused" | "auditLog">,
   interrupted: InterruptedRun,
   given: TreeCall,
+  takeover?: TakeoverFacts,
 ): Promise<RecoveryPass | undefined> {
   const { deps, paused } = parts;
   if (await recordEndedOf(deps.turns, interrupted.turnId)()) return undefined;
@@ -42,10 +46,11 @@ export async function recoveryPassOf(
   const stored = await paused.find(interrupted);
   const resume = await treeResumeNow(deps, interrupted);
   if (resume !== undefined && stored?.run.runId === interrupted.runId) {
-    return { resume, pass: resumePassOf(stored, resume, call) };
+    return { resume, pass: resumePassOf(stored, resume, call, nowOf(deps)) };
   }
   return {
-    pass: (moving, signal) => continueAgent(interrupted, moving, runOptionsOf(call, signal)),
+    pass: (moving, signal) =>
+      continueAgent(interrupted, moving, { ...runOptionsOf(call, signal), takeover }),
   };
 }
 
@@ -81,9 +86,19 @@ export const recordEndedOf =
 
 /** The pass that continues a paused tree with the answers of its pauses. */
 export const resumePassOf =
-  (stored: PausedExecution, resume: TreeResume, call: TreeCall): TreePass =>
-  (moving, signal) =>
-    resumeAgent(stored.run, resume, moving, runOptionsOf(call, signal));
+  (stored: PausedExecution, resume: TreeResume, call: TreeCall, now: () => Date): TreePass =>
+  (moving, signal) => {
+    const options = runOptionsOf(call, signal);
+    // a trace of its own, linked to the steps that paused (#1611)
+    const traceOrigin = resumeOriginOf(resume.taken, now(), options.traceOrigin);
+    return resumeAgent(stored.run, resume, moving, { ...options, traceOrigin });
+  };
+
+/** The business time of the application: what a pause's wait is counted on (#1611). */
+const nowOf =
+  (deps: Pick<TreeMoveParts["deps"], "businessClock" | "clock">): (() => Date) =>
+  () =>
+    (deps.businessClock ?? deps.clock ?? systemClock).now();
 
 /** How many calls of this instance move each root now (a count: two resumes may wait at once). */
 export class RootCalls {
@@ -149,7 +164,10 @@ export async function answeredPassOf(
   const answered = await answeredRunOf(parts, state, passed);
   if (answered === undefined) return undefined;
   if (isMarking) await markedRunning(parts.deps, answered.stored);
-  return { resume: answered.resume, pass: resumePassOf(answered.stored, answered.resume, call) };
+  return {
+    resume: answered.resume,
+    pass: resumePassOf(answered.stored, answered.resume, call, nowOf(parts.deps)),
+  };
 }
 
 /**

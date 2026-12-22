@@ -7,7 +7,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recordA2ACalls } from "../../../src/a2a/client/a2a-call-record.js";
 import { a2aClientServicesOf } from "../../../src/a2a/client/a2a-client-services.js";
+import { DryRunScope, inDryRun, resolvedDryRun } from "../../../src/app/dry-run-scope.js";
 import { ExecutionLeaseLostError } from "../../../src/app/lease-lost.js";
+import { Text } from "../../../src/dto/index.js";
 import { A2AError } from "../../../src/core/error-families/remote-errors.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { ExecutionCancelledError } from "../../../src/core/errors.js";
@@ -202,5 +204,109 @@ describe("#1586: how a call ends", () => {
     await expect(client.getTask("t")).resolves.toEqual({ ok: true });
 
     expect(records).toEqual([]);
+  });
+});
+
+class AnswerDto {
+  @Text({ prompt: "the answer" })
+  answer!: string;
+}
+
+/** A typed client: its contract names the output a dry run answers `execute` with (#1708). */
+class Typed extends StandIn {
+  contract: { readonly output?: unknown } | undefined = { output: AnswerDto };
+}
+
+describe("#1708: a typed execute in a dry run is answered, not made, and never recorded", () => {
+  const dryRun = (options: Parameters<typeof resolvedDryRun>[0] = {}) =>
+    new DryRunScope({}, resolvedDryRun(options), undefined, () => NOW);
+
+  /** A client whose real call is a spy: a call that reaches it was made. */
+  const spied = (client: StandIn) => {
+    const made = vi.fn(() => Promise.resolve({ answer: "real" }));
+    client.next = made;
+    return made;
+  };
+
+  it("answers execute from the contract's output, calls nothing and records nothing", async () => {
+    inStep();
+    const client = new Typed();
+    const made = spied(client);
+
+    const answered = await inDryRun(dryRun(), () => client.execute({ q: 1 }));
+
+    expect(answered).toMatchObject({ answer: expect.any(String) as unknown });
+    expect(answered).not.toEqual({ answer: "real" });
+    expect(made).not.toHaveBeenCalled();
+    expect(records).toEqual([]);
+  });
+
+  it("a mock answers it first, and still nothing is called or recorded", async () => {
+    inStep();
+    const client = new Typed();
+    const made = spied(client);
+
+    const answered = await inDryRun(dryRun({ mocks: { a2a: { Typed: { answer: "mock" } } } }), () =>
+      client.execute({ q: 1 }),
+    );
+
+    expect(answered).toEqual({ answer: "mock" });
+    expect(made).not.toHaveBeenCalled();
+    expect(records).toEqual([]);
+  });
+
+  it("any other method of the client is made and recorded as ever", async () => {
+    inStep();
+    const client = new Typed();
+    const made = spied(client);
+
+    const answered = await inDryRun(dryRun(), () => client.send({ text: "hi" }));
+
+    expect(answered).toEqual({ answer: "real" });
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ operation: A2ACallOperation.Send });
+  });
+
+  it("execute outside a dry run is made and recorded", async () => {
+    inStep();
+    const client = new Typed();
+    const made = spied(client);
+
+    const answered = await client.execute({ q: 1 });
+
+    expect(answered).toEqual({ answer: "real" });
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(records).toMatchObject([{ operation: A2ACallOperation.Execute }]);
+  });
+
+  it("a client with no contract, or a contract with no output, is made and recorded", async () => {
+    inStep();
+    for (const contract of [undefined, {}]) {
+      records.length = 0;
+      const client = new Typed();
+      client.contract = contract;
+      const made = spied(client);
+
+      const answered = await inDryRun(dryRun(), () => client.execute({ q: 1 }));
+
+      expect(answered).toEqual({ answer: "real" });
+      expect(made).toHaveBeenCalledTimes(1);
+      expect(records).toHaveLength(1);
+    }
+  });
+
+  it("under onUnstubbedWrite fail the call is not answered: it is made where it would reach the wire", async () => {
+    inStep();
+    const client = new Typed();
+    const made = spied(client);
+
+    const answered = await inDryRun(dryRun({ onUnstubbedWrite: "fail" }), () =>
+      client.execute({ q: 1 }),
+    );
+
+    expect(answered).toEqual({ answer: "real" });
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(records).toHaveLength(1);
   });
 });

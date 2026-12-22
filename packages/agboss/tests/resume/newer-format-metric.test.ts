@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { builtApplicationOf } from "../../src/application/create-app.js";
 import { TEST_IDEMPOTENCY_KEYS } from "../../src/application/idempotency-key.js";
@@ -35,7 +36,13 @@ async function deploy(options: OfferOptions = {}, meter = instanceMeter()) {
   pods += 1;
   const built = await builtApplicationOf(
     offer.app,
-    { processEnv: {}, gateway: createScriptedGateway(book), meterProvider: meter.provider },
+    {
+      processEnv: {},
+      gateway: createScriptedGateway(book),
+      meterProvider: meter.provider,
+      // no background claimer: the count is of the answers asked, not of the queues' own looks at a newer snapshot (#1614)
+      role: ExecutionRole.Api,
+    },
     {
       database,
       quiet: true,

@@ -52,3 +52,22 @@ model against real data and stopped at the first write.
 - A step that reaches a write only through a service with no declared effect (`[effect.service-undeclared]` forbids it)
   would run live: declare every service.
 - A refused seam is a refusal of the run, never a silent live call; making a seam answerable is a change of the list.
+
+## Amendment (#1708): MCP and A2A answers are synthesized
+
+`mcp.call` moves from `refused` to `intercepted`, and `a2a.call` joins it. With no mock:
+
+- an MCP facade tool is answered by a value made from the tool's `outputSchema` as `tools/list` gave it, an A2A
+  `execute` of a peer — one that reads as one that writes: reads are not made live — by a value of the contract's `output` DTO — read or write alike, because neither
+  carries an effect class. The server's `tools/call` and the peer's `message/send` / `message/stream` are never made;
+  discovery (`initialize`, `tools/list`, the agent card) is metadata and may go live.
+- The value is deterministic (`default`, `examples[0]`, `const`, `enum[0]`, the smallest value meeting the limits;
+  `date-time` / `date` from the application's `Clock`, fixed constants for `uuid`, `email`, `uri`) and goes through the
+  check a live answer goes through (the facade's output parse; `validate(contract.output, …)`).
+- Refused, naming the keyword and the mock to add: a tool with no `outputSchema` ("this tool declares no outputSchema, so a
+  dry run cannot synthesize its answer; add a mock"), a keyword the generator cannot meet (`pattern`, an unknown `format`,
+  `$ref`, `allOf`, …), a count that is no non-negative safe integer, a value larger than the tool's `maxResultSize` (counted
+  while it is made, never allocated first), a value the check rejects. `onUnstubbedWrite: "fail"` / `--strict-dry-run` turns synthesis off.
+- Order: `mocks`, synthesis, refusal. The entry is `resolution: "schema-synthesized"` with `effect: "read" | "write" |
+  "unknown"` — from the MCP `readOnlyHint`, `"unknown"` for A2A: a label that shows which faked calls would have
+  written, never a change of behaviour. A synthesized answer is never written to a VCR cassette or a shadow recording.

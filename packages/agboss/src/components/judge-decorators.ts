@@ -4,7 +4,7 @@ import type { JudgeOwnModelFields } from "./judge-model-fields.js";
 import { JUDGE_KEYS } from "./decorator-options.js";
 import type { ModelMessage } from "../models/messages.js";
 import { ModelKind } from "../models/model-kind.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
+import type { AnswersOfRequest, AskedDecision } from "../llm/features/feature-request.js";
 import type { DtoClass } from "../dto/types.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
 import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
@@ -144,9 +144,7 @@ export abstract class JudgeDecisionModel {
   /**
    * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them.
    */
-  abstract decide<const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
-  ): Promise<AnswersOf<Q>>;
+  abstract decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>>;
 }
 
 /**

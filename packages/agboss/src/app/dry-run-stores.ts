@@ -96,6 +96,13 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
     return this.overlay.append(turn, context);
   }
 
+  async appendIfRunAbsent(
+    ...call: Parameters<ExecutionRecordRepository["appendIfRunAbsent"]>
+  ): ReturnType<ExecutionRecordRepository["appendIfRunAbsent"]> {
+    await this.#claim(call[0].workflow, call[0].tenantId, call[0].threadId);
+    return this.overlay.appendIfRunAbsent(...call);
+  }
+
   complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
     return this.overlay.complete(turnId, outcome, context);
   }
@@ -214,19 +221,15 @@ export class ReadThroughRecordRepository extends ExecutionRecordRepository {
   }
 
   savePauseAnswer(
-    tenantId: string,
-    rootExecutionId: string,
-    answer: PauseAnswerRecord,
+    ...call: Parameters<ExecutionRecordRepository["savePauseAnswer"]>
   ): Promise<void> {
-    return this.overlay.savePauseAnswer(tenantId, rootExecutionId, answer);
+    return this.overlay.savePauseAnswer(...call);
   }
 
   markPauseAnswerNotTaken(
-    tenantId: string,
-    rootExecutionId: string,
-    answer: PauseAnswerRecord,
+    ...call: Parameters<ExecutionRecordRepository["markPauseAnswerNotTaken"]>
   ): Promise<void> {
-    return this.overlay.markPauseAnswerNotTaken(tenantId, rootExecutionId, answer);
+    return this.overlay.markPauseAnswerNotTaken(...call);
   }
 
   async findPauseAnswersByTenantIdAndRootExecutionId(

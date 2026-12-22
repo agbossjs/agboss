@@ -1,13 +1,16 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { executionControlOf } from "../app/execution-control.js";
+import { ExecutionRole } from "../app/execution-role.js";
+import { declarationOf } from "../flow/decorators/declaration.js";
+import { messageSkillsOf } from "./a2a-message-skill-rule.js";
 import type { Class } from "../components/injection.js";
 import { ComponentOptions } from "../components/component-options.js";
 import { A2ATaskRepository } from "../infrastructure/a2a-task.repository.js";
 import { Clock, IdGenerator, lazyLoad } from "../infrastructure/clock.js";
 import { frameworkLogOf, Logger } from "../infrastructure/logger.js";
 import { kilobytes, type Bytes } from "../units/index.js";
-import type { A2AApp } from "./a2a-caller.js";
+import { isIngressApp, type A2AApp } from "./a2a-caller.js";
 import {
   listenerAuthenticatorOf,
   listenerOf,
@@ -70,6 +73,14 @@ export interface A2AHttpListenerOptions {
    * more when a skill takes files (#859): room for its `maxTotalFileSize` as base64 and 256 KB more.
    */
   readonly maxBodySize?: Bytes;
+  /**
+   * Whether the trace context (`traceparent`, `tracestate`) of a caller that is no verified `@Mesh`
+   * peer is the remote parent of the task's trace (#1611). Default `false`: such a caller's trace is
+   * only linked to (`external-caller`, its `tracestate` dropped) and the task starts a trace of its
+   * own — a public endpoint's caller can neither join nor collide with another tenant's trace. Set it
+   * behind a proxy or gateway that sanitizes the headers.
+   */
+  readonly trustIncomingTraceContext?: boolean;
 }
 
 const HTTP_UNAVAILABLE = 503;
@@ -96,6 +107,20 @@ export function maxBodySizeOf(
     ),
   );
   return Math.max(MAX_BODY_SIZE, Math.ceil((largest * 4) / 3) + kilobytes(256)) as Bytes;
+}
+
+/**
+ * An ingress instance (#1614, ADR-0045) runs no step: a skill that answers with a direct message
+ * (`A2AReply.Message`, #860) needs the answer of a run made here, so it is refused when the listener is
+ * created — only task skills are queued for a worker.
+ */
+function refusedOnIngress(app: A2AApp, endpoint: A2AEndpointMeta): void {
+  if (!isIngressApp(app)) return;
+  const direct = messageSkillsOf(endpoint);
+  if (direct.length === 0) return;
+  throw new ConfigError.Option({
+    message: `[a2a.message-skill-on-ingress] ${endpoint.name} serves ${direct.map((start) => declarationOf(start)?.options.name ?? start.name).join(", ")} with A2AReply.Message, which an instance with role "${ExecutionRole.Ingress}" cannot answer: serve them from an api or all instance, or make them A2AReply.Task`,
+  });
 }
 
 /** The server's modules, loaded with the first request (the root import stays lean). */
@@ -187,6 +212,7 @@ async function bindingOf(
     mesh,
     log: parts.log,
     base: options.base ?? "",
+    trustIncomingTraceContext: options.trustIncomingTraceContext === true,
     maxBodySize: maxBodySizeOf(options.maxBodySize, skills),
   };
 }
@@ -210,6 +236,7 @@ export function a2aHttpListener(
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const authenticator = listenerAuthenticatorOf(app, options.authenticator, options.allowAnonymous);
   const endpoint = endpointOf(app, options.endpoint);
+  refusedOnIngress(app, endpoint);
   const base = options.base ?? "";
   // a text is checked now; a function when the first request needs it (a port known once it listens)
   const url =

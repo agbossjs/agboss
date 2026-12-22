@@ -17,6 +17,7 @@ import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-
 import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
+import { SqliteRootExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-root-execution-queue.repository.js";
 import { SqliteChildExecutionQueueRepository } from "../../../src/infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 import { SqliteExecutionHistoryRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-history.repository.js";
 import { SqliteExecutionLeaseRepository } from "../../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
@@ -110,6 +111,7 @@ export const sqliteErasureTarget = (): ErasureContractTarget => {
           a2aDirectMessages: new SqliteA2ADirectMessageRepository(connection),
           executionHistory: new SqliteExecutionHistoryRepository(connection),
           childQueue: new SqliteChildExecutionQueueRepository(connection, clock, application),
+          rootQueue: new SqliteRootExecutionQueueRepository(connection, clock, application),
           executionStreams: new SqliteExecutionStreamRepository(connection),
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
