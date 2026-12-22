@@ -1,3 +1,4 @@
+import { FileRepository } from "../infrastructure/file.repository.js";
 import { mintedThreadIdsOf } from "../infrastructure/clock.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record-status.js";
 import { businessKeyDigestsUnder } from "../infrastructure/business-key-digest.js";
@@ -12,7 +13,7 @@ import { hours, Ttl } from "../units/index.js";
 import type { CheckedEnqueue } from "./enqueue-checks.js";
 import type { EnqueueParts } from "./enqueue-parts.js";
 import type { EnqueueOptions } from "./enqueue-types.js";
-import { queuedPayloadOf } from "./root-queue-payload.js";
+import { storedQueuePayload } from "./root-queue-payload.js";
 import type { ExecutionRequest } from "./run-events.js";
 
 /** The retention of a business key's entry when the call names none. */
@@ -88,16 +89,25 @@ export interface OpenedRoot {
 const plainOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 /** The queue row of a root: its identity, the build that queues it, its payload — sealed when the application seals — and its business key. */
-function queuedRowOf(
+async function queuedRowOf(
   parts: EnqueueParts,
   checked: CheckedEnqueue,
   ids: { readonly executionId: string; readonly threadId: string },
   keyed: Partial<QueuedRootExecution>,
-): QueuedRootExecution {
+): Promise<QueuedRootExecution> {
   const { deps } = parts;
   const { tenantId, ownerId } = checked.access;
   const { executionId } = ids;
   const ref = parts.ownBuild?.ref;
+  const stored = await storedQueuePayload(
+    deps.steering.seal,
+    {
+      ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
+      ...{ workflow: deps.config.name, start: checked.name },
+    },
+    { input: plainOf(checked.input), contexts: checked.contexts },
+    deps.steering.codec,
+  );
   return {
     tenantId,
     ...ids,
@@ -105,14 +115,8 @@ function queuedRowOf(
     workflow: deps.config.name,
     start: checked.name,
     status: ExecutionRecordStatus.Queued,
-    payload: queuedPayloadOf(
-      deps.steering.seal,
-      {
-        ...{ tenantId, executionId, ownerId, threadId: ids.threadId },
-        ...{ workflow: deps.config.name, start: checked.name },
-      },
-      { input: plainOf(checked.input), contexts: checked.contexts },
-    ),
+    payload: stored.text,
+    payloadCodec: stored.codecId,
     tenantWeight: 1,
     queuedAt: parts.clock.now(),
     buildId: ref?.buildId,
@@ -152,7 +156,16 @@ export async function openedRoot(
     input: plainOf(checked.input),
   });
   await parts.inline.offloadNew(checked.input, { tenantId, ownerId: executionId });
-  const row = queuedRowOf(parts, checked, { executionId, threadId }, keyed);
+  const row = await queuedRowOf(parts, checked, { executionId, threadId }, keyed).catch(
+    async (error: unknown) => {
+      // a payload no worker could read (past the codec's limit, #1689) is refused here, and its blobs go with it (best effort)
+      await deps.container
+        .get(FileRepository)
+        .deleteByOwner({ tenantId, ownerId: executionId })
+        .catch(() => undefined);
+      throw error;
+    },
+  );
   return {
     tenantId,
     executionId,

@@ -35,6 +35,7 @@ export function rootWorkersOf(
       interruption,
       runners: new Map(workflows.map((one) => [one.deps.config.name, one.runQueued])),
       eligibility: eligible.rootEligibilityOf(parts.ownBuild),
+      codec: infrastructure.payloadCodec,
     }),
   );
   return { stop: async () => (await started).stop() };

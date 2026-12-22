@@ -153,3 +153,27 @@ export const compensations: Check = (site) =>
       undoReasons(site, was, site.next.nodes[name]?.undo).map((reason) => `${name}: ${reason}`),
     ),
   );
+
+/**
+ * A node that may rest at an ask for a missing required input (#1571): the answer was validated as the field's DTO
+ * of the old build, so the new build must still read each required field and a DTO that accepts what the old one did.
+ */
+export const askedInputs: Check = (site) => {
+  if (site.oldNode.askMissingInput !== true) return [];
+  return site.oldNode.reads
+    .filter((read) => read.isRequired)
+    .flatMap((read) => {
+      const now = site.newNode.reads.find((one) => one.slot === read.slot);
+      if (now === undefined)
+        return problemsOf(site, ResumeProblemCode.IncompatibleAnswer, [
+          `the ask for ${read.slot} may be open, and ${site.point.node} no longer reads it`,
+        ]);
+      return problemsOf(
+        site,
+        ResumeProblemCode.IncompatibleAnswer,
+        dtosOfSlot(read.slot).flatMap((dto) =>
+          dtoReasons(site, dto).map((reason) => `the ask for ${read.slot}: ${reason}`),
+        ),
+      );
+    });
+};

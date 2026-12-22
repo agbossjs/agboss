@@ -727,3 +727,58 @@ describe("#1661 AC1: the compressing checkpointer, the whole contract", () => {
     expect(unwrappedSaverOf(new CompressingCheckpointSaver(sealing, codecOf()))).toBe(inner);
   });
 });
+
+describe("#1689: what a codec says of itself", () => {
+  it("knownIds: the built-ins, the rotated-out decoders and its own; unknownWait: given, else ten minutes", () => {
+    const mine = reversing("mine-1");
+    const old = reversing("old-1");
+
+    const codec = new PayloadCodec(mine, [old], 5_000);
+
+    expect(codec.knownIds).toEqual(
+      expect.arrayContaining(["zstd", "gzip", "brotli", "deflate", "old-1", "mine-1"]),
+    );
+    expect(codec.knownIds).toHaveLength(6);
+    expect(codec.unknownWait).toBe(5_000);
+    expect(new PayloadCodec().unknownWait).toBe(600_000);
+    expect(new PayloadCodec().knownIds).toHaveLength(4);
+  });
+
+  it("assertFits: nothing is refused when nothing is compressed; else a payload past the compressor's limit, 32 MB by default", () => {
+    expect(() => {
+      new PayloadCodec().assertFits(Number.MAX_SAFE_INTEGER);
+    }).not.toThrow();
+    const gzip = new PayloadCodec(Compression.gzip());
+    expect(() => {
+      gzip.assertFits(megabytes(32));
+    }).not.toThrow();
+    expect(() => {
+      gzip.assertFits(megabytes(32) + 1);
+    }).toThrow(
+      new StoreError.PayloadTooLarge({ codec: "gzip", maxDecompressedBytes: megabytes(32) }),
+    );
+    const small = new PayloadCodec(Compression.zstd({ maxDecompressedBytes: kilobytes(8) }));
+    expect(() => {
+      small.assertFits(kilobytes(8));
+    }).not.toThrow();
+    const refused = (() => {
+      try {
+        small.assertFits(kilobytes(8) + 1);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    })();
+    expect(refused).toBeInstanceOf(StoreError.PayloadTooLarge);
+    expect(refused).toMatchObject({ codec: "zstd", maxDecompressedBytes: kilobytes(8) });
+  });
+
+  it("codecIdOf reads the codec of an envelope — text or binary — and none from a payload stored as it was", async () => {
+    const codec = new PayloadCodec(Compression.brotli());
+
+    expect(codec.codecIdOf(await codec.encode(repeated))).toBe("brotli");
+    expect(codec.codecIdOf(await codec.encode(repeated, { isBinary: true }))).toBe("brotli");
+    expect(codec.codecIdOf(text("{}"))).toBeUndefined();
+    expect(codec.codecIdOf(await codec.encode(text("small")))).toBeUndefined();
+  });
+});

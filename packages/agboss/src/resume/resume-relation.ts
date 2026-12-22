@@ -10,7 +10,7 @@ import {
   routing,
   workflowLimits,
 } from "./resume-other-checks.js";
-import { answers, compensations, reads, scopeValues } from "./resume-scope-checks.js";
+import { answers, askedInputs, compensations, reads, scopeValues } from "./resume-scope-checks.js";
 import { problem, type Check, type Site, type TreeCheck } from "./resume-site.js";
 import type { ResumeSnapshot } from "./resume-snapshot.js";
 
@@ -28,6 +28,7 @@ const CHECKS: readonly Check[] = [
   scopeValues,
   reads,
   answers,
+  askedInputs,
   compensations,
   agentLoop,
   contexts,

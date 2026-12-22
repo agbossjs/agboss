@@ -144,8 +144,13 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,920 at #1618, over main's two above (the root loads 1,911 here, main's 1,910 and one more): the cloud auth
  * descriptors — `AwsAuth`, `AzureAuth`, `GcpAuth`, root values by contract, one module of type-only imports; the drivers
  * and the credential sources load on first use. CI counts a few modules more than a local run; the step leaves room.
- * 1,940 with #1623 and #1689 in main (the root loads 1,925 here, as main's own sources at 6f1c4098 do: #1618's Bedrock
- * part adds no module of the root).
+ * 1,930 with #1703's feature sets, #1569, #1689's observability summary and #1623 in main together (CI counts 1,925):
+ * each merged under 1,920 on its own branch; together they load the modules of all four, nothing else.
+ * 1,940 at #1571 (CI counts 1,933): the ask of a missing required input — its pause, epoch, answer and visit, the
+ * hold policy's ask rules and its describe line, a module each under the line limits; and the visit's reported write,
+ * split out of `visit.ts` for its line limit.
+ * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
+ * add no module of the root, every module it loads is one of main's.
  */
 const MODULE_BUDGET = 1_940;
 

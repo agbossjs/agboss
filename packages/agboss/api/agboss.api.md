@@ -877,6 +877,14 @@ export type ArbitrateDecorator<TTargets extends readonly Class[]> = <This>(value
 export type AskedDecision = DecisionRequest | FeatureRequest;
 
 // @public
+export interface AskMissingInputPolicy {
+    readonly assignees?: readonly string[];
+    readonly channel?: Class;
+    readonly enabled?: boolean;
+    readonly timeout?: Milliseconds;
+}
+
+// @public
 export interface AssignContext<TTarget> {
     // (undocumented)
     readonly input: PauseInputOf<TTarget>;
@@ -2666,12 +2674,15 @@ export interface DatabaseStorageOptions {
     readonly piiSecret?: SecretRef;
     readonly previousIdempotencySecret?: SecretRef | OptionalSecretRef;
     readonly previousPiiSecret?: SecretRef | OptionalSecretRef;
+    readonly unknownCodecWait?: Milliseconds | undefined;
 }
 
 // @public
 export interface DatabaseStorageOverlay {
+    readonly additionalDecoders?: readonly PayloadCompressor[] | undefined;
     // (undocumented)
     readonly auditLogTtl?: Milliseconds | Ttl.Forever | Ttl.None;
+    readonly compression?: PayloadCompressor | undefined;
     // (undocumented)
     readonly ledgerEntriesTtl?: Milliseconds | Ttl.Forever;
 }
@@ -4686,7 +4697,7 @@ export interface ExternalTaskOptions<TDeps extends readonly Token[] = readonly T
 }
 
 // @public
-type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
+type ExtraRuleCode = A2AEndpointRuleCode | "effect.simulate-on-read-only" | "effect.simulate-writes" | "limits.loop-policy-invalid" | "soft-limits.invalid-threshold" | ContextRuleCode | DecoratorRuleCode | "model.unserved-embedding-model" | "rag.invalid-dimensions" | "rag.invalid-retrieval" | "rag.invalid-fusion" | "rag.unsupported-capability" | EvalRuleCode | FileRuleCode | HistoryTtlRuleCode | "hold-policy.ttl-on-unreadable" | "hold-policy.ttl-without-undo" | "hold-policy.invalid-channel" | "hold-policy.invalid-duration" | "ask.channel-ignored" | ModelProviderRuleCode | ParallelLaunchRuleCode | PauseTargetRuleCode | PiiRuleCode | RunTtlRuleCode | StorageRuleCode;
 
 // @public
 export interface FailedHealthCheckResult {
@@ -5851,11 +5862,44 @@ export enum HoldEscalationStage {
 }
 
 // @public
+export class HoldMissingInputAskDto {
+    // (undocumented)
+    expected: HoldMissingInputFieldDto[];
+    // (undocumented)
+    fields: string[];
+    // (undocumented)
+    node: string;
+    // (undocumented)
+    workflow: string;
+}
+
+// @public
+export class HoldMissingInputFieldDto {
+    // (undocumented)
+    dtoName: string;
+    // (undocumented)
+    field: string;
+    // (undocumented)
+    producers: string[];
+    // (undocumented)
+    slot: string;
+}
+
+// @public
+export class HoldMissingInputSuppliedDto {
+    readonly value?: never;
+}
+
+// @public
+export class HoldMissingInputTask {
+}
+
+// @public
 export interface HoldPolicy {
     readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
     readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
     readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
-    readonly [HoldReason.RequiredInputMissing]?: HoldReasonPolicy;
+    readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
     readonly [HoldReason.RestoredValueInvalid]?: HoldReasonPolicy;
     readonly escalation?: HoldEscalationPolicy;
 }
@@ -9440,6 +9484,7 @@ export interface QueuedRootExecution {
     // (undocumented)
     readonly ownerId?: string | undefined;
     readonly payload: string | null;
+    readonly payloadCodec?: string | undefined;
     // (undocumented)
     readonly previousFingerprint?: string | undefined;
     readonly previousKeyDigest?: string | undefined;
@@ -9822,6 +9867,11 @@ export interface ReplyResumeRequest {
 export function reportChannelInbound(app: object, report: ChannelInboundReport): void;
 
 // @public
+export interface RequiredInputMissingHoldPolicy extends HoldReasonPolicy {
+    readonly ask?: boolean | AskMissingInputPolicy;
+}
+
+// @public
 export interface RerankEndEvent extends RerankStartEvent {
     readonly costUsd: Usd;
     // (undocumented)
@@ -10054,7 +10104,8 @@ export interface RootExecutionQueueCounts {
 
 // @public
 export abstract class RootExecutionQueueRepository {
-    abstract claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    abstract claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    codecBlocked?(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     abstract completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
     abstract countByStatus(): Promise<RootExecutionQueueCounts>;
@@ -11032,7 +11083,9 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
 export class SqliteRootExecutionQueueRepository extends RootExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
-    claimNextQueued(eligibility?: RootClaimEligibility): Promise<QueuedRootExecution | undefined>;
+    claimNextQueued(eligibility?: RootClaimEligibility, codecs?: RootClaimCodecs): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    codecBlocked(codecs: RootClaimCodecs, limit: number): Promise<CodecBlocked>;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
     // (undocumented)
@@ -13119,6 +13172,14 @@ export interface ZlibCodecOptions {
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "recommendedCommand".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "assignees".
 // src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "reference".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "field".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "slot".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "dtoName".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "producers".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "node".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "fields".
+// src/channels/hold-targets.ts - (ae-undocumented) Missing documentation for "expected".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "id".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "orgId".
 // src/channels/pause-contexts.ts - (ae-undocumented) Missing documentation for "callId".
@@ -14379,6 +14440,7 @@ export interface ZlibCodecOptions {
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimNextQueued".
+// src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "codecBlocked".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
 // src/infrastructure/sqlite/sqlite-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".

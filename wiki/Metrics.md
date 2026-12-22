@@ -50,6 +50,7 @@ suffixes scrapes `agboss_cluster_children_oldest_queued_age_seconds`, never a do
 | `agboss.cluster.children.oldest_queued.age` (`agboss_cluster_children_oldest_queued_age`) | gauge | `s`           | how long the longest-waiting queued child has waited, on the app's `Clock`; `0` when none        |
 | `agboss.cluster.roots.queued` (`agboss_cluster_roots_queued`)                             | gauge | `{execution}` | roots `app.enqueue` accepted on any instance and no worker has claimed yet (#1614), every tenant |
 | `agboss.cluster.roots.oldest_queued.age` (`agboss_cluster_roots_oldest_queued_age`)       | gauge | `s`           | how long the longest-waiting queued root has waited, on the app's `Clock`; `0` when none         |
+| `agboss.instance.roots.codec_skipped` (`agboss_instance_roots_codec_skipped`)             | gauge | `{execution}` | queued roots this instance passes over for want of a decoder of their payload's compression codec, and the later roots of their threads (#1689); `0` when none |
 
 All three come from **one** call of `ChildExecutionQueueRepository.countByStatus()` per
 collection — an aggregate, never a read per tree (the SQLite store: one statement over its claims

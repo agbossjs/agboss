@@ -57,6 +57,32 @@ export interface UnreadableHoldPolicy extends Omit<HoldReasonPolicy, "ttl"> {
 }
 
 /**
+ * Asking a person to supply a missing required input (#1571): opt-in, off by default. When a node's required input has
+ * no value, a durable pause of the built-in `HoldMissingInputTask` is opened before the step runs, instead of holding
+ * the tree at once; an answer that fits the field's DTO is written into the path scope and the visit goes on. A pause
+ * that expires unanswered holds the tree as without an ask.
+ */
+export interface AskMissingInputPolicy {
+  /**
+   * `false`: nobody is asked, the tree is held at once. A level that names a `channel` turns the ask on at that level
+   * unless that same level says `enabled: false` — then off wins (`[ask.channel-ignored]` warns).
+   */
+  readonly enabled?: boolean;
+  /** The listed `@Channel({ target: HoldMissingInputTask })` the ask goes through. Required when `enabled` is `true`. */
+  readonly channel?: Class;
+  /** Who the ask is for, as the channel's `assignees`. */
+  readonly assignees?: readonly string[];
+  /** How long the ask waits before the tree is held. Default `hours(24)`. */
+  readonly timeout?: Milliseconds;
+}
+
+/** What is done about a tree held because a required input has no value (#1552) and whether a person is asked first (#1571). */
+export interface RequiredInputMissingHoldPolicy extends HoldReasonPolicy {
+  /** Ask a person for the value (`true`: with the inherited channel), or not (`false`), or how. */
+  readonly ask?: boolean | AskMissingInputPolicy;
+}
+
+/**
  * `@Application({ holdPolicy })` / `@Workflow({ holdPolicy })` (#1552): the escalation every reason inherits, and a
  * policy per reason. A workflow's wins over its application's, field by field; the application's over the defaults.
  */
@@ -69,8 +95,8 @@ export interface HoldPolicy {
   readonly [HoldReason.NoCompatibleBuild]?: HoldReasonPolicy;
   /** No key opens its checkpoint: escalated by default, never cancelled on a timer. */
   readonly [HoldReason.CheckpointUnreadable]?: UnreadableHoldPolicy;
-  /** A required input has no value: escalated by default. */
-  readonly [HoldReason.RequiredInputMissing]?: HoldReasonPolicy;
+  /** A required input has no value: escalated by default; a person may be asked for it first (`ask`). */
+  readonly [HoldReason.RequiredInputMissing]?: RequiredInputMissingHoldPolicy;
   /** A provider served another model snapshot: lifted by default onto an attested or overridden build. */
   readonly [HoldReason.ModelSnapshotMismatch]?: HoldReasonPolicy;
 }
@@ -180,5 +206,83 @@ export function resolvedHoldPolicy(
     escalation: escalationOf(told),
     // never on an unreadable checkpoint, whatever a JavaScript caller wrote (`[hold-policy.ttl-on-unreadable]` at assembly)
     ...(ttl === undefined || reason === HoldReason.CheckpointUnreadable ? {} : { ttl }),
+  };
+}
+
+/** Who the history names for an automatic lift or cancel. */
+export const HOLD_POLICY_ACTOR = "system:hold-policy";
+
+/** The ask for a missing required input with every default filled in: what the visit acts on. */
+export interface ResolvedAskMissingInput {
+  /** Whether a person is asked: enabled, and a channel to ask through. */
+  readonly enabled: boolean;
+  readonly channel?: Class | undefined;
+  readonly assignees: readonly string[];
+  /** How long it waits; absent: the target's own (`hours(24)`, or a profile's). */
+  readonly timeout?: Milliseconds | undefined;
+  /** The levels that named a `channel` beside `enabled: false` (`[ask.channel-ignored]`): off won there. */
+  readonly channelIgnoredAt?: readonly AskLevel[];
+}
+
+/** A level the ask is read from, least specific first. */
+export enum AskLevel {
+  Application = "application",
+  Workflow = "workflow",
+}
+
+/** One level's `ask` as it may have been written: absent, a flag, or the policy. */
+const askOf = (policy: HoldPolicy | undefined): boolean | AskMissingInputPolicy | undefined =>
+  policy?.[HoldReason.RequiredInputMissing]?.ask;
+
+/**
+ * One level's ask as it counts in the merge: `ask: false` is `{ enabled: false }`, `ask: true` `{ enabled: true }`, and a
+ * level that names a `channel` and says nothing of `enabled` turns the ask on at that level (#1571, Q2).
+ */
+function askLevelOf(policy: HoldPolicy | undefined): Partial<AskMissingInputPolicy> | undefined {
+  const level = levelOf<AskMissingInputPolicy>(askOf(policy));
+  return level?.channel !== undefined && level.enabled === undefined
+    ? { ...level, enabled: true }
+    : level;
+}
+
+/** The fields of the ask the application's and the workflow's levels set, the most specific winning. */
+export const mergedAskMissingInput = (
+  application: HoldPolicy | undefined,
+  workflow: HoldPolicy | undefined,
+): Partial<AskMissingInputPolicy> =>
+  merged<AskMissingInputPolicy>([application, workflow].map(askLevelOf));
+
+/** The levels whose own ask names a `channel` and says `enabled: false`: off wins, the channel is ignored. */
+export function askChannelIgnoredAt(
+  application: HoldPolicy | undefined,
+  workflow: HoldPolicy | undefined,
+): readonly AskLevel[] {
+  const levels = [
+    [AskLevel.Application, application],
+    [AskLevel.Workflow, workflow],
+  ] as const;
+  return levels.flatMap(([at, policy]) => {
+    const level = levelOf<AskMissingInputPolicy>(askOf(policy));
+    return level?.enabled === false && level.channel !== undefined ? [at] : [];
+  });
+}
+
+/**
+ * The ask of a workflow of the application: the defaults, under the application's, under the workflow's — field by
+ * field, the most specific level that sets one winning: `ask: false` of a level turns an inherited ask off, a level that
+ * names a `channel` turns it on (unless it says `enabled: false` itself).
+ */
+export function resolvedAskMissingInput(
+  application: HoldPolicy | undefined,
+  workflow: HoldPolicy | undefined,
+): ResolvedAskMissingInput {
+  const told = mergedAskMissingInput(application, workflow);
+  const ignored = askChannelIgnoredAt(application, workflow);
+  return {
+    enabled: told.channel !== undefined && told.enabled === true,
+    channel: told.channel,
+    assignees: told.assignees ?? [],
+    timeout: told.timeout,
+    ...(ignored.length === 0 ? {} : { channelIgnoredAt: ignored }),
   };
 }
