@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   treeToolsOf: vi.fn(),
   treeQuestionAnswersOf: vi.fn(),
+  treeMissingInputAnswersOf: vi.fn(),
   moved: undefined as ((...args: unknown[]) => unknown) | undefined,
 }));
 vi.mock("../../src/app/pause-expiry-reassign.js", async (importOriginal) => {
@@ -56,6 +57,7 @@ vi.mock("../../src/channels/decision.js", () => ({ answerValidatorOf: mocks.answ
 vi.mock("../../src/app/child-deps.js", () => ({
   treeToolsOf: mocks.treeToolsOf,
   treeQuestionAnswersOf: mocks.treeQuestionAnswersOf,
+  treeMissingInputAnswersOf: mocks.treeMissingInputAnswersOf,
 }));
 
 const NOW = new Date("2026-01-01T12:00:00.000Z");
@@ -153,6 +155,7 @@ beforeEach(() => {
   mocks.pauseFrameOf.mockReturnValue("the frame");
   mocks.treeToolsOf.mockReturnValue("the tools");
   mocks.treeQuestionAnswersOf.mockReturnValue("the questions");
+  mocks.treeMissingInputAnswersOf.mockReturnValue("the missing inputs");
   mocks.answerValidatorOf.mockReturnValue(mocks.validate);
   mocks.validate.mockImplementation((answer: unknown) => ({ validated: answer }));
   mocks.callInFrame.mockImplementation((_call: unknown, work: () => Promise<unknown>) => work());
@@ -226,7 +229,7 @@ describe("#1366: the channel's decision on an expiry", () => {
     expect(mocks.callInFrame.mock.calls[0]?.[0]).toMatchObject({ timeout: DEFAULT_TOOL_TIMEOUT });
   });
 
-  it("decide(answer): the answer is validated like a resume's, against the tree's tools and questions, and recorded as the channel's", async () => {
+  it("decide(answer): the answer is validated like a resume's, against the tree's tools, questions and missing inputs, and recorded as the channel's", async () => {
     const { parts, expire } = partsOf({
       sender: { onPauseExpired: () => PauseExpiration.decide({ approved: true } as never) },
     });
@@ -236,6 +239,7 @@ describe("#1366: the channel's decision on an expiry", () => {
     expect(mocks.answerValidatorOf).toHaveBeenCalledWith(pause(), {
       tools: "the tools",
       questions: "the questions",
+      missingInputs: "the missing inputs",
     });
     expect(mocks.validate).toHaveBeenCalledWith({ approved: true });
     expect(expire).toHaveBeenCalledWith(

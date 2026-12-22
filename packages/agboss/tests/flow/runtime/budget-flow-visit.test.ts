@@ -133,9 +133,18 @@ const record = (costUsd: number, caller = "x"): UsageRecord => ({
   costSource: CostSource.Api,
 });
 
-const node = { id: "n", exits: { next: { to: "after" }, routes: new Map(), cases: new Map() } };
+const node = {
+  id: "n",
+  fields: [],
+  exits: { next: { to: "after" }, routes: new Map(), cases: new Map() },
+};
+/** A node that reads a required field the state has no value for (#1458): the ask, or the hold, comes first. */
+const needy = {
+  ...node,
+  fields: [{ name: "limit", slot: "AmountDto", isRequired: true }],
+};
 const stateOf = () =>
-  ({ runId: "run-1", path: ["a"], outdatedValues: [], compensations: [] }) as never;
+  ({ runId: "run-1", path: ["a"], scope: {}, outdatedValues: [], compensations: [] }) as never;
 
 function setup(reportedUsage: UsageRecord[] = []) {
   const reported = {
@@ -228,7 +237,7 @@ describe("#1458: a node whose required input has no value", () => {
   const held = new HeldStepError(HoldReason.RequiredInputMissing, "held");
   const visitOf = (runner: ReturnType<typeof vi.fn>, deps: ReturnType<typeof setup>["deps"]) =>
     visitNode(
-      asFixture<RuntimeNode>(node),
+      asFixture<RuntimeNode>(needy),
       asFixture<NodeRunner>(runner),
       asFixture<VisitDeps>(deps),
     );
@@ -252,7 +261,7 @@ describe("#1458: a node whose required input has no value", () => {
     await visitOf(runner, deps)(state, undefined);
 
     expect(order).toEqual(["limits", "input", "node"]);
-    expect(assertInputPresent).toHaveBeenCalledExactlyOnceWith(deps.graph, node, state);
+    expect(assertInputPresent).toHaveBeenCalledExactlyOnceWith(deps.graph, needy, state);
   });
 
   it.each([
