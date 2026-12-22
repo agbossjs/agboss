@@ -46,8 +46,17 @@ const WOULD_AFFECT: ReadonlyMap<ThreadStatus, ThreadInterruptDryRunResult["would
   ],
 );
 
-const scopeOf = (scope: TenantScope): TenantScope =>
-  scope.allTenants === true ? { allTenants: true } : { tenantId: scope.tenantId ?? "default" };
+/** The query with exactly one scope: every tenant's, or one tenant's (`"default"` when none is named). */
+const scoped = <TQuery extends object>(
+  query: TQuery & TenantScope,
+):
+  | (Omit<TQuery, keyof TenantScope> & { readonly allTenants: true })
+  | (Omit<TQuery, keyof TenantScope> & { readonly tenantId: string }) => {
+  const { tenantId, allTenants, ...rest } = query;
+  return allTenants === true
+    ? { ...rest, allTenants }
+    : { ...rest, tenantId: tenantId ?? "default" };
+};
 
 /** The open pause `pauseId` names, or the conflict that says it is none (closed, expired, another tenant's). */
 async function openPauseOf(
@@ -116,8 +125,7 @@ const changeOf = (request: object): Readonly<Record<string, unknown>> =>
 function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSurface {
   return {
     mode: "local",
-    listPauses: (query: PausesQuery & TenantScope) =>
-      app.listPauses({ ...query, ...scopeOf(query) }),
+    listPauses: (query: PausesQuery & TenantScope) => app.listPauses(scoped(query)),
     answerPause: (request, caller) =>
       app.resume(request, caller).catch((error: unknown) => {
         throw mapRunError(error, true);
@@ -145,7 +153,7 @@ function surfaceOn(app: AnyTenantApp, release: () => Promise<void>): OperatorSur
     pauseThread: (threadId, options) => app.pause(threadId, options),
     unpauseThread: (threadId, options) => app.unpause(threadId, options),
     getThreadHistory: (threadId, options) => app.getStatusHistory(threadId, options),
-    listExecutions: (query) => app.listExecutions({ ...query, ...scopeOf(query) }),
+    listExecutions: (query) => app.listExecutions(scoped(query)),
     getExecution: (executionId, options) => app.getExecution(executionId, options),
     getAuditLog: (tree) => app.auditLogOf(tree),
     getOutboundCalls: (tree) => app.outboundCallsOf(tree),
