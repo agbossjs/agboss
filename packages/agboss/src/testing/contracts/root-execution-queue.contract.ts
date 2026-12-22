@@ -7,6 +7,7 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import { seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { rootQueueBuildCases } from "./root-execution-queue-build.cases.js";
+import { rootQueueCodecCases } from "./root-execution-queue-codec.cases.js";
 import { rootQueueEdgeCases } from "./root-execution-queue-edge.cases.js";
 import { rootQueuePagingCases } from "./root-execution-queue-paging.cases.js";
 import { rootQueueKeyCases } from "./root-execution-queue-key.cases.js";
@@ -218,6 +219,7 @@ export function rootExecutionQueueContract(
     ...ROOT_QUEUE_CASES,
     ...rootQueueKeyCases(),
     ...rootQueueBuildCases(),
+    ...rootQueueCodecCases(),
     ...rootQueueEdgeCases(),
     ...rootQueuePagingCases(),
     ...ROOT_QUEUE_WATCH_CASES,
