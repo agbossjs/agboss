@@ -28,6 +28,8 @@ export default defineConfig({
       "tests/flow/context/spend.test.ts",
       "tests/flow/runtime/{child-limits,remote-limits}.test.ts",
       "tests/components/{accounted-router,decision-model}.test.ts",
+      // #1707: a tool's decision read under its agent's PII policies — what the masking cost is the step's, spent or not
+      "tests/pii/tool-decide-mask-1707.test.ts",
       "tests/properties/budget-meter.property.test.ts",
       "tests/channels/paused-spend.test.ts",
       "tests/run/*.test.ts",

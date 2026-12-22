@@ -1,5 +1,4 @@
 import { assertOutsideRunOnce } from "../app/idempotency-scope.js";
-import { assertMaskable } from "../pii/decision-media-guard.js";
 import { modelReadingNow, type ModelReadingMask } from "../pii/model-boundary.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { decisionSpendOf } from "../finops/failed-decision.js";
@@ -92,15 +91,12 @@ export class LiveDecisionModel extends DecisionModel {
     if (this.service === undefined) {
       throw new TypeError(`${this.consumer}: this application has no model gateway for decisions`);
     }
-    // under the agent's PII policies bytes that cannot be masked do not leave (#1703)
-    // what is checked is what is sent: the serialised form, where a `toJSON` has already spoken
     const reading = modelReadingNow();
-    const checked = reading === undefined ? asked : checkedForSending(asked);
     // a tool's `maxModelCalls` (#1462): the call past it is refused before any request
     takeModelCall();
     const { report, signal } = live;
     // the masking reads the request as plain data: the versions of its features are put back (#1703)
-    const sent = featuresKept(await readForSending(checked, reading, { report, signal }), asked);
+    const sent = featuresKept(await readForSending(asked, reading, { report, signal }), asked);
     const outcome = await this.service({
       caller: decisionCaller(this.consumer),
       options,
@@ -117,33 +113,25 @@ export class LiveDecisionModel extends DecisionModel {
   }
 }
 
-/** The request as it would be serialised, checked for media PII cannot mask; that very copy is what is sent. */
-function checkedForSending<const Q extends DecisionQuestions>(
-  request: DecisionRequest<Q>,
-): DecisionRequest<Q> {
-  const plain = JSON.parse(JSON.stringify(request)) as DecisionRequest<Q>;
-  assertMaskable(plain);
-  return plain;
-}
-
 /**
- * The checked copy as the agent's model would read it (#1707), the judge's rules (`JudgeReading`):
- * every string of the state and of the questions masked under the agent's policies, a png, jpeg or
- * webp image as it is; a detector's failure refuses the call. What the masking cost is the step's,
+ * The request as the agent's model would read it (#1707, #1703), the judge's rules (`JudgeReading`):
+ * serialised as it would go (a `toJSON` has spoken), media it cannot mask refused, every string of the
+ * state and of the questions masked under the agent's policies, a png, jpeg or webp image as it is; a
+ * detector's failure refuses the call. What the masking cost is the step's,
  * spent or not. An exhausted budget (or a cancel) aborts the execution's signal: no request is made
  * after it, nor any masking paid for.
  */
 async function readForSending<const Q extends DecisionQuestions>(
-  checked: DecisionRequest<Q>,
+  request: DecisionRequest<Q>,
   mask: ModelReadingMask | undefined,
   live: { readonly report: (usage: UsageRecord) => void; readonly signal: AbortSignal },
 ): Promise<DecisionRequest<Q>> {
   live.signal.throwIfAborted();
-  if (mask === undefined) return checked;
+  if (mask === undefined) return request;
   const { JudgeReading } = await lazyLoad(import("../graph/agent-loop/judge-reading.js"));
   const reading = new JudgeReading(mask);
   try {
-    const sent = await reading.request(checked);
+    const sent = await reading.request(request);
     live.signal.throwIfAborted();
     return sent;
   } finally {

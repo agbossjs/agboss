@@ -77,7 +77,7 @@ function readingOf(find: Finder, clock = new VirtualClock()): ModelReadingMask |
   return modelReadingMaskOf(set);
 }
 
-function frameOf() {
+function frameOf(signal?: AbortSignal) {
   const agent = testExecutionContext({ executionId: "exec-1" });
   const { executionId, threadId, ownerId, workflow, tenant } = agent;
   return {
@@ -85,7 +85,7 @@ function frameOf() {
       executionId,
       threadId,
       ownerId,
-      signal: agent.signal,
+      signal: signal ?? agent.signal,
       workflow,
       tenant,
       values: {},
@@ -108,9 +108,10 @@ const askInTool = (
   request: Parameters<LiveDecisionModel["decide"]>[0],
   reading: ModelReadingMask | undefined,
   reportUsage = vi.fn(),
+  signal?: AbortSignal,
 ) =>
   withModelReading(reading, () =>
-    runInFrame(frameOf(), () =>
+    runInFrame(frameOf(signal), () =>
       inToolCallFrame("call_1", { reportUsage }, () =>
         new LiveDecisionModel("tool:x", service).decide(request),
       ),
@@ -329,6 +330,24 @@ describe("#1707 review 2: an image's detail is auto, low or high — any other i
         readingOf(emailFinder),
       ),
     ).rejects.toBeInstanceOf(DecisionError.InvalidRequest);
+    expect(service).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1707: a cancel during the masking stops the call", () => {
+  it("a signal aborted while the detector reads: the abort is thrown, the service never asked, the masking still spent", async () => {
+    const service = answering();
+    const cancel = new AbortController();
+    const reportUsage = vi.fn();
+    const reading = readingOf((text) => {
+      cancel.abort(new RangeError("cancelled while masking"));
+      return emailFinder(text);
+    });
+
+    await expect(
+      askInTool(service, revealing(), reading, reportUsage, cancel.signal),
+    ).rejects.toThrow("cancelled while masking");
+
     expect(service).not.toHaveBeenCalled();
   });
 });
