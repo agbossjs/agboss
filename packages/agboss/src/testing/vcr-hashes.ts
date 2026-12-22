@@ -5,6 +5,7 @@ import {
 } from "../flow/runtime/model-component-keys.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
 import { CassetteChange } from "./errors.js";
+import type { FeatureSource } from "./vcr-feature-check.js";
 import type { Interaction } from "./vcr-file.js";
 
 /**
@@ -38,7 +39,7 @@ export const componentOfKey = (key: string): string => {
 };
 
 /** What a cassette's hashes are read from: one workflow's nodes and its other model components. */
-export type CassetteHashSource = JoinKeySource & ModelComponentSource;
+export type CassetteHashSource = JoinKeySource & ModelComponentSource & FeatureSource;
 
 /** Every record of a workflow that has a hash: its nodes', then its other model components'. */
 const recordsOf = (workflow: CassetteHashSource): [string, ComponentRecord][] => [

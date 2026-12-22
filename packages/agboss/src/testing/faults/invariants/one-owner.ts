@@ -1,8 +1,8 @@
 import { ExecutionAuditEventKind } from "../../../infrastructure/execution-audit-log.repository.js";
 import type { FaultRun } from "../facts.js";
-import { compareAt } from "../operation-history.js";
+import { compareAt } from "../../holds/operation-history.js";
 import { OutboundCallStatus } from "../../../infrastructure/outbound-call.repository.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import {
   acceptedWritesOf,
   finishesOf,

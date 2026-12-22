@@ -2,11 +2,19 @@ import { z } from "zod";
 import { usd } from "../units/index.js";
 import { CostSource, NO_PROVIDER, type UsageRecord } from "../finops/usage.js";
 import { DecisionError } from "../core/error-families/decision-errors.js";
-import type { DecisionAnswer, DecisionQuestion, DecisionQuestions } from "./decisions.js";
+import type {
+  DecisionAnswer,
+  DecisionQuestion,
+  DecisionQuestions,
+  ScoreAnswer,
+} from "./decisions.js";
+
+type ScoreWire = Extract<z.infer<typeof AnswerSchema>, { type: "score" }>;
 
 const Probabilities = z.record(z.string(), z.number().min(0).max(1));
 
-const AnswerSchema = z.discriminatedUnion("type", [
+/** One answer as the Decisions API gives it and the execution record keeps it. */
+export const AnswerSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("choice"),
     choice: z.string(),
@@ -16,7 +24,10 @@ const AnswerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("boolean"), probability: z.number().min(0).max(1) }),
   z.object({
     type: z.literal("score"),
-    score: z.number().int().nonnegative(),
+    score: z.number().nonnegative(),
+    // what the record keeps: the provider's own answer has neither
+    level: z.number().int().nonnegative().optional(),
+    levelBy: z.enum(["probabilities", "rounded"]).optional(),
     probabilities: Probabilities,
     legend: z.record(z.string(), z.string()),
     confidence: z.number(),
@@ -52,7 +63,10 @@ export interface DecisionAsked {
 }
 
 /** Why an answer does not fit its question, or undefined when it does. */
-function misfit(question: DecisionQuestion, answer: DecisionAnswer): string | undefined {
+function misfit(
+  question: DecisionQuestion,
+  answer: z.infer<typeof AnswerSchema>,
+): string | undefined {
   if (answer.type !== question.type)
     return `a ${answer.type} answer to a ${question.type} question`;
   if (
@@ -65,11 +79,32 @@ function misfit(question: DecisionQuestion, answer: DecisionAnswer): string | un
   if (
     answer.type === "score" &&
     question.type === "score" &&
-    answer.score >= question.criteria.length
+    answer.score > question.criteria.length - 1
   ) {
     return `score ${String(answer.score)} is past its ${String(question.criteria.length)} levels`;
   }
   return undefined;
+}
+
+const levelsOf = (question: DecisionQuestion): number =>
+  question.type === "score" ? question.criteria.length : 0;
+
+/** A score answer with its `level`: as it was kept, else the argmax of the level probabilities (a tie: the lower), else the rounded score. */
+function withLevel(answer: ScoreWire, levels: number): ScoreAnswer {
+  const { level, levelBy, ...rest } = answer;
+  if (level !== undefined && levelBy !== undefined) return { ...rest, level, levelBy };
+  const best = Array.from(
+    { length: levels },
+    (_, at) => [at, answer.probabilities[String(at)]] as const,
+  )
+    .filter((entry): entry is readonly [number, number] => entry[1] !== undefined)
+    .reduce<readonly [number, number] | undefined>(
+      (top, entry) => (top === undefined || entry[1] > top[1] ? entry : top),
+      undefined,
+    );
+  if (best !== undefined) return { ...rest, level: best[0], levelBy: "probabilities" };
+  const rounded = Math.min(levels - 1, Math.max(0, Math.round(answer.score)));
+  return { ...rest, level: rounded, levelBy: "rounded" };
 }
 
 function answerOf(
@@ -86,10 +121,16 @@ function answerOf(
   if (raw === undefined) throw fail("missing");
   const parsed = AnswerSchema.safeParse(raw);
   if (!parsed.success) throw fail(`malformed (${parsed.error.issues[0]?.message ?? "invalid"})`);
-  const why = misfit(question, parsed.data);
+  const { data } = parsed;
+  const why = misfit(question, data);
   if (why !== undefined) throw fail(why);
-  return parsed.data;
+  return data.type === "score" ? withLevel(data, levelsOf(question)) : data;
 }
+
+/** An answer as the record keeps it: a score's `level` kept, or worked out from the legend's levels when an older record has none. */
+export const StoredAnswerSchema: z.ZodType<DecisionAnswer> = AnswerSchema.transform((answer) =>
+  answer.type === "score" ? withLevel(answer, Object.keys(answer.legend).length) : answer,
+);
 
 /**
  * The Decisions API's response, validated against the questions asked: every question answered

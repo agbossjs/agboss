@@ -1501,6 +1501,7 @@ export enum ExecutionStatus {
 // @public
 export interface ExecutionStepRecord {
     readonly decision?: string;
+    readonly decisions?: readonly DecisionRecord[];
     // (undocumented)
     readonly endedAt: string;
     readonly error?: ErrorRecord;
@@ -2745,6 +2746,7 @@ export interface PausePollFields {
     readonly pollClaimedUntil?: Date;
     readonly pollClaimToken?: string;
     readonly pollConsecutiveFailures?: number;
+    readonly refusedCandidateIds?: readonly string[];
 }
 
 // @public
@@ -2978,6 +2980,7 @@ export enum PiiKeyPurpose {
     ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
     CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
     ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
+    FieldSummary = "agboss-field-summary-v1",
     FileCache = "agboss/files/cache-key/v2",
     KeyId = "agboss/pii/key-id/v2",
     MaskCache = "agboss/pii/mask-cache/v2",
@@ -3017,6 +3020,7 @@ export interface PollSchedule {
     readonly externalRef?: string | undefined;
     readonly failures: number;
     readonly nextPollAt: Date;
+    readonly refusedCandidateId?: string | undefined;
 }
 
 // @public
@@ -4050,7 +4054,7 @@ export interface UnfingerprintedKeyOptions extends BusinessKeyOptions {
 export const unrecordedEntriesOf: (entries: readonly LedgerEntry[], isNew: (ledgerId: string, madeAt: Date) => boolean) => readonly LedgerEntry[];
 
 // @public
-export interface UsageRecord extends TokenUsage {
+export interface UsageRecord extends TokenUsage, Decided {
     // (undocumented)
     readonly caller: string;
     // (undocumented)
@@ -4589,21 +4593,21 @@ export interface WrittenTree {
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "liveInstances".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "rollout".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
-// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
+// src/testing/holds/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".
