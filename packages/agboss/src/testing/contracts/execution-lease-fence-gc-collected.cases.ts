@@ -84,7 +84,12 @@ export const LEASE_FENCE_GC_COLLECTED_CASES: readonly ContractCase<ExecutionLeas
           reason: HoldReason.CheckpointUnreadable,
           heldByBuildId: "build-a",
         }),
-      ).rejects.toBeInstanceOf(ExecutionError.Erased);
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ExecutionError.Erased &&
+          error.details?.effect === "raiseFrameworkHold" &&
+          error.details.rootExecutionId === "claimed-again",
+      );
       expect(await tenantsTrees(second)).toEqual([]);
       expect(await ownersTrees(second, "owner-of-claimed-again")).toEqual([]);
     },

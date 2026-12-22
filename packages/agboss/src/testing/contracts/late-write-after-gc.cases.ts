@@ -145,6 +145,14 @@ export const outboundLateWriteCases = (): ContractGroup<OutboundCallTarget> => (
           await second.calls.leaseStateOf({ ...asked, holderInstanceId: lease.holderInstanceId }),
         ).toBe(OutboundCallLeaseState.Live);
         expect(await second.calls.leaseStateOf(asked)).toBe(OutboundCallLeaseState.Live);
+        // a key with no lease row is Ended whoever is named
+        expect(
+          await second.calls.leaseStateOf({
+            ...asked,
+            leaseExecutionId: "state-of-no-lease",
+            holderInstanceId: lease.holderInstanceId,
+          }),
+        ).toBe(OutboundCallLeaseState.Ended);
       },
     },
     ...fencedCalls().map(([method, call]): ContractCase<OutboundCallTarget> => ({

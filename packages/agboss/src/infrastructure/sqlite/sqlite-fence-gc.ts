@@ -181,20 +181,22 @@ function settled(
   });
 }
 
-/** What the stores answer about the tree once it is marked; a store that fails lifts this sweep's mark and fails the ask. */
+/** This sweep's mark lifted in its own transaction (only while it is the sweep's and the row is there). */
+const lifted = (connection: SqliteConnection, row: CandidateRow, mark: number): void => {
+  connection.transaction(() => {
+    unmarkFenceCollected(connection.database, treeOf(row), mark);
+  });
+};
+
+/** What the stores answer about the tree once it is marked; a store that fails has `lift` lift the mark and fails the ask. */
 async function heldAfterMark(
-  connection: SqliteConnection,
-  { row, mark }: { readonly row: CandidateRow; readonly mark: number },
   ask: () => Promise<boolean>,
+  lift: () => Promise<void>,
 ): Promise<boolean> {
   try {
     return await ask();
   } catch (error) {
-    await connection.serve(() => {
-      connection.transaction(() => {
-        unmarkFenceCollected(connection.database, treeOf(row), mark);
-      });
-    });
+    await lift();
     throw error;
   }
 }
@@ -229,7 +231,13 @@ export async function deleteCollectableFences(
     const { tree, reliesOnSibling } = await connection.serve(() => questionOf(connection, row));
     const mark = await connection.serve(() => marked(connection, row, cutoff));
     if (mark === undefined) continue;
-    const isHeld = await heldAfterMark(connection, { row, mark }, () => look.holdsData(tree));
+    const isHeld = await heldAfterMark(
+      () => look.holdsData(tree),
+      () =>
+        connection.serve(() => {
+          lifted(connection, row, mark);
+        }),
+    );
     const decided = { cutoff, reliesOnSibling, isHeld, mark };
     if (await connection.serve(() => settled(connection, row, decided))) gone.push(treeOf(row));
   }
