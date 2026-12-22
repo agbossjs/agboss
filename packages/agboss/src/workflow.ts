@@ -27,6 +27,7 @@ import type { Clock } from "./infrastructure/clock.js";
 import type { RuntimeContexts } from "./flow/context/runtime-contexts.js";
 import type { IncompatibleResumePolicy } from "./run/resume-guard.js";
 import type { AssembledReplyInterpreter } from "./channels/discovery.js";
+import type { FeatureSet } from "./llm/features/feature-set.js";
 
 /** A model `@RagReranker`'s model as its cascade resolved it: the vendor's name, its provider, its price mark. */
 export interface RerankerModelUse {
@@ -159,6 +160,8 @@ export interface AssembledWorkflow<TName extends string = string> {
   readonly memories?: AssembledMemories;
   /** Whether a person is asked for a required input that has no value (#1571, `holdPolicy`'s `ask`), already resolved for this workflow; absent: no. */
   readonly askMissingInput?: ResolvedAskMissingInput;
+  /** The `defineFeatures` sets of `@Workflow({ features })` (#1703): their versions are part of its prompt version. */
+  readonly featureSets?: readonly FeatureSet[];
   /** The pause targets its tools and steps name (#267, #1307), by name, with their channels, created by the application's container. */
   readonly pauseTargets?: (services: WorkflowServices) => ReadonlyMap<string, PauseTarget>;
   /** A component by its class, from the workflow's container (created with its `deps` on first use). */

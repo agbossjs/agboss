@@ -1,7 +1,7 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelMessage } from "../models/messages.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
+import type { AnswersOfRequest, AskedDecision } from "../llm/features/feature-request.js";
 import type { JudgeChatModel, JudgeDecisionModel } from "./judge-decorators.js";
 import { ModelCallBound } from "./model-call-bound.js";
 
@@ -19,7 +19,7 @@ export interface JudgeModelCalls {
    * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them. On a
    * chat model: `ConfigError.ModelKind`.
    */
-  decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>>;
+  decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>>;
 }
 
 /**
@@ -55,7 +55,7 @@ export class LiveJudgeModel implements JudgeChatModel, JudgeDecisionModel {
     return this.current("invoke").invoke(input);
   }
 
-  decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>> {
+  decide<const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> {
     return this.current("decide").decide(request);
   }
 

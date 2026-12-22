@@ -7,7 +7,13 @@ import { decisionSpendOf } from "../../../finops/failed-decision.js";
 import { recordUsage, type UsageRecord } from "../../../finops/usage.js";
 import { lazyLoad } from "../../../infrastructure/clock.js";
 import { ModelKind } from "../../../llm/decision-errors.js";
-import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../../llm/decisions.js";
+import {
+  featuresKept,
+  questionsOf,
+  withFeatureAnswers,
+  type AnswersOfRequest,
+  type AskedDecision,
+} from "../../../llm/features/feature-request.js";
 import { resolveSettings } from "../../../llm/registry.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
 import type { ArbiterModelCalls } from "../../decorators/arbiter.js";
@@ -91,9 +97,7 @@ function decideOf(
   deps: LaunchDeciderDeps,
   call: ArbiterCall,
 ): ArbiterModelCalls["decide"] {
-  return async <const Q extends DecisionQuestions>(
-    request: DecisionRequest<Q>,
-  ): Promise<AnswersOf<Q>> => {
+  return async <const R extends AskedDecision>(request: R): Promise<AnswersOfRequest<R>> => {
     if (model.kind !== "jev")
       throw new ConfigError.ModelKind({
         model: model.model,
@@ -107,7 +111,10 @@ function decideOf(
       );
     await call.beforeCall(); // a budget of the execution that is spent stops the arbiter before this call
     const reading = call.reading === undefined ? undefined : await readingOf(call.reading);
-    const sent = reading === undefined ? request : await reading.request(request);
+    const resolved = questionsOf(request); // a feature set's questions (#1703), or the ad hoc ones
+    const asked = { state: resolved.state, questions: resolved.questions };
+    const read = reading === undefined ? asked : await reading.request(asked);
+    const sent = featuresKept(read, resolved);
     call.spent.push(...(reading?.usage ?? []));
     const outcome = await gateway
       .decide({
@@ -121,9 +128,10 @@ function decideOf(
         if (billed !== undefined) call.spent.push(billed); // an answer it billed and could not use (#1399)
         throw error;
       });
-    call.spent.push(outcome.usage);
+    const decided = withFeatureAnswers(outcome, sent);
+    call.spent.push(decided.usage);
     // validated against these very questions by the gateway: each id answered with its own type
-    return outcome.answers as AnswersOf<Q>;
+    return decided.answers as AnswersOfRequest<R>;
   };
 }
 

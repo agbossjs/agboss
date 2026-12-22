@@ -2,6 +2,7 @@ import { PiiActionKind, type MaskingPiiAction } from "../pii/actions.js";
 import { kindPlaceholder, partReplaced } from "../pii/replacement.js";
 import { fieldsOf } from "./metadata.js";
 import { isWalkable, likeOriginal } from "./plain.js";
+import { summaryOf, type SummaryScope } from "./summary-value.js";
 import type { DtoClass, FieldSpec } from "./types.js";
 
 /**
@@ -42,20 +43,41 @@ const isRecord = (value: unknown): value is Record<string, unknown> => isWalkabl
 const textOf = (value: unknown): string =>
   typeof value === "string" ? value : JSON.stringify(value);
 
+/**
+ * What a summarised field's summary is made of (#1689): its value with the `sensitive` fields of the DTOs below it through the
+ * display mask — so the count, the bytes and the hash tell nothing of a value a mask hides, and change when only such a value does not.
+ */
+function maskedBelow(
+  field: FieldSpec,
+  value: unknown,
+  summary: SummaryScope,
+  untouched?: DtoClass,
+): unknown {
+  const { element } = field;
+  if (element?.kind !== "dto") return value;
+  const masked = (item: unknown): unknown =>
+    maskedDtoValue(element.dto, item, displayMask, untouched, summary);
+  return Array.isArray(value) ? value.map(masked) : masked(value);
+}
+
 function maskedField(
   field: FieldSpec,
   value: unknown,
   mask: FieldMask,
   untouched?: DtoClass,
+  summary?: SummaryScope,
 ): unknown {
   if (value === undefined || value === null) return value;
   const action = field.settings.sensitive;
   if (action !== undefined) return mask(action, fieldLabelOf(field.name), textOf(value));
+  // what an observer keeps shows a heavy field as its summary (#1689); a stored output, a thread's memory and a channel keep it whole
+  if (summary !== undefined && field.settings.observability === "summary")
+    return summaryOf(field, maskedBelow(field, value, summary, untouched), summary);
   const element = field.element;
   if (element?.kind !== "dto") return value;
   return Array.isArray(value)
-    ? value.map((item: unknown) => maskedDtoValue(element.dto, item, mask, untouched))
-    : maskedDtoValue(element.dto, value, mask, untouched);
+    ? value.map((item: unknown) => maskedDtoValue(element.dto, item, mask, untouched, summary))
+    : maskedDtoValue(element.dto, value, mask, untouched, summary);
 }
 
 /** A DTO's fields with every `sensitive` one (nested and listed DTOs included) through `mask`. */
@@ -64,6 +86,7 @@ function maskedRecord(
   value: Record<string, unknown>,
   mask: FieldMask,
   untouched?: DtoClass,
+  summary?: SummaryScope,
 ): Record<string, unknown> {
   const fields = new Map(fieldsOf(dto).map((field) => [field.name, field]));
   return likeOriginal(
@@ -71,7 +94,10 @@ function maskedRecord(
     Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
         const field = fields.get(key);
-        return [key, field === undefined ? item : maskedField(field, item, mask, untouched)];
+        return [
+          key,
+          field === undefined ? item : maskedField(field, item, mask, untouched, summary),
+        ];
       }),
     ),
   );
@@ -80,15 +106,17 @@ function maskedRecord(
 /**
  * A DTO's value with every `sensitive` field through `mask`; anything but an object stays. `untouched`
  * is a DTO kept as it is wherever it is nested (a stored output's files: their bytes are the
- * file stores' and `withoutInlineBytes`', never a token).
+ * file stores' and `withoutInlineBytes`', never a token). `summary` (a scope) also shows the fields marked
+ * `observability: "summary"` as their summary (#1689): only for what an observer keeps.
  */
 export const maskedDtoValue = (
   dto: DtoClass,
   value: unknown,
   mask: FieldMask,
   untouched?: DtoClass,
+  summary?: SummaryScope,
 ): unknown =>
-  isRecord(value) && dto !== untouched ? maskedRecord(dto, value, mask, untouched) : value;
+  isRecord(value) && dto !== untouched ? maskedRecord(dto, value, mask, untouched, summary) : value;
 
 /** A DTO's value as people may see it: every `sensitive` field one-way masked. */
 export const redactedDto = (dto: DtoClass, value: unknown): unknown =>

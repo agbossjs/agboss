@@ -96,6 +96,7 @@ const section = z.looseObject({
       lockfileDigest: z.string().optional(),
       projectPolicy: z.string().optional(),
       applicationDigest: z.string().optional(),
+      features: z.record(z.string(), z.string()).optional(),
       targetDigest: z.string().optional(),
     })
     .optional(),

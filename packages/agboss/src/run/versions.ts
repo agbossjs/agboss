@@ -24,6 +24,7 @@ import {
 } from "./policy-snapshots.js";
 import { transportSnapshot } from "./transport-snapshot.js";
 import {
+  featureSetPrompts,
   guardrailModels,
   guardrailPrompts,
   interpreterPrompts,
@@ -74,6 +75,7 @@ export type SnapshotSource<TName extends string = string> = Pick<
   | "ownFileTranscriber"
   | "replyInterpreters"
   | "rerankers"
+  | "featureSets"
 > & {
   readonly guardrails?: { readonly guardrails: readonly LoadedGuardrail[] } | undefined;
   readonly pii?: FingerprintDeps["pii"];
@@ -123,6 +125,8 @@ const ownSnapshot = <TName extends string>(
   ...interpreterPrompts(deps.replyInterpreters),
   // the model rerankers' prompts (#1347): only a workflow that has one
   ...rerankerPrompts(deps.rerankers),
+  // the feature sets (#1703): only a workflow that has one
+  ...featureSetPrompts(deps.featureSets),
   // the guardrails (#120): only a workflow that has one, so the others keep their hash
   ...guardrailSnapshot(deps.guardrails?.guardrails ?? []),
   // the tool interceptors (#384): only a workflow that has one, so the others keep their hash
@@ -241,6 +245,8 @@ export function executionVersions<TName extends string>(
       ...guardrailPrompts(guardrails),
       ...interpreterPrompts(deps.replyInterpreters),
       ...rerankerPrompts(deps.rerankers),
+      // the set versions (#1703): a changed feature is a changed prompt
+      ...featureSetPrompts(deps.featureSets),
     }),
     modelVersion: versionOf({
       defaults: operational.defaults,

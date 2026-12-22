@@ -170,6 +170,8 @@ export const SHARDS = {
   expectations: expectations.expectationsShard(),
   // #1517: the native Anthropic driver: the wire, the stream, the cache planner, the usage it counts
   anthropic: models.anthropicShard(),
+  // #1618: the cloud auth (SigV4, credentials, tokens) and the binary event stream's framing
+  "cloud-auth": models.cloudAuthShard(),
   // #1529: an operator's directive — the fence row's rules, the history's merge, the seal, the call, the delivery
   steer: ranges.steerShard(),
   // #1614 (ADR-0045): the durable root queue — app.enqueue, the sealed payload, the worker's claim, the cancel of a queued root, the stores' rows
@@ -203,11 +205,29 @@ export const SHARDS = {
       "src/rag/metered-retrieval.ts",
     ],
   },
+  // #1703: decision feature sets — what a feature's version is made of, the set's, a pick, the xor of questions and features,
+  // the answers kept with their versions, a workflow's sets checked: a mutant no test kills is a changed feature that keeps
+  // its version (a stale build or recording taken as current) or a version that moves with a group; the cassette's check
+  // of what changed since it was recorded (vcr-feature-check) is in it
+  features: {
+    configFile: "vitest.mutation-features.config.ts",
+    mutate: [
+      "src/llm/features/*.ts",
+      "src/components/feature-sets.ts",
+      "src/testing/vcr-feature-check.ts",
+    ],
+  },
   // #1623: the $0 path fuzzer — the seeded generator, the DTO values, the regex sampler, the path's orders and drivers,
   // the edges it reads, the undo checks: a mutant no test kills is a search that passes what it never explored
   fuzz: {
     configFile: "vitest.mutation-fuzz.config.ts",
     mutate: ["src/testing/fuzz/*.ts"],
+  },
+  // #1623: the crash-recovery helper — the seams it intercepts and counts, the gate that holds the primary, the
+  // takeover's choreography and the invariants it checks: a mutant no test kills is a duplicate effect that passes
+  chaos: {
+    configFile: "vitest.mutation-chaos.config.ts",
+    mutate: ["src/testing/chaos/*.ts"],
   },
   // #1518: the native Gemini drivers — the wire, the service-account token, the usage and the guard's reading of Gemini's events
   gemini: gemini.geminiShard(),

@@ -1,8 +1,8 @@
 import { LeaseTakeoverReason } from "../../../infrastructure/execution-audit-log.repository.js";
-import { HoldPhase } from "../hold-points.js";
-import { OperationPhase } from "../operation-history.js";
+import { HoldPhase } from "../../holds/hold-points.js";
+import { OperationPhase } from "../../holds/operation-history.js";
 import type { RunnableFaultScenario } from "../scenario.js";
-import { StoreHoldPoint } from "../store-points.js";
+import { StoreHoldPoint } from "../../holds/store-points.js";
 import { startBatch } from "./batch-kit.js";
 import { endedOn, eventsOf, expectThat, holdStore } from "./kit.js";
 

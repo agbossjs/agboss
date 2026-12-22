@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { RE_RECORD_STALE, type CassetteChange } from "./errors.js";
+import { CassetteChange, RE_RECORD_STALE } from "./errors.js";
+import { staleFeaturesOf } from "./vcr-feature-check.js";
 import { cassetteHashesOf, staleComponentsOf, type CassetteHashSource } from "./vcr-hashes.js";
 import { readCassette } from "./vcr-file.js";
 
@@ -34,6 +35,8 @@ export interface StaleCassette {
   readonly file: string;
   readonly component: string;
   readonly changes: readonly CassetteChange[];
+  /** The decision features (#1703) whose versions changed since the recording, for `CassetteChange.Feature`. */
+  readonly features?: readonly string[];
   /** The line `agboss check` prints: what changed and how to re-record it. */
   readonly message: string;
 }
@@ -59,6 +62,11 @@ export function checkCassettes(
       for (const { component, changes } of staleComponentsOf(content.interactions, hashes)) {
         const message = `${component} changed since it was recorded (${changes.join(", ")}) — ${RE_RECORD_STALE}`;
         stale.push({ file, component, changes, message });
+      }
+      for (const { component, features } of staleFeaturesOf(content.interactions, workflows)) {
+        const changes = [CassetteChange.Feature];
+        const message = `${component} changed since it was recorded (${changes.join(", ")}: ${features.join(", ")}) — ${RE_RECORD_STALE}`;
+        stale.push({ file, component, changes, features, message });
       }
     } catch (error) {
       unreadable.push({ file, message: error instanceof Error ? error.message : String(error) });
