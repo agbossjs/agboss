@@ -9,7 +9,7 @@ import {
 } from "../../src/testing/contracts/reflection-rollup-data.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
-const ALL = { scope: "all" } as const;
+const ALL = { scope: "primary" } as const;
 
 const storeOnNewFile = () => {
   const connection = connectionTo(temporarySqlitePath());
@@ -18,17 +18,19 @@ const storeOnNewFile = () => {
 
 describe("SqliteReflectionRollupRepository (#1664)", () => {
   it("rolls the bucket back when its sample cannot be written: a delta is one transaction", async () => {
-    const { store } = storeOnNewFile();
+    const { store, connection } = storeOnNewFile();
     await store.recordRunDelta(deltaOf({ metrics: metricsOf({ totalRuns: 1 }) }));
 
-    // an Invalid Date is no time a row can hold: the sample's insert fails after the bucket was added
-    const broken = sampleOf("a", 0, { recordedAt: new Date(Number.NaN) });
+    // the database refuses the sample's row after the bucket was added
+    connection.database.exec(
+      "CREATE TRIGGER no_samples BEFORE INSERT ON agboss_reflection_anomalies BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
     await expect(
-      store.recordRunDelta(deltaOf({ metrics: metricsOf({ totalRuns: 5 }) }), broken),
-    ).rejects.toThrow();
+      store.recordRunDelta(deltaOf({ metrics: metricsOf({ totalRuns: 5 }) }), sampleOf("a")),
+    ).rejects.toThrow("full");
 
     expect((await store.queryBuckets(ALL))[0]?.totalRuns).toBe(1);
-    expect(await store.listAnomalies({ tenantId: "acme", scope: "all", limit: 9 })).toEqual([]);
+    expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toEqual([]);
   });
 
   it("refuses a bucket whose counters are no counters, naming the table's row and no value", async () => {
@@ -51,18 +53,19 @@ describe("SqliteReflectionRollupRepository (#1664)", () => {
     expect(failure).toBeInstanceOf(StoreError.UnreadableRecord);
   });
 
-  it("keeps the experiment, the variant and the shadow flag in the primary key", () => {
+  it("keeps the width, the experiment, the variant and the shadow flag in the primary key", () => {
     const { connection } = storeOnNewFile();
     const keyColumns = connection.database
       .prepare(
         "SELECT name FROM pragma_table_info('agboss_reflection_rollups') WHERE pk > 0 ORDER BY pk",
       )
       .all()
-      .map((row) => row["name"]);
+      .map((row) => row.name);
 
     expect(keyColumns).toEqual([
       "tenant_id",
       "bucket_start_ms",
+      "bucket_width_ms",
       "workflow",
       "build_id",
       "profile",

@@ -1,9 +1,11 @@
 import type {
+  AnomalyBucketKind,
   ReflectionAnomalySample,
   ReflectionFeedbackDelta,
 } from "../infrastructure/reflection-rollup-types.js";
 import { summaryOf } from "./anomaly-sample.js";
-import { nameOf } from "./names.js";
+import { bucketKeyOf } from "./bucket-key.js";
+import { durationOf } from "./histogram.js";
 import type { EndedRunFacts, ReflectionSettings } from "./run-facts.js";
 
 /** What a feedback on a kept run adds to the rollups (#1664): its counters, and the disagreement of a judge and a person. */
@@ -35,67 +37,54 @@ function judgedOk(run: EndedRunFacts): boolean | undefined {
   return !failed;
 }
 
-/** The delta of a feedback on `run`, and the sample a bad score leaves. */
+/** The delta of a feedback on `run`, and the sample a bad score or a disagreement leaves. */
 export function feedbackRollupOf(
   run: EndedRunFacts,
   feedback: FeedbackFacts,
   settings: ReflectionSettings,
 ): FeedbackRollup {
-  if (!Number.isFinite(feedback.score)) return { refused: "the score is no number" };
-  const names = [run.workflow, run.buildId, run.profile];
-  const ids = [run.experimentId ?? "", run.variantId ?? ""];
-  if (
-    names.some((name) => nameOf(name) === undefined) ||
-    ids.some((id) => id !== "" && nameOf(id) === undefined)
-  )
-    return { refused: "the run has a name no rollup may key by" };
-  const ok = judgedOk(run);
-  const isDisagreement =
-    ok !== undefined && ((ok && feedback.score < 0) || (!ok && feedback.score > 0));
-  const width = settings.bucketWidthMs;
+  const { score, recordedAt } = feedback;
+  if (!Number.isFinite(score)) return { refused: "the score is no number" };
+  const key = bucketKeyOf(run, recordedAt, settings);
+  if ("refused" in key) return key;
+  const isDisagreement = judgedOk(run) === score < 0 && score !== 0;
   const delta: ReflectionFeedbackDelta = {
-    tenantId: run.tenantId,
+    ...key,
     rootExecutionId: run.executionId,
-    bucketStartMs: Math.floor(feedback.recordedAt.getTime() / width) * width,
-    bucketWidthMs: width,
-    workflow: run.workflow,
-    buildId: run.buildId,
-    profile: run.profile,
-    experimentId: run.experimentId ?? "",
-    variantId: run.variantId ?? "",
-    isShadowDryRun: run.isShadowDryRun,
-    feedbackPositive: feedback.score > 0 ? 1 : 0,
-    feedbackNegative: feedback.score < 0 ? 1 : 0,
-    judgeHumanDisagreements: isDisagreement ? 1 : 0,
-    expiresAt: new Date(feedback.recordedAt.getTime() + settings.rollupTtlMs),
+    feedbackPositive: Number(score > 0),
+    feedbackNegative: Number(score < 0),
+    judgeHumanDisagreements: Number(isDisagreement),
+    expiresAt: new Date(recordedAt.getTime() + settings.rollupTtlMs),
     anomalyReservoirPerBucket: settings.anomalyReservoirPerBucket,
   };
-  const isKept =
-    !run.isShadowDryRun &&
-    settings.anomalyReservoirPerBucket > 0 &&
-    (isDisagreement || feedback.score < 0);
-  if (!isKept) return { delta };
-  const bucketKind = isDisagreement ? "judge-human-disagreement" : "negative-feedback";
-  return {
-    delta,
-    anomaly: {
-      tenantId: run.tenantId,
-      anomalyId: `${run.executionId}:${bucketKind}`,
-      executionId: run.executionId,
-      threadId: run.threadId,
-      ownerId: run.ownerId,
-      workflow: run.workflow,
-      buildId: run.buildId,
-      profile: run.profile,
-      experimentId: run.experimentId,
-      variantId: run.variantId,
-      bucketKind,
-      recordedAt: feedback.recordedAt,
-      spendMicros: Math.round(run.spend.totalUsd * 1_000_000),
-      durationMs: run.durationMs,
-      structuralSummaryJson: summaryOf(run),
-      maskedPreviewPayload: null,
-      expiresAt: new Date(feedback.recordedAt.getTime() + settings.anomalyTtlMs),
-    },
-  };
+  if (settings.anomalyReservoirPerBucket === 0 || !(isDisagreement || score < 0)) return { delta };
+  const kind = isDisagreement ? "judge-human-disagreement" : "negative-feedback";
+  return { delta, anomaly: sampleOf(run, kind, recordedAt, settings) };
 }
+
+/** The sample of the run a feedback is on. */
+const sampleOf = (
+  run: EndedRunFacts,
+  bucketKind: AnomalyBucketKind,
+  recordedAt: Date,
+  settings: ReflectionSettings,
+): ReflectionAnomalySample => ({
+  tenantId: run.tenantId,
+  anomalyId: `${run.executionId}:${bucketKind}`,
+  executionId: run.executionId,
+  threadId: run.threadId,
+  ownerId: run.ownerId,
+  workflow: run.workflow,
+  buildId: run.buildId,
+  profile: run.profile,
+  experimentId: run.experimentId,
+  variantId: run.variantId,
+  isShadowDryRun: run.isShadowDryRun,
+  bucketKind,
+  recordedAt,
+  spendMicros: Math.round(run.spend.totalUsd * 1_000_000),
+  durationMs: durationOf(run.durationMs),
+  structuralSummaryJson: summaryOf(run),
+  maskedPreviewPayload: null,
+  expiresAt: new Date(recordedAt.getTime() + settings.anomalyTtlMs),
+});

@@ -4,7 +4,7 @@ import { ExecutionHistoryStatus } from "../../src/infrastructure/execution-histo
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { InMemoryReflectionRollupRepository } from "../../src/infrastructure/in-memory-reflection-rollup.repository.js";
 import { ReflectionRecorder } from "../../src/reflection/recorder.js";
-import { ReflectionService } from "../../src/reflection/service.js";
+import { ReflectionService, type ReflectionAnomalyRequest } from "../../src/reflection/service.js";
 import { errorOf, runOf, SETTINGS, visit } from "./run-facts.js";
 
 const HOUR = Date.UTC(2026, 11, 23, 10);
@@ -45,10 +45,11 @@ describe("ReflectionService.summarize (#1664)", () => {
     expect(summary.workflows.map((one) => one.workflow)).toEqual(["billing", "support"]);
     const support = summary.workflows.find((one) => one.workflow === "support");
     expect(support?.totals.totalRuns).toBe(2);
-    expect(support?.durationMs).toEqual({ p50: 200, p95: 5000 });
-    expect(support?.nodes["triage"]).toMatchObject({
+    // one run in (50, 200], one in (2500, 5000]: p95 is 1.9 of 2, nine tenths into the second bucket
+    expect(support?.durationMs).toEqual({ p50: 200, p95: 4750 });
+    expect(support?.nodes.triage).toMatchObject({
       visits: 2,
-      latencyMs: { p50: 200, p95: 5000 },
+      latencyMs: { p50: 200, p95: 4750 },
     });
     expect(summary.errorCodeCounts).toEqual({ "model.timeout": 1 });
   });
@@ -62,13 +63,19 @@ describe("ReflectionService.summarize (#1664)", () => {
     await recorder.recordEnded(runOf([visit("a", 1)], { executionId: "r3", isShadowDryRun: true }));
 
     expect((await service.summarize({ tenantId: "acme" })).totals.totalRuns).toBe(1);
-    expect(
-      (await service.summarize({ tenantId: "acme", includeCanaries: true })).totals.totalRuns,
-    ).toBe(3);
-    expect(
-      (await service.summarize({ tenantId: "acme", includeCanaries: true, experimentId: "exp-1" }))
-        .totals.totalRuns,
-    ).toBe(1);
+    expect(await service.summarize({ tenantId: "acme", scope: "include-canaries" })).toMatchObject({
+      scope: "include-canaries",
+      totals: { totalRuns: 2 },
+    });
+    expect(await service.summarize({ tenantId: "acme", scope: "shadow-only" })).toMatchObject({
+      scope: "shadow-only",
+      totals: { totalRuns: 1 },
+    });
+    // naming an experiment is asking for its canaries
+    expect(await service.summarize({ tenantId: "acme", experimentId: "exp-1" })).toMatchObject({
+      scope: "include-canaries",
+      totals: { totalRuns: 1 },
+    });
     expect(
       await service.summarize({ tenantId: "acme", sinceMs: HOUR, untilMs: HOUR + 1 }),
     ).toMatchObject({
@@ -77,12 +84,12 @@ describe("ReflectionService.summarize (#1664)", () => {
     });
   });
 
-  it("summarizes nothing as zeros, with no percentile", async () => {
+  it("summarizes nothing as zeros, percentiles too", async () => {
     const summary = await world().service.summarize({ tenantId: "acme" });
 
     expect(summary.totals.totalRuns).toBe(0);
     expect(summary.workflows).toEqual([]);
-    expect(summary.durationMs).toEqual({});
+    expect(summary.durationMs).toEqual({ p50: 0, p95: 0 });
   });
 
   it("filters by workflow and build", async () => {
@@ -123,6 +130,29 @@ describe("ReflectionService samples (#1664)", () => {
     });
     expect(Object.keys(listed[0] ?? {})).not.toContain("maskedPreviewPayload");
     expect(Object.keys(listed[0] ?? {})).not.toContain("structuralSummaryJson");
+  });
+
+  it("leaves a canary's and a shadow run's samples out unless asked, and marks the shadow ones", async () => {
+    const { recorder, service } = await failing();
+    const failed = [visit("agent", 5, { error: errorOf("limit.tool-spin") })];
+    const status = ExecutionHistoryStatus.Failed;
+    const slice = { experimentId: "exp-1", variantId: "b", status };
+    await recorder.recordEnded(runOf(failed, { ...slice, executionId: "canary" }));
+    await recorder.recordEnded(
+      runOf(failed, { ...slice, executionId: "shadow", isShadowDryRun: true }),
+    );
+    const listed = async (more: Partial<ReflectionAnomalyRequest>) =>
+      (await service.listAnomalies({ tenantId: "acme", limit: 9, ...more })).map((one) => [
+        one.executionId,
+        one.isShadowDryRun,
+      ]);
+
+    expect(await listed({})).toEqual([["run-1", false]]);
+    expect(await listed({ scope: "include-canaries" })).toEqual([
+      ["run-1", false],
+      ["canary", false],
+    ]);
+    expect(await listed({ scope: "shadow-only" })).toEqual([["shadow", true]]);
   });
 
   it("filters by kind and workflow", async () => {

@@ -6,11 +6,11 @@ import { deltaOf, HOUR, HOUR_MS, LONG_AFTER, sampleOf } from "./reflection-rollu
 /** The reflection rollup contract's expiry (#1664): the sweep removes what ran out, buckets first, to its limit. */
 
 const idsOf = async (store: ReflectionRollupRepository): Promise<readonly string[]> =>
-  (await store.listAnomalies({ tenantId: "acme", scope: "all", limit: 100 })).map(
+  (await store.listAnomalies({ tenantId: "acme", scope: "primary", limit: 100 })).map(
     (sample) => sample.anomalyId,
   );
 
-export const REFLECTION_EXPIRY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
+const REFLECTION_EXPIRY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
   {
     name: "deleteExpiredBefore removes the buckets and samples that expired by now, to its limit, and counts them",
     run: async ({ first, second }) => {
@@ -30,7 +30,7 @@ export const REFLECTION_EXPIRY_CASES: readonly ContractCase<ReflectionRollupRepo
 
       // the buckets go first: two expired buckets use the whole limit, the expired sample waits
       expect(await second.deleteExpiredBefore(at(3), 2)).toBe(2);
-      expect(await second.queryBuckets({ scope: "all" })).toHaveLength(1);
+      expect(await second.queryBuckets({ scope: "primary" })).toHaveLength(1);
       expect(await idsOf(second)).toEqual(["c", "b", "a"]);
       expect(await second.deleteExpiredBefore(at(3), 10)).toBe(1);
       expect(await idsOf(second)).toEqual(["c", "b"]);
@@ -38,8 +38,11 @@ export const REFLECTION_EXPIRY_CASES: readonly ContractCase<ReflectionRollupRepo
       expect(await idsOf(second)).toEqual(["c"]);
       expect(await second.deleteExpiredBefore(at(4), 10)).toBe(0);
       expect(await second.deleteExpiredBefore(LONG_AFTER, 10)).toBe(2);
-      expect(await second.queryBuckets({ scope: "all" })).toEqual([]);
+      expect(await second.queryBuckets({ scope: "primary" })).toEqual([]);
       expect(await idsOf(second)).toEqual([]);
     },
   },
 ];
+
+export const reflectionExpiryCases = (): readonly ContractCase<ReflectionRollupRepository>[] =>
+  REFLECTION_EXPIRY_CASES;

@@ -80,13 +80,17 @@ describe("the delta of a feedback (#1664)", () => {
     });
   });
 
-  it("keeps no sample for a good or neutral score, a ring of 0 or a shadow run", () => {
+  it("keeps no sample for a good or neutral score or a ring of 0, and marks a shadow run's", () => {
     expect(feedback(judged(true), 1).anomaly).toBeUndefined();
     expect(feedback(judged(true), 0).anomaly).toBeUndefined();
     expect(
       feedback(judged(true), -1, { ...SETTINGS, anomalyReservoirPerBucket: 0 }).anomaly,
     ).toBeUndefined();
-    expect(feedback({ ...judged(true), isShadowDryRun: true }, -1).anomaly).toBeUndefined();
+    expect(feedback(judged(true), -1).anomaly?.isShadowDryRun).toBe(false);
+    expect(feedback({ ...judged(true), isShadowDryRun: true }, -1).anomaly).toMatchObject({
+      bucketKind: "judge-human-disagreement",
+      isShadowDryRun: true,
+    });
   });
 
   it("refuses a feedback whose run has a name no store may key by, and a score that is no number", () => {

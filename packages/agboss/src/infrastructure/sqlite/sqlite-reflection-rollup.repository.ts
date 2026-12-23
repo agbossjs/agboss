@@ -1,7 +1,8 @@
 import { Injectable } from "../../components/decorators.js";
 import type { DataMap } from "../data-map.js";
-import { REFLECTION_DATA_MAP } from "../service-data-maps.js";
+import { REFLECTION_DATA_MAP } from "../reflection-data-map.js";
 import { addedMetrics, feedbackAsRunDelta, NO_METRICS } from "../reflection-rollup-merge.js";
+import { assertReflectionWrite } from "../reflection-rollup-check.js";
 import {
   ReflectionRollupRepository,
   type ReflectionAnomalyFilter,
@@ -25,7 +26,7 @@ import {
 } from "./sqlite-reflection-rows.js";
 
 const BUCKET_KEY =
-  "tenant_id = ? AND bucket_start_ms = ? AND workflow = ? AND build_id = ? AND profile = ? AND experiment_id = ? AND variant_id = ? AND is_shadow = ?";
+  "tenant_id = ? AND bucket_start_ms = ? AND bucket_width_ms = ? AND workflow = ? AND build_id = ? AND profile = ? AND experiment_id = ? AND variant_id = ? AND is_shadow = ?";
 
 /**
  * `ReflectionRollupRepository` on the application's SQLite file (#1664). A run's delta — the bucket's
@@ -48,6 +49,7 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
 
   recordRunDelta(delta: ReflectionRollupDelta, anomaly?: ReflectionAnomalySample): Promise<void> {
     return answerOf(() => {
+      assertReflectionWrite(delta, anomaly);
       this.connection.transaction(() => {
         // the tree's terminal fence first: a frozen writer thawing after the erasure writes nothing (#1664)
         refusedIfErased(this.connection.database, delta, "recordReflection");
@@ -71,7 +73,7 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
       this.connection.database
         .prepare(
           `SELECT * FROM agboss_reflection_rollups WHERE ${where.sql}
-           ORDER BY bucket_start_ms, tenant_id, workflow, build_id, profile, experiment_id, variant_id, is_shadow`,
+           ORDER BY bucket_start_ms, tenant_id, bucket_width_ms, workflow, build_id, profile, experiment_id, variant_id, is_shadow`,
         )
         .all(...where.values)
         .map(bucketOfRow),
@@ -140,16 +142,11 @@ export class SqliteReflectionRollupRepository extends ReflectionRollupRepository
     database
       .prepare(
         `INSERT OR REPLACE INTO agboss_reflection_rollups
-           (tenant_id, bucket_start_ms, workflow, build_id, profile, experiment_id, variant_id, is_shadow,
-            bucket_width_ms, metrics, expires_at)
+           (tenant_id, bucket_start_ms, bucket_width_ms, workflow, build_id, profile, experiment_id, variant_id, is_shadow,
+            metrics, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(
-        ...key,
-        kept?.bucketWidthMs ?? delta.bucketWidthMs,
-        JSON.stringify(addedMetrics(kept ?? NO_METRICS, delta.metrics)),
-        expiresAt,
-      );
+      .run(...key, JSON.stringify(addedMetrics(kept ?? NO_METRICS, delta.metrics)), expiresAt);
   }
 
   /** Writes the sample and deletes the ring's oldest beyond `size`. */

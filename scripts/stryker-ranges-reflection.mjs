@@ -10,6 +10,7 @@ export function reflectionShard() {
     mutate: [
       "src/reflection/histogram.ts",
       "src/reflection/names.ts",
+      "src/reflection/bucket-key.ts",
       "src/reflection/node-metrics.ts",
       "src/reflection/anomaly-sample.ts",
       "src/reflection/run-delta.ts",
@@ -18,7 +19,8 @@ export function reflectionShard() {
       "src/reflection/summary.ts",
       "src/reflection/service.ts",
       "src/reflection/record-facts.ts",
-      "src/app/reflection-hook.ts",
+      "src/app/{reflection-hook,ended-run-observers}.ts",
+      "src/infrastructure/reflection-rollup-check.ts",
       "src/infrastructure/reflection-rollup-merge.ts",
       "src/infrastructure/reflection-rollup-order.ts",
       "src/infrastructure/reflection-rollup-filter.ts",

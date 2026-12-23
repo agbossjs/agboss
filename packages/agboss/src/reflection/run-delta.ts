@@ -1,11 +1,13 @@
 import { ExecutionHistoryStatus } from "../infrastructure/execution-history-types.js";
 import { NO_METRICS } from "../infrastructure/reflection-rollup-merge.js";
 import type {
+  NodeRollupMetrics,
   ReflectionAnomalySample,
   ReflectionBucketMetrics,
   ReflectionRollupDelta,
 } from "../infrastructure/reflection-rollup-types.js";
 import { anomalyOf } from "./anomaly-sample.js";
+import { bucketKeyOf } from "./bucket-key.js";
 import { latencyBucketsOf } from "./histogram.js";
 import { nameOf } from "./names.js";
 import { isCode, MAX_VISITS_CODE, nodesOf, TOOL_SPIN_CODE } from "./node-metrics.js";
@@ -45,6 +47,34 @@ function errorCodesOf(facts: EndedRunFacts): Record<string, number> | undefined 
   return Object.fromEntries(codes);
 }
 
+const oneIf = (is: boolean): number => (is ? 1 : 0);
+
+/** Whether the run spun, ran a cycle to its limit, or had something blocked, each counted once. */
+function limitsHitBy(
+  facts: EndedRunFacts,
+): Pick<ReflectionBucketMetrics, "toolSpinRuns" | "cycleSaturatedRuns" | "guardrailBlockedRuns"> {
+  const errors = [...facts.steps.map((step) => step.error), facts.error];
+  const decisions = facts.steps.flatMap((step) => step.guardrailDecisions);
+  return {
+    toolSpinRuns: oneIf(errors.some((error) => isCode(error, TOOL_SPIN_CODE))),
+    cycleSaturatedRuns: oneIf(errors.some((error) => isCode(error, MAX_VISITS_CODE))),
+    guardrailBlockedRuns: oneIf(decisions.some((decision) => decision.isBlocked)),
+  };
+}
+
+/** Whether the run's judges passed it or failed it; neither when none looked. */
+function judgingOf(
+  facts: EndedRunFacts,
+  nodes: Readonly<Record<string, NodeRollupMetrics>>,
+): Pick<ReflectionBucketMetrics, "judgePassedRuns" | "judgeFailedRuns"> {
+  const wasJudged = facts.steps.some((step) => step.judgeVerdicts.length > 0);
+  const hasFailed = Object.values(nodes).some((node) => node.judgeFailures > 0);
+  return {
+    judgePassedRuns: oneIf(wasJudged && !hasFailed),
+    judgeFailedRuns: oneIf(hasFailed),
+  };
+}
+
 /** The counters of the run: its status, tokens, spend, histograms, nodes and error codes, or why it is refused. */
 function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly refused: string } {
   if (facts.status === ExecutionHistoryStatus.Paused) return { ...NO_METRICS, heldRuns: 1 };
@@ -53,23 +83,13 @@ function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly r
   const errorCodeCounts = errorCodesOf(facts);
   if (errorCodeCounts === undefined)
     return { refused: "an error code is a name no rollup may key by" };
-  const verdicts = facts.steps.flatMap((step) => step.judgeVerdicts);
-  const failedJudging = Object.values(nodes.nodes).some((node) => node.judgeFailures > 0);
   const counter = ENDED_COUNTER[facts.status];
-  const errors = [...facts.steps.map((step) => step.error), facts.error];
   return {
     ...NO_METRICS,
     totalRuns: 1,
     ...(counter === undefined ? {} : { [counter]: 1 }),
-    toolSpinRuns: errors.some((error) => isCode(error, TOOL_SPIN_CODE)) ? 1 : 0,
-    cycleSaturatedRuns: errors.some((error) => isCode(error, MAX_VISITS_CODE)) ? 1 : 0,
-    guardrailBlockedRuns: facts.steps.some((step) =>
-      step.guardrailDecisions.some((d) => d.isBlocked),
-    )
-      ? 1
-      : 0,
-    judgePassedRuns: verdicts.length > 0 && !failedJudging ? 1 : 0,
-    judgeFailedRuns: failedJudging ? 1 : 0,
+    ...limitsHitBy(facts),
+    ...judgingOf(facts, nodes.nodes),
     totalInputTokens: facts.spend.inputTokens,
     totalCachedInputTokens: facts.spend.cacheReadTokens,
     totalOutputTokens: facts.spend.outputTokens,
@@ -83,36 +103,14 @@ function metricsOf(facts: EndedRunFacts): ReflectionBucketMetrics | { readonly r
 
 /** The delta (and sample) of a run, or the reason it is refused: a name no store may key by. */
 export function runRollupOf(facts: EndedRunFacts, settings: ReflectionSettings): RunRollup {
-  const keys = [
-    facts.workflow,
-    facts.buildId,
-    facts.profile,
-    facts.experimentId ?? "",
-    facts.variantId ?? "",
-  ];
-  if (
-    nameOf(facts.workflow) === undefined ||
-    nameOf(facts.buildId) === undefined ||
-    nameOf(facts.profile) === undefined
-  )
-    return { refused: "the workflow, build or profile is a name no rollup may key by" };
-  if (keys.slice(3).some((id) => id !== "" && nameOf(id) === undefined))
-    return { refused: "the experiment or variant is a name no rollup may key by" };
+  const key = bucketKeyOf(facts, facts.endedAt, settings);
+  if ("refused" in key) return key;
   const metrics = metricsOf(facts);
   if ("refused" in metrics) return metrics;
-  const width = settings.bucketWidthMs;
   return {
     delta: {
-      tenantId: facts.tenantId,
+      ...key,
       rootExecutionId: facts.executionId,
-      bucketStartMs: Math.floor(facts.endedAt.getTime() / width) * width,
-      bucketWidthMs: width,
-      workflow: facts.workflow,
-      buildId: facts.buildId,
-      profile: facts.profile,
-      experimentId: facts.experimentId ?? "",
-      variantId: facts.variantId ?? "",
-      isShadowDryRun: facts.isShadowDryRun,
       metrics,
       expiresAt: new Date(facts.endedAt.getTime() + settings.rollupTtlMs),
       anomalyReservoirPerBucket: settings.anomalyReservoirPerBucket,

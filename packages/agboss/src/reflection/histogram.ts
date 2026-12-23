@@ -12,6 +12,9 @@ export function latencyIndexOf(ms: number): number {
   return found === -1 ? LATENCY_BOUNDS_MS.length : found;
 }
 
+/** A duration as a rollup keeps it: a negative or non-finite one (a clock that went back) is `0`. */
+export const durationOf = (ms: number): number => (Number.isFinite(ms) && ms > 0 ? ms : 0);
+
 /** A histogram with one observation of `ms`. */
 export function latencyBucketsOf(ms: number): LatencyBuckets {
   const counts = [0, 0, 0, 0, 0, 0, 0, 0, 0] as [
@@ -30,20 +33,20 @@ export function latencyBucketsOf(ms: number): LatencyBuckets {
 }
 
 /**
- * The upper bound of the bucket the `quantile` (0..1) of the observations falls in, in ms; `null` when it falls in the open
- * last bucket, `undefined` when nothing was observed.
+ * The `quantile` (0..1) of the observations in ms, read off the histogram: linear inside the bucket it falls in, rounded to a
+ * millisecond. In the open last bucket it is that bucket's lower bound — a cap nobody measured is never invented — and `0`
+ * when nothing was observed.
  */
-export function percentileBoundMs(
-  buckets: LatencyBuckets,
-  quantile: number,
-): number | null | undefined {
-  const total = buckets.reduce((sum, count) => sum + count, 0);
-  if (total === 0) return undefined;
-  const wanted = Math.ceil(total * quantile);
-  let seen = 0;
+export function percentileMs(buckets: LatencyBuckets, quantile: number): number {
+  const wanted = quantile * buckets.reduce((sum, count) => sum + count, 0);
+  let before = 0;
   for (const [index, count] of buckets.entries()) {
-    seen += count;
-    if (seen >= wanted) return LATENCY_BOUNDS_MS[index] ?? null;
+    if (count > 0 && before + count >= wanted) {
+      const low = LATENCY_BOUNDS_MS[index - 1] ?? 0;
+      const high = LATENCY_BOUNDS_MS[index] ?? low;
+      return Math.round(low + ((wanted - before) / count) * (high - low));
+    }
+    before += count;
   }
-  return null;
+  return 0;
 }

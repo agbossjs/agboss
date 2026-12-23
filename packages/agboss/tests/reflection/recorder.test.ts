@@ -16,7 +16,7 @@ const newRecorder = (repository?: ReflectionRollupRepository) => {
   return { store, recorder: new ReflectionRecorder(store, SETTINGS, log) };
 };
 
-const ALL = { scope: "all" } as const;
+const ALL = { scope: "primary" } as const;
 
 describe("the reflection recorder (#1664)", () => {
   it("writes the run's bucket and its sample", async () => {
@@ -29,7 +29,7 @@ describe("the reflection recorder (#1664)", () => {
     );
 
     expect((await store.queryBuckets(ALL))[0]?.failedRuns).toBe(1);
-    expect(await store.listAnomalies({ tenantId: "acme", scope: "all", limit: 9 })).toHaveLength(1);
+    expect(await store.listAnomalies({ tenantId: "acme", limit: 9 })).toHaveLength(1);
   });
 
   it("adds the runs of one hour to one bucket", async () => {
@@ -58,9 +58,30 @@ describe("the reflection recorder (#1664)", () => {
       feedbackNegative: 1,
       totalRuns: 0,
     });
-    expect(
-      (await store.listAnomalies({ tenantId: "acme", scope: "all", limit: 9 }))[0]?.bucketKind,
-    ).toBe("negative-feedback");
+    expect((await store.listAnomalies({ tenantId: "acme", limit: 9 }))[0]?.bucketKind).toBe(
+      "negative-feedback",
+    );
+  });
+
+  it("writes a run whose clock went back, and its sample, with no time at all: the store takes no negative duration", async () => {
+    const { store, recorder } = newRecorder();
+    const failed = { status: ExecutionHistoryStatus.Failed, error: errorOf("model.timeout") };
+
+    for (const [executionId, durationMs] of [
+      ["back", -5],
+      ["never", Number.NaN],
+    ] as const) {
+      const run = { ...runOf([visit("a", 1)], { ...failed, executionId }), durationMs };
+      await recorder.recordEnded(run);
+      await recorder.recordFeedback(run, { recordedAt: run.startedAt, score: -1 });
+    }
+
+    expect((await store.queryBuckets(ALL))[0]).toMatchObject({
+      failedRuns: 2,
+      feedbackNegative: 2,
+    });
+    const samples = await store.listAnomalies({ tenantId: "acme", limit: 9 });
+    expect(samples.map((sample) => sample.durationMs)).toEqual([0, 0, 0, 0]);
   });
 
   it("refuses a run whose name no store may key by: nothing is written, the refusal is a warning", async () => {

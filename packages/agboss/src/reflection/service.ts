@@ -27,8 +27,8 @@ export interface ReflectionSummaryRequest {
   readonly buildId?: string | undefined;
   readonly experimentId?: string | undefined;
   readonly variantId?: string | undefined;
-  /** Also the canary slices and the shadow dry runs; by default only the primary baseline. */
-  readonly includeCanaries?: boolean | undefined;
+  /** Default: the primary baseline, or — with an `experimentId` or a `variantId` — the live canary slices too. */
+  readonly scope?: ReflectionScope | undefined;
 }
 
 /** The summary of a window. */
@@ -48,7 +48,8 @@ export interface ReflectionAnomalyRequest {
   readonly workflow?: string | undefined;
   readonly bucketKind?: AnomalyBucketKind | undefined;
   readonly sinceMs?: number | undefined;
-  readonly includeCanaries?: boolean | undefined;
+  /** Default `"primary"`: no canary's and no shadow dry run's sample. */
+  readonly scope?: ReflectionScope | undefined;
   readonly limit: number;
 }
 
@@ -63,6 +64,13 @@ export interface ReflectionSampleReport extends ReflectionAnomalyEntry {
   readonly structure: unknown;
 }
 
+/** The slices a summary reads: the ones asked for; naming an experiment or a variant is asking for the canaries. */
+const scopeOf = (request: ReflectionSummaryRequest): ReflectionScope =>
+  request.scope ??
+  (request.experimentId === undefined && request.variantId === undefined
+    ? "primary"
+    : "include-canaries");
+
 const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
   tenantId: sample.tenantId,
   anomalyId: sample.anomalyId,
@@ -74,6 +82,7 @@ const entryOf = (sample: ReflectionAnomalySample): ReflectionAnomalyEntry => ({
   profile: sample.profile,
   experimentId: sample.experimentId,
   variantId: sample.variantId,
+  isShadowDryRun: sample.isShadowDryRun === true,
   bucketKind: sample.bucketKind,
   recordedAt: sample.recordedAt,
   primaryNode: sample.primaryNode,
@@ -89,7 +98,7 @@ export class ReflectionService {
 
   /** The totals and the workflows of the buckets a request selects. */
   async summarize(request: ReflectionSummaryRequest): Promise<ReflectionSummary> {
-    const scope: ReflectionScope = request.includeCanaries === true ? "all" : "primary";
+    const scope = scopeOf(request);
     const buckets = await this.store.queryBuckets({ ...request, scope });
     const totals = totalOf(buckets);
     return {
@@ -107,8 +116,7 @@ export class ReflectionService {
   async listAnomalies(
     request: ReflectionAnomalyRequest,
   ): Promise<readonly ReflectionAnomalyEntry[]> {
-    const scope: ReflectionScope = request.includeCanaries === true ? "all" : "primary";
-    const samples = await this.store.listAnomalies({ ...request, scope });
+    const samples = await this.store.listAnomalies(request);
     return samples.map(entryOf);
   }
 

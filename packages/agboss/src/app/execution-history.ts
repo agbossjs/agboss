@@ -24,6 +24,7 @@ import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
 export { historyKeeperOf, type ExecutionHistoryKeeper } from "./app-deps-parts.js";
 export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
+import { reflected } from "./ended-run-observers.js";
 import { executionEventAt } from "./run-events.js";
 import { keptValuesOf } from "./checkpoint-readable.js";
 import { lazyLoad } from "../infrastructure/clock.js";
@@ -225,8 +226,7 @@ export async function keepExecutionRecord(
   end: HistoryEnd,
 ): Promise<void> {
   const keeper = deps.executionHistory;
-  if (keeper === undefined && deps.expectations === undefined && deps.reflection === undefined)
-    return;
+  if ((keeper ?? deps.expectations ?? deps.reflection) === undefined) return;
   try {
     // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
     // is the escape hatch when the key is lost for good), so the execution still ends with a record
@@ -240,11 +240,7 @@ export async function keepExecutionRecord(
     }
     await ended?.observe(keeper?.repository);
     // a checkpoint no key opens has no steps to count (#1458): its run is left out of the rollups
-    const clock = keeper?.clock ?? deps.businessClock ?? deps.clock;
-    if (deps.reflection !== undefined && clock !== undefined && flag.checkpointUnreadable !== true)
-      await lazyLoad(import("./reflection-hook.js")).then(({ reflectEnded }) =>
-        reflectEnded(deps, state, values, end, clock.now()),
-      );
+    if (flag.checkpointUnreadable !== true) await reflected(deps, state, values, end);
   } catch (error) {
     const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;
     deps.log.warn("execution-history.failed", text, {

@@ -1,10 +1,12 @@
 import { NO_METRICS } from "../../infrastructure/reflection-rollup-merge.js";
+import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type {
   AnomalyBucketKind,
   NodeRollupMetrics,
   ReflectionAnomalySample,
   ReflectionBucketMetrics,
   ReflectionFeedbackDelta,
+  ReflectionRollupBucket,
   ReflectionRollupDelta,
 } from "../../infrastructure/reflection-rollup-types.js";
 
@@ -15,6 +17,15 @@ export const HOUR_MS = 3_600_000;
 export const HOUR = Date.UTC(2026, 11, 23, 10);
 /** After every expiry the cases give. */
 export const LONG_AFTER = new Date(Date.UTC(2027, 5, 1));
+
+/** Every bucket the store keeps, of one tenant when it is given: the live slices, then the shadow dry runs. */
+export async function everyBucket(
+  store: ReflectionRollupRepository,
+  tenantId?: string,
+): Promise<readonly ReflectionRollupBucket[]> {
+  const live = await store.queryBuckets({ tenantId, scope: "include-canaries" });
+  return [...live, ...(await store.queryBuckets({ tenantId, scope: "shadow-only" }))];
+}
 
 /** A node that visited `visits` times and nothing else. */
 export const nodeOf = (

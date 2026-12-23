@@ -23,15 +23,15 @@ export class ReflectionRecorder {
   /** A run that ended or rests at a pause. */
   async recordEnded(facts: EndedRunFacts): Promise<void> {
     const made = runRollupOf(facts, this.settings);
-    if ("refused" in made) return this.#refused(facts, made.refused);
-    await this.#write(facts, () => this.store.recordRunDelta(made.delta, made.anomaly));
+    if ("refused" in made) this.#refused(facts, made.refused);
+    else await this.#write(facts, () => this.store.recordRunDelta(made.delta, made.anomaly));
   }
 
   /** A feedback on a kept run. */
   async recordFeedback(run: EndedRunFacts, feedback: FeedbackFacts): Promise<void> {
     const made = feedbackRollupOf(run, feedback, this.settings);
-    if ("refused" in made) return this.#refused(run, made.refused);
-    await this.#write(run, () => this.store.recordFeedbackDelta(made.delta, made.anomaly));
+    if ("refused" in made) this.#refused(run, made.refused);
+    else await this.#write(run, () => this.store.recordFeedbackDelta(made.delta, made.anomaly));
   }
 
   #refused(facts: EndedRunFacts, why: string): void {

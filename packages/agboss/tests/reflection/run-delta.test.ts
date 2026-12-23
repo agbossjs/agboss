@@ -98,7 +98,7 @@ describe("the delta of an ended run (#1664)", () => {
     ]);
 
     expect(Object.keys(delta.metrics.nodes).sort()).toEqual(["answer", "triage"]);
-    expect(delta.metrics.nodes["triage"]).toMatchObject({
+    expect(delta.metrics.nodes.triage).toMatchObject({
       visits: 2,
       inputTokens: 10,
       outputTokens: 2,
@@ -106,13 +106,13 @@ describe("the delta of an ended run (#1664)", () => {
       spendMicros: 500_000,
       latencyBuckets: [1, 0, 0, 0, 0, 1, 0, 0, 0],
     });
-    expect(delta.metrics.nodes["answer"]?.latencyBuckets).toEqual([0, 0, 0, 1, 0, 0, 0, 0, 0]);
+    expect(delta.metrics.nodes.answer?.latencyBuckets).toEqual([0, 0, 0, 1, 0, 0, 0, 0, 0]);
   });
 
   it("counts a visit that failed as an error of its node and its error code", () => {
     const { delta } = rollupOf([visit("a", 1, { error: errorOf("tool.failed") }), visit("a", 1)]);
 
-    expect(delta.metrics.nodes["a"]).toMatchObject({ visits: 2, errors: 1 });
+    expect(delta.metrics.nodes.a).toMatchObject({ visits: 2, errors: 1 });
     expect(delta.metrics.errorCodeCounts).toEqual({ "tool.failed": 1 });
   });
 
@@ -143,7 +143,7 @@ describe("the delta of an ended run (#1664)", () => {
       }),
     ]);
 
-    expect(delta.metrics.nodes["writer"]).toMatchObject({ judgeRetries: 3, judgeFailures: 1 });
+    expect(delta.metrics.nodes.writer).toMatchObject({ judgeRetries: 3, judgeFailures: 1 });
     expect(delta.metrics).toMatchObject({ judgePassedRuns: 0, judgeFailedRuns: 1 });
   });
 
@@ -165,7 +165,7 @@ describe("the delta of an ended run (#1664)", () => {
       }),
     ]);
 
-    expect(delta.metrics.nodes["a"]?.guardrailBlocks).toBe(2);
+    expect(delta.metrics.nodes.a?.guardrailBlocks).toBe(2);
     expect(delta.metrics.guardrailBlockedRuns).toBe(1);
   });
 
@@ -179,8 +179,8 @@ describe("the delta of an ended run (#1664)", () => {
     );
 
     expect(delta.metrics).toMatchObject({ cycleSaturatedRuns: 1, toolSpinRuns: 1 });
-    expect(delta.metrics.nodes["loop"]).toMatchObject({ maxVisitsHits: 1, toolSpins: 0 });
-    expect(delta.metrics.nodes["agent"]).toMatchObject({ toolSpins: 1, maxVisitsHits: 0 });
+    expect(delta.metrics.nodes.loop).toMatchObject({ maxVisitsHits: 1, toolSpins: 0 });
+    expect(delta.metrics.nodes.agent).toMatchObject({ toolSpins: 1, maxVisitsHits: 0 });
   });
 
   it("finds a limit in the lineage of an error as well as in its code", () => {
@@ -278,7 +278,7 @@ describe("the anomaly sample of an ended run (#1664)", () => {
     expect(summary.pathLength).toBe(501);
   });
 
-  it("keeps none when the ring is 0, nor for a shadow run (Q6): a dry run's samples are not the control's evidence", () => {
+  it("keeps none when the ring is 0, and marks a shadow run's (Q6): the primary scope leaves it out", () => {
     const failing = [visit("a", 1, { error: errorOf("limit.visits") })];
 
     const none = runRollupOf(runOf(failing, { status: ExecutionHistoryStatus.Failed }), {
@@ -291,7 +291,8 @@ describe("the anomaly sample of an ended run (#1664)", () => {
     });
 
     expect("anomaly" in none ? none.anomaly : "refused").toBeUndefined();
-    expect(shadow.anomaly).toBeUndefined();
+    expect(shadow.anomaly).toMatchObject({ bucketKind: "cycle-saturation", isShadowDryRun: true });
+    expect(rollupOf(failing).anomaly?.isShadowDryRun).toBe(false);
     expect(shadow.delta.isShadowDryRun).toBe(true);
     expect(shadow.delta.metrics.failedRuns).toBe(1);
   });

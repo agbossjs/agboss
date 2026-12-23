@@ -105,7 +105,7 @@ describe("reflection rollup merge (#1664)", () => {
     expect(twice.openPausedRuns).toBe(36);
     expect(twice.stalledPauseRuns).toBe(38);
     expect(twice.errorCodeCounts).toEqual({ e: 40 });
-    expect(twice.nodes["n"]).toEqual({
+    expect(twice.nodes.n).toEqual({
       visits: 2,
       errors: 4,
       judgeRetries: 6,

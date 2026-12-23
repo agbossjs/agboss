@@ -88,6 +88,7 @@ const AnomalyRow = z.object({
   profile: z.string(),
   experiment_id: z.string().nullable(),
   variant_id: z.string().nullable(),
+  is_shadow: z.number(),
   bucket_kind: KIND,
   recorded_at: z.number(),
   primary_node: z.string().nullable(),
@@ -128,6 +129,7 @@ export const bucketKeyColumns = (
 ): readonly (string | number)[] => [
   key.tenantId,
   key.bucketStartMs,
+  key.bucketWidthMs,
   key.workflow,
   key.buildId,
   key.profile,
@@ -150,6 +152,7 @@ export function anomalyOfRow(row: unknown): ReflectionAnomalySample {
     profile: parsed.profile,
     experimentId: parsed.experiment_id ?? undefined,
     variantId: parsed.variant_id ?? undefined,
+    isShadowDryRun: parsed.is_shadow === 1,
     bucketKind: parsed.bucket_kind,
     recordedAt: new Date(parsed.recorded_at),
     primaryNode: parsed.primary_node ?? undefined,
@@ -177,6 +180,7 @@ export const anomalyColumns = (
   sample.profile,
   sample.experimentId ?? null,
   sample.variantId ?? null,
+  sample.isShadowDryRun === true ? 1 : 0,
   sample.bucketKind,
   sample.recordedAt.getTime(),
   sample.primaryNode ?? null,
@@ -192,6 +196,6 @@ export const anomalyColumns = (
 /** Writes (or replaces: one id is one sample) a sample. */
 export const INSERT_ANOMALY = `INSERT OR REPLACE INTO agboss_reflection_anomalies
   (tenant_id, anomaly_id, execution_id, thread_id, owner_id, workflow, build_id, profile, experiment_id,
-   variant_id, bucket_kind, recorded_at, primary_node, error_code, spin_pattern, spend_micros, duration_ms,
+   variant_id, is_shadow, bucket_kind, recorded_at, primary_node, error_code, spin_pattern, spend_micros, duration_ms,
    structural_summary, masked_preview, expires_at)
-  VALUES (${Array.from({ length: 20 }, () => "?").join(", ")})`;
+  VALUES (${Array.from({ length: 21 }, () => "?").join(", ")})`;

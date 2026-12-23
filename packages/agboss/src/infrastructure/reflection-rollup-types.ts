@@ -53,7 +53,11 @@ export interface NodeRollupMetrics {
 export interface ReflectionBucketKey {
   readonly tenantId: string;
   readonly bucketStartMs: number;
-  /** The width the row was written with (`1h` or `1d`); never part of the key, never re-bucketed. */
+  /**
+   * The width of the bucket (`1h` or `1d`), part of the key: an application that changes its window starts rows of
+   * the new width beside the old ones, which two rows of one midnight share no more than their start. Reads give
+   * rows as stored, never re-bucketed.
+   */
   readonly bucketWidthMs: number;
   readonly workflow: string;
   readonly buildId: string;
@@ -86,7 +90,7 @@ export interface ReflectionBucketMetrics {
   readonly durationBuckets: LatencyBuckets;
   /** The queue and cold-start wait (`claimedAt - queuedAt`). */
   readonly queueWaitBuckets: LatencyBuckets;
-  /** Pauses opened minus closed (a delta may be negative). */
+  /** Pauses opened minus closed: the one number of a delta that may be negative. */
   readonly openPausedRuns: number;
   readonly stalledPauseRuns: number;
   readonly nodes: Readonly<Record<string, NodeRollupMetrics>>;
@@ -132,6 +136,8 @@ export interface ReflectionAnomalySample {
   readonly profile: string;
   readonly experimentId?: string | undefined;
   readonly variantId?: string | undefined;
+  /** The run was a shadow dry run (#1665): the primary scope leaves its sample out. Default `false`. */
+  readonly isShadowDryRun?: boolean | undefined;
   readonly bucketKind: AnomalyBucketKind;
   readonly recordedAt: Date;
   readonly primaryNode?: string | undefined;
@@ -145,8 +151,11 @@ export interface ReflectionAnomalySample {
   readonly expiresAt: Date;
 }
 
-/** Which buckets a read sees: the primary baseline (no experiment, no shadow) or every slice. */
-export type ReflectionScope = "primary" | "all";
+/**
+ * Which slices a read sees, the store filtering: `primary` — the baseline, outside every experiment and no shadow dry run;
+ * `include-canaries` — the baseline and the live canary slices, still no shadow dry run; `shadow-only` — the shadow dry runs.
+ */
+export type ReflectionScope = "primary" | "include-canaries" | "shadow-only";
 
 /** Which buckets to read. */
 export interface ReflectionQueryFilter {
@@ -171,6 +180,7 @@ export interface ReflectionAnomalyFilter {
   readonly bucketKind?: AnomalyBucketKind | undefined;
   /** Samples recorded at or after it. */
   readonly sinceMs?: number | undefined;
-  readonly scope: ReflectionScope;
+  /** Default `"primary"`: a canary's or a shadow run's anomaly never enters the baseline's diagnosis unasked. */
+  readonly scope?: ReflectionScope | undefined;
   readonly limit: number;
 }

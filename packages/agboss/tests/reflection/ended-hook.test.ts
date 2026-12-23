@@ -16,12 +16,12 @@ const NOW = new Date("2026-12-23T10:00:07.000Z");
 const state = asFixture<never>({ tenantId: "acme", runId: "run-1", threadId: "thread-1" });
 
 function depsOf(
-  more: { recorded?: EndedRunFacts[]; owner?: string | undefined; hasRecorder?: boolean } = {},
+  more: { recorded?: EndedRunFacts[]; owner?: string | null; hasRecorder?: boolean } = {},
 ) {
   const { recorded = [], owner = "ann", hasRecorder = true } = more;
   return asFixture<never>({
     config: { name: "desk-workflow" },
-    turns: { threadOwner: () => Promise.resolve(owner === undefined ? undefined : { owner }) },
+    turns: { threadOwner: () => Promise.resolve(owner === null ? undefined : { owner }) },
     expectations: {
       identity: () => ({ buildId: "build-9", snapshotHash: "snap", profile: "prod+economy" }),
     },

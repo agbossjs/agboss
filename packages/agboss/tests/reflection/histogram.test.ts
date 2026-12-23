@@ -4,7 +4,7 @@ import {
   LATENCY_BOUNDS_MS,
   latencyBucketsOf,
   latencyIndexOf,
-  percentileBoundMs,
+  percentileMs,
 } from "../../src/reflection/histogram.js";
 
 describe("the latency histogram (#1664)", () => {
@@ -44,13 +44,35 @@ describe("the latency histogram (#1664)", () => {
     expect(latencyIndexOf(Number.NaN)).toBe(0);
   });
 
-  it("reads a percentile as the upper bound of the bucket it falls in, null in the overflow, undefined when empty", () => {
+  it("interpolates a percentile inside the bucket it falls in", () => {
+    // 5 in (50, 200], 4 in (200, 500], 1 above 60 000
     const buckets = [0, 5, 4, 0, 0, 0, 0, 0, 1] as const;
 
-    expect(percentileBoundMs(buckets, 0.5)).toBe(200);
-    expect(percentileBoundMs(buckets, 0.6)).toBe(500);
-    expect(percentileBoundMs(buckets, 0.9)).toBe(500);
-    expect(percentileBoundMs(buckets, 0.95)).toBeNull();
-    expect(percentileBoundMs([0, 0, 0, 0, 0, 0, 0, 0, 0], 0.5)).toBeUndefined();
+    expect(percentileMs(buckets, 0.5)).toBe(200);
+    expect(percentileMs(buckets, 0.6)).toBe(275);
+    expect(percentileMs(buckets, 0.9)).toBe(500);
+    expect(percentileMs(buckets, 0.1)).toBe(80);
+  });
+
+  it.each([
+    [[1, 0, 0, 0, 0, 0, 0, 0, 0], 0.5, 25],
+    [[0, 0, 0, 0, 0, 0, 1, 0, 0], 0.95, 14_500],
+    [[0, 0, 0, 0, 0, 0, 0, 1, 0], 0.95, 57_750],
+    [[0, 0, 0, 3, 0, 0, 0, 0, 0], 0.5, 750],
+    // 95 % of 3 is 2.85: rounded to the millisecond
+    [[0, 0, 0, 3, 0, 0, 0, 0, 0], 0.95, 975],
+    [[2, 0, 0, 1, 0, 0, 0, 0, 0], 0.95, 925],
+  ] as const)("reads %j at %d as %d ms", (buckets, quantile, ms) => {
+    expect(percentileMs(buckets, quantile)).toBe(ms);
+  });
+
+  it("reads the open last bucket as its lower bound, never an invented upper one", () => {
+    expect(percentileMs([0, 5, 4, 0, 0, 0, 0, 0, 1], 0.95)).toBe(60_000);
+    expect(percentileMs([0, 0, 0, 0, 0, 0, 0, 0, 7], 0.5)).toBe(60_000);
+  });
+
+  it("is 0 when nothing was observed, and the lower edge of the first bucket used at the quantile 0", () => {
+    expect(percentileMs([0, 0, 0, 0, 0, 0, 0, 0, 0], 0.95)).toBe(0);
+    expect(percentileMs([0, 0, 4, 0, 0, 0, 0, 0, 0], 0)).toBe(200);
   });
 });

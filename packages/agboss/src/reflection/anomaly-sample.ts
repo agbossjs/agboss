@@ -3,6 +3,7 @@ import type {
   AnomalyBucketKind,
   ReflectionAnomalySample,
 } from "../infrastructure/reflection-rollup-types.js";
+import { durationOf } from "./histogram.js";
 import { isCode, MAX_VISITS_CODE, TOOL_SPIN_CODE } from "./node-metrics.js";
 import type { EndedRunFacts, ReflectionSettings } from "./run-facts.js";
 
@@ -53,13 +54,13 @@ export function summaryOf(facts: EndedRunFacts): string {
   });
 }
 
-/** The sample of a run, or none: a run that went well, a ring of 0 and a shadow dry run (Q6) leave none. */
+/** The sample of a run, or none: a run that went well and a ring of 0 leave none; a shadow dry run's is marked (Q6). */
 export function anomalyOf(
   facts: EndedRunFacts,
   settings: ReflectionSettings,
   spendMicros: number,
 ): ReflectionAnomalySample | undefined {
-  if (facts.isShadowDryRun || settings.anomalyReservoirPerBucket === 0) return undefined;
+  if (settings.anomalyReservoirPerBucket === 0) return undefined;
   const found = kindOf(facts);
   if (found === undefined) return undefined;
   const errorCode: string | undefined = found.code === "" ? undefined : found.code;
@@ -74,12 +75,13 @@ export function anomalyOf(
     profile: facts.profile,
     experimentId: facts.experimentId,
     variantId: facts.variantId,
+    isShadowDryRun: facts.isShadowDryRun,
     bucketKind: found.kind,
     recordedAt: facts.endedAt,
     primaryNode: nodeOf(facts, found.code),
     errorCode,
     spendMicros,
-    durationMs: facts.durationMs,
+    durationMs: durationOf(facts.durationMs),
     structuralSummaryJson: summaryOf(facts),
     maskedPreviewPayload: null,
     expiresAt: new Date(facts.endedAt.getTime() + settings.anomalyTtlMs),

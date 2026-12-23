@@ -1,7 +1,14 @@
 import { expect } from "vitest";
 import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type { ContractCase } from "./define.js";
-import { deltaOf, feedbackOf, HOUR, metricsOf, sampleOf } from "./reflection-rollup-data.js";
+import {
+  deltaOf,
+  everyBucket,
+  feedbackOf,
+  HOUR,
+  metricsOf,
+  sampleOf,
+} from "./reflection-rollup-data.js";
 
 /**
  * The reflection rollup contract's reservoir (#1664): a sample is kept as given, each
@@ -13,11 +20,11 @@ const idsOf = async (
   store: ReflectionRollupRepository,
   more: Partial<Parameters<ReflectionRollupRepository["listAnomalies"]>[0]> = {},
 ): Promise<readonly string[]> =>
-  (await store.listAnomalies({ tenantId: "acme", scope: "all", limit: 100, ...more })).map(
-    (sample) => sample.anomalyId,
-  );
+  (
+    await store.listAnomalies({ tenantId: "acme", scope: "include-canaries", limit: 100, ...more })
+  ).map((sample) => sample.anomalyId);
 
-export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
+const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
   {
     name: "a sample is kept as given, its optional fields as given or absent",
     run: async ({ first, second }) => {
@@ -25,6 +32,7 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
         ownerId: "ann",
         experimentId: "exp-1",
         variantId: "b",
+        isShadowDryRun: true,
         primaryNode: "triage",
         errorCode: "tool.spin",
         spinPattern: "ping-pong",
@@ -34,7 +42,9 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
       await first.recordRunDelta(deltaOf(), sampleOf("a-2", 4));
 
       expect(await second.findAnomalyByExecutionId("acme", "exec-a-1")).toEqual(full);
-      expect(await second.findAnomalyByExecutionId("acme", "exec-a-2")).toEqual(sampleOf("a-2", 4));
+      expect(await second.findAnomalyByExecutionId("acme", "exec-a-2")).toEqual(
+        sampleOf("a-2", 4, { isShadowDryRun: false }),
+      );
     },
   },
   {
@@ -94,7 +104,7 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
       );
 
       expect(await idsOf(first)).toEqual([]);
-      expect((await first.queryBuckets({ scope: "all" }))[0]?.totalRuns).toBe(1);
+      expect((await everyBucket(first))[0]?.totalRuns).toBe(1);
     },
   },
   {
@@ -104,7 +114,7 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
       await second.recordRunDelta(deltaOf(), sampleOf("a", 2, { spendMicros: 2 }));
 
       expect(
-        (await first.listAnomalies({ tenantId: "acme", scope: "all", limit: 9 })).map(
+        (await first.listAnomalies({ tenantId: "acme", scope: "include-canaries", limit: 9 })).map(
           (one) => one.spendMicros,
         ),
       ).toEqual([2]);
@@ -141,6 +151,29 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
     },
   },
   {
+    name: "the default scope is the primary one, a shadow run's sample is read only by the shadow scope",
+    run: async ({ first, second }) => {
+      await first.recordRunDelta(deltaOf(), sampleOf("control", 1));
+      await first.recordRunDelta(deltaOf(), sampleOf("live", 2, { isShadowDryRun: false }));
+      await first.recordRunDelta(deltaOf(), sampleOf("canary", 3, { experimentId: "exp-1" }));
+      await first.recordRunDelta(deltaOf(), sampleOf("dry", 4, { isShadowDryRun: true }));
+      await first.recordRunDelta(
+        deltaOf(),
+        sampleOf("mirror", 5, { experimentId: "exp-1", isShadowDryRun: true }),
+      );
+
+      expect(await idsOf(second, { scope: undefined })).toEqual(["live", "control"]);
+      expect(await idsOf(second, { scope: "primary" })).toEqual(["live", "control"]);
+      expect(await idsOf(second, { scope: "include-canaries" })).toEqual([
+        "canary",
+        "live",
+        "control",
+      ]);
+      expect(await idsOf(second, { scope: "shadow-only" })).toEqual(["mirror", "dry"]);
+      expect(await idsOf(second, { scope: "shadow-only", limit: 1 })).toEqual(["mirror"]);
+    },
+  },
+  {
     name: "the primary scope leaves out the samples of an experiment",
     run: async ({ first }) => {
       await first.recordRunDelta(deltaOf(), sampleOf("a", 1));
@@ -151,7 +184,7 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
       );
 
       expect(await idsOf(first, { scope: "primary" })).toEqual(["b", "a"]);
-      expect(await idsOf(first, { scope: "all" })).toEqual(["c", "b", "a"]);
+      expect(await idsOf(first, { scope: "include-canaries" })).toEqual(["c", "b", "a"]);
     },
   },
   {
@@ -173,3 +206,6 @@ export const REFLECTION_ANOMALY_CASES: readonly ContractCase<ReflectionRollupRep
     },
   },
 ];
+
+export const reflectionAnomalyCases = (): readonly ContractCase<ReflectionRollupRepository>[] =>
+  REFLECTION_ANOMALY_CASES;

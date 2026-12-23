@@ -176,6 +176,10 @@ const each = <TStore>(
   return target;
 };
 
+/** The names of the contracts a set gives a store of. */
+const claimedOf = (stores: StoreSet): string[] =>
+  Object.entries(stores).flatMap(([key, store]) => (store === undefined ? [] : [key]));
+
 /**
  * Runs, in its own vitest file, every contract `options.stores` claims and the store set's
  * cases; throws `StoreConformanceError` for a set whose fencing contracts do not hold together.
@@ -183,9 +187,7 @@ const each = <TStore>(
 export function storeConformance(options: StoreConformanceOptions): void {
   const set = options;
   const { stores, without = [] } = set;
-  const claimed = Object.entries(stores).flatMap(([key, store]) =>
-    store === undefined ? [] : [key],
-  );
+  const claimed = claimedOf(stores);
   checkStoreSet({ name: set.name, claimed, without, interleavings: set.interleavings });
   each(set, stores.checkpointSaver, checkpointSaverContract);
   each(set, stores.childExecutionQueue, childExecutionQueueContract);

@@ -11,6 +11,12 @@ import type { TreeState } from "./tree-move-types.js";
 const NO_BUILD = "unknown";
 const NO_PROFILE = "base";
 
+/** The build and profile the instance runs. */
+function identityOf(deps: AppDeps): Pick<EndedRunFacts, "buildId" | "profile"> {
+  const identity = deps.expectations?.identity();
+  return { buildId: identity?.buildId ?? NO_BUILD, profile: identity?.profile ?? NO_PROFILE };
+}
+
 /**
  * Hands the reflection recorder (#1664) the facts of a root that ended or rests at a pause: its checkpoint's steps and spend, the
  * thread's owner (an erasure by owner finds the sample by it), the instance's build and profile. A no-op when the instance does
@@ -27,7 +33,6 @@ export async function reflectEnded(
   const { reflection } = deps;
   if (reflection === undefined) return;
   const workflow = executionEventAt(state, deps).workflow.name;
-  const identity = deps.expectations?.identity();
   const startedAt = values.startedAt === "" ? now : new Date(values.startedAt);
   const owner = await deps.turns
     .threadOwner(deps.config.name, state.tenantId, state.threadId)
@@ -38,8 +43,7 @@ export async function reflectEnded(
     threadId: state.threadId,
     ownerId: owner?.owner,
     workflow,
-    buildId: identity?.buildId ?? NO_BUILD,
-    profile: identity?.profile ?? NO_PROFILE,
+    ...identityOf(deps),
     isShadowDryRun: false,
     status: end.status,
     startedAt,

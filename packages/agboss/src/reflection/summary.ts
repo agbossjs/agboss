@@ -5,14 +5,14 @@ import type {
   ReflectionBucketMetrics,
   ReflectionRollupBucket,
 } from "../infrastructure/reflection-rollup-types.js";
-import { percentileBoundMs } from "./histogram.js";
+import { percentileMs } from "./histogram.js";
 
 /** The summary of a window of buckets (#1664): totals, and per workflow its nodes with their latency percentiles. */
 
-/** The p50 and p95 of a histogram, in ms: `null` in the open last bucket, absent when nothing was observed. */
+/** The p50 and p95 of a histogram, in ms: `0` when nothing was observed, `60 000` for all of the open last bucket. */
 export interface Percentiles {
-  readonly p50?: number | null | undefined;
-  readonly p95?: number | null | undefined;
+  readonly p50: number;
+  readonly p95: number;
 }
 
 /** A node's counters and its latency percentiles. */
@@ -29,11 +29,10 @@ export interface WorkflowSummary {
   readonly nodes: Readonly<Record<string, NodeSummary>>;
 }
 
-const percentilesOf = (buckets: LatencyBuckets): Percentiles => {
-  const p50 = percentileBoundMs(buckets, 0.5);
-  const p95 = percentileBoundMs(buckets, 0.95);
-  return { ...(p50 === undefined ? {} : { p50, p95 }) };
-};
+const percentilesOf = (buckets: LatencyBuckets): Percentiles => ({
+  p50: percentileMs(buckets, 0.5),
+  p95: percentileMs(buckets, 0.95),
+});
 
 const totalOf = (buckets: readonly ReflectionRollupBucket[]): ReflectionBucketMetrics =>
   buckets.reduce<ReflectionBucketMetrics>((sum, bucket) => addedMetrics(sum, bucket), NO_METRICS);

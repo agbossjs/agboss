@@ -1,16 +1,24 @@
 import { expect } from "vitest";
 import type { ReflectionRollupRepository } from "../../infrastructure/reflection-rollup.repository.js";
 import type { ContractCase } from "./define.js";
-import { deltaOf, feedbackOf, HOUR, HOUR_MS, metricsOf, nodeOf } from "./reflection-rollup-data.js";
+import {
+  deltaOf,
+  everyBucket,
+  feedbackOf,
+  HOUR,
+  HOUR_MS,
+  metricsOf,
+  nodeOf,
+} from "./reflection-rollup-data.js";
 
 /**
  * The reflection rollup contract's buckets (#1664): a delta adds, to whichever instance's store it
  * is given and however many are at once; the experiment slice and the shadow flag are part of the key.
  */
 
-const ALL = { tenantId: "acme", scope: "all" } as const;
+const ALL = { tenantId: "acme", scope: "primary" } as const;
 
-export const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
+const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepository>[] = [
   {
     name: "a delta makes its bucket, read back as written",
     run: async ({ first, second }) => {
@@ -106,11 +114,11 @@ export const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepo
       const buckets = await first.queryBuckets(ALL);
       expect(buckets).toHaveLength(1);
       expect(buckets[0]?.totalRuns).toBe(20);
-      expect(buckets[0]?.nodes["triage"]?.visits).toBe(20);
+      expect(buckets[0]?.nodes.triage?.visits).toBe(20);
     },
   },
   {
-    name: "the experiment, the variant, the shadow flag, the build, the profile, the hour and the tenant each make a bucket of their own",
+    name: "the experiment, the variant, the shadow flag, the build, the profile, the hour, the width and the tenant each make a bucket of their own",
     run: async ({ first }) => {
       const overs = [
         {},
@@ -120,24 +128,44 @@ export const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepo
         { buildId: "build-2" },
         { profile: "cheap" },
         { bucketStartMs: HOUR + HOUR_MS },
+        { bucketWidthMs: 24 * HOUR_MS },
         { tenantId: "globex" },
       ];
       for (const over of overs) await first.recordRunDelta(deltaOf(over));
 
-      expect(await first.queryBuckets({ scope: "all" })).toHaveLength(overs.length);
+      expect(await everyBucket(first)).toHaveLength(overs.length);
     },
   },
   {
-    name: "a bucket keeps the width and the later expiry it was given",
+    name: "an hour and a day that start at one midnight stay two rows, the narrower first: a changed window corrupts neither",
+    run: async ({ first, second }) => {
+      const midnight = { bucketStartMs: Date.UTC(2026, 11, 23) };
+      const day = { ...midnight, bucketWidthMs: 24 * HOUR_MS };
+      await first.recordRunDelta(deltaOf({ ...day, metrics: metricsOf({ totalRuns: 5 }) }));
+      await second.recordRunDelta(deltaOf({ ...midnight, metrics: metricsOf({ totalRuns: 1 }) }));
+      await first.recordRunDelta(deltaOf({ ...day, metrics: metricsOf({ totalRuns: 7 }) }));
+      await second.recordFeedbackDelta(feedbackOf({ ...midnight, feedbackNegative: 1 }));
+
+      expect(
+        (await first.queryBuckets(ALL)).map((one) => [
+          one.bucketWidthMs,
+          one.totalRuns,
+          one.feedbackNegative,
+        ]),
+      ).toEqual([
+        [HOUR_MS, 1, 1],
+        [24 * HOUR_MS, 12, 0],
+      ]);
+    },
+  },
+  {
+    name: "a bucket keeps the later expiry it was given",
     run: async ({ first, second }) => {
       await first.recordRunDelta(deltaOf({ expiresAt: new Date(Date.UTC(2027, 3, 1)) }));
-      await second.recordRunDelta(
-        deltaOf({ bucketWidthMs: 24 * HOUR_MS, expiresAt: new Date(Date.UTC(2027, 1, 1)) }),
-      );
+      await second.recordRunDelta(deltaOf({ expiresAt: new Date(Date.UTC(2027, 1, 1)) }));
 
       const [bucket] = await first.queryBuckets(ALL);
       expect(bucket?.expiresAt).toEqual(new Date(Date.UTC(2027, 3, 1)));
-      expect(bucket?.bucketWidthMs).toBe(HOUR_MS);
 
       await second.recordRunDelta(deltaOf({ expiresAt: new Date(Date.UTC(2027, 5, 1)) }));
       expect((await first.queryBuckets(ALL))[0]?.expiresAt).toEqual(new Date(Date.UTC(2027, 5, 1)));
@@ -163,3 +191,6 @@ export const REFLECTION_BUCKET_CASES: readonly ContractCase<ReflectionRollupRepo
     },
   },
 ];
+
+export const reflectionBucketCases = (): readonly ContractCase<ReflectionRollupRepository>[] =>
+  REFLECTION_BUCKET_CASES;
