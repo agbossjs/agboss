@@ -23,6 +23,11 @@ export interface FairRow {
 
 /** What the cases need of a queue: queue a row, claim with a fairness, end a claim. Every call is the queue's own API. */
 export interface FairnessSubject<TStore> {
+  /**
+   * Whether `maxConcurrentPerTenant` stops this queue's claims: the root queue's does, a child's (depth 2 or more) never does —
+   * the root that waits for it holds a place, so the cap would keep the tree from ever finishing (#1616).
+   */
+  readonly isCapped: boolean;
   save(store: TStore, row: FairRow): Promise<void>;
   /** Claims with `fairness`; the id of the row claimed. */
   claim(store: TStore, fairness?: QueueClaimFairness): Promise<string | undefined>;
@@ -221,7 +226,7 @@ export function queueFairnessCases<TStore>(
   const queue = new Queue(subject);
   return [
     ...orderCases(subject, queue),
-    ...capCases(subject, queue),
+    ...(subject.isCapped ? capCases(subject, queue) : []),
     ...excludeCases(subject, queue),
     ...idleCases(queue),
   ];

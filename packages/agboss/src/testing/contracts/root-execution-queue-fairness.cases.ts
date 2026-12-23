@@ -19,6 +19,7 @@ const ENTRY = "items-workflow:items-start";
 
 /** The root queue under the shared cases. */
 const ROOTS: FairnessSubject<RootExecutionQueueRepository> = {
+  isCapped: true,
   save: async (store, row) => {
     await store.enqueue(
       root(row.id, {

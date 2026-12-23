@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { QueueBalancingStrategy } from "../../models/policies/rate-limit-policy.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import {
+  FIRST_UNCAPPED_DEPTH,
   VIRTUAL_TIME_STEP,
   chargedWeightOf,
   keepsVirtualTime,
@@ -33,7 +34,12 @@ const startOf = (alias: string): string =>
   `MAX(COALESCE((SELECT s.virtual_time FROM tenant_queue_state s WHERE s.tenant_id = ${alias}.tenant_id), 0), ?)`;
 
 /** The condition that keeps a claim to the tenants that may be claimed: not excluded here, under the cap. */
-export function fairFilterSql(fairness: QueueClaimFairness | undefined, alias: string): SqlPart {
+export function fairFilterSql(
+  fairness: QueueClaimFairness | undefined,
+  alias: string,
+  /** The column of the row's depth: a child of `FIRST_UNCAPPED_DEPTH` or more is not held by the cap; none for the roots. */
+  depth?: string,
+): SqlPart {
   if (fairness === undefined) return { sql: "", params: [] };
   const excluded = fairness.excludeTenantIds ?? [];
   const parts: SqlPart[] = [
@@ -47,7 +53,12 @@ export function fairFilterSql(fairness: QueueClaimFairness | undefined, alias: s
         ]),
     ...(fairness.maxConcurrentPerTenant === undefined
       ? []
-      : [{ sql: ` AND ${runningOf(alias)} < ?`, params: [fairness.maxConcurrentPerTenant] }]),
+      : [
+          {
+            sql: ` AND (${depth === undefined ? "" : `${depth} >= ${String(FIRST_UNCAPPED_DEPTH)} OR `}${runningOf(alias)} < ?)`,
+            params: [fairness.maxConcurrentPerTenant],
+          },
+        ]),
   ];
   return {
     sql: parts.map((part) => part.sql).join(""),

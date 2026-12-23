@@ -82,7 +82,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     const { database } = this.connection;
     const eligible = eligibleSql(eligibility);
     const now = this.clock.now().getTime();
-    const fair = fairFilterSql(fairness, "q");
+    const fair = fairFilterSql(fairness, "q", "q.depth");
     const order = fairOrderSql(fairness, now, "q", { depth: "q.depth DESC", base: "q.queued_at" });
     const { instanceId } = this.applicationContext;
     const claimed = this.connection.transaction((): QueuedChildExecution | undefined => {

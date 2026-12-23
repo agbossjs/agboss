@@ -19,6 +19,7 @@ const ROUND_ROBIN = { strategy: QueueBalancingStrategy.TenantRoundRobin };
 
 /** The child queue under the shared cases. */
 const CHILDREN: FairnessSubject<ChildExecutionQueueRepository> = {
+  isCapped: false,
   save: async (store, row) => {
     await store.saveIfAbsent(
       child(row.id, {
@@ -65,6 +66,25 @@ export const childQueueFairnessCases =
 
         expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("A-deep");
         expect(await CHILDREN.claim(first, ROUND_ROBIN)).toBe("B-1");
+      },
+    },
+    {
+      name: "fair claim (#1616): maxConcurrentPerTenant never holds a child back, though its running rows count toward it",
+      run: async ({ first, second }) => {
+        for (const [id, at] of [
+          ["A-1", 0],
+          ["A-2", 1],
+          ["A-3", 2],
+        ] as const)
+          await CHILDREN.save(first, { tenant: "A", id, at });
+        const capped = {
+          strategy: QueueBalancingStrategy.TenantRoundRobin,
+          maxConcurrentPerTenant: 1,
+        };
+
+        expect(await CHILDREN.claim(first, capped)).toBe("A-1");
+        expect(await CHILDREN.claim(second, capped)).toBe("A-2");
+        expect(await CHILDREN.claim(first, capped)).toBe("A-3");
       },
     },
     {

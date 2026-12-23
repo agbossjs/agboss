@@ -60,11 +60,22 @@ export interface FairView {
   readonly runningOf: (tenantId: string) => number;
 }
 
-/** Whether a row of `tenantId` may be claimed: its tenant is not excluded and has room under the cap. */
-export function mayClaimFairly(view: FairView, tenantId: string): boolean {
+/**
+ * The depth from which a claim is never held by `maxConcurrentPerTenant` (#1616, spec question 3): a child of a running root
+ * counts toward the cap but is not stopped by it — the root that waits for it holds a place, so a cap its roots fill would
+ * keep their children, and with them the roots, from ever finishing.
+ */
+export const FIRST_UNCAPPED_DEPTH = 2;
+
+/** Whether a row of `tenantId` and `depth` may be claimed: its tenant is not excluded, and a root has room under the cap. */
+export function mayClaimFairly(view: FairView, tenantId: string, depth: number): boolean {
   const { excludeTenantIds, maxConcurrentPerTenant } = view.fairness;
   if (excludeTenantIds?.includes(tenantId) === true) return false;
-  return maxConcurrentPerTenant === undefined || view.runningOf(tenantId) < maxConcurrentPerTenant;
+  return (
+    maxConcurrentPerTenant === undefined ||
+    depth >= FIRST_UNCAPPED_DEPTH ||
+    view.runningOf(tenantId) < maxConcurrentPerTenant
+  );
 }
 
 /** The order the strategies give two rows of the same depth: negative when `a` goes first, 0 when the base order decides. */
@@ -90,7 +101,7 @@ export function fairlyFirst<T extends { readonly tenantId: string }>(
 ): T | undefined {
   let best: T | undefined;
   for (const row of candidates) {
-    if (!mayClaimFairly(view, row.tenantId)) continue;
+    if (!mayClaimFairly(view, row.tenantId, depthOf(row))) continue;
     if (best === undefined) {
       best = row;
       continue;

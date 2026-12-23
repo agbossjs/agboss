@@ -81,10 +81,10 @@ describe("what may be claimed", () => {
       {},
       { a: 1, b: 2 },
     );
-    expect(mayClaimFairly(view, "a")).toBe(true);
-    expect(mayClaimFairly(view, "b")).toBe(false);
-    expect(mayClaimFairly(view, "x")).toBe(false);
-    expect(mayClaimFairly(viewOf({ strategy: Fifo }, {}, { b: 99 }), "b")).toBe(true);
+    expect(mayClaimFairly(view, "a", 1)).toBe(true);
+    expect(mayClaimFairly(view, "b", 1)).toBe(false);
+    expect(mayClaimFairly(view, "x", 1)).toBe(false);
+    expect(mayClaimFairly(viewOf({ strategy: Fifo }, {}, { b: 99 }), "b", 1)).toBe(true);
   });
 });
 
@@ -129,6 +129,13 @@ describe("which row goes first", () => {
       { tenantId: "b", depth: 2, index: 2 },
     ];
     expect(fairlyFirst(candidates, (row) => row.depth, view)?.index).toBe(1);
+  });
+
+  it("the cap holds a root back and never a child of depth 2 or more, which still counts", () => {
+    const capped = viewOf({ strategy: Fifo, maxConcurrentPerTenant: 1 }, {}, { a: 1 });
+    expect(mayClaimFairly(capped, "a", 1)).toBe(false);
+    expect(mayClaimFairly(capped, "a", 2)).toBe(true);
+    expect(mayClaimFairly(capped, "a", 5)).toBe(true);
   });
 
   it("skips a tenant at its cap or excluded, and answers nothing when every tenant is", () => {
