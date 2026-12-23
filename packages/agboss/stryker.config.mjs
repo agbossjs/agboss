@@ -134,7 +134,7 @@ export const SHARDS = {
     configFile: "vitest.mutation-experiments.config.ts",
     mutate: [
       "src/experiments/types.ts",
-      "src/infrastructure/{experiment.repository,in-memory-experiment.repository,experiment-query}.ts",
+      "src/infrastructure/{experiment.repository,in-memory-experiment.repository,in-memory-experiment-erase,experiment-query}.ts",
       "src/infrastructure/sqlite/{sqlite-experiment.repository,sqlite-experiment-rows}.ts",
     ],
   },
