@@ -22,8 +22,11 @@ export interface ClaimsPolicy {
 type Claims = Readonly<Record<string, unknown>>;
 
 /** A claim read as a list: its items, or the one string it is; any other value is no list. */
-const listOf = (value: unknown): readonly unknown[] =>
-  Array.isArray(value) ? (value as unknown[]) : typeof value === "string" ? [value] : [];
+const listOf = (value: unknown): readonly unknown[] => {
+  if (Array.isArray(value)) return value as unknown[];
+  // Stryker disable next-line ConditionalExpression: a value that is no text is no role, tenant or audience as an item either
+  return typeof value === "string" ? [value] : [];
+};
 
 /** Whether the token is within its life (`exp` required, `nbf` when named) and is ours (`iss`, `aud`). */
 function isAdmitted(claims: Claims, policy: ClaimsPolicy, now: number): boolean {

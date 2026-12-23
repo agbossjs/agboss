@@ -91,8 +91,7 @@ export class OidcJwtControlPlaneAuthenticator implements ControlPlaneAuthenticat
       isKeyFor(key, jwt.algorithm),
     );
     // no `kid` names a key only when the issuer has one key that could have signed
-    if (candidates.length === 0 || (kid === undefined && candidates.length > 1))
-      return invalidToken();
+    if (kid === undefined && candidates.length > 1) return invalidToken();
     if (!candidates.some((candidate) => isSignedBy(jwt, candidate))) return invalidToken();
     return principalOf(jwt.claims, this.#policy, this.#clock.now().getTime() / 1000);
   }

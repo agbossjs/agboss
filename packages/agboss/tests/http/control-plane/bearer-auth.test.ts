@@ -3,7 +3,7 @@
  * refused whatever else it says, the right one is its principal, every configured token is compared.
  */
 import { describe, expect, it } from "vitest";
-import { secret } from "../../../src/environments/secret.js";
+import { resolvedSecret, secret } from "../../../src/environments/secret.js";
 import {
   ControlPlaneAuthKind,
   ControlPlaneAuthResult,
@@ -138,6 +138,33 @@ describe("#1626: StaticBearerControlPlaneAuthenticator", () => {
           ],
         }),
     ).toThrow("two tokens have the same value");
+    for (const make of [
+      () => new StaticBearerControlPlaneAuthenticator({ env, tokens: [] }),
+      () =>
+        new StaticBearerControlPlaneAuthenticator({
+          env,
+          tokens: [{ ...base, token: secret("UNSET") }],
+        }),
+    ])
+      expect(make).toThrow(ConfigError.Option);
+    expect(() => new StaticBearerControlPlaneAuthenticator({ env, tokens: [] })).toThrow(
+      "[control.bearer-invalid]",
+    );
+    expect(
+      () =>
+        new StaticBearerControlPlaneAuthenticator({
+          env,
+          tokens: [{ ...base, token: secret("UNSET") }],
+        }),
+    ).toThrow("[control.setting-missing]");
+    // a secret already resolved by the application's environment is used as it is: its variable is not read again
+    const resolved = new StaticBearerControlPlaneAuthenticator({
+      env: {},
+      tokens: [{ ...base, token: resolvedSecret("NOT_IN_ENV", "resolved-token-value") as never }],
+    });
+    expect(resolved.authenticate(bearer("resolved-token-value")).kind).toBe(
+      ControlPlaneAuthKind.Authenticated,
+    );
   });
 
   it("fails the start for a principal that cannot be admitted, naming no token", () => {

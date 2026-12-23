@@ -57,11 +57,12 @@ export function jwksUriOf(text: string): string {
 const keysOf = (body: Uint8Array | undefined): readonly Jwk[] | undefined => {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
-    const keys: unknown = Reflect.get(Object(parsed), "keys");
-    if (!Array.isArray(keys)) return undefined;
+    // what is no list has no `filter`: the catch answers it as it answers a body that is no JSON
+    const keys = Reflect.get(Object(parsed), "keys") as readonly unknown[];
     return keys
       .filter((key): key is Jwk => typeof key === "object" && key !== null && !Array.isArray(key))
       .slice(0, MAX_KEYS);
+    // Stryker disable next-line BlockStatement: an empty catch answers `undefined` as well
   } catch {
     return undefined;
   }
@@ -69,8 +70,9 @@ const keysOf = (body: Uint8Array | undefined): readonly Jwk[] | undefined => {
 
 /** The issuer's key set, cached. */
 export class JwksCache {
-  #keys: readonly Jwk[] | undefined;
-  #fetchedAt = 0;
+  #keys: readonly Jwk[] = [];
+  /** When the keys were read; `undefined` before the first answer. */
+  #fetchedAt: number | undefined;
   #attemptedAt: number | undefined;
   #inFlight: Promise<void> | undefined;
 
@@ -78,7 +80,7 @@ export class JwksCache {
 
   /** The keys that may have signed a token with `kid` (all of them without one); none when unknown. */
   async keysFor(kid: string | undefined): Promise<readonly Jwk[]> {
-    if (this.#keys === undefined || this.#isExpired()) {
+    if (this.#isExpired()) {
       // an issuer that failed is not asked again within the gap: its callers are told at once
       if (this.#inFlight === undefined && !this.#mayRetry()) throw new JwksUnavailableError();
       await this.#renew();
@@ -90,7 +92,7 @@ export class JwksCache {
       // the keys in hand are fresh: a failed look for a new one leaves the kid unknown (a refusal), not an outage
       await this.#renew().catch(() => undefined);
     }
-    return (this.#keys ?? []).filter((key) => kid === undefined || key.kid === kid);
+    return this.#keys.filter((key) => kid === undefined || key.kid === kid);
   }
 
   #now(): number {
@@ -98,11 +100,11 @@ export class JwksCache {
   }
 
   #isExpired(): boolean {
-    return this.#now() - this.#fetchedAt >= this.options.ttl;
+    return this.#fetchedAt === undefined || this.#now() - this.#fetchedAt >= this.options.ttl;
   }
 
   #holds(kid: string): boolean {
-    return (this.#keys ?? []).some((key) => key.kid === kid);
+    return this.#keys.some((key) => key.kid === kid);
   }
 
   #mayRetry(): boolean {

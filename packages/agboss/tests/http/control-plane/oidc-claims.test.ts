@@ -3,6 +3,7 @@
  * claim or the issuer's map, the tenants — and the settings read at the start.
  */
 import { createServer } from "node:http";
+import { ConfigError } from "../../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
 import { ControlPlaneAuthKind } from "../../../src/http/control-plane/auth-result.js";
 import { JwksCache, jwksUriOf } from "../../../src/http/control-plane/jwks-cache.js";
@@ -99,6 +100,8 @@ describe("#1626: the principal of a token", () => {
       reason: "the token grants no tenant",
     });
     expect(await answerOf({ tenants: [] })).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
+    for (const tenants of [7, true, null, {}])
+      expect(await answerOf({ tenants })).toMatchObject({ kind: ControlPlaneAuthKind.Forbidden });
     expect(await answerOf({ tenants: ["acme", " x"] })).toMatchObject({
       kind: ControlPlaneAuthKind.Forbidden,
     });
@@ -215,6 +218,14 @@ describe("#1626: the settings of the OIDC authenticator", () => {
     expect(() => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: "" })).toThrow(
       "issuer is empty",
     );
+    expect(
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, jwksUri: ref("MISSING"), env }),
+    ).toThrow("jwksUri has no value: the variable MISSING is not set");
+    for (const make of [
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: "" }),
+      () => new OidcJwtControlPlaneAuthenticator({ ...options, issuer: ref("MISSING"), env }),
+    ])
+      expect(make).toThrow(ConfigError.Option);
   });
 
   it.each([

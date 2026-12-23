@@ -63,6 +63,8 @@ describe("#1626: effectiveCapabilitiesOf", () => {
     expect(isControlPlaneRole("admin")).toBe(true);
     expect(isControlPlaneRole("root")).toBe(false);
     expect(isControlPlaneRole("toString")).toBe(false);
+    expect(isControlPlaneRole(["admin"])).toBe(false);
+    expect(isControlPlaneRole({ toString: () => "admin" })).toBe(false);
     expect(isControlPlaneRole(undefined)).toBe(false);
   });
 });
