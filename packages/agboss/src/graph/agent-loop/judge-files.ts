@@ -37,8 +37,8 @@ export async function judgedFilesOf(
     of: state.seen.length,
     pins: state.seen.map((seen) => seen.digest),
     mask: fileMaskOf(loopPoliciesOf(state, deps), state.piiTokens),
-    beforeModelCall: () => {
-      deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
+    beforeModelCall: (unreported) => {
+      deps.budgets.check(state.usage, state.flowPath, loopUsage(state), unreported);
     },
   });
   return {

@@ -122,6 +122,7 @@ async function redactFile(
   settings: ResolvedModelFiles,
   file: FileContent,
   plan: RedactionPlan,
+  beforeModelCall: (unreported: readonly UsageRecord[]) => void,
 ): Promise<RedactionResult> {
   const { tenant, signal } = executionOf();
   // the exact values go to the redaction model only where the providers or the setting allow it (#899 §6)
@@ -131,7 +132,8 @@ async function redactFile(
   if (instance instanceof ModelImageRedactor) {
     const binding = deps.registry.fileRedactors.get(agent);
     if (binding === undefined) throw new TypeError(`${agent}: no redaction model is bound`);
-    return instance.redactWith(binding, agent, file, options, deps.log);
+    const verification = settings.verifyRedaction ? { beforeModelCall } : undefined;
+    return instance.redactWith(binding, agent, file, options, deps.log, verification);
   }
   return withReportedCost(await instance.redact(file, options), "files:redactor", "redactor");
 }
@@ -149,13 +151,20 @@ export function fileRuntimeOf(
     maxResultSize: agent.maxResultSize,
     transcriberKey: () =>
       `${deps.container.get(FileTranscriber).constructor.name}:${settings.transcriptionModel}`,
-    redactorKey: () =>
-      `${deps.container.get(FileRedactor).constructor.name}:${settings.redactionModel}`,
+    redactorKey: () => {
+      const redactor = deps.container.get(FileRedactor);
+      const key = `${redactor.constructor.name}:${settings.redactionModel}`;
+      // only the built-in verifies: an unverified copy is never reused for an agent that asks for the second look
+      return redactor instanceof ModelImageRedactor
+        ? `${key}:verify=${String(settings.verifyRedaction)}`
+        : key;
+    },
     supportsRedaction: (mediaType) => deps.container.get(FileRedactor).supports(mediaType),
     threadOwners: () => threadOwnersOf(deps),
     context: () => readContextOf(deps, settings),
     transcribe: (file) => transcribeFile(deps, agent.name, file),
-    redact: (file, plan) => redactFile(deps, agent.name, settings, file, plan),
+    redact: (file, plan, beforeModelCall) =>
+      redactFile(deps, agent.name, settings, file, plan, beforeModelCall),
   };
 }
 

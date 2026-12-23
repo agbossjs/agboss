@@ -50,8 +50,15 @@ export interface FileRuntime {
   readonly transcriberKey: () => string;
   /** Whether the application's redactor makes a redacted copy of this media type (#899 §5). */
   readonly supportsRedaction: (mediaType: string) => boolean;
-  /** The redacted copy of a file; the call's spend is the result's `usage`. */
-  readonly redact: (file: FileContent, plan: RedactionPlan) => Promise<RedactionResult>;
+  /**
+   * The redacted copy of a file; the call's spend is the result's `usages` (else its `usage`). `beforeModelCall`
+   * checks the budgets before a model call beyond the first (a verified redaction's second).
+   */
+  readonly redact: (
+    file: FileContent,
+    plan: RedactionPlan,
+    beforeModelCall: (unreported: readonly UsageRecord[]) => void,
+  ) => Promise<RedactionResult>;
   /** The root executions of the thread the execution runs in (#899 §3): the owners a history file may have. */
   readonly threadOwners: () => Promise<readonly string[]>;
   /** Names the redactor and its model: part of a redacted copy's cache key. */
@@ -114,7 +121,7 @@ export interface FileBatch {
   /** The digests the files must have (a later read of files already pinned): another is `digest-mismatch`. */
   readonly pins?: readonly (string | undefined)[];
   /** Called before each model call a transcription makes: the budgets are checked. */
-  readonly beforeModelCall: () => void;
+  readonly beforeModelCall: (unreported?: readonly UsageRecord[]) => void;
 }
 
 /** The batch's counts and each file's declared type and size against the agent's limits, before any read. */

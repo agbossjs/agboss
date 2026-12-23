@@ -129,8 +129,8 @@ async function inputFilesOf(
       first: 1,
       of: state.inputFiles.length,
       mask,
-      beforeModelCall: () => {
-        deps.budgets.check(state.usage, state.flowPath, loopUsage(state));
+      beforeModelCall: (unreported) => {
+        deps.budgets.check(state.usage, state.flowPath, loopUsage(state), unreported);
       },
     });
   } catch (error) {

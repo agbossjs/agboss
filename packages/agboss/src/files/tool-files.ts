@@ -35,7 +35,7 @@ export async function toolFilesOf(
     readonly tally: FileTally;
     readonly cache: Readonly<Record<string, string>>;
     readonly mask?: FileMask | undefined;
-    readonly beforeModelCall: () => void;
+    readonly beforeModelCall: (unreported?: readonly UsageRecord[]) => void;
   },
 ): Promise<ToolFilesBuilt | undefined> {
   const runtime = deps.fileRuntime;
@@ -101,8 +101,9 @@ async function readToolFiles(
       tally: fileTally,
       cache: task.transcripts ?? {},
       mask: fileMaskOf(set, {}),
-      beforeModelCall: () => {
-        if (budget !== undefined) deps.budgets.check(budget.usage, budget.path, budget.loop);
+      beforeModelCall: (unreported) => {
+        if (budget !== undefined)
+          deps.budgets.check(budget.usage, budget.path, budget.loop, unreported);
       },
     });
     return { built };

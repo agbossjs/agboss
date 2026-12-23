@@ -150,6 +150,15 @@ else inline in the execution's state up to 64 KB (`[files.redacted-needs-store]`
 Spend is billed under `files:transcriber` / `files:redactor` (`CostCategory.Files`), the budget checked
 before each call, and a copy is made once per execution for its file, redactor and policies.
 
+`verifyRedaction: true` (`ModelFiles.of`, `defaults.files`; default `false`) adds a second look for flows where a digit left visible
+is a breach: the built-in asks its model the same question about the painted copy, and a copy in which it still finds any
+target or value fails the step with `StepError.FileMaskingFailed` (`step.file-masking-failed`, "redaction verification still found
+personal data in the redacted image") — the copy reaches no model, guardrail or store. It costs two `files:redactor` calls per
+file, both billed, the budget checked before the second (counting what the first call spent), and a verified copy is cached apart from an unverified one. `agboss describe`
+shows `verified redaction` and `describe --json` carries `verifyRedaction: true` for such an agent. Only the built-in image redactor (or a class that extends it) makes the second look: with a `FileRedactor` of your own the application
+does not start (`[files.invalid-setting]`), since it would be taken for verified and not be. It is a second guess of the same
+kind of model, a guardrail and not a guarantee: for a guarantee use a redactor of your own (Presidio Image, a document service).
+
 ## Guardrails, judges and answers
 
 Input guardrails and model judges see what the agent's model sees, files included; output guardrails see the
