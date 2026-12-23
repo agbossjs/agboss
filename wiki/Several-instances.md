@@ -2034,15 +2034,21 @@ class Orders {}
   a row skipped because its build cannot start it never charges its tenant or takes one of its places.
 - **The cap counts live rows.** `maxConcurrentPerTenant` is the number of the tenant's `Running` roots and children in the store, counted at
   each claim — never a counter — so a worker killed with `SIGKILL` leaks no place: its row ends, or is queued again by the sweep, and the
-  place is free. A child (depth 2 or more) counts toward the cap but is never held back by it: the root that waits for it holds a place, so a
-  cap its roots fill would keep the tree from ever finishing (open for confirmation, #1616).
-  `maxConcurrentPerTenantOnInstance` keeps one instance from running more of a tenant's roots than that (the tenant is excluded from
+  place is free.
+- **A cap never deadlocks a tree.** A child (depth 2 or more) counts toward its tenant's total but is never held back by a cap, neither
+  `maxConcurrentPerTenant` nor `maxConcurrentPerTenantOnInstance`: the root that waits for it holds a place, so a cap its roots fill would
+  keep the tree from ever finishing. No new root of the tenant is claimed while its running roots and children are at the cap or above it;
+  a tenant goes over its cap only by the children of roots it already runs, and comes back under it as they end.
+- **The cap of one instance.** `maxConcurrentPerTenantOnInstance` keeps one instance from running more of a tenant's roots than that (the tenant is excluded from
   that instance's claim while it is at the cap), counting roots and children together.
 - **No polling.** A look that finds rows held by a cap claims none and waits: for a claim of this instance to end, a root queued, or the
   sweep (every 30 s). A place freed by *another* instance is found at the next of these. `agboss.instance.queue.quota_skips` counts such looks.
 - **Stores.** The in-memory and SQLite queues keep one table of the tenants' virtual time (`tenant_queue_state`, deleted by the tenant's
-  erasure). A root queue and a child queue in one database count the cap exactly; in two stores each counts its own rows.
-  `childExecutionQueueContract` and `rootExecutionQueueContract` hold a store to the same order.
+  erasure). With both queues in one database `maxConcurrentPerTenant` is exact: a claim counts the tenant's running roots and children
+  together. With the root queue in a database and the child queue in another store (Redis) it is approximate: a claim counts the rows of
+  its own store only, so running children do not hold back a new root there, and only `maxConcurrentPerTenantOnInstance` — each instance's
+  own count of the roots and children it runs — still adds the two. `rootQueueFairnessContract` and `childQueueFairnessContract` hold a
+  store to the same order ([Your own store](Your-own-store)).
 - **Metrics.** `agboss.cluster.queue.tenants_active` and `agboss.instance.queue.quota_skips` ([Metrics](Metrics)); neither carries a tenant.
 
 ## Limits

@@ -12,4 +12,6 @@ queues, and the running rows are counted live, so a worker killed with `SIGKILL`
 refuses a cap that is no whole number from 1 and an instance cap above `maxConcurrentSteps`. New metrics `agboss.cluster.queue.tenants_active` and
 `agboss.instance.queue.quota_skips` (labels `queue`, `scope`; never a tenant). Store contract: `claimNextQueued(eligibility, codecs, fairness)` and
 `claimFirstByStatusQueuedOrderByDepthDesc(eligibility, fairness)` take a `QueueClaimFairness`, `QueuedChildExecution.tenantWeight`,
-`countActiveTenants()`, the data-map collection `tenant_queue_state`; the contract suites gain the fair-claim cases.
+`countActiveTenants()`, the data-map collection `tenant_queue_state`; and three standalone contracts,
+`rootQueueFairnessContract`, `childQueueFairnessContract` and `tenantQueueStateErasureContract` (no part of `storeConformance`). A child of a
+running root counts toward the cap and is never held back by it, so a cap cannot deadlock a tree.

@@ -41,7 +41,7 @@ describe("#1616 AC4: the queue's tenants", () => {
     expect(acrossInstances(await collectAll(two), TENANTS)).toEqual([0, 0]);
     await ingress.enqueue(SearchStart, INPUT as never);
     await ingress.enqueue(SearchStart, INPUT as never);
-    await ingress.enqueue(SearchStart, INPUT as never, { tenant: { tenantId: "acme" } } as never);
+    await ingress.enqueue(SearchStart, INPUT as never, { tenant: { tenantId: "acme" } });
 
     const collections = await collectAll(two);
 
@@ -72,14 +72,21 @@ describe("#1616 AC4: the skips a cap counts", () => {
         maxConcurrentPerTenant: 2,
         maxConcurrentPerTenantOnInstance: 1,
       },
-      (skip) => counter.add(1, { ...skip }),
+      (skip) => {
+        counter.add(1, { ...skip });
+      },
     );
     wiring.entered("acme");
 
-    wiring.skipped("root", wiring.claim("root"));
-    wiring.skipped("root", wiring.claim("root"));
+    const look = (waiting: () => Promise<number>) =>
+      wiring.skippedWhileWaiting("root", wiring.claim("root"), waiting);
+    await look(() => Promise.resolve(2));
+    await look(() => Promise.resolve(1));
     wiring.left("acme");
-    wiring.skipped("root", wiring.claim("root"));
+    await look(() => Promise.resolve(1));
+    // no row waits, or the store cannot say: no cap held anything back
+    await look(() => Promise.resolve(0));
+    await look(() => Promise.reject(new Error("the store is down")));
 
     const points = (await collect(meter)).get(SKIPS)?.points ?? [];
     expect(points).toHaveLength(2);

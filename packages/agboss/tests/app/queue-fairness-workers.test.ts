@@ -15,6 +15,7 @@ import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js
 import { InMemoryRootExecutionQueueRepository } from "../../src/infrastructure/in-memory-root-execution-queue.repository.js";
 import { QueueBalancingStrategy } from "../../src/models/policies/rate-limit-policy.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { queuedChild } from "../../src/testing/contracts/queued-child.js";
 import { queuedRoot } from "../../src/testing/contracts/queued-root.js";
 import { seconds } from "../../src/units/index.js";
 
@@ -284,6 +285,41 @@ describe("#1616: what a claim is asked to keep to", () => {
     wiring.left("a");
     expect(wiring.hasCaps).toBe(true);
     expect(new QueueFairnessWiring(settings({ balancing: TenantRoundRobin })).hasCaps).toBe(false);
+  });
+
+  it("Q3: with both caps at 1 and the root waiting for its child, the instance claims the child and no other root of the tenant", async () => {
+    const clock = new VirtualClock();
+    const database = new InMemoryDatabase();
+    const context = applicationContextOf({
+      name: "fair",
+      version: "1.0.0",
+      instanceId: "w-1",
+      startedAt: new Date(0),
+      profiles: ["test"],
+    });
+    const roots = new InMemoryRootExecutionQueueRepository(clock, context, database);
+    const children = new InMemoryChildExecutionQueueRepository(clock, context, database);
+    const wiring = new QueueFairnessWiring(
+      settings({
+        balancing: TenantRoundRobin,
+        maxConcurrentPerTenant: 1,
+        maxConcurrentPerTenantOnInstance: 1,
+      }),
+    );
+    const nextRoot = () => roots.claimNextQueued(undefined, undefined, wiring.claim("root"));
+    await roots.enqueue(queuedRoot("r-1", { tenantId: "a", queuedAt: new Date(START) }));
+    await roots.enqueue(queuedRoot("r-2", { tenantId: "a", queuedAt: new Date(START + 1000) }));
+    expect((await nextRoot())?.executionId).toBe("r-1");
+    wiring.entered("a");
+    await children.saveIfAbsent(queuedChild("c-1", { tenantId: "a", rootExecutionId: "r-1" }));
+
+    const child = await children.claimFirstByStatusQueuedOrderByDepthDesc(
+      undefined,
+      wiring.claim("child"),
+    );
+    expect(child?.executionId).toBe("c-1");
+    wiring.entered("a");
+    expect(await nextRoot()).toBeUndefined();
   });
 
   it("an instance cap alone under fifo excludes by tenant and sets no cluster cap", () => {
