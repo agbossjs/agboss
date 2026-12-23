@@ -21,7 +21,8 @@ export interface ControlPlaneHttpOptions {
   readonly rateLimit?: ControlPlaneRateLimit | undefined;
   /**
    * The address a refused credential is counted against (with `rateLimit`): the socket's by default. Behind a proxy
-   * every caller has the proxy's, so name the one your trusted proxy sets (its `X-Forwarded-For`, parsed as you trust it).
+   * every caller has the proxy's, so without this the per-address ceiling is shared by everyone behind it: name the address your trusted
+   * proxy sets (its `X-Forwarded-For`, parsed as you trust it).
    */
   readonly clientAddress?: ((req: IncomingMessage) => string) | undefined;
   /**

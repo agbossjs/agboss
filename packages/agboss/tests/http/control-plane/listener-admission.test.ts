@@ -214,58 +214,106 @@ describe("#1626: the limits of the rate limit", () => {
     ).not.toThrow();
   });
 
-  it("answers a refused credential 429 instead of 401 once its address has refused too many, and a valid one never", async () => {
+  const strangers = (
+    fake: ReturnType<typeof fakeApp>,
+    tries: { count: number },
+    rateLimit: { burst: number; perSecond: number },
+    extra: object = {},
+  ) => {
+    const authenticator: ControlPlaneAuthenticatorHandler = {
+      authenticate: (request) => {
+        tries.count += 1;
+        return String(request.http.headers.authorization).includes("good")
+          ? ControlPlaneAuthResult.authenticated({
+              actor: { id: "good-gail" },
+              roles: new Set(["viewer"]),
+              allowedTenants: "all",
+              rateLimitKey: `k${String(tries.count)}`,
+            })
+          : ControlPlaneAuthResult.unauthenticated("no");
+      },
+    };
+    return serve(fake, { authenticator, rateLimit, ...extra });
+  };
+
+  it("stops a credential after its burst without asking the authenticator, and tells when it may try again", async () => {
     const fake = fakeApp();
-    served = await serve(fake, { rateLimit: { burst: 2, perSecond: 1 } });
-    expect((await get(served, GET, "x")).status).toBe(401);
-    expect((await get(served, GET, "x")).status).toBe(401);
-    const limited = await get(served, GET, "x");
+    const tries = { count: 0 };
+    served = await strangers(fake, tries, { burst: 2, perSecond: 1 });
+    expect([
+      (await get(served, GET, "bad")).status,
+      (await get(served, GET, "bad")).status,
+    ]).toEqual([401, 401]);
+    const limited = await get(served, GET, "bad");
     expect([limited.status, limited.body.error?.code, limited.headers.get("retry-after")]).toEqual([
       429,
       "control.rate-limited",
       "1",
     ]);
-    // the stranger's empty bucket does not lock a caller with a valid token out
-    expect((await get(served, GET, TOKENS.viewer)).status).toBe(200);
+    expect(tries.count).toBe(2);
     await fake.clock.advance(seconds(1));
-    expect((await get(served, GET, "x")).status).toBe(401);
+    expect((await get(served, GET, "bad")).status).toBe(401);
   });
 
-  it("takes the token as the credential is judged: parallel refused credentials cannot overshoot the burst", async () => {
-    served = await serve(fakeApp(), { rateLimit: { burst: 3, perSecond: 0.001 } });
+  it("stops guesses with varying credentials at the address's ceiling, ten times a credential's burst", async () => {
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 2, perSecond: 0.001 });
+    const statuses: number[] = [];
+    for (let guess = 0; guess < 25; guess += 1)
+      statuses.push((await get(served, GET, `guess-${String(guess)}`)).status);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(20);
+    expect(statuses.slice(20)).toEqual([429, 429, 429, 429, 429]);
+    expect(tries.count).toBe(20);
+  });
+
+  it("lets a caller with a good credential from the same address through, until the address's ceiling, and refunds it", async () => {
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 });
+    for (let guess = 0; guess < 5; guess += 1)
+      expect((await get(served, GET, `guess-${String(guess)}`)).status).toBe(401);
+    // a good credential's own bucket holds one, and a success gives it back: it can come again and again
+    for (let call = 0; call < 8; call += 1)
+      expect((await get(served, GET, "good-1")).status).toBe(200);
+    for (let guess = 5; guess < 10; guess += 1) await get(served, GET, `guess-${String(guess)}`);
+    expect((await get(served, GET, "good-1")).status).toBe(429);
+  });
+
+  it("takes the tokens before the authenticator is asked: parallel tries cannot overshoot", async () => {
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 3, perSecond: 0.001 });
     const answers = await Promise.all(
-      Array.from({ length: 12 }, () => get(served as Served, GET, "x")),
+      Array.from({ length: 12 }, () => get(served as Served, GET, "bad")),
     );
     const statuses = answers.map((answer) => answer.status);
     expect(statuses.filter((status) => status === 401)).toHaveLength(3);
     expect(statuses.filter((status) => status === 429)).toHaveLength(9);
+    expect(tries.count).toBe(3);
+    const guesses = await Promise.all(
+      Array.from({ length: 40 }, (_, index) => get(served as Served, GET, `g${String(index)}`)),
+    );
+    expect(guesses.filter((answer) => answer.status === 401)).toHaveLength(27);
   });
 
   it("counts the addresses the host names, not the socket's", async () => {
     const clientAddress = (req: IncomingMessage) => String(req.headers["x-client"]);
-    served = await serve(fakeApp(), { rateLimit: { burst: 1, perSecond: 0.001 }, clientAddress });
-    const from = (who: string) => get(served as Served, GET, "x", { "x-client": who });
+    const tries = { count: 0 };
+    served = await strangers(fakeApp(), tries, { burst: 1, perSecond: 0.001 }, { clientAddress });
+    const from = (who: string) => get(served as Served, GET, "bad", { "x-client": who });
     expect([(await from("a")).status, (await from("a")).status, (await from("b")).status]).toEqual([
       401, 429, 401,
     ]);
   });
 
-  it("spends nothing of a caller who is let in, and counts a refusal of a known caller too", async () => {
-    const fake = fakeApp();
-    served = await serve(fake, { rateLimit: { burst: 2, perSecond: 0.001 } });
-    for (let index = 0; index < 2; index += 1)
-      expect((await get(served, GET, TOKENS.viewer)).status).toBe(200);
-    expect((await get(served, GET, TOKENS.viewer)).status).toBe(429);
-    await served.stop();
+  it("counts a request that names no credential, and a refusal of a known caller", async () => {
     const forbidden: ControlPlaneAuthenticatorHandler = {
       authenticate: () => ControlPlaneAuthResult.forbidden("no"),
     };
-    served = await serve(fake, {
+    served = await serve(fakeApp(), {
       authenticator: forbidden,
       rateLimit: { burst: 1, perSecond: 0.001 },
     });
-    expect((await get(served, GET, "x")).status).toBe(403);
-    expect((await get(served, GET, "x")).status).toBe(429);
+    expect((await get(served, GET, undefined)).status).toBe(403);
+    expect((await get(served, GET, undefined)).status).toBe(429);
   });
 });
 

@@ -6,12 +6,19 @@ import { Clock } from "../../infrastructure/clock.js";
 import { frameworkLogOf, Logger, type FrameworkLog } from "../../infrastructure/logger.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Class } from "../../components/injection.js";
-import { admitted, notifyHost, type Admission } from "./admission.js";
+import {
+  ADDRESS_CEILING_FACTOR,
+  admitted,
+  notifyHost,
+  type Admission,
+  type TryLimits,
+} from "./admission.js";
 import { answerFor } from "./failure.js";
 import { controlPlaneAuthenticatorOf } from "./authenticator.decorator.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
 import { checkedRateLimit, TokenBuckets } from "./rate-limit.js";
+import type { ControlPlaneRateLimit } from "./rate-limit.js";
 import { sendData, sendError } from "./refusal.js";
 import { matched, type Route } from "./route-types.js";
 import { audited, pseudonymizer } from "./audit.js";
@@ -133,6 +140,18 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
   if (data !== undefined) sendData(res, data);
 }
 
+/** The buckets of a stranger's tries: the limit per credential, and ten times it per address. */
+const triesOf = (limit: ControlPlaneRateLimit, clock: Clock): TryLimits => ({
+  credential: new TokenBuckets(limit, clock),
+  address: new TokenBuckets(
+    {
+      burst: limit.burst * ADDRESS_CEILING_FACTOR,
+      perSecond: limit.perSecond * ADDRESS_CEILING_FACTOR,
+    },
+    clock,
+  ),
+});
+
 /** The listener: `(req, res) => void` for `http.createServer`; a failure is answered, never thrown. */
 export function controlPlaneHttpListener(
   app: AnyTenantApp,
@@ -158,7 +177,7 @@ export function controlPlaneHttpListener(
     admission: {
       authenticator: authenticatorOf(app, options.authenticator),
       buckets: limited === undefined ? undefined : new TokenBuckets(limited, clock),
-      failures: limited === undefined ? undefined : new TokenBuckets(limited, clock),
+      tries: limited === undefined ? undefined : triesOf(limited, clock),
       clientAddress: options.clientAddress ?? ((req) => req.socket.remoteAddress ?? ""),
       onError: options.onError,
     },

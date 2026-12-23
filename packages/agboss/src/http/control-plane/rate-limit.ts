@@ -47,6 +47,12 @@ export class TokenBuckets {
     return undefined;
   }
 
+  /** Gives a token back (never above the burst): what a try took of a caller who turned out to be known. */
+  refund(key: string): void {
+    const bucket = this.#refilled(key);
+    bucket.tokens = Math.min(this.limit.burst, bucket.tokens + 1);
+  }
+
   #refilled(key: string): Bucket {
     const now = this.clock.monotonicNow();
     const bucket = this.#buckets.get(key) ?? { tokens: this.limit.burst, at: now };
