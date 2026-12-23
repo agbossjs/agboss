@@ -466,7 +466,7 @@ export interface AgentsConfig {
     // (undocumented)
     defaults: {
         models: {
-            temperature: number;
+            temperature?: number | undefined;
             maxTokens?: MaxTokens | undefined;
             thinking?: Thinking | undefined;
             cache?: CacheSetting | undefined;
@@ -2334,13 +2334,14 @@ export const Compression: {
 };
 
 // @public
-export type ConfigError = ConfigError.GraphRules | ConfigError.FlowSyntax | ConfigError.NotAWorkflowStart | ConfigError.WorkingCalendar | ConfigError.Component | ConfigError.Prompt | ConfigError.NoDefaultRouter | ConfigError.Environment | ConfigError.Profile | ConfigError.ModelProvider | ConfigError.ModelSettings | ConfigError.ModelKind | ConfigError.Dto | ConfigError.Unit | ConfigError.PromptCaching | ConfigError.RateLimitPolicy | ConfigError.CircuitBreakerPolicy | ConfigError.Reasoning | ConfigError.RetryPolicy | ConfigError.EvalCase | ConfigError.RagIndex | ConfigError.WorkflowLoad | ConfigError.ApplicationLoad | ConfigError.Tool | ConfigError.Option | ConfigError.ModelCost;
+export type ConfigError = ConfigError.GraphRules | ConfigError.FlowSyntax | ConfigError.NotAWorkflowStart | ConfigError.WorkingCalendar | ConfigError.Component | ConfigError.Prompt | ConfigError.NoDefaultRouter | ConfigError.Environment | ConfigError.Profile | ConfigError.ModelProvider | ConfigError.CredentialsUnavailable | ConfigError.ModelSettings | ConfigError.ModelKind | ConfigError.Dto | ConfigError.Unit | ConfigError.PromptCaching | ConfigError.RateLimitPolicy | ConfigError.CircuitBreakerPolicy | ConfigError.Reasoning | ConfigError.RetryPolicy | ConfigError.EvalCase | ConfigError.RagIndex | ConfigError.WorkflowLoad | ConfigError.ApplicationLoad | ConfigError.Tool | ConfigError.Option | ConfigError.ModelCost;
 
 // @public
 export namespace ConfigError {
     export type ApplicationLoad = ErrorVariant<ConfigErrorKind.ApplicationLoad, "config.application-load">;
     export type CircuitBreakerPolicy = ErrorVariant<ConfigErrorKind.CircuitBreakerPolicy, "config.circuit-breaker-policy">;
     export type Component = ErrorVariant<ConfigErrorKind.Component, "config.component">;
+    export type CredentialsUnavailable = ErrorVariant<ConfigErrorKind.CredentialsUnavailable, "config.credentials-unavailable">;
     export type Dto = ErrorVariant<ConfigErrorKind.Dto, "config.dto">;
     export type Environment = ErrorVariant<ConfigErrorKind.Environment, "config.environment"> & {
         readonly envCode?: "environment.missing-variable" | "environment.invalid-value" | undefined;
@@ -2396,6 +2397,7 @@ export const ConfigError: FamilyConstructor<ConfigError, {
     Environment: ConfigError.Environment;
     Profile: ConfigError.Profile;
     ModelProvider: ConfigError.ModelProvider;
+    CredentialsUnavailable: ConfigError.CredentialsUnavailable;
     ModelSettings: ConfigError.ModelSettings;
     ModelKind: ConfigError.ModelKind;
     Dto: ConfigError.Dto;
@@ -2422,6 +2424,8 @@ export enum ConfigErrorKind {
     CircuitBreakerPolicy = "circuit-breaker-policy",
     // (undocumented)
     Component = "component",
+    // (undocumented)
+    CredentialsUnavailable = "credentials-unavailable",
     // (undocumented)
     Dto = "dto",
     // (undocumented)
@@ -13399,32 +13403,33 @@ export interface ZlibCodecOptions {
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "GraphRules".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "FlowSyntax".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "NotAWorkflowStart".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "WorkingCalendar".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Component".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Prompt".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "NoDefaultRouter".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Environment".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Profile".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "ModelProvider".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "ModelSettings".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "ModelKind".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Dto".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Unit".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "PromptCaching".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "RateLimitPolicy".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "CircuitBreakerPolicy".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Reasoning".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "RetryPolicy".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "EvalCase".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "RagIndex".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "WorkflowLoad".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "ApplicationLoad".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Tool".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "Option".
-// src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "ModelCost".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "GraphRules".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "FlowSyntax".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "NotAWorkflowStart".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "WorkingCalendar".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Component".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Prompt".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "NoDefaultRouter".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Environment".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Profile".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "ModelProvider".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "ModelSettings".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "ModelKind".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Dto".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Unit".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "PromptCaching".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "RateLimitPolicy".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "CircuitBreakerPolicy".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Reasoning".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "RetryPolicy".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "EvalCase".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "RagIndex".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "WorkflowLoad".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "ApplicationLoad".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Tool".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "Option".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "ModelCost".
+// src/core/error-families/config-error-kinds.ts - (ae-undocumented) Missing documentation for "CredentialsUnavailable".
 // src/core/error-families/decision-errors.ts - (ae-undocumented) Missing documentation for "InvalidRequest".
 // src/core/error-families/decision-errors.ts - (ae-undocumented) Missing documentation for "InvalidResponse".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "KeyConflict".
