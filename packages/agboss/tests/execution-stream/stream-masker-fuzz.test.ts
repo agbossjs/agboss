@@ -110,7 +110,7 @@ const names = (text: string): PiiMatch[] =>
 const formats = runtimePolicyOf({
   meta: {
     name: "formats-pii-policy",
-    rules: FORMAT_DETECTORS.map(({ kind }) => kind.mask()) as unknown as [PiiRule],
+    rules: FORMAT_DETECTORS.map(({ kind }) => kind.mask()) as [PiiRule, ...PiiRule[]],
     deps: [],
   },
   instance: {},
