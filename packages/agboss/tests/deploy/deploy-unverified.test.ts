@@ -358,7 +358,7 @@ describe("#1617: replicas, grace and probes that are not established", () => {
       "kind: ScaledObject\nmetadata: { name: s }\nspec: { scaleTargetRef: { name: orders }, idleReplicaCount: 0, minReplicaCount: 1, maxReplicaCount: 2 }\n";
     expect(check([deployment(), scaled])).toMatchObject({
       units: [{ minReplicas: 0, maxReplicas: 2 }],
-      said: ["error scale-to-zero-without-app-flag"],
+      said: ["error scale-to-zero-without-app-flag", "error scale-to-zero-missing-store-trigger"],
     });
   });
 

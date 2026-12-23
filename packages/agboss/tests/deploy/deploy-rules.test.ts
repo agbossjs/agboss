@@ -31,6 +31,28 @@ const RUN = DeployTarget.CloudRun;
 const ECS = DeployTarget.Ecs;
 
 describe("#1617: agboss deploy check", () => {
+  it("M2: eight replicas of each workload pass under a limit that holds them; a grace of 25 s and a limit of 60 are both said", () => {
+    const { files } = generateDeployment(FACTS, { ...REQUEST, maxReplicas: 8 });
+    const verdict = (maxDbConnections: number, grace: string) => {
+      const edited = manifestsOf(files).map(({ path, text }) => ({
+        path,
+        text:
+          path === "worker-deployment.yaml"
+            ? text.replace("GracePeriodSeconds: 50", `GracePeriodSeconds: ${grace}`)
+            : text,
+      }));
+      const { units, problems } = readDeployment(edited);
+      return codes([...problems, ...checkDeployment(units, FACTS, { maxDbConnections })]);
+    };
+    // (8 + 8, and 2 + 2 more while an update runs) x 10
+    expect(verdict(201, "50")).toEqual([]);
+    expect(verdict(200, "50")).toEqual(["deploy.connection-budget-exceeded"]);
+    expect(verdict(60, "25")).toEqual([
+      "deploy.grace-period-too-short",
+      "deploy.connection-budget-exceeded",
+    ]);
+  });
+
   it("passes the manifests it generates", () => {
     expect(check(K8S)).toEqual([]);
     expect(check(ECS)).toEqual([]);
@@ -166,10 +188,11 @@ describe("#1617: agboss deploy check", () => {
   it("[deploy.scale-to-zero-without-app-flag]: a worker at zero, only without deployment.scaleToZero", () => {
     const zero = (): [string, string] => ["replicas: 1", "replicas: 0"];
     const found = check(K8S, [zero()]);
-    expect(codes(found)).toEqual(["deploy.scale-to-zero-without-app-flag"]);
+    // no trigger reads the store either: a rule of its own (deploy-keda.test.ts)
+    const unwoken = "deploy.scale-to-zero-missing-store-trigger";
+    expect(codes(found)).toEqual(["deploy.scale-to-zero-without-app-flag", unwoken]);
     expect(found[0]?.file).toBe("worker-deployment.yaml");
-    expect(codes(check(K8S, [zero()], { ...FACTS, scaleToZero: true }))).toEqual([]);
-    expect(codes(check(RUN, [['minScale": "1"', 'minScale": "0"']], QUICK))).toEqual([]);
+    expect(codes(check(K8S, [zero()], { ...FACTS, scaleToZero: true }))).toEqual([unwoken]);
   });
 
   it("[deploy.connection-budget-exceeded]: every replica's pool at its most, and the migration's, under the limit", () => {

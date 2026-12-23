@@ -3,13 +3,12 @@ import {
   checkDeployment,
   deployFactsOf,
   DeploySeverity,
-  DeployTarget,
   generateDeployment,
   manifestsOf,
   readDeployment,
+  type DeployCheckOptions,
   type DeployFacts,
   type DeployProblem,
-  type DeployRequest,
   type GeneratedFile,
 } from "@agboss/core/internal";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
@@ -75,31 +74,49 @@ function sayProblems(context: CommandContext, problems: readonly DeployProblem[]
     context.say(`not verified: ${lineOf(problem)}`);
 }
 
+/** `--max-db-connections`: the budget is checked when it is given. */
+const budgetOf = (context: CommandContext): DeployCheckOptions => ({
+  maxDbConnections:
+    textOption(context.values, "max-db-connections") === undefined
+      ? undefined
+      : countOption(context, "max-db-connections", 1, 1),
+});
+
 /** What the generated manifests break, or leave unchecked: every rule but the Cloud Run grace, which a manifest cannot satisfy for the application. */
-function problemsOf(files: readonly GeneratedFile[], facts: DeployFacts): readonly DeployProblem[] {
+function problemsOf(
+  files: readonly GeneratedFile[],
+  facts: DeployFacts,
+  options: DeployCheckOptions,
+): readonly DeployProblem[] {
   const read = readDeployment(manifestsOf(files));
-  return [...read.problems, ...checkDeployment(read.units, facts)].filter(
+  return [...read.problems, ...checkDeployment(read.units, facts, options)].filter(
     (problem) => problem.code !== "deploy.cloud-run-grace-exceeded",
   );
 }
 
-const KEDA_WARNING =
-  "--min-replicas 0 on Kubernetes needs a KEDA trigger that wakes the worker from the store: agboss does not write it yet (a follow-up of #786)";
-
-const needsKeda = ({ target, minReplicas }: DeployRequest): boolean =>
-  target === DeployTarget.Kubernetes && minReplicas === 0;
+/** Says, when `--drain-timeout` is not given, which drain the grace was counted with: the host may give `serveAppHttp` another. */
+function sayDrain(context: CommandContext, facts: DeployFacts) {
+  const seconds = facts.drainTimeoutMs / 1000;
+  const isAssumed = drainTimeoutOption(context) === undefined;
+  if (isAssumed)
+    context.say(
+      `counted with a drain of ${String(seconds)} s, the default of serveAppHttp: pass --drain-timeout when the application is given another`,
+    );
+  return { seconds, isAssumed };
+}
 
 async function generate(context: CommandContext): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
   const request = deployRequestOf(context, facts);
   const { files, warnings, problems: unusable } = generateDeployment(facts, request);
-  const problems = unusable.length > 0 ? unusable : problemsOf(files, facts);
+  const problems = unusable.length > 0 ? unusable : problemsOf(files, facts, budgetOf(context));
   const refused = failureOf(problems);
   if (refused !== undefined) {
     sayProblems(context, problems);
     throw refused;
   }
   const written = delivered(context, files);
+  const drainTimeout = sayDrain(context, facts);
   const output = textOption(context.values, "output") ?? "";
   return {
     result: {
@@ -107,8 +124,9 @@ async function generate(context: CommandContext): Promise<CommandOutcome> {
       topology: request.topology,
       files: files.map(({ path }) => path),
       written,
+      drainTimeout,
     },
-    warnings: [...warnings, ...problems.map(lineOf), ...(needsKeda(request) ? [KEDA_WARNING] : [])],
+    warnings: [...warnings, ...problems.map(lineOf)],
     ...(written.length === 0 ? {} : { created: written.map((path) => join(output, path)) }),
   };
 }
@@ -128,25 +146,23 @@ export async function deploymentVerdict(
   given: string,
 ): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
-  const limit = textOption(context.values, "max-db-connections");
   const { files, folders } = manifestsAt(context, given);
   const read = readDeployment(files);
   const problems = [
     ...read.problems,
     ...folders.map(folderProblem(given)),
-    ...checkDeployment(read.units, facts, {
-      maxDbConnections:
-        limit === undefined ? undefined : countOption(context, "max-db-connections", 1, 1),
-    }),
+    ...checkDeployment(read.units, facts, budgetOf(context)),
   ];
   const failure = failureOf(problems);
   const warnings = problems.filter(isWarning).map(lineOf);
   sayProblems(context, problems);
+  const drainTimeout = sayDrain(context, facts);
   const result = {
     path: given,
     verdict: verdictOf(problems),
     workloads: read.units.map(({ name, role }) => ({ name, role })),
     problems,
+    drainTimeout,
   };
   if (failure !== undefined) return { result, warnings, failure };
   context.say(

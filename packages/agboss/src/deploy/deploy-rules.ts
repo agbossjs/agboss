@@ -11,6 +11,7 @@ import {
   type DeployProblem,
   type DeployUnit,
 } from "./deploy-model.js";
+import { kedaProblems } from "./deploy-keda.js";
 import { probeProblems } from "./deploy-probe-rules.js";
 import { sqliteProblems } from "./deploy-sqlite-rules.js";
 import { cloudRunProblemOf, isOverCloudRun, stopPartsOf } from "./deploy-stop.js";
@@ -155,6 +156,7 @@ export function checkDeployment(
 ): DeployProblem[] {
   return [
     ...unitProblems(units, facts),
+    ...kedaProblems(units, facts),
     ...sqliteProblems(units.filter(isServing), facts),
     ...connectionProblems(units, facts, options),
   ];

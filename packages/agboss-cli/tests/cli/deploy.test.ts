@@ -32,7 +32,7 @@ interface Body extends Record<string, unknown> {
   readonly ok: boolean;
   readonly warnings?: readonly string[];
   readonly error?: { code: string; exitCode: number; message: string };
-  readonly result?: { files?: string[]; written?: string[] };
+  readonly result?: { files?: string[]; written?: string[]; drainTimeout?: unknown };
 }
 const run = async (argv: readonly string[], application = DESK) => {
   const call = await agboss([...argv, "--application", application, "--json"], FLOW_PATTERNS);
@@ -162,10 +162,23 @@ describe("#1617 AC2: agboss deploy generate", () => {
     expect([text.code, text.body.error?.code]).toEqual([2, "usage.option-value"]);
   }, 60_000);
 
-  it("a worker at zero without deployment.scaleToZero is not written; a Kubernetes zero warns of KEDA", async () => {
+  it("a worker at zero is not written: no deployment.scaleToZero, and nothing that wakes it from the store", async () => {
     const made = await generate("kubernetes", dirOf(), "--min-replicas", "0");
     expect(made.code).toBe(3);
     expect(made.body.error?.code).toBe("deploy.scale-to-zero-without-app-flag");
+    expect(JSON.stringify(made.body)).toContain("deploy.scale-to-zero-missing-store-trigger");
+  }, 60_000);
+
+  it("--max-db-connections: a deployment over the database's limit is not written (exit 3)", async () => {
+    const dir = dirOf();
+    const argv = ["generate", "--target", "kubernetes", "--output", dir, "--max-db-connections"];
+    // 4 replicas and the migration, a pool of 8 each: 40
+    const over = await shared(...argv, "40");
+    expect([over.code, over.body.error?.code]).toEqual([3, "deploy.connection-budget-exceeded"]);
+    expect(readdirSync(dir)).toEqual([]);
+    expect((await shared(...argv, "41")).code).toBe(0);
+    const bad = await shared(...argv, "0");
+    expect([bad.code, bad.body.error?.code]).toEqual([2, "usage.option-value"]);
   }, 60_000);
 });
 
@@ -211,6 +224,28 @@ describe("#1617 AC2: agboss deploy check and agboss check --deployment", () => {
     expect(none.code).toBe(2);
     writeFileSync(join(dir, "x.yaml"), "kind: ConfigMap\n");
     expect((await run(["deploy", "check", dir])).body.error?.code).toBe("deploy.no-workload");
+  }, 120_000);
+
+  it("says which drain it counted with when --drain-timeout is not given, in both commands, passing or failing", async () => {
+    const dir = dirOf();
+    const written = ["deploy", "generate", "--target", "kubernetes", "--output", dir];
+    const check = ["deploy", "check", dir];
+    const assumed = "counted with a drain of 10 s, the default of serveAppHttp";
+    const textOf = async (argv: readonly string[]) =>
+      (await agboss([...argv, "--application", SHARED], FLOW_PATTERNS)).stdout;
+
+    expect(await textOf(written)).toContain(assumed);
+    expect(await textOf(check)).toContain(assumed);
+    expect(await textOf(["check", "--deployment", dir])).toContain(assumed);
+    expect(await textOf([...check, "--drain-timeout", "10"])).not.toContain(assumed);
+    edit(join(dir, "all-deployment.yaml"), (text) =>
+      text.replace("terminationGracePeriodSeconds: 30", "terminationGracePeriodSeconds: 29"),
+    );
+    expect(await textOf(check)).toContain(assumed);
+    const drainOf = async (...more: string[]) =>
+      (await shared("check", dir, ...more)).body.result?.drainTimeout;
+    expect(await drainOf()).toEqual({ seconds: 10, isAssumed: true });
+    expect(await drainOf("--drain-timeout", "3")).toEqual({ seconds: 3, isAssumed: false });
   }, 120_000);
 
   it("fails the drop of the volume of a SQLite file", async () => {

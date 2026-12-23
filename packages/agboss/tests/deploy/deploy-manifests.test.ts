@@ -90,6 +90,7 @@ describe("#1617: autoscalers", () => {
     expect(read.units[0]).toMatchObject({ minReplicas: 0, maxReplicas: 100 });
     expect(checkDeployment(read.units, FACTS).map(({ code }) => code)).toEqual([
       "deploy.scale-to-zero-without-app-flag",
+      "deploy.scale-to-zero-missing-store-trigger",
     ]);
   });
 
@@ -204,10 +205,10 @@ spec:
 
   it("an annotation is a text: a bare number or boolean there is a problem, as the platform refuses it", () => {
     const ok =
-      '"run.googleapis.com/cpu-throttling": "false", "autoscaling.knative.dev/maxScale": "7"';
+      '"run.googleapis.com/cpu-throttling": "false", "autoscaling.knative.dev/minScale": "2", "autoscaling.knative.dev/maxScale": "7"';
     expect(check(service(ok), quick)).toMatchObject({
       codes: [],
-      units: [{ minReplicas: 0, maxReplicas: 7, cpuAlwaysAllocated: true }],
+      units: [{ minReplicas: 2, maxReplicas: 7, cpuAlwaysAllocated: true }],
     });
     for (const [from, to] of [
       ['"7"', "7"],
@@ -222,7 +223,10 @@ spec:
   it("a Cloud Run Service that names no scale is 0 to 100, billed by request", () => {
     const { units, codes } = check(service(""), quick);
     expect(units[0]).toMatchObject({ minReplicas: 0, maxReplicas: 100, cpuAlwaysAllocated: false });
-    expect(codes).toEqual(["deploy.request-billing-on-worker"]);
+    expect(codes).toEqual([
+      "deploy.request-billing-on-worker",
+      "deploy.scale-to-zero-missing-store-trigger",
+    ]);
   });
 
   it("a list and a command that are none are problems", () => {
@@ -352,6 +356,8 @@ describe("#1617: every workload and container", () => {
 
   it("a kind that runs nothing is silent, and a document with no kind is said", () => {
     expect(check(`${workload()}---\nkind: ConfigMap\ndata: { a: b }\n`).codes).toEqual([]);
+    const budget = "kind: PodDisruptionBudget\nspec: { maxUnavailable: 1 }\n";
+    expect(check(`${workload()}---\n${budget}`).codes).toEqual([]);
     const { problems } = check(`${workload()}---\nreplicaCount: 3\n`);
     expect(severities(problems)).toEqual(["unverified deploy.workload-not-checked"]);
     expect(problems[0]?.message).toContain("has no kind");

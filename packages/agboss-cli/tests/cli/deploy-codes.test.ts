@@ -38,6 +38,7 @@ describe("#1617: the codes of agboss deploy", () => {
       ["deploy.role-not-verified", "unverified"],
       ["deploy.replicas-not-verified", "unverified"],
       ["deploy.grace-not-verified", "unverified"],
+      ["deploy.wake-query-not-verified", "unverified"],
       ["deploy.overrides-not-applied", "unverified"],
       ["deploy.path-not-found", "usage"],
       ["deploy.output-exists", "conflict"],

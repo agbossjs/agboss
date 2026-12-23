@@ -50,6 +50,16 @@ export const DEPLOY_CODES: readonly CliCode[] = [
       "set deployment.scaleToZero, or a minimum of at least 1",
     ],
     [
+      "deploy.scale-to-zero-missing-store-trigger",
+      "a workload that runs the background duties may be at zero and no KEDA trigger reads the application's store: with no instance alive nothing sees the work left in it",
+      "a postgresql, mysql or mongodb trigger on the ScaledObject, or a minimum of at least 1",
+    ],
+    [
+      "deploy.keda-threshold-mismatch",
+      "a warning: the threshold of a KEDA trigger is not executionLimits.maxConcurrentSteps, the steps one instance runs, so instances are added too late or too early",
+      "the threshold (prometheus), targetQueryValue (postgresql) or queryValue (mysql, mongodb) equal to maxConcurrentSteps",
+    ],
+    [
       "deploy.connection-budget-exceeded",
       "the pools of every replica at its most, and the migration's, reach the database's max_connections",
       "fewer replicas, a smaller pool, or a larger max_connections (--max-db-connections)",
@@ -135,6 +145,11 @@ export const DEPLOY_CODES: readonly CliCode[] = [
       "deploy.grace-not-verified",
       "an ECS definition off Fargate gives no stopTimeout, so the setting of the host's agent decides how long an instance has to stop",
       "stopTimeout in the container definition",
+    ],
+    [
+      "deploy.wake-query-not-verified",
+      "a workload that runs the background duties may be at zero, and whether the query of its KEDA trigger counts all the work that waits in the store is not checked",
+      "a minimum of at least 1; the query agboss vouches for comes with #786",
     ],
     [
       "deploy.overrides-not-applied",

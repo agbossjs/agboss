@@ -98,6 +98,17 @@ export interface DeployUnit {
   readonly fargate: boolean;
   /** Kubernetes only: what the pod keeps; `undefined` on a platform with no disk that outlives an instance. */
   readonly storage: DeployStorage | undefined;
+  /** The triggers of the KEDA `ScaledObject`s that scale it; absent when none does. */
+  readonly triggers?: readonly ScaleTrigger[];
+}
+
+/** One trigger of a KEDA `ScaledObject`. */
+export interface ScaleTrigger {
+  readonly type: string;
+  /** The work it adds an instance for, when its scaler has such a threshold and the manifest names it. */
+  readonly threshold: number | undefined;
+  /** Whether the threshold is one to compare: the scaler counts work, and what the manifest says of it could be read. */
+  readonly isCompared: boolean;
 }
 
 export enum DeploySeverity {

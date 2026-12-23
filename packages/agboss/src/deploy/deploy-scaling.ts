@@ -1,5 +1,6 @@
 import { textAt, type Reading } from "./deploy-read.js";
-import type { DeployUnit } from "./deploy-model.js";
+import { triggersOf } from "./deploy-keda.js";
+import type { DeployUnit, ScaleTrigger } from "./deploy-model.js";
 import type { Parsed } from "./manifest-read.js";
 
 /** The replicas an autoscaler keeps its target between. */
@@ -9,6 +10,7 @@ export interface ScaleBounds {
   readonly target: string;
   readonly min: number;
   readonly max: number;
+  readonly triggers: readonly ScaleTrigger[];
 }
 
 /** The autoscalers, each with where its bounds are and what the platform takes for one it does not name. */
@@ -28,15 +30,14 @@ export function scaleBoundsOf(document: Parsed, reading: Reading): ScaleBounds |
     reading.unreadable(`a ${kind}`, "does not say what it scales, or how far");
     return undefined;
   }
+  const min = reading.count(document, "spec", scaler.min) ?? scaler.rest;
   return {
     file: reading.file,
     target: `${reading.text(document, "spec", "scaleTargetRef", "kind") ?? "Deployment"}/${name}`,
     // idleReplicaCount is where KEDA rests with no trigger active, whatever the minimum of an active one
-    min: Math.min(
-      reading.count(document, "spec", scaler.min) ?? scaler.rest,
-      reading.count(document, "spec", "idleReplicaCount") ?? Infinity,
-    ),
+    min: Math.min(min, reading.count(document, "spec", "idleReplicaCount") ?? min),
     max,
+    triggers: triggersOf(document, reading),
   };
 }
 
@@ -58,5 +59,6 @@ export function scaledUnit(unit: DeployUnit, bounds: readonly ScaleBounds[]): De
     replicasUnknown: undefined,
     minReplicas: Math.min(...own.map(({ min }) => min)),
     maxReplicas: Math.max(...own.map(({ max }) => max)),
+    triggers: own.flatMap(({ triggers }) => triggers),
   };
 }
