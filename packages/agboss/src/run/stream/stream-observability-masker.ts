@@ -1,6 +1,7 @@
 import { MASK_FAILED } from "../../pii/detector-timeout.js";
 import { NO_OBSERVABILITY_MASK, type ObservabilityMask } from "../../pii/observability-mask.js";
-import { settledOf } from "./stream-mask-window.js";
+import { settledOf, WINDOW_CAP } from "./stream-mask-window.js";
+import { provenCutOf } from "./stream-segment-cut.js";
 
 /**
  * What the execution stream keeps of an attempt's text (#1613, #1150): one masker per `AttemptStream`, fed the model's tokens
@@ -11,20 +12,23 @@ import { settledOf } from "./stream-mask-window.js";
  * - policies that answer at once (the formats, sensitive values): the text is masked in a rolling window, so a value split
  *   across tokens is never shown in pieces (`stream-mask-window.ts`);
  * - a project's detector among them: the text is masked, in order, a sentence at a time, under one deadline per string
- *   (`observabilityMaskOf`); a segment its detector failed on is `MASK_FAILED`, told by the mask's rejection, not by its text;
+ *   (`observabilityMaskOf`); a segment its detector failed on is `MASK_FAILED`, told by the mask's rejection, not by its text.
+ *   A cut is made only where it is proven that no value lies across it (`stream-segment-cut.ts`), with the newest
+ *   `LOOKAHEAD` characters always waiting; where none can be proven within the window's cap, the text is `MASK_FAILED`;
  * - an attempt held for a blocking check: nothing, until `release(finalText)` — the answer once, as it passed the checks.
  */
 
-/** A sentence's end, or a line's: where a project's detector gets the text it is asked about. */
-const SENTENCE_END = /[.!?]\s|\n/gu;
-
-/** The most text that waits for a sentence's end: past it, the text up to the last whitespace is masked. */
+/** The most text that waits for a sentence's end: past it, a proven cut at a whitespace is looked for. */
 export const SEGMENT_CAP = 4096;
+
+/** What a look answers when the mask itself failed. */
+const FAILED = -1;
 
 export class StreamObservabilityMasker {
   #text = "";
   #chain: Promise<void> = Promise.resolve();
   #isDropped = false;
+  #isScheduled = false;
   readonly #isEmpty: boolean;
   readonly #mask: ObservabilityMask;
 
@@ -47,14 +51,14 @@ export class StreamObservabilityMasker {
     }
     this.#text += token;
     if (this.#mask.isSyncOnly === true) this.#settle(false);
-    else this.#segment(false);
+    else this.#schedule();
   }
 
   /** The model call ended: what waited is masked and emitted. Resolves when everything pushed was emitted, in order. */
   async end(): Promise<void> {
     // nothing waits in a held attempt or behind a mask that masks nothing: what is asked then is no text
     if (this.#mask.isSyncOnly === true) this.#settle(true);
-    else this.#segment(true);
+    else this.#chain = this.#chain.then(() => this.#drained(true));
     await this.#chain;
   }
 
@@ -76,20 +80,48 @@ export class StreamObservabilityMasker {
     if (masked !== "") this.#out(masked);
   }
 
-  /** The text up to the last sentence end (or, at the cap, the last whitespace), queued for the project's detector. */
-  #segment(isEnd: boolean): void {
-    const cut = isEnd ? this.#text.length : this.#cutOf();
-    if (cut <= 0) return;
-    const segment = this.#text.slice(0, cut);
-    this.#text = this.#text.slice(cut);
-    this.#queue(segment);
+  /** One look at the text for a cut, after what is queued; pushes that come before it are looked at together. */
+  #schedule(): void {
+    if (this.#isScheduled) return;
+    this.#isScheduled = true;
+    this.#chain = this.#chain.then(() => {
+      this.#isScheduled = false;
+      return this.#drained(false);
+    });
   }
 
-  #cutOf(): number {
-    let cut = 0;
-    for (const match of this.#text.matchAll(SENTENCE_END)) cut = match.index + match[0].length;
-    if (cut > 0 || this.#text.length < SEGMENT_CAP) return cut;
-    return this.#text.search(/\s\S*$/u) + 1;
+  /** Masks and emits every segment that ends at a proven cut; at the end, all that waits. A mask that fails closes the text. */
+  async #drained(isEnd: boolean): Promise<void> {
+    while (!this.#isDropped && this.#text !== "") {
+      const text = this.#text;
+      if (isEnd) {
+        this.#text = "";
+        this.#out(await this.#maskedAsync(text));
+        return;
+      }
+      const cut = await this.#provenCutOf(text);
+      if (cut === undefined || cut === FAILED) {
+        // a mask that cannot say whether a cut is safe, or nothing provable within the cap: the text is never shown raw
+        if (cut === FAILED || text.length >= WINDOW_CAP) {
+          this.#text = this.#text.slice(text.length);
+          this.#out(MASK_FAILED);
+        }
+        return;
+      }
+      this.#text = this.#text.slice(cut);
+      this.#out(await this.#maskedAsync(text.slice(0, cut)));
+    }
+  }
+
+  async #provenCutOf(text: string): Promise<number | undefined> {
+    try {
+      return await provenCutOf(text, (part) => this.#maskedOrThrow(part), {
+        isLong: text.length >= SEGMENT_CAP,
+        isForced: text.length >= WINDOW_CAP,
+      });
+    } catch {
+      return FAILED;
+    }
   }
 
   #out(masked: string): void {
@@ -103,14 +135,18 @@ export class StreamObservabilityMasker {
     });
   }
 
+  /** The text masked; a mask that can fail says it by rejecting (#1685): the text is never compared with the placeholder. */
+  async #maskedOrThrow(text: string): Promise<string> {
+    const masked =
+      this.#mask.valueOrThrow === undefined
+        ? await this.#mask.value(text)
+        : await this.#mask.valueOrThrow(text);
+    return String(masked);
+  }
+
   async #maskedAsync(text: string): Promise<string> {
     try {
-      // a mask that can fail says it by rejecting (#1685): the text is never compared with the placeholder
-      const masked =
-        this.#mask.valueOrThrow === undefined
-          ? await this.#mask.value(text)
-          : await this.#mask.valueOrThrow(text);
-      return String(masked);
+      return await this.#maskedOrThrow(text);
     } catch {
       // closed: whatever went wrong, the raw text is not shown
       return MASK_FAILED;

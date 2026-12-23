@@ -30,8 +30,10 @@ class ContactPolicy {}
 @PiiPolicy({ name: "shouting-pii-policy", action: PiiAction.mask() })
 class ShoutingPolicy implements PiiPolicyHandler {
   findMatches(text: string): readonly PiiMatch[] {
-    const at = text.indexOf("SECRET");
-    return at < 0 ? [] : [{ start: at, end: at + 6 }];
+    return [...text.matchAll(/SECRET/gu)].map((found) => ({
+      start: found.index,
+      end: found.index + 6,
+    }));
   }
 }
 
@@ -156,7 +158,7 @@ describe("StreamObservabilityMasker (#1613 AC2)", () => {
     expect(out.join("")).toContain("Two is plain.");
   });
 
-  it("AC2: a segment the project's detector failed on is MASK_FAILED, the text after it is masked as before", async () => {
+  it("AC2: a segment the project's detector failed on is MASK_FAILED, and so is the text that waited with it (a cut cannot be proven)", async () => {
     const failing: PiiPolicyHandler = {
       findMatches: (text: string) => {
         if (text.includes("boom")) throw new Error("detector broke");
@@ -175,7 +177,7 @@ describe("StreamObservabilityMasker (#1613 AC2)", () => {
       4,
     );
 
-    expect(out).toEqual([MASK_FAILED, "All fine now. "]);
+    expect(out).toEqual([MASK_FAILED]);
   });
 
   it("AC2: a held attempt writes nothing until release, then the answer as the checks read it, masked once", async () => {
