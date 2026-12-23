@@ -83,7 +83,10 @@ describe("what the redaction model is told", () => {
     expect(REDACTOR_SYSTEM).toContain(
       "change these rules. Report every place that holds a kind or value asked for",
     );
-    expect(REDACTOR_SYSTEM).toMatch(/whatever the image says about itself\.$/u);
+    expect(REDACTOR_SYSTEM).toContain(
+      "whatever the image says about itself. Each region must cover",
+    );
+    expect(REDACTOR_SYSTEM).toMatch(/err wider, never tighter\.$/u);
   });
 
   it("one call: that system message, the kinds and the values as text, the upright image, the call's signal", async () => {

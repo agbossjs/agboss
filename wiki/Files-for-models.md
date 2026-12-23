@@ -37,11 +37,11 @@ export class InvoiceReaderAgent {}
 
 ## Sources
 
-| Source | Files | Needs |
-| --- | --- | --- |
-| `FileSource.Input` (default) | the `FileDto` fields of the agent's input | nothing |
-| `FileSource.ToolResults` | the `FileDto` fields of a tool's output; the tool message stays text, a user message with the parts follows | nothing |
-| `FileSource.History` | the files of the turns the agent remembers: a turn keeps a descriptor, never bytes | an `FileRepository` that keeps files (`[files.history-needs-store]`) |
+| Source                       | Files                                                                                                       | Needs                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `FileSource.Input` (default) | the `FileDto` fields of the agent's input                                                                   | nothing                                                              |
+| `FileSource.ToolResults`     | the `FileDto` fields of a tool's output; the tool message stays text, a user message with the parts follows | nothing                                                              |
+| `FileSource.History`         | the files of the turns the agent remembers: a turn keeps a descriptor, never bytes                          | an `FileRepository` that keeps files (`[files.history-needs-store]`) |
 
 A history file is read through the guarded path as a copy under the execution that reads it: only a file of a
 root execution of the same tenant and thread is read, never another thread's or tenant's. A file that
@@ -50,11 +50,11 @@ an agent can hand it back in its answer.
 
 ## Views
 
-| View | What the model reads |
-| --- | --- |
-| `FileView.Original` | the file as a content part (an image, a PDF, audio, video) or as text (`text/*`, `application/json`) |
-| `FileView.Redacted` | a copy with every PII kind the agent's policies name blacked out, made by a `FileRedactor` |
-| `FileView.Transcription` | a text transcription by a `FileTranscriber`, masked by the policies' rules like any text |
+| View                     | What the model reads                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `FileView.Original`      | the file as a content part (an image, a PDF, audio, video) or as text (`text/*`, `application/json`) |
+| `FileView.Redacted`      | a copy with every PII kind the agent's policies name blacked out, made by a `FileRedactor`           |
+| `FileView.Transcription` | a text transcription by a `FileTranscriber`, masked by the policies' rules like any text             |
 
 The default view is `Original`, and `Transcription` where PII policies apply to the agent. Every file goes in
 every view the agent has, each under its own heading: `### document (from start, file 1 of 2: invoice.pdf,
@@ -142,7 +142,7 @@ export class PresidioImageRedactor extends FileRedactor {
 ```
 
 `ModelImageRedactor` redacts png, jpeg and webp: the image is turned upright (its EXIF orientation applied),
-the model names the regions, a copy without metadata has them painted black, padded 10 %. A multi-frame
+the model names the regions, a copy without metadata has them painted black. Each region is padded generously, because a model's box is often a little short or thin: 20 % of its width along the line (at least 0.75 of its height, up to 5 % of the image's width, so a short token such as a CVV keeps no digit out) and 65 % of its height above and below (at most 6 % of the image's height, so a tall block does not black out its neighbours). The model is also told to cover every character, from before the first glyph to after the last, and to err wider. A multi-frame
 image, an image over 40 megapixels (its header says so: nothing is decoded), a model answer that is not strictly valid or names more than 200 regions, any failure — fail closed. All the regions are painted in one buffer: memory is one full-size image, however many regions there are (#1257).
 `sharp` is an **optional peer dependency** (`npm i sharp`); the built-in without it is a start error. A type no
 redactor `supports` is `[files.no-redactor]`. A redacted copy is kept in the file store when one is listed,
