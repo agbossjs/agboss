@@ -48,12 +48,17 @@ export function complementOf(ranges: readonly CharRange[]): readonly CharRange[]
 
 export const single = (code: number): CharRange => [code, code];
 
-/** The class escapes `\d \w \s` and their capitals, by letter. */
-export const CLASS_ESCAPES: ReadonlyMap<string, readonly CharRange[]> = new Map([
-  ["d", DIGITS],
-  ["w", WORD],
-  ["s", SPACE],
-  ["D", complementOf(DIGITS)],
-  ["W", complementOf(WORD)],
-  ["S", complementOf(SPACE)],
-]);
+let classEscapes: ReadonlyMap<string, readonly CharRange[]> | undefined;
+
+/** The class escapes `\d \w \s` and their capitals, by letter: built on first use, so a failure is a test's, not an import's. */
+export function classEscapesOf(): ReadonlyMap<string, readonly CharRange[]> {
+  classEscapes ??= new Map([
+    ["d", DIGITS],
+    ["w", WORD],
+    ["s", SPACE],
+    ["D", complementOf(DIGITS)],
+    ["W", complementOf(WORD)],
+    ["S", complementOf(SPACE)],
+  ]);
+  return classEscapes;
+}
