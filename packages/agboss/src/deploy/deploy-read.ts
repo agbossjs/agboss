@@ -39,12 +39,22 @@ export const listAt = (
   return Array.isArray(found) ? found : [];
 };
 
-const ROLES: readonly string[] = [...Object.values(ExecutionRole), "migrate"];
+/** The words of a command: its items as text, joined; what is no scalar is no word. */
+export const commandAt = (value: Parsed | undefined, ...path: readonly string[]): string =>
+  listAt(value, ...path)
+    .map((word) => textAt(word) ?? "")
+    .join(" ");
+
+const ROLES: ReadonlyMap<string | undefined, DeployRole> = new Map<string, DeployRole>([
+  ...Object.values(ExecutionRole).map((role) => [role, role] as const),
+  ["migrate", "migrate"],
+]);
 
 /** The role a workload runs: its `agboss.dev/role` label, else `--role` in its arguments, else `all`. */
 export function roleOf(label: string | undefined, args: readonly Parsed[]): DeployRole {
-  const given = label ?? String(args[args.indexOf("--role") + 1] ?? "");
-  return ROLES.includes(given) ? (given as DeployRole) : ExecutionRole.All;
+  const flag = args.indexOf("--role");
+  const given = label ?? (flag === -1 ? undefined : textAt(args[flag + 1]));
+  return ROLES.get(given) ?? ExecutionRole.All;
 }
 
 export const roleLabelOf = (

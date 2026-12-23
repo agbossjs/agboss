@@ -18,6 +18,29 @@ const probe = (path: string, period: number, threshold: number) => ({
   failureThreshold: threshold,
 });
 
+const migrationJob = (request: DeployRequest, workload: DeployWorkload) => ({
+  apiVersion: "run.googleapis.com/v1",
+  kind: "Job",
+  metadata: { name: workload.name, labels: { [ROLE_LABEL]: workload.role } },
+  spec: {
+    template: {
+      spec: {
+        template: {
+          spec: { containers: [{ image: request.image, command: [...MIGRATE_COMMAND] }] },
+        },
+      },
+    },
+  },
+});
+
+const containerOf = (request: DeployRequest, workload: DeployWorkload) => ({
+  image: request.image,
+  args: workload.args.length === 0 ? undefined : [...workload.args],
+  ports: [{ containerPort: DEPLOY_PORT }],
+  startupProbe: probe(PROBES.readinessPath, PROBES.readinessPeriod, 12),
+  livenessProbe: probe(PROBES.livenessPath, PROBES.livenessPeriod, PROBES.livenessThreshold),
+});
+
 /**
  * The Cloud Run Service of one workload, or the migration Job. An `ingress` is billed per request and may rest at zero;
  * every duty that runs outside a request (`all`, `worker`) keeps its CPU allocated.
@@ -27,60 +50,26 @@ export function writeCloudRun(
   request: DeployRequest,
   workload: DeployWorkload,
 ): GeneratedFile {
-  const labels = { [ROLE_LABEL]: workload.role };
   if (workload.role === "migrate")
-    return {
-      path: "migration-job.yaml",
-      content: yamlOf({
-        apiVersion: "run.googleapis.com/v1",
-        kind: "Job",
-        metadata: { name: workload.name, labels },
-        spec: {
-          template: {
-            spec: {
-              template: {
-                spec: {
-                  containers: [{ image: request.image, command: [...MIGRATE_COMMAND] }],
-                },
-              },
-            },
-          },
-        },
-      }),
-    };
-  const throttled = workload.role === ExecutionRole.Ingress;
+    return { path: "migration-job.yaml", content: yamlOf(migrationJob(request, workload)) };
+  const isThrottled = workload.role === ExecutionRole.Ingress;
   return {
     path: `${workload.role}-service.yaml`,
     content: yamlOf({
       apiVersion: "serving.knative.dev/v1",
       kind: "Service",
-      metadata: { name: workload.name, labels },
+      metadata: { name: workload.name, labels: { [ROLE_LABEL]: workload.role } },
       spec: {
         template: {
           metadata: {
             annotations: {
               "autoscaling.knative.dev/minScale": String(workload.minReplicas),
               "autoscaling.knative.dev/maxScale": String(request.maxReplicas),
-              "run.googleapis.com/cpu-throttling": String(throttled),
+              "run.googleapis.com/cpu-throttling": String(isThrottled),
               [MAX_REPLICAS_LABEL]: String(request.maxReplicas),
             },
           },
-          spec: {
-            timeoutSeconds: 300,
-            containers: [
-              {
-                image: request.image,
-                args: workload.args.length === 0 ? undefined : [...workload.args],
-                ports: [{ containerPort: DEPLOY_PORT }],
-                startupProbe: probe(PROBES.readinessPath, PROBES.readinessPeriod, 12),
-                livenessProbe: probe(
-                  PROBES.livenessPath,
-                  PROBES.livenessPeriod,
-                  PROBES.livenessThreshold,
-                ),
-              },
-            ],
-          },
+          spec: { timeoutSeconds: 300, containers: [containerOf(request, workload)] },
         },
       },
     }),

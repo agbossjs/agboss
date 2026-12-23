@@ -1,0 +1,63 @@
+import {
+  defaultImageOf,
+  DeployTarget,
+  type DeployFacts,
+  type DeployRequest,
+} from "@agboss/core/internal";
+import { requiredText, textOption, type CommandContext } from "./context.js";
+import { usageError } from "./errors.js";
+
+/** The options of `agboss deploy generate | check` (#1617), read and refused before anything is written. */
+
+/** `--<name> <n>`: a whole number of at least `least`, `fallback` when it is not given. */
+export function countOption(
+  context: CommandContext,
+  name: string,
+  fallback: number,
+  least: number,
+): number {
+  const given = textOption(context.values, name);
+  if (given === undefined) return fallback;
+  const count = Number(given);
+  if (Number.isInteger(count) && count >= least) return count;
+  throw usageError(
+    context.command,
+    "usage.option-value",
+    `option --${name} needs a whole number of at least ${String(least)}, not "${given}"`,
+  );
+}
+
+/** The platforms by their text. */
+const TARGETS: ReadonlyMap<string, DeployTarget> = new Map(
+  Object.values(DeployTarget).map((target) => [target, target]),
+);
+
+function targetOption(context: CommandContext): DeployTarget {
+  const given = requiredText(context.values, "target");
+  const target = TARGETS.get(given);
+  if (target !== undefined) return target;
+  throw usageError(
+    context.command,
+    "usage.option-value",
+    `option --target is one of ${[...TARGETS.keys()].join(", ")} — not "${given}"`,
+  );
+}
+
+/** What `agboss deploy generate` is asked for, its defaults filled in: one replica of SQLite, a file of one instance. */
+export function deployRequestOf(context: CommandContext, facts: DeployFacts): DeployRequest {
+  const minReplicas = countOption(context, "min-replicas", 1, 0);
+  const maxReplicas = countOption(context, "max-replicas", facts.backend === "sqlite" ? 1 : 4, 1);
+  if (minReplicas > maxReplicas)
+    throw usageError(
+      context.command,
+      "usage.option-value",
+      `--min-replicas ${String(minReplicas)} is above --max-replicas ${String(maxReplicas)}`,
+    );
+  return {
+    target: targetOption(context),
+    topology: textOption(context.values, "topology") === "split" ? "split" : "unified",
+    minReplicas,
+    maxReplicas,
+    image: textOption(context.values, "image") ?? defaultImageOf(facts),
+  };
+}

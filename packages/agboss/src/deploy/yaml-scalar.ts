@@ -18,7 +18,7 @@ export function withoutComment(text: string): string {
 }
 
 /** One scalar: a quoted string, a number, a boolean, null or a plain string. */
-export function scalarOf(text: string): Parsed {
+export function scalarOf(text: string): string | number | boolean | null {
   if (text.startsWith('"')) return JSON.parse(text) as string;
   if (text.startsWith("'")) return text.slice(1, -1).replaceAll("''", "'");
   if (text === "null" || text === "~" || text === "") return null;
@@ -38,41 +38,56 @@ const closeOf = (text: string, from: number): number => {
   return at + 1;
 };
 
+const malformed = (text: string): YamlUnsupported =>
+  new YamlUnsupported(`"${text}" (a flow list or map that is not closed on its line)`);
+
+const isFlow = (text: string, at: number): boolean => /[[{]/.test(text.charAt(at));
+
+/** The index of the first character at or after `from` that `blank` does not take. */
+const past = (blank: RegExp, text: string, from: number): number => {
+  let at = from;
+  while (blank.test(text.charAt(at))) at += 1;
+  return at;
+};
+
+/** The item of a flow collection at `from` — a collection, a quoted or a plain scalar — and the index after it. */
+function itemAt(text: string, from: number): [Parsed, number] {
+  if (isFlow(text, from)) return flowAt(text, from);
+  const isQuoted = /["']/.test(text.charAt(from));
+  const end = isQuoted ? closeOf(text, from) : past(/[^,\]}]/, text, from);
+  return [scalarOf(text.slice(from, end).trim()), end];
+}
+
+/** The `key:` of a flow map at `from` and the index after its colon. */
+function keyAt(text: string, from: number): [string, number] {
+  const colon = text.indexOf(":", from);
+  if (colon === -1) throw malformed(text);
+  return [String(scalarOf(text.slice(from, colon).trim())), colon + 1];
+}
+
 /** A flow collection (`[a, b]`, `{a: b}`) at `from`: its value and the index after it. */
 function flowAt(text: string, from: number): [Parsed, number] {
-  const open = text.charAt(from);
-  const isList = open === "[";
+  const isList = text.charAt(from) === "[";
   const closing = isList ? "]" : "}";
   const list: Parsed[] = [];
-  const map: { [key: string]: Parsed } = {};
-  let at = from + 1;
-  const skip = (): void => {
-    while (/[\s,]/.test(text.charAt(at))) at += 1;
-  };
-  for (skip(); at < text.length && text.charAt(at) !== closing; skip()) {
-    let key: string | undefined;
-    if (!isList) {
-      const colon = text.indexOf(":", at);
-      key = String(scalarOf(text.slice(at, colon).trim()));
-      at = colon + 1;
-      skip();
-    }
-    let item: Parsed;
-    if (text.charAt(at) === "[" || text.charAt(at) === "{") [item, at] = flowAt(text, at);
-    else {
-      const start = at;
-      if (text.charAt(at) === '"' || text.charAt(at) === "'") at = closeOf(text, at);
-      else while (at < text.length && !/[,\]}]/.test(text.charAt(at))) at += 1;
-      item = scalarOf(text.slice(start, at).trim());
-    }
-    if (key === undefined) list.push(item);
+  const map: Record<string, Parsed> = {};
+  let at = past(/[\s,]/, text, from + 1);
+  while (text.charAt(at) !== closing) {
+    // the end of the text, or the bracket of another collection: reading on would never move
+    if (/^[\]}]?$/.test(text.charAt(at))) throw malformed(text);
+    const [key, start] = isList ? ["", at] : keyAt(text, at);
+    const [item, end] = itemAt(text, past(/\s/, text, start));
+    if (isList) list.push(item);
     else map[key] = item;
+    at = past(/[\s,]/, text, end);
   }
   return [isList ? list : map, at + 1];
 }
 
 /** A value written on one line: a flow collection or a scalar. */
 export function valueOf(text: string): Parsed {
-  if (text.startsWith("[") || text.startsWith("{")) return flowAt(text, 0)[0];
-  return scalarOf(text);
+  if (!isFlow(text, 0)) return scalarOf(text);
+  const [value, end] = flowAt(text, 0);
+  if (text.slice(end).trim() !== "") throw malformed(text);
+  return value;
 }

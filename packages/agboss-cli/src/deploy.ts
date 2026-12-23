@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve } from "node:path";
 import {
   checkDeployment,
-  defaultImageOf,
   deployFactsOf,
   DeploySeverity,
   DeployTarget,
@@ -10,17 +9,18 @@ import {
   readDeployment,
   type DeployFacts,
   type DeployProblem,
+  type DeployRequest,
   type GeneratedFile,
 } from "@agboss/core/internal";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
-  requiredText,
   textOption,
   type CommandContext,
   type CommandHandler,
   type CommandOutcome,
 } from "./cli/context.js";
+import { countOption, deployRequestOf } from "./cli/deploy-options.js";
 import { CliError, usageError } from "./cli/errors.js";
 
 /**
@@ -33,23 +33,6 @@ async function factsOfApplication(context: CommandContext): Promise<DeployFacts>
   const profile = textOption(context.values, "profile");
   return deployFactsOf(
     await assembleApplication(context, loaded, profile, { withoutSecrets: true }),
-  );
-}
-
-function countOption(
-  context: CommandContext,
-  name: string,
-  fallback: number,
-  least: number,
-): number {
-  const given = textOption(context.values, name);
-  if (given === undefined) return fallback;
-  const count = Number(given);
-  if (Number.isInteger(count) && count >= least) return count;
-  throw usageError(
-    context.command,
-    "usage.option-value",
-    `option --${name} needs a whole number of at least ${String(least)}, not "${given}"`,
   );
 }
 
@@ -91,53 +74,45 @@ function write(context: CommandContext, dir: string, files: readonly GeneratedFi
   return written.map(({ path }) => path);
 }
 
+const KEDA_WARNING =
+  "--min-replicas 0 on Kubernetes needs a KEDA trigger that wakes the worker from the store: agboss does not write it yet (a follow-up of #786)";
+
+const needsKeda = ({ target, minReplicas }: DeployRequest): boolean =>
+  target === DeployTarget.Kubernetes && minReplicas === 0;
+
+/** Writes the files to `--output`, or prints them without it; the paths that were written. */
+function delivered(context: CommandContext, files: readonly GeneratedFile[]): readonly string[] {
+  const output = textOption(context.values, "output");
+  if (output === undefined) {
+    for (const { path, content } of files) context.say(`# ${path}\n${content}`);
+    return [];
+  }
+  const written = write(context, output, files);
+  for (const { path } of files)
+    context.say(`${written.includes(path) ? "wrote" : "unchanged"} ${join(output, path)}`);
+  return written;
+}
+
 async function generate(context: CommandContext): Promise<CommandOutcome> {
   const facts = await factsOfApplication(context);
-  const target = requiredText(context.values, "target") as DeployTarget;
-  const min = countOption(context, "min-replicas", 1, 0);
-  const max = countOption(context, "max-replicas", facts.backend === "sqlite" ? 1 : 4, 1);
-  if (min > max)
-    throw usageError(
-      context.command,
-      "usage.option-value",
-      `--min-replicas ${String(min)} is above --max-replicas ${String(max)}`,
-    );
-  const request = {
-    target,
-    topology:
-      textOption(context.values, "topology") === "split"
-        ? ("split" as const)
-        : ("unified" as const),
-    minReplicas: min,
-    maxReplicas: max,
-    image: textOption(context.values, "image") ?? defaultImageOf(facts),
-  };
-  const generated = generateDeployment(facts, request);
-  const refused = refusedOf(generated.files, facts);
+  const request = deployRequestOf(context, facts);
+  const { files, warnings } = generateDeployment(facts, request);
+  const refused = refusedOf(files, facts);
   if (refused.length > 0) {
-    refused.forEach((problem) => context.say(lineOf(problem)));
+    for (const problem of refused) context.say(lineOf(problem));
     throw failureOf(refused, "the manifests break a rule");
   }
-  const warnings = [...generated.warnings];
-  if (target === DeployTarget.Kubernetes && min === 0)
-    warnings.push(
-      "--min-replicas 0 on Kubernetes needs a KEDA trigger that wakes the worker from the store: agboss does not write it yet (a follow-up of #786)",
-    );
-  const output = textOption(context.values, "output");
-  const written = output === undefined ? [] : write(context, output, generated.files);
-  for (const { path, content } of generated.files) {
-    if (output === undefined) context.say(`# ${path}\n${content}`);
-    else context.say(`${written.includes(path) ? "wrote" : "unchanged"} ${join(output, path)}`);
-  }
+  const written = delivered(context, files);
+  const output = textOption(context.values, "output") ?? "";
   return {
     result: {
-      target,
+      target: request.target,
       topology: request.topology,
-      files: generated.files.map(({ path }) => path),
+      files: files.map(({ path }) => path),
       written,
     },
-    warnings,
-    ...(written.length === 0 ? {} : { created: written.map((path) => join(output ?? "", path)) }),
+    warnings: needsKeda(request) ? [...warnings, KEDA_WARNING] : warnings,
+    ...(written.length === 0 ? {} : { created: written.map((path) => join(output, path)) }),
   };
 }
 
@@ -173,7 +148,7 @@ export async function deploymentVerdict(
         limit === undefined ? undefined : countOption(context, "max-db-connections", 1, 1),
     }),
   ];
-  problems.forEach((problem) => context.say(lineOf(problem)));
+  for (const problem of problems) context.say(lineOf(problem));
   const errors = problems.filter(({ severity }) => severity === DeploySeverity.Error);
   const result = {
     path: given,

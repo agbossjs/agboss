@@ -70,6 +70,12 @@ describe("#1617: the YAML subset of the manifests", () => {
     });
   });
 
+  it("reads nested flow collections, an empty value and an empty one", () => {
+    expect(
+      readManifests("a: [[1, x], {b: [y]}, 'q, r']\nc: {d: , e: \"f\", g: {}}\nh: []\n").documents,
+    ).toEqual([{ a: [[1, "x"], { b: ["y"] }, "q, r"], c: { d: null, e: "f", g: {} }, h: [] }]);
+  });
+
   it("reads JSON, an object or a list of objects", () => {
     expect(readManifests(jsonOf({ family: "x", n: [1] })).documents).toEqual([
       { family: "x", n: [1] },
@@ -86,6 +92,12 @@ describe("#1617: the YAML subset of the manifests", () => {
     ["an anchor", "base: &x\n  a: 1\n"],
     ["a line that is no key", "a: 1\nnonsense\n"],
     ["broken JSON", "{ nope"],
+    ["a flow list closed by a brace", "ports: [a}\n"],
+    ["a flow map closed by a bracket", "labels: {a: b]\n"],
+    ["a flow map with no key", "labels: {a}\n"],
+    ["a flow list that is not closed", "ports: [a\n"],
+    ["a flow map that is not closed", "labels: {a: b\n"],
+    ["text after a flow list", "ports: [a] b\n"],
   ])("says so when it meets %s, and reads no document", (_name, text) => {
     const read = readManifests(text);
     expect(read.documents).toEqual([]);

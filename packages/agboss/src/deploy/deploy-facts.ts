@@ -20,8 +20,6 @@ export function deployFactsOf(assembled: AssembledApplication): DeployFacts {
     scaleToZero: assembled.deployment.scaleToZero,
     backend: driver?.backend,
     poolSize:
-      positiveInteger(settings?.["poolSize"]) ??
-      positiveInteger(settings?.["max"]) ??
-      DEFAULT_POOL_SIZE,
+      positiveInteger(settings?.poolSize) ?? positiveInteger(settings?.max) ?? DEFAULT_POOL_SIZE,
   };
 }

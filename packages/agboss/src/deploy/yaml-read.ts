@@ -1,4 +1,4 @@
-import { valueOf, withoutComment, YamlUnsupported, type Parsed } from "./yaml-scalar.js";
+import { scalarOf, valueOf, withoutComment, YamlUnsupported, type Parsed } from "./yaml-scalar.js";
 
 /**
  * A reader of the YAML subset manifests are written in (#1617): block maps and lists, flow lists and maps, quoted and plain
@@ -36,7 +36,7 @@ function listAt(cursor: Cursor, indent: number): Parsed[] {
       cursor.at += 1;
       items.push(blockAt(cursor, indent));
     } else if (KEY.test(rest) && !rest.startsWith("[") && !rest.startsWith("{")) {
-      cursor.lines[cursor.at] = { indent: inner, text: rest } as Line;
+      cursor.lines[cursor.at] = { indent: inner, text: rest };
       items.push(mapAt(cursor, inner));
     } else {
       cursor.at += 1;
@@ -46,12 +46,12 @@ function listAt(cursor: Cursor, indent: number): Parsed[] {
   return items;
 }
 
-function mapAt(cursor: Cursor, indent: number): { [key: string]: Parsed } {
-  const map: { [key: string]: Parsed } = {};
+function mapAt(cursor: Cursor, indent: number): Record<string, Parsed> {
+  const map: Record<string, Parsed> = {};
   for (let line = cursor.line; line?.indent === indent && !isList(line); line = cursor.line) {
     const match = KEY.exec(line.text);
     if (match === null) throw new YamlUnsupported(`"${line.text}"`);
-    const key = String(valueOf(match[1] ?? ""));
+    const key = String(scalarOf(match[1] ?? ""));
     const rest = match[2] ?? "";
     cursor.at += 1;
     map[key] = rest === "" ? blockAt(cursor, indent) : valueOf(rest);

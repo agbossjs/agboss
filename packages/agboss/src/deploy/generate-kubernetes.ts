@@ -46,6 +46,28 @@ function migrationJob(facts: DeployFacts, request: DeployRequest, workload: Depl
   };
 }
 
+const containerOf = (request: DeployRequest, workload: DeployWorkload) => ({
+  name: "app",
+  image: request.image,
+  args: workload.args.length === 0 ? undefined : [...workload.args],
+  ports: [{ containerPort: DEPLOY_PORT }],
+  livenessProbe: probe(
+    PROBES.livenessPath,
+    PROBES.livenessPeriod,
+    PROBES.livenessTimeout,
+    PROBES.livenessThreshold,
+  ),
+  readinessProbe: probe(
+    PROBES.readinessPath,
+    PROBES.readinessPeriod,
+    PROBES.livenessTimeout,
+    PROBES.readinessThreshold,
+  ),
+  lifecycle: {
+    preStop: { exec: { command: ["sleep", String(KUBERNETES_PRE_STOP_SECONDS)] } },
+  },
+});
+
 /** The Deployment of one workload, or the pre-rollout migration Job. */
 export function writeKubernetes(
   facts: DeployFacts,
@@ -79,29 +101,7 @@ export function writeKubernetes(
             KUBERNETES_PRE_STOP_SECONDS,
             facts.shutdownTimeoutMs,
           ),
-          containers: [
-            {
-              name: "app",
-              image: request.image,
-              args: workload.args.length === 0 ? undefined : [...workload.args],
-              ports: [{ containerPort: DEPLOY_PORT }],
-              livenessProbe: probe(
-                PROBES.livenessPath,
-                PROBES.livenessPeriod,
-                PROBES.livenessTimeout,
-                PROBES.livenessThreshold,
-              ),
-              readinessProbe: probe(
-                PROBES.readinessPath,
-                PROBES.readinessPeriod,
-                PROBES.livenessTimeout,
-                PROBES.readinessThreshold,
-              ),
-              lifecycle: {
-                preStop: { exec: { command: ["sleep", String(KUBERNETES_PRE_STOP_SECONDS)] } },
-              },
-            },
-          ],
+          containers: [containerOf(request, workload)],
         },
       },
     },

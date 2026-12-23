@@ -1,6 +1,7 @@
 import { DeploySeverity, type DeployProblem, type DeployUnit } from "./deploy-model.js";
 import { cloudRunUnit, ecsUnit, kubernetesUnit, scaledBounds } from "./deploy-units.js";
 import { readManifests } from "./yaml-read.js";
+import type { Parsed } from "./yaml-scalar.js";
 
 /** A manifest file as the CLI read it. */
 export interface ManifestFile {
@@ -20,6 +21,20 @@ const error = (code: string, file: string, message: string): DeployProblem => ({
   message,
 });
 
+/** The workload of one document, its replicas those of the ScaledObject that names it. */
+function unitOf(
+  document: Parsed,
+  path: string,
+  bounds: ReturnType<typeof scaledBounds>,
+): DeployUnit | undefined {
+  const unit =
+    kubernetesUnit(document, path) ?? cloudRunUnit(document, path) ?? ecsUnit(document, path);
+  const scaled = unit === undefined ? undefined : bounds.get(unit.name);
+  return unit === undefined || scaled === undefined
+    ? unit
+    : { ...unit, minReplicas: scaled.min, maxReplicas: scaled.max };
+}
+
 /** The workloads of `files` (Kubernetes, Cloud Run, ECS; YAML or JSON), and the files that could not be read. */
 export function readDeployment(files: readonly ManifestFile[]): ReadDeployment {
   const units: DeployUnit[] = [];
@@ -38,17 +53,7 @@ export function readDeployment(files: readonly ManifestFile[]): ReadDeployment {
       );
       continue;
     }
-    for (const document of documents) {
-      const unit =
-        kubernetesUnit(document, path) ?? cloudRunUnit(document, path) ?? ecsUnit(document, path);
-      const scaled = unit === undefined ? undefined : bounds.get(unit.name);
-      if (unit !== undefined)
-        units.push(
-          scaled === undefined
-            ? unit
-            : { ...unit, minReplicas: scaled.min, maxReplicas: scaled.max },
-        );
-    }
+    units.push(...documents.flatMap((document) => unitOf(document, path, bounds) ?? []));
   }
   if (units.length === 0 && problems.length === 0)
     problems.push(

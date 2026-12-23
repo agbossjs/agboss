@@ -163,7 +163,7 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1661: the payload codec of a checkpoint — envelope, codecs, the bound on expansion, compress before seal
   "storage-compression": compression.storageCompressionShard(),
-  // #1617: the rules of agboss deploy check — the grace, the liveness window, the probes, SQLite, billing, scale to zero, the connection budget
+  // #1617: the deployment manifests, written and read back, and the rules of agboss deploy check — the grace, the liveness window, the probes, SQLite, billing, scale to zero, the connection budget
   "deploy-rules": deploy.deployRulesShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),

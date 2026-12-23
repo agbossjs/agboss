@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ExecutionRole } from "../../src/app/execution-role.js";
 import {
   DeployTarget,
   checkDeployment,
@@ -57,7 +58,7 @@ describe("#1617: agboss deploy generate", () => {
 
   it("Kubernetes: 5 s of pre-stop, the shutdownTimeout and 10 s to drain; liveness 90 s; readiness /readyz", () => {
     const { out, read } = generated(FACTS, REQUEST);
-    const worker = read.units.find(({ role }) => role === "worker");
+    const worker = read.units.find(({ role }) => role === ExecutionRole.Worker);
     expect(worker).toMatchObject({
       graceSeconds: 40,
       preStopSeconds: 5,
@@ -70,7 +71,7 @@ describe("#1617: agboss deploy generate", () => {
 
   it("ECS: the stopTimeout is the shutdownTimeout and 10 s, the health check the liveness probe", () => {
     const { read } = generated(FACTS, { ...REQUEST, target: DeployTarget.Ecs });
-    expect(read.units.find(({ role }) => role === "worker")).toMatchObject({
+    expect(read.units.find(({ role }) => role === ExecutionRole.Worker)).toMatchObject({
       graceSeconds: 35,
       preStopSeconds: 0,
       fargate: true,

@@ -13,7 +13,7 @@ export type YamlValue =
 const PLAIN = /^[A-Za-z_/][A-Za-z0-9_./-]*$/;
 const RESERVED = /^(true|false|null|yes|no|on|off|y|n)$/i;
 
-const isMap = (value: YamlValue): value is { readonly [key: string]: YamlValue | undefined } =>
+const isMap = (value: YamlValue): value is Readonly<Record<string, YamlValue | undefined>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const scalarOf = (value: string | number | boolean | null): string => {
