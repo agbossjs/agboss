@@ -168,7 +168,9 @@ describe("a tool's result written as JSON, at the model boundary", () => {
   it("holds no value in clear", async () => {
     const set = setOf(...(kinds.map((kind) => kind.mask()) as [PiiRule]));
     const { messages } = await maskForModel(set, [message], {});
-    expect(values.filter((value) => String(messages[0]?.content).includes(value))).toEqual([]);
+    const sent = JSON.stringify(messages[0]?.content);
+    expect(sent).toContain("Customer record");
+    expect(values.filter((value) => sent.includes(value))).toEqual([]);
   });
 
   it("is refused by a block rule", async () => {
