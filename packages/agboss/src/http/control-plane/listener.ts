@@ -1,18 +1,26 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AnyTenantApp } from "../../app/types.js";
+import { kilobytes } from "../../units/index.js";
 import { Clock } from "../../infrastructure/clock.js";
 import { frameworkLogOf, Logger, type FrameworkLog } from "../../infrastructure/logger.js";
-import { ValidationError } from "../../core/error-families/effect-errors.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Class } from "../../components/injection.js";
 import { admitted, notifyHost, type Admission } from "./admission.js";
+import { answerFor } from "./failure.js";
 import { controlPlaneAuthenticatorOf } from "./authenticator.decorator.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
 import { TokenBuckets } from "./rate-limit.js";
-import { ControlPlaneRefusal, sendData, sendError } from "./refusal.js";
+import { sendData, sendError } from "./refusal.js";
 import { matched, type Route } from "./route-types.js";
+import { audited } from "./audit.js";
+import { ERASE_ROUTES } from "./routes-erase.js";
+import { EXECUTION_CHANGE_ROUTES } from "./routes-executions-change.js";
+import { HOLD_ROUTES } from "./routes-holds.js";
+import { PAUSE_ROUTES } from "./routes-pauses.js";
 import { READ_ROUTES } from "./routes-read.js";
+import { THREAD_ROUTES } from "./routes-threads.js";
 import { requireCapability } from "./scope.js";
 
 /**
@@ -53,14 +61,6 @@ function baseOf(text: string | undefined): string {
   return base;
 }
 
-/** What a thrown error is answered as: a refusal as it is, a request the application refuses as `400`, anything else `500` without its text. */
-function answerFor(error: unknown): ControlPlaneRefusal {
-  if (error instanceof ControlPlaneRefusal) return error;
-  if (error instanceof ValidationError)
-    return new ControlPlaneRefusal(400, "control.request-invalid", "the request is not valid");
-  return new ControlPlaneRefusal(500, "control.failed", "the request failed");
-}
-
 /** The path under the base, or `undefined` for a request the listener does not serve. */
 function pathUnder(
   base: string,
@@ -88,6 +88,7 @@ interface Serving {
   readonly routes: readonly Route[];
   readonly base: string;
   readonly log: FrameworkLog;
+  readonly maxBody: number;
 }
 
 async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -111,7 +112,18 @@ async function serve(s: Serving, req: IncomingMessage, res: ServerResponse): Pro
     });
     return;
   }
-  const context = { app: s.app, principal, req, res, params, query: target.query };
+  const requestId = randomUUID();
+  res.setHeader("x-request-id", requestId);
+  const context = {
+    app: s.app,
+    principal,
+    req,
+    res,
+    params,
+    query: target.query,
+    maxBody: s.maxBody,
+  };
+  if (route.audit !== undefined) audited(s.log, route, context, requestId);
   requireCapability(context, route.capability);
   const data = await route.handle(context);
   if (data !== undefined) sendData(res, data);
@@ -126,7 +138,15 @@ export function controlPlaneHttpListener(
   const serving: Serving = {
     app,
     base: baseOf(options.base),
-    routes: READ_ROUTES,
+    routes: [
+      ...READ_ROUTES,
+      ...PAUSE_ROUTES,
+      ...THREAD_ROUTES,
+      ...HOLD_ROUTES,
+      ...EXECUTION_CHANGE_ROUTES,
+      ...ERASE_ROUTES,
+    ],
+    maxBody: options.maxBodySize ?? kilobytes(256),
     log: frameworkLogOf(app.resolve(Logger), clock),
     admission: {
       authenticator: authenticatorOf(app, options.authenticator),

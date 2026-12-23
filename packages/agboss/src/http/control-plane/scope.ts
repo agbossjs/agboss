@@ -9,11 +9,18 @@ const DEFAULT_TENANT = "default";
 const refuse = (status: number, code: string, message: string): ControlPlaneRefusal =>
   new ControlPlaneRefusal(status, code, message);
 
+/** The tenant each request reached, for its audit entry. */
+const reached = new WeakMap<object, string>();
+
+/** The tenant `response`'s request acted in, once it named one the caller reaches. */
+export const reachedTenantOf = (response: object): string | undefined => reached.get(response);
+
 /** The tenant of the request (`?tenantId=`, else `"default"`), which the caller's tenants must reach: else `403`. */
 export function tenantOf(context: RouteContext, named: string | undefined = undefined): string {
   const tenantId = named ?? context.query.get("tenantId") ?? DEFAULT_TENANT;
   if (!reachesTenant(context.principal.allowedTenants, tenantId))
     throw refuse(403, "control.tenant-forbidden", "the caller may not act in this tenant");
+  reached.set(context.res, tenantId);
   return tenantId;
 }
 

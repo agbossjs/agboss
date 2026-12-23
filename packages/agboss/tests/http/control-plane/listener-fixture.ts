@@ -5,6 +5,7 @@ import { secret } from "../../../src/environments/secret.js";
 import { StaticBearerControlPlaneAuthenticator } from "../../../src/http/control-plane/bearer-auth.js";
 import { controlPlaneHttpListener } from "../../../src/http/control-plane/listener.js";
 import type { ControlPlaneHttpOptions } from "../../../src/http/control-plane/options.js";
+import { ExecutionHistoryRepository } from "../../../src/infrastructure/execution-history.repository.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
 import { Logger, type LogEntry } from "../../../src/infrastructure/logger.js";
 import { VirtualClock } from "../../../src/testing/index.js";
@@ -18,6 +19,7 @@ export const TOKENS = {
   eraser: "eraser-token-value",
   admin: "admin-token-value",
   acme: "acme-operator-token-value",
+  acmeEraser: "acme-eraser-token-value",
 } as const;
 
 const ENV = {
@@ -26,6 +28,7 @@ const ENV = {
   ERASER: TOKENS.eraser,
   ADMIN: TOKENS.admin,
   ACME: TOKENS.acme,
+  ACME_ERASER: TOKENS.acmeEraser,
 };
 
 export const bearerAuthenticator = (): StaticBearerControlPlaneAuthenticator =>
@@ -55,6 +58,12 @@ export const bearerAuthenticator = (): StaticBearerControlPlaneAuthenticator =>
         actor: { id: "sre-alice", orgId: "ops" },
         roles: ["admin"],
         allowedTenants: "all",
+      },
+      {
+        token: secret("ACME_ERASER"),
+        actor: { id: "acme-eve" },
+        roles: ["eraser"],
+        allowedTenants: ["acme"],
       },
       {
         token: secret("ACME"),
@@ -97,9 +106,35 @@ export function fakeApp(): FakeApp {
     "exportLiveSnapshots",
     "checkReadiness",
     "checkLiveness",
+    "resume",
+    "reassignPause",
+    "setPauseTimeout",
+    "cancel",
+    "stop",
+    "pause",
+    "unpause",
+    "steer",
+    "liftHold",
+    "cancelHeld",
+    "recordFeedback",
+    "eraseData",
+    "erasureStatus",
+    "cancelErasure",
+    "activateBuild",
   ];
+  const history = {
+    query: (query: unknown) => {
+      calls.push({ method: "history.query", args: [query] });
+      const records = outcomes.get("history") ?? [];
+      return Promise.resolve({ items: records });
+    },
+  };
   const app: Record<string, unknown> = {
-    resolve: (token: unknown) => (token === Logger ? logger : token === Clock ? clock : undefined),
+    resolve: (token: unknown) => {
+      if (token === Logger) return logger;
+      if (token === Clock) return clock;
+      return token === ExecutionHistoryRepository ? history : undefined;
+    },
   };
   for (const method of methods)
     app[method] = vi.fn((...args: unknown[]) => {
@@ -151,4 +186,28 @@ export async function get(
     body: (await response.json()) as Answer["body"],
     headers: response.headers,
   };
+}
+
+export async function post(
+  served: Served,
+  path: string,
+  token: string | undefined,
+  body: unknown = {},
+  headers: Record<string, string> = {},
+): Promise<Answer> {
+  const response = await fetch(`${served.origin}${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  const text = await response.text();
+  const parsed =
+    text.startsWith("{") && !text.includes("\n{")
+      ? (JSON.parse(text) as Answer["body"])
+      : { ok: true, data: text };
+  return { status: response.status, body: parsed, headers: response.headers };
 }

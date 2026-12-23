@@ -10,6 +10,8 @@ export interface RouteContext {
   readonly res: ServerResponse;
   readonly params: Readonly<Record<string, string>>;
   readonly query: URLSearchParams;
+  /** The largest request body read, in bytes. */
+  readonly maxBody: number;
 }
 
 /**
@@ -20,10 +22,14 @@ export interface Route {
   readonly method: "GET" | "POST";
   readonly path: string;
   readonly capability: ControlPlaneCapability;
+  /** A change: its name in the audit log (`pauses.answer`). A route without one writes nothing. */
+  readonly audit?: string;
+  /** An erasure's route: its audit entry never names the actor. */
+  readonly isErasure?: true;
   readonly handle: (context: RouteContext) => Promise<unknown>;
 }
 
-/** The route of a request and the values of its path; `undefined` for a path no route has. */
+/** The routes of a request's path — those of its most specific pattern — and the values of the path's names; `undefined` for a path no route has. */
 export function matched(
   routes: readonly Route[],
   path: string,
@@ -31,17 +37,25 @@ export function matched(
   | { readonly candidates: readonly Route[]; readonly params: Readonly<Record<string, string>> }
   | undefined {
   const parts = path.split("/");
+  let best: { pattern: string; literals: number; params: Record<string, string> } | undefined;
   for (const route of routes) {
     const pattern = route.path.split("/");
     if (pattern.length !== parts.length) continue;
     const params: Record<string, string> = {};
+    let literals = 0;
     const fits = pattern.every((segment, index) => {
       const part = parts[index] as string;
-      if (!segment.startsWith(":")) return segment === part;
+      if (!segment.startsWith(":")) {
+        literals += 1;
+        return segment === part;
+      }
       params[segment.slice(1)] = part;
       return part !== "";
     });
-    if (fits) return { candidates: routes.filter((other) => other.path === route.path), params };
+    if (fits && (best === undefined || literals > best.literals))
+      best = { pattern: route.path, literals, params };
   }
-  return undefined;
+  if (best === undefined) return undefined;
+  const { pattern, params } = best;
+  return { candidates: routes.filter((route) => route.path === pattern), params };
 }

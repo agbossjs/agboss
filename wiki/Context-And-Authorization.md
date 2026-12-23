@@ -431,3 +431,26 @@ The routes read (every role): `GET /health?probe=readiness|liveness`, `/pauses` 
 control.tenant-forbidden`. A parameter a route does not take is `400`. Every answer is `{ "ok": true, "data": … }` or
 `{ "ok": false, "error": { "code", "message" } }`; the message is the plane's own fixed text. A client that was told `--actor` sends it
 as `X-AGBoss-Expected-Actor`; when it is not the authenticated principal the request is `403 control.actor-mismatch` and nothing runs.
+
+### What an operator may change
+
+Every changing route is a `POST` with a JSON body of at most `maxBodySize` (256 KB); a field the route does not take — above all
+`actor` — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
+`tenantId` in the body (`default` when it names none).
+
+| Route                                                      | Needs      | Body                                                                        |
+| ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------- |
+| `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `ownerId?`, `includeRecord?`                         |
+| `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?`, `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
+| `POST /threads/:id/cancel`, `/stop`, `/pause`, `/unpause`  | `operate`  | `ownerId?`, `anyOwner?`, `reason?`, `mode?`, `dryRun?` (cancel, stop)       |
+| `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
+| `POST /holds/lift`, `/holds/cancel`                        | `operate`  | the hold selection, `limit?`, `operatorReason?`, `dryRun?`, `allTenants?`   |
+| `POST /executions/:id/feedback`                            | `operate`  | `score`, `kind`, `tags?`, `comment?`, `outcome?`                            |
+| `POST /executions/export`                                  | `operate` (one tenant) or `admin` (`allTenants`) | `since?`, `until?`, `includeRunning?`, `workflow?`; answers JSON lines |
+| `POST /snapshots/activate`                                 | `admin`, every tenant | `buildId`, `dryRun?`                                              |
+| `POST /erase`, `GET /erase/:job`, `POST /erase/:job/cancel` | `erase`    | `selection`, `dryRun?`, `abandonUndo?`, `undoDrainTimeoutMs?`, `anonymiseOrgId?`, `reassignOpenPausesTo?`, `streamProvenance?` |
+
+A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
+find — with the error's code and a fixed text. Each change writes one `control.audit` entry when it has been answered, whatever
+came of it: the action, the status, the tenant, the principal's id and the request's id (the `x-request-id` of the answer). It never
+holds a body, a reason or a selection, and an erasure's entry never names the actor.
