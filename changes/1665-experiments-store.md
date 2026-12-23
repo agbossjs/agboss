@@ -10,3 +10,5 @@ pins that keep a thread, owner, tenant or execution on its first variant while w
 erasure of a thread, owner or tenant deletes its pins. The contract suite is `experimentContract`
 (`@agboss/core/testing/contracts`, `StoreSet.experiment`). A store of your own implements `ExperimentRepository`; no migration
 for an application that runs no experiment (the SQLite tables are pure additions).
+
+**The ring and the verdicts.** The experiment's ring is 1 000 slots (`1 slot = 10 bps`): a variant that grows takes slots from control only, one that shrinks gives its own back to control, so no subject of an untouched variant ever changes variant (`slot-ring.ts`). A variant is judged against control hour by hour — Cochran–Mantel–Haenszel weights, Holm's step-down across the variants and O'Brien–Fleming spending over the runs gathered (`statistics.ts`, `holm.ts`, `alpha-spending.ts`, `evaluator.ts`) — so a change of weights during the day never confounds the rates, and each guardrail rolls back its own variant alone; a cold start's queue wait is never read, only the pure execution time.

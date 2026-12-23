@@ -133,7 +133,7 @@ export const SHARDS = {
   experiments: {
     configFile: "vitest.mutation-experiments.config.ts",
     mutate: [
-      "src/experiments/types.ts",
+      "src/experiments/{types,slot-ring,normal,statistics,alpha-spending,holm,observation,defaults,evaluator,evaluator-guardrails}.ts",
       "src/infrastructure/{experiment.repository,in-memory-experiment.repository,experiment-query}.ts",
       "src/infrastructure/sqlite/{sqlite-experiment.repository,sqlite-experiment-rows}.ts",
     ],
