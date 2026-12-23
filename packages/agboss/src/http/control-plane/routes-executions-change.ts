@@ -24,14 +24,8 @@ async function feedback(context: RouteContext): Promise<unknown> {
     "comment",
     "outcome",
   ]);
-  // the feedback names who gave it: the principal, as a tag the record keeps beside the others (a tags that is no list is the application's to refuse)
-  const given = body.tags;
-  const tags =
-    given === undefined || Array.isArray(given)
-      ? [...((given as unknown[] | undefined) ?? []), `operator:${context.principal.actor.id}`]
-      : given;
   const request = Object.fromEntries(
-    Object.entries({ ...body, tags, tenantId, executionId: context.params.id }).filter(
+    Object.entries({ ...body, tenantId, executionId: context.params.id }).filter(
       ([, value]) => value !== undefined,
     ),
   );

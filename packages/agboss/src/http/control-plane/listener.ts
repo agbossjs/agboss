@@ -17,6 +17,7 @@ import { answerFor } from "./failure.js";
 import { controlPlaneAuthenticatorOf } from "./authenticator.decorator.js";
 import type { ControlPlaneAuthenticatorHandler } from "./auth-result.js";
 import type { ControlPlaneHttpOptions } from "./options.js";
+import { KnownCallers } from "./known-callers.js";
 import { checkedRateLimit, TokenBuckets } from "./rate-limit.js";
 import type { ControlPlaneRateLimit } from "./rate-limit.js";
 import { sendData, sendError } from "./refusal.js";
@@ -178,10 +179,17 @@ export function controlPlaneHttpListener(
       authenticator: authenticatorOf(app, options.authenticator),
       buckets: limited === undefined ? undefined : new TokenBuckets(limited, clock),
       tries: limited === undefined ? undefined : triesOf(limited, clock),
+      known: limited === undefined ? undefined : new KnownCallers(clock),
       clientAddress: options.clientAddress ?? ((req) => req.socket.remoteAddress ?? ""),
+      credentialKey: options.credentialKey ?? ((req) => req.headers.authorization),
       onError: options.onError,
     },
   };
+  if (limited !== undefined && options.clientAddress === undefined)
+    serving.log.warn(
+      "control.rate-limit-shared-address",
+      "the control plane's rateLimit counts tries by the socket's address: behind a proxy every caller shares it — name clientAddress",
+    );
   return (req, res) => {
     serve(serving, req, res).catch((error: unknown) => {
       const refusal = answerFor(error);

@@ -48,6 +48,16 @@ operator's attribution (`PauseActor`) and the actor guard of #1471 — and a pri
    `allTenants` needs `"all"`.
 7. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
 
+8. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
+   and of its address's bucket — ten times the burst — in the same turn, before the authenticator is asked: past either the
+   answer is `429` and nothing is verified, so a guess costs and parallel guesses cannot overshoot. A try that is accepted gives
+   both back, and an (address, credential) pair accepted within five minutes is never counted, so a known caller is not locked
+   out by strangers on its address. The credential is the `Authorization` header unless the host names another (`credentialKey`),
+   the address the socket's unless the host names the one its trusted proxy sets (`clientAddress`; a start warning says when it
+   is left out). Residual tradeoff: behind a proxy without `clientAddress` the address ceiling is shared by everyone behind it, so a
+   flood of guesses can make a *new* credential wait (a known one still passes); and a credential that was revoked still passes
+   the gate for up to five minutes, though the authenticator refuses it each time.
+
 ## Consequences
 
 - An operator needs a URL and a token, no database credentials and no project files; the CLI's `--remote` and `agboss mcp-cli`
