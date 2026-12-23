@@ -115,6 +115,17 @@ describe("#1626: JwksCache", () => {
     expect(jwks.requests).toBe(2);
   });
 
+  it("asks for nothing when a known kid or no kid is read once the gap has passed", async () => {
+    const clock = new VirtualClock();
+    jwks.keys = [key("a"), key("b")];
+    const cache = cacheOn(clock);
+    await cache.keysFor("a");
+    await clock.advance(seconds(10));
+    expect(await cache.keysFor("b")).toEqual([key("b")]);
+    expect(await cache.keysFor(undefined)).toHaveLength(2);
+    expect(jwks.requests).toBe(1);
+  });
+
   it("gives the keys of a kid, or all of them without one", async () => {
     jwks.keys = [key("a"), key("b"), key("a")];
     const cache = cacheOn(new VirtualClock());
