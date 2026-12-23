@@ -21,6 +21,22 @@ import { placedSecretOf } from "./support/placed-secret.js";
 
 const CARD = "4111-1111-1111-1111";
 
+/** Declared beside the peer's: a non-ASCII, an unusual and a common name, and a name the contract masks in another way. */
+class NamesDto {
+  @Text({ prompt: "a number", sensitive: PiiAction.mask() })
+  номерКарты!: string;
+
+  @Text({ prompt: "a number", sensitive: PiiAction.mask() })
+  "card-no"!: string;
+
+  @Text({ prompt: "the card", sensitive: PiiAction.mask({ keepLast: 4 }) })
+  shared!: string;
+}
+class OtherNamesDto {
+  @Text({ prompt: "the card", sensitive: PiiAction.mask({ keepLast: 12 }) })
+  shared!: string;
+}
+
 class PlainLineDto {
   @Text({ prompt: "a note" })
   note!: string;
@@ -40,7 +56,11 @@ class AskDto {
   lines?: PlainLineDto[];
 }
 
-const graph = { type: Object, nodes: new Map(), dtos: new Map() };
+const graph = {
+  type: Object,
+  nodes: new Map(),
+  dtos: new Map([NamesDto, OtherNamesDto].map((dto) => [dto.name, dto])),
+};
 rememberPeerDtos(graph, [{ agent: "desk-agent", input: AskDto, output: PlainLineDto }]);
 const deps = asFixture<TreeDeps>({ config: { name: "desk-workflow" }, graph });
 
@@ -88,14 +108,34 @@ describe("#1763: a sensitive field at any depth", () => {
     ["one variant of a union", { variant: "PlainLineDto", value: { note: "x", cardNumber: CARD } }],
     ["a map field", { byId: { "7": { cardNumber: CARD } } }],
     ["a JSON text", { payload: JSON.stringify({ cardNumber: CARD }) }],
+    [
+      "a JSON text of a JSON text",
+      { payload: JSON.stringify(JSON.stringify({ cardNumber: CARD })) },
+    ],
+    ["a JSON text after a prefix", { payload: `Result: {"cardNumber":"${CARD}"}` }],
+    [
+      "a prefixed JSON text of a JSON text",
+      { payload: `Result: ${JSON.stringify(JSON.stringify({ cardNumber: CARD }))}` },
+    ],
+    ["a cut text with an escaped key", { payload: `{"\\u0063ardNumber":"${CARD}` }],
+    ["a cut text with a key escaped twice", { payload: `"{\\"\\\\u0063ardNumber\\":\\"${CARD}` }],
+    ["a text with single quotes", { payload: `{'cardNumber': '${CARD}'}` }],
+    ["a text with no quotes", { payload: `cardNumber=${CARD}` }],
+    ["a non-ASCII field", { номерКарты: CARD }],
+    ["a prefixed non-ASCII key", { payload: `Result: {"номерКарты":"${CARD}"}` }],
+    ["a cut hyphenated key", { payload: `{"card-no":"${CARD}` }],
     ["a cut JSON text", { payload: `{"a":{"cardNumber":"${CARD}` }],
   ])("in %s: hidden in every read", async (_, value) => {
     expect(await shownOf(value)).not.toContain(CARD);
   });
 
-  it("at a random depth among random fields: hidden in every read", async () => {
+  it.each([
+    ["an ASCII name", placed],
+    ["a non-ASCII name", placedSecretOf("номерКарты", CARD, DECLARED)],
+    ["a hyphenated name", placedSecretOf("card-no", CARD, DECLARED)],
+  ])("at a random depth among random fields, by %s: hidden in every read", async (_, values) => {
     await fc.assert(
-      fc.asyncProperty(placed, async (value) => {
+      fc.asyncProperty(values, async (value) => {
         expect(JSON.stringify(value)).toContain(CARD);
         expect(await shownOf(value)).not.toContain(CARD);
       }),
@@ -129,5 +169,31 @@ describe("#1763: a sensitive field at any depth", () => {
       }),
       { numRuns: 200 },
     );
+  });
+
+  it("two DTOs that mask one name in different parts: the name is masked whole", async () => {
+    const shown = await shownOf({ shared: CARD });
+
+    expect(shown).toContain("<shared>");
+    expect(shown).not.toContain("1111");
+  });
+
+  it("JSON texts one inside the other past what is read: hidden whole by the name in them", async () => {
+    let text = JSON.stringify({ cardNumber: CARD });
+    for (let times = 0; times < 10; times += 1) text = JSON.stringify(text);
+
+    expect(await shownOf({ payload: text })).not.toContain(CARD);
+  });
+
+  it("a text with none of the names in it stays as it is written, a JSON one too", async () => {
+    const texts = [
+      "charged 10 USD for order 42",
+      '{ "note": "x", "n": null, "m": 1.0 }',
+      '"x"',
+      "[cut",
+    ];
+
+    for (const text of texts)
+      expect(await shownOf({ payload: text })).toContain(JSON.stringify(text));
   });
 });

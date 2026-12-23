@@ -59,7 +59,7 @@ function hiddenText(
   const mask = storedFieldMask(deps.pii);
   const hide = (value: unknown): unknown => hiddenByName(recordNamesOf(deps), value, mask);
   const parsed = parsedJson(text);
-  // no JSON: a cut or foreign text, hidden whole when it names such a field
+  // no JSON: a cut or foreign text, hidden whole when such a name is in it
   if (parsed === undefined) return String(hide(text));
   const { value } = parsed;
   const member = MESSAGE_OF[side];

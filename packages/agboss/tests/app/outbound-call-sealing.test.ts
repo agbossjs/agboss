@@ -353,7 +353,8 @@ describe("#1763: an A2A call's raw request and result", () => {
     try {
       await fc.assert(
         fc.asyncProperty(placed, async (fields) => {
-          extra.fields = { ...fields, text: "charge 10 USD" };
+          // the declared fields as the contract wants them: the call is made
+          extra.fields = { ...fields, text: "charge 10 USD", cardNumber: CARD };
           const { executionId } = await execute(app, SealedStart, { text: "charge 10 USD" });
           const calls = await app.outboundCallsOf({ tenantId, rootExecutionId: executionId });
           expect(calls).not.toEqual([]);

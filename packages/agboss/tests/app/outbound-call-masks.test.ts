@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { keptCallOf, operatorCallOf } from "../../src/app/outbound-call-masks.js";
 import { maskedRecordOf } from "../../src/app/history-masked.js";
+import { HIDDEN_TEXT } from "../../src/pii/sensitive-names.js";
 import type { TreeDeps } from "../../src/app/record-masks.js";
 import { File, FileDto, Integer, Nested, Text } from "../../src/dto/index.js";
 import type { DtoClass } from "../../src/dto/types.js";
@@ -204,7 +205,8 @@ describe("#1763: an A2A call as it is kept", () => {
     const of = keptCallOf([workflowOf("desk-workflow", { peers })]);
 
     expect(partsShown(of(accept([{ text: CARD, mediaType: "text/plain" }])))).toEqual([
-      { text: "<text>", mediaType: "text/plain" },
+      // the name is in the media type too: hidden with it, as any text that has the name in it
+      { text: "<text>", mediaType: HIDDEN_TEXT },
     ]);
     expect(partsShown(kept(accept([{ text: "hello" }])))).toEqual([{ text: "hello" }]);
   });
