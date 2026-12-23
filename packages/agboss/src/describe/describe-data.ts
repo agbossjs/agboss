@@ -1,8 +1,7 @@
 import type { AssembledApplication } from "../application/assemble.js";
 import type { DescribedAllowance } from "./allowances.js";
 import type { ImplementationReason } from "../application/implementations.js";
-import type { ResolvedModelUse } from "../models/resolution.js";
-import { resolvedModelUsesOf } from "../models/resolution.js";
+import { resolvedModelUsesOf, type ResolvedModelUse } from "../models/resolution.js";
 import type { StepsRange } from "../flow/analyse/steps.js";
 import { stepsRangeOf } from "../flow/analyse/steps.js";
 import { flowLines } from "../flow/print.js";
