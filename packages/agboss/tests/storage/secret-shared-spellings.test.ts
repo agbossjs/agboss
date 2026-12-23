@@ -275,6 +275,14 @@ describe("#1619 AC5: one value under two bindings refuses the start", () => {
     expect(failure?.message).toMatch(/\[storage\.secret-shared\] the storage's piiSecret/u);
   });
 
+  it("a line break around a storage key of the process hides nothing", async () => {
+    const failure = await failureOf(
+      applicationWith([configureSecrets(keys, heldBy({ llm: "one-key\n" }), { llm: "llm" })]),
+      { ...processEnv, SPELL_PII: "one-key\n" },
+    );
+    expect(failure?.message).toMatch(/\[storage\.secret-shared\]/u);
+  });
+
   it("the field of a JSON secret whose whole text the storage seals under", async () => {
     const store = heldBy({ pii: JSON.stringify({ k: "field-value" }), llm: "field-value" });
     const failure = await failureOf(

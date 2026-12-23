@@ -1,7 +1,11 @@
 /**
  * A provider's error answer without the secrets its request carried (#1619): a server that echoes a bearer in its refusal would
  * put it in the model's error, a log and a trace. The body is rewritten as it is read — never read ahead, for an error's body may
- * never end — and what is held back is no more than the longest secret, so one cut in two by its chunks is found too.
+ * never end — and what is held back is no more than the longest secret, so one cut in two by its chunks is found too. The status
+ * text and the headers are scrubbed with it.
+ *
+ * A secret is found as it is, without its outer white space (what a header carries), escaped in JSON and percent-encoded in a URL or a
+ * form. The limit: another transform of it — a part, a hash, a base64 the request did not send, `\\u` escapes JSON does not need — is not.
  */
 
 /** The shortest secret that is scrubbed: a flag like `1` would eat the text. */
@@ -12,21 +16,42 @@ const SCRUBBED = "[key]";
 const LATIN = "latin1";
 const asBytesText = (text: string): string => Buffer.from(text, "utf8").toString(LATIN);
 
-/** Each secret as it is and as JSON escapes it, the longest first: one may be a part of another. */
+/** `text` percent-encoded; one a URL cannot carry (half a surrogate pair) is in none. */
+function percentEncoded(text: string): string[] {
+  const form = new URLSearchParams([["", text]]).toString().slice(1);
+  try {
+    return [encodeURIComponent(text), form];
+  } catch {
+    return [form];
+  }
+}
+
+/** `text` as an answer may spell it: as it is, escaped in JSON, percent-encoded with either case of its digits. */
+function spellingsOf(text: string): string[] {
+  const escaped = JSON.stringify(text).slice(1, -1);
+  const encoded = percentEncoded(text);
+  const lower = encoded.map((one) => one.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()));
+  return [text, escaped, escaped.replaceAll("/", String.raw`\/`), ...encoded, ...lower];
+}
+
+/** Every spelling of every secret, the longest first: one may be a part of another. A header carries it without its outer white space. */
 function needlesOf(secrets: readonly string[]): string[] {
-  const forms = secrets.flatMap((secret) => {
-    const escaped = JSON.stringify(secret).slice(1, -1);
-    return [secret, escaped, escaped.replaceAll("/", String.raw`\/`)];
-  });
+  const forms = secrets.flatMap((secret) => [
+    ...spellingsOf(secret),
+    ...spellingsOf(secret.trim()),
+  ]);
   return [...new Set(forms)]
     .filter((form) => form.length >= SHORTEST_SECRET)
     .map(asBytesText)
     .sort((one, other) => other.length - one.length);
 }
 
+const cleaned = (text: string, needles: readonly string[]): string =>
+  needles.reduce((kept, needle) => kept.replaceAll(needle, SCRUBBED), text);
+
 /** `text` scrubbed, and the end of it that may be the start of a secret held back. */
 function scrubbed(text: string, needles: readonly string[]): { clean: string; rest: string } {
-  const clean = needles.reduce((kept, needle) => kept.replaceAll(needle, SCRUBBED), text);
+  const clean = cleaned(text, needles);
   const heldBack = needles.reduce((most, needle) => {
     for (let size = Math.min(needle.length - 1, clean.length); size > most; size -= 1)
       if (clean.endsWith(needle.slice(0, size))) return size;
@@ -63,14 +88,21 @@ function scrubbedBody(
   );
 }
 
-/** `response` with every one of `secrets` its body echoes replaced; as it is when there is none to look for. */
+/** `response` with every one of `secrets` its body, its status text or its headers echo replaced; as it is when there is none to look for. */
 export function withoutEchoed(response: Response, secrets: readonly string[]): Response {
   const needles = needlesOf(secrets);
-  if (response.body === null || needles.length === 0) return response;
-  const headers = new Headers(response.headers);
+  if (needles.length === 0) return response;
+  const headers = new Headers();
+  // one by one: two `set-cookie` stay two
+  for (const [name, value] of response.headers) headers.append(name, cleaned(value, needles));
   // the body is decoded already, and its length may change
   headers.delete("content-length");
   headers.delete("content-encoding");
-  const { status, statusText } = response;
-  return new Response(scrubbedBody(response.body, needles), { status, statusText, headers });
+  const { body, status } = response;
+  const statusText = cleaned(response.statusText, needles);
+  return new Response(body === null ? null : scrubbedBody(body, needles), {
+    status,
+    statusText,
+    headers,
+  });
 }
