@@ -95,6 +95,7 @@ describe("placesUpTo", () => {
     const { out, shown } = await said(maskOf(emails()), text, 97);
 
     expect(shown).toBe(text);
-    for (const delta of out) expect(delta.isWellFormed()).toBe(true);
+    // each delta begins and ends with a whole character
+    for (const delta of out) expect(delta).toMatch(/^(?:\u{1f600})*$/u);
   });
 });
