@@ -20,7 +20,9 @@ import {
 import { days } from "../../../src/units/index.js";
 
 const folder = mkdtempSync(join(tmpdir(), "agboss-min-reader-"));
-afterAll(() => rmSync(folder, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(folder, { recursive: true, force: true });
+});
 
 const reportAt = async (path: string) => {
   @DatabaseStorage({

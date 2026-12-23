@@ -16,7 +16,10 @@ import {
 } from "../../../src/infrastructure/sqlite/sqlite-schema-version.js";
 import { connectionTo, temporarySqlitePath } from "../contracts/store-kinds.js";
 
-type Stamp = { readonly version: number; readonly min_reader_version: number | undefined };
+interface Stamp {
+  readonly version: number;
+  readonly min_reader_version: number | undefined;
+}
 
 const stampsOf = (path: string): Stamp => {
   const database = openSqliteDatabase(path);
