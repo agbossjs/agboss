@@ -782,10 +782,7 @@ export function classifyRegression(facts: RegressionFacts): EvalDriftAssessment;
 export const CLOUD_RUN_GRACE_SECONDS = 10;
 
 // @public
-export const CLOUD_RUN_MAX_SHUTDOWN_SECONDS = 8;
-
-// @public
-export const cloudRunClampWarning: (facts: DeployFacts) => string | undefined;
+export const CLOUD_RUN_MAX_STOP_SECONDS: number;
 
 // @public
 export function cohortsOf(suite: {
@@ -1071,15 +1068,22 @@ export interface DeployFacts {
     // (undocumented)
     readonly applicationVersion: string;
     readonly backend: string | undefined;
+    readonly drainTimeoutMs: number;
     // (undocumented)
     readonly maxConcurrentSteps: number | undefined;
     readonly poolSize: number;
     readonly scaleToZero: boolean;
     readonly shutdownTimeoutMs: number;
+    readonly sqliteFile: SqliteFile | undefined;
 }
 
 // @public
-export function deployFactsOf(assembled: AssembledApplication): DeployFacts;
+export function deployFactsOf(assembled: AssembledApplication, http?: DeployHttpOptions): DeployFacts;
+
+// @public
+export interface DeployHttpOptions {
+    readonly drainTimeout?: Milliseconds | undefined;
+}
 
 // @public
 export interface DeployProbe {
@@ -1130,6 +1134,13 @@ export enum DeploySeverity {
 }
 
 // @public
+export interface DeployStorage {
+    readonly environment: ReadonlyMap<string, string | undefined>;
+    readonly mounts: readonly string[];
+    readonly overlapsOnUpdate: boolean;
+}
+
+// @public
 export enum DeployTarget {
     // (undocumented)
     CloudRun = "cloud-run",
@@ -1147,6 +1158,7 @@ export interface DeployUnit {
     // (undocumented)
     readonly file: string;
     readonly graceSeconds: number | undefined;
+    readonly kind: string;
     // (undocumented)
     readonly liveness: DeployProbe | undefined;
     // (undocumented)
@@ -1159,6 +1171,7 @@ export interface DeployUnit {
     readonly readiness: DeployProbe | undefined;
     // (undocumented)
     readonly role: DeployRole;
+    readonly storage: DeployStorage | undefined;
     // (undocumented)
     readonly target: DeployTarget;
 }
@@ -2209,6 +2222,7 @@ export const GENERATED_TYPES_FILE = ".agboss/types.d.ts";
 export interface GeneratedDeployment {
     // (undocumented)
     readonly files: readonly GeneratedFile[];
+    readonly problems: readonly DeployProblem[];
     // (undocumented)
     readonly warnings: readonly string[];
 }
@@ -2266,7 +2280,7 @@ export const genesisHashOf: (first: RegistryRecord) => string;
 export const GRACE_MARGIN_SECONDS = 10;
 
 // @public
-export const graceSecondsOf: (preStopSeconds: number, shutdownTimeoutMs: number) => number;
+export const graceSecondsOf: (preStopSeconds: number, facts: StopTimes) => number;
 
 // @public
 export interface GraphDeps<TName extends string> {
@@ -2763,6 +2777,9 @@ export const isS3RequestError: (error: unknown) => error is S3RequestError;
 
 // @public (undocumented)
 export const isSame: (difference: InventoryDifference) => boolean;
+
+// @public
+export const isServing: (unit: DeployUnit) => boolean;
 
 // @public
 export const itemIdOf: {
@@ -4858,7 +4875,13 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
 }
 
 // @public
-export function sqliteProblems(units: readonly DeployUnit[], facts: DeployFacts): DeployProblem[];
+export type SqliteFile = {
+    readonly path: string;
+} | {
+    readonly variable: string;
+} | {
+    readonly isTemporary: true;
+};
 
 // @public
 export interface SshPublicKey {
@@ -4925,6 +4948,9 @@ export interface StepsRange {
 
 // @public
 export function stepsRangeOf(graph: FlowGraph): StepsRange;
+
+// @public
+export const stopMsOf: (facts: StopTimes) => number;
 
 // @public
 export interface StreamStep {

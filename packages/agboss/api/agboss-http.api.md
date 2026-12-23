@@ -10,11 +10,11 @@ import type { ServerResponse } from 'node:http';
 
 // @public
 export interface AppHttpHandler {
-    drain(options?: CloseOptions): Promise<void>;
+    drain(): Promise<void>;
     // (undocumented)
     readonly fetch: (request: Request) => Promise<Response>;
     // (undocumented)
-    readonly listener: NodeHttpHandler;
+    readonly listener: (req: IncomingMessage, res: ServerResponse) => void;
 }
 
 // @public
@@ -22,6 +22,7 @@ export interface AppHttpOptions {
     // (undocumented)
     readonly controlPlane?: ControlPlaneHttpMount;
     readonly detailedHealthPath?: string;
+    readonly drainTimeout?: Milliseconds;
     // (undocumented)
     readonly endpoints?: readonly HttpEndpointMount[];
     readonly livenessPaths?: readonly string[];
@@ -94,7 +95,7 @@ export interface HttpWebhookMount {
 }
 
 // @public
-export type NodeHttpHandler = (req: IncomingMessage, res: ServerResponse) => void;
+export type NodeHttpHandler = (req: IncomingMessage, res: ServerResponse) => unknown;
 
 // @public
 export interface RawBodyWebhookRequest {
