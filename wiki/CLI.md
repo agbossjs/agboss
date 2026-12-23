@@ -62,7 +62,7 @@ AGBoss code follows, the same ones the framework's own gate runs:
 | `agboss/no-component-state`            | `src/**/*.ts` but `*.test.ts`      | `this.x = …` outside the constructor of a component ([Components](Components))        |
 | `agboss/no-direct-time`                | `src/**/*.ts` but `*.test.ts`      | `Date.now()`, `new Date()`, `process.hrtime`, `setTimeout`, … — inject `Clock` (`clock.now()`)          |
 | `agboss/no-process-env`                | `src/**/*.ts` but tests            | a raw `process.env` — read it with `defineEnv`; `processEnv: process.env` in an entry point is allowed (#1324) |
-| `agboss/no-internal-import`            | every `.ts` / `.js` file           | an import of `@agboss/core/internal` — the CLI's, no semver promise; `studioOf` is in `@agboss/core/testing` (#818) |
+| `agboss/no-internal-import`            | every `.ts` / `.js` file           | an import of `@agboss/core/internal` — the CLI's, no semver promise; `studioOf` is in `@agboss/core/testing` (#818); or of `@agboss/core/channel-transport`, the channel packages' (#1520) |
 | `@stylistic/newline-per-chained-call`  | `**/*.workflow.ts`                 | two calls of a chain on one line: `onStart(A)` / `.toAgent(B)` / `.toFinish(C)`         |
 
 The `agboss/…` rules come from the public entry `@agboss/core/eslint` of the framework (#388 S2):

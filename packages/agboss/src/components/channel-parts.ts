@@ -26,6 +26,8 @@ import {
   replyInterpretersOf,
   type AssembledReplyInterpreter,
 } from "../channels/discovery.js";
+import { askInterpretersOf, askInterpreterViolations } from "../channels/ask-interpreters.js";
+import type { HoldPolicy } from "../application/hold-policy.js";
 import type { PromptLoader } from "./prompt-render.js";
 import type { ModelResolver } from "../models/model-resolver.js";
 import { codeClassesOf, type RuntimeGraph } from "../flow/runtime/graph-model.js";
@@ -207,13 +209,17 @@ export function channelPartsOf(
 export async function checkedChannelsOf(
   workflow: Class,
   modules: readonly ProviderModule[],
-  owner: { readonly patch?: WorkflowPatch } | undefined,
+  owner: { readonly patch?: WorkflowPatch; readonly holdPolicy?: HoldPolicy } | undefined,
   loader: PromptLoader,
   resolver?: ModelResolver,
 ): Promise<readonly AssembledReplyInterpreter[]> {
   // a workflow on its own is standalone
-  checkChannels(workflow, modules, optionsOf(owner?.patch), owner === undefined);
-  return replyInterpretersOf(workflow, loader, resolver);
+  const asks = askInterpreterViolations(workflow, owner?.holdPolicy);
+  checkChannels(workflow, modules, optionsOf(owner?.patch), owner === undefined, asks);
+  return [
+    ...(await replyInterpretersOf(workflow, loader, resolver)),
+    ...(await askInterpretersOf(workflow, owner?.holdPolicy, loader, resolver)),
+  ];
 }
 
 /**

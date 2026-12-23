@@ -12,6 +12,8 @@ import { ModelKind } from "../models/model-kind.js";
 import type { AssembledReplyInterpreter } from "./discovery.js";
 import { crashed, readByCode, type Declined, type Interpreted } from "./reply-code.js";
 import { readByDecision } from "./reply-decision.js";
+import { missingInputsDtoOf } from "./missing-input-dto.js";
+import { expectedReplyOf, type MissingInputField } from "./missing-input-format.js";
 import { observedReading } from "./reply-events.js";
 import {
   readByModel,
@@ -97,9 +99,15 @@ async function readOnce(
     ),
   );
   const unreadable = (declined: Declined): ReplyReading => {
-    const message = `${call.label}: ${interpreter.name} could not read the reply — ${declined.reason}`;
     const { reason, cause } = declined;
-    const error = new PauseError.UninterpretableReply({ message, reason, cause });
+    const why = `${call.label}: ${interpreter.name} could not read the reply — ${reason}`;
+    const expected = call.missing === undefined ? undefined : expectedReplyOf(call.missing);
+    const error = new PauseError.UninterpretableReply({
+      message: expected === undefined ? why : `${why}; it waits for ${expected}`,
+      reason,
+      cause,
+      ...(expected === undefined ? {} : { expected }),
+    });
     return { kind: "unreadable", error, usage: interpreted.usage };
   };
   if (interpreted.kind === "declined") return unreadable(interpreted);
@@ -110,11 +118,38 @@ async function readOnce(
   }
 }
 
+/** An ask nobody can read this reply to: the person is told what it waits for. */
+function unreadAsk(pauseId: string, missing: readonly MissingInputField[]): ReplyReading {
+  const expected = expectedReplyOf(missing);
+  const error = new PauseError.UninterpretableReply({
+    message: `pause ${pauseId}: the reply is not what the ask waits for — ${expected}`,
+    reason: "the reply is not what the ask waits for",
+    expected,
+  });
+  return { kind: "unreadable", error, usage: [] };
+}
+
+/** The interpreter as it reads this ask: a model's answer tool has the missing fields; `undefined`: it cannot. */
+function readingAsk(
+  interpreter: AssembledReplyInterpreter | undefined,
+  missing: readonly MissingInputField[],
+): AssembledReplyInterpreter | undefined {
+  if (interpreter?.model === undefined) return interpreter;
+  const answer = missingInputsDtoOf(missing);
+  return answer === undefined ? undefined : { ...interpreter, answer };
+}
+
 /** The reader of a workflow's tree. */
 export function replyReaderOf(parts: ReplyReaderParts): ReplyReader {
   return async (call) => {
     const { pause, ...rest } = call;
-    const interpreter = parts.interpreters.find((found) => found.target === pause.target);
+    const named = parts.interpreters.find(
+      ({ target, workflow }) =>
+        target === pause.target && (workflow === undefined || workflow === pause.workflow),
+    );
+    const interpreter = call.missing === undefined ? named : readingAsk(named, call.missing);
+    if (interpreter === undefined && call.missing !== undefined)
+      return unreadAsk(pause.pauseId, call.missing);
     if (interpreter === undefined) {
       throw new PauseError.ChannelInterpreterMissing({
         message: `pause ${pause.pauseId}: pause target ${pause.target} has no channelInterpreter — answer it with a decision, or name one on its @ToolApproval or @ExternalTask`,

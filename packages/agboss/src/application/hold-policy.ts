@@ -70,8 +70,16 @@ export interface AskMissingInputPolicy {
   readonly enabled?: boolean;
   /** The listed `@Channel({ target: HoldMissingInputTask })` the ask goes through. Required when `enabled` is `true`. */
   readonly channel?: Class;
-  /** Who the ask is for, as the channel's `assignees`. */
+  /**
+   * Who may answer the ask, as the channel names a person (`actor.id`: a Slack member id, a Telegram user id): anyone
+   * else is refused with `PauseError.PermissionDenied`. Left out: whoever the channel lets answer.
+   */
   readonly assignees?: readonly string[];
+  /**
+   * The `@ChannelInterpreter` that reads a free-text reply no one can read as it is. A reply that is the JSON object of
+   * the missing fields, or the plain value of a single one, never needs it.
+   */
+  readonly channelInterpreter?: Class;
   /** How long the ask waits before the tree is held. Default `hours(24)`. */
   readonly timeout?: Milliseconds;
 }
@@ -218,6 +226,8 @@ export interface ResolvedAskMissingInput {
   readonly enabled: boolean;
   readonly channel?: Class | undefined;
   readonly assignees: readonly string[];
+  /** Who reads a reply that is neither the JSON object nor the plain value. */
+  readonly channelInterpreter?: Class | undefined;
   /** How long it waits; absent: the target's own (`hours(24)`, or a profile's). */
   readonly timeout?: Milliseconds | undefined;
   /** The levels that named a `channel` beside `enabled: false` (`[ask.channel-ignored]`): off won there. */
@@ -283,6 +293,9 @@ export function resolvedAskMissingInput(
     channel: told.channel,
     assignees: told.assignees ?? [],
     timeout: told.timeout,
+    ...(told.channelInterpreter === undefined
+      ? {}
+      : { channelInterpreter: told.channelInterpreter }),
     ...(ignored.length === 0 ? {} : { channelIgnoredAt: ignored }),
   };
 }

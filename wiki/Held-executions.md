@@ -162,7 +162,7 @@ export const holdPolicy: HoldPolicy = {
 };
 ```
 
-- **`ask`** — `true`, `false` or `{ enabled, channel, assignees, timeout }`, merged field by field, the more specific
+- **`ask`** — `true`, `false` or `{ enabled, channel, channelInterpreter, assignees, timeout }`, merged field by field, the more specific
   level winning (a workflow over its application). `ask: false` is `{ enabled: false }` and turns an inherited ask off; a
   level that names a `channel` turns the ask on at that level (an application's `ask: false` under a workflow's
   `{ channel }` is on). A level that says both `enabled: false` and a `channel` is off — off wins — and the assembly warns
@@ -170,13 +170,18 @@ export const holdPolicy: HoldPolicy = {
   (`[hold-policy.invalid-channel]`): a listed `@Channel({ target: HoldMissingInputTask })`. `timeout` is at least
   `seconds(1)` (`[hold-policy.invalid-duration]`); default `hours(24)`. Off by default. `agboss describe` prints the
   resolved ask of each workflow that has one (`hold ask: on via ops-ask-channel · assignees desk-leads · timeout 30 min`,
-  or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`.
+  or `hold ask: off …`), and `describe --json` carries it as each workflow's `holdAsk`. `channelInterpreter` is the
+  `@ChannelInterpreter` that reads a reply in a person's own words (below); a class that is none is
+  `[channel-interpreter.not-an-interpreter]`.
 - **The pause** — before the step runs, so no model was called and no effect happened, **one** durable pause of
   `HoldMissingInputTask` for the visit that names every missing field, in the node's declaration order, recorded under
   the visit's ask key `<step key>:missing-input` before the channel is asked. A takeover, a resume or a lift finds the
   same pause: the channel is never asked twice in one ask. The pause tells ids only — `workflow`, `node`, `fields` (the
   missing field names) and `expected` (each field's `slot`, `dtoName` and the `producers` the analysis expected) — never
-  a value of the run. Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
+  a value of the run. For the card, each `expected` entry has a `description` (its fields and their prompts) and the ask an
+  `expectedReply`: `a plain value: <whole number>` or `a JSON object: {"order": {"orderId": <text>}}`. A card shows them
+  and no Approve or Reject button: neither is an answer to this question.
+  Only `workflow`, `node` and `fields` are the ask's identity: a re-entry on a build that tells the
   rest otherwise — the build that adds the missing producer edge, the obvious fix — still takes the answer. A build
   whose node lacks other fields asks another question (`pause.step-key-mismatch`). The lease is checked right before the
   ask is opened and again right before its channel is asked: a holder past its lease asks nobody. No store schema
@@ -189,6 +194,14 @@ export const holdPolicy: HoldPolicy = {
   (`order.amount: …`, `note: is missing`, `extra: is no missing field of the node`) as `ValidationError.DtoInvalid`, and
   the pause stays pending, so the respondent can try again. The answer is masked by the workflow's PII policies like every
   pause answer, and who gave it is in `ExecutionRecord.pauses`.
+- **A free-text reply** (`app.resume({ pauseId, reply })`, an answer in the card's thread, `ChannelOutcome.replied(…)`) is read
+  without a model first. A JSON object keyed by the missing fields is the answer. When one input is missing and it has
+  exactly one plain field, the trimmed text is that field's value: `12` for a whole number, `true` or `false`, a member of
+  an enum, any text for a `@Text()` field; nothing is guessed (`12 items` is no number, `yes` is no flag). What neither
+  reads goes to the ask's `channelInterpreter` when it names one: by code, or by a model that is given the missing fields'
+  live DTOs (a list of several classes needs a code one). What nobody can read is `PauseError.UninterpretableReply`, whose
+  `expected` says what to write and whose message never repeats the reply; the pause stays pending, and the channel tells
+  the person `expected`. `PauseError.ChannelInterpreterMissing` never comes from this ask.
 - **Same visit** — the answered values go into the path scope (producer `ask:agboss-hold-missing-input`, value id
   `ask:agboss-hold-missing-input@<node>:<visit>/<slot>`) for this node and the nodes after it, also where the visit
   writes nothing itself. `Metadata.of(value)` names `HoldMissingInputTask` as what made it, so a value built from it keeps

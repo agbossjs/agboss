@@ -86,6 +86,8 @@ export declare namespace PauseError {
   > & {
     /** Why the reply was not read: the interpreter's own reason, or its error's message. */
     readonly reason?: string | undefined;
+    /** What a reply must look like, to tell the person: names of the code, never a value. Absent when nobody knows. */
+    readonly expected?: string | undefined;
   };
   /** The channel has no reply interpreter. */
   export type ChannelInterpreterMissing = ErrorVariant<

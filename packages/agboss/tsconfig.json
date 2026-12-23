@@ -46,6 +46,7 @@
     "vitest.mutation-budget-loop.config.ts",
     "vitest.mutation-budget-flow.config.ts",
     "vitest.mutation-budget-reply.config.ts",
+    "vitest.mutation-channel-answers.config.ts",
     "vitest.mutation-assembly-rules.config.ts",
     "vitest.mutation-assembly-flow.config.ts",
     "vitest.mutation-assembly-infra.config.ts",

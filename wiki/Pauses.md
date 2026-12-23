@@ -1309,6 +1309,8 @@ closed one carries `reason`, `closedAt` and who answered. "What expires in the n
 of that id: a channel transport whose button or comment carries only the id (a Telegram `callback_data` is 64 bytes) learns
 the pause's tenant on a tenanted application with `app.listPauses({ allTenants: true, pauseId, includePauseIds: true })` — one
 read on an index of the id, never `ValidationError.TenantRequired` — and then calls `app.resume` with that `tenantId`.
+The listing is masked, `externalRef` included: a mask that finds a phone or an e-mail address in a message's id changes it,
+so never compare it with an id of the vendor's. A channel transport package uses `findChannelPauses` (below).
 
 The instance's meter counts them ([Metrics](Metrics)): `agboss.instance.pauses.opened`, `.closed` by
 `reason`, `.timeout_changed`, `.reassigned`, `.answers_not_taken`, the histogram `.time_to_answer` (human answers only, in
@@ -1663,7 +1665,15 @@ stores.
   to reach the card (a chat and message id, an issue and comment id) in that ref and edit by it. A pause whose `send` returned
   no ref (or an empty one) is told with no `externalRef` key: make the notice a no-op and log it at debug — never search for
   the card by a marker or guess it.
-- **Bind every inbound answer to the card.** The pause's `externalRef` is on `app.listPauses({ pauseId })`. An answer
+- **Find the pause with `findChannelPauses`**, from `@agboss/core/channel-transport`, an entry for transport packages only
+  (`agboss/no-internal-import` refuses it in a project):
+  `findChannelPauses(app, { pauseId?, externalRef?, channel?, tenantId?, cursor?, limit? })` gives `Page<ChannelPause>` — `pauseId`,
+  `tenantId`, `status`, `kind`, `target`, `channel`, `externalRef`, `askedAt`, `expiresAt`, and nothing the person wrote or was
+  asked. Its `externalRef` is as your `send` returned it, where `app.listPauses` masks it by the PII policies: a Slack `ts` or
+  a chat id looks like a phone number, and a masked one never matches. By `pauseId` it gives the pause in any status, else the
+  pending ones; a query that names no `pauseId`, `externalRef` or `channel` is `ValidationError.DtoInvalid`. `app` is the
+  instance `createApp` or `testWith` gave, not a wrapper of it. Never log a reference, show it to an operator or hand it to the application.
+- **Bind every inbound answer to the card.** The pause's `externalRef` is on `findChannelPauses(app, { pauseId })`. An answer
   (a click, a comment, a slash command) whose own message is not the one the ref names is not resumed, however well it is
   signed; a pause with no recorded ref answers nothing. The contract's `TransportDelivery.OffCard` answer proves it, by webhook
   and with no inbound port.

@@ -4,6 +4,7 @@ import {
   HOLD_MISSING_INPUT_PRODUCER,
   HOLD_MISSING_INPUT_TARGET,
 } from "../../channels/hold-targets.js";
+import { descriptionOf, expectedReplyOf } from "../../channels/missing-input-format.js";
 import type { ResolvedAskMissingInput } from "../../application/hold-policy.js";
 import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import type { UsageRecord } from "../../finops/usage.js";
@@ -118,8 +119,10 @@ const questionOf = (site: MissingInputSite, missing: readonly ResolvedField[]): 
       field: field.name,
       slot: field.slot,
       dtoName: shapeLabel(field.shape),
+      description: descriptionOf(field.shape),
       producers: [...expectedProducersOf(site.graph, field.slot)],
     })),
+    expectedReply: expectedReplyOf(missing),
   },
   identity: ASK_IDENTITY,
 });

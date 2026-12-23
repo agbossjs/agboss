@@ -4,7 +4,6 @@
  * channel's poll answers it the same way; an expired ask holds the tree, and a lift asks again (a new epoch), also when
  * the ask expired while the tree was held for another reason; a holder past its lease asks nobody.
  */
-import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect } from "vitest";
 import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
 import { HOLD_MISSING_INPUT_PRODUCER } from "../../src/channels/hold-targets.js";
@@ -29,6 +28,7 @@ import { until } from "../channels/fixtures/pause-scripts.js";
 import { span } from "../flow/fixtures/pause-extension.fixture.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
 import { answerOf, execute } from "../helpers/flow.js";
+import { askedAtPayer } from "./fixtures/asked-at-payer.js";
 import {
   AskE2eApplication,
   AskE2eStart,
@@ -54,41 +54,6 @@ const HELD = {
   reason: HoldReason.RestoredValueInvalid,
 };
 
-/** The checkpoint of the gate's rest as a deployment that never produced the order and the note left it. */
-function withoutOrderAndNote(rootExecutionId: string): void {
-  const database = new DatabaseSync(file.path);
-  try {
-    const rows = database
-      .prepare("SELECT rowid AS id, checkpoint FROM checkpoints WHERE root_id = ?")
-      .all(rootExecutionId) as { id: number; checkpoint: Uint8Array }[];
-    for (const row of rows) {
-      const parsed = JSON.parse(Buffer.from(row.checkpoint).toString("utf8")) as {
-        channel_values?: { scope?: Record<string, unknown> };
-      };
-      const scope = parsed.channel_values?.scope;
-      if (scope !== undefined) {
-        Reflect.deleteProperty(scope, "AskOrderDto");
-        Reflect.deleteProperty(scope, "AskNoteDto");
-      }
-      database
-        .prepare("UPDATE checkpoints SET checkpoint = ? WHERE rowid = ?")
-        .run(Buffer.from(JSON.stringify(parsed)), row.id);
-    }
-  } finally {
-    database.close();
-  }
-}
-
-/** Runs to the gate, damages its checkpoint, answers the gate on a restarted instance: the payer asks. */
-async function askedAtPayer(app: TestApp, recoverApp: () => Promise<TestApp>) {
-  const atGate = await execute(app, AskE2eStart, { orderId: "o-1" }, { threadId: "ask-1" });
-  expect(atGate.status).toBe(ExecutionStatus.Paused);
-  withoutOrderAndNote(atGate.executionId);
-  const restarted = await recoverApp();
-  const atAsk = await restarted.resume(answerOf(atGate, { approved: true }));
-  return { restarted, atAsk, executionId: atGate.executionId };
-}
-
 /** The one value a lookup found: a test fails here, not on a later `undefined`. */
 function found<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("not found");
@@ -110,7 +75,7 @@ describe("#1571 HIGH 1: two missing inputs, one pause, answered through app.resu
     app,
     recoverApp,
   }) => {
-    const { restarted, atAsk, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, atAsk, executionId } = await askedAtPayer(file.path, app, recoverApp);
 
     expect(atAsk.status).toBe(ExecutionStatus.Paused);
     expect(asked.sent).toHaveLength(1);
@@ -139,7 +104,7 @@ describe("#1571 HIGH 1: two missing inputs, one pause, answered through app.resu
     app,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     const [ask] = await askPausesOf(restarted, executionId);
     const pauseId = ask?.pauseId ?? "";
 
@@ -167,7 +132,7 @@ describe("#1571: the channel's poll answers the ask", () => {
     clock,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     asked.pollOutcome = () => ChannelOutcome.decided(ANSWER);
 
     await restarted.ready();
@@ -187,7 +152,7 @@ describe("#1571 MEDIUM 3: an ask that closed unanswered, then a lift", () => {
     clock,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     await restarted.ready();
 
     await clock.advance(minutes(31));
@@ -227,7 +192,7 @@ describe("#1571 MEDIUM 3: an ask that closed unanswered, then a lift", () => {
     clock,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     await restarted.ready();
     const tree = { tenantId: "default", rootExecutionId: executionId };
     const leases = restarted.resolve(ExecutionLeaseRepository);
@@ -268,7 +233,7 @@ describe("#1571 MEDIUM 3: an ask that closed unanswered, then a lift", () => {
     clock,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     await restarted.ready();
     const tree = { tenantId: "default", rootExecutionId: executionId };
     await restarted
@@ -301,7 +266,7 @@ describe("#1571 MEDIUM 3: an ask that closed unanswered, then a lift", () => {
     clock,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     await restarted.ready();
     const tree = { tenantId: "default", rootExecutionId: executionId };
     await restarted
@@ -346,7 +311,7 @@ describe("#1571 LOW 5: what a supplied value is", () => {
     app,
     recoverApp,
   }) => {
-    const { restarted, executionId } = await askedAtPayer(app, recoverApp);
+    const { restarted, executionId } = await askedAtPayer(file.path, app, recoverApp);
     const [ask] = await askPausesOf(restarted, executionId);
 
     const done = await restarted.resume({ pauseId: ask?.pauseId ?? "", decision: ANSWER }, BY_DESK);

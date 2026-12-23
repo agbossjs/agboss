@@ -1091,6 +1091,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the input of a run: types", ["src/input.ts"]),
   ...reviewed("an internal entry: exports", [
+    "src/channel-transport.ts",
     "src/internal-a2a.ts",
     "src/internal-cancel.ts",
     "src/internal-routers.ts",

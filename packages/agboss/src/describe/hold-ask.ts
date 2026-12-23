@@ -1,4 +1,5 @@
 import type { ResolvedAskMissingInput } from "../application/hold-policy.js";
+import { channelInterpreterOf } from "../channels/channel-interpreter.js";
 import { nameOf } from "../components/name-of.js";
 import { spanLabel } from "../units/duration-label.js";
 
@@ -13,6 +14,8 @@ export interface DescribedHoldAsk {
   readonly channel?: string;
   /** Who the ask is for: its channel's `assignees`. */
   readonly assignees: readonly string[];
+  /** The `@ChannelInterpreter` of a free-text reply that is not the expected format; absent when none is named. */
+  readonly channelInterpreter?: string;
   /** How long it waits (ms); absent: the target's own. */
   readonly timeout?: number;
   /** The levels that named a channel beside `enabled: false` (`[ask.channel-ignored]`). */
@@ -22,10 +25,16 @@ export interface DescribedHoldAsk {
 /** The workflow's ask as data: off when it has none. */
 export function describedHoldAskOf(ask: ResolvedAskMissingInput | undefined): DescribedHoldAsk {
   if (ask === undefined) return { enabled: false, assignees: [] };
+  const interpreter = ask.channelInterpreter;
   return {
     enabled: ask.enabled,
     ...(ask.channel === undefined ? {} : { channel: nameOf(ask.channel) }),
     assignees: ask.assignees,
+    ...(interpreter === undefined
+      ? {}
+      : {
+          channelInterpreter: channelInterpreterOf(interpreter)?.options.name ?? interpreter.name,
+        }),
     ...(ask.timeout === undefined ? {} : { timeout: ask.timeout }),
     ...(ask.channelIgnoredAt === undefined ? {} : { channelIgnoredAt: ask.channelIgnoredAt }),
   };
@@ -42,6 +51,7 @@ export function holdAskLine(ask: ResolvedAskMissingInput | undefined): string {
   const parts = [
     ["on via", told.channel].join(" "),
     ...(told.assignees.length === 0 ? [] : [`assignees ${told.assignees.join(", ")}`]),
+    ...(told.channelInterpreter === undefined ? [] : [`interpreter ${told.channelInterpreter}`]),
     ...(told.timeout === undefined ? [] : [`timeout ${spanLabel(told.timeout)}`]),
   ];
   return `hold ask: ${parts.join(" · ")}${ignored}`;

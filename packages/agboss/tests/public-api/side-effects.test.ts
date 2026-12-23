@@ -151,8 +151,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * split out of `visit.ts` for its line limit.
  * 1,940 with #1618's Bedrock and Azure parts over main's #1571 (the root loads 1,934 here with this test's probe): they
  * add no module of the root, every module it loads is one of main's.
+ * 1,950 with the channel transports' lookup (#1520) and the reading of a reply to the ask (#1571): the app's seam, the
+ * page both pause reads share, what a card tells about the ask and the ask's interpreter — 4 modules; the rest loads on
+ * the first reply or with `@agboss/core/channel-transport`.
  */
-const MODULE_BUDGET = 1_940;
+const MODULE_BUDGET = 1_950;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

@@ -1,4 +1,3 @@
-import { invalidDto } from "../dto/errors.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { closedAtOf, closedReasonOf } from "../infrastructure/pause-closing.js";
@@ -12,8 +11,7 @@ import { copyOf } from "../infrastructure/instants.js";
 import { copiedTrail } from "../infrastructure/pause-copies.js";
 import type { Page } from "./page.js";
 import type { ListedPause } from "./types.js";
-import { openedCursor, queryHashOf, sealedCursor } from "./query-cursor.js";
-import { checked, QUERY_DTO } from "./pause-listing-query.js";
+import { pausePageIn } from "./pause-page.js";
 
 /**
  * `app.listPauses` (#943): a tenant's pauses a page at a time, through the store's keyset
@@ -103,26 +101,9 @@ export async function listPausesIn(
   listing: PauseListing,
   query: unknown,
 ): Promise<Page<ListedPause>> {
-  const { tenantId, filter, limit, cursor: given, includePauseIds } = checked(query);
-  // the cursor is bound to what this query selects (L2): another tenant or filter refuses it
-  const hash = queryHashOf({ tenantId, filter });
-  const opened = given === undefined ? undefined : openedCursor(given, hash);
-  if (opened?.problem !== undefined)
-    throw invalidDto({ dto: QUERY_DTO, issues: [{ path: "cursor", reason: opened.problem }] });
-  const cursor = opened?.storeCursor;
-  const read =
-    tenantId === undefined
-      ? listing.pauses.findPageOfAllTenants(filter, limit, cursor)
-      : listing.pauses.findPageByTenantId(tenantId, filter, limit, cursor);
-  const page = await read.catch((error: unknown) => {
-    // a position the store does not read as one of its own
-    if (cursor === undefined || !(error instanceof TypeError || error instanceof RangeError))
-      throw error;
-    const reason = "a cursor is the nextCursor of a page before, as it was given";
-    throw invalidDto({ dto: QUERY_DTO, issues: [{ path: "cursor", reason }], cause: error });
-  });
+  const page = await pausePageIn(listing.pauses, query);
   const items: ListedPause[] = [];
   for (const pause of page.pauses)
-    items.push(await listedOf(pause, await listing.maskOf(pause), includePauseIds));
-  return page.next === undefined ? { items } : { items, nextCursor: sealedCursor(page.next, hash) };
+    items.push(await listedOf(pause, await listing.maskOf(pause), page.includePauseIds));
+  return page.nextCursor === undefined ? { items } : { items, nextCursor: page.nextCursor };
 }
