@@ -55,6 +55,24 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
+    name: "the window counts the records a memory reads (answered with a reply): a burst of failed ones never pushes them out",
+    run: async ({ first, second }) => {
+      const failed = ExecutionRecordStatus.Failed;
+      const { thread } = await threadOf(first, [
+        ANSWERED,
+        ANSWERED,
+        failed,
+        failed,
+        failed,
+        failed,
+      ]);
+
+      expect(await second.pruneThreadTurns("default", thread, 2)).toBe(2);
+      expect(await tasks(first, thread)).toEqual(["t1", "t2", "t5", "t6"]);
+      expect(await second.pruneThreadTurns("default", thread, 2)).toBe(0);
+    },
+  },
+  {
     name: "a running or paused record stays where it is, whatever its age",
     run: async ({ first }) => {
       const { thread } = await threadOf(first, [

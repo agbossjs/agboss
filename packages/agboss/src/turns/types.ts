@@ -251,7 +251,9 @@ export interface TurnStore extends MemoryStore, BuildStore {
   ) => Promise<number>;
   /**
    * Removes the ended Turns (`answered`, `failed`, `cancelled`, `stopped`, `guarded`) older than the newest
-   * `keepLatest` of an active thread (#1661), never one that is `running`, `paused` or `queued`, and never one
+   * `keepLatest` of an active thread (#1661). `keepLatest` counts the Turns a memory reads (`answered` or `written`,
+   * with a reply) — a burst of failed runs never pushes them out; any other Turn is kept for the newest `keepLatest`
+   * of its own kind and goes with the Turns older than the window, never one that is `running`, `paused` or `queued`, and never one
    * a compaction of `compactions` (memory names) has not summarised yet, and never one of a run `isPinned` answers
    * `true` for (asked before the removal; a Turn that ended is final, so the answer cannot go stale the other way).
    * The number removed.
