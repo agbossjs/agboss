@@ -434,13 +434,13 @@ as `X-AGBoss-Expected-Actor`; when it is not the authenticated principal the req
 
 ### What an operator may change
 
-Every changing route is a `POST` with a JSON body of at most `maxBodySize` (256 KB); a field the route does not take — above all
+Every changing route is a `POST` whose `Content-Type` is `application/json` (else `415`: a cross-site form cannot send it) with a JSON body of at most `maxBodySize` (256 KB); a field the route does not take — above all
 `actor` — is `400`, because the operator is the authenticated principal's and nobody else's. A request names its tenant with
 `tenantId` in the body (`default` when it names none).
 
 | Route                                                      | Needs      | Body                                                                        |
 | ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------- |
-| `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `ownerId?`, `includeRecord?`                         |
+| `POST /pauses/:id/answer`                                  | `operate`  | `decision` or `reply`, `includeRecord?`                                     |
 | `POST /pauses/:id/reassign`, `/timeout`                    | `operate`  | `assignees?`, `target?`, `channel?`, `timeout?` / `clear`, `reason?`, `dryRun?` |
 | `POST /threads/:id/cancel`, `/stop`, `/pause`, `/unpause`  | `operate`  | `ownerId?`, `anyOwner?`, `reason?`, `mode?`, `dryRun?` (cancel, stop)       |
 | `POST /threads/:id/steer`                                  | `operate`  | `instruction`, `agent?`, `unpause?`, `ownerId?`                             |
@@ -453,4 +453,6 @@ Every changing route is a `POST` with a JSON body of at most `maxBodySize` (256 
 A refusal of the application (an owner that does not match, a pause that is closed) is `409` — or `404` for something it did not
 find — with the error's code and a fixed text. Each change writes one `control.audit` entry when it has been answered, whatever
 came of it: the action, the status, the tenant, the principal's id and the request's id (the `x-request-id` of the answer). It never
-holds a body, a reason or a selection, and an erasure's entry never names the actor.
+holds a body, a reason or a selection. A request the client dropped is `aborted`, a stream that failed after its first line is `failed`; an erasure's
+entry never names the operator's id but a keyed pseudonym of it (`auditKey`, a `secret("…")`; without one a key made at the start). A pause
+change never names an `ownerId`: the operator is always the one recorded.

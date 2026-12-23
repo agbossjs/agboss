@@ -47,9 +47,16 @@ control.capability-forbidden` otherwise), because a pause id is a capability tok
    runs. The actor passes through #1471's actor guard like a local one. Erasure routes never log or echo a raw actor id.
 6. **Tenants are scoped on every route.** A request names a tenant the principal's `allowedTenants` reach, or fails with `403`;
    `allTenants` needs `"all"`.
-7. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
+7. **A pause's change is the operator's, never its owner's.** The routes take no `ownerId`: answering an owner's pause "as its owner" would
+   record the end user. An operator answers a pause of the channel's kind; for an owner's, a later decision is needed (an override path in the
+   application that records both).
+8. **The audit is complete and keeps no id that may be forgotten.** One `control.audit` entry per change when the request is over — answered or cut
+   off (`aborted`), a stream that failed after its first line `failed` — and an erasure names the operator by a keyed, tenant-scoped pseudonym.
+   A host ships `control.audit` to durable storage: it is a log line, not a tamper-evident store. A feedback is attributed in this entry only:
+   the record itself has no actor (a structured actor on `ExecutionFeedbackEntry` is a store-contract change, left as a follow-up).
+9. **Schema migrations are never served.** `agboss db migrate` stays a deployment Job (ADR-0034).
 
-8. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
+10. **A stranger's tries are counted before they are judged (`rateLimit`).** A try takes a token of its (address, credential) bucket
    and of its address's bucket — ten times the burst — in the same turn, before the authenticator is asked: past either the
    answer is `429` and nothing is verified, so a guess costs and parallel guesses cannot overshoot. A try that is accepted gives
    both back, and an (address, credential) pair accepted within five minutes is never counted, so a known caller is not locked
